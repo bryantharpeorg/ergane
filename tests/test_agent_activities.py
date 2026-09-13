@@ -760,6 +760,9 @@ async def test_resolve_persona_snapshots_the_entry_for_a_role_no_node_names(
         # routed by it — the judge here, a rung elsewhere — cannot end up running
         # one persona's agent under another persona's model (FR-002).
         agent=persona.agent,
+        # 181-US1: the frozen entry's effective route is the route evidence
+        # names; the activity snapshot, not the scoring call, owns this fact.
+        route=persona.route,
     )
 
 

@@ -437,6 +437,14 @@ MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
     "factory.attestation.models.PacketFile": ("relative_path","size","sha256","truncated"),
     "factory.attestation.models.PacketRecord": ("packet_id","target","epic_id","node_id","subject","outcome","status","evidence_id","reason"),
     "factory.activities.agent_activities.ResolvePersonaInput": ("persona",),
+    # 181-US1: these coordinates and substance are frozen per dispatch. Empty
+    # values would turn "no revision was proven" into a valid call rather than
+    # a refusal at the activity boundary.
+    "factory.activities.agent_activities.ProveSpecRevisionInput": (
+        "worktree_path", "base_ref", "spec_tree_path", "source_path",
+        "fingerprint",
+    ),
+    "factory.activities.agent_activities.SpecRevisionProof": ("revision",),
     "factory.activities.agent_activities.SalvageWorktreeInput": (
         "epic_id", "node_id", "termination", "attempt"
     ),

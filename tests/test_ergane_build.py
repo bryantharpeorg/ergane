@@ -46,6 +46,7 @@ from factory.activities.agent_activities import (
     RemoveWorktreeInput,
     ResolvePersonaInput,
     SalvageWorktreeInput,
+    SpecRevisionProof,
 )
 from factory.activities.merge_activities import (
     DisableAutoMergeInput,
@@ -425,6 +426,10 @@ class ScriptedEpic:
                 base_ref="9" * 40,
             )
 
+        @activity.defn(name="prove_spec_revision")
+        async def prove_spec_revision(request: Any) -> SpecRevisionProof:
+            return SpecRevisionProof(revision="a" * 40)
+
         @activity.defn(name="issue_attempt_key")
         async def issue_attempt_key(request: IssueKeyInput) -> KeyLease:
             return KeyLease(
@@ -563,6 +568,7 @@ class ScriptedEpic:
             resolve_standards,
             snapshot_criteria,
             prepare_worktree,
+            prove_spec_revision,
             issue_attempt_key,
             capture_attempt_evidence,
             run_agent_attempt,

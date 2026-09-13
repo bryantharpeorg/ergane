@@ -1348,11 +1348,18 @@ def test_the_exit_status_is_read_in_one_place_and_becomes_a_termination() -> Non
         )
 
 
-#: The two modules allowed to read a process's exit status, and what each one is
-#: reading: the adapter classifies the *agent* (into a `Termination`, above), and
-#: the worktree runner reads *git*, whose failures are infrastructure. A third
-#: reader would be a third opinion about how something ended.
-_EXIT_STATUS_READERS = frozenset({ADAPTER_MODULE, WORKGRAPH_PACKAGE / "worktree.py"})
+#: The three modules allowed to read a process's exit status, and what each one
+#: is reading: the adapter classifies the *agent* (into a `Termination`, above),
+#: and the worktree/revision-proof runners read *git*, whose failures are
+#: infrastructure. A third reader would be a third opinion about how something
+#: ended.
+_EXIT_STATUS_READERS = frozenset(
+    {
+        ADAPTER_MODULE,
+        WORKGRAPH_PACKAGE / "worktree.py",
+        AGENT_ACTIVITIES_MODULE,
+    }
+)
 
 
 @pytest.mark.parametrize("path", COMPONENT_MODULES, ids=module_id)
@@ -1368,7 +1375,7 @@ def test_nothing_else_in_the_component_reads_a_process_at_all(path: Path) -> Non
     forbidden = spoken & {"returncode", "communicate", "check_returncode"}
     if path in _EXIT_STATUS_READERS:
         assert forbidden, (
-            f"{module_id(path)} is one of the two modules that read a process's "
+                f"{module_id(path)} is one of the three modules that read a process's "
             "exit status and no longer does — has the classification moved?"
         )
     else:

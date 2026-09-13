@@ -26,6 +26,7 @@ from factory.activities.agent_activities import (
     RemoveWorktreeInput,
     ResolvePersonaInput,
     SalvageWorktreeInput,
+    SpecRevisionProof,
 )
 from factory.activities.merge_activities import (
     DisableAutoMergeInput,
@@ -315,6 +316,10 @@ class ConfigurableScript:
                 base_ref="9" * 40,
             )
 
+        @activity.defn(name="prove_spec_revision")
+        async def prove_spec_revision(request: Any) -> SpecRevisionProof:
+            return SpecRevisionProof(revision="a" * 40)
+
         @activity.defn(name="issue_attempt_key")
         async def issue_attempt_key(request: IssueKeyInput) -> KeyLease:
             return KeyLease(
@@ -437,6 +442,7 @@ class ConfigurableScript:
         return [
             validate_target_repo, resolve_graph, resolve_persona, load_prompt_sources,
             resolve_standards, snapshot_criteria, prepare_worktree, issue_attempt_key,
+            prove_spec_revision,
             capture_attempt_evidence,
             run_agent_attempt, poll_usage, run_gates, check_output, record_verification,
             record_external_completion, teardown_attempt, salvage_worktree,
