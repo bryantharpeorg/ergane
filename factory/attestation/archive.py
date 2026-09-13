@@ -357,6 +357,7 @@ def export_packet(
     *,
     output: Path | None = None,
     selectors: Sequence[Identity | tuple[str, str, str, str]] = (),
+    required_categories: Sequence[str] = (),
     limits: ArchiveLimits | None = None,
     strict: bool = False,
 ) -> ExportResult:
@@ -453,6 +454,10 @@ def export_packet(
             item = Item(identity, "included", "accepted local report bytes", "opaque", name)
             attachment_metadata[name] = dataclasses.asdict(attachment)
         items.append(item)
+
+    for category in sorted(set(required_categories) - {attachment.category for attachment in attachments}):
+        identity = Identity("attachment", category, "", "missing")
+        items.append(Item(identity, "missing", "category selected by packet policy is absent", "opaque"))
 
     incomplete = [item for item in items if item.status != "included"]
     if strict and incomplete:

@@ -231,15 +231,17 @@ def _export_command(args: argparse.Namespace) -> int:
         for value in args.selector
     ]
     try:
+        policy = (
+            parse_factory_config(args.policy.read_text(encoding="utf-8")).packet_policy
+            if args.policy else None
+        )
         result = export_packet(
             args.root,
             args.subject,
             output=args.output,
             selectors=selectors,
-            strict=args.strict or (
-                parse_factory_config(args.policy.read_text(encoding="utf-8")).packet_policy.require_complete
-                if args.policy else False
-            ),
+            required_categories=policy.categories if policy and policy.require_complete else (),
+            strict=args.strict or bool(policy and policy.require_complete),
         )
     except (OSError, PacketError, ValueError) as error:
         raise OperatorError(str(error)) from error

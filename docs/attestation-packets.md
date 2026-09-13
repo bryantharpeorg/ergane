@@ -17,15 +17,18 @@ under `attestation/packets/<target>/<epic>/<node>`.
 # ergane.yaml in the target repository
 packet:
   enabled: true
-  categories: [integration, uat, security, code_quality, sbom]
+  categories: [integration]
   require_complete: true
   max_attachment_bytes: 4096
   max_total_attachment_bytes: 8192
   retention: preserve
 ```
 
-`categories` controls which report kinds `attestation attach` accepts.
-`require_complete` makes `attestation export` strict. `max_attachment_bytes`
+`categories` controls which report kinds `attestation attach` accepts. Add the
+other supported categories — `uat`, `security`, `code_quality`, `sbom`, and
+`coverage` — when your delivery process needs them. `require_complete` makes
+`attestation export` strict and refuses when a selected category has no
+accepted attachment. `max_attachment_bytes`
 and `max_total_attachment_bytes` are finite bounds. `retention: preserve` is
 the default; `days:<positive-integer>` records a retention intent instead of
 performing a blanket cleanup. Recovery reads retained evidence; it does not

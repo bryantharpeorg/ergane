@@ -16,14 +16,14 @@ from factory.attestation.rollup import EpicExecution, StoryRevision, resolve_spe
 from tests.test_attestation_lifecycle import seed_launch
 
 
-def _manifest() -> str:
+def _manifest(*, categories: tuple[str, ...] = ("integration",)) -> str:
     return yaml.safe_dump({
         "version": 2,
         "runtime": "bwrap",
         "gates": {"test": "uv run pytest -q"},
         "packet": {
             "enabled": True,
-            "categories": ["integration", "uat", "security", "code_quality", "sbom"],
+            "categories": list(categories),
             "require_complete": True,
             "max_attachment_bytes": 4096,
             "max_total_attachment_bytes": 8192,
@@ -90,7 +90,7 @@ def test_late_uat_refresh_selects_successor_and_preserves_predecessor(tmp_path: 
     seed_launch(root / "attestation.db", "team/repo", "167", "US1", "invocation")
     parser = _parser()
     manifest = tmp_path / "ergane.yaml"
-    manifest.write_text(_manifest())
+    manifest.write_text(_manifest(categories=("integration", "uat")))
     old_archive = tmp_path / "old.zip"
     old_result = export_packet(root, "team/repo:167/US1", output=old_archive)
     story = StoryRevision("US1", old_result.content_revision, "content", "attempted", "run-1",
