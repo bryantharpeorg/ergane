@@ -1328,6 +1328,117 @@ def test_discovery_continues_past_an_invalid_marker_to_a_valid_repository(
     assert "read without fetching" in header
 
 
+def test_ordinary_checkout_reads_the_declared_landing_branch(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A normal `.git` directory still gets observed-landing evidence.
+
+    The manifest declares the branch; the landing commit proves the evidence
+    reader was actually used, and the header names the no-fetch read.
+    """
+    repo = _repo_with_corpus(tmp_path, land=True)
+    (repo / "ergane.yaml").write_text(
+        "version: 1\n"
+        "runtime: x\n"
+        "gates:\n"
+        "  test: x\n"
+        "landing_branch: landing\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", "ergane.yaml")
+    _git(repo, "commit", "--quiet", "-m", "declare the landing branch")
+    _git(
+        repo,
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        f"{RUNNING_SPEC}/us1: US1 (#12)",
+    )
+    monkeypatch.chdir(repo)
+    bare_floor(fake_temporal)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert (repo / ".git").is_dir()
+    assert f"landings on main ({_git(repo, 'rev-parse', 'main')[:12]})" in header
+    assert f"in {repo}," in header
+    assert "read without fetching" in header
+
+
+def test_linked_worktree_reads_the_declared_landing_branch_without_fetching(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A linked worktree's `.git` file is still a repository marker.
+
+    The worktree checks out the landing commit itself, so observed landing
+    evidence must work there too — and no `git fetch` may run on the way.
+    """
+    from factory.workgraph import landed as landed_module
+
+    repo = _repo_with_corpus(tmp_path, land=True)
+    (repo / "ergane.yaml").write_text(
+        "version: 1\n"
+        "runtime: x\n"
+        "gates:\n"
+        "  test: x\n"
+        "landing_branch: main\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", "ergane.yaml")
+    _git(repo, "commit", "--quiet", "-m", "declare the landing branch")
+    _git(
+        repo,
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        f"{RUNNING_SPEC}/us1: US1 (#12)",
+    )
+    worktree = tmp_path / "linked-worktree"
+    _git(repo, "worktree", "add", "--quiet", "-b", "landing", str(worktree), "main")
+    _git(
+        worktree,
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        f"{RUNNING_SPEC}/us1: US1 (#12)",
+    )
+    assert (worktree / ".git").is_file()
+    monkeypatch.chdir(worktree)
+    bare_floor(fake_temporal)
+
+    real_git = landed_module._git
+
+    def no_fetch(repo_path: Path, *args: str) -> str:
+        assert "fetch" not in args, f"status fetched in {repo_path}: {args}"
+        return real_git(repo_path, *args)
+
+    monkeypatch.setattr(landed_module, "_git", no_fetch)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert (
+        f"landings on landing ({_git(worktree, 'rev-parse', 'landing')[:12]})"
+        in header
+    )
+    assert f"in {worktree}," in header
+    assert "read without fetching" in header
+
+
 # ============================================================================
 # 052 T001 / US1-S1 — a query the workflow refuses degrades one reading
 # ============================================================================
