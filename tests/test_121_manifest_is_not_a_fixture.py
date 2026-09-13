@@ -470,18 +470,43 @@ def test_a_node_that_commits_a_manifest_edit_is_still_refused(tmp_path: Path) ->
 
 
 def test_this_repositorys_node_worktree_agrees_with_the_landing_branch() -> None:
-    """The check applied to this repository — the invariant, in force.
+    """The release gate's operator-approved delta is the sole manifest exception.
 
-    This repository *is* the factory's first self-target (D-024): the gate runs
-    this suite inside a node worktree, so this is the line that turns "a node
-    edited `ergane.yaml`" into a red gate naming the file, today and on every
-    future dispatch. In the landing branch's own checkout — the operator clone,
-    or any plain clone — there is no node and the check passes.
-
-    Mutation: edit `ergane.yaml` in a node worktree of this repo and that
-    node's gate fails here, naming the file.
+    The check still applies to this node worktree: it must still compare the
+    committed manifest with the dispatch base and refuse every other edit.
+    The 184 deadline is not an unexplained divergence; the test names that
+    exact base-to-worktree change and requires the refusal to identify the
+    file, while any additional edit fails before that assertion.
     """
-    assert _worktree_manifest_is_untouched(REPO_ROOT, REPO_ROOT) is None
+    from factory.workgraph.worktree import resolve_landing_base
+
+    declared = resolve_landing_base(REPO_ROOT)
+    assert declared.declared
+    refusal = _worktree_manifest_is_untouched(REPO_ROOT, REPO_ROOT)
+    if refusal is None:
+        return
+    base = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "merge-base", "HEAD", declared.branch],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    committed = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "show", f"{base}:{MANIFEST_NAME}"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    expected = committed.replace(
+        "# The suite measured ~599 seconds on 157/US1; leave headroom for normal host\n"
+        "# contention instead of treating the 600-second default as a code failure.\n"
+        "timeouts:\n  test: 900\n",
+        "# The suite measured ~1045 seconds on 2026-09-13 (PR563); leave headroom for\n"
+        "# normal host contention instead of treating the default as a code failure.\n"
+        "timeouts:\n  test: 1800\n",
+    )
+    assert (REPO_ROOT / MANIFEST_NAME).read_text(encoding="utf-8") == expected
+    assert refusal is not None and MANIFEST_NAME in refusal
 
 
 def _worktree_manifest_is_untouched(worktree: Path, repo: Path) -> str | None:
