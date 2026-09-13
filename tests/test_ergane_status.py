@@ -1254,6 +1254,53 @@ def test_attestation_only_is_named_as_such_when_no_repo_can_be_read(
     assert f"blocked by: {RUNNING_SPEC} [attestation only]" in queue
 
 
+def test_an_empty_git_directory_is_not_a_repository(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An ancestor marker that Git does not recognize degrades, not crashes.
+
+    The corpus sits below an empty `.git` directory: it has the same name and
+    path as a repository marker, but Git refuses it as a repository. Status must
+    therefore report attestation-only readiness and must make no filesystem
+    residue while deciding that.
+    """
+    checkout = tmp_path / "lookalike"
+    checkout.mkdir()
+    (checkout / ".git").mkdir()
+    specs_root = checkout / "specs"
+    specs_root.mkdir()
+    plant(specs_root, RUNNING_SPEC, spec_text("Running", state="ready"))
+    plant(
+        specs_root,
+        BLOCKED_SPEC,
+        spec_text("Blocked", state="ready", deps=[RUNNING_SPEC]),
+    )
+    for name in (
+        ERGANE_ROOT_ENV,
+        FACTORY_ROOT_ENV,
+        ERGANE_VERIFICATION_DB_PATH_ENV,
+        FACTORY_VERIFICATION_DB_PATH_ENV,
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(checkout)
+    bare_floor(fake_temporal)
+
+    before = _tree(checkout)
+    result = invoke("status", str(specs_root))
+    after = _tree(checkout)
+
+    assert result.code == 0, result.stderr
+    assert "attestation only" in next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+    assert f"blocked by: {RUNNING_SPEC} [attestation only]" in section(
+        result.stdout, "queue"
+    )
+    assert after == before, f"status created {sorted(after - before)}"
+
+
 # ============================================================================
 # 052 T001 / US1-S1 — a query the workflow refuses degrades one reading
 # ============================================================================
