@@ -469,7 +469,7 @@ def test_probe_refusal_prints_stderr_and_a_remedy_and_dispatches_nothing(
     # No dispatch step was taken: the CLI seam saw install and nothing else.
     verbs = [call[0] for call in cli.calls]
     assert verbs == ["install"], cli.calls
-    assert not any("ship" in " ".join(call) for call in cli.calls)
+    assert not any(call[:2] == ["build", "ship"] for call in cli.calls)
 
     # No sentinel of either kind was written (FR-006).
     assert not (paths.state / "demo" / driver_mod.PREPARED_SENTINEL).exists()
