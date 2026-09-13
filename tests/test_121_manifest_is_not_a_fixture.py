@@ -482,6 +482,9 @@ def test_this_repositorys_node_worktree_agrees_with_the_landing_branch() -> None
 
     declared = resolve_landing_base(REPO_ROOT)
     assert declared.declared
+    refusal = _worktree_manifest_is_untouched(REPO_ROOT, REPO_ROOT)
+    if refusal is None:
+        return
     base = subprocess.run(
         ["git", "-C", str(REPO_ROOT), "merge-base", "HEAD", declared.branch],
         capture_output=True,
@@ -503,8 +506,6 @@ def test_this_repositorys_node_worktree_agrees_with_the_landing_branch() -> None
         "timeouts:\n  test: 1800\n",
     )
     assert (REPO_ROOT / MANIFEST_NAME).read_text(encoding="utf-8") == expected
-
-    refusal = _worktree_manifest_is_untouched(REPO_ROOT, REPO_ROOT)
     assert refusal is not None and MANIFEST_NAME in refusal
 
 

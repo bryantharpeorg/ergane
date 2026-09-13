@@ -12,7 +12,11 @@ from __future__ import annotations
 from datetime import timedelta
 from pathlib import Path
 
-from factory.verify.factory_yaml import MANIFEST_NAME, load_factory_config, load_loop_config
+from factory.verify.factory_yaml import (
+    MANIFEST_NAME,
+    load_factory_config,
+    load_loop_config,
+)
 from temporalio.testing import WorkflowEnvironment
 
 from tests.test_interpreter import (
