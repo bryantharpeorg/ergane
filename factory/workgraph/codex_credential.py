@@ -26,6 +26,9 @@ from temporalio import activity, workflow
 from temporalio.exceptions import ApplicationError
 
 
+DENIED_REFRESH_NETWORK_METHODS = ("httpx", "requests", "urllib", "socket")
+
+
 class CredentialMode(StrEnum):
     """The login shape observed in an ``auth.json`` document."""
 

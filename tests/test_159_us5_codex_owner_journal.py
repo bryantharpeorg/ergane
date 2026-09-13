@@ -10,6 +10,7 @@ import pytest
 
 from factory.workgraph.adapter import finalize_current_candidate
 from factory.workgraph.codex_credential import (
+    DENIED_REFRESH_NETWORK_METHODS,
     CredentialCandidate,
     CredentialDeclaration,
     CredentialLease,
@@ -17,6 +18,7 @@ from factory.workgraph.codex_credential import (
 )
 
 NOW = datetime(2026, 9, 12, 12, 0, tzinfo=timezone.utc)
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
 
 def managed_auth() -> dict[str, object]:
@@ -30,6 +32,30 @@ def managed_auth() -> dict[str, object]:
         },
         "last_refresh": NOW.isoformat(),
     }
+
+
+def test_refresh_network_seam_is_denied_and_source_guarded() -> None:
+    """Only the Codex child performs refresh; Ergane performs no HTTP refresh."""
+    source = (REPOSITORY_ROOT / "factory/workgraph/codex_credential.py").read_text(
+        encoding="utf-8"
+    )
+    for marker in (
+        "import httpx",
+        "import urllib",
+        "import socket",
+        "import requests",
+        "oauth/refresh",
+        "token.refresh",
+        "requests.post",
+        "urlopen(",
+    ):
+        assert marker not in source
+    assert DENIED_REFRESH_NETWORK_METHODS == (
+        "httpx",
+        "requests",
+        "urllib",
+        "socket",
+    )
 
 
 def write_active_lease(owner: CodexCredentialOwner, lease: CredentialLease) -> None:
