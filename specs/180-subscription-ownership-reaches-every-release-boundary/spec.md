@@ -2,6 +2,7 @@
 state: ready
 depends_on_landed:
   - 159-a-subscription-credential-has-one-durable-owner
+  - 182-a-dispatch-assertion-compares-command-tokens
 fixes:
   - credential/a-kill-while-admission-is-busy-still-charges-an-attempt-and-mints-a-key
   - credential/pre-agent-failures-leak-the-host-global-owner-lease

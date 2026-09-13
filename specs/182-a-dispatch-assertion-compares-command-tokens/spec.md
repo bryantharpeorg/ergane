@@ -2,6 +2,7 @@
 state: ready
 depends_on_landed:
   - 110-the-demo-dispatches-the-story-it-promised
+  - 183-a-wheel-content-check-consumes-the-whole-listing
 fixes:
   - gates/a-worktree-path-containing-ownership-is-mistaken-for-build-ship
 ---
