@@ -1,0 +1,114 @@
+{
+  "archive": "/tmp/ergane-us5-rollup.iqqC5H/spec.zip",
+  "complete": false,
+  "content_digest": "dfe76267bd0b534b802cf328fd82ff8f54c20e6ab92e779bcabc56d0c1f8a37c",
+  "manifest": {
+    "completeness": {
+      "stories/US1.zip": {"reason": "landing provenance: observed", "status": "included"},
+      "stories/US2.zip": {"reason": "selected story packet is absent", "status": "missing"}
+    },
+    "content_digest": "dfe76267bd0b534b802cf328fd82ff8f54c20e6ab92e779bcabc56d0c1f8a37c",
+    "entries": {
+      "report.md": {
+        "selected_revision": null,
+        "sha256": "cea307bb3241ed20d0dce836186cb3b53d5784b414c74583ea40b5599fe9a16d",
+        "size": 1725
+      },
+      "stories/US1.zip": {
+        "selected_revision": "landed-1",
+        "sha256": "e53098bf53cb755a3915e84a680d72779920264d97f52b0e46e03d48b5ffb4c9",
+        "size": 655
+      }
+    },
+    "excluded_executions": [],
+    "format": "ergane-attestation-spec",
+    "generator_version": "1.0.0",
+    "included_executions": ["epic-1", "epic-2"],
+    "schema_version": 1,
+    "selected_revisions": {"US1": "landed-1"},
+    "selection_policy": {"US2": "landed-2"},
+    "spec_fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "spec_name": "packet",
+    "spec_revision": "spec-1",
+    "target": "org/one"
+  },
+  "revision": "dfe76267bd0b534b802cf328fd82ff8f54c20e6ab92e779bcabc56d0c1f8a37c",
+  "rollup": {
+    "excluded_executions": [],
+    "included_executions": ["epic-1", "epic-2"],
+    "known_totals": {
+      "gateway": {
+        "completion_tokens": 6,
+        "prompt_tokens": 37,
+        "request_count": 3,
+        "spend_usd": 0.03
+      }
+    },
+    "predecessor_content": [
+      {
+        "content_fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "node_id": "US2",
+        "provenance": "observed",
+        "revision_id": "attempt-1"
+      }
+    ],
+    "selected_content": [
+      {
+        "content_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "node_id": "US1",
+        "provenance": "observed",
+        "revision_id": "landed-1"
+      },
+      {
+        "content_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "node_id": "US2",
+        "provenance": "observed",
+        "revision_id": "landed-2"
+      }
+    ],
+    "selection_policy": {"US2": "landed-2"},
+    "totals_complete": true,
+    "unknown_usage_contributors": 0,
+    "usage_history": [
+      {
+        "builder_or_judge": "builder",
+        "invocation_id": "launch-1",
+        "metrics": {
+          "completion_tokens": 2,
+          "prompt_tokens": 10,
+          "request_count": 1,
+          "spend_usd": 0.01
+        },
+        "metrics_complete": true,
+        "source": "gateway",
+        "source_id": "gateway:row-1"
+      },
+      {
+        "builder_or_judge": "builder",
+        "invocation_id": "launch-2",
+        "metrics": {
+          "completion_tokens": 2,
+          "prompt_tokens": 20,
+          "request_count": 1,
+          "spend_usd": 0.02
+        },
+        "metrics_complete": true,
+        "source": "gateway",
+        "source_id": "gateway:row-2"
+      },
+      {
+        "builder_or_judge": "judge",
+        "invocation_id": "judge-2",
+        "metrics": {
+          "completion_tokens": 2,
+          "prompt_tokens": 7,
+          "request_count": 1,
+          "spend_usd": 0.0
+        },
+        "metrics_complete": true,
+        "source": "gateway",
+        "source_id": "gateway:row-3"
+      }
+    ]
+  }
+}

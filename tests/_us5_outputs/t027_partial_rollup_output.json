@@ -1,0 +1,77 @@
+{
+  "archive": "/tmp/ergane-us5-rollup.iqqC5H/partial-spec.zip",
+  "complete": false,
+  "content_digest": "1cedb378f8761eadda3a76700ebdf5684e3c81f3d15ad7a47088d1db9e763e6d",
+  "manifest": {
+    "completeness": {
+      "stories/US1.zip": {"reason": "selected story packet is absent", "status": "missing"}
+    },
+    "content_digest": "1cedb378f8761eadda3a76700ebdf5684e3c81f3d15ad7a47088d1db9e763e6d",
+    "entries": {
+      "report.md": {
+        "selected_revision": null,
+        "sha256": "1cedb378f8761eadda3a76700ebdf5684e3c81f3d15ad7a47088d1db9e763e6d",
+        "size": 1187
+      }
+    },
+    "excluded_executions": [],
+    "format": "ergane-attestation-spec",
+    "generator_version": "1.0.0",
+    "included_executions": ["epic-baseline", "epic-amended"],
+    "schema_version": 1,
+    "selected_revisions": {},
+    "selection_policy": {"US1": "landed-2"},
+    "spec_fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "spec_name": "packet",
+    "spec_revision": "spec-1",
+    "target": "org/one"
+  },
+  "revision": "1cedb378f8761eadda3a76700ebdf5684e3c81f3d15ad7a47088d1db9e763e6d",
+  "rollup": {
+    "excluded_executions": [],
+    "included_executions": ["epic-baseline", "epic-amended"],
+    "known_totals": {
+      "gateway": {"prompt_tokens": 13}
+    },
+    "predecessor_content": [
+      {
+        "content_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "node_id": "US1",
+        "provenance": "attested",
+        "revision_id": "baseline"
+      },
+      {
+        "content_fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "node_id": "US1",
+        "provenance": "observed",
+        "revision_id": "attempt-1"
+      }
+    ],
+    "selected_content": [
+      {
+        "content_fingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "node_id": "US1",
+        "provenance": "observed",
+        "revision_id": "landed-2"
+      }
+    ],
+    "selection_policy": {"US1": "landed-2"},
+    "totals_complete": false,
+    "unknown_usage_contributors": 1,
+    "usage_history": [
+      {
+        "builder_or_judge": "builder",
+        "invocation_id": "failed-builder",
+        "metrics": {
+          "completion_tokens": null,
+          "prompt_tokens": 13,
+          "request_count": null,
+          "spend_usd": null
+        },
+        "metrics_complete": false,
+        "source": "gateway",
+        "source_id": "gateway:row-1"
+      }
+    ]
+  }
+}
