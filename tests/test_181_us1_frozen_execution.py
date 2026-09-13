@@ -11,9 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from temporalio.testing import ActivityEnvironment
+from temporalio.api.enums.v1 import EventType
+from temporalio.client import WorkflowHistory
 from temporalio.testing import WorkflowEnvironment
+from temporalio.testing import ActivityEnvironment
 from temporalio.exceptions import ApplicationError
+from temporalio.worker import Replayer
 
 from factory.activities.agent_activities import (
     ProveSpecRevisionInput,
@@ -34,6 +37,11 @@ from tests.judge_proxy import FakeJudgeProxy, verdict_json
 
 SPEC_BYTES = b"immutable spec bytes for one frozen execution\n"
 FINGERPRINT = hashlib.sha256(SPEC_BYTES).hexdigest()
+OLD_REPLAY_FIXTURES = sorted(
+    (Path(__file__).parent / "fixtures" / "replay-032").glob(
+        "replay-failure-*.json"
+    )
+)[:2]
 
 
 @pytest.fixture
@@ -79,6 +87,14 @@ def _teardown_outcomes(
         teardown.lease.persona: (teardown.launch_outcome or "", teardown.launch_reason)
         for teardown in script.teardowns
     }
+
+
+def _scheduled(history: Any) -> list[str]:
+    return [
+        event.activity_task_scheduled_event_attributes.activity_type.name
+        for event in history.events
+        if event.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED
+    ]
 
 
 async def test_workflow_proves_the_pinned_base_contains_the_dispatched_spec(
@@ -402,3 +418,69 @@ async def test_kill_timeout_and_pre_agent_endings_reach_their_launches(
     ]
     assert pre_agent_teardown.launch_outcome == "pre_agent_failure"
     assert pre_agent_teardown.launch_reason == "authentication: session refused"
+@pytest.mark.parametrize(
+    "fixture_path",
+    OLD_REPLAY_FIXTURES,
+    ids=lambda path: path.name,
+)
+async def test_old_payload_histories_replay_without_current_identity_lookups(
+    fixture_path: Path,
+) -> None:
+    """Old histories decode additively and never schedule the new lookups."""
+    history = WorkflowHistory.from_json(
+        "old-181-payload", fixture_path.read_text()
+    )
+    names = _scheduled(history)
+    assert "prove_spec_revision" not in names
+    assert "run_judge" not in names
+
+    await Replayer(
+        workflows=[test_interpreter.EpicWorkflow],
+        workflow_runner=test_interpreter.UnsandboxedWorkflowRunner(),
+    ).replay_workflow(history)
+
+
+async def test_a_current_provenance_history_replays_without_git(
+    env: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The recorded proof result is replayed instead of re-running Git."""
+    root = tmp_path / "world"
+    repository = _git_repo(root)
+    snapshot = root / "snapshot"
+    source = snapshot / "specs"
+    source.joinpath("007-library-loans").mkdir(parents=True)
+    source.joinpath("007-library-loans/spec.md").write_bytes(SPEC_BYTES)
+    worktree = root / "worktrees" / test_interpreter.EPIC_ID / "us1"
+    _pinned_worktree(worktree, repository)
+    monkeypatch.setattr(test_interpreter, "WORKTREE_ROOT", str(root / "worktrees"))
+    monkeypatch.setattr(test_interpreter, "SPECS_ROOT", str(snapshot / "specs"))
+    original_criteria = test_interpreter.criteria_for
+    monkeypatch.setattr(
+        test_interpreter,
+        "criteria_for",
+        lambda node, scenarios=False: test_interpreter.replace(
+            original_criteria(node, scenarios=scenarios),
+            source_path=str(source.joinpath("007-library-loans/spec.md")),
+            source_sha256=FINGERPRINT,
+        ),
+    )
+    script = test_interpreter.ScriptedWorld(
+        {"us1": [passing()]},
+        client=env.client,
+        real_spec_proof=True,
+        spec_base_ref=_run_git(worktree, "rev-parse", "HEAD"),
+    )
+
+    status = await run_epic(env, script, graph=make_graph([make_node("us1", "US1")]))
+
+    assert test_interpreter.states(status) == {"us1": NodeState.MERGED}
+    history = await script.handle.fetch_history()
+    assert _scheduled(history).count("prove_spec_revision") == 1
+    before = len(script.calls)
+    await Replayer(
+        workflows=[test_interpreter.EpicWorkflow],
+        workflow_runner=test_interpreter.UnsandboxedWorkflowRunner(),
+    ).replay_workflow(history)
+    assert len(script.calls) == before
