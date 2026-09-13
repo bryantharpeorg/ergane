@@ -125,6 +125,9 @@ def resolve_spec_rollup(
             if story.node_id not in nodes:
                 nodes.append(story.node_id)
     selections = selections or {}
+    unknown_selections = sorted(set(selections) - set(nodes))
+    if unknown_selections:
+        raise RollupError(f"unknown selection target: {unknown_selections[0]}")
     for node_id in nodes:
         candidates_by_revision: dict[str, StoryRevision] = {}
         for execution in included:

@@ -321,6 +321,27 @@ def test_missing_child_packet_propagates_a_named_gap_while_complete_content_veri
     assert "stories/US3.zip" not in result.manifest["entries"]
 
 
+def test_selection_for_an_absent_story_is_named_rather_than_inferred(tmp_path: Path) -> None:
+    executions = ({
+        "execution_id": "epic-1",
+        "target": TARGET_A,
+        "spec_name": SPEC_NAME,
+        "spec_revision": SPEC_REVISION,
+        "spec_fingerprint": SPEC_FINGERPRINT,
+        "stories": (_story("US1", "landed", "a" * 64, provenance="observed", execution="epic-1"),),
+        "usage": (),
+    },)
+    with pytest.raises(RollupError, match="unknown selection target: US2"):
+        resolve_spec_rollup(
+            target=TARGET_A,
+            spec_name=SPEC_NAME,
+            spec_revision=SPEC_REVISION,
+            spec_fingerprint=SPEC_FINGERPRINT,
+            executions=executions,
+            selections={"US2": "missing"},
+        )
+
+
 def test_nested_packets_are_portable_and_checked_without_factory_state(tmp_path: Path) -> None:
     subject = "org/one:packet/US1"
     packet = _packet_bytes(subject, "landed")
