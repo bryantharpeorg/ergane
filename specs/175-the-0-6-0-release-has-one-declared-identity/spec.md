@@ -5,6 +5,8 @@ depends_on_landed:
   - 161-a-codex-worker-proves-its-deployment
   - 167-each-story-and-spec-keeps-an-audit-packet
   - 174-the-engine-upgrade-continuation-keeps-its-predecessor
+  - 180-subscription-ownership-reaches-every-release-boundary
+  - 181-an-audit-packet-keeps-one-frozen-execution
 ---
 
 # Feature Specification: the 0.6.0 release has one declared identity
@@ -28,9 +30,10 @@ or source resources may remain as compatibility/experimental material, but
 their presence is not a support claim. Deferred specs 178 and 179 own the work
 required before a future release can restore that claim.
 
-This ready spec remains blocked on held 161 subscription-deployment
-qualification and on 167's audit packets. It does not ready or dispatch 159 or
-161, name a private pilot, use a managed account, answer an escalation, promote
+This ready spec remains blocked on continuation 180, held 161
+subscription-deployment qualification, and 167's audit packets through
+immutable continuation 181. It does not ready or dispatch held 161, name a
+private pilot, use a managed account, answer an escalation, promote
 `main`, create or push `v0.6.0`, publish a package, or alter a live engine.
 Those are separate operator actions and qualifications. A landed story here is
 only a package release candidate on `ergane-buildout`.

@@ -95,8 +95,9 @@ Factory execution remains entirely non-publishing.
 7. **The tag is spent once.** The factory does not create or push `v0.6.0`.
 8. **Release notes are a claim surface.** Exclude private evidence, credentials,
    account identity, host paths and qualifications that did not happen.
-9. **Preserve the holds.** This spec depends on 161 and does not ready,
-   dispatch, authorize or qualify its private pilot.
+9. **Preserve the holds.** This spec depends on landed continuations 180 and 181
+   plus held 161; it does not ready, dispatch, authorize or qualify the private
+   pilot.
 10. **README is not the changelog.** Preserve the overview and onboarding flow;
     detailed delta prose belongs under `docs/releases/`.
 11. **Each slice owns its evidence.** Do not let one story accumulate all
