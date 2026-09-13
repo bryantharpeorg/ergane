@@ -12,6 +12,7 @@ import os
 import re
 import sqlite3
 import stat
+import tempfile
 import zipfile
 import zlib
 from contextlib import closing
@@ -23,8 +24,10 @@ from factory.attestation.journal import connect_readonly, read_launches, read_sc
 from factory.attestation.usage import read_usage_evidence
 from factory.verify.models import ArtifactType, GateArtifact, VerificationResult
 from factory.verify.store import connect_readonly, node_history
+from factory.attestation.rollup import SpecRollup, RollupError
 
 FORMAT = "ergane-attestation-story"
+SPEC_FORMAT = "ergane-attestation-spec"
 GENERATOR_VERSION = "1.0.0"
 MANIFEST_NAME = "manifest.json"
 DIGEST_NAME = "manifest.sha256"
@@ -76,6 +79,15 @@ class ExportResult(NamedTuple):
     @property
     def predecessor(self) -> str | None:
         return self.predecessor_revision
+
+
+class SpecExportResult(NamedTuple):
+    archive: Path
+    revision: str
+    content_digest: str
+    complete: bool
+    manifest: dict[str, object]
+    nested_bytes: dict[str, bytes]
 
 
 class PacketError(Exception):
@@ -510,6 +522,174 @@ def _atomic_archive_write(path: Path, data: bytes) -> None:
         raise
 
 
+def export_spec_rollup(
+    rollup: SpecRollup, *, output: Path | None = None, limits: ArchiveLimits | None = None
+) -> SpecExportResult:
+    """Build a portable spec archive from resolved, explicit nested packets."""
+    bounds = limits or ArchiveLimits()
+    contents: dict[str, bytes] = {}
+    completeness: dict[str, dict[str, str]] = {}
+    nested_bytes: dict[str, bytes] = {}
+    selected_revisions: dict[str, str] = {}
+    for story in rollup.selected_content:
+        name = f"stories/{story.node_id}.zip"
+        if story.packet_status == "missing" or story.packet_bytes is None:
+            completeness[name] = {"status": "missing", "reason": "selected story packet is absent"}
+            continue
+        if story.packet_digest != hashlib.sha256(story.packet_bytes).hexdigest():
+            raise RollupError(f"packet digest mismatch for {story.node_id}")
+        if story.packet_revision != story.revision_id:
+            raise RollupError(f"packet revision mismatch for {story.node_id}")
+        if len(story.packet_bytes) > bounds.max_artifact_bytes:
+            completeness[name] = {"status": "oversized", "reason": "packet is too large"}
+            continue
+        nested_bytes[name] = story.packet_bytes
+        contents[name] = story.packet_bytes
+        nested_manifest = _verify_nested_spec_packet(
+            story.packet_bytes,
+            story.node_id,
+            story.packet_revision or story.revision_id,
+            rollup.spec_revision,
+            rollup.spec_fingerprint,
+            bounds,
+        )
+        nested_complete = all(
+            item.get("status") == "included"
+            for item in nested_manifest.get("completeness", {}).values()
+        )
+        status = story.packet_status if nested_complete else "partial"
+        completeness[name] = {
+            "status": status,
+            "reason": f"landing provenance: {story.provenance}",
+        }
+        selected_revisions[story.node_id] = story.revision_id
+
+    report = _canonical({
+        "selected_content": [
+            {key: value for key, value in dataclasses.asdict(story).items() if key != "packet_bytes"}
+            for story in rollup.selected_content
+        ],
+        "predecessor_content": [
+            {key: value for key, value in dataclasses.asdict(story).items() if key != "packet_bytes"}
+            for story in rollup.predecessor_content
+        ],
+        "usage_history": [dataclasses.asdict(item) for item in rollup.usage_history],
+        "known_totals": rollup.known_totals,
+        "totals_complete": rollup.totals_complete,
+    })
+    contents[REPORT_NAME] = report
+    content_digest = hashlib.sha256(b"".join(contents[name] for name in sorted(contents))).hexdigest()
+    complete = not any(item["status"] != "included" for item in completeness.values()) and rollup.totals_complete
+    manifest: dict[str, object] = {
+        "schema_version": 1,
+        "format": SPEC_FORMAT,
+        "generator_version": GENERATOR_VERSION,
+        "target": rollup.target,
+        "spec_name": rollup.spec_name,
+        "spec_revision": rollup.spec_revision,
+        "spec_fingerprint": rollup.spec_fingerprint,
+        "included_executions": list(rollup.included_executions),
+        "excluded_executions": [list(item) for item in rollup.excluded_executions],
+        "selection_policy": dict(rollup.selections),
+        "selected_revisions": selected_revisions,
+        "content_digest": content_digest,
+        "completeness": completeness,
+        "entries": {
+            name: {
+                "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "selected_revision": next(
+                    (story.revision_id for story in rollup.selected_content if f"stories/{story.node_id}.zip" == name),
+                    None,
+                ),
+            }
+            for name, data in contents.items()
+        },
+    }
+    manifest_bytes = _canonical(manifest)
+    payload = io.BytesIO()
+    with zipfile.ZipFile(payload, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for name in [MANIFEST_NAME, DIGEST_NAME, *sorted(contents)]:
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o600 << 16
+            archive.writestr(
+                info,
+                manifest_bytes if name == MANIFEST_NAME
+                else hashlib.sha256(manifest_bytes).hexdigest().encode("ascii") if name == DIGEST_NAME
+                else contents[name],
+            )
+    archive_bytes = payload.getvalue()
+    if len(archive_bytes) > bounds.max_archive_bytes:
+        raise RollupError("spec archive is too large")
+    destination = output
+    if destination is None:
+        destination = Path("spec") / f"{content_digest}.zip"
+    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(destination.parent, 0o700)
+    _atomic_archive_write(destination, archive_bytes)
+    return SpecExportResult(destination, content_digest, content_digest, complete, manifest, nested_bytes)
+
+
+def verify_spec_rollup(
+    path: Path, *, limits: ArchiveLimits | None = None, strict: bool = False
+) -> dict[str, object]:
+    """Verify a spec archive and every nested packet without extraction or factory I/O."""
+    bounds = limits or ArchiveLimits()
+    manifest = verify_packet(path, limits=limits, strict=strict)
+    if manifest.get("format") == FORMAT:
+        return manifest
+    if manifest.get("format") != SPEC_FORMAT:
+        raise PacketError("unsupported spec packet format")
+    selected = manifest.get("selected_revisions")
+    if not isinstance(selected, dict) or not all(isinstance(value, str) for value in selected.values()):
+        raise PacketError("invalid selected revisions")
+    with zipfile.ZipFile(path, "r") as archive:
+        for node_id, revision in selected.items():
+            name = f"stories/{node_id}.zip"
+            if name not in archive.namelist():
+                raise PacketError(f"missing selected nested packet: {node_id}")
+            entry = manifest["entries"][name]
+            if not isinstance(entry, dict) or entry.get("sha256") != hashlib.sha256(archive.read(name)).hexdigest():
+                raise PacketError(f"nested packet digest mismatch: {node_id}")
+            if str(revision) != str(entry.get("selected_revision")):
+                raise PacketError(f"nested selected revision mismatch: {node_id}")
+            _verify_nested_spec_packet(
+                archive.read(name),
+                node_id,
+                str(revision),
+                str(manifest.get("spec_revision")),
+                str(manifest.get("spec_fingerprint")),
+                bounds,
+            )
+    return manifest
+
+
+def _verify_nested_spec_packet(
+    packet: bytes,
+    node_id: str,
+    selected_revision: str,
+    spec_revision: str,
+    spec_fingerprint: str,
+    bounds: ArchiveLimits,
+) -> dict[str, object]:
+    with tempfile.TemporaryDirectory(prefix="ergane-nested-packet-") as directory:
+        nested = Path(directory) / f"{node_id}.zip"
+        nested.write_bytes(packet)
+        try:
+            manifest = verify_packet(nested, limits=bounds)
+        except PacketError as error:
+            raise PacketError(f"invalid nested packet {node_id}: {error}") from error
+    if manifest.get("spec_revision") != spec_revision:
+        raise PacketError(f"nested spec revision mismatch: {node_id}")
+    if manifest.get("spec_fingerprint") != spec_fingerprint:
+        raise PacketError(f"nested spec fingerprint mismatch: {node_id}")
+    if manifest.get("content_revision") != selected_revision:
+        raise PacketError(f"nested packet revision mismatch: {node_id}")
+    return manifest
+
+
 def export_epic_packet(root: Path, target: str, epic_id: str, nodes: Sequence[Mapping[str, object]], *, limits: ArchiveLimits | None = None) -> ExportResult:
     bounds = limits or ArchiveLimits()
     parsed = Subject(target, epic_id, "_epic")
@@ -582,7 +762,7 @@ def verify_packet(
                 raise PacketError("manifest digest mismatch") from error
             if hashlib.sha256(manifest_bytes).hexdigest() != digest:
                 raise PacketError("manifest digest mismatch")
-            if manifest.get("schema_version") != 1 or manifest.get("format") != FORMAT:
+            if manifest.get("schema_version") != 1 or manifest.get("format") not in {FORMAT, SPEC_FORMAT}:
                 raise PacketError("unsupported packet format")
             entries = manifest.get("entries")
             if not isinstance(entries, dict):
