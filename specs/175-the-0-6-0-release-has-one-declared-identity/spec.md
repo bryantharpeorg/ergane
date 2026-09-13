@@ -7,6 +7,7 @@ depends_on_landed:
   - 174-the-engine-upgrade-continuation-keeps-its-predecessor
   - 180-subscription-ownership-reaches-every-release-boundary
   - 181-an-audit-packet-keeps-one-frozen-execution
+  - 186-the-local-gate-measures-only-its-own-residue
 ---
 
 # Feature Specification: the 0.6.0 release has one declared identity
