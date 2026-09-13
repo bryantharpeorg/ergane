@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import stat
+import shutil
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
@@ -292,6 +293,7 @@ class CredentialFinalization:
     result: Any = None
     retained_ownership: bool = False
     fence_error: str = ""
+    released_ownership: bool = False
 
 
 class CredentialFenceFailure(Exception):
@@ -338,6 +340,8 @@ async def finalize_current_candidate(
     result = inspect_candidate(candidate)
     if result is not None and hasattr(result, "__await__"):
         result = await result
+    if isinstance(result, CredentialFinalization):
+        return result
     return CredentialFinalization(
         candidate=candidate,
         result=result,
@@ -360,6 +364,254 @@ def quarantine_candidate(
         suffix += 1
     candidate_path.replace(target)
     return target
+
+
+@dataclass(frozen=True)
+class CredentialOwnerOutcome:
+    """The durable, redacted result of processing one candidate intent."""
+
+    action: str
+    generation: int
+    reason: str | None = None
+    path: Path | None = None
+
+
+class CodexCredentialOwner:
+    """Append intent and durable outcomes for one fenced credential candidate."""
+
+    def __init__(
+        self,
+        *,
+        owner_directory: Path,
+        declaration: CredentialDeclaration,
+        operator_uid: int | None,
+    ) -> None:
+        self.owner_directory = owner_directory
+        self.declaration = declaration
+        self.operator_uid = operator_uid
+
+    @property
+    def _journal_path(self) -> Path:
+        return self.owner_directory / "journal.jsonl"
+
+    def _events(self) -> list[dict[str, Any]]:
+        if not self._journal_path.exists():
+            return []
+        return [
+            json.loads(line)
+            for line in self._journal_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+
+    def _append_event(self, event: dict[str, Any]) -> None:
+        """Append one redacted event while the owner transaction is held."""
+        path = self._journal_path
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        existed = path.exists()
+        with path.open("a", encoding="utf-8") as journal:
+            if not existed:
+                os.fchmod(journal.fileno(), 0o600)
+            journal.write(json.dumps(event, sort_keys=True) + "\n")
+            journal.flush()
+            os.fsync(journal.fileno())
+
+    def _intent_candidate(self, intent_id: str) -> Path:
+        if not intent_id or Path(intent_id).name != intent_id:
+            raise ValueError("credential owner intent id must be a simple name")
+        return (
+            self.owner_directory
+            / "candidates"
+            / str(self.declaration.generation)
+            / intent_id
+            / "auth.json"
+        )
+
+    def _release_locked(self, lease: CredentialLease) -> None:
+        path = self.owner_directory / "active-lease.json"
+        if not path.exists():
+            return
+        active = json.loads(path.read_text(encoding="utf-8"))
+        if active.get("lease_id") != lease.lease_id:
+            raise ValueError("credential lease does not own this active use")
+        path.unlink()
+
+    async def finalize_intent(
+        self,
+        lease: CredentialLease,
+        intent_id: str,
+        candidate: CredentialCandidate,
+        *,
+        termination: str,
+        provider_rejected: bool = False,
+        now: datetime,
+    ) -> CredentialFinalization:
+        """Journal, validate, commit or quarantine, then release the lease."""
+        del now
+        durable_candidate = self._intent_candidate(intent_id)
+        durable_candidate.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _validate_private_root(self.owner_directory, self.operator_uid)
+        with exclusive_lock(self.owner_directory / "transaction", timeout_s=0):
+            events = self._events()
+            if not any(
+                event.get("kind") == "intent" and event.get("intent_id") == intent_id
+                for event in events
+            ):
+                self._append_event(
+                    {
+                        "kind": "intent",
+                        "intent_id": intent_id,
+                        "generation": candidate.generation,
+                        "candidate_sha256": (
+                            hashlib.sha256(candidate.path.read_bytes()).hexdigest()
+                        ),
+                        "termination": termination,
+                    }
+                )
+            if not durable_candidate.exists():
+                shutil.copyfile(candidate.path, durable_candidate)
+                durable_candidate.chmod(0o600)
+
+            outcome = next(
+                (
+                    event
+                    for event in events
+                    if event.get("intent_id") == intent_id
+                    and event.get("kind") in {"committed", "quarantined"}
+                ),
+                None,
+            )
+            if outcome is not None:
+                self._release_locked(lease)
+                result = CredentialOwnerOutcome(
+                    action=outcome["kind"],
+                    generation=outcome["generation"],
+                    reason=outcome.get("reason"),
+                    path=Path(outcome["path"]) if outcome.get("path") else None,
+                )
+                return CredentialFinalization(
+                    candidate=CredentialCandidate(
+                        durable_candidate, candidate.generation
+                    ),
+                    result=result,
+                    released_ownership=True,
+                )
+
+            observed = CredentialDeclaration(
+                owner_id=self.declaration.owner_id,
+                source_path=durable_candidate,
+                generation=candidate.generation,
+                provider_result=(
+                    CredentialProviderResult.REVOKED
+                    if provider_rejected
+                    else self.declaration.provider_result
+                ),
+            )
+            validation = validate_codex_credential(
+                observed, now=datetime.now(timezone.utc)
+            )
+            if not validation.admitted:
+                quarantine_directory = (
+                    self.owner_directory
+                    / "quarantine"
+                    / str(candidate.generation)
+                    / intent_id
+                )
+                quarantine_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+                quarantine_path = quarantine_directory / durable_candidate.name
+                durable_candidate.replace(quarantine_path)
+                self._append_event(
+                    {
+                        "kind": "quarantined",
+                        "intent_id": intent_id,
+                        "generation": candidate.generation,
+                        "reason": validation.refusal,
+                        "path": str(quarantine_path),
+                    }
+                )
+                self._release_locked(lease)
+                return CredentialFinalization(
+                    candidate=CredentialCandidate(
+                        quarantine_path, candidate.generation
+                    ),
+                    result=CredentialOwnerOutcome(
+                        action="quarantined",
+                        generation=candidate.generation,
+                        reason=validation.refusal,
+                        path=quarantine_path,
+                    ),
+                    released_ownership=True,
+                )
+
+            committed = self._commit_locked(intent_id, candidate, durable_candidate)
+            self._append_event(
+                {
+                    "kind": "committed",
+                    "intent_id": intent_id,
+                    "generation": candidate.generation,
+                    "candidate_sha256": hashlib.sha256(
+                        committed.read_bytes()
+                    ).hexdigest(),
+                }
+            )
+            self._release_locked(lease)
+            return CredentialFinalization(
+                candidate=CredentialCandidate(committed, candidate.generation),
+                result=CredentialOwnerOutcome(
+                    action="commit",
+                    generation=candidate.generation,
+                    path=committed,
+                ),
+                released_ownership=True,
+            )
+
+    def _current_generation(self) -> int | None:
+        generations = self.owner_directory / "generations"
+        if not generations.exists():
+            return None
+        candidates: list[int] = []
+        for path in generations.iterdir():
+            if not path.is_dir():
+                continue
+            try:
+                generation = int(path.name)
+            except ValueError:
+                continue
+            if (path / "committed.json").is_file():
+                candidates.append(generation)
+        return max(candidates) if candidates else None
+
+    def _commit_locked(
+        self,
+        intent_id: str,
+        candidate: CredentialCandidate,
+        durable_candidate: Path,
+    ) -> Path:
+        current = self._current_generation()
+        if current is not None and candidate.generation <= current:
+            raise ValueError(
+                "candidate generation is not newer than the committed owner"
+            )
+        generations = self.owner_directory / "generations"
+        generations.mkdir(mode=0o700, parents=True, exist_ok=True)
+        staging = generations / f".{candidate.generation}-{intent_id}"
+        if staging.exists():
+            shutil.rmtree(staging)
+        staging.mkdir(mode=0o700)
+        staged = staging / "auth.json"
+        shutil.copyfile(durable_candidate, staged)
+        staged.chmod(0o600)
+        marker = staging / "committed.json"
+        marker.write_text(
+            json.dumps(
+                {"generation": candidate.generation, "intent_id": intent_id},
+                sort_keys=True,
+            ),
+            encoding="utf-8",
+        )
+        marker.chmod(0o600)
+        target = generations / str(candidate.generation)
+        staging.replace(target)
+        return target / "auth.json"
 
 
 @dataclass(frozen=True)
