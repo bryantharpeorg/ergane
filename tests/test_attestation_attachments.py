@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from factory.attestation.archive import export_packet, read_manifest
-from factory.attestation.attachments import ATTACHMENT_CATEGORIES, attach_attachment
+from factory.attestation.attachments import ATTACHMENT_CATEGORIES, attach_attachment, read_attachment_events
 from factory.verify.factory_yaml import parse_factory_config
 from factory.verify.models import PacketPolicy
 from tests.test_attestation_lifecycle import seed_launch
@@ -42,7 +42,8 @@ def _manifest(**extra: object) -> str:
 
 
 def _input(delivery: str, category: str, *, subject_revision: str = "rev",
-           tested: str = "attempted-branch", relationship: str = "branch") -> dict[str, object]:
+           tested: str = "attempted-branch", relationship: str = "branch",
+           content: bytes = b"shared bytes\n") -> dict[str, object]:
     return {
         "subject": "org/repo:167/US3",
         "subject_revision": subject_revision,
@@ -52,7 +53,7 @@ def _input(delivery: str, category: str, *, subject_revision: str = "rev",
         "producer": "fixture-ci",
         "submitter": "ci-bot",
         "claimed_status": "pass",
-        "content_digest": hashlib.sha256(b"report bytes\n").hexdigest(),
+        "content_digest": hashlib.sha256(content).hexdigest(),
         "category": category,
         "relationship": relationship,
         "attempted_revision": "rev" if relationship in {"branch", "merge_group"} else None,
@@ -89,7 +90,7 @@ def test_categories_and_metadata_survive_export_without_interpretation(root: Pat
     expected = ("integration", "uat", "security", "code_quality", "sbom")
     for category in expected:
         (source / f"{category}.txt").write_bytes(b"report bytes\n")
-        attach_attachment(root / "attestation.db", _input(category, category),
+        attach_attachment(root / "attestation.db", _input(category, category, content=b"report bytes\n"),
                           (source / f"{category}.txt").read_bytes(), policy=_policy())
     assert set(ATTACHMENT_CATEGORIES) >= set(expected)
 
@@ -99,7 +100,7 @@ def test_categories_and_metadata_survive_export_without_interpretation(root: Pat
     with zipfile.ZipFile(archive) as packet:
         manifest = read_manifest(archive)
         for category in expected:
-            name = f"attachments/{category}/{category}.txt"
+            name = f"attachments/{category}/{category}"
             assert packet.read(name) == b"report bytes\n"
             entry = manifest["entries"][name]
             assert entry["sensitivity"] == "opaque"
@@ -112,45 +113,44 @@ def test_categories_and_metadata_survive_export_without_interpretation(root: Pat
 
 def test_branch_and_merge_group_relationships_are_distinct(root: Path, tmp_path: Path) -> None:
     attach_attachment(root / "attestation.db",
-                      _input("branch-run", "integration", tested="attempted-branch"),
+                      _input("branch-run", "integration", tested="attempted-branch", content=b"branch green\n"),
                       b"branch green\n", policy=_policy())
     attach_attachment(root / "attestation.db",
                       _input("merge-run", "integration", tested="merge-head",
-                             relationship="merge_group"),
+                             relationship="merge_group", content=b"merge green\n"),
                       b"merge green\n", policy=_policy())
     archive = tmp_path / "packet.zip"
     export_packet(root, "org/repo:167/US3", output=archive)
     manifest = read_manifest(archive)
-    branch = manifest["entries"]["attachments/integration/branch-run.txt"]["attachment"]
-    merge = manifest["entries"]["attachments/integration/merge-run.txt"]["attachment"]
+    branch = manifest["entries"]["attachments/integration/branch-run"]["attachment"]
+    merge = manifest["entries"]["attachments/integration/merge-run"]["attachment"]
     assert branch["tested_revision"] == "attempted-branch" and branch["relationship"] == "branch"
     assert merge["tested_revision"] == "merge-head" and merge["relationship"] == "merge_group"
     assert merge["attempted_revision"] == "rev"
 
 
 def test_attachment_refusals_and_idempotent_repeats(root: Path, tmp_path: Path) -> None:
-    valid = _input("repeat", "integration")
     data = b"repeat\n"
-    first = attach_attachment(root / "attestation.db", valid, data, policy=_policy())
+    valid = _input("repeat", "integration", content=data)
+    first = attach_attachment(root / "attestation.db", _input("repeat", "integration", content=data), data, policy=_policy())
     assert attach_attachment(root / "attestation.db", valid, data, policy=_policy()) == first
 
     changed = {**valid, "delivery_id": "repeat"}
     with pytest.raises(Exception, match="delivery conflict"):
-        attach_attachment(root / "attestation.db", changed, b"different\n", policy=_policy())
+        attach_attachment(root / "attestation.db", _input("repeat", "integration", content=b"different\n"), b"different\n", policy=_policy())
     with pytest.raises(Exception, match="content digest"):
-        attach_attachment(root / "attestation.db", {**valid, "delivery_id": "digest"},
-                          data, policy=_policy())
+        attach_attachment(root / "attestation.db", _input("digest", "integration", content=data) | {"content_digest": "0" * 64}, data, policy=_policy())
     with pytest.raises(Exception, match="unknown subject"):
-        attach_attachment(root / "attestation.db", {**valid, "subject": "org/repo:167/NOPE"},
+        attach_attachment(root / "attestation.db", _input("unknown", "integration", content=data) | {"subject": "org/repo:167/NOPE"},
                           data, policy=_policy())
     with pytest.raises(Exception, match="subject revision"):
-        attach_attachment(root / "attestation.db", {**valid, "subject_revision": "other"},
+        attach_attachment(root / "attestation.db", _input("mismatch", "integration", content=data) | {"subject_revision": "other"},
                           data, policy=_policy())
 
     original = tmp_path / "original.zip"
     export_packet(root, "org/repo:167/US3", output=original)
     original_bytes = original.read_bytes()
-    attach_attachment(root / "attestation.db", _input("late", "uat"), b"late\n", policy=_policy())
+    attach_attachment(root / "attestation.db", _input("late", "uat", content=b"late\n"), b"late\n", policy=_policy())
     export_packet(root, "org/repo:167/US3", output=tmp_path / "successor.zip")
     assert original.read_bytes() == original_bytes
 

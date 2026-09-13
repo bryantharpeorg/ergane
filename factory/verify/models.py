@@ -42,7 +42,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from functools import lru_cache
 from typing import Mapping, Sequence
@@ -298,19 +298,38 @@ class PacketPolicy:
     enabled: bool = False
     max_evidence_bytes: int = 64 * 1024
     max_attempts: int = 2
+    categories: tuple[str, ...] = ()
+    require_complete: bool = False
+    max_attachment_bytes: int = 8 * 1024 * 1024
+    max_total_attachment_bytes: int = 32 * 1024 * 1024
+    retention: str = "preserve"
 
 
 def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPolicy:
     if isinstance(policy, dict): policy = PacketPolicy(**policy)
     if type(policy.enabled) is not bool:
         raise ValueError("packet_enabled_type: packet policy enabled must be a boolean")
-    for name, value in (("max_evidence_bytes", policy.max_evidence_bytes), ("max_attempts", policy.max_attempts)):
+    if isinstance(policy.categories, list):
+        policy = replace(policy, categories=tuple(policy.categories))
+    for name, value in (("max_evidence_bytes", policy.max_evidence_bytes),
+                        ("max_attempts", policy.max_attempts),
+                        ("max_attachment_bytes", policy.max_attachment_bytes),
+                        ("max_total_attachment_bytes", policy.max_total_attachment_bytes)):
         if type(value) is not int:
             raise ValueError(f"packet_{name}_type: packet policy {name} must be a positive integer")
         if value <= 0:
             raise ValueError(f"packet_{name}_min: packet policy {name} must be a positive integer")
         if value > 2**31 - 1:
             raise ValueError(f"packet_{name}_max: packet policy {name} exceeds its finite ceiling")
+    for category in policy.categories:
+        if category not in {"integration", "uat", "security", "code_quality", "sbom", "coverage"}:
+            raise ValueError(f"packet_attachment_category: unknown attachment category {category}")
+    if type(policy.require_complete) is not bool:
+        raise ValueError("packet_require_complete_type: packet policy require_complete must be a boolean")
+    if policy.retention != "preserve" and not re.fullmatch(r"days:(?:[1-9][0-9]{0,7})", policy.retention):
+        raise ValueError("packet_retention: packet policy retention must be preserve or days:<positive integer>")
+    if policy.max_attachment_bytes > policy.max_total_attachment_bytes:
+        raise ValueError("packet_attachment_size_relation: max_attachment_bytes exceeds max_total_attachment_bytes")
     return policy
 
 

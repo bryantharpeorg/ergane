@@ -67,18 +67,18 @@ def test_documented_attachment_and_private_export_example(tmp_path: Path) -> Non
     output = tmp_path / "team-artifacts" / "packet.zip"
     export = parser.parse_args([
         "attestation", "export", "--root", str(root), "--subject", "team/repo:167/US1",
-        "--output", str(output), "--strict",
+        "--output", str(output), "--policy", str(manifest),
     ])
     assert run_cli(lambda: export.run(export)) == 0
     assert output.is_file() and output.read_bytes()
     manifest = read_manifest(output)
-    assert manifest["entries"]["attachments/integration/branch-report.txt"]["sha256"]
+    assert manifest["entries"]["attachments/integration/branch-report"]["sha256"]
     with zipfile.ZipFile(output) as packet:
-        assert packet.read("attachments/integration/branch-report.txt") == report.read_bytes()
+        assert packet.read("attachments/integration/branch-report") == report.read_bytes()
 
     missing = parser.parse_args([
         "attestation", "export", "--root", str(root), "--subject", "team/repo:167/US1",
-        "--output", str(tmp_path / "incomplete.zip"), "--strict",
+        "--output", str(tmp_path / "incomplete.zip"), "--policy", str(manifest),
         "--selector", "test:missing.txt:attempt:capture",
     ])
     assert run_cli(lambda: missing.run(missing)) == 1
@@ -91,6 +91,18 @@ def test_late_uat_refresh_selects_successor_and_preserves_predecessor(tmp_path: 
     parser = _parser()
     manifest = tmp_path / "ergane.yaml"
     manifest.write_text(_manifest())
+    old_archive = tmp_path / "old.zip"
+    old_result = export_packet(root, "team/repo:167/US1", output=old_archive)
+    story = StoryRevision("US1", old_result.content_revision, "content", "attempted", "run-1",
+                              packet_revision=old_result.content_revision,
+                              packet_digest=hashlib.sha256(old_archive.read_bytes()).hexdigest(),
+                          packet_bytes=old_archive.read_bytes())
+    old_rollup = resolve_spec_rollup(
+        target="team/repo", spec_name="spec", spec_revision="rev", spec_fingerprint="f" * 64,
+        executions=(EpicExecution("execution-1", "team/repo", "spec", "rev", "f" * 64, (story,)),),
+    )
+    export_spec_rollup(old_rollup, output=tmp_path / "old-rollup.zip")
+
     report = tmp_path / "uat.txt"
     report.write_bytes(b"later UAT evidence\n")
     attach = parser.parse_args([
@@ -104,13 +116,13 @@ def test_late_uat_refresh_selects_successor_and_preserves_predecessor(tmp_path: 
         "--landed-revision", "landed-1", "--file", str(report),
     ])
     assert run_cli(lambda: attach.run(attach)) == 0
-    old_archive = tmp_path / "old.zip"
-    old_result = export_packet(root, "team/repo:167/US1", output=old_archive)
     new_result = export_packet(root, "team/repo:167/US1", output=tmp_path / "new.zip")
     assert new_result.content_revision != old_result.content_revision
 
-    story = StoryRevision("US1", old_result.content_revision, "content", "attempted", "run-1")
-    successor = StoryRevision("US1", new_result.content_revision, "content-successor", "post-landing", "run-1")
+    successor = StoryRevision("US1", new_result.content_revision, "content-successor", "post-landing", "run-1",
+                              packet_revision=new_result.content_revision,
+                              packet_digest=hashlib.sha256((tmp_path / "new.zip").read_bytes()).hexdigest(),
+                              packet_bytes=(tmp_path / "new.zip").read_bytes())
     execution = EpicExecution("execution-1", "team/repo", "spec", "rev", "f" * 64, (story, successor))
     resolved = resolve_spec_rollup(
         target="team/repo", spec_name="spec", spec_revision="rev", spec_fingerprint="f" * 64,
@@ -122,7 +134,7 @@ def test_late_uat_refresh_selects_successor_and_preserves_predecessor(tmp_path: 
     assert [item["revision_id"] for item in result.manifest["predecessor_content"]] == [
         old_result.content_revision,
     ]
-    old_manifest = read_manifest(old_archive)
     new_manifest = read_manifest(tmp_path / "new.zip")
-    assert old_manifest["entries"]["attachments/uat/uat-report.txt"]["attachment"]["delivery_id"] == "uat-report"
-    assert new_manifest["entries"]["attachments/uat/uat-report.txt"]["sha256"]
+    old_manifest = read_manifest(old_archive)
+    assert "attachments/uat/uat-report" not in old_manifest["entries"]
+    assert new_manifest["entries"]["attachments/uat/uat-report"]["sha256"]

@@ -68,6 +68,31 @@ CREATE TABLE IF NOT EXISTS packet_records (packet_id TEXT PRIMARY KEY, target TE
     epic_id TEXT NOT NULL, node_id TEXT NOT NULL, subject TEXT NOT NULL, outcome TEXT NOT NULL,
     status TEXT NOT NULL CHECK(status IN ('pending', 'failed', 'completed')), evidence_id TEXT NOT NULL,
     reason TEXT NOT NULL, revision TEXT, archive_path TEXT, error TEXT);
+CREATE TABLE IF NOT EXISTS attachment_events (
+    ordinal INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_revision TEXT NOT NULL UNIQUE,
+    predecessor_revision TEXT,
+    subject TEXT NOT NULL,
+    target TEXT NOT NULL,
+    epic_id TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    subject_revision TEXT NOT NULL,
+    tested_revision TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    delivery_id TEXT NOT NULL,
+    producer TEXT NOT NULL,
+    submitter TEXT NOT NULL,
+    claimed_status TEXT NOT NULL,
+    content_sha256 TEXT NOT NULL,
+    category TEXT NOT NULL,
+    relationship TEXT NOT NULL,
+    attempted_revision TEXT,
+    landed_revision TEXT,
+    size INTEGER NOT NULL,
+    retention TEXT NOT NULL,
+    content BLOB NOT NULL,
+    UNIQUE(target, epic_id, node_id, delivery_id)
+);
 """
 
 

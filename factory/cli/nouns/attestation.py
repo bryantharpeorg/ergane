@@ -28,8 +28,10 @@ from factory.attestation.archive import (
     verify_packet,
     verify_spec_rollup,
 )
+from factory.attestation.attachments import attach_attachment
 from factory.cli.errors import EXIT_OK, OperatorError
 from factory.cli.nouns import Noun
+from factory.verify.factory_yaml import parse_factory_config
 
 
 def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
@@ -46,12 +48,32 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     show.add_argument("--revision")
     show.set_defaults(run=_show_command)
 
+    attach = verbs.add_parser("attach", help="attach local report bytes to a subject revision")
+    attach.add_argument("--root", type=Path, required=True)
+    attach.add_argument("--policy", type=Path, required=True)
+    attach.add_argument("--subject", required=True)
+    attach.add_argument("--subject-revision", required=True)
+    attach.add_argument("--tested-revision", required=True)
+    attach.add_argument("--run-id", required=True)
+    attach.add_argument("--delivery-id", required=True)
+    attach.add_argument("--producer", required=True)
+    attach.add_argument("--submitter", required=True)
+    attach.add_argument("--claimed-status", required=True)
+    attach.add_argument("--content-digest", required=True)
+    attach.add_argument("--category", required=True)
+    attach.add_argument("--relationship", required=True)
+    attach.add_argument("--attempted-revision")
+    attach.add_argument("--landed-revision")
+    attach.add_argument("--file", type=Path, required=True)
+    attach.set_defaults(run=_attach_command)
+
     export = verbs.add_parser("export", help="export one subject as a ZIP packet")
     export.add_argument("--root", type=Path, required=True)
     export.add_argument("--subject", required=True)
     export.add_argument("--output", type=Path, required=True)
     export.add_argument("--selector", action="append", default=[], metavar="GATE:PATH:DISPATCH:CAPTURE")
     export.add_argument("--strict", action="store_true")
+    export.add_argument("--policy", type=Path)
     export.set_defaults(run=_export_command)
 
     verify = verbs.add_parser("verify", help="verify an archive without extracting it")
@@ -85,6 +107,30 @@ def _show_command(args: argparse.Namespace) -> int:
     except PacketError as error:
         raise OperatorError(str(error)) from error
     print(json.dumps(document, indent=2, sort_keys=True))
+    return EXIT_OK
+
+
+def _attach_command(args: argparse.Namespace) -> int:
+    try:
+        policy = parse_factory_config(args.policy.read_text(encoding="utf-8")).packet_policy
+        record = attach_attachment(args.root / "attestation.db", {
+            "subject": args.subject,
+            "subject_revision": args.subject_revision,
+            "tested_revision": args.tested_revision,
+            "run_id": args.run_id,
+            "delivery_id": args.delivery_id,
+            "producer": args.producer,
+            "submitter": args.submitter,
+            "claimed_status": args.claimed_status,
+            "content_digest": args.content_digest,
+            "category": args.category,
+            "relationship": args.relationship,
+            "attempted_revision": args.attempted_revision,
+            "landed_revision": args.landed_revision,
+        }, args.file.read_bytes(), policy=policy)
+    except (OSError, ValueError) as error:
+        raise OperatorError(str(error)) from error
+    print(json.dumps(record.__dict__, indent=2, sort_keys=True))
     return EXIT_OK
 
 
@@ -190,9 +236,12 @@ def _export_command(args: argparse.Namespace) -> int:
             args.subject,
             output=args.output,
             selectors=selectors,
-            strict=args.strict,
+            strict=args.strict or (
+                parse_factory_config(args.policy.read_text(encoding="utf-8")).packet_policy.require_complete
+                if args.policy else False
+            ),
         )
-    except PacketError as error:
+    except (OSError, PacketError, ValueError) as error:
         raise OperatorError(str(error)) from error
     print(json.dumps(result._asdict(), indent=2, sort_keys=True, default=lambda value: getattr(value, "_asdict", lambda: str(value))()))
     return EXIT_OK
@@ -265,7 +314,7 @@ def _rollup_command(args: argparse.Namespace) -> int:
 
 NOUN = Noun(
     name="attestation",
-    summary="read and verify audit packets",
+    summary="attach, read, export, and verify audit packets",
     order=44,
     add_parser=add_attestation_parser,
 )
