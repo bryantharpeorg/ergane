@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import asdict
 import json
 import os
 from collections.abc import AsyncIterator
@@ -21,12 +22,15 @@ from factory.workgraph.codex_credential import (
     CredentialDeclaration,
     CredentialOwnerRoots,
 )
-from factory.workgraph.models import NodeState
-from factory.workgraph.workflow import EpicInput, EpicWorkflow
 from factory.escalation.question import QuestionWorkflow
 from factory.escalation.workflow import EscalationWorkflow
+from factory.config import Persona
+from factory.config import WriteScope
+from factory.workgraph.models import NodeState
+from factory.workgraph.workflow import EpicInput, EpicWorkflow
 from tests.test_interpreter import make_graph, make_node, passing
 from tests.test_interpreter import ScriptedWorld
+import tests.test_interpreter as interpreter
 
 
 TASK_QUEUE = "subscription-owner-kill"
@@ -98,6 +102,47 @@ def install_subscription_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Pat
     monkeypatch.setenv("ERGANE_PERSONAS_PATH", str(registry))
 
 
+def install_mixed_registry(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    registry = tmp_path / "mixed-personas.yaml"
+    registry.write_text(
+        "implementer:\n"
+        "  agent: claude-code\n"
+        "  model: test-subscription-alias\n"
+        "  fallback: null\n"
+        "  skills: []\n"
+        "  write_scope: worktree\n"
+        "  needs_worktree: true\n"
+        "  timeout: 60\n"
+        "  route: subscription\n"
+        "gateway:\n"
+        "  agent: claude-code\n"
+        "  model: test-gateway-alias\n"
+        "  fallback: null\n"
+        "  skills: []\n"
+        "  write_scope: worktree\n"
+        "  needs_worktree: true\n"
+        "  timeout: 60\n"
+        "  route: gateway\n",
+        encoding="utf-8",
+    )
+    interpreter.PERSONAS.update(
+        {
+            "gateway": Persona(
+                name="gateway",
+                agent="claude-code",
+                model="test-gateway-alias",
+                fallback=None,
+                skills=(),
+                write_scope=WriteScope.WORKTREE,
+                needs_worktree=True,
+                timeout_s=60,
+                route="gateway",
+            ),
+        }
+    )
+    monkeypatch.setenv("ERGANE_PERSONAS_PATH", str(registry))
+
+
 def declaration(
     root: Path,
 ) -> tuple[CredentialOwnerRoots, CredentialDeclaration, Path]:
@@ -142,6 +187,16 @@ async def hold_owner(
 def subscription_graph(graph_epic_id: str):
     return make_graph(
         nodes=[make_node("codex-node", "US1")],
+        epic_id=graph_epic_id,
+    )
+
+
+def mixed_graph(graph_epic_id: str):
+    return make_graph(
+        nodes=[
+            make_node("subscription-node", "US1"),
+            make_node("gateway-node", "US1", persona="gateway"),
+        ],
         epic_id=graph_epic_id,
     )
 
@@ -290,5 +345,87 @@ async def test_kill_immediately_after_busy_has_the_same_pre_attempt_stop(
         assert BUSY_CALLS == [graph_epic_id]
         assert RELEASE_CALLS == []
         assert active.read_bytes() == original_lease
+    finally:
+        await roots.release(held, owner_directory=owner)
+
+
+async def test_gateway_work_continues_while_subscription_owner_is_busy(
+    environment: WorkflowEnvironment,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_mixed_registry(monkeypatch, tmp_path)
+    graph_epic_id = "epic-180-mixed-progress"
+    script = ScriptedWorld(
+        {
+            "subscription-node": [passing()],
+            "gateway-node": [passing()],
+        },
+        client=environment.client,
+    )
+    roots, owned, owner = declaration(owner_state(tmp_path))
+    held = await hold_owner(roots, owned, owner)
+    active = owner / "active-lease.json"
+    original_lease = active.read_bytes()
+    handle = await environment.client.start_workflow(
+        EpicWorkflow.run,
+        EpicInput(
+            graph=mixed_graph(graph_epic_id),
+            proxy_url="http://gateway.test",
+            halt_after_pass=True,
+            max_concurrent_nodes=2,
+            codex_owner=owner_input(tmp_path, graph_epic_id),
+            deployment_shape="test-shape",
+        ),
+        id=graph_epic_id,
+        task_queue=TASK_QUEUE,
+    )
+    worker = Worker(
+        environment.client,
+        task_queue=TASK_QUEUE,
+        workflows=[EpicWorkflow, EscalationWorkflow, QuestionWorkflow],
+        activities=[*script.activities(), observed_admit_codex_owner, observed_release_codex_owner],
+        workflow_runner=UnsandboxedWorkflowRunner(),
+        max_heartbeat_throttle_interval=timedelta(seconds=5),
+        default_heartbeat_throttle_interval=timedelta(seconds=5),
+    )
+    try:
+        async with worker:
+            for _ in range(200):
+                status = await handle.query(EpicWorkflow.epic_status)
+                if (
+                    "gateway-node" in status.nodes
+                    and status.nodes["gateway-node"].state == NodeState.PASSED
+                ):
+                    break
+                await asyncio.sleep(0.01)
+            else:
+                raise AssertionError(f"gateway never passed; status={status}")
+            gateway_before_kill = status
+            await handle.signal(EpicWorkflow.kill_epic)
+            final_status = await handle.result()
+
+        assert gateway_before_kill.nodes["gateway-node"].state == NodeState.PASSED
+        assert final_status.nodes["subscription-node"].state == NodeState.KILLED
+        assert BUSY_CALLS
+        assert RELEASE_CALLS == []
+        assert active.read_bytes() == original_lease
+        assert not (owner / "candidates").exists()
+        for key_request in script.key_requests:
+            if key_request.node_id != "gateway-node":
+                continue
+            payload = json.dumps(asdict(key_request), default=str)
+            assert key_request.route == "gateway"
+            assert OWNER_ID not in payload
+            assert str(owner) not in payload
+            assert "candidates" not in payload
+        for attempt in script.attempts:
+            if attempt.node_id != "gateway-node":
+                continue
+            payload = json.dumps(asdict(attempt), default=str)
+            assert attempt.route == "gateway"
+            assert OWNER_ID not in payload
+            assert str(owner) not in payload
+            assert "candidates" not in payload
     finally:
         await roots.release(held, owner_directory=owner)
