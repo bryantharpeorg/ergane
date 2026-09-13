@@ -1439,6 +1439,77 @@ def test_linked_worktree_reads_the_declared_landing_branch_without_fetching(
     assert "read without fetching" in header
 
 
+def test_a_valid_repository_with_an_unreadable_branch_degrades_visibly(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed branch read is conservative evidence, not a command failure.
+
+    The repository itself is valid, so discovery has done its job. What cannot
+    be read is the branch declaration; the basis must say so and must not call
+    any landings observed.
+    """
+    repo = _repo_with_corpus(tmp_path, land=True)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        status_module,
+        "landing_branch",
+        lambda repo_path: (_ for _ in ()).throw(
+            OSError("cannot read symbolic ref HEAD")
+        ),
+    )
+    bare_floor(fake_temporal)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert "attestation only — cannot read landing branch:" in header
+    assert "cannot read symbolic ref HEAD" in header
+    assert "landings on" not in header
+    assert f"blocked by: {RUNNING_SPEC} [attestation only]" in section(
+        result.stdout, "queue"
+    )
+
+
+def test_a_valid_repository_with_an_unreadable_head_degrades_visibly(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed head read is conservative evidence, not a command failure.
+
+    The branch can be named, but its landing head cannot. The basis stays
+    attestation-only and names the read failure instead of inventing a landing.
+    """
+    repo = _repo_with_corpus(tmp_path, land=True)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        status_module,
+        "_landing_head",
+        lambda repo_path, branch, fetch: (_ for _ in ()).throw(
+            RuntimeError("cannot resolve landing head")
+        ),
+    )
+    bare_floor(fake_temporal)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert "attestation only — cannot read branch main:" in header
+    assert "cannot resolve landing head" in header
+    assert "landings on" not in header
+    assert f"blocked by: {RUNNING_SPEC} [attestation only]" in section(
+        result.stdout, "queue"
+    )
+
+
 # ============================================================================
 # 052 T001 / US1-S1 — a query the workflow refuses degrades one reading
 # ============================================================================
