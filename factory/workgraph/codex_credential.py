@@ -376,6 +376,16 @@ class CredentialOwnerOutcome:
     path: Path | None = None
 
 
+@dataclass(frozen=True)
+class CredentialRecovery:
+    """The durable generation recovery selected and the intents it closed."""
+
+    generation: int
+    path: Path
+    released_ownership: bool
+    quarantined: tuple[str, ...] = ()
+
+
 class CodexCredentialOwner:
     """Append intent and durable outcomes for one fenced credential candidate."""
 
@@ -421,7 +431,7 @@ class CodexCredentialOwner:
         return (
             self.owner_directory
             / "candidates"
-            / str(self.declaration.generation)
+            / "pending"
             / intent_id
             / "auth.json"
         )
@@ -452,6 +462,43 @@ class CodexCredentialOwner:
         _validate_private_root(self.owner_directory, self.operator_uid)
         with exclusive_lock(self.owner_directory / "transaction", timeout_s=0):
             events = self._events()
+            if not durable_candidate.exists():
+                shutil.copyfile(candidate.path, durable_candidate)
+                durable_candidate.chmod(0o600)
+            current = self._current_generation()
+            if current is not None and candidate.generation <= current:
+                quarantine_directory = (
+                    self.owner_directory
+                    / "quarantine"
+                    / str(candidate.generation)
+                    / intent_id
+                )
+                quarantine_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+                quarantine_path = quarantine_directory / durable_candidate.name
+                durable_candidate.replace(quarantine_path)
+                reason = "candidate generation is not newer than the committed owner"
+                self._append_event(
+                    {
+                        "kind": "quarantined",
+                        "intent_id": intent_id,
+                        "generation": candidate.generation,
+                        "reason": reason,
+                        "path": str(quarantine_path),
+                    }
+                )
+                self._release_locked(lease)
+                return CredentialFinalization(
+                    candidate=CredentialCandidate(
+                        quarantine_path, candidate.generation
+                    ),
+                    result=CredentialOwnerOutcome(
+                        action="quarantined",
+                        generation=candidate.generation,
+                        reason=reason,
+                        path=quarantine_path,
+                    ),
+                    released_ownership=True,
+                )
             if not any(
                 event.get("kind") == "intent" and event.get("intent_id") == intent_id
                 for event in events
@@ -467,10 +514,6 @@ class CodexCredentialOwner:
                         "termination": termination,
                     }
                 )
-            if not durable_candidate.exists():
-                shutil.copyfile(candidate.path, durable_candidate)
-                durable_candidate.chmod(0o600)
-
             outcome = next(
                 (
                     event
@@ -612,6 +655,72 @@ class CodexCredentialOwner:
         target = generations / str(candidate.generation)
         staging.replace(target)
         return target / "auth.json"
+
+    async def recover(self, seed_path: Path | None, *, now: datetime) -> CredentialRecovery:
+        """Close interrupted intents and select the newest locally valid owner."""
+        del now
+        _validate_private_root(self.owner_directory, self.operator_uid)
+        quarantined: list[str] = []
+        with exclusive_lock(self.owner_directory / "transaction", timeout_s=0):
+            events = self._events()
+            outcomes = {
+                event.get("intent_id")
+                for event in events
+                if event.get("kind") in {"committed", "quarantined"}
+            }
+            for event in events:
+                intent_id = event.get("intent_id")
+                if event.get("kind") != "intent" or intent_id in outcomes:
+                    continue
+                candidate = self._intent_candidate(intent_id)
+                if not candidate.exists():
+                    self._append_event(
+                        {
+                            "kind": "quarantined",
+                            "intent_id": intent_id,
+                            "generation": event.get("generation", 0),
+                            "reason": "intent candidate was missing after a crash",
+                            "path": None,
+                        }
+                    )
+                    outcomes.add(intent_id)
+                    quarantined.append(intent_id)
+                    continue
+                self._append_event(
+                    {
+                        "kind": "quarantined",
+                        "intent_id": intent_id,
+                        "generation": event.get("generation", 0),
+                        "reason": "interrupted intent requires a fresh fenced attempt",
+                        "path": str(candidate),
+                    }
+                )
+                outcomes.add(intent_id)
+                quarantined.append(intent_id)
+            generation = self._current_generation()
+            if generation is not None:
+                path = self.owner_directory / "generations" / str(generation) / "auth.json"
+            elif seed_path is not None and seed_path.is_file():
+                generation = self.declaration.generation
+                path = seed_path
+            else:
+                raise ValueError("credential owner recovery has no generation or seed")
+            active_path = self.owner_directory / "active-lease.json"
+            if active_path.exists():
+                active = json.loads(active_path.read_text(encoding="utf-8"))
+                self._release_locked(
+                    CredentialLease(
+                        owner_id=self.declaration.owner_id,
+                        host_id=active.get("host_id", ""),
+                        lease_id=active.get("lease_id", ""),
+                    )
+                )
+            return CredentialRecovery(
+                generation=generation,
+                path=path,
+                released_ownership=not active_path.exists(),
+                quarantined=tuple(quarantined),
+            )
 
 
 @dataclass(frozen=True)
