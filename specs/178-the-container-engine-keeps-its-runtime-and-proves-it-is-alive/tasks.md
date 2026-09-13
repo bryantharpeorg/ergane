@@ -104,7 +104,7 @@ Temporal or the active native worker.
 - [ ] T032 [US8] Run focused diagnostics/docs regressions and the full gate;
       record the final diff bound and public secret/path sweep.
 
-## Operator release qualification after landing
+## Operator qualification after future scheduling and landing
 
 - [ ] T033 Select an exact final candidate and a uniquely owned isolated
       container environment; inventory ownership before any lifecycle action.

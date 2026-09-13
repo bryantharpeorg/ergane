@@ -136,7 +136,8 @@ Each story runs focused tests first and the declared full gate, records compact
 red/green evidence and stays below 64 KiB. Independent qualification uses a
 detached exact-head candidate to parse both generated projects with Compose,
 inspect the built image environment and identity, and exercise all captured
-failure matrices. After the final 0.6 image exists, the operator must use a
-uniquely owned isolated container environment to perform clean install, drained
-upgrade, rollback, nested-bwrap launch, service crash and post-rollback checks.
-No shared daemon lifecycle or image cleanup is implied by this plan.
+failure matrices. After a future container-support release candidate exists,
+the operator must use a uniquely owned isolated container environment to
+perform clean install, drained upgrade, rollback, nested-bwrap launch, service
+crash and post-rollback checks. This qualification is not part of 0.6.0. No
+shared daemon lifecycle or image cleanup is implied by this plan.

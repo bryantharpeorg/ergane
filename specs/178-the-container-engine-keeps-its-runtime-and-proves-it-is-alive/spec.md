@@ -1,5 +1,5 @@
 ---
-state: ready
+state: deferred
 depends_on_landed:
   - 174-the-engine-upgrade-continuation-keeps-its-predecessor
 fixes:
@@ -20,6 +20,11 @@ fixes:
 
 ## Provenance and boundary
 
+On 2026-09-13 the operator removed Docker/container support from the 0.6.0
+release boundary to ship the client-neutral package sooner. This continuation
+is preserved for a later container-support release, but it is not a 0.6.0
+dependency and MUST NOT be dispatched merely to qualify or publish 0.6.0.
+
 Spec 174 repaired the upgrade transaction itself: exact-repository retention,
 pre-stop predecessor identity, persistent requested-image selection and atomic
 ownership refusal are landed and independently qualified at `69fc9a7`. A
@@ -31,7 +36,8 @@ security options without the measured nested-bwrap `systempaths=unconfined`
 requirement, and port-only readiness wording that can call a dead container
 running.
 
-This draft gives those still-current mechanisms new immutable work. It does not
+This deferred continuation gives those still-current mechanisms new immutable
+work. It does not
 rerun spec 166 or 174, use the shared Docker daemon, start or stop a container,
 touch the live native worker, inspect a real credential, enable a subscription
 route, change Ollama/gateway/model settings, or publish an image. Factory gates
