@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
 
 from factory.attestation.journal import connect_readonly, read_launches, read_scoring_evaluations
+from factory.attestation.attachments import read_attachment_content, read_attachment_events
 from factory.attestation.usage import read_usage_evidence
 from factory.verify.models import ArtifactType, GateArtifact, VerificationResult
 from factory.verify.store import connect_readonly, node_history
@@ -356,6 +357,7 @@ def export_packet(
     *,
     output: Path | None = None,
     selectors: Sequence[Identity | tuple[str, str, str, str]] = (),
+    required_categories: Sequence[str] = (),
     limits: ArchiveLimits | None = None,
     strict: bool = False,
 ) -> ExportResult:
@@ -429,6 +431,34 @@ def export_packet(
                     item = Item(identity, "included", reason, sensitivity, name)
         items.append(item)
 
+    attachments = read_attachment_events(journal, subject)
+    attachment_metadata: dict[str, dict[str, object]] = {}
+    for attachment in attachments:
+        identity = Identity("attachment", attachment.category, "", attachment.event_revision)
+        data = read_attachment_content(journal, attachment.event_revision)
+        if hashlib.sha256(data).hexdigest() != attachment.content_sha256:
+            raise PacketError(f"attachment digest mismatch: {attachment.delivery_id}")
+        total += len(data)
+        if len(data) > bounds.max_artifact_bytes or total > bounds.max_total_bytes:
+            item = Item(identity, "oversized", "attachment exceeds archive bounds", "opaque")
+        else:
+            name = ATTACHMENT_PREFIX + _safe_component(
+                attachment.category, "attachment category"
+            ) + "/" + _safe_component(
+                attachment.delivery_id, "attachment delivery ID"
+            )
+            if name in used_names:
+                raise PacketError(f"duplicate archive name: {name}")
+            contents[name] = data
+            used_names.add(name)
+            item = Item(identity, "included", "accepted local report bytes", "opaque", name)
+            attachment_metadata[name] = dataclasses.asdict(attachment)
+        items.append(item)
+
+    for category in sorted(set(required_categories) - {attachment.category for attachment in attachments}):
+        identity = Identity("attachment", category, "", "missing")
+        items.append(Item(identity, "missing", "category selected by packet policy is absent", "opaque"))
+
     incomplete = [item for item in items if item.status != "included"]
     if strict and incomplete:
         raise PacketError("packet is incomplete: " + "; ".join(f"{item.identity.key()}={item.status}" for item in incomplete))
@@ -438,6 +468,15 @@ def export_packet(
         for item in items
     }
     report = _report(root, parsed, results, selected_launches, evaluations, items).encode("utf-8")
+    attachment_lines = [
+        f"- `{_redact(attachment.delivery_id)}` category `{_redact(attachment.category)}`"
+        f" relationship `{_redact(attachment.relationship)}` tested `{_redact(attachment.tested_revision)}`"
+        f" producer `{_redact(attachment.producer)}` submitter `{_redact(attachment.submitter)}`"
+        f" claimed `{_redact(attachment.claimed_status)}`"
+        for attachment in attachments
+    ]
+    if attachment_lines:
+        report = report.rstrip(b"\n") + b"\n\n## Team attachments\n\n" + "\n".join(attachment_lines).encode("utf-8") + b"\n"
     contents[REPORT_NAME] = report
     entry_data = {
         name: {
@@ -445,6 +484,7 @@ def export_packet(
             "sha256": hashlib.sha256(data).hexdigest(),
             "identity": next((item.identity._asdict() for item in items if item.archive_name == name), None),
             "sensitivity": next((item.sensitivity for item in items if item.archive_name == name), "text"),
+            "attachment": attachment_metadata.get(name),
         }
         for name, data in contents.items()
     }
@@ -528,6 +568,7 @@ def export_spec_rollup(
     """Build a portable spec archive from resolved, explicit nested packets."""
     bounds = limits or ArchiveLimits()
     contents: dict[str, bytes] = {}
+    attachment_metadata: dict[str, dict[str, object]] = {}
     completeness: dict[str, dict[str, str]] = {}
     nested_bytes: dict[str, bytes] = {}
     selected_revisions: dict[str, str] = {}
@@ -592,6 +633,10 @@ def export_spec_rollup(
         "excluded_executions": [list(item) for item in rollup.excluded_executions],
         "selection_policy": dict(rollup.selections),
         "selected_revisions": selected_revisions,
+        "predecessor_content": [
+            {key: value for key, value in dataclasses.asdict(story).items() if key != "packet_bytes"}
+            for story in rollup.predecessor_content
+        ],
         "content_digest": content_digest,
         "completeness": completeness,
         "entries": {
@@ -789,6 +834,10 @@ def verify_packet(
                 data = archive.read(name, pwd=None)
                 if len(data) != entry.get("size") or hashlib.sha256(data).hexdigest() != entry.get("sha256"):
                     raise PacketError(f"entry digest mismatch: {name}")
+                attachment = entry.get("attachment")
+                if attachment is not None:
+                    if not isinstance(attachment, dict) or attachment.get("content_sha256") != entry.get("sha256") or attachment.get("size") != len(data):
+                        raise PacketError(f"attachment metadata mismatch: {name}")
                 payload[name] = data
             digest = hashlib.sha256(b"".join(payload[name] for name in sorted(payload))).hexdigest()
             if digest != manifest.get("content_digest"):
