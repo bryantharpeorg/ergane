@@ -15,7 +15,7 @@ import os
 import stat
 import shutil
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from pathlib import Path
@@ -632,9 +632,13 @@ class CodexCredentialOwner:
             )
 
     def _current_generation(self) -> int | None:
+        generations = self._committed_generations()
+        return generations[0] if generations else None
+
+    def _committed_generations(self) -> list[int]:
         generations = self.owner_directory / "generations"
         if not generations.exists():
-            return None
+            return []
         candidates: list[int] = []
         for path in generations.iterdir():
             if not path.is_dir():
@@ -645,7 +649,7 @@ class CodexCredentialOwner:
                 continue
             if (path / "committed.json").is_file():
                 candidates.append(generation)
-        return max(candidates) if candidates else None
+        return sorted(candidates, reverse=True)
 
     def _promoted_intent_locked(
         self, intent_id: str, generation: int
@@ -731,10 +735,47 @@ class CodexCredentialOwner:
                 )
                 outcomes.add(intent_id)
                 quarantined.append(intent_id)
-            generation = self._current_generation()
-            if generation is not None:
+            rejected = {
+                event.get("generation")
+                for event in events
+                if event.get("kind") == "provider-rejected"
+            }
+            selected: tuple[int, Path] | None = None
+            for generation in self._committed_generations():
+                if generation in rejected:
+                    continue
                 path = self.owner_directory / "generations" / str(generation) / "auth.json"
+                validation = validate_codex_credential(
+                    replace(self.declaration, source_path=path, generation=generation),
+                    now=datetime.now(timezone.utc),
+                )
+                if validation.admitted:
+                    selected = (generation, path)
+                    break
+                quarantine_directory = self.owner_directory / "quarantine" / str(generation)
+                quarantine_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+                target = quarantine_directory / "generation"
+                if target.exists():
+                    shutil.rmtree(target)
+                (self.owner_directory / "generations" / str(generation)).replace(target)
+                self._append_event(
+                    {
+                        "kind": "quarantined",
+                        "intent_id": f"recovery-{generation}",
+                        "generation": generation,
+                        "reason": validation.refusal,
+                        "path": str(target / "auth.json"),
+                    }
+                )
+                quarantined.append(f"recovery-{generation}")
+            if selected is not None:
+                generation, path = selected
             elif seed_path is not None and seed_path.is_file():
+                seed_validation = validate_codex_credential(
+                    self.declaration, now=datetime.now(timezone.utc)
+                )
+                if not seed_validation.admitted:
+                    raise ValueError(seed_validation.refusal or "seed is not locally valid")
                 generation = self.declaration.generation
                 path = seed_path
             else:

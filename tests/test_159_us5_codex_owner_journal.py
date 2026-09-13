@@ -305,6 +305,53 @@ async def test_stale_candidate_is_quarantined_and_retains_generation(
     assert not (owner.owner_directory / "active-lease.json").exists()
 
 
+async def test_recovery_skips_provider_rejected_newest_generation(
+    tmp_path: Path,
+) -> None:
+    """Durable provider status, not file structure, selects recovery."""
+    owner, lease = await owner_for(tmp_path)
+    await commit_generation(owner, lease, "generation-1", managed_auth(), 1)
+    await commit_generation(owner, lease, "generation-2", managed_auth(), 2)
+    owner._append_event(
+        {
+            "kind": "provider-rejected",
+            "intent_id": "generation-2-attempt",
+            "generation": 2,
+        }
+    )
+
+    recovery = await owner.recover(None, now=NOW)
+
+    assert recovery.generation == 1
+    assert recovery.path == owner.owner_directory / "generations" / "1" / "auth.json"
+
+
+async def test_recovery_quarantines_malformed_newest_generation(
+    tmp_path: Path,
+) -> None:
+    """Recovery scans backward and quarantines an invalid committed generation."""
+    owner, lease = await owner_for(tmp_path)
+    await commit_generation(owner, lease, "generation-1", managed_auth(), 1)
+    await commit_generation(owner, lease, "generation-2", managed_auth(), 2)
+    generation = owner.owner_directory / "generations" / "3"
+    generation.mkdir(mode=0o700)
+    (generation / "auth.json").write_bytes(b"{not-json")
+    marker = generation / "committed.json"
+    marker.write_text(
+        json.dumps({"generation": 3, "intent_id": "generation-3"}),
+        encoding="utf-8",
+    )
+
+    recovery = await owner.recover(None, now=NOW)
+
+    assert recovery.generation == 2
+    assert recovery.path == owner.owner_directory / "generations" / "2" / "auth.json"
+    quarantined = list((owner.owner_directory / "quarantine" / "3").iterdir())
+    assert len(quarantined) == 1
+    assert (quarantined[0] / "auth.json").read_bytes() == b"{not-json"
+    assert not generation.exists()
+
+
 @pytest.mark.parametrize("termination", ["normal", "failure", "timeout", "cancelled"])
 async def test_fenced_candidate_promotes_before_release(
     tmp_path: Path,
