@@ -94,7 +94,7 @@ from factory.cli.promotion import (
 )
 from factory.config import ConfigError, Persona, WriteScope, load_personas
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
-from factory.verify.factory_yaml import FactoryConfigError, load_loop_config
+from factory.verify.factory_yaml import FactoryConfigError, load_loop_config, load_packet_policy
 from factory.notify.service import (
     DEFAULT_TEMPORAL_ADDRESS,
     DEFAULT_TEMPORAL_NAMESPACE,
@@ -117,6 +117,7 @@ from factory.verify.models import (
     EscalationRecord,
     GateStatus,
     OutputCheck,
+    PacketPolicy,
     QuestionRecord,
     VerificationConfig,
     VerificationResult,
@@ -897,6 +898,7 @@ def start_command(args: argparse.Namespace) -> int:
 
     try:
         config, verify_order, diff_refusal_bytes = load_loop_config(graph.target_repo)
+        packet_policy = load_packet_policy(graph.target_repo)
     except FactoryConfigError as exc:
         raise OperatorError(
             f"preflight: manifest: [{exc.rule}] {exc.problem}"
@@ -919,6 +921,7 @@ def start_command(args: argparse.Namespace) -> int:
             landing_config=landing_config,
             landing_overrides=landing_overrides,
             halt_after_pass=halt_after_pass,
+            packet_policy=packet_policy,
         )
     )
 
@@ -964,6 +967,7 @@ async def _start_epic(
     landing_config: LandingConfig | None = None,
     landing_overrides: tuple[str, ...] = (),
     halt_after_pass: bool = False,
+    packet_policy: PacketPolicy = PacketPolicy(),
 ) -> int:
     client = await _connect()
 
@@ -996,7 +1000,6 @@ async def _start_epic(
         # nothing: the model's own defaults decide, spelled in exactly one place
         # (`factory/mergequeue/models.py:390-400`).
         landing_config = LandingConfig()
-
     # 156 US1 (FR-001): the refusal stands between preflight and dispatch. A
     # worker running code the tree has moved past wedges the epic's first
     # workflow task in retry, so the epic is not started — the CLI says which
@@ -1045,6 +1048,7 @@ async def _start_epic(
                 # 092-US2 (FR-004): the target repo's declared diff ceiling,
                 # pinned from the manifest this command just read.
                 diff_refusal_bytes=diff_refusal_bytes,
+                packet_policy=packet_policy,
             ),
             id=epic_workflow_id,
             task_queue=TASK_QUEUE,

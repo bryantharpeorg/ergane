@@ -1,0 +1,5 @@
+$ pytest -q tests/test_attestation_lifecycle.py -k kill_landing
+PASSED
+$ python trace-driver
+trace: teardown,collect,remove,finalize
+retry: completed merged cb2447ed6cce8170; model calls 23=23

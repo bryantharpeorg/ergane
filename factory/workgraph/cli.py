@@ -35,7 +35,7 @@ from factory.mergequeue.models import LandingConfig
 from factory.usage.litellm_client import LiteLLMClient
 from factory.usage.models import UsageSnapshot
 from factory.verify.criteria import parse_spec
-from factory.verify.models import RequirementKind
+from factory.verify.models import PacketPolicy, RequirementKind
 from factory.workgraph.delta import DeltaResult, derive_delta
 from factory.workgraph.derive import DerivationError, derive_workgraph
 from factory.workgraph.landed import (
@@ -660,6 +660,7 @@ async def _start_epic(
     landing_config: LandingConfig | None = None,
     landing_overrides: tuple[str, ...] = (),
     halt_after_pass: bool = False,
+    packet_policy: PacketPolicy = PacketPolicy(),
 ) -> int:
     client = await _connect()
 
@@ -680,7 +681,6 @@ async def _start_epic(
 
     if landing_config is None:
         landing_config = LandingConfig()
-
     epic_workflow_id = workflow_id(graph.epic_id)
     try:
         await client.start_workflow(
@@ -695,6 +695,7 @@ async def _start_epic(
                 landing_overrides=landing_overrides,
                 # 109-US3: halting mode stops at PASSED and never attempts to land.
                 halt_after_pass=halt_after_pass,
+                packet_policy=packet_policy,
             ),
             id=epic_workflow_id,
             task_queue=TASK_QUEUE,
@@ -988,5 +989,3 @@ async def _connect() -> Client:
             f"cannot reach Temporal at {address} (namespace '{namespace}'): {error}",
             EXIT_TRANSPORT,
         ) from error
-
-

@@ -67,7 +67,9 @@ from factory.verify.models import (
     GateStatus,
     RoadmapDials,
     VerificationConfig,
+    PacketPolicy,
     gate_watchdog_basis,
+    validate_packet_policy,
 )
 
 #: The manifest's committed filename; callers compose `<worktree>/ergane.yaml`.
@@ -124,6 +126,7 @@ _TOP_LEVEL_KEYS = (
 )
 
 _ARTIFACT_KEYS = ("gate", "path", "type")
+_PACKET_KEYS = ("enabled", "max_evidence_bytes", "max_attempts")
 
 #: The keys one `caches:` entry may declare (101 FR-004).
 _CACHE_KEYS = ("path", "env")
@@ -150,6 +153,7 @@ _V2_TOP_LEVEL_KEYS = _TOP_LEVEL_KEYS + (
     "verify",
     "boundary_only_gates",
     "artifacts",
+    "packet",
 )
 
 #: The keys a `roadmap:` block may declare, and the dial each one sets.
@@ -242,6 +246,7 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
     ladder = _read_ladder(document, source)
     verify_order = _read_verify(document, source)
     diff_refusal_bytes = _read_diff_refusal_bytes(document, source)
+    packet_policy = _read_packet_policy(document, source)
     caches = _read_caches(document, source)
     artifacts = _read_artifacts(document, gates, source)
 
@@ -259,6 +264,7 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
         ladder=ladder,
         verify_order=verify_order,
         diff_refusal_bytes=diff_refusal_bytes,
+        packet_policy=packet_policy,
         caches=caches,
         artifacts=artifacts,
     )
@@ -1124,6 +1130,18 @@ def _read_promotion_persona(
     return value
 
 
+def _read_packet_policy(document: Mapping[Any, Any], source: str) -> PacketPolicy:
+    if "packet" not in document:
+        return PacketPolicy()
+    block = document["packet"]
+    if not isinstance(block, Mapping) or not block:
+        raise FactoryConfigError("packet", f"declares `packet: {block!r}`; it must be a non-empty mapping from {_names(_PACKET_KEYS)}", source=source)
+    try:
+        return validate_packet_policy(PacketPolicy(**block))
+    except (TypeError, ValueError) as error:
+        raise FactoryConfigError("packet", str(error), source=source) from error
+
+
 def _read_verify(document: Mapping[Any, Any], source: str) -> tuple[str, ...]:
     """The v2 verification-step order, defaulting to today's order.
 
@@ -1316,6 +1334,11 @@ def load_loop_config(
         config.verify_order,
         config.diff_refusal_bytes,
     )
+
+
+def load_packet_policy(repo_root: str | Path) -> PacketPolicy:
+    config, _ = load_factory_config_with_name(repo_root)
+    return config.packet_policy
 
 
 # Reporting -------------------------------------------------------------------

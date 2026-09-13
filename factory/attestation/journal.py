@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from pathlib import Path
 
-from factory.attestation.models import AttemptGitEvidence, GitFileChange, JudgeDelivery, JudgeEvaluationRecord, LaunchRecord, RungSelection
+from factory.attestation.models import (AttemptGitEvidence, GitFileChange, JudgeDelivery, JudgeEvaluationRecord,
+    LaunchRecord, PacketEvidence, PacketRecord, RungSelection)
 from factory.env import resolve_env_path
 from factory.attestation.usage import UsageObservation
 
@@ -63,6 +64,10 @@ CREATE TABLE IF NOT EXISTS evidence_records (
     payload TEXT NOT NULL,
     PRIMARY KEY(evidence_id)
 );
+CREATE TABLE IF NOT EXISTS packet_records (packet_id TEXT PRIMARY KEY, target TEXT NOT NULL,
+    epic_id TEXT NOT NULL, node_id TEXT NOT NULL, subject TEXT NOT NULL, outcome TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending', 'failed', 'completed')), evidence_id TEXT NOT NULL,
+    reason TEXT NOT NULL, revision TEXT, archive_path TEXT, error TEXT);
 """
 
 
@@ -303,3 +308,47 @@ def record_attempt_evidence(
 
 def read_attempt_evidence(path: str | Path) -> tuple[AttemptGitEvidence, ...]:
     return tuple(_read(path, AttemptGitEvidence))
+
+
+def record_packet_evidence(path: str | Path, record: PacketEvidence) -> PacketEvidence:
+    _record(path, record, record.evidence_id); return record
+
+
+def record_packet_intent(path: str | Path, record: PacketRecord) -> PacketRecord:
+    columns = tuple(field.name for field in fields(PacketRecord))
+    values = tuple(getattr(record, column) for column in columns)
+    with connect(path) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        placeholders = ", ".join("?" for _ in columns)
+        updates = ", ".join(f"{column} = excluded.{column}" for column in ("status", "reason", "error"))
+        connection.execute(f"INSERT INTO packet_records ({', '.join(columns)}) VALUES ({placeholders}) ON CONFLICT(packet_id) DO UPDATE SET {updates} WHERE packet_records.status != 'completed'", values)
+        connection.commit()
+    return read_packet(path, record.packet_id)
+
+
+def mark_packet_failed(path: str | Path, packet_id: str, error: str) -> PacketRecord | None:
+    return _update_packet(path, packet_id, "UPDATE packet_records SET status = 'failed', error = ? WHERE packet_id = ? AND status != 'completed'", (error, packet_id))
+
+
+def complete_packet(path: str | Path, packet_id: str, *, revision: str, archive_path: str) -> PacketRecord | None:
+    return _update_packet(path, packet_id, "UPDATE packet_records SET status = 'completed', revision = ?, archive_path = ?, error = NULL WHERE packet_id = ? AND status != 'completed'", (revision, archive_path, packet_id))
+
+
+def _update_packet(path: str | Path, packet_id: str, statement: str, parameters: tuple[object, ...]) -> PacketRecord | None:
+    with connect(path) as connection:
+        connection.execute("BEGIN IMMEDIATE"); connection.execute(statement, parameters); connection.commit()
+    return read_packet(path, packet_id)
+
+
+def read_packet(path: str | Path, packet_id: str) -> PacketRecord | None:
+    return next((record for record in read_packets(path) if record.packet_id == packet_id), None)
+
+
+def read_packets(path: str | Path) -> tuple[PacketRecord, ...]:
+    try:
+        with closing(connect_readonly(path)) as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute("SELECT * FROM packet_records ORDER BY packet_id").fetchall()
+    except FileNotFoundError:
+        return ()
+    return tuple(PacketRecord(**dict(row)) for row in rows)

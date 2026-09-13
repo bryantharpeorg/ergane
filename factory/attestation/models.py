@@ -100,3 +100,21 @@ class AttemptGitEvidence:
     log_truncated: bool
     tests_executed: tuple[str, ...]
     coverage_status: str
+
+
+@dataclass(frozen=True)
+class PacketFile:
+    relative_path: str; size: int; sha256: str; truncated: bool
+
+
+@dataclass(frozen=True)
+class PacketEvidence:
+    evidence_id: str; target: str; epic_id: str; node_id: str; attempt: int; outcome: str
+    worktree_path: str; files: tuple[PacketFile, ...]; reason: str; complete: bool
+
+
+@dataclass(frozen=True)
+class PacketRecord:
+    packet_id: str; target: str; epic_id: str; node_id: str; subject: str
+    outcome: str; status: str; evidence_id: str; reason: str
+    revision: str | None = None; archive_path: str | None = None; error: str | None = None

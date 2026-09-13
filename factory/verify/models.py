@@ -294,6 +294,27 @@ MAX_ARTIFACT_STORED_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
+class PacketPolicy:
+    enabled: bool = False
+    max_evidence_bytes: int = 64 * 1024
+    max_attempts: int = 2
+
+
+def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPolicy:
+    if isinstance(policy, dict): policy = PacketPolicy(**policy)
+    if type(policy.enabled) is not bool:
+        raise ValueError("packet_enabled_type: packet policy enabled must be a boolean")
+    for name, value in (("max_evidence_bytes", policy.max_evidence_bytes), ("max_attempts", policy.max_attempts)):
+        if type(value) is not int:
+            raise ValueError(f"packet_{name}_type: packet policy {name} must be a positive integer")
+        if value <= 0:
+            raise ValueError(f"packet_{name}_min: packet policy {name} must be a positive integer")
+        if value > 2**31 - 1:
+            raise ValueError(f"packet_{name}_max: packet policy {name} exceeds its finite ceiling")
+    return policy
+
+
+@dataclass(frozen=True)
 class GateArtifact:
     """One declared artifact observed by the gate boundary.
 
@@ -424,6 +445,7 @@ class FactoryConfig:
     #: order. Empty is what every manifest that exists says, and it means
     #: today's behaviour exactly: collect nothing, and change no gate verdict.
     artifacts: tuple[ArtifactDeclaration, ...] = ()
+    packet_policy: PacketPolicy = field(default_factory=PacketPolicy)
 
 
 @dataclass(frozen=True)
