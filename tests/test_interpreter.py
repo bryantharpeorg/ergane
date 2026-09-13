@@ -132,12 +132,16 @@ from factory.activities.agent_activities import (
     LoadPromptSourcesInput,
     PrepareWorktreeInput,
     PromptSources,
+    ProveSpecRevisionInput,
     ReadWorktreeDiffInput,
     RefConflictFactsInput,
     RemoveWorktreeInput,
     ResolvePersonaInput,
     ResolveStandardsInput,
     SalvageWorktreeInput,
+    SpecRevisionProof,
+    prove_spec_revision as _real_prove_spec_revision,
+    prove_spec_revision,
 )
 from factory.activities.merge_activities import (
     CompareTreesInput,
@@ -908,6 +912,8 @@ class ScriptedWorld:
         agent_sleep_s: float = 0.0,
         key_fail_first_n: int = 0,
         record_pushed_sha: bool = True,
+        real_spec_proof: bool = False,
+        spec_base_ref: str = "9" * 40,
     ) -> None:
         self._script = script
         self._client = client
@@ -969,6 +975,7 @@ class ScriptedWorld:
         self.standards_requests: list[ResolveStandardsInput] = []
         self.criteria_requests: list[SnapshotCriteriaInput] = []
         self.prepare_requests: list[PrepareWorktreeInput] = []
+        self.proof_requests: list[Any] = []
         self.key_requests: list[IssueKeyInput] = []
         self.attempts: list[AttemptContext] = []
         self.polls: list[tuple[str, int, UsageSnapshot]] = []
@@ -1009,6 +1016,10 @@ class ScriptedWorld:
         #: US3: whether the fake `open_landing_pr` records a pushed_sha. False
         #: simulates a landing enqueued before FR-009 started recording the tip.
         self._record_pushed_sha = record_pushed_sha
+        #: 181-US1: a test can ask the default `prepare_worktree` result to feed
+        #: the real revision-proof activity instead of a recorded fake.
+        self.real_spec_proof = real_spec_proof
+        self.spec_base_ref = spec_base_ref
 
         #: US2's return path. The answer the fake `send_question` delivers as a
         #: `question_answered(question_id, answer_text)` signal while the send is
@@ -1338,8 +1349,21 @@ class ScriptedWorld:
             return PreparedWorktree(
                 path=f"{WORKTREE_ROOT}/{request.epic_id}/{request.node_id}",
                 branch=branch_name(request.epic_id, request.node_id),
-                base_ref="9" * 40,
+                base_ref=script.spec_base_ref,
             )
+
+        @activity.defn(name="prove_spec_revision")
+        async def prove_spec_revision(request: Any) -> Any:
+            typed_request = (
+                request
+                if isinstance(request, ProveSpecRevisionInput)
+                else ProveSpecRevisionInput(**request)
+            )
+            script._log("prove_spec_revision", typed_request.source_path)
+            script.proof_requests.append(typed_request)
+            if script.real_spec_proof:
+                return await _real_prove_spec_revision(typed_request)
+            return SpecRevisionProof(revision="8" * 40)
 
         @activity.defn(name="issue_attempt_key")
         async def issue_attempt_key(request: IssueKeyInput) -> KeyLease:
@@ -1818,6 +1842,7 @@ class ScriptedWorld:
             resolve_standards,
             snapshot_criteria,
             prepare_worktree,
+            prove_spec_revision,
             issue_attempt_key,
             run_agent_attempt,
             poll_usage,

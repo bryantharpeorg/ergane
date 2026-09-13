@@ -125,6 +125,7 @@ with workflow.unsafe.imports_passed_through():
         HEARTBEAT_INTERVAL_S,
         LoadPromptSourcesInput,
         PrepareWorktreeInput,
+        ProveSpecRevisionInput,
         PromptSources,
         ReadWorktreeDiffInput,
         RefConflictFactsInput,
@@ -135,6 +136,7 @@ with workflow.unsafe.imports_passed_through():
         archive_and_clear_remote_branch,
         load_prompt_sources,
         prepare_worktree,
+        prove_spec_revision,
         read_worktree_diff,
         ref_conflict_facts,
         remove_worktree,
@@ -1914,6 +1916,26 @@ class EpicWorkflow:
         record.prepared = prepared
         record.criteria = criteria
 
+        #: 181-US1: the path is drift evidence, not immutable identity. The
+        #: only revision a key records is an object proven to contain the exact
+        #: snapshot bytes. Patched so histories recorded before this call
+        #: replay without a second Git read.
+        spec_revision = criteria.source_path
+        if workflow.patched("proven-spec-revision"):
+            spec_revision = (
+                await workflow.execute_activity(
+                    prove_spec_revision,
+                    ProveSpecRevisionInput(
+                        worktree_path=prepared.path,
+                        base_ref=prepared.base_ref,
+                        spec_tree_path=f"specs/{request.graph.feature}/spec.md",
+                        source_path=criteria.source_path,
+                        fingerprint=criteria.source_sha256,
+                    ),
+                    **_FAST,
+                )
+            ).revision
+
         # 035-US1: a PENDING node has no ladder outcome; any buffered signal is refused.
         await self._refuse_buffered_external_completions(
             graph.epic_id, node.id, reason="node ladder has not run"
@@ -2052,7 +2074,7 @@ class EpicWorkflow:
                     agent=agent,
                     route=route,
                     target=graph.target_repo,
-                    spec_revision=criteria.source_path,
+                    spec_revision=spec_revision,
                     spec_fingerprint=criteria.source_sha256,
                     epic_workflow_id=workflow.info().workflow_id,
                     epic_run_id=workflow.info().run_id,

@@ -60,8 +60,11 @@ sit in the same worker environment and have no path into any of these calls
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
+import re
+import tempfile
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -373,6 +376,132 @@ async def resolve_persona(request: ResolvePersonaInput) -> ResolvedPersona:
 
 
 # --- prepare_worktree (FR-013, R11) -------------------------------------------
+
+
+@dataclass(frozen=True)
+class ProveSpecRevisionInput:
+    """The snapshot to prove against one pinned Git object.
+
+    The workflow supplies only values it already froze. The activity reads the
+    snapshot's bytes and the named base object, never a moving branch or HEAD.
+    """
+
+    worktree_path: str
+    base_ref: str
+    spec_tree_path: str
+    source_path: str
+    fingerprint: str
+
+
+@dataclass(frozen=True)
+class SpecRevisionProof:
+    """The immutable Git object ID proven to contain the snapshot bytes."""
+
+    revision: str
+
+
+_GIT_OBJECT_ID = re.compile(r"[0-9a-f]{40}\Z", re.IGNORECASE)
+_SHA256 = re.compile(r"[0-9a-f]{64}\Z", re.IGNORECASE)
+_SPEC_PROVENANCE_INVALID = "SPEC_PROVENANCE_INVALID"
+
+
+def _provenance_invalid(message: str) -> ApplicationError:
+    return ApplicationError(message, type=_SPEC_PROVENANCE_INVALID, non_retryable=True)
+
+
+def _spec_tree_path(spec_tree_path: str) -> Path:
+    relative = Path(spec_tree_path)
+    if relative.is_absolute() or not relative.parts or any(
+        part == ".." for part in relative.parts
+    ):
+        raise _provenance_invalid(f"invalid spec tree path: {spec_tree_path}")
+    return relative
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as contents:
+        for block in iter(lambda: contents.read(64 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+async def _git_text(worktree_path: str, *arguments: str) -> str:
+    try:
+        process = await asyncio.create_subprocess_exec(
+            "git",
+            "-C",
+            worktree_path,
+            *arguments,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await process.communicate()
+    except (FileNotFoundError, OSError) as exc:
+        raise _provenance_invalid("git is unavailable for spec revision proof") from exc
+    if process.returncode != 0:
+        detail = stderr.decode("utf-8", "replace").strip() or "git refused"
+        raise _provenance_invalid(f"spec revision proof failed: {detail}")
+    return stdout.decode("utf-8", "replace").strip()
+
+
+@activity.defn
+async def prove_spec_revision(request: ProveSpecRevisionInput) -> SpecRevisionProof:
+    """Prove the pinned base contains exactly the snapshot's spec bytes.
+
+    Reads the immutable object by ID after resolving it from the pinned base,
+    hashes its bytes, and compares that digest to the criteria fingerprint. The
+    worktree's working-tree state cannot change the answer: the proof is the
+    base object, not the file a later attempt may have dirtied.
+    """
+    if not _GIT_OBJECT_ID.fullmatch(request.base_ref):
+        raise _provenance_invalid("base_ref is not a 40-hex Git object ID")
+    if not _SHA256.fullmatch(request.fingerprint):
+        raise _provenance_invalid("criteria fingerprint is not a 64-hex SHA-256")
+    relative = _spec_tree_path(request.spec_tree_path)
+    try:
+        source_fingerprint = _sha256_file(Path(request.source_path))
+    except FileNotFoundError as exc:
+        raise _provenance_invalid(
+            f"spec source is absent: {request.source_path}"
+        ) from exc
+    if source_fingerprint != request.fingerprint:
+        raise _provenance_invalid(
+            "snapshot source does not match the criteria fingerprint"
+        )
+    with tempfile.NamedTemporaryFile(prefix="ergane-spec-proof-") as object_file:
+        object_path = Path(object_file.name)
+        revision = await _git_text(
+            request.worktree_path,
+            "rev-parse",
+            "--verify",
+            f"{request.base_ref}:{relative.as_posix()}",
+        )
+        if not _GIT_OBJECT_ID.fullmatch(revision):
+            raise _provenance_invalid("git did not return a 40-hex spec object ID")
+        try:
+            process = await asyncio.create_subprocess_exec(
+                "git",
+                "-C",
+                request.worktree_path,
+                "cat-file",
+                "blob",
+                revision,
+                stdout=object_file,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await process.communicate()
+        except (FileNotFoundError, OSError) as exc:
+            raise _provenance_invalid("git is unavailable for spec revision proof") from exc
+        if process.returncode != 0:
+            detail = stderr.decode("utf-8", "replace").strip() or "git refused"
+            raise _provenance_invalid(f"spec object is unreadable: {detail}")
+        actual_fingerprint = _sha256_file(object_path)
+        if actual_fingerprint != request.fingerprint:
+            raise _provenance_invalid(
+                f"spec object {revision} does not contain the snapshot bytes"
+            )
+    return SpecRevisionProof(revision=revision)
 
 
 @dataclass(frozen=True)
