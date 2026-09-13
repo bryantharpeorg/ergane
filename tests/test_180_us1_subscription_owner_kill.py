@@ -52,7 +52,7 @@ async def observed_admit_codex_owner(
         BUSY_CALLS.append(workflow_id)
         if workflow_id in KILL_AFTER_BUSY:
             handle = activity.client().get_workflow_handle(workflow_id)
-            await handle.signal(EpicWorkflow.kill_epic)
+            await handle.signal(EpicWorkflow.kill_epic, args=[])
     return result
 
 
@@ -238,15 +238,6 @@ async def start_held_subscription_epic(
     return handle, worker, roots, held, owner
 
 
-async def wait_for_one_busy_call(handle) -> None:
-    for _ in range(200):
-        if BUSY_CALLS:
-            return
-        await asyncio.sleep(0.01)
-    status = await handle.query(EpicWorkflow.epic_status)
-    raise AssertionError(f"admission never observed BUSY; status={status}")
-
-
 async def test_kill_during_busy_wait_never_reaches_the_attempt(
     environment: WorkflowEnvironment,
     tmp_path: Path,
@@ -254,6 +245,7 @@ async def test_kill_during_busy_wait_never_reaches_the_attempt(
 ) -> None:
     install_subscription_registry(monkeypatch, tmp_path)
     graph_epic_id = "epic-180-busy-kill"
+    KILL_AFTER_BUSY.add(graph_epic_id)
     handle, worker, roots, held, owner = await start_held_subscription_epic(
         environment,
         tmp_path,
@@ -265,22 +257,21 @@ async def test_kill_during_busy_wait_never_reaches_the_attempt(
     candidates = owner / "candidates"
     try:
         async with worker:
-            await wait_for_one_busy_call(handle)
-            await handle.signal(EpicWorkflow.kill_epic)
             status = await handle.result()
 
         node = status.nodes["codex-node"]
         assert node.state == NodeState.KILLED
+        assert BUSY_CALLS == [graph_epic_id]
         assert node.attempt == 0
         assert node.history == ()
-        assert BUSY_CALLS == [handle.id]
         assert RELEASE_CALLS == []
         assert active.read_bytes() == original_lease
         assert not candidates.exists()
 
         history = await environment.client.get_workflow_handle(handle.id).fetch_history()
         assert not any(
-            event.event_type == EventType.EVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION
+            event.event_type
+            == EventType.EVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_INITIATED
             for event in history.events
         )
     finally:

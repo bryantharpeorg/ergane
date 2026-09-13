@@ -821,6 +821,11 @@ class _LaunchFailed(Exception):
         self.fault = fault
 
 
+@dataclass(frozen=True)
+class _OwnerAdmissionCancelled:
+    """Kill ended a BUSY owner wait before any lease was acquired."""
+
+
 def _launch_outcome(termination: Termination) -> str:
     """Name a lifecycle ending without confusing it with ladder charging."""
     if termination == Termination.KILLED:
@@ -1957,6 +1962,9 @@ class EpicWorkflow:
                 record,
                 persona,
             )
+            if isinstance(owner, _OwnerAdmissionCancelled):
+                action = NextAction.KILLED
+                break
 
             # The one entry this attempt is routed by — the persona the *rung*
             # selected, not the node's (075-US1 FR-001). Key issuance and the
@@ -2607,7 +2615,7 @@ class EpicWorkflow:
         node_id: str,
         record: NodeRecord,
         persona: str,
-    ) -> CredentialOwnerAdmissionResult | None:
+    ) -> CredentialOwnerAdmissionResult | _OwnerAdmissionCancelled | None:
         """Acquire the Codex owner at the effective rung before charging it."""
         if self._codex_owner is None or not self._is_subscription_node(persona):
             return None
@@ -2641,6 +2649,8 @@ class EpicWorkflow:
                         non_retryable=True,
                     )
                 return result
+            if self._kill_requested:
+                return _OwnerAdmissionCancelled()
             await workflow.sleep(timedelta(seconds=result.busy.retry_after_s))
 
     async def _release_codex_owner(
@@ -4324,6 +4334,8 @@ class EpicWorkflow:
             record,
             persona,
         )
+        if isinstance(owner, _OwnerAdmissionCancelled):
+            return None
 
         record.attempt += 1
         # 118 US3: a recovery is an attempt too, and its standards are resolved
