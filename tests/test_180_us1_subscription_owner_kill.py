@@ -230,3 +230,65 @@ async def test_kill_during_busy_wait_never_reaches_the_attempt(
         )
     finally:
         await roots.release(held, owner_directory=owner)
+
+
+async def test_kill_before_first_admission_never_tries_to_release(
+    environment: WorkflowEnvironment,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_subscription_registry(monkeypatch, tmp_path)
+    graph_epic_id = "epic-180-pre-kill"
+    handle, worker, roots, held, owner = await start_held_subscription_epic(
+        environment,
+        tmp_path,
+        graph_epic_id,
+        workflow_id="epic-180-pre-kill",
+    )
+    active = owner / "active-lease.json"
+    original_lease = active.read_bytes()
+    try:
+        async with worker:
+            await handle.signal(EpicWorkflow.kill_epic)
+            status = await handle.result()
+
+        node = status.nodes["codex-node"]
+        assert node.state == NodeState.KILLED
+        assert node.attempt == 0
+        assert node.history == ()
+        assert BUSY_CALLS == []
+        assert RELEASE_CALLS == []
+        assert active.read_bytes() == original_lease
+    finally:
+        await roots.release(held, owner_directory=owner)
+
+
+async def test_kill_immediately_after_busy_has_the_same_pre_attempt_stop(
+    environment: WorkflowEnvironment,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_subscription_registry(monkeypatch, tmp_path)
+    graph_epic_id = "epic-180-post-busy-kill"
+    KILL_AFTER_BUSY.add(graph_epic_id)
+    handle, worker, roots, held, owner = await start_held_subscription_epic(
+        environment,
+        tmp_path,
+        graph_epic_id,
+        workflow_id=graph_epic_id,
+    )
+    active = owner / "active-lease.json"
+    original_lease = active.read_bytes()
+    try:
+        async with worker:
+            status = await handle.result()
+
+        node = status.nodes["codex-node"]
+        assert node.state == NodeState.KILLED
+        assert node.attempt == 0
+        assert node.history == ()
+        assert BUSY_CALLS == [graph_epic_id]
+        assert RELEASE_CALLS == []
+        assert active.read_bytes() == original_lease
+    finally:
+        await roots.release(held, owner_directory=owner)
