@@ -4,17 +4,29 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import hashlib
 import json
 from pathlib import Path
+from typing import Mapping
 
 from factory.activities.attestation_activities import FinalizeAttemptPacketInput, finalize_attempt_packet
 from factory.attestation.journal import read_packet, read_packets
+from factory.attestation.rollup import (
+    RollupError,
+    SpecRollup,
+    StoryRevision,
+    UsageRecord,
+    resolve_spec_rollup,
+)
 
 from factory.attestation.archive import (
     PacketError,
     export_packet,
+    export_spec_rollup,
     show_subject,
     verify_packet,
+    verify_spec_rollup,
 )
 from factory.cli.errors import EXIT_OK, OperatorError
 from factory.cli.nouns import Noun
@@ -51,6 +63,16 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     status.add_argument("--root", type=Path, required=True); status.add_argument("--target", required=True); status.add_argument("--epic", required=True)
     status.set_defaults(run=_status_command)
 
+    rollup = verbs.add_parser("rollup", help="export an explicitly resolved spec packet")
+    rollup.add_argument("--input", type=Path, required=True)
+    rollup.add_argument("--output", type=Path, required=True)
+    rollup.add_argument("--target", required=True)
+    rollup.add_argument("--spec-name", required=True)
+    rollup.add_argument("--spec-revision", required=True)
+    rollup.add_argument("--spec-fingerprint", required=True)
+    rollup.add_argument("--selection", action="append", default=[], type=_parse_selection)
+    rollup.set_defaults(run=_rollup_command)
+
     retry = verbs.add_parser("finalize", help="finalize retained packet evidence")
     retry.add_argument("--root", type=Path, required=True); retry.add_argument("--packet-id", required=True)
     retry.set_defaults(run=_finalize_command)
@@ -73,6 +95,90 @@ def _parse_selector(value: str) -> tuple[str, str, str, str]:
     return tuple(fields)
 
 
+def _parse_selection(value: str) -> tuple[str, str]:
+    fields = value.split("=", 1)
+    if len(fields) != 2 or any(not field for field in fields):
+        raise argparse.ArgumentTypeError("selection must be NODE=REVISION")
+    return tuple(fields)
+
+
+def _story(value: Mapping[str, object]) -> StoryRevision:
+    fields = dict(value)
+    packet_base64 = fields.pop("packet_base64", None)
+    packet_bytes = None
+    if packet_base64 is not None:
+        try:
+            packet_bytes = base64.b64decode(str(packet_base64), validate=True)
+        except (ValueError, TypeError) as error:
+            raise RollupError("packet_base64 is invalid") from error
+        digest = fields.get("packet_digest")
+        if digest and hashlib.sha256(packet_bytes).hexdigest() != str(digest):
+            raise RollupError("packet digest mismatch")
+    return StoryRevision(
+        node_id=str(fields["node_id"]),
+        revision_id=str(fields["revision_id"]),
+        content_fingerprint=str(fields["content_fingerprint"]),
+        provenance=str(fields["provenance"]),
+        execution_id=str(fields["execution_id"]),
+        packet_id=fields.get("packet_id"),
+        packet_revision=fields.get("packet_revision"),
+        packet_digest=fields.get("packet_digest"),
+        packet_bytes=packet_bytes,
+        packet_status=str(fields.get("packet_status", "included")),
+    )
+
+
+def _usage(value: Mapping[str, object]) -> UsageRecord:
+    return UsageRecord(
+        invocation_id=str(value["invocation_id"]),
+        source_id=str(value["source_id"]),
+        source=str(value["source"]),
+        builder_or_judge=str(value["builder_or_judge"]),
+        metrics=dict(value["metrics"]),
+        metrics_complete=bool(value.get("metrics_complete", False)),
+    )
+
+
+def _rollup_summary(rollup: SpecRollup) -> dict[str, object]:
+    return {
+        "included_executions": list(rollup.included_executions),
+        "excluded_executions": [list(item) for item in rollup.excluded_executions],
+        "selection_policy": dict(rollup.selections),
+        "selected_content": [
+            {
+                "node_id": story.node_id,
+                "revision_id": story.revision_id,
+                "content_fingerprint": story.content_fingerprint,
+                "provenance": story.provenance,
+            }
+            for story in rollup.selected_content
+        ],
+        "predecessor_content": [
+            {
+                "node_id": story.node_id,
+                "revision_id": story.revision_id,
+                "content_fingerprint": story.content_fingerprint,
+                "provenance": story.provenance,
+            }
+            for story in rollup.predecessor_content
+        ],
+        "usage_history": [
+            {
+                "invocation_id": record.invocation_id,
+                "source_id": record.source_id,
+                "source": record.source,
+                "builder_or_judge": record.builder_or_judge,
+                "metrics": dict(record.metrics),
+                "metrics_complete": record.metrics_complete,
+            }
+            for record in rollup.usage_history
+        ],
+        "known_totals": rollup.known_totals,
+        "unknown_usage_contributors": rollup.unknown_usage_contributors,
+        "totals_complete": rollup.totals_complete,
+    }
+
+
 def _export_command(args: argparse.Namespace) -> int:
     selectors = [
         value if isinstance(value, tuple) else _parse_selector(value)
@@ -85,7 +191,7 @@ def _export_command(args: argparse.Namespace) -> int:
             output=args.output,
             selectors=selectors,
             strict=args.strict,
-    )
+        )
     except PacketError as error:
         raise OperatorError(str(error)) from error
     print(json.dumps(result._asdict(), indent=2, sort_keys=True, default=lambda value: getattr(value, "_asdict", lambda: str(value))()))
@@ -94,8 +200,8 @@ def _export_command(args: argparse.Namespace) -> int:
 
 def _verify_command(args: argparse.Namespace) -> int:
     try:
-        manifest = verify_packet(args.archive, strict=args.strict)
-    except PacketError as error:
+        manifest = verify_spec_rollup(args.archive, strict=args.strict)
+    except (PacketError, RollupError) as error:
         raise OperatorError(str(error)) from error
     print(json.dumps(manifest, indent=2, sort_keys=True))
     return EXIT_OK
@@ -119,6 +225,41 @@ def _finalize_command(args: argparse.Namespace) -> int:
     published = asyncio.run(finalize_attempt_packet(request))
     record = published.record or record
     print(json.dumps(record.__dict__, indent=2, sort_keys=True))
+    return EXIT_OK
+
+
+def _rollup_command(args: argparse.Namespace) -> int:
+    try:
+        document = json.loads(args.input.read_text(encoding="utf-8"))
+        if not isinstance(document, dict):
+            raise RollupError("rollup input must be a JSON object")
+        executions = [
+            {
+                **execution,
+                "stories": tuple(_story(story) for story in execution.get("stories", ())),
+                "usage": tuple(_usage(record) for record in execution.get("usage", ())),
+            }
+            for execution in document.get("executions", ())
+        ]
+        resolved = resolve_spec_rollup(
+            target=args.target,
+            spec_name=args.spec_name,
+            spec_revision=args.spec_revision,
+            spec_fingerprint=args.spec_fingerprint,
+            executions=executions,
+            selections=dict(args.selection),
+        )
+        result = export_spec_rollup(resolved, output=args.output)
+    except (OSError, ValueError, KeyError, TypeError, PacketError, RollupError) as error:
+        raise OperatorError(str(error)) from error
+    print(json.dumps({
+        "archive": str(result.archive),
+        "revision": result.revision,
+        "content_digest": result.content_digest,
+        "complete": result.complete,
+        "manifest": result.manifest,
+        "rollup": _rollup_summary(resolved),
+    }, indent=2, sort_keys=True))
     return EXIT_OK
 
 
