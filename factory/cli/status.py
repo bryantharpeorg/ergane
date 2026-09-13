@@ -412,7 +412,17 @@ def _readiness_basis(
             None,
         )
 
-    branch = landing_branch(repo)
+    try:
+        branch = landing_branch(repo)
+    except Exception as error:
+        return (
+            ReadinessBasis(
+                observed=False,
+                detail=f"attestation only — cannot read landing branch: {error}",
+            ),
+            None,
+            None,
+        )
     try:
         head = _landing_head(repo, branch, fetch=False)
     except Exception as error:  # WorktreeError, or a repo with no commits yet
