@@ -2,6 +2,7 @@
 state: ready
 depends_on_landed:
   - 167-each-story-and-spec-keeps-an-audit-packet
+  - 184-a-declared-test-gate-has-release-headroom
 fixes:
   - attestation/a-redelivered-invocation-rewrites-its-frozen-launch-identity
   - attestation/a-reused-source-id-moves-usage-between-invocations

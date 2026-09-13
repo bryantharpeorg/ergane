@@ -2,6 +2,7 @@
 state: ready
 depends_on_landed:
   - 056-the-factory-ships-as-a-package
+  - 184-a-declared-test-gate-has-release-headroom
 fixes:
   - release/a-valid-wheel-is-reported-missing-when-grep-q-closes-the-pipe
 ---
