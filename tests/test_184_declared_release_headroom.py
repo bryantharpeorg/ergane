@@ -88,3 +88,30 @@ async def test_the_loaded_pin_schedules_the_existing_grace() -> None:
     """
     bound = await _run_gates_heartbeat("epic-184-release-headroom")
     assert bound == timedelta(seconds=1860)
+
+
+def test_a_pinned_900_second_input_stays_immutable(tmp_path: Path) -> None:
+    """A change to the repository declaration cannot migrate a live epic.
+
+    `load_loop_config` reads the manifest and returns a frozen dispatch input;
+    that result is not an ambient pointer. A manifest raised to 1800 therefore
+    reaches the next dispatch, while the already-pinned 900-second input
+    remains exactly what it was.
+    """
+    manifest = tmp_path / MANIFEST_NAME
+    manifest.write_text(
+        "version: 2\nruntime: bwrap\n"
+        "gates:\n  test: uv run pytest -q\n"
+        "timeouts:\n  test: 900\n",
+        encoding="utf-8",
+    )
+    pinned, _, _ = load_loop_config(tmp_path)
+
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace("test: 900", "test: 1800"),
+        encoding="utf-8",
+    )
+    fresh, _, _ = load_loop_config(tmp_path)
+
+    assert pinned.gate_timeout_s == 900
+    assert fresh.gate_timeout_s == 1800
