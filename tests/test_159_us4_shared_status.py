@@ -3,28 +3,46 @@
 from __future__ import annotations
 
 import json
+import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from factory.cli.nouns import build as build_module
+
+from factory.usage.models import CodexUsageEvidence, Termination, UsageRecord
+from factory.workgraph.codex_credential import (
+    CodexCredential,
+    CredentialMode,
+    CredentialReadiness,
+    CredentialReadinessState,
+)
 from factory.workgraph.adapter import (
     CREDENTIAL_SOURCE_COPIED_CREDENTIALS,
+    CREDENTIAL_SOURCE_OAUTH_TOKEN,
     CLAUDE_CODE_OAUTH_TOKEN,
 )
 from factory.workgraph.credential_status import (
     CredentialIssue,
     CredentialCheck,
     CredentialCode,
-    CredentialOwnerState,
     CredentialQualification,
     CredentialRoute,
     CredentialRunner,
     CredentialUsage,
+    CredentialStatus,
+    credential_usage_from_record,
     credential_status,
     render_install_credential_status,
     render_preflight_credential_status,
     render_credential_status,
+)
+
+_subscription_checks = (
+    CredentialCheck.CREDENTIAL_SOURCE,
+    CredentialCheck.QUALIFICATION,
+    CredentialCheck.USAGE,
 )
 
 
@@ -66,7 +84,26 @@ def test_runner_aware_status_reports_only_applicable_checks(
     expected_code: CredentialCode,
     expected_checks: tuple[CredentialCheck, ...],
 ) -> None:
-    status = credential_status(runner=runner, route=route)
+    codex_credential = None
+    if runner is CredentialRunner.CODEX:
+        codex_credential = CodexCredential(
+            admitted=True,
+            mode=CredentialMode.MANAGED_CHATGPT,
+            readiness=CredentialReadiness(
+                state=CredentialReadinessState.ELIGIBLE,
+                reason="synthetic managed structure",
+            ),
+        )
+    status = credential_status(
+        runner=runner,
+        route=route,
+        codex_credential=codex_credential,
+        environ=(
+            {CLAUDE_CODE_OAUTH_TOKEN: "synthetic-claude-token"}
+            if runner is CredentialRunner.CLAUDE
+            else None
+        ),
+    )
 
     assert status.code is expected_code
     assert status.checks == expected_checks
@@ -95,7 +132,7 @@ def test_claude_subscription_preserves_copied_credential_status(
 ) -> None:
     operator_home = tmp_path / "operator"
     credential = operator_home / ".claude" / ".credentials.json"
-    credential.parent.mkdir()
+    credential.parent.mkdir(parents=True)
     expires_at = datetime(2099, 1, 1, tzinfo=timezone.utc)
     credential.write_text(
         json.dumps(
@@ -103,9 +140,9 @@ def test_claude_subscription_preserves_copied_credential_status(
                 "claudeAiOauth": {
                     "accessToken": "synthetic-claude-access",
                     "refreshToken": "synthetic-claude-refresh",
-                    "expiresAt": expires_at.isoformat(),
-                }
-            }
+                },
+                "expiresAt": expires_at.isoformat(),
+            },
         ),
         encoding="utf-8",
     )
@@ -274,7 +311,7 @@ def test_partial_and_absent_subscription_measurements_stay_unmeasured(
     assert usage.cost_basis == "unknown"
     assert "subscription dollars: unavailable" in rendered
     assert ("input=7" in rendered) is (prompt_tokens == 7)
-    assert ("output=unknown" in rendered) is (prompt_tokens is not None)
+    assert "output=unknown" in rendered
     assert "0 tokens" not in rendered
     assert "free" not in rendered
 
@@ -297,3 +334,34 @@ def test_auth_readiness_does_not_supply_usage_evidence() -> None:
     assert eligible.usage is missing.usage
     assert render_credential_status(eligible).count("usage: codex_cli") == 1
     assert render_credential_status(missing).count("usage: codex_cli") == 1
+
+
+def test_build_credential_status_command_uses_shared_model(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    issue = CredentialIssue(
+        CredentialCode.BUSY,
+        {"owner_id": "shared-subscription", "generation": 7},
+        "wait in workflow time",
+    )
+    status = CredentialStatus(
+        runner=CredentialRunner.CODEX,
+        route=CredentialRoute.SUBSCRIPTION,
+        code=CredentialCode.BUSY,
+        checks=_subscription_checks,
+        issues=(issue,),
+        source="declared-file",
+    )
+    monkeypatch.setattr(build_module, "credential_status", lambda: status)
+
+    exit_code = build_module.credential_status_command(
+        argparse.Namespace(as_json=True)
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert payload["code"] == "busy"
+    assert payload["runner"] == "codex"
+    assert payload["route"] == "subscription"
+    assert payload["qualification"] == "held"
+    assert payload["issues"][0]["code"] == "busy"

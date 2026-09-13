@@ -1,17 +1,9 @@
-"""Operator surface: how long the subscription credential runway is.
+"""Operator surface: the shared credential readiness and usage contract.
 
-US3 (FR-011). This module reads the same precedence US2 established inside the
-adapter rather than re-deriving it (trap 10):
-
-1. If `CLAUDE_CODE_OAUTH_TOKEN` is present in the worker environment, the long-
-   lived token is the credential source and no copied-credential expiry matters.
-2. If the token is absent but a copied credential is discoverable, its recorded
-   `expiresAt` is read locally (no network call) and reported as remaining
-   validity.
-3. If neither is present, the answer says so and names both remedies.
-
-The renderer never emits a credential value (trap 4). It prints source, validity
-and remedies only.
+The model deliberately separates three answers: whether the effective route has
+a credential, whether a real account is qualified (never inferred offline), and
+what the runner actually measured. It reuses the existing Claude precedence and
+Codex validator rather than re-reading credential bytes.
 """
 
 from __future__ import annotations
@@ -19,9 +11,11 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from enum import StrEnum
 from pathlib import Path
 from typing import Mapping
 
+from factory.usage.models import CodexUsageEvidence, UsageRecord
 from factory.workgraph.adapter import (
     CLAUDE_CODE_OAUTH_TOKEN,
     CREDENTIAL_SOURCE_COPIED_CREDENTIALS,
@@ -30,15 +24,112 @@ from factory.workgraph.adapter import (
     _operator_home,
     discover_subscription_credential,
 )
+from factory.workgraph.codex_credential import (
+    CodexCredential,
+    CredentialFailure,
+    CredentialReadinessState,
+)
+
+
+class CredentialRunner(StrEnum):
+    """The runner whose effective route owns this credential check."""
+
+    CLAUDE = "claude"
+    CODEX = "codex"
+    GATEWAY = "gateway"
+    NONE = "none"
+
+
+class CredentialRoute(StrEnum):
+    """The effective route that decides which checks apply."""
+
+    SUBSCRIPTION = "subscription"
+    GATEWAY = "gateway"
+
+
+class CredentialCode(StrEnum):
+    """Stable lifecycle codes shared by every readiness renderer."""
+
+    NOT_APPLICABLE = "not-applicable"
+    ELIGIBLE = "eligible"
+    RECOVERABLE = "recoverable"
+    BUSY = "busy"
+    INVALID = "invalid"
+    MISSING_SOURCE = "missing-source"
+    PROVIDER_REVOKED = "provider-revoked"
+    TOPOLOGY_MISMATCH = "topology-mismatch"
+    LOCALLY_INELIGIBLE = "locally-ineligible"
+
+
+class CredentialCheck(StrEnum):
+    """Named checks a route can make applicable or inapplicable."""
+
+    CREDENTIAL_SOURCE = "credential-source"
+    QUALIFICATION = "qualification"
+    USAGE = "usage"
+    GATEWAY_KEY = "gateway-key"
+
+
+class CredentialQualification(StrEnum):
+    """Offline structure never qualifies a real account for production use."""
+
+    HELD = "held"
+
+
+@dataclass(frozen=True)
+class CredentialIssue:
+    """One stable code, its redacted facts, and its operator remedy."""
+
+    code: CredentialCode
+    facts: Mapping[str, str | int | None]
+    remedy: str
+
+
+@dataclass(frozen=True)
+class CredentialOwnerState:
+    """A redacted owner result before a status surface translates it."""
+
+    code: CredentialCode
+    facts: Mapping[str, str | int | None]
+    remedy: str
+
+
+@dataclass(frozen=True)
+class CredentialUsage:
+    """Measured runner usage; absent values remain unknown, never zero."""
+
+    source: str
+    status: str
+    cost_basis: str
+    measurements: Mapping[str, int | None]
 
 
 @dataclass(frozen=True)
 class CredentialStatus:
-    """The answer the operator surface prints."""
+    """The one contract consumed by install, preflight, and build status."""
 
-    source: str | None
-    expires_at: datetime | None
+    source: str | None = None
+    expires_at: datetime | None = None
+    runner: CredentialRunner = CredentialRunner.CLAUDE
+    route: CredentialRoute | None = CredentialRoute.SUBSCRIPTION
+    code: CredentialCode = CredentialCode.MISSING_SOURCE
+    checks: tuple[CredentialCheck, ...] = ()
+    issues: tuple[CredentialIssue, ...] = ()
     remedies: tuple[str, ...] = ()
+    qualification: CredentialQualification = CredentialQualification.HELD
+    usage: CredentialUsage | None = None
+
+
+def _checks_for_route(route: CredentialRoute | None) -> tuple[CredentialCheck, ...]:
+    if route is None:
+        return ()
+    if route is CredentialRoute.GATEWAY:
+        return (CredentialCheck.GATEWAY_KEY,)
+    return (
+        CredentialCheck.CREDENTIAL_SOURCE,
+        CredentialCheck.QUALIFICATION,
+        CredentialCheck.USAGE,
+    )
 
 
 def _credential_runway(
@@ -46,15 +137,17 @@ def _credential_runway(
     operator_home: Path | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> CredentialStatus:
-    """Pure determination of credential source and remaining validity.
-
-    Reads the precedence US2 established in the adapter: the long-lived token wins
-    when present; otherwise a discoverable copied credential is inspected.
-    """
+    """Read Claude's landed precedence without exposing a credential value."""
     source = os.environ if environ is None else environ
     token = source.get(CLAUDE_CODE_OAUTH_TOKEN)
+    checks = _checks_for_route(CredentialRoute.SUBSCRIPTION)
     if token:
-        return CredentialStatus(source=CREDENTIAL_SOURCE_OAUTH_TOKEN, expires_at=None)
+        return CredentialStatus(
+            source=CREDENTIAL_SOURCE_OAUTH_TOKEN,
+            expires_at=None,
+            code=CredentialCode.ELIGIBLE,
+            checks=checks,
+        )
 
     if operator_home is None:
         operator_home = _operator_home()
@@ -64,25 +157,152 @@ def _credential_runway(
         return CredentialStatus(
             source=CREDENTIAL_SOURCE_COPIED_CREDENTIALS,
             expires_at=expires_at,
+            code=CredentialCode.ELIGIBLE,
+            checks=checks,
         )
 
+    remedies = (
+        "run `claude auth login` on the worker host",
+        f"set {CLAUDE_CODE_OAUTH_TOKEN} to a long-lived token from `claude setup-token`",
+    )
     return CredentialStatus(
         source=None,
         expires_at=None,
-        remedies=(
-            "run `claude auth login` on the worker host",
-            f"set {CLAUDE_CODE_OAUTH_TOKEN} to a long-lived token from `claude setup-token`",
+        code=CredentialCode.MISSING_SOURCE,
+        checks=checks,
+        issues=(
+            CredentialIssue(
+                CredentialCode.MISSING_SOURCE,
+                {},
+                "; ".join(remedies),
+            ),
         ),
+        remedies=remedies,
     )
+
+
+def _codex_code(credential: CodexCredential) -> CredentialCode:
+    if credential.readiness.state is CredentialReadinessState.REVOKED:
+        return CredentialCode.PROVIDER_REVOKED
+    if credential.readiness.state is CredentialReadinessState.ELIGIBLE_TO_ATTEMPT_REFRESH:
+        return CredentialCode.RECOVERABLE
+    if credential.readiness.state is CredentialReadinessState.ELIGIBLE:
+        return CredentialCode.ELIGIBLE
+    if credential.failure is CredentialFailure.MISSING_SOURCE:
+        return CredentialCode.MISSING_SOURCE
+    return CredentialCode.INVALID
 
 
 def credential_status(
     *,
+    runner: CredentialRunner = CredentialRunner.CLAUDE,
+    route: CredentialRoute | None = None,
     operator_home: Path | None = None,
     environ: Mapping[str, str] | None = None,
+    codex_credential: CodexCredential | None = None,
+    owner_state: CredentialOwnerState | None = None,
 ) -> CredentialStatus:
-    """Public seam: the operator-facing credential runway answer."""
+    """Return the status for one runner's effective route.
+
+    Codex consumes an existing redacted validator result; this seam does not
+    duplicate authentication parsing or read token values.
+    """
+    if route is None:
+        route = (
+            CredentialRoute.SUBSCRIPTION
+            if runner in {CredentialRunner.CLAUDE, CredentialRunner.CODEX}
+            else None
+        )
+    checks = _checks_for_route(route)
+    if runner is CredentialRunner.GATEWAY or route is None:
+        return CredentialStatus(
+            source=None,
+            expires_at=None,
+            runner=runner,
+            route=route,
+            code=CredentialCode.NOT_APPLICABLE,
+            checks=checks,
+        )
+    if runner is CredentialRunner.CODEX:
+        if owner_state is not None and owner_state.code is not CredentialCode.ELIGIBLE:
+            issue = CredentialIssue(
+                owner_state.code,
+                owner_state.facts,
+                owner_state.remedy,
+            )
+            return CredentialStatus(
+                source="declared-file",
+                expires_at=None,
+                runner=runner,
+                route=route,
+                code=owner_state.code,
+                checks=checks,
+                issues=(issue,),
+            )
+        if codex_credential is not None:
+            code = _codex_code(codex_credential)
+            issue = CredentialIssue(
+                code,
+                {
+                    "mode": codex_credential.mode.value,
+                    "reason": codex_credential.readiness.reason,
+                },
+                "repair the declared credential source",
+            )
+            return CredentialStatus(
+                source="declared-file",
+                expires_at=codex_credential.readiness.access_expires_at,
+                runner=runner,
+                route=route,
+                code=code,
+                checks=checks,
+                issues=(issue,),
+            )
+        issue = CredentialIssue(
+            CredentialCode.MISSING_SOURCE,
+            {},
+            "declare an explicit file-backed managed ChatGPT credential",
+        )
+        return CredentialStatus(
+            source="declared-file",
+            expires_at=None,
+            runner=runner,
+            route=route,
+            code=CredentialCode.MISSING_SOURCE,
+            checks=checks,
+            issues=(issue,),
+        )
     return _credential_runway(operator_home=operator_home, environ=environ)
+
+
+def credential_usage_from_record(
+    record: UsageRecord,
+    *,
+    codex_evidence: CodexUsageEvidence | None = None,
+) -> CredentialUsage:
+    """Reuse landed usage provenance without inventing a gateway-row reader."""
+    source = record.usage_source
+    if source in {"", "legacy"} and codex_evidence is not None:
+        source = codex_evidence.source
+    measurements = {
+        "input": record.prompt_tokens
+        if record.prompt_tokens is not None
+        else getattr(codex_evidence, "input_tokens", None),
+        "output": record.completion_tokens
+        if record.completion_tokens is not None
+        else getattr(codex_evidence, "output_tokens", None),
+        "cache-read": record.cache_read_tokens
+        if record.cache_read_tokens is not None
+        else getattr(codex_evidence, "cached_input_tokens", None),
+        "reasoning": getattr(codex_evidence, "reasoning_output_tokens", None),
+        "requests": record.request_count,
+    }
+    return CredentialUsage(
+        source=source,
+        status=record.usage_status,
+        cost_basis=record.cost_basis,
+        measurements=measurements,
+    )
 
 
 def _format_expiry(expires_at: datetime) -> str:
@@ -106,14 +326,47 @@ def _format_expiry(expires_at: datetime) -> str:
 
 def render_credential_status(status: CredentialStatus) -> str:
     """Render the answer the operator reads. No credential value may appear."""
+    lines = [f"credential: {status.code.value}"]
     if status.source == CREDENTIAL_SOURCE_OAUTH_TOKEN:
-        return "credential source: long-lived OAuth token (no expiry)"
-    if status.source == CREDENTIAL_SOURCE_COPIED_CREDENTIALS:
+        lines.append("source: long-lived OAuth token (no expiry)")
+    elif status.source == CREDENTIAL_SOURCE_COPIED_CREDENTIALS:
         validity = (
             f"expires in {_format_expiry(status.expires_at)}"
             if status.expires_at is not None
             else "remaining validity unknown"
         )
-        return f"credential source: copied interactive credential ({validity})"
-    remedies = "; ".join(status.remedies)
-    return f"credential source: none found. Remedies: {remedies}"
+        lines.append(f"source: copied interactive credential ({validity})")
+    elif status.source is not None:
+        lines.append(f"source: {status.source}")
+    else:
+        remedies = "; ".join(status.remedies)
+        lines.append(f"source: none found. Remedies: {remedies}")
+
+    if status.issues:
+        issue = status.issues[0]
+        facts = ",".join(
+            f"{key}={value}" for key, value in issue.facts.items() if value is not None
+        )
+        facts_part = f" ({facts})" if facts else ""
+        lines.append(f"facts{facts_part}; remedy: {issue.remedy}")
+    if status.usage is not None:
+        measurements = "; ".join(
+            f"{name}={value if value is not None else 'unknown'}"
+            for name, value in status.usage.measurements.items()
+        )
+        lines.append(
+            f"usage: {status.usage.source} ({status.usage.status}; "
+            f"cost_basis={status.usage.cost_basis}; {measurements}; "
+            "subscription dollars: unavailable)"
+        )
+    return "; ".join(lines)
+
+
+def render_install_credential_status(status: CredentialStatus) -> str:
+    """Install's renderer, driven by the one shared contract."""
+    return f"install {render_credential_status(status)}"
+
+
+def render_preflight_credential_status(status: CredentialStatus) -> str:
+    """Preflight's renderer, driven by the one shared contract."""
+    return f"preflight {render_credential_status(status)}"
