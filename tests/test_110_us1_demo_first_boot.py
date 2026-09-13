@@ -153,6 +153,11 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> DemoPaths:
     return paths
 
 
+def _is_build_ship(argv: Sequence[str]) -> bool:
+    """Classify a command at the two token positions `ergane` itself uses."""
+    return list(argv[:2]) == ["build", "ship"]
+
+
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["git", "-C", str(repo), *args],
@@ -446,6 +451,9 @@ def test_probe_refusal_prints_stderr_and_a_remedy_and_dispatches_nothing(
 ) -> None:
     """The probe's own stderr, one named remedy, no dispatch, nonzero exit."""
     paths = _isolate(monkeypatch, tmp_path)
+    answers_path = (
+        tmp_path / "subscription-ownership" / "ergane-install-answer.demo.toml"
+    )
     cli = FakeCli(paths.config)
     probe = ScriptedProbe(
         driver_mod, ok=False, stderr="bwrap: Can't mount proc on /newroot/proc"
@@ -454,7 +462,7 @@ def test_probe_refusal_prints_stderr_and_a_remedy_and_dispatches_nothing(
     status = driver_mod.run_prepare_phase(
         state_home=paths.state,
         repo_root=paths.repo,
-        answers_path=paths.answers,
+        answers_path=answers_path,
         run_cli=cli,
         probe=probe,
         preflight=_passing_preflight,
@@ -469,11 +477,24 @@ def test_probe_refusal_prints_stderr_and_a_remedy_and_dispatches_nothing(
     # No dispatch step was taken: the CLI seam saw install and nothing else.
     verbs = [call[0] for call in cli.calls]
     assert verbs == ["install"], cli.calls
-    assert not any("ship" in " ".join(call) for call in cli.calls)
+    assert not any(_is_build_ship(call) for call in cli.calls)
 
     # No sentinel of either kind was written (FR-006).
     assert not (paths.state / "demo" / driver_mod.PREPARED_SENTINEL).exists()
     assert not (paths.state / "demo" / driver_mod.DISPATCH_SENTINEL).exists()
+
+
+def test_build_ship_predicate_uses_command_tokens(tmp_path: Path) -> None:
+    """`ship` in a noun, argument or path cannot make install look like dispatch."""
+    ship_argv = ["build", "ship", "001-demo", "--yes"]
+    install_argv = [
+        "install",
+        "--from-file",
+        str(tmp_path / "subscription-ownership" / "answers.toml"),
+    ]
+
+    assert _is_build_ship(ship_argv)
+    assert not _is_build_ship(install_argv)
 
 
 def test_probe_argv_carries_unshare_pid_and_proc(driver_mod) -> None:
