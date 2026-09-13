@@ -195,6 +195,7 @@ from factory.activities.verify_activities import (
     RecordVerificationInput,
     RunGatesInput,
     RunJudgeInput,
+    run_judge as _real_run_judge,
     SnapshotCriteriaInput,
 )
 from factory.attestation.models import AttemptGitEvidence
@@ -914,6 +915,7 @@ class ScriptedWorld:
         record_pushed_sha: bool = True,
         real_spec_proof: bool = False,
         spec_base_ref: str = "9" * 40,
+        real_judge: bool = False,
     ) -> None:
         self._script = script
         self._client = client
@@ -1020,6 +1022,7 @@ class ScriptedWorld:
         #: the real revision-proof activity instead of a recorded fake.
         self.real_spec_proof = real_spec_proof
         self.spec_base_ref = spec_base_ref
+        self.real_judge = real_judge
 
         #: US2's return path. The answer the fake `send_question` delivers as a
         #: `question_answered(question_id, answer_text)` signal while the send is
@@ -1303,6 +1306,7 @@ class ScriptedWorld:
                 persona=request.persona,
                 model_alias=persona.model,
                 models=[a for a in (persona.model, persona.fallback) if a],
+                route=persona.route,
                 # 075-US1: the entry a rung is routed by carries both halves —
                 # the agent that runs and the alias it runs under. The fake
                 # mirrors the real activity, or a test would prove routing
@@ -1404,9 +1408,10 @@ class ScriptedWorld:
                 attempt=request.attempt,
                 persona=request.persona,
                 spec_ref=request.spec_ref,
-                issued_at="2026-08-05T09:30:00Z",
-                invocation_id=request.invocation_id,
-            )
+            issued_at="2026-08-05T09:30:00Z",
+            invocation_id=request.invocation_id,
+            scoring_job_id=request.scoring_job_id or "",
+        )
 
         @activity.defn(name="run_agent_attempt")
         async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
@@ -1544,7 +1549,12 @@ class ScriptedWorld:
         @activity.defn(name="run_judge")
         async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             script._log("run_judge")
-            script.judge_requests.append(request)
+            typed_request = (
+                request if isinstance(request, RunJudgeInput) else RunJudgeInput(**request)
+            )
+            script.judge_requests.append(typed_request)
+            if script.real_judge:
+                return await _real_run_judge(typed_request)
 
             verdicts = script._current.judge
             if not verdicts:

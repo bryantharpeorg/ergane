@@ -2314,6 +2314,7 @@ class EpicWorkflow:
                     # ran under, so the row cannot name a third resolution
                     # (117 US2, FR-005).
                     routing=routing,
+                    spec_revision=spec_revision,
                 )
                 if verdict is not None and verdict.feedback:
                     prior_feedback = verdict.feedback
@@ -2876,6 +2877,7 @@ class EpicWorkflow:
         *,
         provenance: str | None = None,
         routing: ResolvedPersona | None = None,
+        spec_revision: str = "",
     ) -> tuple[VerificationResult, JudgeVerdict | None]:
         """Gates, then output, then — only if it can still matter — the judge.
 
@@ -2979,6 +2981,7 @@ class EpicWorkflow:
                 # factory had already written down.
                 gate_results,
                 git_evidence.attempted_commit if git_evidence is not None else "",
+                spec_revision,
             )
 
         gate_names = tuple(r.name for r in gate_results)
@@ -3055,6 +3058,7 @@ class EpicWorkflow:
         prior_feedback: str | None,
         gate_results: Sequence[GateResult],
         tested_revision: str,
+        spec_revision: str = "",
     ) -> JudgeVerdict:
         """Score the diff, on one key minted and revoked for this scoring alone.
 
@@ -3102,8 +3106,10 @@ class EpicWorkflow:
                 # The judge is a gateway persona by registry contract; it is
                 # resolved by name, not routed, so agent is not required here.
                 agent="",
+                scoring_backend="litellm-chat-completions",
+                route=effective_route(judge.route, judge.agent),
                 target=request.graph.target_repo,
-                spec_revision=criteria.source_path,
+                spec_revision=spec_revision,
                 spec_fingerprint=criteria.source_sha256,
                 epic_workflow_id=workflow.info().workflow_id,
                 epic_run_id=workflow.info().run_id,
@@ -3131,6 +3137,7 @@ class EpicWorkflow:
                     prior_feedback,
                     gate_results,
                     tested_revision,
+                    spec_revision,
                 )
                 if not judge_should_be_reasked(verdict, gate_results):
                     break
@@ -3263,6 +3270,7 @@ class EpicWorkflow:
         prior_feedback: str | None,
         gate_results: Sequence[GateResult],
         tested_revision: str,
+        spec_revision: str = "",
     ) -> JudgeVerdict:
         """One judge completion, with an outage answered rather than raised.
 
@@ -3290,6 +3298,8 @@ class EpicWorkflow:
                     invocation_id=lease.invocation_id,
                     tested_revision=tested_revision,
                     key_alias=lease.key_alias,
+                    backend="litellm-chat-completions",
+                    route=effective_route(judge.route, judge.agent),
                 ),
                 **_JUDGE,
             )

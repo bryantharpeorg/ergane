@@ -487,6 +487,10 @@ class RunJudgeInput:
     invocation_id: str = ""
     tested_revision: str = ""
     key_alias: str = ""
+    #: 181-US1: the actual HTTP scoring boundary and the route resolved with
+    #: the frozen persona. Empty fields remain decodable for old payloads.
+    backend: str = ""
+    route: str = ""
 
 
 @activity.defn
@@ -520,6 +524,8 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             invocation_id=request.invocation_id,
             tested_revision=request.tested_revision,
             key_alias=request.key_alias,
+            backend=request.backend,
+            route=request.route,
             evaluation_sink=lambda record: record_scoring_evaluation(default_journal_path(), record),
         )
     except judge.JudgeUnavailableError as exc:

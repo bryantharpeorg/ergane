@@ -797,6 +797,8 @@ async def run_judge(
     invocation_id: str = "",
     tested_revision: str = "",
     key_alias: str = "",
+    backend: str = "litellm-chat-completions",
+    route: str = "gateway",
 ) -> JudgeVerdict:
     """Score `diff_text` against `criteria` with one bounded chat completion.
 
@@ -845,6 +847,8 @@ async def run_judge(
                 status=status, feedback=feedback, parse_error=parse_error,
                 truncated_input=prompt.truncated_input, gates_shown=prompt.gates_shown,
                 key_alias=key_alias,
+                backend=backend,
+                route=route,
             )
             evaluation_sink(_record)
 
@@ -888,12 +892,14 @@ def _evaluation(
     completion: Completion, scoring_job_id: str, invocation_id: str, tested_revision: str,
     status: str, feedback: str, key_alias: str, parse_error: str | None = None,
     truncated_input: bool | None = None, gates_shown: bool | None = None,
+    backend: str = "litellm-chat-completions", route: str = "gateway",
 ) -> JudgeEvaluationRecord:
     return JudgeEvaluationRecord(
         evaluation_id=f"{scoring_job_id}:{status}:{judge_attempt}", scoring_job_id=scoring_job_id,
         scoring_call_ordinal=judge_attempt, invocation_id=invocation_id, key_alias=key_alias,
         criteria_fingerprint=criteria.source_sha256, tested_revision=tested_revision,
         status=status, model_alias=model_alias,
+        backend=backend, route=route,
         scenario_results=() if verdict is None else tuple((finding.scenario, finding.passed, finding.reasoning) for finding in verdict.findings),
         feedback=feedback, parse_error=parse_error, deliveries=completion.deliveries,
         prompt_tokens=completion.prompt_tokens, completion_tokens=completion.completion_tokens,

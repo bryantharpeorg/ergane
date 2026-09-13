@@ -163,6 +163,9 @@ class IssueKeyInput:
     ladder: tuple[RungSelection, ...] = ()
     transition_reason: str = ""
     scoring_job_id: str | None = None
+    #: 181-US1: the actual LLM boundary this key authorizes. Empty on old
+    #: payloads, which keep their recorded legacy runner interpretation.
+    scoring_backend: str = ""
 
 
 @dataclass(frozen=True)
@@ -321,7 +324,7 @@ async def issue_attempt_key(request: IssueKeyInput) -> KeyLease:
 
     actual = RungSelection(
         persona=request.persona,
-        runner=request.agent or "<unresolved>",
+        runner=request.scoring_backend or request.agent or "<unresolved>",
         route=request.route or "<unknown>",
         model_aliases=tuple(request.models),
         reason=request.transition_reason,

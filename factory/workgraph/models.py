@@ -326,6 +326,7 @@ class ResolvedPersona:
     route: str = ""
 
 
+
 @dataclass
 class NodeRecord:
     """One node's live state in workflow memory, surfaced by `epic_status`.

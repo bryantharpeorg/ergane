@@ -19,6 +19,8 @@ from factory.activities.agent_activities import (
     ProveSpecRevisionInput,
     prove_spec_revision,
 )
+from factory.activities import verify_activities
+from factory.attestation import read_scoring_evaluations
 from factory.workgraph.models import NodeState
 from tests import test_interpreter
 from tests.test_interpreter import (
@@ -28,6 +30,7 @@ from tests.test_interpreter import (
     passing,
     run_epic,
 )
+from tests.judge_proxy import FakeJudgeProxy, verdict_json
 
 
 SPEC_BYTES = b"immutable spec bytes for one frozen execution\n"
@@ -186,4 +189,55 @@ async def test_activity_refuses_absent_or_untracked_spec(
     proof = await ActivityEnvironment().run(prove_spec_revision, request)
     assert proof.revision == _run_git(
         repository, "rev-parse", "HEAD:specs/007-library-loans/spec.md"
+    )
+
+
+async def test_judge_launch_and_evaluations_name_the_http_boundary(
+    env: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The launch is the HTTP scorer itself, routed by its frozen persona."""
+    proxy = FakeJudgeProxy(virtual_key="sk-us1-1-judge")
+    proxy.reply(verdict_json(scenarios=(("US1-S1", True),)))
+    monkeypatch.setattr(verify_activities, "judge_transport", lambda: proxy.transport)
+    monkeypatch.setattr(verify_activities, "JUDGE_RETRY_BACKOFF_S", 0.0)
+    journal = tmp_path / "attestation.db"
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(journal))
+
+    script = test_interpreter.scored_world(
+        test_interpreter.scored(test_interpreter.judge_pass()),
+        client=env.client,
+        real_judge=True,
+    )
+
+    status = await run_epic(env, script, graph=make_graph([make_node("us1", "US1")]))
+
+    assert test_interpreter.states(status) == {"us1": NodeState.MERGED}
+    [key] = test_interpreter.judge_keys(script)
+    [lease] = [
+        teardown.lease
+        for teardown in script.teardowns
+        if teardown.lease.persona == "judge"
+    ]
+    [request] = script.judge_requests
+    [request_call] = proxy.calls
+    assert key.scoring_backend == "litellm-chat-completions"
+    assert key.route == "gateway"
+    assert key.scoring_job_id == "us1:1:score"
+    assert request.route == "gateway"
+    assert request.backend == "litellm-chat-completions"
+    assert request.invocation_id == key.invocation_id
+    assert request.scoring_job_id == key.scoring_job_id
+    assert key.spec_revision != key.spec_fingerprint
+    assert request_call.path == "/chat/completions"
+    records = read_scoring_evaluations(journal)
+    assert records
+    assert all(
+        record.backend == request.backend
+        and record.route == request.route
+        and record.invocation_id == request.invocation_id
+        and record.scoring_job_id == request.scoring_job_id
+        and record.key_alias == lease.key_alias
+        for record in records
     )
