@@ -119,7 +119,18 @@ async def test_terminal_lifecycle_captures_then_finalizes_the_node_packet(
     else:
         assert capture.index("collect_packet_evidence") < capture.index("remove_worktree")
     assert capture.index("teardown_attempt:implementer") < capture.index("finalize_packet")
-    from factory.attestation.journal import read_packets
+from factory.attestation.models import PacketRecord
+from factory.attestation.journal import read_packets
+from factory.attestation.journal import (
+    mark_packet_failed,
+    read_packet,
+    record_packet_intent,
+)
+from temporalio.worker import Worker
+from temporalio.testing import Replayer
+from temporalio.common import RetryPolicy
+from factory.workgraph.workflow import EpicWorkflow, TASK_QUEUE, EpicInput
+from temporalio.worker import UnsandboxedWorkflowRunner
 
     packets = [packet for packet in read_packets(evidence_root / "attestation.db") if packet.node_id == "us1"]
     assert [packet.status for packet in packets] == ["completed"]
@@ -158,6 +169,112 @@ async def test_epic_packet_lists_unlaunched_and_launched_nodes(
     assert "us1 — failed" in report
     assert "us2 — killed" in report
     assert "us3 — not-run: merge dependency us1 did not merge" in report
+
+
+async def test_retry_and_redelivery_use_one_stable_packet_revision(
+    env: WorkflowEnvironment,
+    evidence_root: Path,
+) -> None:
+    journal = evidence_root / "attestation.db"
+    packet_id = "stable-packet"
+    record_packet_intent(journal, PacketRecord(
+        packet_id=packet_id, target="example", epic_id="167", node_id="US1",
+        subject="example:167/US1", outcome="failed", status="pending",
+        evidence_id="evidence", error=None, reason="retained",
+    ))
+    first = await ActivityEnvironment().run(finalize_attempt_packet, FinalizeAttemptPacketInput(
+        packet_id=packet_id, target="example", epic_id="167", node_id="US1", attempt=1,
+        outcome="failed", reason="retained",
+    ))
+    redelivered = await ActivityEnvironment().run(finalize_attempt_packet, FinalizeAttemptPacketInput(
+        packet_id=packet_id, target="example", epic_id="167", node_id="US1", attempt=1,
+        outcome="failed", reason="retained",
+    ))
+    assert first == redelivered
+    assert first.status == "completed"
+    assert read_packet(journal, packet_id).status == "completed"
+    assert list((evidence_root / "attestation" / "packets" / "example" / "167" / "US1").glob("*.zip")) == [evidence_root / first.archive_path]
+
+
+async def test_pending_and_failed_packets_are_visible_and_retryable(
+    evidence_root: Path,
+) -> None:
+    journal = evidence_root / "attestation.db"
+    record_packet_intent(journal, PacketRecord(
+        packet_id="pending-packet", target="example", epic_id="167", node_id="US1",
+        subject="example:167/US1", outcome="failed", status="pending",
+        evidence_id="evidence", error=None, reason="retained",
+    ))
+    assert read_packet(journal, "pending-packet").status == "pending"
+    mark_packet_failed(journal, "pending-packet", "journal unavailable")
+    assert read_packet(journal, "pending-packet").status == "failed"
+
+
+async def test_exhausted_finalization_preserves_outcome_and_explicit_retry_completes(
+    env: WorkflowEnvironment,
+    evidence_root: Path,
+) -> None:
+    journal = evidence_root / "attestation.db"
+    calls = []
+    script = ScriptedWorld({"us1": [failing(1), failing(2), failing(3)]}, client=env.client)
+
+    @activity.defn(name="finalize_packet")
+    async def failing_finalize(request: FinalizeAttemptPacketInput) -> PacketRecord:
+        calls.append(request)
+        mark_packet_failed(journal, request.packet_id, "planned publication failure")
+        raise ApplicationError("planned publication failure", non_retryable=True)
+
+    script.extra_activities = [collect_packet_evidence, failing_finalize]
+
+    status = await run_epic(
+        env,
+        script,
+        graph=make_graph([make_node("us1", "US1")]),
+        packet_policy=PacketPolicy(enabled=True, max_evidence_bytes=4096, max_attempts=1),
+    )
+
+    assert status.epic_state == EpicState.COMPLETED
+    assert states(status) == {"us1": NodeState.FAILED}
+    assert calls and read_packet(journal, calls[0].packet_id).status == "failed"
+    script.extra_activities = []
+    retried = await ActivityEnvironment().run(finalize_attempt_packet, FinalizeAttemptPacketInput(
+        packet_id=calls[0].packet_id, target="example", epic_id="demo-loans", node_id="us1", attempt=3,
+        outcome="failed", reason="retained",
+    ))
+    assert retried.status == "completed"
+    assert script.calls.count("issue_attempt_key:implementer") == 3
+
+
+async def test_workflow_replay_performs_no_activity_or_model_work(
+    env: WorkflowEnvironment,
+    evidence_root: Path,
+) -> None:
+    script = ScriptedWorld({"us1": [passing()]}, client=env.client)
+    lifecycle_activities(script)
+    async with Worker(
+        env.client,
+        task_queue=TASK_QUEUE,
+        workflows=[EpicWorkflow],
+        activities=script.activities(),
+        workflow_runner=UnsandboxedWorkflowRunner(),
+    ):
+        handle = await env.client.start_workflow(
+            EpicWorkflow.run,
+            EpicInput(
+                graph=make_graph([make_node("us1", "US1")]),
+                proxy_url="http://unused.invalid",
+                halt_after_pass=True,
+                packet_policy=PacketPolicy(enabled=True, max_evidence_bytes=4096),
+            ),
+            id="replay-packet",
+            task_queue=TASK_QUEUE,
+        )
+        await handle.result()
+        history = await handle.fetch_history()
+
+    before = len(script.calls)
+    await Replayer(workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner()).replay_workflow(history)
+    assert len(script.calls) == before
 
 
 @pytest.mark.parametrize(
