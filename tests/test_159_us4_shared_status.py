@@ -20,6 +20,7 @@ from factory.workgraph.credential_status import (
     CredentialQualification,
     CredentialRoute,
     CredentialRunner,
+    CredentialUsage,
     credential_status,
     render_install_credential_status,
     render_preflight_credential_status,
@@ -169,3 +170,130 @@ def test_lifecycle_codes_contract_across_install_preflight_and_build_status(
         assert "owner_id=shared-subscription" in rendered
         assert "generation=7" in rendered
         assert issue.remedy in rendered
+
+
+def _usage_record(
+    *,
+    prompt_tokens: int | None,
+    completion_tokens: int | None,
+    usage_source: str,
+    usage_status: str,
+    cost_basis: str,
+) -> UsageRecord:
+    return UsageRecord(
+        epic_id="159",
+        node_id="US4",
+        attempt=1,
+        persona="closer",
+        spec_ref="specs/159",
+        key_alias="subscription-key",
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        cache_read_tokens=None,
+        cache_write_tokens=None,
+        request_count=None,
+        spend_usd=None,
+        final_usage_confirmed=usage_status == "complete",
+        termination=Termination.COMPLETED,
+        issued_at="2026-09-13T00:00:00Z",
+        torn_down_at="2026-09-13T00:01:00Z",
+        usage_source=usage_source,
+        usage_status=usage_status,
+        cost_basis=cost_basis,
+    )
+
+
+def _status_with_usage(
+    usage: CredentialUsage,
+    code: CredentialCode = CredentialCode.ELIGIBLE,
+    *,
+    source: str = "codex-file",
+) -> CredentialStatus:
+    return CredentialStatus(
+        runner=CredentialRunner.CODEX,
+        route=CredentialRoute.SUBSCRIPTION,
+        code=code,
+        checks=(
+            CredentialCheck.CREDENTIAL_SOURCE,
+            CredentialCheck.QUALIFICATION,
+            CredentialCheck.USAGE,
+        ),
+        source=source,
+        qualification=CredentialQualification.HELD,
+        usage=usage,
+    )
+
+
+def test_complete_subscription_measurement_renders_measured_subtotals() -> None:
+    record = _usage_record(
+        prompt_tokens=10,
+        completion_tokens=4,
+        usage_source="codex_cli",
+        usage_status="complete",
+        cost_basis="unknown",
+    )
+    evidence = CodexUsageEvidence(
+        input_tokens=10,
+        cached_input_tokens=None,
+        output_tokens=4,
+        reasoning_output_tokens=None,
+        complete=True,
+    )
+    usage = credential_usage_from_record(record, codex_evidence=evidence)
+    rendered = render_credential_status(_status_with_usage(usage))
+
+    assert usage.source == "codex_cli"
+    assert usage.status == "complete"
+    assert usage.cost_basis == "unknown"
+    assert "input=10" in rendered
+    assert "output=4" in rendered
+    assert "cache-read=unknown" in rendered
+    assert "requests=unknown" in rendered
+    assert "subscription dollars: unavailable" in rendered
+    assert "0 tokens" not in rendered
+    assert "free" not in rendered
+
+
+@pytest.mark.parametrize("prompt_tokens", [7, None])
+def test_partial_and_absent_subscription_measurements_stay_unmeasured(
+    prompt_tokens: int | None,
+) -> None:
+    status = "partial" if prompt_tokens is not None else "unknown"
+    record = _usage_record(
+        prompt_tokens=prompt_tokens,
+        completion_tokens=None,
+        usage_source="codex_cli",
+        usage_status=status,
+        cost_basis="unknown",
+    )
+    usage = credential_usage_from_record(record)
+    rendered = render_credential_status(_status_with_usage(usage))
+
+    assert usage.source == "codex_cli"
+    assert usage.status == status
+    assert usage.cost_basis == "unknown"
+    assert "subscription dollars: unavailable" in rendered
+    assert ("input=7" in rendered) is (prompt_tokens == 7)
+    assert ("output=unknown" in rendered) is (prompt_tokens is not None)
+    assert "0 tokens" not in rendered
+    assert "free" not in rendered
+
+
+def test_auth_readiness_does_not_supply_usage_evidence() -> None:
+    record = _usage_record(
+        prompt_tokens=3,
+        completion_tokens=2,
+        usage_source="codex_cli",
+        usage_status="complete",
+        cost_basis="unknown",
+    )
+    usage = credential_usage_from_record(record)
+    eligible = _status_with_usage(usage, CredentialCode.ELIGIBLE)
+    missing = _status_with_usage(
+        usage,
+        CredentialCode.MISSING_SOURCE,
+    )
+
+    assert eligible.usage is missing.usage
+    assert render_credential_status(eligible).count("usage: codex_cli") == 1
+    assert render_credential_status(missing).count("usage: codex_cli") == 1
