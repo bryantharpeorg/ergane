@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -56,6 +57,104 @@ def test_refresh_network_seam_is_denied_and_source_guarded() -> None:
         "urllib",
         "socket",
     )
+
+
+async def test_replayed_committed_intent_commits_and_releases_once(
+    tmp_path: Path,
+) -> None:
+    """A crash after atomic promotion replays to one journal outcome."""
+    owner, lease = await owner_for(tmp_path)
+    await commit_generation(owner, lease, "generation-1", managed_auth(), 1)
+    intent_id = "promoted-before-journal"
+    durable = owner.owner_directory / "candidates" / "pending" / intent_id / "auth.json"
+    durable.parent.mkdir(parents=True, exist_ok=True)
+    durable.write_text(json.dumps(managed_auth()), encoding="utf-8")
+    owner._append_event(
+        {
+            "kind": "intent",
+            "intent_id": intent_id,
+            "generation": 2,
+            "termination": "timeout",
+        }
+    )
+    generation = owner.owner_directory / "generations" / "2"
+    generation.mkdir(mode=0o700, parents=True)
+    shutil.copyfile(durable, generation / "auth.json")
+    marker = generation / "committed.json"
+    marker.write_text(
+        json.dumps({"generation": 2, "intent_id": intent_id}), encoding="utf-8"
+    )
+    write_active_lease(owner, lease)
+
+    first = await owner.finalize_intent(
+        lease,
+        intent_id,
+        CredentialCandidate(durable, 2),
+        termination="timeout",
+        now=NOW,
+    )
+    second = await owner.finalize_intent(
+        lease,
+        intent_id,
+        CredentialCandidate(durable, 2),
+        termination="timeout",
+        now=NOW,
+    )
+
+    kinds = [
+        json.loads(line)["kind"]
+        for line in (owner.owner_directory / "journal.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert first.result.action == "commit"
+    assert second.result.action == "commit"
+    assert kinds == ["intent", "committed", "intent", "committed"]
+    assert owner._current_generation() == 2
+    assert not (owner.owner_directory / "active-lease.json").exists()
+
+
+async def test_replayed_invalid_intent_quarantines_once(tmp_path: Path) -> None:
+    """A replayed provider rejection moves one file and releases once."""
+    owner, lease = await owner_for(tmp_path)
+    await commit_generation(owner, lease, "generation-1", managed_auth(), 1)
+    write_active_lease(owner, lease)
+    candidate = owner.owner_directory / "staging" / "rejected" / "auth.json"
+    candidate.parent.mkdir(parents=True, exist_ok=True)
+    candidate.write_text(json.dumps(managed_auth()), encoding="utf-8")
+
+    first = await owner.finalize_intent(
+        lease,
+        "rejected",
+        CredentialCandidate(candidate, 2),
+        termination="failure",
+        provider_rejected=True,
+        now=NOW,
+    )
+    quarantine_path = first.result.path
+    candidate.unlink(missing_ok=True)
+    write_active_lease(owner, lease)
+    second = await owner.finalize_intent(
+        lease,
+        "rejected",
+        CredentialCandidate(candidate, 2),
+        termination="failure",
+        provider_rejected=True,
+        now=NOW,
+    )
+
+    kinds = [
+        json.loads(line)["kind"]
+        for line in (owner.owner_directory / "journal.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert first.result.action == "quarantined"
+    assert second.result.action == "quarantined"
+    assert second.result.path == quarantine_path
+    assert kinds == ["intent", "committed", "intent", "quarantined"]
+    assert len(list((owner.owner_directory / "quarantine" / "2" / "rejected").iterdir())) == 1
+    assert not (owner.owner_directory / "active-lease.json").exists()
 
 
 def write_active_lease(owner: CodexCredentialOwner, lease: CredentialLease) -> None:

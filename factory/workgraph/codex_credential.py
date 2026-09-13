@@ -465,9 +465,70 @@ class CodexCredentialOwner:
         _validate_private_root(self.owner_directory, self.operator_uid)
         with exclusive_lock(self.owner_directory / "transaction", timeout_s=0):
             events = self._events()
+            outcome = next(
+                (
+                    event
+                    for event in events
+                    if event.get("intent_id") == intent_id
+                    and event.get("kind") in {"committed", "quarantined"}
+                ),
+                None,
+            )
+            if outcome is not None:
+                self._release_locked(lease)
+                result = CredentialOwnerOutcome(
+                    action="commit" if outcome["kind"] == "committed" else outcome["kind"],
+                    generation=outcome["generation"],
+                    reason=outcome.get("reason"),
+                    path=Path(outcome["path"]) if outcome.get("path") else None,
+                )
+                return CredentialFinalization(
+                    candidate=CredentialCandidate(
+                        durable_candidate, candidate.generation
+                    ),
+                    result=result,
+                    released_ownership=True,
+                )
+            if not any(
+                event.get("kind") == "intent" and event.get("intent_id") == intent_id
+                for event in events
+            ):
+                self._append_event(
+                    {
+                        "kind": "intent",
+                        "intent_id": intent_id,
+                        "generation": candidate.generation,
+                        "candidate_sha256": (
+                            hashlib.sha256(candidate.path.read_bytes()).hexdigest()
+                        ),
+                        "termination": termination,
+                    }
+                )
             if not durable_candidate.exists():
                 shutil.copyfile(candidate.path, durable_candidate)
                 durable_candidate.chmod(0o600)
+            promoted = self._promoted_intent_locked(intent_id, candidate.generation)
+            if promoted is not None:
+                self._append_event(
+                    {
+                        "kind": "committed",
+                        "intent_id": intent_id,
+                        "generation": candidate.generation,
+                        "candidate_sha256": hashlib.sha256(
+                            promoted.read_bytes()
+                        ).hexdigest(),
+                    }
+                )
+                self._release_locked(lease)
+                return CredentialFinalization(
+                    candidate=CredentialCandidate(promoted, candidate.generation),
+                    result=CredentialOwnerOutcome(
+                        action="commit",
+                        generation=candidate.generation,
+                        path=promoted,
+                    ),
+                    released_ownership=True,
+                )
             current = self._current_generation()
             if current is not None and candidate.generation <= current:
                 quarantine_directory = (
@@ -502,46 +563,6 @@ class CodexCredentialOwner:
                     ),
                     released_ownership=True,
                 )
-            if not any(
-                event.get("kind") == "intent" and event.get("intent_id") == intent_id
-                for event in events
-            ):
-                self._append_event(
-                    {
-                        "kind": "intent",
-                        "intent_id": intent_id,
-                        "generation": candidate.generation,
-                        "candidate_sha256": (
-                            hashlib.sha256(candidate.path.read_bytes()).hexdigest()
-                        ),
-                        "termination": termination,
-                    }
-                )
-            outcome = next(
-                (
-                    event
-                    for event in events
-                    if event.get("intent_id") == intent_id
-                    and event.get("kind") in {"committed", "quarantined"}
-                ),
-                None,
-            )
-            if outcome is not None:
-                self._release_locked(lease)
-                result = CredentialOwnerOutcome(
-                    action=outcome["kind"],
-                    generation=outcome["generation"],
-                    reason=outcome.get("reason"),
-                    path=Path(outcome["path"]) if outcome.get("path") else None,
-                )
-                return CredentialFinalization(
-                    candidate=CredentialCandidate(
-                        durable_candidate, candidate.generation
-                    ),
-                    result=result,
-                    released_ownership=True,
-                )
-
             observed = CredentialDeclaration(
                 owner_id=self.declaration.owner_id,
                 source_path=durable_candidate,
@@ -626,17 +647,27 @@ class CodexCredentialOwner:
                 candidates.append(generation)
         return max(candidates) if candidates else None
 
+    def _promoted_intent_locked(
+        self, intent_id: str, generation: int
+    ) -> Path | None:
+        target = self.owner_directory / "generations" / str(generation)
+        marker = target / "committed.json"
+        if not marker.is_file():
+            return None
+        observed = json.loads(marker.read_text(encoding="utf-8"))
+        if observed.get("intent_id") != intent_id:
+            raise ValueError("generation was promoted by another credential intent")
+        return target / "auth.json"
+
     def _commit_locked(
         self,
         intent_id: str,
         candidate: CredentialCandidate,
         durable_candidate: Path,
     ) -> Path:
+        if self._promoted_intent_locked(intent_id, candidate.generation) is not None:
+            return self.owner_directory / "generations" / str(candidate.generation) / "auth.json"
         current = self._current_generation()
-        if current is not None and candidate.generation <= current:
-            raise ValueError(
-                "candidate generation is not newer than the committed owner"
-            )
         generations = self.owner_directory / "generations"
         generations.mkdir(mode=0o700, parents=True, exist_ok=True)
         staging = generations / f".{candidate.generation}-{intent_id}"
