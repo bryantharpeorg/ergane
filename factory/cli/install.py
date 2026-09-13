@@ -77,6 +77,11 @@ from factory.discovery.proposal import (
     build_proposal,
 )
 from factory.locking import LockUnavailable, exclusive_lock
+from factory.workgraph.credential_status import (
+    CredentialRunner,
+    credential_status,
+    render_install_credential_status,
+)
 
 # 104-US5: the engine container's four modules — render, consent, write, bring
 # up. By module rather than by symbol, so rebinding a seam on one of them
@@ -939,6 +944,11 @@ def install_command(args: argparse.Namespace) -> int:
             print(
                 f"{'wrote' if personas_created else 'left existing'} {personas_path}"
             )
+            print(
+                render_install_credential_status(
+                    credential_status(runner=CredentialRunner.GATEWAY)
+                )
+            )
             # US4: propose, confirm and prove persona aliases before verify runs.
             _interview_personas(
                 init_module._prompter(), document, personas_path
@@ -1190,6 +1200,11 @@ def _install_non_interactive(path: Path, timeout_s: float) -> int:
             print(f"wrote {path}")
             print(
                 f"{'wrote' if personas_created else 'left existing'} {personas_path}"
+            )
+            print(
+                render_install_credential_status(
+                    credential_status(runner=CredentialRunner.GATEWAY)
+                )
             )
             print("")
             print("verifying the control plane...")

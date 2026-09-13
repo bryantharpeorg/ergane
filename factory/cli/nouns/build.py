@@ -1221,6 +1221,31 @@ def credential_status_command(args: argparse.Namespace) -> int:
                         status.expires_at.isoformat() if status.expires_at else None
                     ),
                     "remedies": list(status.remedies),
+                    "runner": status.runner.value,
+                    "route": (
+                        status.route.value if status.route is not None else None
+                    ),
+                    "code": status.code.value,
+                    "checks": [check.value for check in status.checks],
+                    "qualification": status.qualification.value,
+                    "issues": [
+                        {
+                            "code": issue.code.value,
+                            "facts": dict(issue.facts),
+                            "remedy": issue.remedy,
+                        }
+                        for issue in status.issues
+                    ],
+                    "usage": (
+                        {
+                            "source": status.usage.source,
+                            "status": status.usage.status,
+                            "cost_basis": status.usage.cost_basis,
+                            "measurements": dict(status.usage.measurements),
+                        }
+                        if status.usage is not None
+                        else None
+                    ),
                 },
                 indent=2,
             )

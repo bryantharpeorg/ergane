@@ -103,6 +103,11 @@ from factory.verify.factory_yaml import (
     load_factory_config,
     resolve_manifest_path,
 )
+from factory.workgraph.credential_status import (
+    CredentialRunner,
+    credential_status,
+    render_preflight_credential_status,
+)
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.prompt import (
     PLAN_DOCUMENT,
@@ -318,6 +323,16 @@ def prompt_assembly_preflight(
         )
         for finding in check_prompt_assembly(graph, feature_dir)
     ]
+
+
+def credential_readiness_preflight() -> str:
+    """Render the route-independent gateway credential check.
+
+    Subscription readiness is route-dependent and belongs to build status; the
+    shared model still owns this surface so gateway facts cannot drift.
+    """
+    status = credential_status(runner=CredentialRunner.GATEWAY)
+    return render_preflight_credential_status(status)
 
 
 # --- slice coverage: the tasks that reach no agent (044 US3) ------------------
