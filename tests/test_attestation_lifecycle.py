@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+import zipfile
 from typing import Any
 
 import pytest
+from temporalio.testing import WorkflowEnvironment
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
@@ -24,6 +26,138 @@ from factory.usage.litellm_client import LiteLLMClient
 from factory.usage.models import Termination
 from tests.test_attestation_identity import identity_input, stores
 from tests.test_usage_activities import ledger_rows
+
+
+from factory.activities.attestation_activities import (
+    CollectPacketEvidenceInput,
+    FinalizeAttemptPacketInput,
+    FinalizeEpicPacketInput,
+    PacketNode,
+    collect_packet_evidence,
+    finalize_attempt_packet,
+    finalize_epic_packet,
+)
+from factory.verify.models import PacketPolicy
+from tests.test_interpreter import (
+    ScriptedWorld,
+    WorkGraph,
+    make_graph,
+    make_node,
+    passing,
+    failing,
+    Attempt,
+    run_epic,
+    states,
+)
+from factory.workgraph.models import EpicState, NodeState
+from factory.attestation.archive import read_manifest
+
+
+def packet_report(path: Path) -> str:
+    with zipfile.ZipFile(path) as archive:
+        return archive.read("report.md").decode()
+
+
+@pytest.fixture
+def evidence_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "evidence-root"
+    root.mkdir()
+    journal = root / "attestation.db"
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(journal))
+    monkeypatch.setenv("FACTORY_ATTESTATION_DB", str(journal))
+    return root
+
+
+def lifecycle_activities(script: ScriptedWorld) -> list[Any]:
+    script.extra_activities = [
+        collect_packet_evidence,
+        finalize_attempt_packet,
+        finalize_epic_packet,
+    ]
+    return script.activities()
+
+
+@pytest.mark.parametrize(
+    ("outcome", "expected_state"),
+    [
+        ("merged", NodeState.MERGED),
+        ("passed-without-landing", NodeState.PASSED),
+        ("failed", NodeState.FAILED),
+        ("killed", NodeState.KILLED),
+    ],
+)
+async def test_terminal_lifecycle_captures_then_finalizes_the_node_packet(
+    env: WorkflowEnvironment,
+    evidence_root: Path,
+    outcome: str,
+    expected_state: NodeState,
+) -> None:
+    script = ScriptedWorld(
+        {
+            "us1": {
+                "merged": [passing()],
+                "passed-without-landing": [passing()],
+                "failed": [failing(1), failing(2), failing(3)],
+                "killed": [Attempt(termination=Termination.KILLED)],
+            }[outcome],
+        },
+        client=env.client,
+    )
+    status = await run_epic(
+        env,
+        script,
+        graph=make_graph([make_node("us1", "US1")]),
+        halt_after_pass=outcome == "passed-without-landing",
+        packet_policy=PacketPolicy(enabled=True, max_evidence_bytes=4096),
+    )
+
+    assert states(status) == {"us1": expected_state}
+    capture = script.sequence("us1", without=("poll_usage",))
+    assert "collect_packet_evidence" in capture
+    if expected_state is NodeState.MERGED:
+        assert capture.index("collect_packet_evidence") < capture.index("remove_worktree")
+    else:
+        assert capture.index("collect_packet_evidence") < capture.index("remove_worktree")
+    assert capture.index("teardown_attempt:implementer") < capture.index("finalize_packet")
+    from factory.attestation.journal import read_packets
+
+    packets = [packet for packet in read_packets(evidence_root / "attestation.db") if packet.node_id == "us1"]
+    assert [packet.status for packet in packets] == ["completed"]
+    assert packets[0].outcome == ("merged" if expected_state is NodeState.MERGED else outcome)
+    assert packets[0].revision
+    assert packets[0].archive_path and (evidence_root / packets[0].archive_path).is_file()
+
+
+async def test_epic_packet_lists_unlaunched_and_launched_nodes(
+    env: WorkflowEnvironment,
+    evidence_root: Path,
+) -> None:
+    graph = make_graph([
+        make_node("us1", "US1"),
+        make_node("us2", "US2", depends_on=["us1"]),
+        make_node("us3", "US3", depends_on_merged=["us1"]),
+    ])
+    script = ScriptedWorld({"us1": [failing(1), failing(2), failing(3)]}, client=env.client)
+    status = await run_epic(
+        env,
+        script,
+        graph=graph,
+        packet_policy=PacketPolicy(enabled=True, max_evidence_bytes=4096),
+    )
+
+    assert status.epic_state == EpicState.COMPLETED
+    assert states(status)["us2"] == NodeState.KILLED
+    assert states(status)["us3"] == NodeState.PENDING
+    from factory.attestation.journal import read_packets
+
+    epic = [packet for packet in read_packets(evidence_root / "attestation.db") if packet.node_id == "_epic"][-1]
+    assert epic.status == "completed"
+    manifest = read_manifest(evidence_root / epic.archive_path)
+    report = packet_report(evidence_root / epic.archive_path)
+    assert manifest["subject"] == "example:167/_epic"
+    assert "us1 — failed" in report
+    assert "us2 — killed" in report
+    assert "us3 — not-run: merge dependency us1 did not merge" in report
 
 
 @pytest.mark.parametrize(

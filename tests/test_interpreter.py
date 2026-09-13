@@ -1102,6 +1102,7 @@ class ScriptedWorld:
         self._node = ""
         self._attempt = 0
         self._spend = 0.0
+        self.extra_activities: list[Any] = []
         self._start_time = time.monotonic()
 
         #: Aliases with a live key behind them, issue-to-teardown. The fake
@@ -1853,6 +1854,7 @@ class ScriptedWorld:
             send_question,
             expire_question,
             find_ferried_question,
+            *script.extra_activities,
         ]
 
 
