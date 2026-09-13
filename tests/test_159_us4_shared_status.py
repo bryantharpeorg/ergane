@@ -13,12 +13,16 @@ from factory.workgraph.adapter import (
     CLAUDE_CODE_OAUTH_TOKEN,
 )
 from factory.workgraph.credential_status import (
+    CredentialIssue,
     CredentialCheck,
     CredentialCode,
+    CredentialOwnerState,
     CredentialQualification,
     CredentialRoute,
     CredentialRunner,
     credential_status,
+    render_install_credential_status,
+    render_preflight_credential_status,
     render_credential_status,
 )
 
@@ -116,3 +120,52 @@ def test_claude_subscription_preserves_copied_credential_status(
     assert status.source == CREDENTIAL_SOURCE_COPIED_CREDENTIALS
     assert status.expires_at == expires_at
     assert "copied interactive credential" in render_credential_status(status)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        CredentialCode.ELIGIBLE,
+        CredentialCode.LOCALLY_INELIGIBLE,
+        CredentialCode.BUSY,
+        CredentialCode.INVALID,
+        CredentialCode.RECOVERABLE,
+        CredentialCode.PROVIDER_REVOKED,
+        CredentialCode.TOPOLOGY_MISMATCH,
+        CredentialCode.MISSING_SOURCE,
+    ],
+)
+def test_lifecycle_codes_contract_across_install_preflight_and_build_status(
+    code: CredentialCode,
+) -> None:
+    issue = CredentialIssue(
+        code=code,
+        facts={
+            "owner_id": "shared-subscription",
+            "host_id": "worker-host",
+            "generation": 7,
+        },
+        remedy="inspect the declared operator state",
+    )
+    status = CredentialStatus(
+        runner=CredentialRunner.CODEX,
+        route=CredentialRoute.SUBSCRIPTION,
+        code=code,
+        checks=(
+            CredentialCheck.CREDENTIAL_SOURCE,
+            CredentialCheck.QUALIFICATION,
+            CredentialCheck.USAGE,
+        ),
+        issues=(issue,),
+        source="declared-file",
+        qualification=CredentialQualification.HELD,
+    )
+
+    install = render_install_credential_status(status)
+    preflight = render_preflight_credential_status(status)
+    build = render_credential_status(status)
+    for rendered in (install, preflight, build):
+        assert f"credential: {code.value}" in rendered
+        assert "owner_id=shared-subscription" in rendered
+        assert "generation=7" in rendered
+        assert issue.remedy in rendered
