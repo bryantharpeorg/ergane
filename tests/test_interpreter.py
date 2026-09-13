@@ -910,6 +910,7 @@ class ScriptedWorld:
         scenarios: bool = False,
         adapter_snapshot: UsageSnapshot | None = None,
         heartbeat_then_block: bool = False,
+        adapter_detail: dict[str, str] | None = None,
         agent_sleep_s: float = 0.0,
         key_fail_first_n: int = 0,
         record_pushed_sha: bool = True,
@@ -948,6 +949,7 @@ class ScriptedWorld:
         #: the `AdapterResult` (US1: observation rides the agent activity, D-018).
         #: `None` models "never measured", which teardown records as NULL.
         self.adapter_snapshot = adapter_snapshot
+        self.adapter_detail = adapter_detail or {}
         #: Whether the fake agent heartbeats its snapshot once and then blocks —
         #: the worker-death shape that makes Temporal fire a heartbeat timeout
         #: whose `last_heartbeat_details` the workflow reads (US1 delivery 2).
@@ -1507,6 +1509,7 @@ class ScriptedWorld:
             }
             if "last_snapshot" in AdapterResult.__dataclass_fields__:
                 result_kwargs["last_snapshot"] = script.adapter_snapshot
+            result_kwargs["detail"] = script.adapter_detail.get(context.node_id, "")
             return AdapterResult(**result_kwargs)
 
         @activity.defn(name="poll_usage")

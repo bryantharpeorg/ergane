@@ -24,7 +24,6 @@ from factory.attestation import read_scoring_evaluations
 from factory.workgraph.models import NodeState
 from tests import test_interpreter
 from tests.test_interpreter import (
-    ScriptedWorld,
     make_graph,
     make_node,
     passing,
@@ -71,6 +70,15 @@ def _pinned_worktree(worktree: Path, repository: Path) -> Path:
     worktree.parent.mkdir(parents=True, exist_ok=True)
     _run_git(repository, "worktree", "add", "--detach", worktree, base_ref)
     return worktree
+
+
+def _teardown_outcomes(
+    script: test_interpreter.ScriptedWorld,
+) -> dict[str, tuple[str, str | None]]:
+    return {
+        teardown.lease.persona: (teardown.launch_outcome or "", teardown.launch_reason)
+        for teardown in script.teardowns
+    }
 
 
 async def test_workflow_proves_the_pinned_base_contains_the_dispatched_spec(
@@ -241,3 +249,156 @@ async def test_judge_launch_and_evaluations_name_the_http_boundary(
         and record.key_alias == lease.key_alias
         for record in records
     )
+async def test_builder_judge_and_recovery_endings_reach_their_launches(
+    env: Any,
+) -> None:
+    """Normal, judge and landing-recovery launches record normalized endings."""
+    script = test_interpreter.scored_world(
+        test_interpreter.scored(test_interpreter.judge_pass()),
+        test_interpreter.passing(),
+        client=env.client,
+    )
+    script.script_landing(
+        "us1",
+        test_interpreter.checks_failed_snapshot(),
+        test_interpreter.merged_snapshot(),
+    )
+    script.script_sync("us1", clean=False, conflicted_files=("src/calc.py",))
+
+    status = await run_epic(env, script, graph=make_graph([make_node("us1", "US1")]))
+
+    assert test_interpreter.states(status) == {"us1": NodeState.MERGED}
+    outcomes = _teardown_outcomes(script)
+    assert outcomes["implementer"] == ("completed", None)
+    assert outcomes["judge"] == ("completed", None)
+    assert outcomes["debugger"] == ("completed", None)
+    assert len(script.teardowns) == 4
+    assert all(
+        key.spec_revision == script.key_requests[0].spec_revision
+        for key in test_interpreter.judge_keys(script)
+    )
+
+
+async def test_the_ordinary_builder_error_and_question_endings_reach_their_launches(
+    env: Any,
+) -> None:
+    """Known builder endings are normalized, and a question carries its reason."""
+    script = test_interpreter.ScriptedWorld(
+        {
+            "us1": [
+                test_interpreter.Attempt(
+                    gates=[test_interpreter.gate_fail(1)],
+                    termination=test_interpreter.Termination.AGENT_ERROR,
+                ),
+                passing(),
+            ],
+            "us2": [passing()],
+            "us3": [passing()],
+        },
+        client=env.client,
+    )
+
+    status = await run_epic(env, script)
+    builder_teardowns = [
+        teardown
+        for teardown in script.teardowns
+        if teardown.lease.node_id == "us1" and teardown.lease.persona == "implementer"
+    ]
+    assert builder_teardowns[0].launch_outcome == "agent_error"
+    assert builder_teardowns[0].launch_reason is None
+    assert builder_teardowns[1].launch_outcome == "completed"
+    assert test_interpreter.states(status) == {
+        "us1": NodeState.MERGED,
+        "us2": NodeState.MERGED,
+        "us3": NodeState.MERGED,
+    }
+
+    marker = "## OPERATOR QUESTION\nneed access to the staging service"
+    question_script = test_interpreter.questioning(env.client)
+    question_script.question_bodies["us1"] = marker
+    async with test_interpreter.start_epic(env, question_script) as handle:
+        await test_interpreter.wait_for_status(
+            handle,
+            lambda status: test_interpreter.states(status).get("us1")
+            == NodeState.WAITING_OPERATOR,
+            what="us1 to park on its operator question",
+        )
+        [question_teardown] = [
+            teardown
+            for teardown in question_script.teardowns
+            if teardown.lease.node_id == "us1"
+            and teardown.lease.persona == "implementer"
+        ]
+        assert question_teardown.launch_outcome == "question"
+        assert question_teardown.launch_reason == marker
+
+        await handle.signal(test_interpreter.RESUME_SIGNAL)
+        await handle.result()
+        [answered] = [
+            teardown
+            for teardown in question_script.teardowns
+            if teardown.lease.node_id == "us1"
+            and teardown.lease.persona == "implementer"
+        ][-1:]
+        assert answered.launch_outcome == "completed"
+
+
+async def test_kill_timeout_and_pre_agent_endings_reach_their_launches(
+    env: Any,
+) -> None:
+    """Operator, liveness and pre-agent reasons reach their matching launches."""
+    kill_script = test_interpreter.ScriptedWorld(
+        test_interpreter.all_passing(),
+        client=env.client,
+        signal_during={"us1": test_interpreter.KILL_SIGNAL},
+        await_cancel=True,
+    )
+
+    status = await run_epic(env, kill_script)
+
+    assert status.epic_state == test_interpreter.EpicState.KILLED
+    [builder] = [
+            teardown
+            for teardown in kill_script.teardowns
+            if teardown.lease.node_id == "us1"
+    ]
+    assert builder.launch_outcome == "cancelled"
+    assert builder.launch_reason == "operator requested epic stop"
+
+    timeout_script = test_interpreter.ScriptedWorld(
+        {"us1": [passing()]},
+        client=env.client,
+        heartbeat_then_block=True,
+    )
+    timeout_graph = make_graph([make_node("us1", "US1", timeout_override_s=12)])
+
+    status = await run_epic(env, timeout_script, graph=timeout_graph)
+
+    assert timeout_script.teardown_for("us1", 1).launch_outcome == "timeout"
+    assert timeout_script.teardown_for("us1", 1).launch_reason == (
+        "agent heartbeat timed out"
+    )
+    assert test_interpreter.states(status) == {"us1": NodeState.MERGED}
+
+    pre_agent_script = test_interpreter.ScriptedWorld(
+        {
+            "us1": [
+                test_interpreter.Attempt(
+                    termination=test_interpreter.Termination.PRE_AGENT_FAILURE
+                )
+            ]
+        },
+        client=env.client,
+        adapter_detail={"us1": "authentication: session refused"},
+        press="KILL",
+    )
+
+    await run_epic(env, pre_agent_script)
+
+    [pre_agent_teardown] = [
+        teardown
+        for teardown in pre_agent_script.teardowns
+        if teardown.lease.node_id == "us1"
+    ]
+    assert pre_agent_teardown.launch_outcome == "pre_agent_failure"
+    assert pre_agent_teardown.launch_reason == "authentication: session refused"

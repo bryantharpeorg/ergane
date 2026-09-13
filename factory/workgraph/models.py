@@ -391,6 +391,8 @@ class NodeRecord:
     #: without moving the charged ladder ordinal.
     launch_ordinal: int = 0
     ladder_ordinal: int = 0
+    #: 181-US1: the proven immutable spec revision for the prepared worktree.
+    spec_revision: str = ""
     ladder: list[RungSelection] = field(default_factory=list)
     #: Set only when a node ended for a reason the ladder did not produce (US1):
     #: a crashed node coroutine, or — since 079-US1 — an escalation that could

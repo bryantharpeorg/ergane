@@ -832,6 +832,21 @@ def _launch_outcome(termination: Termination) -> str:
     return termination.value
 
 
+def _launch_reason(
+    termination: Termination,
+    adapter_result: AdapterResult | None,
+    *,
+    kill_requested: bool = False,
+) -> str | None:
+    if termination == Termination.PRE_AGENT_FAILURE and adapter_result is not None:
+        return adapter_result.detail[:512] or None
+    if termination == Termination.TIMEOUT:
+        return "agent heartbeat timed out"
+    if termination == Termination.KILLED and kill_requested:
+        return "operator requested epic stop"
+    return None
+
+
 def _gate_input(
     *,
     epic_id: str,
@@ -1935,6 +1950,7 @@ class EpicWorkflow:
                     **_FAST,
                 )
             ).revision
+            record.spec_revision = spec_revision
 
         # 035-US1: a PENDING node has no ladder outcome; any buffered signal is refused.
         await self._refuse_buffered_external_completions(
@@ -2096,6 +2112,7 @@ class EpicWorkflow:
             record.last_snapshot = None
             teardown_done = False
             adapter_result: AdapterResult | None = None
+            launch_reason: str | None = None
             try:
                 try:
                     adapter_result = await self._attempt(
@@ -2135,6 +2152,7 @@ class EpicWorkflow:
                 # workflow's own — it is the one that asked.
                 if adapter_result is not None:
                     termination = adapter_result.termination
+                    launch_reason = _launch_reason(termination, adapter_result)
                     # 095-US1 (FR-002, FR-004): an attempt in which no agent turn
                     # ran carries its reason, its remedy and the fact that
                     # whatever the gates below report was measured on a worktree
@@ -2154,6 +2172,10 @@ class EpicWorkflow:
                     # was *opened* — but nothing is verified: a two-hour gate suite
                     # against a worktree nobody will read is the opposite of
                     # stopping, and the node ends KILLED whatever the gates say.
+                    termination = Termination.KILLED
+                    launch_reason = _launch_reason(
+                        termination, adapter_result, kill_requested=True
+                    )
                     action = NextAction.KILLED
                     break
 
@@ -2175,6 +2197,7 @@ class EpicWorkflow:
                     )
                     if marker.is_question:
                         termination = Termination.QUESTION
+                        launch_reason = marker.text[:512] or None
                         # Salvage runs under _close_out on every terminal path
                         # (constitution VI, FR-005/006) — a question attempt is a
                         # terminal like any other, so the committed work survives on
@@ -2238,7 +2261,13 @@ class EpicWorkflow:
                         # non-terminal and may outlive this workflow activation, so
                         # teardown must run while the event loop is still present.
                         # The next attempt mints a fresh key on answer or expiry.
-                        await self._teardown(lease, termination, record.last_snapshot)
+                        await self._teardown(
+                            lease,
+                            termination,
+                            record.last_snapshot,
+                            launch_outcome=_launch_outcome(termination),
+                            launch_reason=launch_reason,
+                        )
                         teardown_done = True
                         # 008-US2: wait for the child to settle or for an operator's
                         # kill. The child owns the window (the question's own 8h, not
@@ -2560,7 +2589,13 @@ class EpicWorkflow:
                     ):
                         teardown_done = True
                     else:
-                        await self._teardown(lease, termination, record.last_snapshot)
+                        await self._teardown(
+                            lease,
+                            termination,
+                            record.last_snapshot,
+                            launch_outcome=_launch_outcome(termination),
+                            launch_reason=launch_reason,
+                        )
 
         # 035-US1: any unconsumed buffered signal is refused once the node is terminal.
         await self._refuse_buffered_external_completions(
@@ -2846,6 +2881,9 @@ class EpicWorkflow:
         lease: KeyLease,
         termination: Termination,
         last_snapshot: UsageSnapshot | None,
+        *,
+        launch_outcome: str | None = None,
+        launch_reason: str | None = None,
     ) -> None:
         """Close a key's bracket (FR-004).
 
@@ -2861,6 +2899,8 @@ class EpicWorkflow:
                 lease=lease,
                 termination=termination,
                 last_snapshot=last_snapshot,
+                launch_outcome=launch_outcome,
+                launch_reason=launch_reason,
             ),
             **_PROXY,
         )
@@ -3146,7 +3186,12 @@ class EpicWorkflow:
             # Even when the judge failed outright: a key that outlives its
             # call is spend nobody is reading, and teardown is what writes
             # the ledger row (001 R3).
-            await self._teardown(lease, Termination.COMPLETED, None)
+            await self._teardown(
+                lease,
+                Termination.COMPLETED,
+                None,
+                launch_outcome=_launch_outcome(Termination.COMPLETED),
+            )
 
         assert verdict is not None  # the range above is never empty
         return verdict
@@ -3221,6 +3266,7 @@ class EpicWorkflow:
         branch, provenance = completion
         record.branch = branch
         record.attempt += 1
+        record.launch_ordinal += 1
         record.provenance = provenance
         # 075-US3: an operator's hand-back is the node's current attempt, and no
         # model ran it. Reporting the alias the node's *agent* attempts used
@@ -4420,6 +4466,21 @@ class EpicWorkflow:
                 models=list(routing.models),
                 agent=recovery_agent,
                 route=recovery_route,
+                target=graph.target_repo,
+                spec_revision=record.spec_revision,
+                spec_fingerprint=(
+                    record.criteria.source_sha256 if record.criteria is not None else ""
+                ),
+                epic_workflow_id=workflow.info().workflow_id,
+                epic_run_id=workflow.info().run_id,
+                invocation_id=(
+                    f"{workflow.info().run_id}:{node.id}:{persona}:"
+                    f"launch:{record.launch_ordinal}"
+                ),
+                launch_ordinal=record.launch_ordinal,
+                ladder_ordinal=record.ladder_ordinal,
+                ladder=tuple(record.ladder),
+                transition_reason=rung,
             ),
             start_to_close_timeout=_PROXY["start_to_close_timeout"],
             retry_policy=_ISSUE_KEY_RETRIES,
@@ -4431,6 +4492,7 @@ class EpicWorkflow:
         # `UnboundLocalError` that leaks the lease.
         termination = Termination.KILLED
         adapter_result: AdapterResult | None = None
+        launch_reason = _launch_reason(termination, None, kill_requested=True)
         try:
             try:
                 adapter_result = await self._attempt(
@@ -4466,9 +4528,15 @@ class EpicWorkflow:
                     if adapter_result is not None
                     else Termination.KILLED
                 )
+                launch_reason = _launch_reason(
+                    termination, adapter_result, kill_requested=self._kill_requested
+                )
                 return None
 
             termination = adapter_result.termination
+            launch_reason = _launch_reason(
+                termination, adapter_result, kill_requested=self._kill_requested
+            )
             result, _verdict = await self._verify(
                 request,
                 resolved,
@@ -4480,6 +4548,7 @@ class EpicWorkflow:
                 # A conflicted re-sync runs the debugger's model, and the row has
                 # to say so as much as the history does (117 US2, FR-006).
                 routing=routing,
+                spec_revision=record.spec_revision,
             )
             record.history.append(
                 AttemptRecord(
@@ -4504,7 +4573,13 @@ class EpicWorkflow:
         finally:
             # The recovery key is closed on every exit, raise included, exactly
             # once per lease (FR-007/FR-008).
-            await self._teardown(lease, termination, record.last_snapshot)
+            await self._teardown(
+                lease,
+                termination,
+                record.last_snapshot,
+                launch_outcome=_launch_outcome(termination),
+                launch_reason=launch_reason,
+            )
 
     async def _reenqueue(
         self,
