@@ -1301,6 +1301,33 @@ def test_an_empty_git_directory_is_not_a_repository(
     assert after == before, f"status created {sorted(after - before)}"
 
 
+def test_discovery_continues_past_an_invalid_marker_to_a_valid_repository(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An invalid nearer marker cannot hide a valid outer repository.
+
+    The `.git` directory in `specs/` is not a repository, but the corpus still
+    belongs to the repository above it. Discovery must skip only the invalid
+    candidate and read that outer landing branch.
+    """
+    repo = _repo_with_corpus(tmp_path, land=True)
+    (repo / "specs" / ".git").mkdir()
+    monkeypatch.chdir(repo)
+    bare_floor(fake_temporal)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert "attestation, plus landings on main" in header
+    assert f"in {repo}," in header
+    assert "read without fetching" in header
+
+
 # ============================================================================
 # 052 T001 / US1-S1 — a query the workflow refuses degrades one reading
 # ============================================================================
