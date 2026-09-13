@@ -68,8 +68,8 @@ from factory.workgraph.worktree import resolve_factory_root
 from factory.workgraph.workflow import JUDGE_PERSONA
 from factory.workgraph.worktree import landing_branch
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
-from factory.verify.factory_yaml import load_loop_config
-from factory.verify.models import VerificationConfig
+from factory.verify.factory_yaml import load_loop_config, load_packet_policy
+from factory.verify.models import PacketPolicy, VerificationConfig
 
 from factory.activities.merge_activities import (
     ValidateTargetRepoInput,
@@ -891,6 +891,7 @@ class ReadLoopConfigResult:
     config: VerificationConfig
     verify_order: tuple[str, ...]
     diff_refusal_bytes: int = DIFF_REFUSAL_THRESHOLD
+    packet_policy: PacketPolicy = PacketPolicy()
 
 
 #: Test seam for `read_loop_config`: production reads the clone's manifest;
@@ -916,6 +917,7 @@ async def read_loop_config(request: ReadLoopConfigInput) -> ReadLoopConfigResult
 
     try:
         config, verify_order, diff_refusal_bytes = load_loop_config(request.target_repo)
+        packet_policy = load_packet_policy(request.target_repo)
     except FactoryConfigError as exc:
         from temporalio.exceptions import ApplicationError
 
@@ -924,6 +926,7 @@ async def read_loop_config(request: ReadLoopConfigInput) -> ReadLoopConfigResult
         config=config,
         verify_order=verify_order,
         diff_refusal_bytes=diff_refusal_bytes,
+        packet_policy=packet_policy,
     )
 
 

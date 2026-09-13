@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 from pathlib import Path
 
+from factory.activities.attestation_activities import FinalizeAttemptPacketInput, finalize_attempt_packet
+from factory.attestation.journal import read_packet, read_packets
+
 from factory.attestation.archive import (
-    ArchiveLimits,
     PacketError,
     export_packet,
     show_subject,
@@ -43,6 +46,14 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     verify.add_argument("archive", type=Path)
     verify.add_argument("--strict", action="store_true")
     verify.set_defaults(run=_verify_command)
+
+    status = verbs.add_parser("status", help="show packet references")
+    status.add_argument("--root", type=Path, required=True); status.add_argument("--target", required=True); status.add_argument("--epic", required=True)
+    status.set_defaults(run=_status_command)
+
+    retry = verbs.add_parser("finalize", help="finalize retained packet evidence")
+    retry.add_argument("--root", type=Path, required=True); retry.add_argument("--packet-id", required=True)
+    retry.set_defaults(run=_finalize_command)
     return parser
 
 
@@ -87,6 +98,27 @@ def _verify_command(args: argparse.Namespace) -> int:
     except PacketError as error:
         raise OperatorError(str(error)) from error
     print(json.dumps(manifest, indent=2, sort_keys=True))
+    return EXIT_OK
+
+
+def _status_command(args: argparse.Namespace) -> int:
+    packets = [packet for packet in read_packets(args.root / "attestation.db") if packet.target == args.target and packet.epic_id == args.epic]
+    print(json.dumps([packet.__dict__ for packet in packets], indent=2, sort_keys=True))
+    return EXIT_OK
+
+
+def _finalize_command(args: argparse.Namespace) -> int:
+    record = read_packet(args.root / "attestation.db", args.packet_id)
+    if record is None:
+        raise OperatorError(f"no packet {args.packet_id}")
+    if record.status == "completed" or record.node_id == "_epic":
+        print(json.dumps(record.__dict__, indent=2, sort_keys=True))
+        return EXIT_OK
+    request = FinalizeAttemptPacketInput(record.packet_id, record.evidence_id, record.target, record.epic_id,
+        record.node_id, 1, record.outcome, record.reason, root=str(args.root))
+    published = asyncio.run(finalize_attempt_packet(request))
+    record = published.record or record
+    print(json.dumps(record.__dict__, indent=2, sort_keys=True))
     return EXIT_OK
 
 

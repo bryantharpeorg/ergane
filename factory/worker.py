@@ -70,6 +70,7 @@ from temporalio.worker._interceptor import (
 
 from factory.activities import (
     agent_activities,
+    attestation_activities,
     merge_activities,
     notify_activities,
     roadmap_activities,
@@ -132,6 +133,8 @@ ACTIVITIES = [
     usage_activities.issue_attempt_key,
     usage_activities.poll_usage,
     usage_activities.teardown_attempt,
+    attestation_activities.collect_packet_evidence, attestation_activities.finalize_attempt_packet,
+    attestation_activities.finalize_epic_packet,
     # 002 — the verification ladder's evidence, in the order the flow reads it.
     verify_activities.snapshot_criteria,
     verify_activities.run_gates,

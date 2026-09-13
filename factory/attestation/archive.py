@@ -17,7 +17,7 @@ import zlib
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple, Sequence
+from typing import Mapping, NamedTuple, Sequence
 
 from factory.attestation.journal import connect_readonly, read_launches, read_scoring_evaluations
 from factory.attestation.usage import read_usage_evidence
@@ -104,6 +104,10 @@ def parse_subject(value: str) -> Subject:
     _safe_component(epic, "epic")
     _safe_component(node, "node")
     return Subject(target, epic, node)
+
+
+def _safe_target(target: str) -> str:
+    return Path(target).name if target.startswith("/") else target.replace("/", "-")
 
 
 def _canonical(value: object) -> bytes:
@@ -348,24 +352,29 @@ def export_packet(
     if not root.is_dir():
         raise PacketError(f"missing evidence root: {root}")
     journal = _require_file(root / "attestation.db", "attestation journal")
-    verification_path = _require_file(root / "verification.db", "verification store")
+    verification_path = root / "verification.db"
     launches = [dataclasses.asdict(record) for record in read_launches(journal)]
     if not launches:
         raise PacketError(f"no subject {subject}")
     selected_launches = [
         launch for launch in launches
-        if launch.get("target") == parsed.target and launch.get("epic_id") == parsed.epic_id and launch.get("node_id") == parsed.node_id
+        if _safe_target(str(launch.get("target"))) == _safe_target(parsed.target)
+        and launch.get("epic_id") == parsed.epic_id
+        and launch.get("node_id") == parsed.node_id
     ]
     if not selected_launches:
         raise PacketError(f"no subject {subject}")
     subject_launch = selected_launches[0]
 
-    connection = connect_readonly(verification_path)
-    connection.row_factory = None
-    try:
-        results = node_history(connection, parsed.epic_id, parsed.node_id)
-    finally:
-        connection.close()
+    if verification_path.is_file():
+        connection = connect_readonly(verification_path)
+        connection.row_factory = None
+        try:
+            results = node_history(connection, parsed.epic_id, parsed.node_id)
+        finally:
+            connection.close()
+    else:
+        results = ()
 
     records = read_scoring_evaluations(journal)
     alias_prefix = f"{parsed.epic_id}:{parsed.node_id}:"
@@ -499,6 +508,36 @@ def _atomic_archive_write(path: Path, data: bytes) -> None:
         except OSError:
             pass
         raise
+
+
+def export_epic_packet(root: Path, target: str, epic_id: str, nodes: Sequence[Mapping[str, object]], *, limits: ArchiveLimits | None = None) -> ExportResult:
+    bounds = limits or ArchiveLimits()
+    parsed = Subject(target, epic_id, "_epic")
+    lines = ["# Epic packet", "", f"- subject: `{_redact(parsed.value)}`", ""]
+    for node in nodes:
+        reason, reference = node.get("reason", ""), node.get("packet_reference", "")
+        lines.append(f"- {node['node_id']} — {node['state']}" + (f" (`{reference}`)" if reference else "") + (f": {reason}" if reason else ""))
+    report = "\n".join(lines) + "\n"
+    content_bytes = report.encode("utf-8"); contents = {REPORT_NAME: content_bytes}
+    content_digest = hashlib.sha256(content_bytes).hexdigest()
+    manifest = {"schema_version": 1, "format": FORMAT, "generator_version": GENERATOR_VERSION, "subject": parsed.value, "content_revision": content_digest,
+        "content_digest": content_digest, "predecessor_revision": None, "completeness": {},
+        "entries": {REPORT_NAME: {"size": len(report), "sha256": content_digest}}}
+    manifest_bytes = _canonical(manifest)
+    archive_bytes = io.BytesIO()
+    with zipfile.ZipFile(archive_bytes, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as packet:
+        for name in (MANIFEST_NAME, DIGEST_NAME, REPORT_NAME):
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED; info.create_system = 3; info.external_attr = 0o600 << 16
+            payload = manifest_bytes if name == MANIFEST_NAME else hashlib.sha256(manifest_bytes).hexdigest().encode() if name == DIGEST_NAME else contents[name]
+            packet.writestr(info, payload)
+    data = archive_bytes.getvalue()
+    if len(data) > bounds.max_archive_bytes:
+        raise PacketError("archive is too large for max_archive_bytes")
+    directory = _packet_directory(root, parsed)
+    destination = directory / f"{content_digest}.zip"
+    _atomic_archive_write(destination, data)
+    return ExportResult(destination, content_digest, content_digest, None, True, ())
 
 
 def read_manifest(path: Path) -> dict[str, object]:

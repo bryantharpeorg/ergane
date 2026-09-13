@@ -403,6 +403,7 @@ def fields_without_a_default(record: type) -> tuple[str, ...]:
 #: Adding a field to a boundary record without a default therefore costs a
 #: deliberate edit here, which is the whole mechanism: 045's trap 5, restated as
 #: 049's FR-010, made enforceable instead of remembered.
+_PACKET_ATTEMPT_FIELDS = ("packet_id","evidence_id","target","epic_id","node_id","attempt","outcome")
 MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
     "factory.activities.agent_activities.LoadPromptSourcesInput": (
         "specs_root", "feature", "target_repo"
@@ -428,6 +429,13 @@ MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
     "factory.activities.agent_activities.ArchiveAndClearRemoteBranchInput": (
         "epic_id", "node_id", "target_repo"
     ),
+    "factory.activities.attestation_activities.CollectPacketEvidenceInput": _PACKET_ATTEMPT_FIELDS,
+    "factory.activities.attestation_activities.FinalizeAttemptPacketInput": _PACKET_ATTEMPT_FIELDS,
+    "factory.activities.attestation_activities.FinalizeEpicPacketInput": ("packet_id","target","epic_id","outcome"),
+    "factory.activities.attestation_activities.PacketNode": ("node_id","state"),
+    "factory.attestation.models.PacketEvidence": ("evidence_id","target","epic_id","node_id","attempt","outcome","worktree_path","files","reason","complete"),
+    "factory.attestation.models.PacketFile": ("relative_path","size","sha256","truncated"),
+    "factory.attestation.models.PacketRecord": ("packet_id","target","epic_id","node_id","subject","outcome","status","evidence_id","reason"),
     "factory.activities.agent_activities.ResolvePersonaInput": ("persona",),
     "factory.activities.agent_activities.SalvageWorktreeInput": (
         "epic_id", "node_id", "termination", "attempt"

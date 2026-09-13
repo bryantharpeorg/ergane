@@ -1451,6 +1451,7 @@ class RoadmapWorkflow:
                     landing_overrides=request.landing_overrides,
                     max_concurrent_nodes=request.max_concurrent_nodes,
                     halt_after_pass=request.halt_after_pass,
+                    packet_policy=loop_config.packet_policy,
                 ),
                 id=child_workflow_id,
                 task_queue=TASK_QUEUE,

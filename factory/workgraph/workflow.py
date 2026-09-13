@@ -205,6 +205,8 @@ with workflow.unsafe.imports_passed_through():
         snapshot_criteria,
     )
     from factory.attestation.models import GitFileChange, RungSelection
+    from factory.activities.attestation_activities import (CollectPacketEvidenceInput, FinalizeAttemptPacketInput,
+        FinalizeEpicPacketInput, PacketNode, collect_packet_evidence, finalize_attempt_packet, finalize_epic_packet)
     from factory.mergequeue.classify import classify
     from factory.mergequeue.models import (
         CheckFailure,
@@ -243,6 +245,7 @@ with workflow.unsafe.imports_passed_through():
         JudgeOutcome,
         JudgeVerdict,
         NextAction,
+        PacketPolicy,
         OverallVerdict,
         VerificationConfig,
         VerificationForm,
@@ -253,6 +256,7 @@ with workflow.unsafe.imports_passed_through():
         loop_digest,
         loop_summary,
         route_of,
+        validate_packet_policy,
     )
     from factory.workgraph.adapter import home_path
     from factory.workgraph.codex_credential import (
@@ -654,6 +658,7 @@ class EpicInput:
     #: US2: the deployment shape this epic's nodes run in, only used to prove
     #: that callers with different shapes resolve the same owner.
     deployment_shape: str = ""
+    packet_policy: PacketPolicy = PacketPolicy()
 
 
 @dataclass(frozen=True)
@@ -885,6 +890,8 @@ class EpicWorkflow:
         #: operator's shell happens to be in (constitution IX). Recorded at the
         #: top of `run`; `""` until then, and for an older worker's answer.
         self._target_repo: str = ""
+        self._packet_policy: PacketPolicy = PacketPolicy()
+        self._packet_records: dict[str, str] = {}
 
         #: The epic's persona snapshot: one resolved entry per persona any
         #: attempt of this epic may be built for — every node's persona, the
@@ -1054,6 +1061,7 @@ class EpicWorkflow:
         # resolves the landing head against the repository this epic actually
         # builds against.
         self._target_repo = request.graph.target_repo
+        self._packet_policy = validate_packet_policy(request.packet_policy)
         # The concurrency cap is validated here as well as in the CLI (FR-002):
         # `EpicInput` can be constructed without the CLI, so CLI-only validation
         # is not validation. A non-positive cap is a wiring error, not a dispatch
@@ -1261,12 +1269,37 @@ class EpicWorkflow:
             # killed node's dependents need is applied (FR-009). A kill that
             # salvages three of four nodes is a lost-work bug; this is the guard.
             await self._drain_in_flight(in_flight, resolved)
-            await self._kill_landings(graph.target_repo)
+            await self._kill_landings(graph)
             self._kill_remaining()
             self._epic_state = EpicState.KILLED
         else:
             self._epic_state = EpicState.COMPLETED
+        await self._finalize_epic_packet(graph)
         return self.epic_status()
+
+    async def _finalize_epic_packet(self, graph: WorkGraph) -> None:
+        if not self._packet_policy.enabled: return
+        nodes = []
+        for node in graph.nodes:
+            record, state = self._nodes[node.id], self._nodes[node.id].state.value.lower()
+            reason, unlaunched = record.terminal_reason or "", record.prepared is None
+            if unlaunched:
+                reasons = [f"{dependency} did not verify" for dependency in node.depends_on
+                    if self._nodes[dependency].state.value.lower() not in {"passed", "merged"}]
+                reasons.extend(f"{dependency} did not merge" for dependency in node.depends_on_merged
+                    if self._nodes[dependency].state != NodeState.MERGED)
+                reason, state = "; ".join(reasons) or "never launched", "not-run"
+            packet_id = self._packet_id(graph.epic_id, node.id, record.attempt, state)
+            nodes.append(PacketNode(node.id, state, reason, self._packet_records.get(packet_id) or "missing"))
+        try:
+            await workflow.execute_activity(finalize_epic_packet, FinalizeEpicPacketInput(
+                packet_id=f"{graph.epic_id}:_epic", target=graph.target_repo, epic_id=graph.epic_id,
+                outcome="killed" if self._kill_requested else "completed", nodes=tuple(nodes),
+                max_evidence_bytes=self._packet_policy.max_evidence_bytes),
+                start_to_close_timeout=_PROXY["start_to_close_timeout"],
+                retry_policy=RetryPolicy(maximum_attempts=self._packet_policy.max_attempts))
+        except Exception as error:
+            workflow.logger.warning("epic packet finalization for %s failed: %s", graph.epic_id, error)
 
     async def _onboard_target(self, graph: WorkGraph) -> None:
         """Validate the target repo before anything dispatches (FR-010, SC-005).
@@ -1784,7 +1817,7 @@ class EpicWorkflow:
         if self._nodes[node_id].state not in {NodeState.PASSED, NodeState.MERGED}:
             self._lock_out_dependents(resolved)
 
-    async def _kill_landings(self, target_repo: str) -> None:
+    async def _kill_landings(self, graph: WorkGraph) -> None:
         """Take every open landing out of the queue and stop polling it (US1).
 
         Kill's landing half: cancel each background poll task, ask the queue to
@@ -1805,9 +1838,9 @@ class EpicWorkflow:
             try:
                 await workflow.execute_activity(
                     disable_auto_merge,
-                    DisableAutoMergeInput(
-                        pr_number=landing.pr_number,
-                        target_repo=target_repo,
+                        DisableAutoMergeInput(
+                            pr_number=landing.pr_number,
+                            target_repo=graph.target_repo,
                     ),
                     **_GIT,
                 )
@@ -1816,6 +1849,8 @@ class EpicWorkflow:
                 # reason the kill sequence itself fails (FR-008). The landing is
                 # marked KILLED regardless; a human seeing the status knows.
                 pass
+            await self._collect_node_packet(graph, node_id, record, outcome="passed-without-landing")
+            await self._finalize_node_packet(graph, node_id, record, outcome="passed-without-landing")
             record.landing = replace(landing, state=LandingState.KILLED)
 
     def _kill_remaining(self) -> None:
@@ -2524,6 +2559,9 @@ class EpicWorkflow:
                 # the landing phase never begins. The worktree is removed now,
                 # because the landing phase that would have removed it later is
                 # not happening, and the record is left at PASSED (FR-014).
+                await self._collect_node_packet(
+                    graph, node.id, record, outcome="passed-without-landing"
+                )
                 await workflow.execute_activity(
                     remove_worktree,
                     RemoveWorktreeInput(
@@ -2532,6 +2570,9 @@ class EpicWorkflow:
                         target_repo=graph.target_repo,
                     ),
                     **_GIT,
+                )
+                await self._finalize_node_packet(
+                    graph, node.id, record, outcome="passed-without-landing"
                 )
             else:
                 await self._land(graph, request, resolved, record, prepared, results[-1])
@@ -3405,6 +3446,8 @@ class EpicWorkflow:
         *not* removed — the landing phase reads it and recovery needs it, so
         removal is deferred to the landing's terminal (plan.md § US1).
         """
+        if state is not None:
+            await self._collect_node_packet(graph, node.id, record, outcome=state.value.lower())
         await workflow.execute_activity(
             salvage_worktree,
             SalvageWorktreeInput(
@@ -3449,6 +3492,35 @@ class EpicWorkflow:
             )
             if report:
                 record.housekeeping_report = "; ".join(report)
+        if state is not _PARKED:
+            await self._finalize_node_packet(graph, node.id, record, outcome=state.value.lower() if state else "terminal")
+
+    def _packet_id(self, epic_id: str, node_id: str, attempt: int, outcome: str) -> str:
+        return f"{epic_id}:{node_id}:{attempt}:{outcome}".replace(" ", "-")
+
+    async def _collect_node_packet(self, graph: WorkGraph, node_id: str, record: NodeRecord, *, outcome: str) -> None:
+        if not self._packet_policy.enabled: return
+        packet_id = self._packet_id(graph.epic_id, node_id, record.attempt, outcome)
+        try: await workflow.execute_activity(collect_packet_evidence, CollectPacketEvidenceInput(
+                packet_id=packet_id, evidence_id=packet_id, target=graph.target_repo, epic_id=graph.epic_id,
+                node_id=node_id, attempt=record.attempt, outcome=outcome, outcome_reason=record.terminal_reason or "",
+                worktree_path=record.prepared.path if record.prepared else "",
+                max_evidence_bytes=self._packet_policy.max_evidence_bytes), **_FAST)
+        except Exception as error: workflow.logger.warning("packet evidence collection for %s/%s failed: %s", graph.epic_id, node_id, error)
+
+    async def _finalize_node_packet(self, graph: WorkGraph, node_id: str, record: NodeRecord, *, outcome: str) -> None:
+        if not self._packet_policy.enabled: return
+        packet_id = self._packet_id(graph.epic_id, node_id, record.attempt, outcome)
+        try:
+            published = await workflow.execute_activity(finalize_attempt_packet, FinalizeAttemptPacketInput(
+                packet_id=packet_id, evidence_id=packet_id, target=graph.target_repo, epic_id=graph.epic_id,
+                node_id=node_id, attempt=record.attempt, outcome=outcome, reason=record.terminal_reason or "",
+                max_evidence_bytes=self._packet_policy.max_evidence_bytes),
+                start_to_close_timeout=_PROXY["start_to_close_timeout"],
+                retry_policy=RetryPolicy(maximum_attempts=self._packet_policy.max_attempts))
+            self._packet_records[packet_id] = published.record.revision if published and published.record else ""
+        except Exception as error:
+            workflow.logger.warning("packet finalization for %s/%s failed: %s", graph.epic_id, node_id, error)
 
     # --- the landing phase (US1) -------------------------------------------
 
@@ -3625,11 +3697,12 @@ class EpicWorkflow:
         # work whatever the operator decides (constitution VI), and removal takes
         # the directory and never the branch. US2 then archives the branch and
         # clears the live remote ref.
-        await self._remove_worktree(graph, record.node_id)
+        await self._remove_worktree(graph, record.node_id, packet_outcome="killed")
         await self._archive_and_clear_remote_branch(graph, record)
         if record.landing is not None:
             record.landing = replace(record.landing, state=LandingState.KILLED)
         record.state = NodeState.KILLED
+        await self._finalize_node_packet(graph, record.node_id, record, outcome="killed")
         return False
 
     async def _land(
@@ -3846,9 +3919,10 @@ class EpicWorkflow:
                 # wakes on landing-terminal — only sees MERGED once the deferred
                 # sweep has actually happened. The epic must not complete with a
                 # worktree still on disk (US1-S4, plan.md § US1).
-                await self._remove_worktree(graph, node_id)
+                await self._remove_worktree(graph, node_id, packet_outcome="merged")
                 record.landing = replace(record.landing, state=LandingState.MERGED)
                 record.state = NodeState.MERGED
+                await self._finalize_node_packet(graph, node_id, record, outcome="merged")
                 return
             if outcome in _RECOVERY_OUTCOMES:
                 # Recovery-eligible (CHECKS_FAILED, CONFLICT): the landing is
@@ -3872,14 +3946,17 @@ class EpicWorkflow:
             # DEQUEUED_BY_HUMAN and STALLED: operator/queue rejections that are
             # terminal. Node ends killed, branch preserved. US2 archives the branch
             # and clears the live remote ref before marking it killed.
-            await self._remove_worktree(graph, node_id)
+            await self._remove_worktree(graph, node_id, packet_outcome="killed")
             await self._archive_and_clear_remote_branch(graph, record)
             record.landing = replace(record.landing, state=LandingState.KILLED)
             record.state = NodeState.KILLED
+            await self._finalize_node_packet(graph, node_id, record, outcome="killed")
             return
 
-    async def _remove_worktree(self, graph: WorkGraph, node_id: str) -> None:
+    async def _remove_worktree(self, graph: WorkGraph, node_id: str, *, packet_outcome: str | None = None) -> None:
         """The worktree removal deferred to landing-terminal time (plan.md § US1)."""
+        if packet_outcome is not None:
+            await self._collect_node_packet(graph, node_id, self._nodes[node_id], outcome=packet_outcome)
         await workflow.execute_activity(
             remove_worktree,
             RemoveWorktreeInput(
@@ -4670,10 +4747,11 @@ class EpicWorkflow:
         # the node killed. What no longer reaches this line is a resolution
         # nobody offered on its first arrival — that is refused above. US2 then
         # archives the branch and clears the live remote ref.
-        await self._remove_worktree(graph, record.node_id)
+        await self._remove_worktree(graph, record.node_id, packet_outcome="killed")
         await self._archive_and_clear_remote_branch(graph, record)
         record.landing = replace(record.landing, state=LandingState.KILLED)
         record.state = NodeState.KILLED
+        await self._finalize_node_packet(graph, record.node_id, record, outcome="killed")
 
 
 
