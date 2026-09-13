@@ -65,7 +65,7 @@ the held dependency states.
 
 ## Operator final package release after landing
 
-- [ ] T016 Confirm 159, 161 and 167 plus every required continuation are landed;
+- [ ] T016 Confirm 159, 161, 167 and continuations 180/181 are landed;
       select the exact 175 landing SHA and verify all three stories there.
 - [ ] T017 Rebuild wheel/source twice, compare identities and contents, install
       the wheel outside the checkout, validate skills and onboarding, and prove
