@@ -23,6 +23,7 @@ from factory.attestation.archive import (
     ArchiveLimits,
     PacketError,
     export_packet,
+    parse_subject,
     read_manifest,
     verify_packet,
 )
@@ -296,6 +297,12 @@ def test_orphan_evidence_is_named_and_repeated_calls_remain_ordered(tmp_path: Pa
     assert report.count("SAME_CALL_FEEDBACK") == 2
     assert "ORPHAN_FEEDBACK" not in report
     assert "eval-orphan" in report and "unattributed" in report
+
+
+def test_subject_components_refuse_traversal_targets() -> None:
+    for target in ("../repo", "org/..", "org/", "/"):
+        with pytest.raises(PacketError, match="unsafe target"):
+            parse_subject(f"{target}:167/US3")
 
 
 def test_export_contains_manifest_report_exact_bytes_and_offline_verifies(tmp_path: Path) -> None:
