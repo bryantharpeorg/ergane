@@ -7,6 +7,7 @@ intent, so a change to the protected GitHub surface is visible to the suite.
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -74,3 +75,42 @@ def test_required_test_job_declares_sixty_minute_whole_job_deadline() -> None:
     """T001: the protected suite gets a 60-minute whole-job GitHub deadline."""
     workflow = _load_workflow(REQUIRED_WORKFLOW)
     _protected_workflow_surface(workflow)
+
+
+def test_policy_refuses_a_thirty_minute_controlled_workflow() -> None:
+    """T003: a regression to 30 minutes is refused, not accepted as a default."""
+    controlled = REQUIRED_WORKFLOW.with_name("test-30-minutes.yml")
+    controlled.write_text(
+        REQUIRED_WORKFLOW.read_text(encoding="utf-8").replace(
+            "timeout-minutes: 30", "timeout-minutes: 30"
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(
+        AssertionError,
+        match="jobs\\.test\\.timeout-minutes must be exactly 60",
+    ):
+        _protected_workflow_surface(_load_workflow(controlled))
+
+    controlled.unlink()
+
+
+def test_policy_refuses_an_omitted_deadline_controlled_workflow() -> None:
+    """T003: a missing deadline gets no implicit whole-job allowance."""
+    controlled = REQUIRED_WORKFLOW.with_name("test-no-deadline.yml")
+    controlled.write_text(
+        REQUIRED_WORKFLOW.read_text(encoding="utf-8").replace(
+            "    timeout-minutes: 30\n", ""
+        ),
+        encoding="utf-8",
+    )
+    assert "timeout-minutes" not in controlled.read_text(encoding="utf-8")
+
+    with pytest.raises(
+        AssertionError,
+        match="jobs\\.test\\.timeout-minutes must be exactly 60",
+    ):
+        _protected_workflow_surface(_load_workflow(controlled))
+
+    controlled.unlink()
