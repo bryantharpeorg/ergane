@@ -257,7 +257,11 @@ def _write_long_listing_producer(tmp_path: Path, *, member_present: bool) -> Pat
         _LONG_LISTING_RECORD
         for _ in range(_LONG_LISTING_PRELUDE_RECORDS)
     )
-    member = "  12345  factory/personas.yaml" if member_present else ""
+    member = (
+        "  12345  factory/personas.yaml"
+        if member_present
+        else "  12345  backup/factory/personas.yaml.old"
+    )
     body = (
         "import pathlib\n"
         "import signal\n"
@@ -308,7 +312,7 @@ def test_long_listing_with_present_member_reaches_the_no_publish_stop(
 def test_long_listing_without_member_fails_with_named_missing_member(
     tmp_path: Path,
 ) -> None:
-    """The same controlled seam keeps the absent-member refusal fail-closed."""
+    """A substring match is not membership, and the refusal stays named."""
     producer = _write_long_listing_producer(tmp_path, member_present=False)
 
     result = _run_release_workflow_dry_run(tmp_path, listing_producer=producer)
