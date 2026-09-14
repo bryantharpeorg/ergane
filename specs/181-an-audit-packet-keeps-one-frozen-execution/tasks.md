@@ -71,10 +71,16 @@ publish bytes or edit any factory-owned active worktree.
       invocation IDs and planted evaluation/usage markers. Export both packets
       and prove strict two-way report/manifest isolation plus relocated offline
       verification; sanitized equality must not qualify a launch.
-- [ ] T015 [US4] (US4-S2, US4-S3, FR-008) Add a matching-alias evaluation with
+- [ ] T015 [US4] (US4-S2, US4-S3, US4-S5, FR-008) Add a matching-alias evaluation with
       no selected launch and multiple real calls for one selected judge launch.
       Require explicit missing/unattributed evidence for the orphan and ordered
       inclusion of every selected call without alias fallback or deduplication.
+      At the `show_subject` seam, also prove that one selected launch plus one
+      foreign launch is not ambiguous, and that foreign launches with no
+      selected launch raise typed no-subject rather than indexing an empty
+      selected set. Absence, ambiguity, revision matching, returned launches and
+      latest-launch selection must all use `selected_launches`, never the
+      journal-wide launch collection.
 - [ ] T016 [US4] (US4-S4, FR-011) Preserve unsafe-subject refusal, source
       containment, output-collision refusal, unrelated-usage exclusion,
       deterministic ZIP identity, revision selection and offline integrity.

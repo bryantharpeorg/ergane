@@ -12,6 +12,7 @@ fixes:
   - attestation/partial-usage-is-labelled-as-a-complete-token-total
   - attestation/the-workflow-never-supplies-launch-outcomes-to-the-journal
   - attestation/the-workflow-records-a-spec-path-as-an-immutable-revision
+  - attestation/show-subject-uses-journal-wide-launches-after-target-selection
 ---
 
 # Feature Specification: an audit packet keeps one frozen execution
@@ -156,6 +157,12 @@ report and manifest, and verify both archives offline.
    revision data, **When** the repaired isolation controls run, **Then** the
    existing containment, no-overwrite, usage isolation and offline integrity
    behavior remains green.
+5. **Given** one launch selected for the requested raw target beside any number
+   of foreign launches, **When** `show_subject` decides subject absence,
+   ambiguity, revision membership or the latest launch, **Then** every decision
+   is made from that target-qualified selected-launch set only: one selected
+   launch is not ambiguous because a foreign launch exists, and zero selected
+   launches raise the typed no-subject error instead of indexing an empty set.
 
 ## Functional Requirements
 
@@ -183,7 +190,10 @@ report and manifest, and verify both archives offline.
   invocation identities qualified by exact raw target identity before any
   filesystem-safe normalization; sanitization may name an output path but MUST
   NOT establish target ownership, and a non-target-qualified alias prefix MUST
-  NOT be used as ownership evidence.
+  NOT be used as ownership evidence. After selection, `show_subject` MUST use
+  only the selected-launch set for no-subject refusal, ambiguity, revision
+  membership, returned launches and latest-launch selection; journal-wide
+  launch count or presence MUST NOT affect those decisions.
 - **FR-009**: Existing schema-v2 stores and old Temporal payloads MUST remain
   readable without migration, guessed identity or current-state lookup.
 - **FR-010**: Tests MUST exercise real workflow, journal, usage and archive
