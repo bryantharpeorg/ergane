@@ -584,6 +584,18 @@ with `.get`, validate its presence/type, and raise the typed refusal naming the
 entry and field before any later gate, type or path check. T066 must exercise the
 library and CLI faces so catching the exception in only one caller cannot pass.
 
+**Trap 17 — A DUPLICATE DATACLASS FIELD CAN LOOK LIKE ONE FIELD AT RUNTIME.**
+US3-S12. PR #533's first candidate declared `GateResult.artifacts` twice, and its
+landing recovery produced a different commit with the same tree and the same two
+declarations. Python's class annotations and `dataclasses.fields(GateResult)`
+collapse the repeated name, so construction, equality, serialization and the full
+test gate all remained green. Test the source boundary that can observe the defect:
+parse `factory/verify/models.py`, find the `GateResult` class body, and require
+exactly one direct annotated assignment whose target is `artifacts`. Keep the
+runtime default/type assertion too, but do not mistake it for duplicate detection.
+Add the field once, beside the other result fields; a recovery must remove an
+existing duplicate rather than append another declaration.
+
 ## Sizing
 
 **US1** — `factory/verify/factory_yaml.py` (`artifacts` in `_V2_TOP_LEVEL_KEYS`, a

@@ -1,8 +1,20 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
   - 134-a-gate-declares-the-artifact-it-writes-and-the-platform-carries-it
   - 160-each-codex-attempt-owns-its-evidence
+# Attested landed 2026-09-14. All six stories are observed on
+# ergane-buildout by their queue-attributed merge commits: US1 8f0467a3 (#545),
+# US2 e9ee4827 (#548), US3 1421889c (#550), US4 cc0e0426 (#551),
+# US5 752cb595 (#557), and US6 f1bad9a1 (#559).
+#
+# Final-head qualification did not waive the defects found after those merges.
+# Immutable continuation 181 landed the selected-launch, frozen-identity,
+# usage-completeness, and workflow-boundary repairs through PRs #572, #575,
+# #577, and #586; its final exact merge is 5c6d2bb4. At that head the complete
+# 134/167/181 focused matrix passes 221/221, and the exact nine findings owned by
+# 181 are resolved. This attestation records the spec landing; it does not
+# invent packet rows unavailable from the older worker that built 167.
 ---
 
 # Feature Specification: each story and spec keeps an audit packet
@@ -16,7 +28,8 @@ artifact-carriage prerequisite are ready for the normal deliberate build sequenc
 167 remains blocked on its declared landed dependencies. Approval is not a claim
 of implementation, dispatch, qualification, signing, or permission to publish
 private data. It does not clear 135's separate spend-contract decision hold.
-The global roadmap remains paused; use the normal deliberate factory sequence.
+The roadmap owns dispatch according to its current schedule; this approval does
+not alter that schedule or bypass the normal deliberate factory sequence.
 
 An audit packet is not the glossary's **attested landing**. It records evidence;
 it cannot mark a spec landed, decide a verdict, answer an escalation, or close a
