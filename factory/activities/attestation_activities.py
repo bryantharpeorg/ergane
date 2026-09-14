@@ -96,7 +96,7 @@ async def finalize_attempt_packet(request: FinalizeAttemptPacketInput) -> Finali
     if evidence is None:
         return FinalizePacketOutput(_record(journal, request, "failed", "collection evidence missing", "no retained packet evidence"))
     try:
-        result = export_packet(root, f"{_safe_target(request.target)}:{request.epic_id}/{request.node_id}", limits=_limits(request.max_evidence_bytes))
+        result = export_packet(root, f"{request.target}:{request.epic_id}/{request.node_id}", limits=_limits(request.max_evidence_bytes))
     except Exception as error:
         record = _record(journal, request, "failed", request.reason or "finalization failed", str(error))
         return FinalizePacketOutput(record)

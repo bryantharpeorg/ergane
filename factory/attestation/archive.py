@@ -113,7 +113,8 @@ def parse_subject(value: str) -> Subject:
     epic, node = remainder.split("/", 1)
     if not target or not epic or not node:
         raise PacketError("subject must be TARGET:EPIC/NODE")
-    for component in target.split("/"):
+    components = target.split("/")
+    for component in components[1:] if target.startswith("/") else components:
         _safe_component(component, "target")
     _safe_component(epic, "epic")
     _safe_component(node, "node")
@@ -135,7 +136,7 @@ def _safe_component(value: str, label: str) -> str:
 
 
 def _packet_directory(root: Path, subject: Subject) -> Path:
-    target = _safe_component(subject.target.replace("/", "-"), "target")
+    target = _safe_component(_safe_target(subject.target), "target")
     path = root / "attestation" / "packets" / target / subject.epic_id / subject.node_id
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     for directory in (path, *path.parents[:4]):
