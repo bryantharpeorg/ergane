@@ -111,6 +111,16 @@ to an alias prefix or a sanitized target comparison. Update archive fixtures to
 record the judge launches their evaluations name so tests represent the
 production relationship.
 
+In `show_subject`, finish the selection before making any cardinality or
+revision decision. The no-subject guard is `not selected_launches`, ambiguity
+is `len(selected_launches) > 1`, revision matching iterates only selected
+launches and their evaluations, and both returned `launches` and
+`latest_launch` come from that same set. Never use journal-wide `launches` for
+one of those post-selection decisions. Prove both asymmetric cases directly:
+one selected launch plus one foreign launch is not ambiguous, while one foreign
+launch and no selected launch raises the typed no-subject error without an
+`IndexError`.
+
 An evaluation with no selected launch is missing/unattributed evidence, not an
 invitation to guess. Preserve repeated scoring calls for one selected judge
 launch, deterministic ordering, report redaction, manifest stability and
@@ -142,12 +152,15 @@ delivery IDs, scenarios or usage.
    nothing.
 10. **Tests must model the join.** An evaluation fixture with no corresponding
     judge launch can accidentally force the implementation back to guessing.
-11. **A TIMEOUT may hide a red assertion.** Inspect bounded tails for prior
+11. **Selection must govern its own guards.** Computing `selected_launches`
+    does not isolate a subject if later absence, ambiguity or indexing still
+    consults the journal-wide launch collection.
+12. **A TIMEOUT may hide a red assertion.** Inspect bounded tails for prior
     failures and preserve behavioral and runtime evidence separately.
-12. **Size before the full gate.** Measure assembled code, tests and compact
+13. **Size before the full gate.** Measure assembled code, tests and compact
     evidence for every story; split under new IDs rather than trim coverage near
     65,536 bytes.
-13. **No live qualification here.** Synthetic correctness does not authorize
+14. **No live qualification here.** Synthetic correctness does not authorize
     account access, worker deployment, packet publication or the held 161 pilot.
 
 ## Testing and evidence
