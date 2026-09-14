@@ -46,14 +46,17 @@ SUBJECT = "org/repo:167/US3"
 US3_S1 = "US3-S1"
 
 
-def _launch_record(*, invocation: str, ordinal: int, outcome: str, node_id: str = "US3") -> LaunchRecord:
+def _launch_record(
+    *, invocation: str, ordinal: int, outcome: str, node_id: str = "US3",
+    target: str = "org/repo", key_alias: str | None = None,
+) -> LaunchRecord:
     rung = RungSelection("builder", "claude", "gateway", ("small",), "first")
     return LaunchRecord(
-        target="org/repo", spec_revision="167-spec", spec_fingerprint="f" * 64,
+        target=target, spec_revision="167-spec", spec_fingerprint="f" * 64,
         epic_id="167", epic_workflow_id="wf", epic_run_id="run", node_id=node_id,
         invocation_id=invocation, ladder_ordinal=ordinal, launch_ordinal=ordinal,
         phase="build", form="node", scoring_job_id=None, scoring_call_ordinal=None,
-        delivery_id=None, key_alias=f"167:{node_id}:{ordinal}:builder", usage_id=None,
+        delivery_id=None, key_alias=key_alias or f"167:{node_id}:{ordinal}:builder", usage_id=None,
         actual_rung=rung, ladder=(rung,), transition_reason="dispatch", outcome=outcome,
     )
 
@@ -67,6 +70,21 @@ def _evaluation(invocation: str, ordinal: int, verdict: str) -> JudgeEvaluationR
         scenario_results=((US3_S1, verdict == "valid", "covered"),),
         feedback="failed" if verdict == "parse_error" else "passed",
         prompt_tokens=12, completion_tokens=3, usage_status="complete",
+    )
+
+
+def _judge_launch_record(
+    *, invocation: str, target: str, node_id: str, key_alias: str,
+) -> LaunchRecord:
+    rung = RungSelection("judge", "litellm-chat-completions", "gateway", ("judge",), "first")
+    return LaunchRecord(
+        target=target, spec_revision="167-spec", spec_fingerprint="f" * 64,
+        epic_id="167", epic_workflow_id="wf", epic_run_id="run", node_id=node_id,
+        invocation_id=invocation, ladder_ordinal=1, launch_ordinal=1,
+        phase="judge", form="node", scoring_job_id=f"job-{invocation}",
+        scoring_call_ordinal=1, delivery_id=None, key_alias=key_alias,
+        usage_id=None, actual_rung=rung, ladder=(rung,),
+        transition_reason="dispatch", outcome="succeeded",
     )
 
 
@@ -106,12 +124,16 @@ def _verification(
         ))
 
 
-def _usage(path: Path, node_id: str, ordinal: int, status: str) -> None:
+def _usage(
+    path: Path, node_id: str, ordinal: int, status: str,
+    key_alias: str | None = None,
+) -> None:
     complete = status == "complete"
     with closing(connect_usage(path)) as usage:
         upsert_record(usage, UsageRecord(
             epic_id="167", node_id=node_id, attempt=ordinal, persona="builder",
-            spec_ref=f"167/{node_id}", key_alias=f"167:{node_id}:{ordinal}:builder",
+            spec_ref=f"167/{node_id}",
+            key_alias=key_alias or f"167:{node_id}:{ordinal}:builder",
             prompt_tokens=10 if complete else None,
             completion_tokens=2 if complete else None, cache_read_tokens=None,
             cache_write_tokens=None, request_count=None,
@@ -178,6 +200,63 @@ def _write_zip(path: Path, contents: dict[str, bytes], **extra: bytes) -> None:
 
 def _blocked_socket(*args: object, **kwargs: object) -> None:
     pytest.fail("packet verification must not use a socket")
+
+
+def test_colliding_raw_targets_export_and_verify_in_isolation(tmp_path: Path) -> None:
+    root = tmp_path / "evidence"
+    journal = root / "attestation.db"
+    ledger = root / "usage.db"
+    targets = ("org/repo", "org-repo")
+    for target_index, target in enumerate(targets):
+        for ordinal in (1, 2):
+            record_launch(journal, _launch_record(
+                invocation=f"builder-{target_index}-{ordinal}", ordinal=ordinal,
+                outcome="succeeded", target=target,
+                key_alias=f"{target}:167:US3:{ordinal}:builder",
+            ))
+            _usage(
+                ledger, "US3", target_index * 10 + ordinal, "complete",
+                key_alias=f"{target}:167:US3:{ordinal}:builder",
+            )
+        judge_invocation = f"judge-{target_index}"
+        judge_alias = f"{target}:167:US3:1:judge"
+        record_launch(journal, _judge_launch_record(
+            invocation=judge_invocation, target=target, node_id="US3",
+            key_alias=judge_alias,
+        ))
+        record_scoring_evaluation(journal, JudgeEvaluationRecord(
+            evaluation_id=f"eval-{target_index}",
+            scoring_job_id=f"job-{judge_invocation}", scoring_call_ordinal=1,
+            invocation_id=judge_invocation, key_alias=judge_alias,
+            criteria_fingerprint="c" * 64, tested_revision=f"attempt-{target_index}",
+            status="valid", model_alias="judge",
+            scenario_results=((f"US4-S{target_index + 1}", True, f"scenario target {target_index}"),),
+            feedback=f"FEEDBACK_TARGET_{target_index}",
+            prompt_tokens=10, completion_tokens=2, usage_status="complete",
+        ))
+
+    packets = []
+    for target_index, target in enumerate(targets):
+        output = root / f"packet-{target_index}.zip"
+        export_packet(root, f"{target}:167/US3", output=output)
+        packets.append(output)
+
+    relocated = tmp_path / "elsewhere"
+    relocated.mkdir()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(socket, "socket", _blocked_socket)
+        for target_index, target in enumerate(targets):
+            contents = _read_zip(packets[target_index])[1]
+            own = f"FEEDBACK_TARGET_{target_index}"
+            other = f"FEEDBACK_TARGET_{1 - target_index}"
+            report = contents["report.md"].decode()
+            manifest = contents["manifest.json"].decode()
+            assert own in report
+            assert other not in report and other not in manifest
+            assert f"USAGE_{target.replace('/', '_').upper()}" in report
+            assert f"USAGE_{targets[1 - target_index].replace('/', '_').upper()}" not in report
+            shutil.move(packets[target_index], relocated / packets[target_index].name)
+            assert verify_packet(relocated / packets[target_index].name, strict=True)["subject"] == f"{target}:167/US3"
 
 
 def test_export_contains_manifest_report_exact_bytes_and_offline_verifies(tmp_path: Path) -> None:
