@@ -187,6 +187,14 @@ def test_renderers_keep_applicable_remedies_and_clean_not_applicable() -> None:
         source=None,
         remedies=(),
     )
+    no_runner = CredentialStatus(
+        runner=CredentialRunner.NONE,
+        route=None,
+        code=CredentialCode.NOT_APPLICABLE,
+        checks=(),
+        source=None,
+        remedies=(),
+    )
 
     for rendered in (
         render_install_credential_status(applicable),
@@ -198,17 +206,19 @@ def test_renderers_keep_applicable_remedies_and_clean_not_applicable() -> None:
         assert "route: subscription" in rendered
         assert "declare an explicit file-backed managed ChatGPT credential" in rendered
 
-    for rendered in (
-        render_install_credential_status(not_applicable),
-        render_preflight_credential_status(not_applicable),
-        render_credential_status(not_applicable),
-    ):
-        assert "credential: not-applicable" in rendered
-        assert "runner: gateway" in rendered
-        assert "route: gateway" in rendered
-        assert "source: none found" not in rendered
-        assert "Remedies: " not in rendered
-        assert "remedy: " not in rendered
+    for status in (not_applicable, no_runner):
+        for renderer in (
+            render_install_credential_status,
+            render_preflight_credential_status,
+            render_credential_status,
+        ):
+            rendered = renderer(status)
+            assert "credential: not-applicable" in rendered
+            assert f"runner: {status.runner.value}" in rendered
+            assert f"route: {status.route.value if status.route else 'none'}" in rendered
+            assert "source: none found" not in rendered
+            assert "Remedies: " not in rendered
+            assert "remedy: " not in rendered
 
 
 def test_real_parser_passes_explicit_selection_to_resolver(
