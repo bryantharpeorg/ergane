@@ -5,9 +5,13 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+import pytest
+
+from factory.cli.nouns import build as build_module
 from factory.workgraph.codex_credential import (
     CredentialDeclaration,
     CredentialMode,
@@ -16,6 +20,7 @@ from factory.workgraph.codex_credential import (
     CodexCredential,
     validate_codex_credential,
 )
+from factory.cli.main import _build_parser
 from factory.workgraph.credential_status import (
     CredentialCheck,
     CredentialCode,
@@ -196,3 +201,136 @@ def test_renderers_keep_applicable_remedies_and_clean_not_applicable() -> None:
         assert "source: none found" not in rendered
         assert "Remedies: " not in rendered
         assert "remedy: " not in rendered
+
+
+def test_real_parser_passes_explicit_selection_to_resolver(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    private_home = tmp_path / "operator"
+    claude_dir = private_home / ".claude"
+    codex_dir = private_home / ".codex"
+    claude_dir.mkdir(parents=True, mode=0o700)
+    codex_dir.mkdir(mode=0o700)
+    expires_at = "2099-01-01T00:00:00+00:00"
+    (claude_dir / ".credentials.json").write_text(
+        json.dumps(
+            {
+                "claudeAiOauth": {
+                    "accessToken": "synthetic-claude-access",
+                    "refreshToken": "synthetic-claude-refresh",
+                },
+                "expiresAt": expires_at,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (codex_dir / "auth.json").write_text(
+        json.dumps(
+            {
+                "auth_mode": "chatgptAuthTokens",
+                "CODEX_ACCESS_TOKEN": "synthetic-ambient-codex-value",
+            }
+        ),
+        encoding="utf-8",
+    )
+    real_credential_status = build_module.credential_status
+    captured: dict[str, Any] = {}
+
+    def resolver(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        kwargs["operator_home"] = private_home
+        kwargs["environ"] = {}
+        return real_credential_status(**kwargs)
+
+    monkeypatch.setattr(build_module, "credential_status", resolver)
+    parser = _build_parser()
+    args = parser.parse_args(["build", "credential-status", "--json"])
+
+    exit_code = build_module.credential_status_command(args)
+    payload = json.loads(capsys.readouterr().out)
+
+    assert exit_code == 0
+    assert captured["runner"] == "claude"
+    assert captured["route"] == "subscription"
+    assert payload["code"] == "eligible"
+    assert payload["runner"] == "claude"
+    assert payload["route"] == "subscription"
+
+
+def test_real_parser_help_labels_bare_command_claude_subscription(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    parser = _build_parser()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["build", "credential-status", "--help"])
+
+    assert "Claude/subscription" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected_runner", "expected_route", "expected_code"),
+    [
+        (
+            ["--runner", "codex", "--route", "subscription"],
+            "codex",
+            "subscription",
+            "missing-source",
+        ),
+        (
+            ["--runner", "gateway", "--route", "gateway"],
+            "gateway",
+            "gateway",
+            "not-applicable",
+        ),
+    ],
+)
+def test_real_parser_explicit_runner_and_route_modes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    expected_runner: str,
+    expected_route: str,
+    expected_code: str,
+) -> None:
+    private_home = tmp_path / "operator"
+    (private_home / ".codex").mkdir(parents=True, mode=0o700)
+    (private_home / ".codex" / "auth.json").write_text(
+        json.dumps(
+            {
+                "auth_mode": "chatgptAuthTokens",
+                "CODEX_ACCESS_TOKEN": "synthetic-ambient-codex-value",
+            }
+        ),
+        encoding="utf-8",
+    )
+    real_credential_status = build_module.credential_status
+    captured: dict[str, Any] = {}
+
+    def resolver(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        kwargs["operator_home"] = private_home
+        kwargs["environ"] = {}
+        return real_credential_status(**kwargs)
+
+    monkeypatch.setattr(build_module, "credential_status", resolver)
+    args = _build_parser().parse_args(["build", "credential-status", *argv])
+
+    exit_code = build_module.credential_status_command(args)
+    output = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert captured["runner"] == expected_runner
+    assert captured["route"] == expected_route
+    if expected_code == "missing-source":
+        payload = json.loads(output)
+        assert payload["runner"] == expected_runner
+        assert payload["route"] == expected_route
+        assert payload["code"] == expected_code
+        assert "synthetic-ambient-codex-value" not in output
+    else:
+        assert f"runner: {expected_runner}" in output
+        assert f"route: {expected_route}" in output
+        assert "credential: not-applicable" in output
