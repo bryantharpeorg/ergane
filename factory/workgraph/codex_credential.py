@@ -742,11 +742,11 @@ class CodexCredentialOwner:
                     self._append_event(
                         {
                             "kind": "quarantined",
-                        "intent_id": intent_id,
-                        "generation": event.get("generation", 0),
-                        "reason": CredentialFailure.MISSING_SOURCE.value,
-                    }
-                )
+                            "intent_id": intent_id,
+                            "generation": event.get("generation", 0),
+                            "reason": CredentialFailure.MISSING_SOURCE.value,
+                        }
+                    )
                     outcomes.add(intent_id)
                     quarantined.append(intent_id)
                     continue
