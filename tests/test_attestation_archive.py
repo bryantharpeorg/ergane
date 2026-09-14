@@ -348,6 +348,22 @@ def test_alias_matching_orphans_stay_excluded_and_selected_calls_repeat(tmp_path
     assert document["unattributed_evaluations"] == 1
 
 
+def test_show_revision_uses_selected_launch_invocations(tmp_path: Path) -> None:
+    root = tmp_path / "evidence"
+    _write(root)
+    journal = root / "attestation.db"
+    record_scoring_evaluation(journal, _target_evaluation(
+        "judge-without-launch", "eval-orphan", "167:US3:1:judge",
+        "orphan", "delivery-orphan",
+    ))
+    document = show_subject(root, SUBJECT, revision="attempt-2")
+    assert [launch["invocation_id"] for launch in document["launches"]] == ["builder-2", "judge-2"]
+    assert document["latest_launch"]["invocation_id"] == "judge-2"
+    assert document["unattributed_evaluations"] == 1
+    with pytest.raises(PacketError, match="revision orphan-revision not found"):
+        show_subject(root, SUBJECT, revision="orphan-revision")
+
+
 def test_packet_reads_do_not_migrate_the_journal(tmp_path: Path) -> None:
     root = tmp_path / "evidence"
     _write(root)
