@@ -116,7 +116,12 @@ def test_wheel_metadata_carries_description_readme_license_and_urls(
 # --- T018 [P] [US3] release path stops before publish without credentials ----
 
 
-def _run_release_workflow_dry_run(tmp_path: Path, *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+def _run_release_workflow_dry_run(
+    tmp_path: Path,
+    *,
+    env: dict[str, str] | None = None,
+    listing_producer: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
     """Run the release workflow in dry-run mode using act (if available) or a script mirror.
 
     Because `act` may not be installed in the gate environment, this helper falls
@@ -134,6 +139,22 @@ def _run_release_workflow_dry_run(tmp_path: Path, *, env: dict[str, str] | None 
     run_env = os.environ.copy()
     run_env["PYTHONPATH"] = ""
     run_env.pop("VIRTUAL_ENV", None)
+    if listing_producer is not None:
+        controlled_bin = tmp_path / "controlled-bin"
+        controlled_bin.mkdir()
+        real_unzip = shutil.which("unzip")
+        assert real_unzip, "unzip must be on PATH to exercise the dry-run seam"
+        controlled_unzip = controlled_bin / "unzip"
+        controlled_unzip.write_text(
+            "#!/usr/bin/env bash\n"
+            'if [ "${1:-}" = "-l" ]; then\n'
+            f'    exec python3 "{listing_producer}"\n'
+            "fi\n"
+            f'    exec "{real_unzip}" "$@"\n',
+            encoding="utf-8",
+        )
+        controlled_unzip.chmod(0o700)
+        run_env["PATH"] = f"{controlled_bin}:{run_env.get('PATH', '')}"
     if env:
         run_env.update(env)
     return subprocess.run(
@@ -204,6 +225,84 @@ fi
 
 echo "PUBLISH: would publish $WHEEL"
 """
+
+
+_LONG_LISTING_RECORD = "  12345  " + "0" * 100
+_LONG_LISTING_PRELUDE_RECORDS = 1024
+_LONG_LISTING_TRAILING_RECORDS = 4096
+_LONG_LISTING_TRAILING_BYTES = (
+    _LONG_LISTING_TRAILING_RECORDS * (len(_LONG_LISTING_RECORD) + 1)
+)
+
+
+def _write_long_listing_producer(tmp_path: Path, *, member_present: bool) -> Path:
+    """Create a producer that emits its match before a pipe-filling suffix."""
+    producer = tmp_path / "controlled-listing.py"
+    prelude = "\n".join(
+        _LONG_LISTING_RECORD
+        for _ in range(_LONG_LISTING_PRELUDE_RECORDS)
+    )
+    member = "  12345  factory/personas.yaml" if member_present else ""
+    body = (
+        "import pathlib\n"
+        "import signal\n"
+        "import sys\n"
+        "import time\n"
+        "\n"
+        "signal.signal(signal.SIGPIPE, signal.SIG_DFL)\n"
+        f"sys.stdout.write({prelude!r})\n"
+    )
+    if member_present:
+        body += f"sys.stdout.write({member + chr(10)!r})\n"
+    body += (
+        "sys.stdout.flush()\n"
+        "time.sleep(0.1)\n"
+        "for _ in range(4096):\n"
+        f"    sys.stdout.write({_LONG_LISTING_RECORD + chr(10)!r})\n"
+        "sys.stdout.flush()\n"
+        "pathlib.Path(__file__).resolve().parent.joinpath('listing-eof').write_text('LISTING-EOF\\n')\n"
+    )
+    producer.write_text(body, encoding="utf-8")
+    producer.chmod(0o700)
+    return producer
+
+
+def test_long_listing_with_present_member_reaches_the_no_publish_stop(
+    tmp_path: Path,
+) -> None:
+    """A successful early match must not become an upstream SIGPIPE failure."""
+    producer = _write_long_listing_producer(tmp_path, member_present=True)
+    assert _LONG_LISTING_TRAILING_BYTES > 4 * 64 * 1024
+
+    result = _run_release_workflow_dry_run(tmp_path, listing_producer=producer)
+
+    listing_eof = (tmp_path / "listing-eof")
+    assert listing_eof.read_text() == "LISTING-EOF\n", (
+        f"controlled producer did not reach EOF:\nstdout={result.stdout}\n"
+        f"stderr={result.stderr}"
+    )
+    assert result.returncode == 0, (
+        f"present member was falsely refused:\nstdout={result.stdout}\n"
+        f"stderr={result.stderr}"
+    )
+    assert "personas.yaml missing from wheel" not in result.stdout
+    assert "PUBLISH:" not in result.stdout
+    assert "STOP:" in result.stdout
+
+
+def test_long_listing_without_member_fails_with_named_missing_member(
+    tmp_path: Path,
+) -> None:
+    """The same controlled seam keeps the absent-member refusal fail-closed."""
+    producer = _write_long_listing_producer(tmp_path, member_present=False)
+
+    result = _run_release_workflow_dry_run(tmp_path, listing_producer=producer)
+
+    listing_eof = (tmp_path / "listing-eof")
+    assert listing_eof.read_text() == "LISTING-EOF\n"
+    assert result.returncode != 0, result.stdout
+    assert "VALIDATION-FAIL: personas.yaml missing from wheel" in result.stdout
+    assert "PUBLISH:" not in result.stdout
 
 
 def test_release_path_builds_validates_and_stops_without_pypi_credentials(
