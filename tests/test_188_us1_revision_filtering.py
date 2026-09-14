@@ -112,6 +112,14 @@ def test_cli_show_filters_revisions_and_reads_the_journal_read_only(
     root.mkdir()
     journal = root / "attestation.db"
     _seed(journal)
+
+    code = main([
+        "attestation", "show", "--root", str(root), "--subject", SUBJECT,
+        "--revision", "absent-revision",
+    ])
+    assert code == 1
+    assert capsys.readouterr().err == "ergane: revision absent-revision not found\n"
+
     journal_bytes = journal.read_bytes()
 
     code = main([
