@@ -26,8 +26,10 @@ from factory.workgraph.workflow import EpicWorkflow
 from factory.workgraph.workflow import EpicInput
 from tests.test_interpreter import (
     PERSONAS,
+    merged_snapshot,
     ScriptedWorld,
     passing,
+    wait_for_status,
     make_graph,
     make_node,
 )
@@ -74,6 +76,14 @@ def owner_bytes(owner: Path) -> dict[str, bytes]:
     return {
         str(path.relative_to(owner)): path.read_bytes()
         for path in sorted(owner.rglob("*"))
+        if path.is_file()
+    }
+
+
+def private_state_bytes(root: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in sorted(root.rglob("*"))
         if path.is_file()
     }
 
@@ -158,6 +168,7 @@ async def run_owner_kill(
     owner = roots.owner_directory(declaration(operator_root))
     await roots.admit(owner, declaration(operator_root))
     before = owner_bytes(owner)
+    before_private_state = private_state_bytes(operator_root)
 
     admission_results: list[CredentialOwnerAdmissionResult] = []
     release_results: list[CredentialOwnerAdmissionResult] = []
@@ -227,6 +238,7 @@ async def run_owner_kill(
     assert node.attempt == 0
     assert not node.history
     assert owner_bytes(owner) == before
+    assert private_state_bytes(operator_root) == before_private_state
     history = await handle.fetch_history()
     return status, history
 
@@ -280,6 +292,7 @@ async def test_gateway_continues_while_subscription_owner_is_busy(
     owner = roots.owner_directory(declaration(operator_root))
     await roots.admit(owner, declaration(operator_root))
     before = owner_bytes(owner)
+    before_private_state = private_state_bytes(operator_root)
     admission_results: list[CredentialOwnerAdmissionResult] = []
     release_results: list[CredentialOwnerAdmissionResult] = []
     script = OwnerScriptedWorld(
@@ -287,6 +300,7 @@ async def test_gateway_continues_while_subscription_owner_is_busy(
         admission_results=admission_results,
         release_results=release_results,
     )
+    script.landing_snapshots = {20: [merged_snapshot()]}
     graph = make_graph(
         [
             make_node(
@@ -328,12 +342,22 @@ async def test_gateway_continues_while_subscription_owner_is_busy(
             id="mixed-owner-progress",
             task_queue=WORKFLOW_QUEUE,
         )
-        await wait_for(
-            lambda: any(result.node_id == "gateway-node" for result in script.records),
-            what="the gateway node's verification record",
-        )
-        await handle.signal("kill_epic")
-        status = await asyncio.wait_for(handle.result(), timeout=10.0)
+
+        async def kill_after_gateway_merge() -> None:
+            await wait_for_status(
+                handle,
+                lambda status: status.nodes.get("gateway-node")
+                and status.nodes["gateway-node"].state == NodeState.MERGED,
+                what="the gateway node's merge",
+            )
+            await handle.signal("kill_epic")
+
+        status = (
+            await asyncio.wait_for(
+                asyncio.gather(handle.result(), kill_after_gateway_merge()),
+                timeout=10.0,
+            )
+        )[0]
 
     gateway_context = next(
         context for context in script.attempts if context.node_id == "gateway-node"
@@ -351,6 +375,7 @@ async def test_gateway_continues_while_subscription_owner_is_busy(
     assert status.nodes["subscription-node"].state == NodeState.KILLED
     assert status.nodes["subscription-node"].attempt == 0
     assert owner_bytes(owner) == before
+    assert private_state_bytes(operator_root) == before_private_state
 
 
 async def test_kill_after_busy_redelivery_opens_no_attempt(
