@@ -826,6 +826,36 @@ class _OwnerAdmission:
     killed_before_attempt: bool = False
 
 
+class _OwnerBracket:
+    """One exact-lease cleanup bracket, from admission to agent handoff."""
+
+    def __init__(
+        self,
+        admission: _OwnerAdmission,
+        *,
+        release: Any,
+        record: NodeRecord,
+    ) -> None:
+        self._result = admission.result
+        self._retained = False
+        self._release = release
+        self._record = record
+
+    def retain(self) -> None:
+        """Honor an adapter's unproved child fence instead of releasing."""
+        self._retained = True
+        self._record.attempt_note = "codex owner retained: child fence unproved"
+
+    async def __aenter__(self) -> "_OwnerBracket":
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
+        if self._retained:
+            return
+        self._retained = True
+        await self._release(self._result)
+
+
 class _PreAttemptKill:
     """A typed marker for a kill that stopped admission before an attempt."""
 
@@ -918,6 +948,10 @@ class EpicWorkflow:
         self._ladder_config: VerificationConfig | None = None
         #: 159-US2: the credential owner declaration pinned at dispatch.
         self._codex_owner: CodexOwnerDeclaration | None = None
+        #: US2: the one bracket each admitted node currently owes. A normal
+        #: attempt closes and unregisters it; a pre-agent raise reaches the
+        #: reaper while the exact lease is still open.
+        self._owner_brackets: dict[str, _OwnerBracket] = {}
         #: 109-US3: whether this epic halts at PASSED. Recorded with the other
         #: dispatch flags so a status query answers it without holding the request.
         self._halt_after_pass: bool = False
@@ -1846,6 +1880,9 @@ class EpicWorkflow:
             record = self._nodes[node_id]
             record.state = NodeState.KILLED
             record.terminal_reason = _failure_detail(exc)
+            bracket = self._owner_brackets.get(node_id)
+            if bracket is not None:
+                await self._close_codex_owner_bracket(node_id, bracket, None)
             workflow.logger.exception(
                 "node %s coroutine raised; ended KILLED", node_id
             )
@@ -1986,6 +2023,9 @@ class EpicWorkflow:
         #: judge, and what the judge last asked for is still the thing being
         #: answered (002 R4).
         prior_feedback: str | None = None
+        lease: KeyLease | None = None
+        teardown_done = True
+        adapter_result: AdapterResult | None = None
 
         while True:
             if self._kill_requested:
@@ -2008,6 +2048,9 @@ class EpicWorkflow:
                 action = NextAction.KILLED
                 break
             owner = owner_admission.result
+            owner_bracket = self._codex_owner_bracket(owner_admission, record)
+            await owner_bracket.__aenter__()
+            self._owner_brackets[node.id] = owner_bracket
 
             # The one entry this attempt is routed by — the persona the *rung*
             # selected, not the node's (075-US1 FR-001). Key issuance and the
@@ -2153,10 +2196,10 @@ class EpicWorkflow:
                         ),
                     )
                 finally:
-                    await self._release_codex_owner(
-                        None
-                        if adapter_result is not None and adapter_result.owner_retained
-                        else owner
+                    await self._close_codex_owner_bracket(
+                        node.id,
+                        owner_bracket,
+                        adapter_result,
                     )
                 # `None` is the attempt the kill cancelled: the adapter re-raises on
                 # its KILLED path rather than reporting a termination the workflow
@@ -2175,7 +2218,7 @@ class EpicWorkflow:
                     record.attempt_note = (
                         pre_agent_note(adapter_result.detail)
                         if termination == Termination.PRE_AGENT_FAILURE
-                        else None
+                        else record.attempt_note
                     )
 
                 if self._kill_requested:
@@ -2547,6 +2590,11 @@ class EpicWorkflow:
                 # swallowed cancellation that later awaits in `finally`.
                 raise
             except Exception:
+                await self._close_codex_owner_bracket(
+                    node.id,
+                    owner_bracket,
+                    adapter_result,
+                )
                 # 079-US3 (FR-009/FR-011): release the park before the raise
                 # leaves this coroutine. `_paused` and `pending_question_id` are
                 # epic-wide state that only the parked node ever clears, and
@@ -2591,7 +2639,9 @@ class EpicWorkflow:
                 # `GeneratorExit` warning and emit commands the eviction path must not
                 # emit (FR-002).
                 if not teardown_done:
-                    if sys.exc_info()[1] is not None and isinstance(
+                    if lease is None:
+                        teardown_done = True
+                    elif sys.exc_info()[1] is not None and isinstance(
                         sys.exc_info()[1], (asyncio.CancelledError, GeneratorExit)
                     ):
                         teardown_done = True
@@ -2723,6 +2773,28 @@ class EpicWorkflow:
             start_to_close_timeout=_PROXY["start_to_close_timeout"],
             retry_policy=_ISSUE_KEY_RETRIES,
         )
+
+    def _codex_owner_bracket(
+        self,
+        admission: _OwnerAdmission,
+        record: NodeRecord,
+    ) -> _OwnerBracket:
+        """Open the bracket immediately after a successful admission."""
+        return _OwnerBracket(admission, release=self._release_codex_owner, record=record)
+
+    async def _close_codex_owner_bracket(
+        self,
+        node_id: str,
+        bracket: _OwnerBracket,
+        adapter_result: AdapterResult | None,
+    ) -> None:
+        """Settle the one owner bracket without confusing it with key teardown."""
+        if adapter_result is not None and adapter_result.owner_retained:
+            bracket.retain()
+        else:
+            await bracket.__aexit__(None, None, None)
+        if self._owner_brackets.get(node_id) is bracket:
+            del self._owner_brackets[node_id]
 
     async def _attempt(
         self,
@@ -4427,6 +4499,9 @@ class EpicWorkflow:
             )
             return _PRE_ATTEMPT_KILL
         owner = owner_admission.result
+        owner_bracket = self._codex_owner_bracket(owner_admission, record)
+        await owner_bracket.__aenter__()
+        self._owner_brackets[node.id] = owner_bracket
 
         record.attempt += 1
         # 118 US3: a recovery is an attempt too, and its standards are resolved
@@ -4547,11 +4622,11 @@ class EpicWorkflow:
                     ),
                 )
             finally:
-                await self._release_codex_owner(
-                    None
-                    if adapter_result is not None and adapter_result.owner_retained
-                    else owner
-                )
+                    await self._close_codex_owner_bracket(
+                        node.id,
+                        owner_bracket,
+                        adapter_result,
+                    )
             if adapter_result is None or self._kill_requested:
                 termination = (
                     adapter_result.termination
@@ -4596,15 +4671,23 @@ class EpicWorkflow:
             # escalates the landing normally rather than letting the raise
             # escape to the reaper.
             return None
+        except Exception:
+            await self._close_codex_owner_bracket(
+                node.id,
+                owner_bracket,
+                adapter_result,
+            )
+            raise
         finally:
             # The recovery key is closed on every exit, raise included, exactly
             # once per lease (FR-007/FR-008).
-            await self._teardown(
-                lease,
-                termination,
-                record.last_snapshot,
-                reason=record.terminal_reason,
-            )
+            if lease is not None:
+                await self._teardown(
+                    lease,
+                    termination,
+                    record.last_snapshot,
+                    reason=record.terminal_reason,
+                )
 
     async def _reenqueue(
         self,

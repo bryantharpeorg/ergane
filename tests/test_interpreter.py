@@ -954,6 +954,15 @@ class ScriptedWorld:
         #: How many times `issue_attempt_key` should transiently fail before it
         #: succeeds, for exercising the issuance retry policy (US4 FR-009).
         self._key_fail_first_n = key_fail_first_n
+        #: US2 owner-bracket injection points, named by the tests that need to
+        #: fail exactly one post-admission seam. They are empty on every other
+        #: path in the suite.
+        self.failure_points: frozenset[str] = frozenset()
+        self.failure_attempt: int = 1
+        self.owner_retained = False
+        self.blocking_activity: str | None = None
+        self.activity_blocked = asyncio.Event()
+        self.release_activity = asyncio.Event()
 
         #: Activity names in call order, and the same log with the node each call
         #: belonged to — "what happened to us1" is a list rather than an offset
@@ -1141,6 +1150,13 @@ class ScriptedWorld:
             if node == node_id and name not in without
         ]
 
+    async def _block_if_requested(self, activity_name: str) -> None:
+        """Hold one real Temporal activity for a cancellation test."""
+        if self.blocking_activity != activity_name:
+            return
+        self.activity_blocked.set()
+        await self.release_activity.wait()
+
     @property
     def dispatched(self) -> list[str]:
         """The nodes an agent actually ran for, in dispatch order."""
@@ -1320,6 +1336,16 @@ class ScriptedWorld:
             # downstream read the section this feeds.
             script._log("resolve_standards", request.node_id)
             script.standards_requests.append(request)
+            await script._block_if_requested("resolve_standards")
+            if (
+                "standards" in script.failure_points
+                and len(script.standards_requests) == script.failure_attempt
+            ):
+                raise ApplicationError(
+                    "forced standards resolution failure",
+                    type=GRAPH_INVALID,
+                    non_retryable=True,
+                )
             return StandardsResolution(
                 text=f"scripted standards for {STANDARDS_PATH}",
                 source=STANDARDS_SOURCE_LANDING,
@@ -1350,6 +1376,16 @@ class ScriptedWorld:
         async def issue_attempt_key(request: IssueKeyInput) -> KeyLease:
             script._log(f"issue_attempt_key:{request.persona}", request.node_id)
             script.key_requests.append(request)
+            await script._block_if_requested("issue_attempt_key")
+            if (
+                "key" in script.failure_points
+                and len(script.key_requests) == script.failure_attempt
+            ):
+                raise ApplicationError(
+                    "forced key issuance failure",
+                    type=KEY_ISSUANCE_FAILED,
+                    non_retryable=True,
+                )
             # The judge's key rides on the node's attempt number; only a node
             # attempt advances the script.
             script._attempt = request.attempt
@@ -1394,6 +1430,7 @@ class ScriptedWorld:
             script._log("run_agent_attempt", context.node_id)
             script.attempts.append(context)
             script._attempt = context.attempt
+            await script._block_if_requested("run_agent_attempt")
 
             delay = script._dispatch_delay_s.get(context.node_id, 0.0)
             if delay:
@@ -1481,6 +1518,8 @@ class ScriptedWorld:
                     f"{context.node_id}/attempt-{context.attempt}"
                 ),
             }
+            if script.owner_retained:
+                result_kwargs["owner_retained"] = True
             if "last_snapshot" in AdapterResult.__dataclass_fields__:
                 result_kwargs["last_snapshot"] = script.adapter_snapshot
             return AdapterResult(**result_kwargs)
