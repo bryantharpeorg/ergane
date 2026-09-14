@@ -818,6 +818,21 @@ class _Escalation:
     resolution: str
 
 
+@dataclass(frozen=True)
+class _OwnerAdmission:
+    """The result of asking for the credential owner before an attempt."""
+
+    result: CredentialOwnerAdmissionResult | None = None
+    killed_before_attempt: bool = False
+
+
+class _PreAttemptKill:
+    """A typed marker for a kill that stopped admission before an attempt."""
+
+
+_PRE_ATTEMPT_KILL = _PreAttemptKill()
+
+
 class _LaunchFailed(Exception):
     """A pre-first-token launch fault: the agent never started.
 
@@ -1982,13 +1997,17 @@ class EpicWorkflow:
 
             # 159-US2: admission is the rung's boundary. It follows the effective
             # snapshot route and returns before the attempt number is charged.
-            owner = await self._acquire_codex_owner(
+            owner_admission = await self._acquire_codex_owner(
                 request,
                 graph,
                 node.id,
                 record,
                 persona,
             )
+            if owner_admission.killed_before_attempt:
+                action = NextAction.KILLED
+                break
+            owner = owner_admission.result
 
             # The one entry this attempt is routed by — the persona the *rung*
             # selected, not the node's (075-US1 FR-001). Key issuance and the
@@ -2656,10 +2675,10 @@ class EpicWorkflow:
         node_id: str,
         record: NodeRecord,
         persona: str,
-    ) -> CredentialOwnerAdmissionResult | None:
+    ) -> _OwnerAdmission:
         """Acquire the Codex owner at the effective rung before charging it."""
         if self._codex_owner is None or not self._is_subscription_node(persona):
-            return None
+            return _OwnerAdmission()
         declaration = self._codex_owner
         owner_input = CredentialOwnerAdmissionInput(
             epic_id=graph.epic_id,
@@ -2675,7 +2694,7 @@ class EpicWorkflow:
         )
         while True:
             if self._kill_requested:
-                return None
+                return _OwnerAdmission(killed_before_attempt=True)
             result = await workflow.execute_activity(
                 admit_codex_owner,
                 owner_input,
@@ -2689,7 +2708,7 @@ class EpicWorkflow:
                         type=GRAPH_INVALID,
                         non_retryable=True,
                     )
-                return result
+                return _OwnerAdmission(result=result)
             await workflow.sleep(timedelta(seconds=result.busy.retry_after_s))
 
     async def _release_codex_owner(
@@ -4255,6 +4274,8 @@ class EpicWorkflow:
             base_unmoved=base_unmoved,
             rung=rung,
         )
+        if result is _PRE_ATTEMPT_KILL:
+            return
         if result is not None:
             await self._reenqueue(
                 graph, request, resolved, sources, judge, record, prepared, result
@@ -4367,14 +4388,15 @@ class EpicWorkflow:
         failing_checks: tuple[CheckFailure, ...] = (),
         base_unmoved: bool = False,
         rung: str = "recovery",
-    ) -> VerificationResult | None:
+    ) -> VerificationResult | _PreAttemptKill | None:
         """One bounded recovery attempt: fresh key, landing evidence, then verify.
 
         The recovery attempt is an ordinary bracketed attempt (constitution V):
         a fresh key with the persona in the alias (D-026), the queue rejection
         quoted into the prompt, and the full 002 ladder authority (gates →
-        output → judge). Returns the `VerificationResult` on PASS, `None` on a
-        failed or killed attempt — the caller routes a failure to escalation.
+        output → judge). Returns the `VerificationResult` on PASS, the typed
+        pre-attempt kill on an admission cancellation, and `None` on a failed
+        attempt — the caller routes a failure to escalation.
 
         The persona is the caller's, not the node's: a conflicted re-sync hands
         this tree to the debugger and a clean one keeps the node's own builder
@@ -4387,13 +4409,24 @@ class EpicWorkflow:
 
         # 159-US2: recovery follows the current effective rung before it
         # increments the attempt boundary or mints a key.
-        owner = await self._acquire_codex_owner(
+        owner_admission = await self._acquire_codex_owner(
             request,
             graph,
             node.id,
             record,
             persona,
         )
+        if owner_admission.killed_before_attempt:
+            record.terminal_reason = "killed before credential owner admission"
+            await self._close_out(
+                graph,
+                node,
+                record,
+                Termination.KILLED,
+                state=NodeState.KILLED,
+            )
+            return _PRE_ATTEMPT_KILL
+        owner = owner_admission.result
 
         record.attempt += 1
         # 118 US3: a recovery is an attempt too, and its standards are resolved
