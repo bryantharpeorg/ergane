@@ -29,3 +29,31 @@ Observed tail:
 ```text
 224 passed, 3 warnings in 47.27s
 ```
+
+## T006 declared full gate
+
+Command:
+
+```sh
+uv run pytest -q
+```
+
+Observed tail:
+
+```text
+6845 passed, 58 skipped, 17 warnings in 759.71s (0:12:39)
+```
+
+## T006 judge-input bound
+
+Assembled the complete story prompt with `factory.verify.judge.build_prompt`
+against the attempt base `6e2ce7e`, the snapshot for `188:US1`, and the passing
+declared `test` gate. Observed:
+
+```text
+diff_bytes=7776
+judge_input_bytes=14284
+judge_limit_bytes=65536
+truncated_input=False
+gates_shown=True
+```
