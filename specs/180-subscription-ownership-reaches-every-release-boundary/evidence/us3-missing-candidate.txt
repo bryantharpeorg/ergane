@@ -11,4 +11,4 @@ story-diff-before-evidence:
 
 full-gate:
   command: uv run pytest -q
-  result: 6817 passed, 58 skipped in 753.79s
+  result: 6818 passed, 58 skipped in 755.13s
