@@ -66,9 +66,11 @@ publish bytes or edit any factory-owned active worktree.
 ## User Story 4 — A packet contains only its selected subject
 
 - [ ] T014 [US4] (US4-S1, FR-008, FR-010) Add two target-qualified builder/judge
-      launch sets with the same epic/node aliases, distinct invocation IDs and
-      planted evaluation/usage markers. Export both packets and prove strict
-      two-way report/manifest isolation plus relocated offline verification.
+      launch sets whose distinct raw targets (`org/repo` and `org-repo`) collide
+      after filename sanitization, with the same epic/node aliases, distinct
+      invocation IDs and planted evaluation/usage markers. Export both packets
+      and prove strict two-way report/manifest isolation plus relocated offline
+      verification; sanitized equality must not qualify a launch.
 - [ ] T015 [US4] (US4-S2, US4-S3, FR-008) Add a matching-alias evaluation with
       no selected launch and multiple real calls for one selected judge launch.
       Require explicit missing/unattributed evidence for the orphan and ordered
@@ -77,9 +79,10 @@ publish bytes or edit any factory-owned active worktree.
       containment, output-collision refusal, unrelated-usage exclusion,
       deterministic ZIP identity, revision selection and offline integrity.
 - [ ] T017 [US4] (FR-008, FR-010, FR-011) Implement one target-qualified
-      invocation join shared by `show_subject` and `export_packet`; update
-      fixtures to record judge launches. Run archive/CLI/rollup suites, measure
-      the assembled diff and run the full gate.
+      invocation join shared by `show_subject` and `export_packet`, with exact
+      raw target comparison before filename sanitization; update fixtures to
+      record judge launches. Run archive/CLI/rollup suites, measure the assembled
+      diff and run the full gate.
 
 ## Operator qualification after all stories land
 

@@ -53,10 +53,14 @@ adapter cannot prove the child fenced.
 ### US3 — Terminalize a missing candidate
 
 Journal intent identity without reading candidate bytes first. Under the existing
-transaction, distinguish missing bytes from malformed bytes and append one
-terminal missing-source/quarantined event that recovery and redelivery can read.
-Only then settle the exact lease according to the typed outcome. Do not invent a
-digest, candidate path or refreshed generation for absent bytes. Keep the current
+transaction, capture candidate bytes with one read operation whose own
+`FileNotFoundError` is the missing-source decision; do not separate correctness
+across `exists()` and a later read or `copyfile()`. Persist only the bytes already
+captured, so disappearance after a positive path observation cannot reopen the
+race. Distinguish missing bytes from malformed bytes and append one terminal
+missing-source/quarantined event that recovery and redelivery can read. Only then
+settle the exact lease according to the typed outcome. Do not invent a digest,
+candidate path or refreshed generation for absent bytes. Keep the current
 generation monotonic; replay of a prior committed intent returns its old outcome
 without moving the selection backward.
 
@@ -82,7 +86,9 @@ searches an ambient Codex home. Spec 161 later connects the deployed declaration
 4. **Deliberate retention is not a leak.** An unproved child fence retains owner
    state under a typed recovery contract; generic pre-agent exceptions do not.
 5. **Missing bytes have no digest.** Record an honest terminal absence rather
-   than hashing, copying or quarantining a path that does not exist.
+   than hashing, copying or quarantining a path that does not exist. An
+   `exists()` result is stale immediately; the byte read itself decides whether
+   bytes exist, and later persistence uses that captured buffer.
 6. **Idempotent replay is monotonic.** Returning an old outcome must never make
    an old generation current again. Keep the repaired final-head control.
 7. **Runner and route form one input.** Contradictory pairs refuse or report

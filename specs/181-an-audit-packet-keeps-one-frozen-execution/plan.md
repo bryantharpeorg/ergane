@@ -2,40 +2,37 @@
 
 ## Landed baseline and exact seams
 
-Refined against exact spec-167 landing
-`f1bad9a1912b704e9cd7675ba541b09d008ce339`. The operator reproduced every
-promoted mechanism there after all 76 shipped attestation tests passed. Re-read
-these symbols from each story's dependency-complete base; line numbers are
-hints, never substitutes for the named boundary.
+Originally refined against exact spec-167 landing
+`f1bad9a1912b704e9cd7675ba541b09d008ce339`. The current dependency-complete
+base `086911a11ce5573a1f1ab7af2cc720538ff52ff6` includes landed 181 US1–US3;
+those seams now state the behavior later stories must preserve. Re-read these
+symbols from each story's base; line numbers are hints, never substitutes for
+the named boundary.
 
-- `factory/workgraph/workflow.py:1871` — `EpicWorkflow._run_node` snapshots
-  criteria and prepares the pinned worktree, but builder issuance passes
-  `CriteriaSet.source_path` as `spec_revision`.
-- `factory/workgraph/workflow.py:2821` — `EpicWorkflow._teardown` receives a
-  real `Termination` while constructing `TeardownInput`, but drops the existing
-  `_launch_outcome` mapping and every available reason.
-- `factory/workgraph/workflow.py:3025` — `EpicWorkflow._judge` issues a scoring
-  launch with blank `agent` and no route even though the scoring boundary is the
-  HTTP chat-completions backend and the resolved judge snapshot owns its route.
-- `factory/activities/agent_activities.py:333` — `resolve_persona` currently
-  drops the persona's route while producing `ResolvedPersona`; preserve old
-  payload defaults and do not use the registry's CLI-shaped `agent` value as a
-  claim that the judge launched that CLI.
-- `factory/activities/usage_activities.py:294` — `issue_attempt_key` records a
-  launch and uses `request.ladder_ordinal or request.attempt`, turning valid
-  first-rung zero into the attempt number.
-- `factory/attestation/journal.py:153` — `record_launch` upserts every frozen
-  column on `invocation_id` conflict. `link_usage` and `set_launch_outcome`
-  already provide the separate mutable lifecycle operations.
-- `factory/attestation/journal.py:243` — `record_usage_observation` upserts
-  `invocation_id` and all other facts on `source_id` conflict.
-- `factory/attestation/usage.py:34` and `factory/attestation/usage.py:160` — a
-  token total checks values but not per-metric completeness, while `_metrics`
-  labels every non-null value complete even when its source says partial.
-- `factory/attestation/archive.py:153` and `factory/attestation/archive.py:393`
-  — `show_subject` and `export_packet` select evaluations with only an
-  `epic:node:` alias prefix. `JudgeEvaluationRecord.invocation_id` and
-  target-qualified `LaunchRecord` rows already carry the stronger join.
+- `factory/workgraph/workflow.py:1945` — `EpicWorkflow._run_node` now snapshots
+  criteria, prepares the pinned worktree and threads its proven revision beside
+  the separate content fingerprint.
+- `factory/workgraph/workflow.py:2961` — `EpicWorkflow._teardown` now carries the
+  normalized launch outcome and bounded available reason on every teardown.
+- `factory/workgraph/workflow.py:3171` — `EpicWorkflow._judge` now records the
+  real HTTP scoring boundary and frozen effective route without claiming a
+  registry compatibility CLI actually ran.
+- `factory/activities/agent_activities.py:337` — `resolve_persona` now retains
+  the persona route while preserving old payload defaults.
+- `factory/activities/usage_activities.py:299` — `issue_attempt_key` now records
+  launch identity with explicit zero-versus-absence ladder ordinal semantics.
+- `factory/attestation/journal.py:185` — `record_launch` now refuses frozen
+  identity drift while `link_usage` and `set_launch_outcome` remain the separate
+  monotonic lifecycle operations.
+- `factory/attestation/journal.py:329` — `record_usage_observation` now preserves
+  source ownership and permits only declared same-owner enrichment.
+- `factory/attestation/usage.py:36` and `factory/attestation/usage.py:173` —
+  `complete_token_total` and `_metrics` now preserve per-metric completeness and
+  distinguish known subtotals from complete totals.
+- `factory/attestation/archive.py:151` and `factory/attestation/archive.py:354`
+  — `show_subject` and `export_packet` join evaluations through selected launch
+  invocation IDs, but currently qualify a launch by sanitized target equality;
+  distinct raw targets that normalize to the same filename can still collide.
 
 The operator's reserved seven-test boundary control and the separate isolated
 cross-target probe are qualification evidence, not production files to copy.
@@ -104,11 +101,15 @@ current partial, Codex partial, legacy populated and mixed-source rows.
 ### US4 — Join evaluations through selected launches
 
 Use the target-qualified launch selection already performed for the story as
-the only ownership root. Build an invocation-ID set from those launches and
-include only `JudgeEvaluationRecord` values whose invocation belongs to it.
-Apply the same rule to `show_subject` revision resolution and `export_packet`;
-never fall back to an alias prefix. Update archive fixtures to record the judge
-launches their evaluations name so tests represent the production relationship.
+the only ownership root. Qualify a launch by exact raw target identity; compare
+that identity before `_safe_target` or any other filename normalization, because
+distinct targets such as `org/repo` and `org-repo` deliberately collide there.
+Build an invocation-ID set from only those launches and include only
+`JudgeEvaluationRecord` values whose invocation belongs to it. Apply the same
+rule to `show_subject` revision resolution and `export_packet`; never fall back
+to an alias prefix or a sanitized target comparison. Update archive fixtures to
+record the judge launches their evaluations name so tests represent the
+production relationship.
 
 An evaluation with no selected launch is missing/unattributed evidence, not an
 invitation to guess. Preserve repeated scoring calls for one selected judge
@@ -135,8 +136,10 @@ delivery IDs, scenarios or usage.
 7. **Zero is data.** Only explicit absence selects a legacy fallback.
 8. **Known is not complete.** A partial source can supply a useful subtotal
    without proving the whole dimension or a complete total.
-9. **Aliases are not global identities.** Cross-target ownership comes from
-   selected launch invocation IDs; string-prefix similarity proves nothing.
+9. **Aliases and sanitized targets are not global identities.** Cross-target
+   ownership starts with exact raw target identity and then selected launch
+   invocation IDs; string-prefix similarity and filesystem-safe equality prove
+   nothing.
 10. **Tests must model the join.** An evaluation fixture with no corresponding
     judge launch can accidentally force the implementation back to guessing.
 11. **A TIMEOUT may hide a red assertion.** Inspect bounded tails for prior
