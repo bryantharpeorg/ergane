@@ -352,7 +352,7 @@ def test_build_credential_status_command_uses_shared_model(
         issues=(issue,),
         source="declared-file",
     )
-    monkeypatch.setattr(build_module, "credential_status", lambda: status)
+    monkeypatch.setattr(build_module, "credential_status", lambda **_: status)
 
     exit_code = build_module.credential_status_command(
         argparse.Namespace(as_json=True)

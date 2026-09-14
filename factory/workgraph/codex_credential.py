@@ -1118,7 +1118,7 @@ def _unsupported(data: dict[str, Any]) -> CodexCredential:
             CredentialFailure.UNSUPPORTED_MODE,
             "API-key mode is not a managed ChatGPT subscription credential",
         )
-    if mode_value in {"external-token", "external_token"}:
+    if mode_value in {"chatgptAuthTokens", "external-token", "external_token"}:
         return _failure(
             CredentialMode.EXTERNAL_TOKEN,
             CredentialFailure.UNSUPPORTED_MODE,

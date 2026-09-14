@@ -158,6 +158,8 @@ from factory.workgraph.preflight import (
 )
 from factory.workgraph.cli import DEFAULT_SPECS_ROOT
 from factory.workgraph.credential_status import (
+    CredentialRoute,
+    CredentialRunner,
     credential_status,
     render_credential_status,
 )
@@ -1210,8 +1212,17 @@ def status_command(args: argparse.Namespace) -> int:
 
 
 def credential_status_command(args: argparse.Namespace) -> int:
-    """Show which subscription credential the factory will use."""
-    status = credential_status()
+    """Show credential readiness for the selected runner and route."""
+    runner = CredentialRunner.CLAUDE
+    route = CredentialRoute.SUBSCRIPTION
+    runner_value = getattr(args, "runner", None)
+    route_value = getattr(args, "route", None)
+    if runner_value is not None:
+        runner = CredentialRunner(runner_value)
+        route = CredentialRoute(route_value) if route_value is not None else None
+    elif route_value is not None:
+        route = CredentialRoute(route_value)
+    status = credential_status(runner=runner, route=route)
     if args.as_json:
         print(
             json.dumps(
@@ -2748,7 +2759,24 @@ def add_parser(subparsers: Any) -> None:
 
     credential_status_parser = commands.add_parser(
         "credential-status",
-        help="show which subscription credential the factory will use",
+        help=(
+            "show Claude/subscription credential readiness; use --runner and "
+            "--route for an explicit selection"
+        ),
+        description=(
+            "With no selector this is the backward-compatible Claude/subscription "
+            "status. --runner and --route select an explicit effective route."
+        ),
+    )
+    credential_status_parser.add_argument(
+        "--runner",
+        choices=[runner.value for runner in CredentialRunner],
+        help="the runner whose credential readiness to report",
+    )
+    credential_status_parser.add_argument(
+        "--route",
+        choices=[route.value for route in CredentialRoute],
+        help="the effective route to report (default depends on --runner)",
     )
     credential_status_parser.add_argument(
         "--json",

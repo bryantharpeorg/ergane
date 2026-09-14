@@ -9,8 +9,6 @@ from typing import Any
 
 import pytest
 
-import pytest
-
 from factory.cli.nouns import build as build_module
 from factory.workgraph.codex_credential import (
     CredentialDeclaration,
@@ -62,10 +60,10 @@ def _managed_codex_credential() -> CodexCredential:
     [
         (CredentialRunner.CLAUDE, CredentialRoute.SUBSCRIPTION, CredentialCode.ELIGIBLE),
         (CredentialRunner.CLAUDE, CredentialRoute.GATEWAY, CredentialCode.NOT_APPLICABLE),
-        (CredentialRunner.CLAUDE, None, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.CLAUDE, None, CredentialCode.ELIGIBLE),
         (CredentialRunner.CODEX, CredentialRoute.SUBSCRIPTION, CredentialCode.MISSING_SOURCE),
         (CredentialRunner.CODEX, CredentialRoute.GATEWAY, CredentialCode.NOT_APPLICABLE),
-        (CredentialRunner.CODEX, None, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.CODEX, None, CredentialCode.MISSING_SOURCE),
         (CredentialRunner.GATEWAY, CredentialRoute.SUBSCRIPTION, CredentialCode.NOT_APPLICABLE),
         (CredentialRunner.GATEWAY, CredentialRoute.GATEWAY, CredentialCode.NOT_APPLICABLE),
         (CredentialRunner.GATEWAY, None, CredentialCode.NOT_APPLICABLE),
@@ -95,27 +93,37 @@ def test_runner_route_pairs_are_total(
         encoding="utf-8",
     )
 
-    codex_credential = _managed_codex_credential() if (
-        runner is CredentialRunner.CODEX and route is CredentialRoute.SUBSCRIPTION
-    ) else None
+    codex_credential = None
+    expected_source = None
+    if runner is CredentialRunner.CLAUDE:
+        environ = {"CLAUDE_CODE_OAUTH_TOKEN": "synthetic-claude-token"}
+    else:
+        environ = {}
     status = credential_status(
         runner=runner,
         route=route,
         operator_home=operator_home,
-        environ={},
+        environ=environ,
         codex_credential=codex_credential,
     )
 
     assert status.runner is runner
-    assert status.route is route
+    expected_effective_route = route
+    if route is None and runner in {CredentialRunner.CLAUDE, CredentialRunner.CODEX}:
+        expected_effective_route = CredentialRoute.SUBSCRIPTION
+    elif route is None and runner is CredentialRunner.GATEWAY:
+        expected_effective_route = CredentialRoute.GATEWAY
+    assert status.route is expected_effective_route
     assert status.code is expected_code
     assert status.qualification == CredentialQualification.HELD
     assert "synthetic-ambient-codex-value" not in str(status)
-    if runner is not CredentialRunner.CLAUDE:
-        expected_source = (
-            None if expected_code is CredentialCode.NOT_APPLICABLE else "declared-file"
-        )
-        assert status.source == expected_source
+    if expected_code is CredentialCode.NOT_APPLICABLE:
+        expected_source = None
+    elif runner is CredentialRunner.CODEX:
+        expected_source = "declared-file"
+    else:
+        expected_source = "oauth_token"
+    assert status.source == expected_source
 
 
 def test_documented_external_token_mode_is_stable_but_unqualified(
@@ -148,7 +156,7 @@ def test_documented_external_token_mode_is_stable_but_unqualified(
 
     rendered = render_credential_status(status)
     assert "mode=external-token" in rendered
-    assert "unsupported" in rendered
+    assert "failure=unsupported-mode" in rendered
     assert "synthetic-external-token-value" not in rendered
 
 
@@ -270,19 +278,21 @@ def test_real_parser_help_labels_bare_command_claude_subscription(
 
 
 @pytest.mark.parametrize(
-    ("argv", "expected_runner", "expected_route", "expected_code"),
+    ("argv", "expected_runner", "expected_route", "expected_code", "as_json"),
     [
         (
             ["--runner", "codex", "--route", "subscription"],
             "codex",
             "subscription",
             "missing-source",
+            True,
         ),
         (
             ["--runner", "gateway", "--route", "gateway"],
             "gateway",
             "gateway",
             "not-applicable",
+            False,
         ),
     ],
 )
@@ -294,6 +304,7 @@ def test_real_parser_explicit_runner_and_route_modes(
     expected_runner: str,
     expected_route: str,
     expected_code: str,
+    as_json: bool,
 ) -> None:
     private_home = tmp_path / "operator"
     (private_home / ".codex").mkdir(parents=True, mode=0o700)
@@ -316,7 +327,8 @@ def test_real_parser_explicit_runner_and_route_modes(
         return real_credential_status(**kwargs)
 
     monkeypatch.setattr(build_module, "credential_status", resolver)
-    args = _build_parser().parse_args(["build", "credential-status", *argv])
+    argv_with_mode = [*argv] + (["--json"] if as_json else [])
+    args = _build_parser().parse_args(["build", "credential-status", *argv_with_mode])
 
     exit_code = build_module.credential_status_command(args)
     output = capsys.readouterr().out
@@ -324,7 +336,7 @@ def test_real_parser_explicit_runner_and_route_modes(
     assert exit_code == 0
     assert captured["runner"] == expected_runner
     assert captured["route"] == expected_route
-    if expected_code == "missing-source":
+    if as_json:
         payload = json.loads(output)
         assert payload["runner"] == expected_runner
         assert payload["route"] == expected_route
