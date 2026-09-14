@@ -461,7 +461,6 @@ class CodexCredentialOwner:
         """Journal, validate, commit or quarantine, then release the lease."""
         del now
         durable_candidate = self._intent_candidate(intent_id)
-        durable_candidate.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         _validate_private_root(self.owner_directory, self.operator_uid)
         with exclusive_lock(self.owner_directory / "transaction", timeout_s=0):
             events = self._events()
@@ -489,22 +488,50 @@ class CodexCredentialOwner:
                     result=result,
                     released_ownership=True,
                 )
+            candidate_exists = candidate.path.exists()
+            candidate_sha256 = (
+                hashlib.sha256(
+                    candidate.path.read_bytes()
+                ).hexdigest()
+                if candidate_exists
+                else None
+            )
             if not any(
                 event.get("kind") == "intent" and event.get("intent_id") == intent_id
                 for event in events
             ):
+                intent_event = {
+                    "kind": "intent",
+                    "intent_id": intent_id,
+                    "generation": candidate.generation,
+                    "termination": termination,
+                }
+                if candidate_sha256 is not None:
+                    intent_event["candidate_sha256"] = candidate_sha256
+                self._append_event(intent_event)
+            if not durable_candidate.exists() and not candidate_exists:
                 self._append_event(
                     {
-                        "kind": "intent",
+                        "kind": "quarantined",
                         "intent_id": intent_id,
                         "generation": candidate.generation,
-                        "candidate_sha256": (
-                            hashlib.sha256(candidate.path.read_bytes()).hexdigest()
-                        ),
-                        "termination": termination,
+                        "reason": CredentialFailure.MISSING_SOURCE.value,
                     }
                 )
+                self._release_locked(lease)
+                return CredentialFinalization(
+                    candidate=CredentialCandidate(
+                        durable_candidate, candidate.generation
+                    ),
+                    result=CredentialOwnerOutcome(
+                        action="quarantined",
+                        generation=candidate.generation,
+                        reason=CredentialFailure.MISSING_SOURCE.value,
+                    ),
+                    released_ownership=True,
+                )
             if not durable_candidate.exists():
+                durable_candidate.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 shutil.copyfile(candidate.path, durable_candidate)
                 durable_candidate.chmod(0o600)
             promoted = self._promoted_intent_locked(intent_id, candidate.generation)
