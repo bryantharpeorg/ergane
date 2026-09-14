@@ -197,7 +197,8 @@ def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[
                 selected.append(launch)
         if not selected:
             raise PacketError(f"revision {revision} not found")
-    launch_dicts = [dataclasses.asdict(launch) for launch in selected_launches]
+    matched_launches = selected if revision is not None else selected_launches
+    launch_dicts = [dataclasses.asdict(launch) for launch in matched_launches]
     return {"subject": subject, "launches": launch_dicts, "latest_launch": launch_dicts[-1], "revision": revision}
 
 
