@@ -58,6 +58,8 @@ from tests.test_usage_activities import issue_input
 from tests.test_usage_activities import ledger_rows
 from tests.target_repo import build_target_repo, git
 
+REPLAY_032_FIXTURES = Path(__file__).parent / "fixtures" / "replay-032"
+
 EPIC = "181-frozen-execution"
 NODE = "us1"
 FEATURE = "181-frozen-execution"
@@ -408,6 +410,60 @@ async def test_a_redelivered_teardown_advances_one_launch_once(judge_stores) -> 
     assert len(ledger_rows(ledger)) == 1
     assert len(proxy.calls_to("/key/generate")) == 1
     assert len(proxy.rows_for(lease.key)) == 1
+
+
+async def test_old_payloads_decode_without_new_181_fields() -> None:
+    from factory.activities.agent_activities import ResolvedPersona
+    from factory.activities.verify_activities import RunJudgeInput
+    from tests.test_temporal_payload_shape import decode_as, payload_missing
+
+    key = issue_input(
+        persona="judge",
+        route="gateway",
+        scoring_backend="litellm-chat-completions",
+    )
+    persona = ResolvedPersona(
+        persona="judge",
+        model_alias="judge-model",
+        models=["judge-model"],
+        agent="",
+        route="gateway",
+    )
+    judge = RunJudgeInput(
+        criteria=criteria(),
+        diff_text="diff",
+        virtual_key="virtual-key",
+        proxy_url="http://litellm.test",
+        model_alias="judge-model",
+        route="gateway",
+        backend="litellm-chat-completions",
+    )
+
+    old_key = decode_as(payload_missing(key, "scoring_backend"), IssueKeyInput)
+    old_persona = decode_as(payload_missing(persona, "route"), ResolvedPersona)
+    old_judge = decode_as(
+        payload_missing(judge, "route", "backend"), RunJudgeInput
+    )
+
+    assert (old_key.scoring_backend, old_persona.route) == ("", "")
+    assert (old_judge.route, old_judge.backend) == ("gateway", "litellm-chat-completions")
+
+
+async def test_an_old_history_replays_without_a_new_git_or_registry_lookup() -> None:
+    from temporalio.worker import Replayer
+
+    fixture_path = next(REPLAY_032_FIXTURES.glob("replay-failure-*.json"))
+    from temporalio.client import WorkflowHistory
+
+    history = WorkflowHistory.from_json("replay-032-old", fixture_path.read_text())
+    scheduled = [
+        event.activity_task_scheduled_event_attributes.activity_type.name
+        for event in history.events
+        if event.HasField("activity_task_scheduled_event_attributes")
+    ]
+
+    assert "prove_spec_revision" not in scheduled
+    await Replayer(workflows=[EpicWorkflow]).replay_workflow(history)
 
 
 async def test_ordinary_builder_and_judge_endings_reach_teardown(workflow_env) -> None:
