@@ -1,12 +1,10 @@
 # Implementation Plan: each story and spec keeps an audit packet
 
-Originally refined 2026-09-10 against buildout
-`60943a0ce3cb618ff6cfb19fd0d2df7b85ce6466`, including PR487 accounting.
-Dependency interfaces and source anchors refreshed 2026-09-12 against landed
-buildout `69fc9a780091257e6ac03637d717a2bab659ec17`. Spec134 artifact carriage,
-spec160 current-attempt usage and spec177's storage-flag decoding are now landed;
-the references below name those actual interfaces. This refresh changes no story
-scope, acceptance condition, account policy or route. Spec135 is coordinated
+Refined 2026-09-10 against buildout `60943a0ce3cb618ff6cfb19fd0d2df7b85ce6466`,
+including the landed PR487 accounting interfaces.
+Spec134 artifact carriage and spec160 current-attempt usage are planned
+dependencies, not APIs claimed to exist at this revision. Re-read their landed
+interfaces and revalidate this trio before dispatch. Spec135 is coordinated
 release work with a separate spend-decision hold, not an excuse to trust a legacy
 confirmation flag in a packet. The user approved the complete packet feature in
 0.6; do not shrink it to a link list to meet an estimate.
@@ -14,22 +12,20 @@ confirmation flag in a packet. The user approved the complete packet feature in
 ## Current mechanisms inspected
 
 - `factory/usage/models.py:72` — `KeyLease` and `factory/usage/models.py:131` — `UsageRecord`: no dispatch/invocation dimension; persona separates builder and judge but not repeated executions.
-- `factory/activities/usage_activities.py:242` — `key_alias_for`: four-part alias; the ledger upserts on it. Merely adding dispatch to a packet cannot recover an overwritten usage row.
-- `factory/activities/usage_activities.py:256` — `issue_attempt_key`: gateway, subscription and legacy direct branches; metadata and key recovery belong here, not in the report assembler.
-- `factory/activities/usage_activities.py:478` — `teardown_attempt` and `factory/activities/usage_activities.py:643` — `_record_for`: final usage acquisition and ledger write; preserve key revocation on all paths.
-- `factory/usage/ledger.py:509` — `_coverage`: read-only measured subtotals, missing/partial/legacy row coverage, sources and cost bases; these summaries do not establish invocation identity or completeness of optional metrics.
-- `factory/usage/codex_evidence.py:65` — `read_codex_usage_evidence` and `factory/usage/models.py:192` — `CodexUsageRecord`: landed160's current-attempt typed corroboration, separate from authoritative gateway usage. Landed177 restores SQLite flag values to domain Booleans at the ledger seam; preserve that contract when extending invocation identity.
+- `factory/activities/usage_activities.py:238` — `key_alias_for`: four-part alias; the ledger upserts on it. Merely adding dispatch to a packet cannot recover an overwritten usage row.
+- `factory/activities/usage_activities.py:252` — `issue_attempt_key`: gateway, subscription and legacy direct branches; metadata and key recovery belong here, not in the report assembler.
+- `factory/activities/usage_activities.py:474` — `teardown_attempt` and `factory/activities/usage_activities.py:581` — `_record_for`: final usage acquisition and ledger write; preserve key revocation on all paths.
+- `factory/usage/ledger.py:427` — `_coverage`: read-only measured subtotals, missing/partial/legacy row coverage, sources and cost bases; these summaries do not establish invocation identity or completeness of optional metrics.
 - `factory/usage/runner.py:147` — `archive_execution_usage` and `factory/usage/runner.py:193` — `read_attempt_usage`: existing subscription archive acquisition, including cancellation. Spec160 replaces Codex's evidence source with its current typed contract; preserve the independent Claude behavior.
 - `factory/workgraph/workflow.py:578` — `EpicInput`: frozen execution configuration; packet policy must arrive through normal entry points, not be read from the host environment during replay.
-- `factory/workgraph/workflow.py:1812` — `EpicWorkflow._run_node`: launches, questions and attempt charging; a launch identity is not a ladder slot.
-- `factory/workgraph/workflow.py:2676` — `EpicWorkflow._verify`: phase verification persistence. Earlier failures can reach teardown without a verification result.
-- `factory/workgraph/workflow.py:2836` — `EpicWorkflow._judge`: one key brackets all re-asks of one scoring job and only the last verdict is returned.
-- `factory/workgraph/workflow.py:3029` — `EpicWorkflow._score` and `factory/activities/verify_activities.py:482` — `run_judge`: observable activity/transport boundaries; capture calls here without adding an LLM call or changing re-ask policy.
-- `factory/verify/models.py:925` — `VerificationResult`: dispatch, base, criteria, composed result, gates and final judge evidence already exist; do not replace these authorities.
-- `factory/verify/store.py:1321` — `_judge_to_dict`: serialization of the retained verdict is not retention of every earlier verdict.
-- `factory/verify/store.py:901` — `attempt_artifacts`: landed134's reader over retained gate artifacts. Multiple dispatches require explicit dispatch and capture identity; a legacy attempt ordinal alone cannot select an ambiguous capture.
-- `factory/workgraph/workflow.py:3620` — `EpicWorkflow._poll_landing`: removes the worktree before recording MERGED. A terminal-only collector would arrive too late.
-- `factory/workgraph/workflow.py:3712` — `EpicWorkflow._remove_worktree`: cleanup boundary also serves non-merged terminal paths.
+- `factory/workgraph/workflow.py:1794` — `EpicWorkflow._run_node`: launches, questions and attempt charging; a launch identity is not a ladder slot.
+- `factory/workgraph/workflow.py:2658` — `EpicWorkflow._verify`: phase verification persistence. Earlier failures can reach teardown without a verification result.
+- `factory/workgraph/workflow.py:2811` — `EpicWorkflow._judge`: one key brackets all re-asks of one scoring job and only the last verdict is returned.
+- `factory/workgraph/workflow.py:3004` — `EpicWorkflow._score` and `factory/activities/verify_activities.py:430` — `run_judge`: observable activity/transport boundaries; capture calls here without adding an LLM call or changing re-ask policy.
+- `factory/verify/models.py:868` — `VerificationResult`: dispatch, base, criteria, composed result, gates and final judge evidence already exist; do not replace these authorities.
+- `factory/verify/store.py:1238` — `_judge_to_dict`: serialization of the retained verdict is not retention of every earlier verdict.
+- `factory/workgraph/workflow.py:3595` — `EpicWorkflow._poll_landing`: removes the worktree before recording MERGED. A terminal-only collector would arrive too late.
+- `factory/workgraph/workflow.py:3687` — `EpicWorkflow._remove_worktree`: cleanup boundary also serves non-merged terminal paths.
 - `factory/mergequeue/models.py:134` — `Landing` and `factory/mergequeue/models.py:181` — `PrSnapshot`: landing observations are distinct from branch CI and must name tested revisions.
 
 ## Owning modules and contracts
