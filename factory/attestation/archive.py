@@ -153,45 +153,75 @@ def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[
     if not root.is_dir():
         raise PacketError(f"missing evidence root: {root}")
     journal = _require_file(root / "attestation.db", "attestation journal")
-    with closing(connect_readonly(journal)) as connection:
-        connection.row_factory = sqlite3.Row
-        launches = [
-            dict(row)
-            for row in connection.execute(
-                "SELECT * FROM launches WHERE target = ? AND epic_id = ? AND node_id = ?"
-                " ORDER BY launch_ordinal",
-                (parsed.target, parsed.epic_id, parsed.node_id),
-            )
-        ]
-        alias_prefix = f"{parsed.epic_id}:{parsed.node_id}:"
-        evaluations = [
-            dict(row)
-            for row in connection.execute(
-                "SELECT payload FROM evidence_records ORDER BY evidence_id"
-            )
-        ]
-        evaluations = [
-            row
-            for row in evaluations
-            if str(json.loads(row["payload"]).get("key_alias", "")).startswith(alias_prefix)
-        ]
-    if not launches:
+    launches = [dataclasses.asdict(record) for record in read_launches(journal)]
+    selected_launches = [
+        launch for launch in launches
+        if _safe_target(str(launch.get("target"))) == _safe_target(parsed.target)
+        and launch.get("epic_id") == parsed.epic_id
+        and launch.get("node_id") == parsed.node_id
+    ]
+    if not selected_launches:
         raise PacketError(f"no subject {subject}")
-    if revision is None and len(launches) > 1:
+    selected_launches, selected_evaluations, unattributed_evaluations = _selected_evaluations(
+        launches, selected_launches, read_scoring_evaluations(journal), revision
+    )
+    if revision is None and len(selected_launches) > 1:
         raise PacketError("ambiguous subject; pass an explicit revision")
     if revision is not None:
-        selected = []
-        invocation_ids = {launch["invocation_id"] for launch in launches}
-        payloads = [json.loads(item["payload"]) for item in evaluations]
-        for launch in launches:
-            if launch["outcome"] == revision or (
-                launch["invocation_id"] in invocation_ids
-                and any(payload.get("tested_revision") == revision for payload in payloads)
-            ):
-                selected.append(launch)
-        if not selected:
+        if not selected_launches:
             raise PacketError(f"revision {revision} not found")
-    return {"subject": subject, "launches": launches, "latest_launch": launches[-1], "revision": revision}
+    return {
+        "subject": subject,
+        "launches": selected_launches,
+        "latest_launch": selected_launches[-1],
+        "revision": revision,
+        "unattributed_evaluations": unattributed_evaluations,
+    }
+
+
+def _selected_evaluations(
+    launches: Sequence[dict[str, object]],
+    selected_launches: Sequence[dict[str, object]],
+    evaluations: Sequence[JudgeEvaluationRecord],
+    revision: str | None,
+) -> tuple[tuple[dict[str, object], ...], tuple[dict[str, object], ...], int]:
+    all_invocations = {str(launch.get("invocation_id")) for launch in launches}
+    if revision is None:
+        selected_invocations = {
+            str(launch.get("invocation_id")) for launch in selected_launches
+        }
+    else:
+        selected_invocations = {
+            str(launch.get("invocation_id"))
+            for launch in selected_launches
+            if launch.get("outcome") == revision
+            or any(
+                str(record.invocation_id) == str(launch.get("invocation_id"))
+                and record.tested_revision == revision
+                for record in evaluations
+            )
+        }
+    selected_evaluations = [
+        dataclasses.asdict(record)
+        for record in evaluations
+        if str(record.invocation_id) in selected_invocations
+    ]
+    selected = [
+        launch for launch in selected_launches
+        if str(launch.get("invocation_id")) in selected_invocations
+    ]
+    alias_prefix = (
+        f"{selected_launches[0].get('epic_id')}:{selected_launches[0].get('node_id')}:"
+        if selected_launches
+        else ""
+    )
+    unattributed = sum(
+        1
+        for record in evaluations
+        if record.key_alias.startswith(alias_prefix)
+        and str(record.invocation_id) not in all_invocations
+    )
+    return tuple(selected), tuple(selected_evaluations), unattributed
 
 
 def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -> tuple[GateArtifact, ...]:
@@ -390,13 +420,9 @@ def export_packet(
     else:
         results = ()
 
-    records = read_scoring_evaluations(journal)
-    alias_prefix = f"{parsed.epic_id}:{parsed.node_id}:"
-    evaluations = [
-        dataclasses.asdict(record)
-        for record in records
-        if record.key_alias.startswith(alias_prefix)
-    ]
+    _, evaluations, unattributed_evaluations = _selected_evaluations(
+        launches, selected_launches, read_scoring_evaluations(journal), None
+    )
     identities = tuple(Identity(*selector) for selector in selectors)
     if len(set(identities)) != len(identities):
         raise PacketError("duplicate artifact selection")
@@ -458,6 +484,13 @@ def export_packet(
     for category in sorted(set(required_categories) - {attachment.category for attachment in attachments}):
         identity = Identity("attachment", category, "", "missing")
         items.append(Item(identity, "missing", "category selected by packet policy is absent", "opaque"))
+
+    if unattributed_evaluations:
+        items.append(Item(
+            Identity("evidence", "judge", "unattributed", ""),
+            "missing",
+            f"unattributed judge evaluation: {unattributed_evaluations}",
+        ))
 
     incomplete = [item for item in items if item.status != "included"]
     if strict and incomplete:

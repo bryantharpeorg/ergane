@@ -43,7 +43,7 @@ def test_cli_selects_export_relocates_and_offline_verifies(tmp_path: Path) -> No
     assert code == 0
     document = json.loads(output)
     assert document["subject"] == SUBJECT
-    assert document["latest_launch"]["outcome"] == "succeeded"
+    assert document["latest_launch"]["outcome"] == "completed"
 
     archive = root / "cli-packet.zip"
     code, output, _ = _run(*_export_args(root, archive, _selector(2)))

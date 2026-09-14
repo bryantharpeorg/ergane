@@ -300,7 +300,7 @@ def test_shared_story_aliases_keep_target_packets_isolated(tmp_path: Path) -> No
     assert b"second-target" not in b"".join(first_contents.values())
     assert b"delivery-second" not in b"".join(first_contents.values())
     assert b"0.02" not in b"".join(first_contents.values())
-    show_subject(root, SUBJECT)
+    show_subject(root, SUBJECT, revision="attempt-2")
     verify_packet(first, strict=True)
 
     record_scoring_evaluation(journal, _target_evaluation(
@@ -312,7 +312,7 @@ def test_shared_story_aliases_keep_target_packets_isolated(tmp_path: Path) -> No
     second_contents = _read_zip(second)[1]
     assert b"first-target" not in b"".join(second_contents.values())
     assert b"delivery-first" not in b"".join(second_contents.values())
-    show_subject(root, other)
+    show_subject(root, other, revision="attempt-eval-second")
     verify_packet(second, strict=True)
 
 
@@ -342,9 +342,9 @@ def test_alias_matching_orphans_stay_excluded_and_selected_calls_repeat(tmp_path
         (item["status"], item["reason"])
         for item in manifest["completeness"].values()
         if item["reason"].startswith("unattributed")
-    ] == [("missing", "unattributed judge evaluation")]
+    ] == [("missing", "unattributed judge evaluation: 1")]
     assert report.index(b"eval-repeat-1") < report.index(b"eval-repeat-2")
-    document = show_subject(root, SUBJECT)
+    document = show_subject(root, SUBJECT, revision="attempt-2")
     assert document["unattributed_evaluations"] == 1
 
 
@@ -357,7 +357,7 @@ def test_show_revision_uses_selected_launch_invocations(tmp_path: Path) -> None:
         "orphan", "delivery-orphan",
     ))
     document = show_subject(root, SUBJECT, revision="attempt-2")
-    assert [launch["invocation_id"] for launch in document["launches"]] == ["builder-2", "judge-2"]
+    assert [launch["invocation_id"] for launch in document["launches"]] == ["judge-2"]
     assert document["latest_launch"]["invocation_id"] == "judge-2"
     assert document["unattributed_evaluations"] == 1
     with pytest.raises(PacketError, match="revision orphan-revision not found"):
