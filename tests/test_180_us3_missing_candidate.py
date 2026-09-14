@@ -218,3 +218,34 @@ async def test_missing_candidate_crashes_recover_once(
     assert (fresh_owner.owner_directory / "generations" / "1" / "auth.json").read_text(
         encoding="utf-8"
     ) == json.dumps(managed_auth())
+
+
+async def test_old_committed_intent_replays_without_regression(tmp_path: Path) -> None:
+    """An older committed generation replays without moving the selection back."""
+    owner, lease = await owner_for(tmp_path)
+    await commit_generation(owner, lease, "generation-1", managed_auth(), 1)
+    await commit_generation(owner, lease, "generation-2", managed_auth(), 2)
+    write_active_lease(owner, lease)
+    candidate = owner.owner_directory / "staging" / "generation-1" / "auth.json"
+
+    replay = await owner.finalize_intent(
+        lease,
+        "generation-1",
+        CredentialCandidate(candidate, 1),
+        termination="normal",
+        now=NOW,
+    )
+
+    assert replay.result.action == "commit"
+    assert replay.result.generation == 1
+    assert replay.released_ownership is True
+    current = owner.owner_directory / "generations" / "2"
+    assert json.loads((current / "committed.json").read_text(encoding="utf-8")) == {
+        "generation": 2,
+        "intent_id": "generation-2",
+    }
+    assert (current / "auth.json").read_text(encoding="utf-8") == json.dumps(
+        managed_auth()
+    )
+    assert owner._current_generation() == 2
+    assert not (owner.owner_directory / "active-lease.json").exists()
