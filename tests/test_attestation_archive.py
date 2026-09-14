@@ -27,6 +27,7 @@ from factory.attestation.archive import (
     read_manifest,
     verify_packet,
 )
+from factory.attestation.attachments import AttachmentInput, attach_attachment
 from factory.attestation.journal import record_launch, record_scoring_evaluation
 from factory.attestation.models import JudgeEvaluationRecord, LaunchRecord, RungSelection
 from factory.usage.ledger import connect as connect_usage, upsert_record
@@ -37,6 +38,7 @@ from factory.verify.models import (
     GateResult,
     GateStatus,
     OutputCheck,
+    PacketPolicy,
     OverallVerdict,
     VerificationForm,
     VerificationResult,
@@ -243,6 +245,22 @@ def test_colliding_raw_targets_export_and_verify_in_isolation(tmp_path: Path) ->
             feedback=f"FEEDBACK_TARGET_{target_index}",
             prompt_tokens=10, completion_tokens=2, usage_status="complete",
         ))
+        delivery = f"DELIVERY_TARGET_{target_index}".encode()
+        attach_attachment(
+            journal,
+            AttachmentInput(
+                subject=f"{target}:167/US3", subject_revision="167-spec",
+                tested_revision=f"attempt-{target_index}", run_id=f"run-{target_index}",
+                delivery_id=f"DELIVERY_TARGET_{target_index}",
+                producer=f"PRODUCER_TARGET_{target_index}",
+                submitter=f"SUBMITTER_TARGET_{target_index}", claimed_status="pass",
+                content_digest=hashlib.sha256(delivery).hexdigest(),
+                category="integration", relationship="landed",
+                landed_revision=f"landed-{target_index}",
+            ),
+            delivery,
+            policy=PacketPolicy(True, 4096),
+        )
 
     packets = []
     for target_index, target in enumerate(targets):
@@ -264,6 +282,8 @@ def test_colliding_raw_targets_export_and_verify_in_isolation(tmp_path: Path) ->
             assert other not in report and other not in manifest
             assert f"{target}:167:US3:1:builder" in report
             assert f"{targets[1 - target_index]}:167:US3:1:builder" not in report
+            assert f"DELIVERY_TARGET_{target_index}" in report and f"DELIVERY_TARGET_{target_index}" in manifest
+            assert f"DELIVERY_TARGET_{1 - target_index}" not in report and f"DELIVERY_TARGET_{1 - target_index}" not in manifest
             shutil.move(packets[target_index], relocated / packets[target_index].name)
             assert verify_packet(relocated / packets[target_index].name, strict=True)["subject"] == f"{target}:167/US3"
 
