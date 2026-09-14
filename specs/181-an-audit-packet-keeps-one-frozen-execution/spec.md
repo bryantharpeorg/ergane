@@ -131,17 +131,20 @@ As an operator, exporting one target's story packet cannot disclose or attribute
 a judge evaluation from another target merely because both executions reused an
 epic and node name.
 
-**Independent Test**: Create one isolated journal with two targets sharing the
-same epic/node aliases, distinct launch/evaluation invocation IDs and planted
-markers; export and show each subject, inspect its report and manifest, and
-verify both archives offline.
+**Independent Test**: Create one isolated journal with two raw target identities
+such as `org/repo` and `org-repo` that collide after filename sanitization,
+sharing the same epic/node aliases but using distinct launch/evaluation
+invocation IDs and planted markers; export and show each subject, inspect its
+report and manifest, and verify both archives offline.
 
 **Acceptance Scenarios**:
 
-1. **Given** two targets with the same epic/node alias, **When** one story packet
-   is selected, **Then** only evaluations linked to that subject's recorded
-   launch invocation IDs appear; the other target's feedback, scenarios,
-   delivery IDs and usage never appear in report or manifest bytes.
+1. **Given** two distinct raw targets whose filesystem-safe spellings collide and
+   whose executions share the same epic/node alias, **When** one story packet is
+   selected, **Then** target ownership is decided by exact raw identity before
+   any filename normalization and only evaluations linked to that subject's
+   recorded launch invocation IDs appear; the other target's feedback,
+   scenarios, delivery IDs and usage never appear in report or manifest bytes.
 2. **Given** an evaluation whose alias matches but whose invocation has no
    selected subject launch, **When** export or show runs, **Then** it is excluded
    and any resulting missing evidence is explicit; alias-prefix fallback never
@@ -176,9 +179,11 @@ verify both archives offline.
 - **FR-007**: Per-metric completeness and complete totals MUST honor source
   completeness; partial non-null values are known subtotals, not complete
   dimensions.
-- **FR-008**: Story show/export MUST select judge evaluations through the
-  selected target-qualified launch invocation identities and MUST NOT use a
-  non-target-qualified alias prefix as ownership evidence.
+- **FR-008**: Story show/export MUST select judge evaluations through launch
+  invocation identities qualified by exact raw target identity before any
+  filesystem-safe normalization; sanitization may name an output path but MUST
+  NOT establish target ownership, and a non-target-qualified alias prefix MUST
+  NOT be used as ownership evidence.
 - **FR-009**: Existing schema-v2 stores and old Temporal payloads MUST remain
   readable without migration, guessed identity or current-state lookup.
 - **FR-010**: Tests MUST exercise real workflow, journal, usage and archive

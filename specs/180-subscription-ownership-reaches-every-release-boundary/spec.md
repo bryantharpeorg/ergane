@@ -93,15 +93,19 @@ terminal journal result, so recovery and redelivery cannot repeatedly fail befor
 the owner knows what happened.
 
 **Independent Test**: Drive `CodexCredentialOwner` through real temporary files,
-missing candidates, crash points and redelivery, then reopen the journal from a
-fresh owner object and verify its selected generation and lease state.
+missing candidates, disappearance after a positive path observation but before
+byte capture, crash points and redelivery, then reopen the journal from a fresh
+owner object and verify its selected generation and lease state.
 
 **Acceptance Scenarios**:
 
-1. **Given** a valid current generation and an absent next-generation candidate,
-   **When** finalization runs, **Then** it records one terminal missing-source or
-   quarantine outcome before release, retains the valid current generation, and
-   returns a typed result rather than raw `FileNotFoundError`.
+1. **Given** a valid current generation and a next-generation candidate that is
+   initially absent or disappears after a positive path observation but before
+   byte capture or persistence, **When** finalization runs, **Then** it records
+   one terminal missing-source or quarantine outcome before release, retains the
+   valid current generation, and returns a typed result rather than raw
+   `FileNotFoundError`; a separate `exists()` check is not proof that a later
+   read or copy can succeed.
 2. **Given** crash or activity retry before, during or after that terminal write,
    **When** recovery and the identical delivery run, **Then** both observe the
    same durable outcome, create no second event or candidate, and leave the owner
@@ -156,9 +160,11 @@ and contradictory inputs using temporary source files only.
   standards, prompt, key issuance, cancellation and agent launch.
 - **FR-004**: Owner release MUST be idempotent and exact-lease scoped; explicit
   fence-driven retention MUST remain durable and MUST NOT be silently released.
-- **FR-005**: A missing fenced candidate MUST produce one durable typed terminal
-  outcome before release; raw filesystem failure MUST NOT strand the journal or
-  owner lease.
+- **FR-005**: A missing fenced candidate, including one that disappears between
+  observation and byte capture or persistence, MUST produce one durable typed
+  terminal outcome before release; raw filesystem failure MUST NOT strand the
+  journal or owner lease, and a prior metadata/existence check MUST NOT be
+  treated as proof that a later read or copy can succeed.
 - **FR-006**: Recovery and redelivery MUST observe the same candidate outcome and
   MUST NOT create duplicate events or regress the current generation.
 - **FR-007**: The landed malformed, unsupported, stale and provider-rejected

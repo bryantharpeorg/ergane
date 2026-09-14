@@ -42,9 +42,12 @@ live route, edit a worker deployment or touch a factory-owned active worktree.
 
 ## User Story 3 — Terminalize a missing candidate
 
-- [ ] T010 [US3] (US3-S1, FR-005, FR-013) Add a real-file test where the fenced
-      candidate is absent. Require one typed terminal event before lease
-      settlement, no invented digest/path/generation and no raw filesystem error.
+- [ ] T010 [US3] (US3-S1, FR-005, FR-013) Add real-file tests where the fenced
+      candidate is initially absent and where it disappears after a positive
+      path observation but before byte capture or persistence. Require the same
+      single typed terminal event before exact lease settlement, no invented
+      digest/path/generation and no raw filesystem error; an
+      `exists()`-then-read/copy implementation must fail the second control.
 - [ ] T011 [US3] (US3-S2, FR-005, FR-006) Inject crashes around intent and
       terminal writes, reopen a fresh owner, and redeliver the same intent.
       Require one outcome and the declared released-or-recoverable owner state.
@@ -55,7 +58,8 @@ live route, edit a worker deployment or touch a factory-owned active worktree.
       stale, provider-rejected, crash-recovery and denied-network controls without
       weakening their named quarantine outcomes.
 - [ ] T014 [US3] (US3-S1, US3-S2, FR-005, FR-006, FR-007) Implement the durable
-      missing-source outcome under the existing owner transaction; commit compact
+      missing-source outcome under the existing owner transaction with one byte
+      capture boundary and persistence from the captured buffer; commit compact
       journal evidence, measure size and run focused plus full gates.
 
 ## User Story 4 — Make status runner and route explicit
