@@ -95,11 +95,12 @@ def _evaluation(invocation: str, ordinal: int, verdict: str) -> JudgeEvaluationR
 
 def _target_evaluation(
     invocation: str, evaluation_id: str, key_alias: str, marker: str,
-    response_id: str,
+    response_id: str, *, scoring_call_ordinal: int = 1,
 ) -> JudgeEvaluationRecord:
     return JudgeEvaluationRecord(
         evaluation_id=evaluation_id, scoring_job_id=f"job-{evaluation_id}",
-        scoring_call_ordinal=1, invocation_id=invocation, key_alias=key_alias,
+        scoring_call_ordinal=scoring_call_ordinal, invocation_id=invocation,
+        key_alias=key_alias,
         criteria_fingerprint="c" * 64, tested_revision=f"attempt-{evaluation_id}",
         status="valid", model_alias="judge", route="gateway",
         scenario_results=((US3_S1, True, f"{marker} scenario"),),
@@ -313,6 +314,38 @@ def test_shared_story_aliases_keep_target_packets_isolated(tmp_path: Path) -> No
     assert b"delivery-first" not in b"".join(second_contents.values())
     show_subject(root, other)
     verify_packet(second, strict=True)
+
+
+def test_alias_matching_orphans_stay_excluded_and_selected_calls_repeat(tmp_path: Path) -> None:
+    root = tmp_path / "evidence"
+    _write(root)
+    journal = root / "attestation.db"
+    record_scoring_evaluation(journal, _target_evaluation(
+        "judge-without-launch", "eval-orphan", "167:US3:1:judge",
+        "orphan", "delivery-orphan",
+    ))
+    record_scoring_evaluation(journal, _target_evaluation(
+        "judge-1", "eval-repeat-1", "first-target-judge", "repeat",
+        "delivery-repeat-1", scoring_call_ordinal=2,
+    ))
+    record_scoring_evaluation(journal, _target_evaluation(
+        "judge-1", "eval-repeat-2", "first-target-judge", "repeat",
+        "delivery-repeat-2", scoring_call_ordinal=3,
+    ))
+
+    result = export_packet(root, SUBJECT, output=root / "isolated.zip",
+                           selectors=(_selector(2),))
+    report = _read_zip(root / "isolated.zip")[1]["report.md"]
+    assert b"orphan" not in report and b"judge-without-launch" not in report
+    manifest = read_manifest(root / "isolated.zip")
+    assert [
+        (item["status"], item["reason"])
+        for item in manifest["completeness"].values()
+        if item["reason"].startswith("unattributed")
+    ] == [("missing", "unattributed judge evaluation")]
+    assert report.index(b"eval-repeat-1") < report.index(b"eval-repeat-2")
+    document = show_subject(root, SUBJECT)
+    assert document["unattributed_evaluations"] == 1
 
 
 def test_packet_reads_do_not_migrate_the_journal(tmp_path: Path) -> None:
