@@ -27,7 +27,7 @@ uv run pytest -q tests/test_134_*.py tests/test_181_*.py tests/test_attestation_
 Observed tail:
 
 ```text
-224 passed, 3 warnings in 47.27s
+225 passed, 3 warnings in 47.31s
 ```
 
 ## T006 declared full gate
@@ -41,7 +41,7 @@ uv run pytest -q
 Observed tail:
 
 ```text
-6845 passed, 58 skipped, 17 warnings in 759.71s (0:12:39)
+6846 passed, 58 skipped, 16 warnings in 751.45s (0:12:31)
 ```
 
 ## T006 judge-input bound
@@ -51,8 +51,8 @@ against the attempt base `6e2ce7e`, the snapshot for `188:US1`, and the passing
 declared `test` gate. Observed:
 
 ```text
-diff_bytes=8290
-judge_input_bytes=14798
+diff_bytes=9241
+judge_input_bytes=15749
 judge_limit_bytes=65536
 truncated_input=False
 gates_shown=True
