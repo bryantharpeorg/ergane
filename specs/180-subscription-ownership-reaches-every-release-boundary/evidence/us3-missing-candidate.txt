@@ -1,0 +1,14 @@
+focused:
+  command: uv run pytest tests/test_180_us3_missing_candidate.py tests/test_159_us1_codex_credential.py tests/test_159_us5_codex_owner_journal.py -q
+  result: 35 passed
+  coverage: absent and raced candidates, crash convergence, monotonic replay, external-token quarantine, denied network seam
+
+story-diff-before-evidence:
+  base: 086911a
+  bytes: 14279
+  limit: 65536
+  result: whole
+
+full-gate:
+  command: uv run pytest -q
+  result: 6817 passed, 58 skipped in 753.79s
