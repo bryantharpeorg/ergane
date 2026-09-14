@@ -80,6 +80,27 @@ def _seed(journal: Path) -> None:
     record_scoring_evaluation(journal, _evaluation("launch-three", 3, "third-revision"))
 
 
+def test_show_subject_returns_a_lone_outcome_match(tmp_path: Path) -> None:
+    root = tmp_path / "evidence"
+    root.mkdir()
+    journal = root / "attestation.db"
+    launches = (
+        _launch("outcome-before", 1, "unmatched-before"),
+        _launch("outcome-match", 2, REQUESTED_REVISION),
+        _launch("outcome-after", 3, "unmatched-after"),
+    )
+    for launch in launches:
+        record_launch(journal, launch)
+    record_scoring_evaluation(journal, _evaluation("outcome-before", 1, "before-revision"))
+    record_scoring_evaluation(journal, _evaluation("outcome-match", 2, "match-revision"))
+    record_scoring_evaluation(journal, _evaluation("outcome-after", 3, "after-revision"))
+
+    shown = show_subject(root, SUBJECT, revision=REQUESTED_REVISION)
+
+    assert [launch["invocation_id"] for launch in shown["launches"]] == ["outcome-match"]
+    assert shown["latest_launch"]["invocation_id"] == "outcome-match"
+
+
 def test_show_subject_filters_revisions_within_one_exact_subject(tmp_path: Path) -> None:
     root = tmp_path / "evidence"
     root.mkdir()
