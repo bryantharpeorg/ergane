@@ -487,6 +487,8 @@ class RunJudgeInput:
     invocation_id: str = ""
     tested_revision: str = ""
     key_alias: str = ""
+    route: str = "gateway"
+    backend: str = "litellm-chat-completions"
 
 
 @activity.defn
@@ -520,6 +522,8 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             invocation_id=request.invocation_id,
             tested_revision=request.tested_revision,
             key_alias=request.key_alias,
+            route=request.route,
+            backend=request.backend,
             evaluation_sink=lambda record: record_scoring_evaluation(default_journal_path(), record),
         )
     except judge.JudgeUnavailableError as exc:

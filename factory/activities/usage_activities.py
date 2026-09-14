@@ -150,6 +150,9 @@ class IssueKeyInput:
     #: the subscription decision (FR-006); empty means a payload that predates
     #: the field, answered from the `agent` sentinel, then the registry.
     route: str = ""
+    #: 181-US1: the actual backend for a judge scoring launch. Empty preserves
+    #: older payloads, where `agent` was the only runner signal available.
+    scoring_backend: str = ""
     #: 167-US1: identity supplied in deterministic workflow state. Empty fields
     #: are old payloads and retain the pre-journal behavior.
     target: str = ""
@@ -321,7 +324,11 @@ async def issue_attempt_key(request: IssueKeyInput) -> KeyLease:
 
     actual = RungSelection(
         persona=request.persona,
-        runner=request.agent or "<unresolved>",
+        runner=(
+            request.scoring_backend
+            or request.agent
+            or "<unresolved>"
+        ),
         route=request.route or "<unknown>",
         model_aliases=tuple(request.models),
         reason=request.transition_reason,

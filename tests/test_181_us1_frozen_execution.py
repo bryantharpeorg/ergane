@@ -25,6 +25,18 @@ from factory.activities.agent_activities import (
     prove_spec_revision,
 )
 from factory.workgraph.worktree import PreparedWorktree
+from factory.activities.usage_activities import (
+    ERGANE_LEDGER_PATH_ENV,
+    IssueKeyInput,
+    issue_attempt_key,
+)
+from factory.attestation import read_launches, read_scoring_evaluations
+from factory.usage.litellm_client import LiteLLMClient
+from factory.verify.judge import JudgeOutcome
+from tests.conftest import FakeLiteLLM
+from tests.judge_proxy import FakeJudgeProxy, verdict_json
+from tests.test_attestation_identity import LADDER
+from tests.test_usage_activities import issue_input
 from tests.target_repo import build_target_repo, git
 
 EPIC = "181-frozen-execution"
@@ -47,6 +59,8 @@ FINGERPRINT = hashlib.sha256(SPEC_BYTES).hexdigest()
 def criteria(source_path: str = SPEC_PATH, fingerprint: str = FINGERPRINT):
     from factory.verify.models import CriteriaSet, Requirement
 
+    from factory.verify.models import Scenario
+
     return CriteriaSet(
         feature=FEATURE,
         spec_ref=f"{FEATURE}:US1",
@@ -56,7 +70,7 @@ def criteria(source_path: str = SPEC_PATH, fingerprint: str = FINGERPRINT):
             title="Freeze execution",
             priority="P1",
             body="Exact bytes.",
-            scenarios=[],
+            scenarios=[Scenario("US1-S1", ["Then the recorded revision contains it"], "Given exact bytes.")],
         )],
         source_path=source_path,
         source_sha256=fingerprint,
@@ -264,3 +278,92 @@ async def test_real_workflow_proves_source_before_issuing_a_key(
     else:
         assert status.nodes[NODE].state == NodeState.KILLED
         assert script.key_requests == []
+
+
+@pytest.fixture
+def judge_stores(
+    tmp_path: Path,
+    litellm_env: FakeLiteLLM,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[Path, Path, FakeLiteLLM]:
+    ledger = tmp_path / "ledger.db"
+    journal = tmp_path / "attestation.db"
+    monkeypatch.setenv(ERGANE_LEDGER_PATH_ENV, str(ledger))
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(journal))
+    monkeypatch.setattr(
+        "factory.activities.usage_activities.open_client",
+        lambda: LiteLLMClient.from_env(transport=litellm_env.transport),
+    )
+    return ledger, journal, litellm_env
+
+
+async def test_real_judge_launch_and_evaluations_share_the_http_boundary(
+    judge_stores,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, journal, _ = judge_stores
+    invocation = "workflow-run:judge:1"
+    scoring_job = "workflow-run:score:1"
+    revision = "a" * 40
+    fingerprint = FINGERPRINT
+    request = issue_input(
+        epic_id=EPIC,
+        node_id=NODE,
+        attempt=1,
+        persona="judge",
+        spec_ref=f"{FEATURE}:US1",
+        models=["fake-provider/judge-tier"],
+        target="example/target",
+        spec_revision=revision,
+        spec_fingerprint=fingerprint,
+        epic_workflow_id="workflow-run",
+        epic_run_id="run",
+        invocation_id=invocation,
+        launch_ordinal=1,
+        ladder_ordinal=2,
+        scoring_job_id=scoring_job,
+        transition_reason="judge",
+        agent="",
+        route="gateway",
+        scoring_backend="litellm-chat-completions",
+    )
+    lease = await ActivityEnvironment().run(issue_attempt_key, request)
+
+    scoring_proxy = FakeJudgeProxy(virtual_key=lease.key)
+    scoring_proxy.reply(verdict_json(scenarios=(("US1-S1", True),)))
+    monkeypatch.setattr(
+        "factory.activities.verify_activities.judge_transport",
+        lambda: scoring_proxy.transport,
+    )
+    monkeypatch.setattr("factory.activities.verify_activities.JUDGE_RETRY_BACKOFF_S", 0)
+    from factory.activities.verify_activities import RunJudgeInput, run_judge
+
+    verdict = await ActivityEnvironment().run(
+        run_judge,
+        RunJudgeInput(
+            criteria=criteria(),
+            diff_text="diff",
+            virtual_key=lease.key,
+            proxy_url=scoring_proxy.base_url,
+            model_alias="fake-provider/judge-tier",
+            max_judge_retries=1,
+            scoring_job_id=scoring_job,
+            invocation_id=invocation,
+            tested_revision=revision,
+            key_alias=lease.key_alias,
+            route="gateway",
+            backend="litellm-chat-completions",
+        ),
+    )
+
+    assert verdict.outcome == JudgeOutcome.PASS
+    [launch] = read_launches(journal)
+    [evaluation] = read_scoring_evaluations(journal)
+    assert launch.invocation_id == evaluation.invocation_id == invocation
+    assert launch.scoring_job_id == evaluation.scoring_job_id == scoring_job
+    assert launch.actual_rung.runner == evaluation.backend == "litellm-chat-completions"
+    assert launch.actual_rung.route == evaluation.route == "gateway"
+    assert launch.key_alias == evaluation.key_alias == lease.key_alias
+    assert evaluation.tested_revision == revision
+    assert evaluation.scoring_call_ordinal == 1
+    assert [call.path for call in scoring_proxy.calls] == ["/chat/completions"]
