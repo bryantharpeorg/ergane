@@ -16,6 +16,7 @@ from factory.attestation import (
     record_launch,
     set_launch_outcome,
 )
+from factory.attestation import UsageObservation, record_usage_observation, read_usage_observations
 
 
 LADDER = (RungSelection("implementer", "claude-code", "gateway", ("builder-a",), "rung"),)
@@ -46,6 +47,24 @@ def launch_record(**overrides: object) -> LaunchRecord:
         transition_reason="first rung",
         **overrides,
     )
+
+
+def observation_record(**overrides: object) -> UsageObservation:
+    fields: dict[str, object] = {
+        "invocation_id": "run-181:us2:launch:1",
+        "source": "gateway",
+        "source_id": "request-181",
+        "serving_model": "served-a",
+        "model_alias": "builder-a",
+        "prompt_tokens": 10,
+        "completion_tokens": 1,
+        "cache_read_tokens": 2,
+        "cache_write_tokens": 3,
+        "request_count": 1,
+        "spend_usd": 0.01,
+    }
+    fields.update(overrides)
+    return UsageObservation(**fields)
 
 
 def database_bytes(path: Path) -> bytes:
@@ -129,4 +148,109 @@ async def test_a_frozen_launch_drift_refuses_atomically(
         record_launch(journal, dataclasses.replace(record, **changed))
 
     assert read_launches(journal) == (baseline,)
+    assert database_bytes(journal) == baseline_bytes
+
+
+async def test_identical_observation_redelivery_is_idempotent(tmp_path: Path) -> None:
+    journal = tmp_path / "attestation.db"
+    first = record_usage_observation(journal, observation_record())
+    baseline = read_usage_observations(journal)
+    baseline_bytes = database_bytes(journal)
+
+    second = record_usage_observation(journal, observation_record())
+
+    assert second == first
+    assert read_usage_observations(journal) == baseline
+    assert database_bytes(journal) == baseline_bytes
+
+
+@pytest.mark.parametrize(
+    ("field_name", "other"),
+    (
+        ("invocation_id", "other-run:launch:1"),
+        ("source", "codex_cli"),
+    ),
+)
+async def test_an_observation_cannot_change_owners(
+    tmp_path: Path, field_name: str, other: str
+) -> None:
+    journal = tmp_path / "attestation.db"
+    baseline = record_usage_observation(journal, observation_record())
+    baseline_bytes = database_bytes(journal)
+
+    with pytest.raises(ValueError):
+        record_usage_observation(
+            journal, observation_record(**{field_name: other})
+        )
+
+    assert read_usage_observations(journal) == (baseline,)
+    assert database_bytes(journal) == baseline_bytes
+
+
+OBSERVATION_FACTS = (
+    "serving_model",
+    "model_alias",
+    "prompt_tokens",
+    "completion_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "request_count",
+    "spend_usd",
+)
+OTHER_FACTS = {
+    "serving_model": "served-b",
+    "model_alias": "builder-b",
+    "prompt_tokens": 11,
+    "completion_tokens": 2,
+    "cache_read_tokens": 4,
+    "cache_write_tokens": 5,
+    "request_count": 2,
+    "spend_usd": 0.02,
+}
+
+
+@pytest.mark.parametrize("field_name", OBSERVATION_FACTS)
+async def test_a_same_owner_observation_fills_only_an_absent_fact(
+    tmp_path: Path, field_name: str
+) -> None:
+    journal = tmp_path / "attestation.db"
+    record_usage_observation(
+        journal,
+        observation_record(
+            **{name: None for name in OBSERVATION_FACTS},
+        ),
+    )
+    enriched = record_usage_observation(
+        journal, observation_record(**{field_name: OTHER_FACTS[field_name]})
+    )
+
+    baseline = observation_record()
+    assert enriched == record_usage_observation(
+        journal,
+        dataclasses.replace(
+            baseline,
+            **{
+                name: getattr(enriched, name)
+                for name in OBSERVATION_FACTS
+                if getattr(enriched, name) is not None
+            },
+        ),
+    )
+    assert getattr(enriched, field_name) == OTHER_FACTS[field_name]
+
+
+@pytest.mark.parametrize("field_name", OBSERVATION_FACTS)
+async def test_a_same_owner_observation_cannot_replace_a_known_fact(
+    tmp_path: Path, field_name: str
+) -> None:
+    journal = tmp_path / "attestation.db"
+    baseline = record_usage_observation(journal, observation_record())
+    baseline_bytes = database_bytes(journal)
+
+    with pytest.raises(ValueError):
+        record_usage_observation(
+            journal, observation_record(**{field_name: OTHER_FACTS[field_name]})
+        )
+
+    assert read_usage_observations(journal) == (baseline,)
     assert database_bytes(journal) == baseline_bytes

@@ -39,6 +39,17 @@ _FROZEN_LAUNCH_FIELDS = (
     "transition_reason",
 )
 
+_OBSERVATION_FACTS = (
+    "serving_model",
+    "model_alias",
+    "prompt_tokens",
+    "completion_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "request_count",
+    "spend_usd",
+)
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS launches (
@@ -279,22 +290,73 @@ def read_launches(path: str | Path) -> tuple[LaunchRecord, ...]:
 
 
 def record_usage_observation(path: str | Path, record: UsageObservation) -> UsageObservation:
-    """Persist one source row by its immutable source identity."""
+    """Persist one source row without moving its immutable identity."""
     with connect(path) as connection:
+        connection.row_factory = sqlite3.Row
         connection.execute("BEGIN IMMEDIATE")
         values = {
             **{field.name: getattr(record, field.name) for field in record.__dataclass_fields__.values()}
         }
+        row = connection.execute(
+            "SELECT * FROM usage_observations WHERE source_id = ?",
+            (record.source_id,),
+        ).fetchone()
+        if row is not None:
+            previous = UsageObservation(**dict(row))
+            if (
+                previous.invocation_id != record.invocation_id
+                or previous.source != record.source
+            ):
+                raise ValueError(
+                    "usage observation ownership conflict for "
+                    f"{record.source_id}"
+                )
+            conflicts = [
+                name
+                for name in _OBSERVATION_FACTS
+                if getattr(previous, name) is not None
+                and getattr(previous, name) != getattr(record, name)
+            ]
+            if conflicts:
+                raise ValueError(
+                    "usage observation fact conflict for "
+                    f"{record.source_id}: {', '.join(conflicts)}"
+                )
+            enrichments = {
+                name
+                for name in _OBSERVATION_FACTS
+                if getattr(previous, name) is None
+                and getattr(record, name) is not None
+            }
+            if not enrichments:
+                connection.commit()
+                return previous
+            columns = tuple(name for name in values if name != "id")
+            connection.execute(
+                f"INSERT INTO usage_observations ({', '.join(columns)}) VALUES "
+                f"({', '.join(':' + name for name in columns)}) "
+                "ON CONFLICT(source_id) DO UPDATE SET "
+                + ", ".join(
+                    f"{name} = excluded.{name}"
+                    for name in columns
+                    if name in enrichments
+                ),
+                values,
+            )
+            row = connection.execute(
+                "SELECT * FROM usage_observations WHERE source_id = ?",
+                (record.source_id,),
+            ).fetchone()
+            connection.commit()
+            return UsageObservation(**dict(row))
         columns = tuple(name for name in values if name != "id")
         connection.execute(
             f"INSERT INTO usage_observations ({', '.join(columns)}) VALUES "
-            f"({', '.join(':' + name for name in columns)}) "
-            "ON CONFLICT(source_id) DO UPDATE SET "
-            + ", ".join(f"{name} = excluded.{name}" for name in columns if name != "source_id"),
+            f"({', '.join(':' + name for name in columns)})",
             values,
         )
         row = connection.execute(
-            "SELECT id FROM usage_observations WHERE source_id = ?",
+            "SELECT * FROM usage_observations WHERE source_id = ?",
             (record.source_id,),
         ).fetchone()
         connection.commit()
