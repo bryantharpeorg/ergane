@@ -464,6 +464,27 @@ def test_residue_assertion_names_a_survivor_left_by_the_closing_step(
     assert (leaked / "specs").is_dir()
 
 
+def test_residue_assertion_detects_replacement_despite_equal_counts(
+    tmp_path: Path,
+) -> None:
+    """Equal before/after counts cannot hide a new path identity."""
+    temp_root = tmp_path / "controlled-temp-root"
+    old = temp_root / "old-ergane"
+    old.mkdir(parents=True)
+    (old / "specs").mkdir()
+    new = temp_root / "new-ergane"
+
+    before = _ergane_residue(temp_root)
+    old.rename(new)
+    after = _ergane_residue(temp_root)
+
+    assert len(before) == len(after) == 1
+    with pytest.raises(AssertionError, match=re.escape(str(new))):
+        _assert_no_new_ergane_residue(before, after)
+    assert before == {old}
+    assert after == {new}
+
+
 # ---------------------------------------------------------------------------
 # T046: check_repo's two live boundaries are not run for real
 # ---------------------------------------------------------------------------
