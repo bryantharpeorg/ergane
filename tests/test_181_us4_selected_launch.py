@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import shutil
 import socket
-import dataclasses
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -166,7 +167,7 @@ def test_colliding_targets_export_and_verify_only_their_selected_launches(
     archive = root / f"{fixture.usage_alias}.zip"
     export_packet(root, subject, output=archive)
 
-    with __import__("zipfile").ZipFile(archive) as packet:
+    with zipfile.ZipFile(archive) as packet:
         names = packet.namelist()
         report = packet.read("report.md").decode()
         manifest = json.loads(packet.read("manifest.json"))
@@ -190,7 +191,7 @@ def test_colliding_targets_export_and_verify_only_their_selected_launches(
     )
     assert all(value not in report for value in foreign_values)
     assert foreign.usage_alias not in json.dumps(manifest)
-    assert foreign.delivery_id not in raw
+    assert foreign.delivery_id.encode() not in raw
 
     relocated = tmp_path / "elsewhere" / fixture.evaluation_id / "packet.zip"
     relocated.parent.mkdir(parents=True)
@@ -208,7 +209,9 @@ def test_orphan_evaluation_is_unattributed_and_selected_calls_remain_ordered(tmp
     record_launch(journal, _one_launch(FIRST.target, "selected-builder", 1, persona="builder"))
     judge_alias = "181:US4:judge"
     record_launch(journal, _launch(FIRST, persona="judge", invocation="selected-judge", ordinal=2))
-    record_scoring_evaluation(journal, _evaluation(FIRST, "selected-judge", judge_alias))
+    record_scoring_evaluation(journal, dataclasses.replace(
+        _evaluation(FIRST, "selected-judge", judge_alias), feedback="selected-first"
+    ))
     repeated = dataclasses.replace(
         _evaluation(FIRST, "selected-judge", judge_alias),
         evaluation_id="selected-judge-2",
@@ -227,13 +230,18 @@ def test_orphan_evaluation_is_unattributed_and_selected_calls_remain_ordered(tmp
     _usage(root / "usage.db", FIRST.judge_usage_alias, 0.02)
 
     export_packet(root, f"{FIRST.target}:181/US4", output=root / "packet.zip")
-    with __import__("zipfile").ZipFile(root / "packet.zip") as packet:
+    with zipfile.ZipFile(root / "packet.zip") as packet:
         report = packet.read("report.md").decode()
+        manifest = json.loads(packet.read("manifest.json"))
 
     assert report.index("selected-first") < report.index("selected-second")
     assert "selected-first" in report and "selected-second" in report
     assert "orphan-feedback" not in report
     assert "unattributed evaluations: 1" in report
+    assert manifest["completeness"]["evaluation|unattributed||1"] == {
+        "status": "unattributed",
+        "reason": "unattributed evaluations: 1",
+    }
 
 
 def test_show_subject_decides_only_from_selected_launches(tmp_path: Path) -> None:
@@ -243,8 +251,8 @@ def test_show_subject_decides_only_from_selected_launches(tmp_path: Path) -> Non
     record_launch(journal, _one_launch(FIRST.target, "selected-launch", 1, persona="builder"))
     record_launch(journal, _one_launch(SECOND.target, "foreign-launch", 2, persona="builder"))
     selected_alias = "181:US4:judge"
-    record_scoring_evaluation(journal, _evaluation(FIRST, "selected-judge", selected_alias))
-    record_scoring_evaluation(journal, _evaluation(SECOND, "foreign-judge", selected_alias))
+    record_scoring_evaluation(journal, _evaluation(FIRST, "selected-launch", selected_alias))
+    record_scoring_evaluation(journal, _evaluation(SECOND, "foreign-launch", selected_alias))
 
     shown = show_subject(root, f"{FIRST.target}:181/US4")
     assert [launch["invocation_id"] for launch in shown["launches"]] == ["selected-launch"]
@@ -252,6 +260,7 @@ def test_show_subject_decides_only_from_selected_launches(tmp_path: Path) -> Non
 
     revision = show_subject(root, f"{FIRST.target}:181/US4", revision="181-attempt-1")
     assert [launch["invocation_id"] for launch in revision["launches"]] == ["selected-launch"]
+
 
 def test_show_subject_without_selected_launches_refuses_instead_of_indexing(tmp_path: Path) -> None:
     root = tmp_path / "evidence"
@@ -262,3 +271,10 @@ def test_show_subject_without_selected_launches_refuses_instead_of_indexing(tmp_
     )
     with pytest.raises(PacketError, match="no subject org/repo:181/US4"):
         show_subject(root, f"{FIRST.target}:181/US4")
+
+
+def test_unsafe_subjects_are_refused_before_store_access() -> None:
+    with pytest.raises(PacketError, match="unsafe target"):
+        show_subject(Path("unused"), "../repo:181/US4")
+    with pytest.raises(PacketError, match="unsafe target"):
+        show_subject(Path("unused"), "/../repo:181/US4")
