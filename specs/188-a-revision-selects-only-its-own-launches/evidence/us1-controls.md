@@ -51,8 +51,8 @@ against the attempt base `6e2ce7e`, the snapshot for `188:US1`, and the passing
 declared `test` gate. Observed:
 
 ```text
-diff_bytes=7776
-judge_input_bytes=14284
+diff_bytes=8290
+judge_input_bytes=14798
 judge_limit_bytes=65536
 truncated_input=False
 gates_shown=True
