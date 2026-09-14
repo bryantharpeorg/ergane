@@ -5,8 +5,10 @@ from __future__ import annotations
 import dataclasses
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
+from temporalio.testing import ActivityEnvironment
 
 from factory.attestation import (
     LaunchRecord,
@@ -17,6 +19,15 @@ from factory.attestation import (
     set_launch_outcome,
 )
 from factory.attestation import UsageObservation, record_usage_observation, read_usage_observations
+from factory.activities import usage_activities
+from factory.activities.usage_activities import (
+    ERGANE_LEDGER_PATH_ENV,
+    IssueKeyInput,
+    issue_attempt_key,
+)
+from factory.usage.litellm_client import LiteLLMClient
+from tests.conftest import FakeLiteLLM
+from tests.test_usage_activities import issue_input
 
 
 LADDER = (RungSelection("implementer", "claude-code", "gateway", ("builder-a",), "rung"),)
@@ -70,6 +81,147 @@ def observation_record(**overrides: object) -> UsageObservation:
 def database_bytes(path: Path) -> bytes:
     with sqlite3.connect(path) as connection:
         return connection.serialize()
+
+
+async def test_key_issuance_keeps_ordinal_zero_explicit(
+    tmp_path: Path,
+    litellm_env: FakeLiteLLM,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = tmp_path / "ledger.db"
+    journal = tmp_path / "attestation.db"
+    monkeypatch.setenv(ERGANE_LEDGER_PATH_ENV, str(ledger))
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(journal))
+    monkeypatch.setattr(
+        usage_activities,
+        "open_client",
+        lambda: LiteLLMClient.from_env(transport=litellm_env.transport),
+    )
+    request = issue_input(
+        target="library",
+        spec_revision="r" * 40,
+        spec_fingerprint="f" * 64,
+        epic_workflow_id="workflow-181",
+        epic_run_id="run-181",
+        invocation_id="run-181:us2:launch:1",
+        launch_ordinal=1,
+        ladder_ordinal=0,
+        ladder=LADDER,
+        transition_reason="first rung",
+        agent="claude-code",
+        route="gateway",
+    )
+    await ActivityEnvironment().run(issue_attempt_key, request)
+
+    [launch] = read_launches(journal)
+    assert launch.ladder_ordinal == 0
+    assert launch.launch_ordinal == 1
+
+
+async def test_key_issuance_keeps_a_later_rung_explicit(
+    tmp_path: Path,
+    litellm_env: FakeLiteLLM,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = tmp_path / "ledger.db"
+    journal = tmp_path / "attestation.db"
+    monkeypatch.setenv(ERGANE_LEDGER_PATH_ENV, str(ledger))
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(journal))
+    monkeypatch.setattr(
+        usage_activities,
+        "open_client",
+        lambda: LiteLLMClient.from_env(transport=litellm_env.transport),
+    )
+    request = issue_input(
+        target="library",
+        spec_revision="r" * 40,
+        spec_fingerprint="f" * 64,
+        epic_workflow_id="workflow-181",
+        epic_run_id="run-181",
+        invocation_id="run-181:us2:launch:2",
+        launch_ordinal=2,
+        ladder_ordinal=2,
+        ladder=LADDER,
+        transition_reason="later rung",
+        agent="claude-code",
+        route="gateway",
+    )
+    await ActivityEnvironment().run(issue_attempt_key, request)
+
+    [launch] = read_launches(journal)
+    assert launch.ladder_ordinal == 2
+    assert launch.launch_ordinal == 2
+
+
+def legacy_identity_input(**overrides: Any) -> IssueKeyInput:
+    request = issue_input(
+        target="library",
+        spec_revision="r" * 40,
+        spec_fingerprint="f" * 64,
+        epic_workflow_id="workflow-181",
+        epic_run_id="run-181",
+        invocation_id="run-181:us2:launch:1",
+        launch_ordinal=1,
+        ladder_ordinal=0,
+        ladder=LADDER,
+        transition_reason="legacy payload",
+        agent="claude-code",
+        route="gateway",
+        **overrides,
+    )
+    fields = {
+        field.name: getattr(request, field.name)
+        for field in request.__dataclass_fields__.values()
+        if field.name != "ladder_ordinal"
+    }
+    return IssueKeyInput(**fields)
+
+
+async def test_key_issuance_falls_back_only_for_explicit_legacy_absence(
+    tmp_path: Path,
+    litellm_env: FakeLiteLLM,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_temporal_payload_shape import decode_as, payload_missing
+
+    ledger = tmp_path / "ledger.db"
+    journal = tmp_path / "attestation.db"
+    monkeypatch.setenv(ERGANE_LEDGER_PATH_ENV, str(ledger))
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(journal))
+    monkeypatch.setattr(
+        usage_activities,
+        "open_client",
+        lambda: LiteLLMClient.from_env(transport=litellm_env.transport),
+    )
+    legacy = decode_as(
+        payload_missing(legacy_identity_input(), "ladder_ordinal"),
+        IssueKeyInput,
+    )
+
+    assert legacy.ladder_ordinal is None
+    await ActivityEnvironment().run(issue_attempt_key, legacy)
+
+    [launch] = read_launches(journal)
+    assert launch.ladder_ordinal == issue_input().attempt
+
+
+def test_temporal_payloads_round_trip_ladder_ordinals() -> None:
+    from tests.test_temporal_payload_shape import decode_as, payload_of
+
+    zero = issue_input(ladder_ordinal=0)
+    later = issue_input(ladder_ordinal=2)
+
+    zero_round_trip = decode_as(
+        payload_of(zero),
+        IssueKeyInput,
+    )
+    later_round_trip = decode_as(
+        payload_of(later),
+        IssueKeyInput,
+    )
+
+    assert zero_round_trip.ladder_ordinal == 0
+    assert later_round_trip.ladder_ordinal == 2
 
 
 async def test_identical_launch_redelivery_is_idempotent(tmp_path: Path) -> None:
