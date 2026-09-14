@@ -1,0 +1,212 @@
+"""US1: a kill while a subscription node waits for its credential owner."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import Any, AsyncIterator
+
+import pytest
+from temporalio import activity
+from temporalio.testing import WorkflowEnvironment
+
+from factory.config import SUBSCRIPTION_AGENT, Persona, WriteScope
+from factory.workgraph.codex_credential import (
+    CredentialDeclaration,
+    CredentialOwnerAdmissionInput,
+    CredentialOwnerAdmissionResult,
+    CredentialOwnerRoots,
+    admit_codex_owner,
+    release_codex_owner,
+)
+from factory.workgraph.workflow import EpicWorkflow
+from tests.test_interpreter import (
+    PERSONAS,
+    ScriptedWorld,
+    passing,
+    make_graph,
+    make_node,
+    start_epic,
+)
+from tests.test_interpreter import wait_for
+
+
+OWNER = "codex-production"
+HOST = "test-host"
+WORKFLOW_QUEUE = "owner-kill"
+
+
+@pytest.fixture
+async def owner_env() -> AsyncIterator[WorkflowEnvironment]:
+    environment = await WorkflowEnvironment.start_time_skipping()
+    try:
+        yield environment
+    finally:
+        await environment.shutdown()
+
+
+def subscription_registry() -> dict[str, Persona]:
+    subscription = Persona(
+        name="subscription",
+        agent=SUBSCRIPTION_AGENT,
+        model="subscription-alias",
+        fallback=None,
+        skills=(),
+        write_scope=WriteScope.WORKTREE,
+        needs_worktree=True,
+        route="subscription",
+    )
+    return {**PERSONAS, "subscription": subscription}
+
+
+def declaration(root: Path) -> CredentialDeclaration:
+    return CredentialDeclaration(
+        owner_id=OWNER,
+        source_path=root / "source-auth.json",
+        generation=1,
+    )
+
+
+def owner_bytes(owner: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(owner)): path.read_bytes()
+        for path in sorted(owner.rglob("*"))
+        if path.is_file()
+    }
+
+
+def declaration_for_epic(root: Path) -> dict[str, object]:
+    operator_root = root / "operator-state"
+    declaration = declaration_for_root(operator_root=operator_root)
+    return {
+        "owner_id": declaration.owner_id,
+        "source_path": str(declaration.source_path),
+        "host_id": HOST,
+        "operator_state_root": str(operator_root),
+        "operator_uid": _operator_uid(),
+        "generation": declaration.generation,
+    }
+
+
+def declaration_for_root(*, operator_root: Path) -> CredentialDeclaration:
+    return declaration(operator_root)
+
+
+def _operator_uid() -> int:
+    import os
+
+    return os.getuid()
+
+
+class OwnerScriptedWorld(ScriptedWorld):
+    """The interpreter harness with the real owner admission activities attached."""
+
+    def __init__(
+        self,
+        *,
+        admission_results: list[CredentialOwnerAdmissionResult],
+        release_results: list[CredentialOwnerAdmissionResult],
+    ) -> None:
+        super().__init__({"subscription-node": [passing()]}, client=None)
+        self._admission_results = admission_results
+        self._release_results = release_results
+
+    def activities(self) -> list[Any]:
+        @activity.defn(name="admit_codex_owner")
+        async def observed_admit(
+            request: CredentialOwnerAdmissionInput,
+        ) -> CredentialOwnerAdmissionResult:
+            result = await admit_codex_owner(request)
+            self._admission_results.append(result)
+            return result
+
+        @activity.defn(name="release_codex_owner")
+        async def observed_release(
+            request: CredentialOwnerAdmissionResult,
+        ) -> None:
+            self._release_results.append(request)
+            await release_codex_owner(request)
+
+        return [
+            *super().activities(),
+            observed_admit,
+            observed_release,
+        ]
+
+
+async def run_busy_kill(
+    environment: WorkflowEnvironment,
+    tmp_path: Path,
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Any:
+    registry = subscription_registry()
+    monkeypatch.setattr("factory.config.load_personas", lambda path=None: registry)
+    monkeypatch.setattr("tests.test_interpreter.PERSONAS", registry)
+
+    operator_root = tmp_path / "operator-state"
+    roots = CredentialOwnerRoots(
+        root=operator_root,
+        host_id=HOST,
+        operator_uid=_operator_uid(),
+    )
+    owner = roots.owner_directory(declaration(operator_root))
+    held = await roots.admit(owner, declaration(operator_root))
+    before = owner_bytes(owner)
+
+    admission_results: list[CredentialOwnerAdmissionResult] = []
+    release_results: list[CredentialOwnerAdmissionResult] = []
+    script = OwnerScriptedWorld(
+        admission_results=admission_results,
+        release_results=release_results,
+    )
+    graph = make_graph(
+        [
+            make_node(
+                "subscription-node",
+                "US1",
+                persona="subscription",
+                requirement_keys=["US1"],
+                timeout_override_s=3600,
+            )
+        ],
+        epic_id="180-subscription-ownership",
+        feature="180-subscription-ownership",
+        specs_root="specs",
+        target_repo="fixture-repo",
+    )
+    async with start_epic(
+        environment,
+        script,
+        graph=graph,
+        codex_owner=declaration_for_epic(tmp_path),  # type: ignore[arg-type]
+        deployment_shape="test",
+        workflow_id="owner-kill",
+    ) as handle:
+        await wait_for(
+            lambda: any(result.busy is not None for result in admission_results),
+            what="the first BUSY admission result",
+        )
+        await handle.signal("kill_epic")
+        status = await asyncio.wait_for(handle.result(), timeout=10.0)
+
+        assert not release_results
+        assert not script.key_requests
+        assert not script.attempts
+        node = status.nodes["subscription-node"]
+        assert node.state.value == "KILLED"
+        assert node.attempt == 0
+        assert not node.history
+        assert owner_bytes(owner) == before
+        return status
+
+
+async def test_kill_during_busy_wait_opens_no_attempt(
+    owner_env: WorkflowEnvironment,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Kill during replay-safe owner waiting stops before attempt accounting."""
+    status = await run_busy_kill(owner_env, tmp_path, monkeypatch=monkeypatch)
+
+    assert status.epic_state.value == "KILLED"
