@@ -77,12 +77,12 @@ def test_required_test_job_declares_sixty_minute_whole_job_deadline() -> None:
     _protected_workflow_surface(workflow)
 
 
-def test_policy_refuses_a_thirty_minute_controlled_workflow() -> None:
+def test_policy_refuses_a_thirty_minute_controlled_workflow(tmp_path: Path) -> None:
     """T003: a regression to 30 minutes is refused, not accepted as a default."""
-    controlled = REQUIRED_WORKFLOW.with_name("test-30-minutes.yml")
+    controlled = tmp_path / "test-30-minutes.yml"
     controlled.write_text(
         REQUIRED_WORKFLOW.read_text(encoding="utf-8").replace(
-            "timeout-minutes: 30", "timeout-minutes: 30"
+            "timeout-minutes: 60", "timeout-minutes: 30"
         ),
         encoding="utf-8",
     )
@@ -96,12 +96,12 @@ def test_policy_refuses_a_thirty_minute_controlled_workflow() -> None:
     controlled.unlink()
 
 
-def test_policy_refuses_an_omitted_deadline_controlled_workflow() -> None:
+def test_policy_refuses_an_omitted_deadline_controlled_workflow(tmp_path: Path) -> None:
     """T003: a missing deadline gets no implicit whole-job allowance."""
-    controlled = REQUIRED_WORKFLOW.with_name("test-no-deadline.yml")
+    controlled = tmp_path / "test-no-deadline.yml"
     controlled.write_text(
         REQUIRED_WORKFLOW.read_text(encoding="utf-8").replace(
-            "    timeout-minutes: 30\n", ""
+            "    timeout-minutes: 60\n", ""
         ),
         encoding="utf-8",
     )
