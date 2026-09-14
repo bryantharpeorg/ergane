@@ -1,5 +1,16 @@
 ---
-state: ready
+state: landed
+# Attested landed 2026-09-14. All six stories are observed on
+# ergane-buildout by their queue-attributed merge commits: US1 11fddb90 (#525),
+# US2 96982f27 (#527), US3 42483104 (#539), US4 5f35478d (#541),
+# US5 c1bfaabd (#540), and US6 98c98f7e (#531).
+#
+# The amended US3-S12 duplicate-dataclass-field control below is not a
+# post-build embellishment: criteria fingerprint b56350b4ffaa01553f97058e292ab9b9f4f3b877430b4d2c6d810b27287ff9ae
+# is the archived US3 verification contract, whose 6,437-test gate and judge
+# both passed. At the final 5c6d2bb buildout head, all six test_134 modules and
+# the 167/181 packet-integrity controls pass together, 221/221. The two findings
+# declared by this spec are resolved in the canonical doctor ledger.
 # COUNTEREXAMPLE REFINEMENT 2026-09-11: PR #523's otherwise-passing US1
 # candidate raised a raw KeyError for a valid-YAML artifact entry missing any
 # required field. US1-S9 and FR-002 make the parser's typed refusal contract
@@ -499,6 +510,12 @@ directory.
    for the same attempt with no artifacts declared.
 10. **Given** a lexically accepted artifact path resolves through an escaping or swapped symlink, a hardlink alias or a special file, **When** the real collector opens it, **Then** committed tests prove bounded refusal without reading outside the permitted worktree, blocking on a FIFO or changing the gate verdict, and the artifact record names the refusal.
 11. **Given** an artifact already exists before its gate and is unchanged, is newly written, or changes while being captured, **When** collection runs, **Then** committed tests prove capture provenance distinguishes those observations and refuses an inconsistent snapshot instead of certifying every present file as newly produced by that gate.
+12. **Given** US3 adds the artifact field to `GateResult`, **When** its source and
+    runtime dataclass shape are inspected, **Then** a committed regression proves
+    the class contains exactly one annotated `artifacts` assignment with the
+    declared default and type. A duplicate same-named assignment is a failure even
+    when Python collapses it into one runtime field and ordinary behavior tests stay
+    green.
 
 ### User Story 5 - The bytes land in one absolute place the activity resolves (Priority: P2)
 

@@ -50,6 +50,11 @@ gate run here, and `RunGatesInput` carries no target-repository path anyway.
 closing snapshot is handed forward as the next gate's opening one, so a byte
 written there demotes an innocent gate.
 
+**Trap 17** — Python collapses duplicate same-named dataclass annotations at
+runtime. PR #533 twice passed with two `GateResult.artifacts` declarations. US3
+must count that assignment in the parsed class body, not only inspect
+`dataclasses.fields`.
+
 Tests are written first and must fail before the implementation that satisfies
 them. Every acceptance scenario is provable from the diff, which is all the judge
 sees; runtime evidence is committed as pasted output.
@@ -307,10 +312,16 @@ without it touch a region an earlier task in the same phase is already editing.
 
 - [ ] T053 [US3] (US3-S10, FR-020) Before collector integration, reuse US6's real-file cases to prove the actual collector routes escaping/substituted symlinks, hardlink aliases, FIFO/special files and bounded-read refusals through that boundary into artifact metadata without changing gate verdicts. Do not replace real files with mocked refusal results or duplicate the fixture implementation.
 - [ ] T054 [US3] (US3-S11, FR-022) Add failing actual-collector before/after tests using US6's real-file cases for unchanged preexisting report, newly produced bytes and mutation during capture; no stale-as-fresh or inconsistent snapshot claim. Confirm ignored reports receive a pre-gate observation independently of the git snapshot.
+- [ ] T067 [P] [US3] (US3-S12, plan trap 17) Parse
+      `factory/verify/models.py` with `ast`, find the direct body of `GateResult`,
+      and assert exactly one annotated assignment targets `artifacts`. Pair it
+      with the runtime default/type assertion, then prove a fixture source with a
+      duplicate target fails the source-count control even though Python would
+      expose one dataclass field.
 
 ### Implementation for this story
 
-- [ ] T031 [US3] (FR-006, FR-008) Add the `GateArtifact` record and `artifacts:
+- [ ] T031 [US3] (FR-006, FR-008, plan trap 17) Add the `GateArtifact` record and exactly one `artifacts:
       tuple[GateArtifact, ...] = ()` on `GateResult`
       (`factory/verify/models.py:401` — `GateResult`), defaulted so every caller and
       every stored row written before this story reads back unchanged. Type the
