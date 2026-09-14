@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -322,6 +323,41 @@ def _run_install(
     return _invoke(["install", *argv])
 
 
+def _ergane_residue(temp_root: Path) -> frozenset[Path]:
+    """Return the identities of Ergane-named temporary specs directories."""
+    return frozenset(
+        path
+        for path in temp_root.iterdir()
+        if path.is_dir() and "ergane" in path.name.lower() and (path / "specs").is_dir()
+    )
+
+
+def _assert_no_new_ergane_residue(before: frozenset[Path], after: frozenset[Path]) -> None:
+    """Fail only for identities that the measured invocation newly created."""
+    new_residue = after - before
+    assert not new_residue, "new Ergane temporary residue: " + ", ".join(
+        sorted(str(path) for path in new_residue)
+    )
+
+
+def test_residue_assertion_ignores_a_pre_existing_ergane_directory(
+    tmp_path: Path,
+) -> None:
+    """A matching directory from before the measurement is not residue."""
+    temp_root = tmp_path / "controlled-temp-root"
+    pre_existing = temp_root / "pre-existing-ergane"
+    pre_existing.mkdir(parents=True)
+    (pre_existing / "specs").mkdir()
+
+    before = _ergane_residue(temp_root)
+    after = _ergane_residue(temp_root)
+
+    _assert_no_new_ergane_residue(before, after)
+    assert before == after == {pre_existing}
+    assert pre_existing.is_dir()
+    assert (pre_existing / "specs").is_dir()
+
+
 # ---------------------------------------------------------------------------
 # T045: seam capture of the full closing-step transcript
 # ---------------------------------------------------------------------------
@@ -391,6 +427,64 @@ def test_closing_step_seam_capture_transcript(
     assert not registry_path.exists() or registry_path.read_bytes() == b""
 
 
+def test_residue_assertion_names_a_survivor_left_by_the_closing_step(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config_path: Path,
+    target_repo: Path,
+    stub_install_seams: dict[str, Any],
+) -> None:
+    """A new specs directory left by the exercised seam fails and is named."""
+    temp_root = tmp_path / "controlled-temp-root"
+    temp_root.mkdir()
+    before = _ergane_residue(temp_root)
+    leaked = temp_root / "leaked-ergane"
+
+    class _LeakingTemporaryDirectory(tempfile.TemporaryDirectory):
+        def __exit__(self, *args: object) -> None:
+            super().__exit__(*args)
+            leaked.mkdir()
+            (leaked / "specs").mkdir()
+
+    monkeypatch.setenv("TMPDIR", str(temp_root))
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", _LeakingTemporaryDirectory)
+    prompter = install_module._FilePrompter([*_GATEWAY_ANSWERS, "y"])
+
+    _run_install(monkeypatch, config_path, prompter, "--engine", "none")
+    after = _ergane_residue(temp_root)
+    assert stub_install_seams["schedule_calls"] == []
+    assert stub_install_seams["register_calls"] == []
+    assert stub_install_seams["registry_register_calls"] == []
+
+    with pytest.raises(AssertionError, match=re.escape(str(leaked))):
+        _assert_no_new_ergane_residue(before, after)
+    assert leaked in after
+    assert leaked.is_dir()
+    assert (leaked / "specs").is_dir()
+
+
+def test_residue_assertion_detects_replacement_despite_equal_counts(
+    tmp_path: Path,
+) -> None:
+    """Equal before/after counts cannot hide a new path identity."""
+    temp_root = tmp_path / "controlled-temp-root"
+    old = temp_root / "old-ergane"
+    old.mkdir(parents=True)
+    (old / "specs").mkdir()
+    new = temp_root / "new-ergane"
+
+    before = _ergane_residue(temp_root)
+    old.rename(new)
+    after = _ergane_residue(temp_root)
+
+    assert len(before) == len(after) == 1
+    with pytest.raises(AssertionError, match=re.escape(str(new))):
+        _assert_no_new_ergane_residue(before, after)
+    assert before == {old}
+    assert after == {new}
+
+
 # ---------------------------------------------------------------------------
 # T046: check_repo's two live boundaries are not run for real
 # ---------------------------------------------------------------------------
@@ -426,6 +520,7 @@ def test_closing_step_reuses_controlplane_findings_and_rebinds_forge(
 
 def test_closing_step_creates_no_schedule_no_registry_row_no_residue(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     config_path: Path,
     registry_path: Path,
     target_repo: Path,
@@ -433,9 +528,23 @@ def test_closing_step_creates_no_schedule_no_registry_row_no_residue(
 ) -> None:
     """T047 [US6-S1]: the demonstration touches no shared infrastructure."""
     registry_before = registry_path.read_bytes() if registry_path.exists() else b""
+    temp_root = tmp_path / "controlled-temp-root"
+    pre_existing = temp_root / "pre-existing-ergane"
+    pre_existing.mkdir(parents=True)
+    (pre_existing / "specs").mkdir()
+    before = _ergane_residue(temp_root)
+
     prompter = install_module._FilePrompter([*_GATEWAY_ANSWERS, "y"])
 
+    monkeypatch.setenv("TMPDIR", str(temp_root))
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
     _run_install(monkeypatch, config_path, prompter, "--engine", "none")
+
+    after = _ergane_residue(temp_root)
+    _assert_no_new_ergane_residue(before, after)
+    assert pre_existing in after
+    assert pre_existing.is_dir()
+    assert (pre_existing / "specs").is_dir()
 
     assert stub_install_seams["schedule_calls"] == []
     assert stub_install_seams["register_calls"] == []
@@ -443,12 +552,6 @@ def test_closing_step_creates_no_schedule_no_registry_row_no_residue(
 
     registry_after = registry_path.read_bytes() if registry_path.exists() else b""
     assert registry_after == registry_before
-
-    # No leftover temp directory: the one created by the closing step is gone.
-    tmp_dirs = [p for p in Path(tempfile.gettempdir()).iterdir() if p.is_dir() and "ergane" in p.name.lower()]
-    # The assertion is intentionally weak because the host may hold unrelated
-    # temp directories; the stronger check is that no *new* directory survives.
-    assert all(not (p / "specs").is_dir() for p in tmp_dirs)
 
 
 # ---------------------------------------------------------------------------
