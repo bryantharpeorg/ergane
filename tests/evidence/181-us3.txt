@@ -1,0 +1,3 @@
+T010-T013 assembled diff: 17,084 bytes (limit: 65,536)
+Focused usage/report/rollup/archive/repair: 62 passed
+Full gate: 6796 passed, 58 skipped in 730.57s

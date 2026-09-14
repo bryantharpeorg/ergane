@@ -174,31 +174,38 @@ def test_partial_and_complete_codex_rows_stay_separate_from_gateway(tmp_path: Pa
         upsert_codex_usage(connection, partial)
         upsert_codex_usage(connection, complete)
 
-    evidence = {item.key_alias: item for item in read_usage_evidence(path)}
+    evidence = {
+        (item.usage_source, item.key_alias): item for item in read_usage_evidence(path)
+    }
+    codex_evidence = {
+        item.key_alias: item
+        for item in evidence.values()
+        if item.usage_source == "codex_cli"
+    }
 
-    assert evidence[partial.key_alias].usage_source == "codex_cli"
-    assert evidence[partial.key_alias].usage_status == "partial"
-    assert evidence[partial.key_alias].metrics["prompt_tokens"].value == 100
-    assert evidence[partial.key_alias].metrics["completion_tokens"].value == 50
-    assert evidence[partial.key_alias].metrics["prompt_tokens"].complete is False
-    assert evidence[partial.key_alias].metrics["completion_tokens"].complete is False
-    assert evidence[partial.key_alias].complete_token_total is None
-    assert evidence[complete.key_alias].usage_source == "codex_cli"
-    assert evidence[complete.key_alias].usage_status == "complete"
-    assert evidence[complete.key_alias].metrics["prompt_tokens"].complete is True
-    assert evidence[complete.key_alias].metrics["completion_tokens"].complete is True
-    assert evidence[complete.key_alias].metrics["cache_read_tokens"].value == 20
-    assert evidence[complete.key_alias].metrics["cache_read_tokens"].complete is True
-    assert evidence[complete.key_alias].metrics["cache_write_tokens"].value is None
-    assert evidence[complete.key_alias].metrics["cache_write_tokens"].unavailable_reason == "unavailable"
-    assert evidence[complete.key_alias].metrics["request_count"].value is None
-    assert evidence[complete.key_alias].metrics["request_count"].unavailable_reason == "unavailable"
-    assert evidence[complete.key_alias].metrics["spend_usd"].value is None
-    assert evidence[complete.key_alias].metrics["spend_usd"].unavailable_reason == "unavailable"
-    assert evidence[complete.key_alias].complete_token_total == 150
-    assert evidence[complete.key_alias].complete_total is None
+    assert codex_evidence[partial.key_alias].usage_source == "codex_cli"
+    assert codex_evidence[partial.key_alias].usage_status == "partial"
+    assert codex_evidence[partial.key_alias].metrics["prompt_tokens"].value == 100
+    assert codex_evidence[partial.key_alias].metrics["completion_tokens"].value == 50
+    assert codex_evidence[partial.key_alias].metrics["prompt_tokens"].complete is False
+    assert codex_evidence[partial.key_alias].metrics["completion_tokens"].complete is False
+    assert codex_evidence[partial.key_alias].complete_token_total is None
+    assert codex_evidence[complete.key_alias].usage_source == "codex_cli"
+    assert codex_evidence[complete.key_alias].usage_status == "complete"
+    assert codex_evidence[complete.key_alias].metrics["prompt_tokens"].complete is True
+    assert codex_evidence[complete.key_alias].metrics["completion_tokens"].complete is True
+    assert codex_evidence[complete.key_alias].metrics["cache_read_tokens"].value == 20
+    assert codex_evidence[complete.key_alias].metrics["cache_read_tokens"].complete is True
+    assert codex_evidence[complete.key_alias].metrics["cache_write_tokens"].value is None
+    assert codex_evidence[complete.key_alias].metrics["cache_write_tokens"].unavailable_reason == "unavailable"
+    assert codex_evidence[complete.key_alias].metrics["request_count"].value is None
+    assert codex_evidence[complete.key_alias].metrics["request_count"].unavailable_reason == "unavailable"
+    assert codex_evidence[complete.key_alias].metrics["spend_usd"].value is None
+    assert codex_evidence[complete.key_alias].metrics["spend_usd"].unavailable_reason == "unavailable"
+    assert codex_evidence[complete.key_alias].complete_token_total == 150
+    assert codex_evidence[complete.key_alias].complete_total is None
 
-    gateway_row = evidence[gateway.key_alias]
+    gateway_row = evidence[("gateway", gateway.key_alias)]
     assert gateway_row.usage_source == "gateway"
     assert gateway_row.usage_status == "complete"
     assert gateway_row.complete_token_total == 150
@@ -235,23 +242,25 @@ def test_mixed_legacy_and_current_rows_have_no_guessed_join(tmp_path: Path) -> N
         upsert_record(connection, current)
         upsert_codex_usage(connection, codex)
 
-    evidence = {item.key_alias: item for item in read_usage_evidence(path)}
+    evidence = {
+        (item.usage_source, item.key_alias): item for item in read_usage_evidence(path)
+    }
 
-    assert evidence[legacy.key_alias].invocation_id is None
-    assert evidence[legacy.key_alias].usage_source == "legacy"
-    assert evidence[legacy.key_alias].usage_status == "legacy"
-    assert evidence[legacy.key_alias].metrics["completion_tokens"].value == 12
-    assert evidence[legacy.key_alias].metrics["completion_tokens"].complete is True
-    assert evidence[legacy.key_alias].complete_token_total is None
-    assert evidence[current.key_alias].invocation_id is None
-    assert evidence[current.key_alias].usage_source == "gateway"
-    assert evidence[current.key_alias].usage_status == "complete"
-    assert evidence[current.key_alias].complete_token_total == 150
-    assert evidence[codex.key_alias].invocation_id is None
-    assert evidence[codex.key_alias].usage_source == "codex_cli"
-    assert evidence[codex.key_alias].usage_status == "partial"
-    assert evidence[codex.key_alias].metrics["prompt_tokens"].value == 80
-    assert evidence[codex.key_alias].metrics["completion_tokens"].value == 40
-    assert evidence[codex.key_alias].metrics["prompt_tokens"].complete is False
-    assert evidence[codex.key_alias].metrics["completion_tokens"].complete is False
-    assert evidence[codex.key_alias].complete_token_total is None
+    assert evidence[("legacy", legacy.key_alias)].invocation_id is None
+    assert evidence[("legacy", legacy.key_alias)].usage_source == "legacy"
+    assert evidence[("legacy", legacy.key_alias)].usage_status == "legacy"
+    assert evidence[("legacy", legacy.key_alias)].metrics["completion_tokens"].value == 12
+    assert evidence[("legacy", legacy.key_alias)].metrics["completion_tokens"].complete is True
+    assert evidence[("legacy", legacy.key_alias)].complete_token_total is None
+    assert evidence[("gateway", current.key_alias)].invocation_id is None
+    assert evidence[("gateway", current.key_alias)].usage_source == "gateway"
+    assert evidence[("gateway", current.key_alias)].usage_status == "complete"
+    assert evidence[("gateway", current.key_alias)].complete_token_total == 150
+    assert evidence[("codex_cli", codex.key_alias)].invocation_id is None
+    assert evidence[("codex_cli", codex.key_alias)].usage_source == "codex_cli"
+    assert evidence[("codex_cli", codex.key_alias)].usage_status == "partial"
+    assert evidence[("codex_cli", codex.key_alias)].metrics["prompt_tokens"].value == 80
+    assert evidence[("codex_cli", codex.key_alias)].metrics["completion_tokens"].value == 40
+    assert evidence[("codex_cli", codex.key_alias)].metrics["prompt_tokens"].complete is False
+    assert evidence[("codex_cli", codex.key_alias)].metrics["completion_tokens"].complete is False
+    assert evidence[("codex_cli", codex.key_alias)].complete_token_total is None

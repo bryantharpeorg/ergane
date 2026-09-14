@@ -99,12 +99,12 @@ def read_usage_evidence(path: str | Path) -> tuple[UsageEvidence, ...]:
     finally:
         connection.close()
 
-    evidence: list[UsageEvidence] = []
+    evidence_by_identity: dict[tuple[str, int], UsageEvidence] = {}
     for row in rows:
         source = row["usage_source"] if "usage_source" in columns else "legacy"
         status = row["usage_status"] if "usage_status" in columns else "legacy"
         basis = row["cost_basis"] if "cost_basis" in columns else "unknown"
-        evidence.append(
+        evidence_by_identity[("usage", row["id"])] = (
             UsageEvidence(
                 usage_id=row["id"],
                 invocation_id=None,
@@ -120,9 +120,11 @@ def read_usage_evidence(path: str | Path) -> tuple[UsageEvidence, ...]:
                 source_is_current=status != "legacy",
             )
         )
-    if codex:
-        evidence.extend(codex)
-    return tuple(evidence)
+    for codex_evidence in codex:
+        evidence_by_identity[
+            ("codex", codex_evidence.usage_id if codex_evidence.usage_id is not None else -1)
+        ] = codex_evidence
+    return tuple(evidence_by_identity.values())
 
 
 def _codex_by_alias(connection: sqlite3.Connection) -> tuple[UsageEvidence, ...]:
