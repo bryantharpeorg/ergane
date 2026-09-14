@@ -426,6 +426,7 @@ def test_closing_step_reuses_controlplane_findings_and_rebinds_forge(
 
 def test_closing_step_creates_no_schedule_no_registry_row_no_residue(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     config_path: Path,
     registry_path: Path,
     target_repo: Path,
@@ -445,10 +446,19 @@ def test_closing_step_creates_no_schedule_no_registry_row_no_residue(
     assert registry_after == registry_before
 
     # No leftover temp directory: the one created by the closing step is gone.
-    tmp_dirs = [p for p in Path(tempfile.gettempdir()).iterdir() if p.is_dir() and "ergane" in p.name.lower()]
-    # The assertion is intentionally weak because the host may hold unrelated
-    # temp directories; the stronger check is that no *new* directory survives.
+    temp_root = tmp_path / "controlled-temp-root"
+    pre_existing = temp_root / "pre-existing-ergane"
+    pre_existing.mkdir(parents=True)
+    (pre_existing / "specs").mkdir()
+
+    monkeypatch.setenv("TMPDIR", str(temp_root))
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
+    _run_install(monkeypatch, config_path, prompter, "--engine", "none")
+
+    tmp_dirs = [p for p in temp_root.iterdir() if p.is_dir() and "ergane" in p.name.lower()]
     assert all(not (p / "specs").is_dir() for p in tmp_dirs)
+    assert pre_existing.is_dir()
+    assert (pre_existing / "specs").is_dir()
 
 
 # ---------------------------------------------------------------------------
