@@ -18,7 +18,7 @@ ergane build resume                      <epic-id>
 ergane build kill                        <epic-id> [--yes]
 ergane build reset                       <epic-id> [--specs-root DIR]
 ergane build salvage                     <graph>
-ergane build credential-status           [--json]
+ergane build credential-status           [--runner RUNNER] [--route ROUTE] [--json]
 ergane build complete-node-externally    <epic-id> <node-id> <branch> --provenance TEXT
 ergane build external-completion-count   [--json]
 ```
@@ -123,10 +123,12 @@ this before concluding anything was lost.
 
 ### `ergane build credential-status`
 
-Reports the current Claude subscription credential source and its locally
-recorded expiry when available. It does not print a credential value or contact
-the provider to prove authentication. It does not inspect Codex's subscription
-credential; selecting a Codex builder does not change this command's scope.
+With no selector, reports the backward-compatible **Claude/subscription**
+credential source and locally recorded expiry. Use `--runner claude|codex|
+gateway|none` and `--route subscription|gateway` for an explicit selection.
+Codex reports only an explicitly supplied credential result; absent one, it is
+missing-source and never scans an ambient Codex home. The command does not print
+a credential value or contact the provider.
 
 ---
 

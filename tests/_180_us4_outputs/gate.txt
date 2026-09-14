@@ -1,0 +1,5 @@
+US4 final focused tests: 37 passed
+US4 status/CLI regression set: 104 passed
+Full gate: `uv run pytest -q` — 6836 passed, 58 skipped
+Assembled story diff: 21604/65536 bytes
+Planted-value sweep over production, docs and specs: no matches

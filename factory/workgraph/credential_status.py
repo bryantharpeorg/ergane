@@ -207,13 +207,31 @@ def credential_status(
     Codex consumes an existing redacted validator result; this seam does not
     duplicate authentication parsing or read token values.
     """
+    runner = CredentialRunner(runner)
+    route = None if route is None else CredentialRoute(route)
     if route is None:
-        route = (
-            CredentialRoute.SUBSCRIPTION
-            if runner in {CredentialRunner.CLAUDE, CredentialRunner.CODEX}
-            else None
-        )
+        if runner in {CredentialRunner.CLAUDE, CredentialRunner.CODEX}:
+            route = CredentialRoute.SUBSCRIPTION
+        elif runner is CredentialRunner.GATEWAY:
+            route = CredentialRoute.GATEWAY
+        else:
+            route = None
     checks = _checks_for_route(route)
+    route_matches_runner = (
+        route is CredentialRoute.SUBSCRIPTION
+        and runner in {CredentialRunner.CLAUDE, CredentialRunner.CODEX}
+    ) or (route is CredentialRoute.GATEWAY and runner is CredentialRunner.GATEWAY) or (
+        route is None and runner is CredentialRunner.NONE
+    )
+    if not route_matches_runner:
+        return CredentialStatus(
+            source=None,
+            expires_at=None,
+            runner=runner,
+            route=route,
+            code=CredentialCode.NOT_APPLICABLE,
+            checks=checks,
+        )
     if runner is CredentialRunner.GATEWAY or route is None:
         return CredentialStatus(
             source=None,
@@ -245,6 +263,9 @@ def credential_status(
                 code,
                 {
                     "mode": codex_credential.mode.value,
+                    "failure": (
+                        codex_credential.failure.value if codex_credential.failure else None
+                    ),
                     "reason": codex_credential.readiness.reason,
                 },
                 "repair the declared credential source",
@@ -326,7 +347,13 @@ def _format_expiry(expires_at: datetime) -> str:
 
 def render_credential_status(status: CredentialStatus) -> str:
     """Render the answer the operator reads. No credential value may appear."""
-    lines = [f"credential: {status.code.value}"]
+    lines = [
+        f"runner: {status.runner.value}",
+        f"route: {status.route.value if status.route is not None else 'none'}",
+        f"credential: {status.code.value}",
+    ]
+    if status.code is CredentialCode.NOT_APPLICABLE:
+        return "; ".join(lines)
     if status.source == CREDENTIAL_SOURCE_OAUTH_TOKEN:
         lines.append("source: long-lived OAuth token (no expiry)")
     elif status.source == CREDENTIAL_SOURCE_COPIED_CREDENTIALS:
