@@ -132,6 +132,7 @@ from factory.activities.agent_activities import (
     LoadPromptSourcesInput,
     PrepareWorktreeInput,
     PromptSources,
+    ProveSpecRevisionInput,
     ReadWorktreeDiffInput,
     RefConflictFactsInput,
     RemoveWorktreeInput,
@@ -233,7 +234,7 @@ from factory.workgraph.models import (
     validate_workgraph,
 )
 from factory.workgraph import workflow as workflow_module
-from factory.workgraph.worktree import PreparedWorktree, branch_name
+from factory.workgraph.worktree import PreparedWorktree, SpecRevisionProof, branch_name
 from factory.escalation.question import QuestionWorkflow
 from factory.escalation.workflow import EscalationWorkflow
 from factory.workgraph.workflow import EpicInput, EpicWorkflow
@@ -1341,6 +1342,10 @@ class ScriptedWorld:
                 base_ref="9" * 40,
             )
 
+        @activity.defn(name="prove_spec_revision")
+        async def prove_spec_revision_activity(request: ProveSpecRevisionInput) -> SpecRevisionProof:
+            return SpecRevisionProof(revision="1" * 40, spec_fingerprint=request.criteria.source_sha256)
+
         @activity.defn(name="issue_attempt_key")
         async def issue_attempt_key(request: IssueKeyInput) -> KeyLease:
             script._log(f"issue_attempt_key:{request.persona}", request.node_id)
@@ -1818,6 +1823,7 @@ class ScriptedWorld:
             resolve_standards,
             snapshot_criteria,
             prepare_worktree,
+            prove_spec_revision_activity,
             issue_attempt_key,
             run_agent_attempt,
             poll_usage,

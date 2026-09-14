@@ -126,6 +126,7 @@ with workflow.unsafe.imports_passed_through():
         LoadPromptSourcesInput,
         PrepareWorktreeInput,
         PromptSources,
+        ProveSpecRevisionInput,
         ReadWorktreeDiffInput,
         RefConflictFactsInput,
         RemoveWorktreeInput,
@@ -135,6 +136,7 @@ with workflow.unsafe.imports_passed_through():
         archive_and_clear_remote_branch,
         load_prompt_sources,
         prepare_worktree,
+        prove_spec_revision,
         read_worktree_diff,
         ref_conflict_facts,
         remove_worktree,
@@ -305,6 +307,11 @@ TASK_QUEUE = "workgraph"
 #: resolved by name at epic start rather than found on a `ResolvedNode`.
 JUDGE_PERSONA = "judge"
 
+#: The judge's actual scoring boundary. The registry's compatibility `agent`
+#: may name a CLI, but scoring does not launch one; this is the HTTP boundary
+#: every evaluation travels over.
+JUDGE_SCORING_BACKEND = "litellm-chat-completions"
+
 #: How often the workflow reads what a live attempt has spent (R3). A poll is a
 #: read with no consequence — enforcement is deferred (D-021) — and its only
 #: product is the fallback figure teardown records when the final read fails.
@@ -461,6 +468,11 @@ _JUDGE = {
 #: dead: the runner's SIGTERM → SIGKILL escalation has to have time to land and
 #: be reported as a TIMEOUT gate result rather than as a lost activity.
 _GATE_HEARTBEAT_GRACE_S = 60
+
+#: A launch ending's reason is diagnostic evidence, not a transcript: this
+#: leaves room for a precise git or CLI sentence while keeping the workflow
+#: payload bounded.
+LAUNCH_REASON_LIMIT = 1_024
 
 #: Grace on top of the node's own deadline before the *activity* is declared
 #: dead. The adapter enforces the deadline itself and then has work to do —
@@ -828,6 +840,16 @@ def _launch_outcome(termination: Termination) -> str:
     if termination == Termination.PRE_AGENT_FAILURE:
         return "pre_agent_failure"
     return termination.value
+
+
+def _bounded_launch_reason(reason: str | None) -> str | None:
+    """Keep the ending reason evidence-sized, without ever inventing one."""
+    if reason is None:
+        return None
+    encoded = reason.strip().encode("utf-8")
+    if len(encoded) <= LAUNCH_REASON_LIMIT:
+        return reason.strip() or None
+    return encoded[:LAUNCH_REASON_LIMIT].decode("utf-8", errors="ignore")
 
 
 def _gate_input(
@@ -1914,6 +1936,16 @@ class EpicWorkflow:
         record.prepared = prepared
         record.criteria = criteria
 
+        spec_revision = criteria.source_path
+        if workflow.patched("spec-revision-proof"):
+            proof = await workflow.execute_activity(
+                prove_spec_revision,
+                ProveSpecRevisionInput(criteria=criteria, prepared=prepared),
+                **_GIT,
+            )
+            spec_revision = proof.revision
+            record.spec_revision = spec_revision
+
         # 035-US1: a PENDING node has no ladder outcome; any buffered signal is refused.
         await self._refuse_buffered_external_completions(
             graph.epic_id, node.id, reason="node ladder has not run"
@@ -2052,7 +2084,7 @@ class EpicWorkflow:
                     agent=agent,
                     route=route,
                     target=graph.target_repo,
-                    spec_revision=criteria.source_path,
+                    spec_revision=spec_revision,
                     spec_fingerprint=criteria.source_sha256,
                     epic_workflow_id=workflow.info().workflow_id,
                     epic_run_id=workflow.info().run_id,
@@ -2216,7 +2248,12 @@ class EpicWorkflow:
                         # non-terminal and may outlive this workflow activation, so
                         # teardown must run while the event loop is still present.
                         # The next attempt mints a fresh key on answer or expiry.
-                        await self._teardown(lease, termination, record.last_snapshot)
+                        await self._teardown(
+                            lease,
+                            termination,
+                            record.last_snapshot,
+                            reason=marker.text,
+                        )
                         teardown_done = True
                         # 008-US2: wait for the child to settle or for an operator's
                         # kill. The child owns the window (the question's own 8h, not
@@ -2292,6 +2329,9 @@ class EpicWorkflow:
                     # ran under, so the row cannot name a third resolution
                     # (117 US2, FR-005).
                     routing=routing,
+                    spec_revision=record.spec_revision
+                    if workflow.patched("judge-scoring-boundary")
+                    else None,
                 )
                 if verdict is not None and verdict.feedback:
                     prior_feedback = verdict.feedback
@@ -2537,7 +2577,16 @@ class EpicWorkflow:
                     ):
                         teardown_done = True
                     else:
-                        await self._teardown(lease, termination, record.last_snapshot)
+                        await self._teardown(
+                            lease,
+                            termination,
+                            record.last_snapshot,
+                            reason=(
+                                adapter_result.detail
+                                if adapter_result is not None and adapter_result.detail
+                                else record.terminal_reason
+                            ),
+                        )
 
         # 035-US1: any unconsumed buffered signal is refused once the node is terminal.
         await self._refuse_buffered_external_completions(
@@ -2823,6 +2872,8 @@ class EpicWorkflow:
         lease: KeyLease,
         termination: Termination,
         last_snapshot: UsageSnapshot | None,
+        *,
+        reason: str | None = None,
     ) -> None:
         """Close a key's bracket (FR-004).
 
@@ -2838,6 +2889,8 @@ class EpicWorkflow:
                 lease=lease,
                 termination=termination,
                 last_snapshot=last_snapshot,
+                launch_outcome=_launch_outcome(termination),
+                launch_reason=_bounded_launch_reason(reason),
             ),
             **_PROXY,
         )
@@ -2854,6 +2907,7 @@ class EpicWorkflow:
         *,
         provenance: str | None = None,
         routing: ResolvedPersona | None = None,
+        spec_revision: str | None = None,
     ) -> tuple[VerificationResult, JudgeVerdict | None]:
         """Gates, then output, then — only if it can still matter — the judge.
 
@@ -2957,6 +3011,7 @@ class EpicWorkflow:
                 # factory had already written down.
                 gate_results,
                 git_evidence.attempted_commit if git_evidence is not None else "",
+                spec_revision,
             )
 
         gate_names = tuple(r.name for r in gate_results)
@@ -3033,6 +3088,7 @@ class EpicWorkflow:
         prior_feedback: str | None,
         gate_results: Sequence[GateResult],
         tested_revision: str,
+        spec_revision: str,
     ) -> JudgeVerdict:
         """Score the diff, on one key minted and revoked for this scoring alone.
 
@@ -3080,8 +3136,17 @@ class EpicWorkflow:
                 # The judge is a gateway persona by registry contract; it is
                 # resolved by name, not routed, so agent is not required here.
                 agent="",
+                scoring_backend=(
+                    JUDGE_SCORING_BACKEND
+                    if workflow.patched("judge-scoring-boundary")
+                    else ""
+                ),
                 target=request.graph.target_repo,
-                spec_revision=criteria.source_path,
+                spec_revision=(
+                    criteria.source_path
+                    if not workflow.patched("judge-scoring-boundary")
+                    else spec_revision or criteria.source_path
+                ),
                 spec_fingerprint=criteria.source_sha256,
                 epic_workflow_id=workflow.info().workflow_id,
                 epic_run_id=workflow.info().run_id,
@@ -3268,6 +3333,11 @@ class EpicWorkflow:
                     invocation_id=lease.invocation_id,
                     tested_revision=tested_revision,
                     key_alias=lease.key_alias,
+                    route=(
+                        effective_route(judge.route, judge.agent)
+                        if workflow.patched("judge-scoring-boundary")
+                        else "gateway"
+                    ),
                 ),
                 **_JUDGE,
             )
@@ -4377,6 +4447,8 @@ class EpicWorkflow:
         # the credential travels with the CLI it authenticates.
         recovery_route = routing.route
 
+        record.launch_ordinal += 1
+
         lease = await workflow.execute_activity(
             issue_attempt_key,
             IssueKeyInput(
@@ -4388,6 +4460,25 @@ class EpicWorkflow:
                 models=list(routing.models),
                 agent=recovery_agent,
                 route=recovery_route,
+                **(
+                    {
+                        "target": graph.target_repo,
+                        "spec_revision": record.spec_revision,
+                        "spec_fingerprint": record.criteria.source_sha256,
+                        "epic_workflow_id": workflow.info().workflow_id,
+                        "epic_run_id": workflow.info().run_id,
+                        "invocation_id": (
+                            f"{workflow.info().run_id}:{node.id}:{persona}:"
+                            f"launch:{record.launch_ordinal}"
+                        ),
+                        "launch_ordinal": record.launch_ordinal,
+                        "ladder_ordinal": record.ladder_ordinal,
+                        "ladder": tuple(record.ladder),
+                        "transition_reason": rung,
+                    }
+                    if workflow.patched("spec-revision-proof")
+                    else {}
+                ),
             ),
             start_to_close_timeout=_PROXY["start_to_close_timeout"],
             retry_policy=_ISSUE_KEY_RETRIES,
@@ -4440,14 +4531,17 @@ class EpicWorkflow:
             result, _verdict = await self._verify(
                 request,
                 resolved,
-                record.criteria,
+                    record.criteria,
                 prepared,
                 record.attempt,
-                judge,
-                None,
+                    judge,
+                    None,
                 # A conflicted re-sync runs the debugger's model, and the row has
                 # to say so as much as the history does (117 US2, FR-006).
-                routing=routing,
+                    routing=routing,
+                    spec_revision=record.spec_revision
+                    if workflow.patched("judge-scoring-boundary")
+                    else None,
             )
             record.history.append(
                 AttemptRecord(
@@ -4472,7 +4566,12 @@ class EpicWorkflow:
         finally:
             # The recovery key is closed on every exit, raise included, exactly
             # once per lease (FR-007/FR-008).
-            await self._teardown(lease, termination, record.last_snapshot)
+            await self._teardown(
+                lease,
+                termination,
+                record.last_snapshot,
+                reason=record.terminal_reason,
+            )
 
     async def _reenqueue(
         self,

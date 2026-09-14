@@ -23,6 +23,7 @@ from factory.activities.agent_activities import (
     LoadPromptSourcesInput,
     PrepareWorktreeInput,
     PromptSources,
+    ProveSpecRevisionInput,
     RemoveWorktreeInput,
     ResolvePersonaInput,
     SalvageWorktreeInput,
@@ -315,6 +316,15 @@ class ConfigurableScript:
                 base_ref="9" * 40,
             )
 
+        @activity.defn(name="prove_spec_revision")
+        async def prove_spec_revision(request: ProveSpecRevisionInput):
+            from factory.workgraph.worktree import SpecRevisionProof
+
+            return SpecRevisionProof(
+                revision="9" * 40,
+                spec_fingerprint=request.criteria.source_sha256,
+            )
+
         @activity.defn(name="issue_attempt_key")
         async def issue_attempt_key(request: IssueKeyInput) -> KeyLease:
             return KeyLease(
@@ -436,7 +446,8 @@ class ConfigurableScript:
 
         return [
             validate_target_repo, resolve_graph, resolve_persona, load_prompt_sources,
-            resolve_standards, snapshot_criteria, prepare_worktree, issue_attempt_key,
+            resolve_standards, snapshot_criteria, prepare_worktree,
+            prove_spec_revision, issue_attempt_key,
             capture_attempt_evidence,
             run_agent_attempt, poll_usage, run_gates, check_output, record_verification,
             record_external_completion, teardown_attempt, salvage_worktree,

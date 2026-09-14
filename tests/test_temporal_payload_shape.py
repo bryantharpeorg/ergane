@@ -417,6 +417,11 @@ MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
     "factory.activities.agent_activities.PrepareWorktreeInput": (
         "epic_id", "node_id", "target_repo"
     ),
+    # 181 US1: kind 1 and kind 2 — the snapshot being proven and the prepared
+    # tree it must match. A default could make an unproven identity decode.
+    "factory.activities.agent_activities.ProveSpecRevisionInput": (
+        "criteria", "prepared"
+    ),
     "factory.activities.agent_activities.PromptSources": (
         "spec_text", "plan_text", "tasks_text"
     ),
@@ -739,6 +744,9 @@ MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
     "factory.workgraph.workflow.EpicStatus": ("epic_state", "nodes",),
     "factory.workgraph.workflow.NodeStatus": ("state", "attempt", "branch",),
     "factory.workgraph.worktree.PreparedWorktree": ("path", "branch", "base_ref",),
+    # 181 US1: kind 1 and kind 2 — an immutable revision and the fingerprint it
+    # was proven to contain. Either blank would invent execution provenance.
+    "factory.workgraph.worktree.SpecRevisionProof": ("revision", "spec_fingerprint"),
     "factory.activities.verify_activities.CaptureAttemptEvidenceInput": ("evidence_id", "epic_id", "node_id", "attempt", "dispatch", "worktree_path", "base_ref", "attempted_ref", "verified_ref", "gate_results",),
     "factory.attestation.models.AttemptGitEvidence": ("evidence_id", "epic_id", "node_id", "attempt", "dispatch", "base_commit", "attempted_commit", "verified_commit", "attempted_files", "verified_files", "log_tail", "log_truncated", "tests_executed", "coverage_status",),
     "factory.attestation.models.GitFileChange": ("path", "status",),}

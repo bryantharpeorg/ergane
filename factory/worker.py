@@ -112,6 +112,8 @@ ACTIVITIES = [
     agent_activities.resolve_graph,
     agent_activities.resolve_persona,
     agent_activities.prepare_worktree,
+    # 181-US1 — prove the pinned tree contains the exact snapshot before minting.
+    agent_activities.prove_spec_revision,
     agent_activities.load_prompt_sources,
     # 118 US3 — the per-attempt half of the standards read (FR-008).
     agent_activities.resolve_standards,

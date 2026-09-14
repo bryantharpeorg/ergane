@@ -362,6 +362,10 @@ class NodeRecord:
     #: the same pin and the same goalposts. `None` until a node dispatches.
     prepared: "PreparedWorktree | None" = None
     criteria: "CriteriaSet | None" = None
+    #: 181-US1: the immutable Git blob proven to contain the criteria bytes.
+    #: Empty on a recorded history that predates the proof, and never guessed
+    #: from the spec path or the worktree's moving HEAD.
+    spec_revision: str = ""
     #: 008-US2: the operator answer that un-parked this node, set the moment an
     #: answer arrives and cleared the moment the next attempt consumes it. `None`
     #: whenever the node was never parked, or was parked and expired (the

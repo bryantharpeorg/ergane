@@ -81,6 +81,7 @@ from factory.verify.factory_yaml import (
     load_factory_config,
     resolve_manifest_path,
 )
+from factory.verify.models import CriteriaSet
 from factory.workgraph import worktree as worktrees
 from factory.workgraph.adapter import (
     ATTEMPT_ARCHIVE_ENV,
@@ -118,6 +119,7 @@ from factory.env import (
 from factory.workgraph.worktree import (
     DEFAULT_FACTORY_ROOT,
     PreparedWorktree,
+    SpecRevisionProof,
     WorktreeError,
     WorktreeOwnershipError,
 )
@@ -145,6 +147,8 @@ STANDARDS_MISSING = "STANDARDS_MISSING"
 #: worktree the worker could not reach this second is the workflow's retry budget
 #: to spend, not the ladder's.
 WORKTREE_FAILED = "WORKTREE_FAILED"
+
+SPEC_REVISION_PROOF_FAILED = "SPEC_REVISION_PROOF_FAILED"
 
 #: The activity error type for a node directory that belongs to a different
 #: clone than the dispatch names (107 FR-003). Never retryable, and that is the
@@ -369,6 +373,7 @@ async def resolve_persona(request: ResolvePersonaInput) -> ResolvedPersona:
         model_alias=persona.model,
         models=[alias for alias in (persona.model, persona.fallback) if alias],
         agent=persona.agent,
+        route=persona.route,
     )
 
 
@@ -427,6 +432,29 @@ async def prepare_worktree(request: PrepareWorktreeInput) -> PreparedWorktree:
 
     _require_standards(request, prepared)
     return prepared
+
+
+@dataclass(frozen=True)
+class ProveSpecRevisionInput:
+    """The snapshot and pinned tree whose bytes must agree."""
+
+    criteria: CriteriaSet
+    prepared: PreparedWorktree
+
+
+@activity.defn
+async def prove_spec_revision(request: ProveSpecRevisionInput) -> SpecRevisionProof:
+    """Turn the pinned base into an immutable revision only after content proof."""
+    try:
+        return await asyncio.to_thread(
+            worktrees.prove_spec_revision,
+            request.prepared.path,
+            base_ref=request.prepared.base_ref,
+            spec_path=request.criteria.source_path,
+            spec_fingerprint=request.criteria.source_sha256,
+        )
+    except WorktreeError as exc:
+        raise ApplicationError(str(exc), type=SPEC_REVISION_PROOF_FAILED, non_retryable=True) from exc
 
 
 def _require_standards(
