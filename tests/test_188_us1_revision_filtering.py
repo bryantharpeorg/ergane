@@ -65,7 +65,7 @@ def test_show_subject_filters_revisions_within_one_exact_subject(tmp_path: Path)
     root = tmp_path / "evidence"
     root.mkdir()
     journal = root / "attestation.db"
-    launch_one = _launch("launch-one", 1, "first-outcome")
+    launch_one = _launch("launch-one", 1, REQUESTED_REVISION)
     launch_two = _launch("launch-two", 2, "second-outcome")
     launch_three = _launch("launch-three", 3, "third-outcome")
     for launch in (launch_one, launch_two, launch_three):
@@ -76,7 +76,7 @@ def test_show_subject_filters_revisions_within_one_exact_subject(tmp_path: Path)
 
     shown = show_subject(root, SUBJECT, revision=REQUESTED_REVISION)
 
-    assert [launch["invocation_id"] for launch in shown["launches"]] == ["launch-two"]
+    assert [launch["invocation_id"] for launch in shown["launches"]] == ["launch-one", "launch-two"]
     assert shown["latest_launch"]["invocation_id"] == "launch-two"
 
 
