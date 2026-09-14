@@ -1,0 +1,266 @@
+"""US1: the workflow freezes source provenance before it dispatches."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Any
+
+import pytest
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
+from temporalio.testing import ActivityEnvironment
+from temporalio.worker import UnsandboxedWorkflowRunner, Worker
+
+from factory.activities.verify_activities import SnapshotCriteriaInput, snapshot_criteria
+from factory.workgraph import worktree as worktrees
+from factory.workgraph.models import NodeState
+from factory.workgraph.workflow import EpicInput, EpicWorkflow
+
+from factory.activities.agent_activities import (
+    SPEC_REVISION_PROOF_FAILED,
+    PrepareWorktreeInput,
+    ProveSpecRevisionInput,
+    prepare_worktree,
+    prove_spec_revision,
+)
+from factory.workgraph.worktree import PreparedWorktree
+from tests.target_repo import build_target_repo, git
+
+EPIC = "181-frozen-execution"
+NODE = "us1"
+FEATURE = "181-frozen-execution"
+SPEC_PATH = f"specs/{FEATURE}/spec.md"
+SPEC_BYTES = (
+    b"# Frozen execution\n\n"
+    b"## User Story 1 - Freeze execution (Priority: P1)\n\n"
+    b"The execution records its frozen revision.\n\n"
+    b"**Acceptance Scenarios**\n\n"
+    b"1. **Given** exact criteria bytes **When** the dispatch is prepared "
+    b"**Then** the pinned revision contains them (US1-S1)\n"
+    b"\n## Functional Requirements\n\n"
+    b"- **FR-001**: The launch MUST record the pinned revision containing the exact criteria bytes.\n"
+)
+FINGERPRINT = hashlib.sha256(SPEC_BYTES).hexdigest()
+
+
+def criteria(source_path: str = SPEC_PATH, fingerprint: str = FINGERPRINT):
+    from factory.verify.models import CriteriaSet, Requirement
+
+    return CriteriaSet(
+        feature=FEATURE,
+        spec_ref=f"{FEATURE}:US1",
+        requirements=[Requirement(
+            key="US1",
+            kind="STORY",
+            title="Freeze execution",
+            priority="P1",
+            body="Exact bytes.",
+            scenarios=[],
+        )],
+        source_path=source_path,
+        source_sha256=fingerprint,
+        snapshotted_at="2026-09-14T00:00:00Z",
+    )
+
+
+async def prepare(repo: Path, *, factory_root: Path) -> PreparedWorktree:
+    env = ActivityEnvironment()
+    return await env.run(
+        prepare_worktree,
+        PrepareWorktreeInput(
+            epic_id=EPIC,
+            node_id=NODE,
+            target_repo=str(repo),
+        ),
+    )
+
+
+async def prove(prepared: PreparedWorktree, **overrides):
+    env = ActivityEnvironment()
+    fields = {"criteria": criteria(), "prepared": prepared}
+    fields.update(overrides)
+    from factory.activities.agent_activities import ProveSpecRevisionInput
+    return await env.run(prove_spec_revision, ProveSpecRevisionInput(**fields))
+
+
+async def run_proof_workflow(
+    repo: Path,
+    factory_root: Path,
+    env: Any,
+    *,
+    mutation: str,
+):
+    from tests.test_interpreter import (
+        PROXY_URL,
+        WORKFLOW_ID,
+        ScriptedWorld,
+        make_graph,
+        make_node,
+        passing,
+    )
+
+    script = ScriptedWorld({"us1": [passing()]}, client=env.client)
+    script.prepare_results = []
+    script.proof_requests = []
+
+    @activity.defn(name="snapshot_criteria")
+    async def observed_snapshot(request: SnapshotCriteriaInput):
+        script._node = NODE
+        script._log("snapshot_criteria", NODE)
+        script.criteria_requests.append(request)
+        return await snapshot_criteria(request)
+
+    @activity.defn(name="prepare_worktree")
+    async def observed_prepare(request: PrepareWorktreeInput):
+        script._log("prepare_worktree", request.node_id)
+        script.prepare_requests.append(request)
+        prepared = worktrees.ensure(
+            request.target_repo,
+            request.epic_id,
+            request.node_id,
+            factory_root=factory_root,
+        )
+        script.prepare_results.append(prepared)
+        if mutation:
+            spec = Path(prepared.path) / SPEC_PATH
+            if mutation == "absent":
+                spec.unlink()
+            elif mutation == "dirty":
+                spec.write_bytes(b"dirty\n")
+            elif mutation == "untracked":
+                spec.unlink()
+                git(Path(prepared.path), "rm", "--quiet", "--cached", SPEC_PATH)
+            else:
+                spec.write_bytes(b"mismatched\n")
+        return prepared
+
+    @activity.defn(name="prove_spec_revision")
+    async def observed_prove(request: ProveSpecRevisionInput):
+        script.proof_requests.append(request)
+        return await prove_spec_revision(request)
+
+    real = {
+        name
+        for name in ("snapshot_criteria", "prepare_worktree", "prove_spec_revision")
+    }
+    activities = [
+        candidate
+        for candidate in script.activities()
+        if activity._Definition.must_from_callable(candidate).name not in real
+    ] + [observed_snapshot, observed_prepare, observed_prove]
+
+    async with Worker(
+        env.client,
+        task_queue="workgraph",
+        workflows=[EpicWorkflow],
+        activities=activities,
+        workflow_runner=UnsandboxedWorkflowRunner(),
+    ):
+        graph = make_graph(
+            [make_node(NODE, "US1")],
+            feature=FEATURE,
+            specs_root="specs",
+            target_repo=str(repo),
+        )
+        handle = await env.client.start_workflow(
+            EpicWorkflow.run,
+            EpicInput(graph=graph, proxy_url=PROXY_URL),
+            id=f"{WORKFLOW_ID}-{mutation}",
+            task_queue="workgraph",
+        )
+        status = await handle.result()
+    return script, status
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    target = build_target_repo(tmp_path / "target")
+    spec = target / SPEC_PATH
+    spec.parent.mkdir(parents=True, exist_ok=True)
+    spec.write_bytes(SPEC_BYTES)
+    git(target, "add", SPEC_PATH)
+    git(target, "commit", "--quiet", "-m", "add dispatch spec")
+    return target
+
+
+@pytest.fixture
+def factory_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / ".ergane"
+    monkeypatch.setenv("ERGANE_ROOT", str(root))
+    return root
+
+
+@pytest.fixture
+async def workflow_env():
+    from temporalio.testing import WorkflowEnvironment
+
+    env = await WorkflowEnvironment.start_time_skipping()
+    yield env
+    await env.shutdown()
+
+
+async def test_matching_bytes_are_proven_at_the_pinned_revision(repo, factory_root):
+    prepared = await prepare(repo, factory_root=factory_root)
+    worktree = Path(prepared.path)
+    proof = await prove(prepared)
+
+    assert len(proof.revision) == 40
+    assert proof.spec_fingerprint == FINGERPRINT
+    blob = git(repo, "rev-parse", f"{prepared.base_ref}:{SPEC_PATH}").strip()
+    assert proof.revision == blob
+    commit = git(repo, "rev-parse", prepared.base_ref).strip()
+    assert len(commit) == 40
+    assert Path(worktree / SPEC_PATH).read_bytes() == SPEC_BYTES
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "absent",
+        "dirty",
+        "untracked",
+        "mismatch",
+    ],
+)
+async def test_source_drift_or_absence_refuses_before_issuance(repo, factory_root, mutation):
+    prepared = await prepare(repo, factory_root=factory_root)
+    worktree = Path(prepared.path)
+    spec = worktree / SPEC_PATH
+    if mutation == "absent":
+        spec.unlink()
+    elif mutation == "dirty":
+        spec.write_bytes(b"dirty\n")
+    elif mutation == "untracked":
+        spec.unlink()
+        git(worktree, "rm", "--quiet", "--cached", SPEC_PATH)
+    else:
+        spec.write_bytes(b"mismatched\n")
+
+    with pytest.raises(ApplicationError) as raised:
+        await prove(prepared)
+    assert SPEC_PATH in str(raised.value)
+    assert raised.value.type == SPEC_REVISION_PROOF_FAILED
+
+
+@pytest.mark.parametrize("mutation", ["", "absent", "dirty", "untracked", "mismatch"])
+async def test_real_workflow_proves_source_before_issuing_a_key(
+    repo, factory_root, workflow_env, monkeypatch: pytest.MonkeyPatch, mutation
+):
+    monkeypatch.chdir(repo)
+    script, status = await run_proof_workflow(
+        repo,
+        factory_root,
+        workflow_env,
+        mutation=mutation,
+    )
+
+    assert script.criteria_requests
+    if not mutation:
+        expected_blob = git(repo, "rev-parse", f"{script.prepare_results[0].base_ref}:{SPEC_PATH}").strip()
+        assert status.epic_state.value == "COMPLETED"
+        assert script.key_requests[0].spec_revision == expected_blob
+        assert script.key_requests[0].spec_revision != SPEC_PATH
+    else:
+        assert status.nodes[NODE].state == NodeState.KILLED
+        assert script.key_requests == []

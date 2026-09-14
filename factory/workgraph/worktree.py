@@ -71,6 +71,8 @@ from __future__ import annotations
 
 import json
 import os
+import hashlib
+import re
 import subprocess
 import tempfile
 import warnings
@@ -276,6 +278,14 @@ class PreparedWorktree:
     branch: str
     base_ref: str
     default_branch: str = "main"
+
+
+@dataclass(frozen=True)
+class SpecRevisionProof:
+    """The immutable blob that was proved to contain a criteria snapshot."""
+
+    revision: str
+    spec_fingerprint: str
 
 
 # Naming (R5) -----------------------------------------------------------------
@@ -1529,6 +1539,56 @@ def diff(worktree: Path | str, *, base_ref: str, limit: int = DIFF_READ_LIMIT) -
     return _clip(patch, limit)
 
 
+def prove_spec_revision(
+    worktree: Path | str,
+    *,
+    base_ref: str,
+    spec_path: str,
+    spec_fingerprint: str,
+) -> SpecRevisionProof:
+    """Prove the pinned base contains exactly the snapshotted spec bytes.
+
+    The criteria path is still useful for this drift check, but it never
+    becomes the revision. Git supplies both the pinned worktree's copy and the
+    blob at `base_ref`; only identical SHA-256 bytes and a full 40-hex blob ID
+    may be returned as provenance.
+    """
+    root = Path(worktree)
+    if not root.is_dir():
+        raise WorktreeError(f"node worktree does not exist: {root}")
+    relative = Path(spec_path)
+    if relative.is_absolute() or ".." in relative.parts:
+        raise WorktreeError(f"spec source path is not repository-relative: {spec_path}")
+
+    status = _git(
+        root, "status", "--porcelain", "--untracked-files=all", "--", str(relative)
+    ).strip()
+    if status:
+        raise WorktreeError(
+            f"spec source copy {relative} is dirty or untracked in {root}"
+        )
+
+    local = root / relative
+    try:
+        source_bytes = local.read_bytes()
+    except OSError as exc:
+        raise WorktreeError(f"spec source copy is absent: {local}") from exc
+    if hashlib.sha256(source_bytes).hexdigest() != spec_fingerprint:
+        raise WorktreeError(
+            f"spec source copy {relative} does not match the snapshotted bytes"
+        )
+
+    git_path = f"{base_ref}:{relative.as_posix()}"
+    revision = _git(root, "rev-parse", git_path).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise WorktreeError(f"revision is not a 40-hex Git object ID: {revision!r}")
+    if hashlib.sha256(_git_bytes(root, "cat-file", "-p", git_path)).hexdigest() != spec_fingerprint:
+        raise WorktreeError(
+            f"base {base_ref} does not contain the exact spec bytes at {relative}"
+        )
+    return SpecRevisionProof(revision=revision, spec_fingerprint=spec_fingerprint)
+
+
 def _clip(patch: str, limit: int) -> str:
     """Bound the patch at `limit` bytes, saying so when there was more."""
     encoded = patch.encode("utf-8")
@@ -1982,6 +2042,22 @@ def _git(
             else f"git {' '.join(args)} failed in {cwd}: {detail}"
         )
         raise WorktreeError(message, stderr=completed.stderr)
+    return completed.stdout
+
+
+def _git_bytes(cwd: Path, *args: str) -> bytes:
+    """Run one read-only git command, returning its stdout as bytes."""
+    env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"}
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(cwd), *args],
+            capture_output=True,
+            check=True,
+            env=env,
+            timeout=GIT_TIMEOUT_S,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise WorktreeError(f"git {' '.join(args)} failed in {cwd}: {exc}") from exc
     return completed.stdout
 
 

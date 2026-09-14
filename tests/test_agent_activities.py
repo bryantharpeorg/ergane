@@ -759,8 +759,9 @@ async def test_resolve_persona_snapshots_the_entry_for_a_role_no_node_names(
         # 075-US1: the entry carries the agent beside the alias, so whatever is
         # routed by it — the judge here, a rung elsewhere — cannot end up running
         # one persona's agent under another persona's model (FR-002).
-        agent=persona.agent,
-    )
+            agent=persona.agent,
+            route=persona.route,
+        )
 
 
 async def test_resolve_persona_is_read_only_and_repeatable(
