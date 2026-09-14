@@ -13,6 +13,7 @@ from temporalio.testing import ActivityEnvironment
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 
 from factory.activities.verify_activities import SnapshotCriteriaInput, snapshot_criteria
+from factory.usage.models import Termination
 from factory.workgraph import worktree as worktrees
 from factory.workgraph.models import NodeState
 from factory.workgraph.workflow import EpicInput, EpicWorkflow
@@ -28,15 +29,33 @@ from factory.workgraph.worktree import PreparedWorktree
 from factory.activities.usage_activities import (
     ERGANE_LEDGER_PATH_ENV,
     IssueKeyInput,
+    TeardownInput,
     issue_attempt_key,
+    teardown_attempt,
 )
 from factory.attestation import read_launches, read_scoring_evaluations
 from factory.usage.litellm_client import LiteLLMClient
 from factory.verify.judge import JudgeOutcome
 from tests.conftest import FakeLiteLLM
 from tests.judge_proxy import FakeJudgeProxy, verdict_json
-from tests.test_attestation_identity import LADDER
+from tests.test_attestation_identity import identity_input
+from tests.test_interpreter import (
+    KILL_SIGNAL,
+    QUESTION_BODY,
+    ScriptedWorld,
+    all_passing,
+    judge_pass,
+    make_graph,
+    make_node,
+    one_node,
+    passing,
+    questioning,
+    run_epic,
+    scored,
+    scored_world,
+)
 from tests.test_usage_activities import issue_input
+from tests.test_usage_activities import ledger_rows
 from tests.target_repo import build_target_repo, git
 
 EPIC = "181-frozen-execution"
@@ -367,3 +386,138 @@ async def test_real_judge_launch_and_evaluations_share_the_http_boundary(
     assert evaluation.tested_revision == revision
     assert evaluation.scoring_call_ordinal == 1
     assert [call.path for call in scoring_proxy.calls] == ["/chat/completions"]
+
+
+async def test_a_redelivered_teardown_advances_one_launch_once(judge_stores) -> None:
+    ledger, journal, proxy = judge_stores
+    environment = ActivityEnvironment()
+    lease = await environment.run(issue_attempt_key, identity_input())
+    proxy.add_spend_row(lease.key, prompt_tokens=3, completion_tokens=2, spend=0.02)
+    request = TeardownInput(
+        lease=lease,
+        termination=Termination.AGENT_ERROR,
+        launch_outcome="agent_error",
+        launch_reason="attempt one failed",
+    )
+    first = await environment.run(teardown_attempt, request)
+    second = await environment.run(teardown_attempt, request)
+
+    assert second.id == first.id
+    [launch] = read_launches(journal)
+    assert (launch.outcome, launch.outcome_reason) == ("agent_error", "attempt one failed")
+    assert len(ledger_rows(ledger)) == 1
+    assert len(proxy.calls_to("/key/generate")) == 1
+    assert len(proxy.rows_for(lease.key)) == 1
+
+
+async def test_ordinary_builder_and_judge_endings_reach_teardown(workflow_env) -> None:
+    script = scored_world(scored(judge_pass()), client=workflow_env.client)
+    await run_epic(workflow_env, script, graph=one_node())
+
+    builder = next(
+        request
+        for request in script.teardowns
+        if request.lease.node_id == "us1"
+        and request.lease.attempt == 1
+        and request.lease.persona == "implementer"
+    )
+    assert builder.termination == Termination.COMPLETED
+    assert builder.launch_outcome == "completed"
+    assert builder.launch_reason is None
+
+    judge_teardown = next(
+        request for request in script.teardowns if request.lease.persona == "judge"
+    )
+    assert judge_teardown.launch_outcome == "completed"
+    assert judge_teardown.launch_reason is None
+
+
+async def test_a_question_reason_is_normalized_and_bounded(workflow_env) -> None:
+    reason = "R" * 1_100
+    script = questioning(workflow_env.client, body=reason)
+    await run_epic(workflow_env, script, graph=one_node())
+
+    teardown = script.teardown_for("us1", 1)
+    assert teardown.termination == Termination.QUESTION
+    assert teardown.launch_outcome == "question"
+    assert teardown.launch_reason == reason[:1_024]
+
+
+async def test_a_kill_reaches_teardown_without_an_invented_reason(workflow_env) -> None:
+    script = ScriptedWorld(
+        all_passing(),
+        client=workflow_env.client,
+        signal_during={"us1": KILL_SIGNAL},
+        await_cancel=True,
+    )
+    await run_epic(workflow_env, script)
+
+    teardown = script.teardown_for("us1", 1)
+    assert teardown.termination == Termination.KILLED
+    assert teardown.launch_outcome == "cancelled"
+    assert teardown.launch_reason is None
+
+
+async def test_a_timeout_ending_reaches_teardown(workflow_env) -> None:
+    script = ScriptedWorld(
+        {"us1": [passing(), passing()]},
+        client=workflow_env.client,
+        heartbeat_then_block=True,
+    )
+    graph = make_graph(nodes=[make_node("us1", "US1", timeout_override_s=12)])
+    await run_epic(workflow_env, script, graph=graph)
+
+    teardown = script.teardown_for("us1", 1)
+    assert teardown.termination == Termination.TIMEOUT
+    assert teardown.launch_outcome == "timeout"
+    assert teardown.launch_reason is None
+
+
+async def test_a_pre_agent_failure_keeps_the_available_reason(
+    workflow_env,
+    monkeypatch,
+) -> None:
+    from factory.activities.agent_activities import AGENT_LAUNCH_FAILED
+    from factory.workgraph import workflow as workflow_module
+    from factory.workgraph.models import AdapterResult
+
+    original = workflow_module.EpicWorkflow._attempt
+    reason = "runner refused before its first token"
+    started: list[int] = []
+
+    async def pre_agent_once(self, record, lease, context):
+        if started:
+            return await original(self, record, lease, context)
+        started.append(context.attempt)
+        return AdapterResult(
+            termination=Termination.PRE_AGENT_FAILURE,
+            transcript_path="/tmp/example-attempt",
+            detail=reason,
+        )
+
+    monkeypatch.setattr(workflow_module.EpicWorkflow, "_attempt", pre_agent_once)
+    script = ScriptedWorld(
+        {"us1": [passing(), passing()]}, client=workflow_env.client
+    )
+    await run_epic(workflow_env, script, graph=one_node())
+
+    assert started == [1]
+    teardown = script.teardown_for("us1", 1)
+    assert teardown.termination == Termination.PRE_AGENT_FAILURE
+    assert teardown.launch_outcome == "pre_agent_failure"
+    assert teardown.launch_reason == reason
+
+
+async def test_a_landing_recovery_ending_reaches_its_own_launch(workflow_env) -> None:
+    from tests.test_interpreter import checks_failed_snapshot
+
+    script = ScriptedWorld({"us1": [passing()]}, client=workflow_env.client)
+    script.script_landing("us1", checks_failed_snapshot(), checks_failed_snapshot())
+    script.script_sync("us1", clean=True, base_ref="c0ffee")
+    await run_epic(workflow_env, script, graph=one_node())
+
+    [recovery] = [item for item in script.teardowns if item.lease.attempt == 2]
+    assert recovery.lease.persona == "implementer"
+    assert recovery.termination == Termination.COMPLETED
+    assert recovery.launch_outcome == "completed"
+    assert recovery.launch_reason is None
