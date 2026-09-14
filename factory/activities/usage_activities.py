@@ -162,7 +162,9 @@ class IssueKeyInput:
     epic_run_id: str = ""
     invocation_id: str = ""
     launch_ordinal: int = 0
-    ladder_ordinal: int = 0
+    #: 181-US2: a new first rung carries explicit zero; an absent field is the
+    #: legacy payload whose attempt number is the historical fallback.
+    ladder_ordinal: int | None = None
     ladder: tuple[RungSelection, ...] = ()
     transition_reason: str = ""
     scoring_job_id: str | None = None
@@ -345,7 +347,11 @@ async def issue_attempt_key(request: IssueKeyInput) -> KeyLease:
                 epic_run_id=request.epic_run_id,
                 node_id=request.node_id,
                 invocation_id=request.invocation_id,
-                ladder_ordinal=request.ladder_ordinal or request.attempt,
+                ladder_ordinal=(
+                    request.ladder_ordinal
+                    if request.ladder_ordinal is not None
+                    else request.attempt
+                ),
                 launch_ordinal=request.launch_ordinal,
                 phase=(
                     "builder"

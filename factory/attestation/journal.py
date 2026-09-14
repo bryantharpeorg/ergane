@@ -18,6 +18,38 @@ DEFAULT_JOURNAL_PATH = ".factory/attestation.db"
 FACTORY_JOURNAL_PATH_ENV = "FACTORY_ATTESTATION_DB"
 ERGANE_JOURNAL_PATH_ENV = "ERGANE_ATTESTATION_DB"
 
+_FROZEN_LAUNCH_FIELDS = (
+    "target",
+    "spec_revision",
+    "spec_fingerprint",
+    "epic_id",
+    "epic_workflow_id",
+    "epic_run_id",
+    "node_id",
+    "ladder_ordinal",
+    "launch_ordinal",
+    "phase",
+    "form",
+    "scoring_job_id",
+    "scoring_call_ordinal",
+    "delivery_id",
+    "key_alias",
+    "actual_rung",
+    "ladder",
+    "transition_reason",
+)
+
+_OBSERVATION_FACTS = (
+    "serving_model",
+    "model_alias",
+    "prompt_tokens",
+    "completion_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "request_count",
+    "spend_usd",
+)
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS launches (
@@ -151,32 +183,32 @@ def _selection(value: str) -> RungSelection:
 
 
 def record_launch(path: str | Path, record: LaunchRecord) -> LaunchRecord:
-    """Upsert one invocation, preserving its identity across activity retries."""
+    """Insert one invocation or refuse an identity conflict across retries."""
     if not record.invocation_id:
         raise ValueError("launch identity is absent")
     with connect(path) as connection:
+        connection.row_factory = sqlite3.Row
         connection.execute("BEGIN IMMEDIATE")
-        previous = connection.execute(
-            "SELECT usage_id, outcome, outcome_reason, key_alias FROM launches"
-            " WHERE invocation_id = ?",
+        row = connection.execute(
+            "SELECT * FROM launches WHERE invocation_id = ?",
             (record.invocation_id,),
         ).fetchone()
-        if previous is not None:
-            usage_id = record.usage_id if record.usage_id is not None else previous[0]
-            outcome = record.outcome if record.outcome is not None else previous[1]
-            outcome_reason = (
-                record.outcome_reason if record.outcome_reason is not None else previous[2]
-            )
-            key_alias = record.key_alias or previous[3]
-            record = LaunchRecord(
-                **{
-                    **{field.name: getattr(record, field.name) for field in record.__dataclass_fields__.values()},
-                    "usage_id": usage_id,
-                    "outcome": outcome,
-                    "outcome_reason": outcome_reason,
-                    "key_alias": key_alias,
-                }
-            )
+        if row is not None:
+            previous = _launch_from_row(row)
+            incoming = _launch_values(record)
+            stored = _launch_values(previous)
+            conflicts = [
+                name
+                for name in _FROZEN_LAUNCH_FIELDS
+                if _canonical(incoming[name]) != _canonical(stored[name])
+            ]
+            if conflicts:
+                raise ValueError(
+                    "launch identity conflict for "
+                    f"{record.invocation_id}: {', '.join(conflicts)}"
+                )
+            connection.commit()
+            return previous
         values = {
             **{field.name: getattr(record, field.name) for field in record.__dataclass_fields__.values()},
             "actual_rung": _selection_json(record.actual_rung),
@@ -185,19 +217,51 @@ def record_launch(path: str | Path, record: LaunchRecord) -> LaunchRecord:
         columns = tuple(values)
         connection.execute(
             f"INSERT INTO launches ({', '.join(columns)}) VALUES "
-            f"({', '.join(':' + name for name in columns)}) "
-            "ON CONFLICT(invocation_id) DO UPDATE SET "
-            + ", ".join(f"{name} = excluded.{name}" for name in columns if name != "invocation_id"),
+            f"({', '.join(':' + name for name in columns)})",
             values,
         )
         connection.commit()
     return record
 
 
+def _launch_values(record: LaunchRecord) -> dict[str, object]:
+    return {
+        **{field.name: getattr(record, field.name) for field in record.__dataclass_fields__.values()},
+        "actual_rung": _selection_json(record.actual_rung),
+        "ladder": json.dumps([_selection_json(item) for item in record.ladder]),
+    }
+
+
+def _canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def _launch_from_row(row: sqlite3.Row) -> LaunchRecord:
+    data = dict(row)
+    data["actual_rung"] = _selection(data.pop("actual_rung"))
+    data["ladder"] = tuple(_selection(item) for item in json.loads(data.pop("ladder")))
+    return LaunchRecord(**data)
+
+
 def link_usage(path: str | Path, invocation_id: str, usage_id: int | None) -> None:
-    """Attach usage to an existing launch without rewriting identity facts."""
+    """Attach one usage to an existing launch; never erase or move its link."""
     with connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
+        previous = connection.execute(
+            "SELECT usage_id FROM launches WHERE invocation_id = ?",
+            (invocation_id,),
+        ).fetchone()
+        if previous is None:
+            connection.commit()
+            return
+        if previous[0] is not None:
+            if usage_id is None or usage_id == previous[0]:
+                connection.commit()
+                return
+            raise ValueError(
+                f"usage link conflict for {invocation_id}: "
+                f"{previous[0]} is already linked"
+            )
         connection.execute(
             "UPDATE launches SET usage_id = ? WHERE invocation_id = ?",
             (usage_id, invocation_id),
@@ -208,9 +272,31 @@ def link_usage(path: str | Path, invocation_id: str, usage_id: int | None) -> No
 def set_launch_outcome(
     path: str | Path, invocation_id: str, outcome: str, reason: str | None
 ) -> None:
-    """Record a lifecycle ending without rewriting frozen launch facts."""
+    """Record one ending and never erase an already known ending detail."""
     with connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
+        previous = connection.execute(
+            "SELECT outcome, outcome_reason FROM launches WHERE invocation_id = ?",
+            (invocation_id,),
+        ).fetchone()
+        if previous is None:
+            connection.commit()
+            return
+        if previous[0] is not None:
+            if previous[0] != outcome:
+                raise ValueError(
+                    f"launch outcome conflict for {invocation_id}: "
+                    f"{previous[0]} is already recorded"
+                )
+            if reason is None or previous[1] is not None:
+                connection.commit()
+                return
+            connection.execute(
+                "UPDATE launches SET outcome_reason = ? WHERE invocation_id = ?",
+                (reason, invocation_id),
+            )
+            connection.commit()
+            return
         connection.execute(
             "UPDATE launches SET outcome = ?, outcome_reason = ? WHERE invocation_id = ?",
             (outcome, reason, invocation_id),
@@ -241,22 +327,73 @@ def read_launches(path: str | Path) -> tuple[LaunchRecord, ...]:
 
 
 def record_usage_observation(path: str | Path, record: UsageObservation) -> UsageObservation:
-    """Persist one source row by its immutable source identity."""
+    """Persist one source row without moving its immutable identity."""
     with connect(path) as connection:
+        connection.row_factory = sqlite3.Row
         connection.execute("BEGIN IMMEDIATE")
         values = {
             **{field.name: getattr(record, field.name) for field in record.__dataclass_fields__.values()}
         }
+        row = connection.execute(
+            "SELECT * FROM usage_observations WHERE source_id = ?",
+            (record.source_id,),
+        ).fetchone()
+        if row is not None:
+            previous = UsageObservation(**dict(row))
+            if (
+                previous.invocation_id != record.invocation_id
+                or previous.source != record.source
+            ):
+                raise ValueError(
+                    "usage observation ownership conflict for "
+                    f"{record.source_id}"
+                )
+            conflicts = [
+                name
+                for name in _OBSERVATION_FACTS
+                if getattr(previous, name) is not None
+                and getattr(previous, name) != getattr(record, name)
+            ]
+            if conflicts:
+                raise ValueError(
+                    "usage observation fact conflict for "
+                    f"{record.source_id}: {', '.join(conflicts)}"
+                )
+            enrichments = {
+                name
+                for name in _OBSERVATION_FACTS
+                if getattr(previous, name) is None
+                and getattr(record, name) is not None
+            }
+            if not enrichments:
+                connection.commit()
+                return previous
+            columns = tuple(name for name in values if name != "id")
+            connection.execute(
+                f"INSERT INTO usage_observations ({', '.join(columns)}) VALUES "
+                f"({', '.join(':' + name for name in columns)}) "
+                "ON CONFLICT(source_id) DO UPDATE SET "
+                + ", ".join(
+                    f"{name} = excluded.{name}"
+                    for name in columns
+                    if name in enrichments
+                ),
+                values,
+            )
+            row = connection.execute(
+                "SELECT * FROM usage_observations WHERE source_id = ?",
+                (record.source_id,),
+            ).fetchone()
+            connection.commit()
+            return UsageObservation(**dict(row))
         columns = tuple(name for name in values if name != "id")
         connection.execute(
             f"INSERT INTO usage_observations ({', '.join(columns)}) VALUES "
-            f"({', '.join(':' + name for name in columns)}) "
-            "ON CONFLICT(source_id) DO UPDATE SET "
-            + ", ".join(f"{name} = excluded.{name}" for name in columns if name != "source_id"),
+            f"({', '.join(':' + name for name in columns)})",
             values,
         )
         row = connection.execute(
-            "SELECT id FROM usage_observations WHERE source_id = ?",
+            "SELECT * FROM usage_observations WHERE source_id = ?",
             (record.source_id,),
         ).fetchone()
         connection.commit()
