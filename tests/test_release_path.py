@@ -207,7 +207,22 @@ if [ "$NAME" != "ergane-cli" ]; then
     exit 1
 fi
 
-if ! unzip -l "$WHEEL" | grep -q 'factory/personas.yaml'; then
+set +e
+LISTING=$(unzip -l "$WHEEL")
+LISTING_STATUS=$?
+set -e
+if [ "$LISTING_STATUS" -ne 0 ]; then
+    echo "VALIDATION-FAIL: unable to read wheel listing (unzip status $LISTING_STATUS)"
+    exit 1
+fi
+MEMBER_FOUND=0
+while IFS= read -r LISTING_LINE || [ -n "$LISTING_LINE" ]; do
+    ARCHIVE_MEMBER="${LISTING_LINE##* }"
+    if [ "$ARCHIVE_MEMBER" = "factory/personas.yaml" ]; then
+        MEMBER_FOUND=1
+    fi
+done <<<"$LISTING"
+if [ "$MEMBER_FOUND" -ne 1 ]; then
     echo "VALIDATION-FAIL: personas.yaml missing from wheel"
     exit 1
 fi
