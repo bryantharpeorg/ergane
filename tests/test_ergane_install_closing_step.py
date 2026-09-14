@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -424,6 +425,43 @@ def test_closing_step_seam_capture_transcript(
 
     # Registry file unchanged.
     assert not registry_path.exists() or registry_path.read_bytes() == b""
+
+
+def test_residue_assertion_names_a_survivor_left_by_the_closing_step(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    config_path: Path,
+    target_repo: Path,
+    stub_install_seams: dict[str, Any],
+) -> None:
+    """A new specs directory left by the exercised seam fails and is named."""
+    temp_root = tmp_path / "controlled-temp-root"
+    temp_root.mkdir()
+    before = _ergane_residue(temp_root)
+    leaked = temp_root / "leaked-ergane"
+
+    class _LeakingTemporaryDirectory(tempfile.TemporaryDirectory):
+        def __exit__(self, *args: object) -> None:
+            super().__exit__(*args)
+            leaked.mkdir()
+            (leaked / "specs").mkdir()
+
+    monkeypatch.setenv("TMPDIR", str(temp_root))
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", _LeakingTemporaryDirectory)
+    prompter = install_module._FilePrompter([*_GATEWAY_ANSWERS, "y"])
+
+    _run_install(monkeypatch, config_path, prompter, "--engine", "none")
+    after = _ergane_residue(temp_root)
+    assert stub_install_seams["schedule_calls"] == []
+    assert stub_install_seams["register_calls"] == []
+    assert stub_install_seams["registry_register_calls"] == []
+
+    with pytest.raises(AssertionError, match=re.escape(str(leaked))):
+        _assert_no_new_ergane_residue(before, after)
+    assert leaked in after
+    assert leaked.is_dir()
+    assert (leaked / "specs").is_dir()
 
 
 # ---------------------------------------------------------------------------
