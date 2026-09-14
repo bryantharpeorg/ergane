@@ -322,6 +322,41 @@ def _run_install(
     return _invoke(["install", *argv])
 
 
+def _ergane_residue(temp_root: Path) -> frozenset[Path]:
+    """Return the identities of Ergane-named temporary specs directories."""
+    return frozenset(
+        path
+        for path in temp_root.iterdir()
+        if path.is_dir() and "ergane" in path.name.lower() and (path / "specs").is_dir()
+    )
+
+
+def _assert_no_new_ergane_residue(before: frozenset[Path], after: frozenset[Path]) -> None:
+    """Fail only for identities that the measured invocation newly created."""
+    new_residue = after - before
+    assert not new_residue, "new Ergane temporary residue: " + ", ".join(
+        sorted(str(path) for path in new_residue)
+    )
+
+
+def test_residue_assertion_ignores_a_pre_existing_ergane_directory(
+    tmp_path: Path,
+) -> None:
+    """A matching directory from before the measurement is not residue."""
+    temp_root = tmp_path / "controlled-temp-root"
+    pre_existing = temp_root / "pre-existing-ergane"
+    pre_existing.mkdir(parents=True)
+    (pre_existing / "specs").mkdir()
+
+    before = _ergane_residue(temp_root)
+    after = _ergane_residue(temp_root)
+
+    _assert_no_new_ergane_residue(before, after)
+    assert before == after == {pre_existing}
+    assert pre_existing.is_dir()
+    assert (pre_existing / "specs").is_dir()
+
+
 # ---------------------------------------------------------------------------
 # T045: seam capture of the full closing-step transcript
 # ---------------------------------------------------------------------------
@@ -434,9 +469,23 @@ def test_closing_step_creates_no_schedule_no_registry_row_no_residue(
 ) -> None:
     """T047 [US6-S1]: the demonstration touches no shared infrastructure."""
     registry_before = registry_path.read_bytes() if registry_path.exists() else b""
+    temp_root = tmp_path / "controlled-temp-root"
+    pre_existing = temp_root / "pre-existing-ergane"
+    pre_existing.mkdir(parents=True)
+    (pre_existing / "specs").mkdir()
+    before = _ergane_residue(temp_root)
+
     prompter = install_module._FilePrompter([*_GATEWAY_ANSWERS, "y"])
 
+    monkeypatch.setenv("TMPDIR", str(temp_root))
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
     _run_install(monkeypatch, config_path, prompter, "--engine", "none")
+
+    after = _ergane_residue(temp_root)
+    _assert_no_new_ergane_residue(before, after)
+    assert pre_existing in after
+    assert pre_existing.is_dir()
+    assert (pre_existing / "specs").is_dir()
 
     assert stub_install_seams["schedule_calls"] == []
     assert stub_install_seams["register_calls"] == []
@@ -444,21 +493,6 @@ def test_closing_step_creates_no_schedule_no_registry_row_no_residue(
 
     registry_after = registry_path.read_bytes() if registry_path.exists() else b""
     assert registry_after == registry_before
-
-    # No leftover temp directory: the one created by the closing step is gone.
-    temp_root = tmp_path / "controlled-temp-root"
-    pre_existing = temp_root / "pre-existing-ergane"
-    pre_existing.mkdir(parents=True)
-    (pre_existing / "specs").mkdir()
-
-    monkeypatch.setenv("TMPDIR", str(temp_root))
-    monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
-    _run_install(monkeypatch, config_path, prompter, "--engine", "none")
-
-    tmp_dirs = [p for p in temp_root.iterdir() if p.is_dir() and "ergane" in p.name.lower()]
-    assert all(not (p / "specs").is_dir() for p in tmp_dirs)
-    assert pre_existing.is_dir()
-    assert (pre_existing / "specs").is_dir()
 
 
 # ---------------------------------------------------------------------------
