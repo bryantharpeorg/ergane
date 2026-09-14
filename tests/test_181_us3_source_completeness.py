@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,62 @@ def usage_record(**overrides: Any) -> UsageRecord:
         "cost_basis": "proxy_estimate",
     }
     return UsageRecord(**{**defaults, **overrides})
+
+
+SCHEMA_V2_DDL = """
+CREATE TABLE schema_version (version INTEGER NOT NULL);
+CREATE TABLE usage_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    epic_id TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    persona TEXT NOT NULL,
+    spec_ref TEXT NOT NULL,
+    key_alias TEXT NOT NULL UNIQUE,
+    prompt_tokens INTEGER,
+    completion_tokens INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    request_count INTEGER,
+    spend_usd REAL,
+    final_usage_confirmed INTEGER NOT NULL,
+    termination TEXT NOT NULL,
+    issued_at TEXT NOT NULL,
+    torn_down_at TEXT NOT NULL
+);
+INSERT INTO schema_version (version) VALUES (2);
+INSERT INTO usage_records (
+    epic_id,node_id,attempt,persona,spec_ref,key_alias,prompt_tokens,
+    completion_tokens,request_count,spend_usd,final_usage_confirmed,termination,
+    issued_at,torn_down_at
+) VALUES (
+    'epic-181','us3',1,'implementer','181:US3','epic-181:us3:legacy',NULL,
+    12,3,0.25,1,'completed','2026-09-14T00:00:00Z','2026-09-14T00:01:00Z'
+);
+"""
+
+
+def test_populated_schema_v2_reads_bytes_unchanged_with_historical_interpretation(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "schema-v2.db"
+    connection = sqlite3.connect(path)
+    connection.executescript(SCHEMA_V2_DDL)
+    connection.close()
+    before = path.read_bytes()
+
+    evidence = read_usage_evidence(path)
+
+    assert len(evidence) == 1
+    assert evidence[0].invocation_id is None
+    assert evidence[0].usage_source == "legacy"
+    assert evidence[0].usage_status == "legacy"
+    assert evidence[0].metrics["completion_tokens"].value == 12
+    assert evidence[0].metrics["completion_tokens"].complete is True
+    assert evidence[0].metrics["prompt_tokens"].value is None
+    assert evidence[0].metrics["prompt_tokens"].complete is False
+    assert evidence[0].complete_total is None
+    assert path.read_bytes() == before
 
 
 def write_gateway_rows(path: Path) -> tuple[UsageRecord, UsageRecord]:
@@ -146,3 +203,55 @@ def test_partial_and_complete_codex_rows_stay_separate_from_gateway(tmp_path: Pa
     assert gateway_row.usage_status == "complete"
     assert gateway_row.complete_token_total == 150
     assert gateway_row.complete_total == pytest.approx(0.2)
+
+
+def test_mixed_legacy_and_current_rows_have_no_guessed_join(tmp_path: Path) -> None:
+    path = tmp_path / "mixed-legacy-and-current.db"
+    legacy = usage_record(
+        key_alias="epic-181:us3:legacy",
+        completion_tokens=12,
+        request_count=3,
+        spend_usd=0.25,
+        usage_source="legacy",
+        usage_status="legacy",
+        cost_basis="unknown",
+    )
+    current = usage_record(
+        key_alias="epic-181:us3:current",
+        prompt_tokens=100,
+        completion_tokens=50,
+    )
+    codex = CodexUsageRecord(
+        key_alias="epic-181:us3:legacy",
+        input_tokens=80,
+        cached_input_tokens=None,
+        output_tokens=40,
+        reasoning_output_tokens=None,
+        source="codex_cli",
+        complete=False,
+    )
+    with connect(path) as connection:
+        upsert_record(connection, legacy)
+        upsert_record(connection, current)
+        upsert_codex_usage(connection, codex)
+
+    evidence = {item.key_alias: item for item in read_usage_evidence(path)}
+
+    assert evidence[legacy.key_alias].invocation_id is None
+    assert evidence[legacy.key_alias].usage_source == "legacy"
+    assert evidence[legacy.key_alias].usage_status == "legacy"
+    assert evidence[legacy.key_alias].metrics["completion_tokens"].value == 12
+    assert evidence[legacy.key_alias].metrics["completion_tokens"].complete is True
+    assert evidence[legacy.key_alias].complete_token_total is None
+    assert evidence[current.key_alias].invocation_id is None
+    assert evidence[current.key_alias].usage_source == "gateway"
+    assert evidence[current.key_alias].usage_status == "complete"
+    assert evidence[current.key_alias].complete_token_total == 150
+    assert evidence[codex.key_alias].invocation_id is None
+    assert evidence[codex.key_alias].usage_source == "codex_cli"
+    assert evidence[codex.key_alias].usage_status == "partial"
+    assert evidence[codex.key_alias].metrics["prompt_tokens"].value == 80
+    assert evidence[codex.key_alias].metrics["completion_tokens"].value == 40
+    assert evidence[codex.key_alias].metrics["prompt_tokens"].complete is False
+    assert evidence[codex.key_alias].metrics["completion_tokens"].complete is False
+    assert evidence[codex.key_alias].complete_token_total is None

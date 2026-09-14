@@ -125,14 +125,14 @@ def read_usage_evidence(path: str | Path) -> tuple[UsageEvidence, ...]:
     return tuple(evidence)
 
 
-def _codex_by_alias(connection: sqlite3.Connection) -> list[UsageEvidence]:
+def _codex_by_alias(connection: sqlite3.Connection) -> tuple[UsageEvidence, ...]:
     tables = {
         row[0]
         for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
     if "codex_usage_evidence" not in tables:
         return []
-    result: list[UsageEvidence] = []
+    result: dict[int, UsageEvidence] = {}
     for row in connection.execute("SELECT * FROM codex_usage_evidence").fetchall():
         metrics = {
             "prompt_tokens": MetricEvidence(
@@ -151,7 +151,7 @@ def _codex_by_alias(connection: sqlite3.Connection) -> list[UsageEvidence]:
             "request_count": MetricEvidence(None, False, "unavailable"),
             "spend_usd": MetricEvidence(None, False, "unavailable"),
         }
-        result.append(
+        result[row["id"]] = (
             UsageEvidence(
                 usage_id=row["id"],
                 invocation_id=None,
@@ -165,7 +165,7 @@ def _codex_by_alias(connection: sqlite3.Connection) -> list[UsageEvidence]:
                 source_is_current=True,
             )
         )
-    return result
+    return tuple(result.values())
 
 
 def _metrics(row: sqlite3.Row, *, status: str) -> dict[str, MetricEvidence]:
