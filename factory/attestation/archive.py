@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
 
-from factory.attestation.journal import connect_readonly, read_launches, read_scoring_evaluations
+from factory.attestation.journal import read_launches, read_scoring_evaluations
 from factory.attestation.attachments import read_attachment_content, read_attachment_events
 from factory.attestation.usage import read_usage_evidence
 from factory.verify.models import ArtifactType, GateArtifact, VerificationResult
@@ -153,45 +153,46 @@ def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[
     if not root.is_dir():
         raise PacketError(f"missing evidence root: {root}")
     journal = _require_file(root / "attestation.db", "attestation journal")
-    with closing(connect_readonly(journal)) as connection:
-        connection.row_factory = sqlite3.Row
-        launches = [
-            dict(row)
-            for row in connection.execute(
-                "SELECT * FROM launches WHERE target = ? AND epic_id = ? AND node_id = ?"
-                " ORDER BY launch_ordinal",
-                (parsed.target, parsed.epic_id, parsed.node_id),
-            )
-        ]
-        alias_prefix = f"{parsed.epic_id}:{parsed.node_id}:"
-        evaluations = [
-            dict(row)
-            for row in connection.execute(
-                "SELECT payload FROM evidence_records ORDER BY evidence_id"
-            )
-        ]
-        evaluations = [
-            row
-            for row in evaluations
-            if str(json.loads(row["payload"]).get("key_alias", "")).startswith(alias_prefix)
-        ]
+    launches = [dataclasses.asdict(record) for record in read_launches(journal)]
+    selected_launches = _selected_launches(launches, parsed)
+    evaluations = _selected_evaluations(
+        read_scoring_evaluations(journal), selected_launches
+    )
     if not launches:
         raise PacketError(f"no subject {subject}")
     if revision is None and len(launches) > 1:
         raise PacketError("ambiguous subject; pass an explicit revision")
     if revision is not None:
         selected = []
-        invocation_ids = {launch["invocation_id"] for launch in launches}
-        payloads = [json.loads(item["payload"]) for item in evaluations]
-        for launch in launches:
-            if launch["outcome"] == revision or (
-                launch["invocation_id"] in invocation_ids
-                and any(payload.get("tested_revision") == revision for payload in payloads)
+        payloads = evaluations
+        for launch in selected_launches:
+            if launch["outcome"] == revision or any(
+                payload.get("tested_revision") == revision for payload in payloads
             ):
                 selected.append(launch)
         if not selected:
             raise PacketError(f"revision {revision} not found")
-    return {"subject": subject, "launches": launches, "latest_launch": launches[-1], "revision": revision}
+    return {"subject": subject, "launches": selected_launches, "latest_launch": selected_launches[-1], "revision": revision}
+
+
+def _selected_launches(launches: Sequence[dict[str, object]], subject: Subject) -> list[dict[str, object]]:
+    return [
+        launch for launch in launches
+        if launch.get("target") == subject.target
+        and launch.get("epic_id") == subject.epic_id
+        and launch.get("node_id") == subject.node_id
+    ]
+
+
+def _selected_evaluations(
+    records: Sequence[object], launches: Sequence[dict[str, object]]
+) -> list[dict[str, object]]:
+    invocation_ids = {str(launch.get("invocation_id")) for launch in launches}
+    return [
+        dataclasses.asdict(record)
+        for record in records
+        if record.invocation_id in invocation_ids
+    ]
 
 
 def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -> tuple[GateArtifact, ...]:
@@ -368,14 +369,7 @@ def export_packet(
     journal = _require_file(root / "attestation.db", "attestation journal")
     verification_path = root / "verification.db"
     launches = [dataclasses.asdict(record) for record in read_launches(journal)]
-    if not launches:
-        raise PacketError(f"no subject {subject}")
-    selected_launches = [
-        launch for launch in launches
-        if _safe_target(str(launch.get("target"))) == _safe_target(parsed.target)
-        and launch.get("epic_id") == parsed.epic_id
-        and launch.get("node_id") == parsed.node_id
-    ]
+    selected_launches = _selected_launches(launches, parsed)
     if not selected_launches:
         raise PacketError(f"no subject {subject}")
     subject_launch = selected_launches[0]
@@ -391,12 +385,7 @@ def export_packet(
         results = ()
 
     records = read_scoring_evaluations(journal)
-    alias_prefix = f"{parsed.epic_id}:{parsed.node_id}:"
-    evaluations = [
-        dataclasses.asdict(record)
-        for record in records
-        if record.key_alias.startswith(alias_prefix)
-    ]
+    evaluations = _selected_evaluations(records, selected_launches)
     identities = tuple(Identity(*selector) for selector in selectors)
     if len(set(identities)) != len(identities):
         raise PacketError("duplicate artifact selection")

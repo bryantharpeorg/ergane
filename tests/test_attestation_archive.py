@@ -159,6 +159,14 @@ def _write(root: Path) -> None:
         ))
     record_launch(journal, _launch_record(invocation="builder-1", ordinal=1, outcome="failed"))
     record_launch(journal, _launch_record(invocation="builder-2", ordinal=2, outcome="succeeded"))
+    record_launch(journal, _judge_launch_record(
+        invocation="judge-1", target="org/repo", node_id="US3",
+        key_alias="167:US3:1:judge",
+    ))
+    record_launch(journal, _judge_launch_record(
+        invocation="judge-2", target="org/repo", node_id="US3",
+        key_alias="167:US3:2:judge",
+    ))
     record_scoring_evaluation(journal, _evaluation("judge-1", 1, "parse_error"))
     record_scoring_evaluation(journal, _evaluation("judge-2", 2, "valid"))
     _usage(root / "usage.db", "US3", 1, "partial")
@@ -253,8 +261,8 @@ def test_colliding_raw_targets_export_and_verify_in_isolation(tmp_path: Path) ->
             manifest = contents["manifest.json"].decode()
             assert own in report
             assert other not in report and other not in manifest
-            assert f"USAGE_{target.replace('/', '_').upper()}" in report
-            assert f"USAGE_{targets[1 - target_index].replace('/', '_').upper()}" not in report
+            assert f"{target}:167:US3:1:builder" in report
+            assert f"{targets[1 - target_index]}:167:US3:1:builder" not in report
             shutil.move(packets[target_index], relocated / packets[target_index].name)
             assert verify_packet(relocated / packets[target_index].name, strict=True)["subject"] == f"{target}:167/US3"
 
