@@ -195,6 +195,19 @@ def _selected_evaluations(
     ]
 
 
+def _unattributed_evaluations(
+    records: Sequence[object], launches: Sequence[dict[str, object]]
+) -> list[dict[str, object]]:
+    selected = _selected_evaluations(records, launches)
+    selected_ids = {str(evaluation.get("invocation_id")) for evaluation in selected}
+    aliases = {str(launch.get("key_alias")) for launch in launches if launch.get("key_alias")}
+    return [
+        dataclasses.asdict(record)
+        for record in records
+        if record.invocation_id not in selected_ids and record.key_alias in aliases
+    ]
+
+
 def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -> tuple[GateArtifact, ...]:
     found = [
         artifact
@@ -317,12 +330,24 @@ def _usage_rows(root: Path, launches: Sequence[dict[str, object]]) -> list[dict[
     ]
 
 
-def _report(root: Path, subject: Subject, results: Sequence[VerificationResult], launches: Sequence[dict[str, object]], evaluations: Sequence[dict[str, object]], completeness: Sequence[Item]) -> str:
+def _report(
+    root: Path, subject: Subject, results: Sequence[VerificationResult],
+    launches: Sequence[dict[str, object]], evaluations: Sequence[dict[str, object]],
+    completeness: Sequence[Item],
+    unattributed_evaluations: Sequence[dict[str, object]] = (),
+) -> str:
     lines = [f"# Attestation: {html.escape(subject.value)}", ""]
     for launch in launches:
         lines.extend([
             f"- launch `{_redact(launch.get('invocation_id'))}`: outcome `{_redact(launch.get('outcome'))}`",
         ])
+    if unattributed_evaluations:
+        lines.extend(["", "## Missing evidence", ""])
+        for evaluation in unattributed_evaluations:
+            lines.append(
+                f"- judge evaluation `{_redact(evaluation.get('evaluation_id'))}`: "
+                "unattributed — no selected launch"
+            )
     lines.extend(["", "## Judge history", ""])
     for evaluation in evaluations:
         lines.append(f"- `{_redact(evaluation.get('evaluation_id'))}` status `{_redact(evaluation.get('status'))}`: {_redact(evaluation.get('feedback'))}")
@@ -456,7 +481,11 @@ def export_packet(
         item.identity.key(): {"status": item.status, "reason": item.reason}
         for item in items
     }
-    report = _report(root, parsed, results, selected_launches, evaluations, items).encode("utf-8")
+    unattributed_evaluations = _unattributed_evaluations(records, selected_launches)
+    report = _report(
+        root, parsed, results, selected_launches, evaluations, items,
+        unattributed_evaluations,
+    ).encode("utf-8")
     attachment_lines = [
         f"- `{_redact(attachment.delivery_id)}` category `{_redact(attachment.category)}`"
         f" relationship `{_redact(attachment.relationship)}` tested `{_redact(attachment.tested_revision)}`"

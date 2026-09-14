@@ -274,6 +274,7 @@ def test_orphan_evidence_is_named_and_repeated_calls_remain_ordered(tmp_path: Pa
     orphan = dataclasses.replace(
         _evaluation("judge-orphan", 20, "valid"),
         evaluation_id="eval-orphan", feedback="ORPHAN_FEEDBACK",
+        key_alias="167:US3:1:judge",
     )
     record_scoring_evaluation(journal, orphan)
     record_scoring_evaluation(journal, dataclasses.replace(
