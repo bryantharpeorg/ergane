@@ -267,6 +267,36 @@ def test_colliding_raw_targets_export_and_verify_in_isolation(tmp_path: Path) ->
             assert verify_packet(relocated / packets[target_index].name, strict=True)["subject"] == f"{target}:167/US3"
 
 
+def test_orphan_evidence_is_named_and_repeated_calls_remain_ordered(tmp_path: Path) -> None:
+    root = tmp_path / "evidence"
+    _write(root)
+    journal = root / "attestation.db"
+    orphan = dataclasses.replace(
+        _evaluation("judge-orphan", 20, "valid"),
+        evaluation_id="eval-orphan", feedback="ORPHAN_FEEDBACK",
+    )
+    record_scoring_evaluation(journal, orphan)
+    record_scoring_evaluation(journal, dataclasses.replace(
+        _evaluation("judge-1", 10, "valid"),
+        evaluation_id="eval-first-call", feedback="SAME_CALL_FEEDBACK",
+    ))
+    record_scoring_evaluation(journal, dataclasses.replace(
+        _evaluation("judge-1", 11, "valid"),
+        evaluation_id="eval-second-call", feedback="SAME_CALL_FEEDBACK",
+    ))
+    output = root / "repeated.zip"
+    export_packet(root, SUBJECT, output=output, selectors=(_selector(2),))
+    report = _read_zip(output)[1]["report.md"].decode()
+    evaluation_lines = [
+        line for line in report.splitlines() if line.startswith("- `eval-")
+    ]
+    evaluation_ids = [line.split("`")[1] for line in evaluation_lines]
+    assert evaluation_ids == ["eval-1", "eval-2", "eval-first-call", "eval-second-call"]
+    assert report.count("SAME_CALL_FEEDBACK") == 2
+    assert "ORPHAN_FEEDBACK" not in report
+    assert "eval-orphan" in report and "unattributed" in report
+
+
 def test_export_contains_manifest_report_exact_bytes_and_offline_verifies(tmp_path: Path) -> None:
     root = tmp_path / "evidence"
     _write(root)
