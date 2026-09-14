@@ -8,6 +8,7 @@ depends_on_landed:
   - 180-subscription-ownership-reaches-every-release-boundary
   - 181-an-audit-packet-keeps-one-frozen-execution
   - 186-the-local-gate-measures-only-its-own-residue
+  - 188-a-revision-selects-only-its-own-launches
 ---
 
 # Feature Specification: the 0.6.0 release has one declared identity
@@ -33,7 +34,7 @@ required before a future release can restore that claim.
 
 This ready spec remains blocked on continuation 180, held 161
 subscription-deployment qualification, and 167's audit packets through
-immutable continuation 181. It does not ready or dispatch held 161, name a
+immutable continuations 181 and 188. It does not ready or dispatch held 161, name a
 private pilot, use a managed account, answer an escalation, promote
 `main`, create or push `v0.6.0`, publish a package, or alter a live engine.
 Those are separate operator actions and qualifications. A landed story here is
