@@ -6,11 +6,23 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from factory.workgraph.codex_credential import (
     CredentialDeclaration,
+    CredentialMode,
+    CredentialReadiness,
+    CredentialReadinessState,
+    CodexCredential,
     validate_codex_credential,
 )
 from factory.workgraph.credential_status import (
+    CredentialCheck,
+    CredentialCode,
+    CredentialQualification,
+    CredentialRoute,
+    CredentialRunner,
+    CredentialStatus,
     credential_status,
     render_credential_status,
 )
@@ -24,6 +36,78 @@ def _declaration(path: Path, payload: dict[str, object]) -> CredentialDeclaratio
         generation=7,
         source_path=source,
     )
+
+
+def _managed_codex_credential() -> CodexCredential:
+    return CodexCredential(
+        admitted=True,
+        mode=CredentialMode.MANAGED_CHATGPT,
+        readiness=CredentialReadiness(
+            state=CredentialReadinessState.ELIGIBLE,
+            reason="synthetic managed structure",
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("runner", "route", "expected_code"),
+    [
+        (CredentialRunner.CLAUDE, CredentialRoute.SUBSCRIPTION, CredentialCode.ELIGIBLE),
+        (CredentialRunner.CLAUDE, CredentialRoute.GATEWAY, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.CLAUDE, None, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.CODEX, CredentialRoute.SUBSCRIPTION, CredentialCode.MISSING_SOURCE),
+        (CredentialRunner.CODEX, CredentialRoute.GATEWAY, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.CODEX, None, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.GATEWAY, CredentialRoute.SUBSCRIPTION, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.GATEWAY, CredentialRoute.GATEWAY, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.GATEWAY, None, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.NONE, CredentialRoute.SUBSCRIPTION, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.NONE, CredentialRoute.GATEWAY, CredentialCode.NOT_APPLICABLE),
+        (CredentialRunner.NONE, None, CredentialCode.NOT_APPLICABLE),
+    ],
+)
+def test_runner_route_pairs_are_total(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    runner: CredentialRunner,
+    route: CredentialRoute | None,
+    expected_code: CredentialCode,
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    operator_home = tmp_path / "operator"
+    (operator_home / ".claude").mkdir(parents=True)
+    (operator_home / ".codex").mkdir(parents=True)
+    (operator_home / ".codex" / "auth.json").write_text(
+        json.dumps(
+            {
+                "auth_mode": "chatgptAuthTokens",
+                "CODEX_ACCESS_TOKEN": "synthetic-ambient-codex-value",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    codex_credential = _managed_codex_credential() if (
+        runner is CredentialRunner.CODEX and route is CredentialRoute.SUBSCRIPTION
+    ) else None
+    status = credential_status(
+        runner=runner,
+        route=route,
+        operator_home=operator_home,
+        environ={},
+        codex_credential=codex_credential,
+    )
+
+    assert status.runner is runner
+    assert status.route is route
+    assert status.code is expected_code
+    assert status.qualification == CredentialQualification.HELD
+    assert "synthetic-ambient-codex-value" not in str(status)
+    if runner is not CredentialRunner.CLAUDE:
+        expected_source = (
+            None if expected_code is CredentialCode.NOT_APPLICABLE else "declared-file"
+        )
+        assert status.source == expected_source
 
 
 def test_documented_external_token_mode_is_stable_but_unqualified(
