@@ -64,6 +64,7 @@ import argparse
 import asyncio
 import json
 import sqlite3
+import subprocess
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -411,7 +412,17 @@ def _readiness_basis(
             None,
         )
 
-    branch = landing_branch(repo)
+    try:
+        branch = landing_branch(repo)
+    except Exception as error:
+        return (
+            ReadinessBasis(
+                observed=False,
+                detail=f"attestation only — cannot read landing branch: {error}",
+            ),
+            None,
+            None,
+        )
     try:
         head = _landing_head(repo, branch, fetch=False)
     except Exception as error:  # WorktreeError, or a repo with no commits yet
@@ -440,17 +451,36 @@ def _readiness_basis(
 def _repo_holding(specs_root: Path) -> Path | None:
     """The git repository the corpus lives in, or None.
 
-    `.git` is tested for existence rather than for being a directory: in a git
-    *worktree* it is a file, and an operator running this from a worktree is
-    running it from a repository.
+    Candidate markers are handed to Git rather than classified by shape: a
+    linked worktree uses a file, while an empty `.git` directory is merely a
+    path with the same name. An unrecognized candidate is skipped so discovery
+    can still reach a valid repository farther up the tree.
     """
     current = specs_root.resolve()
     while True:
-        if (current / ".git").exists():
+        if (current / ".git").exists() and _is_git_repository(current):
             return current
         if current == current.parent:
             return None
         current = current.parent
+
+
+def _is_git_repository(candidate: Path) -> bool:
+    """Whether Git recognizes this directory's `.git` marker as a repository."""
+    completed = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(candidate),
+            "--git-dir",
+            str(candidate / ".git"),
+            "rev-parse",
+            "--is-inside-work-tree",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    return completed.returncode == 0
 
 
 def _observed_landed_resolver(

@@ -1254,6 +1254,262 @@ def test_attestation_only_is_named_as_such_when_no_repo_can_be_read(
     assert f"blocked by: {RUNNING_SPEC} [attestation only]" in queue
 
 
+def test_an_empty_git_directory_is_not_a_repository(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An ancestor marker that Git does not recognize degrades, not crashes.
+
+    The corpus sits below an empty `.git` directory: it has the same name and
+    path as a repository marker, but Git refuses it as a repository. Status must
+    therefore report attestation-only readiness and must make no filesystem
+    residue while deciding that.
+    """
+    checkout = tmp_path / "lookalike"
+    checkout.mkdir()
+    (checkout / ".git").mkdir()
+    specs_root = checkout / "specs"
+    specs_root.mkdir()
+    plant(specs_root, RUNNING_SPEC, spec_text("Running", state="ready"))
+    plant(
+        specs_root,
+        BLOCKED_SPEC,
+        spec_text("Blocked", state="ready", deps=[RUNNING_SPEC]),
+    )
+    for name in (
+        ERGANE_ROOT_ENV,
+        FACTORY_ROOT_ENV,
+        ERGANE_VERIFICATION_DB_PATH_ENV,
+        FACTORY_VERIFICATION_DB_PATH_ENV,
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(checkout)
+    bare_floor(fake_temporal)
+
+    before = _tree(checkout)
+    result = invoke("status", str(specs_root))
+    after = _tree(checkout)
+
+    assert result.code == 0, result.stderr
+    assert "attestation only" in next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+    assert f"blocked by: {RUNNING_SPEC} [attestation only]" in section(
+        result.stdout, "queue"
+    )
+    assert after == before, f"status created {sorted(after - before)}"
+
+
+def test_discovery_continues_past_an_invalid_marker_to_a_valid_repository(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An invalid nearer marker cannot hide a valid outer repository.
+
+    The `.git` directory in `specs/` is not a repository, but the corpus still
+    belongs to the repository above it. Discovery must skip only the invalid
+    candidate and read that outer landing branch.
+    """
+    repo = _repo_with_corpus(tmp_path, land=True)
+    (repo / "specs" / ".git").mkdir()
+    monkeypatch.chdir(repo)
+    bare_floor(fake_temporal)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert "attestation, plus landings on main" in header
+    assert f"in {repo}," in header
+    assert "read without fetching" in header
+
+
+def test_ordinary_checkout_reads_the_declared_landing_branch(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A normal `.git` directory still gets observed-landing evidence.
+
+    The manifest declares the branch; the landing commit proves the evidence
+    reader was actually used, and the header names the no-fetch read.
+    """
+    repo = _repo_with_corpus(tmp_path, land=True)
+    (repo / "ergane.yaml").write_text(
+        "version: 1\n"
+        "runtime: x\n"
+        "gates:\n"
+        "  test: x\n"
+        "landing_branch: landing\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", "ergane.yaml")
+    _git(repo, "commit", "--quiet", "-m", "declare the landing branch")
+    _git(
+        repo,
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        f"{RUNNING_SPEC}/us1: US1 (#12)",
+    )
+    monkeypatch.chdir(repo)
+    bare_floor(fake_temporal)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert (repo / ".git").is_dir()
+    assert f"landings on main ({_git(repo, 'rev-parse', 'main')[:12]})" in header
+    assert f"in {repo}," in header
+    assert "read without fetching" in header
+
+
+def test_linked_worktree_reads_the_declared_landing_branch_without_fetching(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A linked worktree's `.git` file is still a repository marker.
+
+    The worktree checks out the landing commit itself, so observed landing
+    evidence must work there too — and no `git fetch` may run on the way.
+    """
+    from factory.workgraph import landed as landed_module
+
+    repo = _repo_with_corpus(tmp_path, land=True)
+    (repo / "ergane.yaml").write_text(
+        "version: 1\n"
+        "runtime: x\n"
+        "gates:\n"
+        "  test: x\n"
+        "landing_branch: main\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", "ergane.yaml")
+    _git(repo, "commit", "--quiet", "-m", "declare the landing branch")
+    _git(
+        repo,
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        f"{RUNNING_SPEC}/us1: US1 (#12)",
+    )
+    worktree = tmp_path / "linked-worktree"
+    _git(repo, "worktree", "add", "--quiet", "-b", "landing", str(worktree), "main")
+    _git(
+        worktree,
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        f"{RUNNING_SPEC}/us1: US1 (#12)",
+    )
+    assert (worktree / ".git").is_file()
+    monkeypatch.chdir(worktree)
+    bare_floor(fake_temporal)
+
+    real_git = landed_module._git
+
+    def no_fetch(repo_path: Path, *args: str) -> str:
+        assert "fetch" not in args, f"status fetched in {repo_path}: {args}"
+        return real_git(repo_path, *args)
+
+    monkeypatch.setattr(landed_module, "_git", no_fetch)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert (
+        f"landings on landing ({_git(worktree, 'rev-parse', 'landing')[:12]})"
+        in header
+    )
+    assert f"in {worktree}," in header
+    assert "read without fetching" in header
+
+
+def test_a_valid_repository_with_an_unreadable_branch_degrades_visibly(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed branch read is conservative evidence, not a command failure.
+
+    The repository itself is valid, so discovery has done its job. What cannot
+    be read is the branch declaration; the basis must say so and must not call
+    any landings observed.
+    """
+    repo = _repo_with_corpus(tmp_path, land=True)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        status_module,
+        "landing_branch",
+        lambda repo_path: (_ for _ in ()).throw(
+            OSError("cannot read symbolic ref HEAD")
+        ),
+    )
+    bare_floor(fake_temporal)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert "attestation only — cannot read landing branch:" in header
+    assert "cannot read symbolic ref HEAD" in header
+    assert "landings on" not in header
+    assert f"blocked by: {RUNNING_SPEC} [attestation only]" in section(
+        result.stdout, "queue"
+    )
+
+
+def test_a_valid_repository_with_an_unreadable_head_degrades_visibly(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed head read is conservative evidence, not a command failure.
+
+    The branch can be named, but its landing head cannot. The basis stays
+    attestation-only and names the read failure instead of inventing a landing.
+    """
+    repo = _repo_with_corpus(tmp_path, land=True)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(
+        status_module,
+        "_landing_head",
+        lambda repo_path, branch, fetch: (_ for _ in ()).throw(
+            RuntimeError("cannot resolve landing head")
+        ),
+    )
+    bare_floor(fake_temporal)
+
+    result = invoke("status", "specs")
+    header = next(
+        line for line in result.stdout.splitlines() if line.startswith("queue")
+    )
+
+    assert result.code == 0, result.stderr
+    assert "attestation only — cannot read branch main:" in header
+    assert "cannot resolve landing head" in header
+    assert "landings on" not in header
+    assert f"blocked by: {RUNNING_SPEC} [attestation only]" in section(
+        result.stdout, "queue"
+    )
+
+
 # ============================================================================
 # 052 T001 / US1-S1 — a query the workflow refuses degrades one reading
 # ============================================================================
