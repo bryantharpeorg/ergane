@@ -64,3 +64,8 @@ suite to a complete green summary. Require the candidate's exact head run and
 native merge-group run both to have completed successfully before resolving
 `release/the-required-merge-group-suite-has-no-runner-variance-headroom` or
 dispatching specs 181 and 183.
+
+This phase is owned by the operator after the node returns. Its run identities
+must not appear in US1 acceptance scenarios, functional-requirement mappings or
+story-tagged tasks: the factory has not opened a pull request when the judge
+scores US1, so requiring those identities there creates an impossible cycle.

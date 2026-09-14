@@ -46,9 +46,9 @@ tests or changing how the merge queue protects the buildout branch.
 steps and `uv run pytest -q` command while declaring a 60-minute job ceiling,
 and prove a controlled copy restored to 30 minutes fails the policy check. Run
 the unchanged complete suite and require its final pytest summary and exit code
-0. Then require both the exact candidate's pull-request head check and native
-merge-group check to complete successfully; a retry result for PR565 alone is
-not evidence that this repair landed.
+0. Protected pull-request and merge-group execution is qualified separately by
+the operator after the node returns and the factory opens the pull request; it
+is not evidence this pre-PR story or its judge can produce.
 
 **Acceptance Scenarios**:
 
@@ -65,10 +65,6 @@ not evidence that this repair landed.
 4. **Given** the full repository suite, **When** it runs under the widened
    whole-job boundary, **Then** every existing test, skip, selection and
    ordering rule remains active and pytest reaches a complete green summary.
-5. **Given** a candidate containing this repair, **When** normal branch
-   protection evaluates it, **Then** both the pull-request head run and the
-   native speculative merge-group run finish successfully before landing.
-
 ## Functional Requirements
 
 - **FR-001**: `.github/workflows/test.yml` MUST declare
@@ -87,13 +83,25 @@ not evidence that this repair landed.
   policy and its regression tests. It MUST NOT change factory Python, the
   manifest's 1800-second gate pin, generic defaults, other GitHub workflows,
   dependencies, package behavior or release identity.
-- **FR-006**: Independent qualification MUST require a complete full-suite
-  summary with exit code 0 and successful protected head and merge-group runs
-  on the exact landed candidate. Absence of a timeout or a successful retry of
-  pre-repair PR565 is insufficient.
-- **FR-007**: The repair MUST NOT change agents, personas, models, routes,
+- **FR-006**: The repair MUST NOT change agents, personas, models, routes,
   attempt budgets, credentials, Docker/container scope, the paused roadmap,
   publication permissions or merge-queue rules.
+
+## Post-Return Operator Qualification
+
+These checks are mandatory release evidence but are deliberately outside US1's
+acceptance scenarios, functional-requirement mapping and implementer task
+slice. They can exist only after the agent returns and the factory creates the
+pull request, so the pre-PR judge must not require or score them.
+
+1. Run the unchanged complete suite on the exact landed candidate and retain
+   its complete green summary and exit code 0.
+2. Require the exact candidate's pull-request head `test` run and native
+   speculative merge-group `test` run both to complete successfully within the
+   widened 60-minute whole-job boundary before treating the repair as landed
+   and qualified.
+3. A missing run, a timed-out or cancelled run, or a successful retry of
+   pre-repair PR565 is insufficient and does not authorize downstream dispatch.
 
 ## Scope Boundaries
 
@@ -110,5 +118,5 @@ not evidence that this repair landed.
 ```yaml
 US1:
   depends_on: []
-  implements: [FR-001, FR-002, FR-003, FR-004, FR-005, FR-006, FR-007]
+  implements: [FR-001, FR-002, FR-003, FR-004, FR-005, FR-006]
 ```

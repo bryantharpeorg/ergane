@@ -16,14 +16,20 @@
 - [ ] T005 [US1-S4] Run the focused 185, release-path and init-wiring controls,
   then the exact complete `uv run pytest -q` suite; require exit code 0 and a
   complete summary with a bounded `FAILED`/`ERROR` scan.
-- [ ] T006 [US1-S5] Preserve the exact candidate through normal pull-request
-  head and native merge-group checks; record both successful run identities
-  for independent qualification.
 
-## Verification
+## Node Verification
 
 - [ ] The spec validator reports zero findings, skipped criteria and warnings.
 - [ ] The diff contains only the required-test workflow timeout and its focused
   regression tests.
-- [ ] The unchanged complete suite, protected head check and native
-  merge-group check all finish successfully on the exact candidate.
+- [ ] The unchanged complete suite finishes successfully on the exact
+  candidate before the node returns.
+
+## Post-Return Operator Qualification
+
+- [ ] T006 After the node returns and the factory opens its pull request,
+  preserve the exact candidate through the normal pull-request head and native
+  merge-group `test` checks; record both successful run identities and confirm
+  both completed within 60 minutes before qualifying the landing or
+  dispatching dependents. T006 is not part of US1's implementer slice and is
+  not scored by the pre-PR judge.
