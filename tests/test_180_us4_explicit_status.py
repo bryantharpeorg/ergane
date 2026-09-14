@@ -19,11 +19,14 @@ from factory.workgraph.codex_credential import (
 from factory.workgraph.credential_status import (
     CredentialCheck,
     CredentialCode,
+    CredentialIssue,
     CredentialQualification,
     CredentialRoute,
     CredentialRunner,
     CredentialStatus,
     credential_status,
+    render_install_credential_status,
+    render_preflight_credential_status,
     render_credential_status,
 )
 
@@ -142,3 +145,54 @@ def test_documented_external_token_mode_is_stable_but_unqualified(
     assert "mode=external-token" in rendered
     assert "unsupported" in rendered
     assert "synthetic-external-token-value" not in rendered
+
+
+def test_renderers_keep_applicable_remedies_and_clean_not_applicable() -> None:
+    applicable = CredentialStatus(
+        runner=CredentialRunner.CODEX,
+        route=CredentialRoute.SUBSCRIPTION,
+        code=CredentialCode.MISSING_SOURCE,
+        checks=(
+            CredentialCheck.CREDENTIAL_SOURCE,
+            CredentialCheck.QUALIFICATION,
+            CredentialCheck.USAGE,
+        ),
+        issues=(
+            CredentialIssue(
+                CredentialCode.MISSING_SOURCE,
+                {},
+                "declare an explicit file-backed managed ChatGPT credential",
+            ),
+        ),
+        remedies=("declare an explicit file-backed managed ChatGPT credential",),
+    )
+    not_applicable = CredentialStatus(
+        runner=CredentialRunner.GATEWAY,
+        route=CredentialRoute.GATEWAY,
+        code=CredentialCode.NOT_APPLICABLE,
+        checks=(CredentialCheck.GATEWAY_KEY,),
+        source=None,
+        remedies=(),
+    )
+
+    for rendered in (
+        render_install_credential_status(applicable),
+        render_preflight_credential_status(applicable),
+        render_credential_status(applicable),
+    ):
+        assert "credential: missing-source" in rendered
+        assert "runner: codex" in rendered
+        assert "route: subscription" in rendered
+        assert "declare an explicit file-backed managed ChatGPT credential" in rendered
+
+    for rendered in (
+        render_install_credential_status(not_applicable),
+        render_preflight_credential_status(not_applicable),
+        render_credential_status(not_applicable),
+    ):
+        assert "credential: not-applicable" in rendered
+        assert "runner: gateway" in rendered
+        assert "route: gateway" in rendered
+        assert "source: none found" not in rendered
+        assert "Remedies: " not in rendered
+        assert "remedy: " not in rendered
