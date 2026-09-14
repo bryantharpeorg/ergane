@@ -244,9 +244,24 @@ def _launch_from_row(row: sqlite3.Row) -> LaunchRecord:
 
 
 def link_usage(path: str | Path, invocation_id: str, usage_id: int | None) -> None:
-    """Attach usage to an existing launch without rewriting identity facts."""
+    """Attach one usage to an existing launch; never erase or move its link."""
     with connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
+        previous = connection.execute(
+            "SELECT usage_id FROM launches WHERE invocation_id = ?",
+            (invocation_id,),
+        ).fetchone()
+        if previous is None:
+            connection.commit()
+            return
+        if previous[0] is not None:
+            if usage_id is None or usage_id == previous[0]:
+                connection.commit()
+                return
+            raise ValueError(
+                f"usage link conflict for {invocation_id}: "
+                f"{previous[0]} is already linked"
+            )
         connection.execute(
             "UPDATE launches SET usage_id = ? WHERE invocation_id = ?",
             (usage_id, invocation_id),
@@ -257,9 +272,31 @@ def link_usage(path: str | Path, invocation_id: str, usage_id: int | None) -> No
 def set_launch_outcome(
     path: str | Path, invocation_id: str, outcome: str, reason: str | None
 ) -> None:
-    """Record a lifecycle ending without rewriting frozen launch facts."""
+    """Record one ending and never erase an already known ending detail."""
     with connect(path) as connection:
         connection.execute("BEGIN IMMEDIATE")
+        previous = connection.execute(
+            "SELECT outcome, outcome_reason FROM launches WHERE invocation_id = ?",
+            (invocation_id,),
+        ).fetchone()
+        if previous is None:
+            connection.commit()
+            return
+        if previous[0] is not None:
+            if previous[0] != outcome:
+                raise ValueError(
+                    f"launch outcome conflict for {invocation_id}: "
+                    f"{previous[0]} is already recorded"
+                )
+            if reason is None or previous[1] is not None:
+                connection.commit()
+                return
+            connection.execute(
+                "UPDATE launches SET outcome_reason = ? WHERE invocation_id = ?",
+                (reason, invocation_id),
+            )
+            connection.commit()
+            return
         connection.execute(
             "UPDATE launches SET outcome = ?, outcome_reason = ? WHERE invocation_id = ?",
             (outcome, reason, invocation_id),

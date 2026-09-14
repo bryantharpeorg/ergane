@@ -15,6 +15,7 @@ from factory.attestation import (
     RungSelection,
     link_usage,
     read_launches,
+    read_launches,
     record_launch,
     set_launch_outcome,
 )
@@ -175,6 +176,74 @@ def legacy_identity_input(**overrides: Any) -> IssueKeyInput:
         if field.name != "ladder_ordinal"
     }
     return IssueKeyInput(**fields)
+
+
+async def test_usage_link_advances_only_from_null(tmp_path: Path) -> None:
+    journal = tmp_path / "attestation.db"
+    record_launch(journal, launch_record())
+    link_usage(journal, "run-181:us2:launch:1", 17)
+    baseline = read_launches(journal)
+    baseline_bytes = database_bytes(journal)
+
+    link_usage(journal, "run-181:us2:launch:1", None)
+
+    assert read_launches(journal) == baseline
+    assert database_bytes(journal) == baseline_bytes
+
+    with pytest.raises(ValueError):
+        link_usage(journal, "run-181:us2:launch:1", 18)
+
+    assert read_launches(journal) == baseline
+    assert database_bytes(journal) == baseline_bytes
+
+
+async def test_usage_link_is_null_to_known(tmp_path: Path) -> None:
+    journal = tmp_path / "attestation.db"
+    record_launch(journal, launch_record())
+
+    link_usage(journal, "run-181:us2:launch:1", 17)
+
+    assert read_launches(journal)[0].usage_id == 17
+
+
+async def test_launch_outcome_keeps_a_recorded_reason(tmp_path: Path) -> None:
+    journal = tmp_path / "attestation.db"
+    record_launch(journal, launch_record())
+    set_launch_outcome(
+        journal, "run-181:us2:launch:1", "completed", "normally"
+    )
+    baseline = read_launches(journal)
+    baseline_bytes = database_bytes(journal)
+
+    set_launch_outcome(
+        journal, "run-181:us2:launch:1", "completed", None
+    )
+
+    assert read_launches(journal) == baseline
+    assert database_bytes(journal) == baseline_bytes
+
+    with pytest.raises(ValueError):
+        set_launch_outcome(
+            journal, "run-181:us2:launch:1", "failed", "later"
+        )
+
+    assert read_launches(journal) == baseline
+    assert database_bytes(journal) == baseline_bytes
+
+
+async def test_launch_outcome_advances_from_null(tmp_path: Path) -> None:
+    journal = tmp_path / "attestation.db"
+    record_launch(journal, launch_record())
+
+    set_launch_outcome(
+        journal, "run-181:us2:launch:1", "completed", None
+    )
+    set_launch_outcome(
+        journal, "run-181:us2:launch:1", "completed", "normally"
+    )
+
+    assert read_launches(journal)[0].outcome == "completed"
+    assert read_launches(journal)[0].outcome_reason == "normally"
 
 
 async def test_key_issuance_falls_back_only_for_explicit_legacy_absence(
