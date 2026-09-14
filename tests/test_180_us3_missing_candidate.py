@@ -114,3 +114,77 @@ async def test_absent_candidate_records_one_terminal_missing_source(
         encoding="utf-8"
     ) == json.dumps(managed_auth())
     assert not (owner.owner_directory / "active-lease.json").exists()
+
+
+@pytest.mark.parametrize(
+    "crash_after",
+    ["before-intent", "after-intent", "after-terminal"],
+)
+async def test_missing_candidate_crashes_recover_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    crash_after: str,
+) -> None:
+    """Crashes before, between, and after durable writes converge once."""
+    owner, lease = await owner_for(tmp_path)
+    await commit_generation(owner, lease, "generation-1", managed_auth(), 1)
+    write_active_lease(owner, lease)
+    candidate = owner.owner_directory / "staging" / "missing" / "auth.json"
+    original_append = owner._append_event
+    crash_events = ["before-intent", "after-intent", "after-terminal"]
+    appended = 0
+
+    def crash_on_durable_write(event: dict[str, object]) -> None:
+        nonlocal appended
+        if appended == 0 and crash_after == "before-intent":
+            raise RuntimeError("injected crash before intent")
+        original_append(event)
+        appended += 1
+        if crash_events.index(crash_after) == appended:
+            raise RuntimeError(f"injected crash {crash_after}")
+
+    monkeypatch.setattr(owner, "_append_event", crash_on_durable_write)
+    try:
+        await owner.finalize_intent(
+            lease,
+            "missing",
+            CredentialCandidate(candidate, 2),
+            termination="failure",
+            now=NOW,
+        )
+    except RuntimeError as error:
+        assert "injected crash" in str(error)
+    else:
+        raise AssertionError("crash injection did not interrupt finalization")
+
+    fresh_owner, _ = await owner_for(tmp_path)
+    recovery = await fresh_owner.recover(None, now=NOW)
+    replay = await fresh_owner.finalize_intent(
+        lease,
+        "missing",
+        CredentialCandidate(candidate, 2),
+        termination="failure",
+        now=NOW,
+    )
+
+    events = [
+        json.loads(line)
+        for line in (fresh_owner.owner_directory / "journal.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    terminal = [event for event in events if event["kind"] == "quarantined"]
+    assert recovery.released_ownership is True
+    assert recovery.generation == 1
+    assert replay.result.action == "quarantined"
+    assert replay.result.reason == "missing-source"
+    assert replay.result.generation == 2
+    assert len(terminal) == 1
+    assert terminal[0]["reason"] == "missing-source"
+    assert "path" not in terminal[0]
+    assert not (fresh_owner.owner_directory / "candidates" / "pending" / "missing").exists()
+    assert (fresh_owner.owner_directory / "generations" / "1" / "auth.json").read_text(
+        encoding="utf-8"
+    ) == json.dumps(managed_auth())
+    assert not (fresh_owner.owner_directory / "active-lease.json").exists()
+
