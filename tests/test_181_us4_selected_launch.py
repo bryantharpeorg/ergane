@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import shutil
 import socket
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from factory.attestation.archive import export_packet, verify_packet
+from factory.attestation.archive import PacketError, export_packet, show_subject, verify_packet
 from factory.attestation.journal import record_launch, record_scoring_evaluation
 from factory.attestation.models import JudgeDelivery, JudgeEvaluationRecord, LaunchRecord, RungSelection
 from factory.usage.ledger import connect as connect_usage, upsert_record
@@ -132,6 +133,11 @@ def _usage(path: Path, alias: str, spend: float) -> None:
         ))
 
 
+def _one_launch(target: str, invocation: str, ordinal: int, *, persona: str) -> LaunchRecord:
+    fixture = FIRST if target == FIRST.target else SECOND
+    return _launch(fixture, persona=persona, invocation=invocation, ordinal=ordinal)
+
+
 def _seed(root: Path) -> None:
     journal = root / "attestation.db"
     for fixture in (FIRST, SECOND):
@@ -193,3 +199,66 @@ def test_colliding_targets_export_and_verify_only_their_selected_launches(
         patch.setattr(socket, "socket", _blocked_socket)
         verified = verify_packet(relocated, strict=True)
     assert verified["subject"] == subject
+
+
+def test_orphan_evaluation_is_unattributed_and_selected_calls_remain_ordered(tmp_path: Path) -> None:
+    root = tmp_path / "evidence"
+    root.mkdir()
+    journal = root / "attestation.db"
+    record_launch(journal, _one_launch(FIRST.target, "selected-builder", 1, persona="builder"))
+    judge_alias = "181:US4:judge"
+    record_launch(journal, _launch(FIRST, persona="judge", invocation="selected-judge", ordinal=2))
+    record_scoring_evaluation(journal, _evaluation(FIRST, "selected-judge", judge_alias))
+    repeated = dataclasses.replace(
+        _evaluation(FIRST, "selected-judge", judge_alias),
+        evaluation_id="selected-judge-2",
+        scoring_call_ordinal=2,
+        feedback="selected-second",
+    )
+    record_scoring_evaluation(journal, repeated)
+    orphan = dataclasses.replace(
+        _evaluation(FIRST, "no-selected-launch", judge_alias),
+        evaluation_id="orphan-evaluation",
+        scoring_call_ordinal=3,
+        feedback="orphan-feedback",
+    )
+    record_scoring_evaluation(journal, orphan)
+    _usage(root / "usage.db", FIRST.usage_alias, 0.01)
+    _usage(root / "usage.db", FIRST.judge_usage_alias, 0.02)
+
+    export_packet(root, f"{FIRST.target}:181/US4", output=root / "packet.zip")
+    with __import__("zipfile").ZipFile(root / "packet.zip") as packet:
+        report = packet.read("report.md").decode()
+
+    assert report.index("selected-first") < report.index("selected-second")
+    assert "selected-first" in report and "selected-second" in report
+    assert "orphan-feedback" not in report
+    assert "unattributed evaluations: 1" in report
+
+
+def test_show_subject_decides_only_from_selected_launches(tmp_path: Path) -> None:
+    root = tmp_path / "evidence"
+    root.mkdir()
+    journal = root / "attestation.db"
+    record_launch(journal, _one_launch(FIRST.target, "selected-launch", 1, persona="builder"))
+    record_launch(journal, _one_launch(SECOND.target, "foreign-launch", 2, persona="builder"))
+    selected_alias = "181:US4:judge"
+    record_scoring_evaluation(journal, _evaluation(FIRST, "selected-judge", selected_alias))
+    record_scoring_evaluation(journal, _evaluation(SECOND, "foreign-judge", selected_alias))
+
+    shown = show_subject(root, f"{FIRST.target}:181/US4")
+    assert [launch["invocation_id"] for launch in shown["launches"]] == ["selected-launch"]
+    assert shown["latest_launch"]["invocation_id"] == "selected-launch"
+
+    revision = show_subject(root, f"{FIRST.target}:181/US4", revision="181-attempt-1")
+    assert [launch["invocation_id"] for launch in revision["launches"]] == ["selected-launch"]
+
+def test_show_subject_without_selected_launches_refuses_instead_of_indexing(tmp_path: Path) -> None:
+    root = tmp_path / "evidence"
+    root.mkdir()
+    record_launch(
+        root / "attestation.db",
+        _one_launch(SECOND.target, "foreign-launch", 1, persona="builder"),
+    )
+    with pytest.raises(PacketError, match="no subject org/repo:181/US4"):
+        show_subject(root, f"{FIRST.target}:181/US4")
