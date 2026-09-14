@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -84,6 +85,7 @@ def test_show_subject_filters_revisions_within_one_exact_subject(tmp_path: Path)
     root.mkdir()
     journal = root / "attestation.db"
     _seed(journal)
+    gc.collect()
 
     shown = show_subject(root, SUBJECT, revision=REQUESTED_REVISION)
 
@@ -134,6 +136,7 @@ def test_cli_show_filters_revisions_and_reads_the_journal_read_only(
         for launch in document["launches"]
     ] == [("launch-one", "run-1"), ("launch-two", "run-2")]
     assert document["latest_launch"]["invocation_id"] == "launch-two"
+    assert journal.read_bytes() == journal_bytes
 
     code, error = _refusal(root, journal_bytes)
     assert code == 1
