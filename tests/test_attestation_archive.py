@@ -137,6 +137,16 @@ def _write(root: Path) -> None:
         ))
     record_launch(journal, _launch_record(invocation="builder-1", ordinal=1, outcome="failed"))
     record_launch(journal, _launch_record(invocation="builder-2", ordinal=2, outcome="succeeded"))
+    record_launch(journal, dataclasses.replace(
+        _launch_record(invocation="judge-1", ordinal=3, outcome="succeeded"),
+        phase="verify", scoring_job_id="job-1", scoring_call_ordinal=1,
+        key_alias="167:US3:1:judge",
+    ))
+    record_launch(journal, dataclasses.replace(
+        _launch_record(invocation="judge-2", ordinal=4, outcome="succeeded"),
+        phase="verify", scoring_job_id="job-1", scoring_call_ordinal=2,
+        key_alias="167:US3:2:judge",
+    ))
     record_scoring_evaluation(journal, _evaluation("judge-1", 1, "parse_error"))
     record_scoring_evaluation(journal, _evaluation("judge-2", 2, "valid"))
     _usage(root / "usage.db", "US3", 1, "partial")

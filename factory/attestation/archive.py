@@ -113,7 +113,9 @@ def parse_subject(value: str) -> Subject:
     epic, node = remainder.split("/", 1)
     if not target or not epic or not node:
         raise PacketError("subject must be TARGET:EPIC/NODE")
-    _safe_component(target.replace("/", "-"), "target")
+    if target.startswith("/") and any(part in {".", ".."} for part in Path(target).parts):
+        raise PacketError("unsafe target")
+    _safe_component(_safe_target(target), "target")
     _safe_component(epic, "epic")
     _safe_component(node, "node")
     return Subject(target, epic, node)
@@ -134,7 +136,7 @@ def _safe_component(value: str, label: str) -> str:
 
 
 def _packet_directory(root: Path, subject: Subject) -> Path:
-    target = _safe_component(subject.target.replace("/", "-"), "target")
+    target = _safe_component(_safe_target(subject.target), "target")
     path = root / "attestation" / "packets" / target / subject.epic_id / subject.node_id
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     for directory in (path, *path.parents[:4]):
@@ -148,50 +150,55 @@ def _require_file(path: Path, label: str) -> Path:
     return path
 
 
+def _selected_launches(
+    launches: Sequence[LaunchRecord], subject: Subject
+) -> tuple[LaunchRecord, ...]:
+    return tuple(
+        launch
+        for launch in launches
+        if launch.target == subject.target
+        and launch.epic_id == subject.epic_id
+        and launch.node_id == subject.node_id
+    )
+
+
+def _selected_evaluations(
+    evaluations: Sequence[JudgeEvaluationRecord], launches: Sequence[LaunchRecord]
+) -> tuple[JudgeEvaluationRecord, ...]:
+    invocation_ids = {launch.invocation_id for launch in launches}
+    return tuple(evaluation for evaluation in evaluations if evaluation.invocation_id in invocation_ids)
+
+
 def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[str, object]:
     parsed = parse_subject(subject)
     if not root.is_dir():
         raise PacketError(f"missing evidence root: {root}")
     journal = _require_file(root / "attestation.db", "attestation journal")
-    with closing(connect_readonly(journal)) as connection:
-        connection.row_factory = sqlite3.Row
-        launches = [
-            dict(row)
-            for row in connection.execute(
-                "SELECT * FROM launches WHERE target = ? AND epic_id = ? AND node_id = ?"
-                " ORDER BY launch_ordinal",
-                (parsed.target, parsed.epic_id, parsed.node_id),
-            )
-        ]
-        alias_prefix = f"{parsed.epic_id}:{parsed.node_id}:"
-        evaluations = [
-            dict(row)
-            for row in connection.execute(
-                "SELECT payload FROM evidence_records ORDER BY evidence_id"
-            )
-        ]
-        evaluations = [
-            row
-            for row in evaluations
-            if str(json.loads(row["payload"]).get("key_alias", "")).startswith(alias_prefix)
-        ]
-    if not launches:
+    selected_launches = _selected_launches(read_launches(journal), parsed)
+    if not selected_launches:
         raise PacketError(f"no subject {subject}")
-    if revision is None and len(launches) > 1:
+    if revision is None and len(selected_launches) > 1:
         raise PacketError("ambiguous subject; pass an explicit revision")
     if revision is not None:
         selected = []
-        invocation_ids = {launch["invocation_id"] for launch in launches}
-        payloads = [json.loads(item["payload"]) for item in evaluations]
-        for launch in launches:
-            if launch["outcome"] == revision or (
-                launch["invocation_id"] in invocation_ids
-                and any(payload.get("tested_revision") == revision for payload in payloads)
+        records = read_scoring_evaluations(journal)
+        evaluations = _selected_evaluations(records, selected_launches)
+        evaluation_by_invocation = {}
+        for evaluation in evaluations:
+            evaluation_by_invocation.setdefault(evaluation.invocation_id, []).append(evaluation)
+        for launch in selected_launches:
+            if launch.outcome == revision or (
+                launch.invocation_id in evaluation_by_invocation
+                and any(
+                    evaluation.tested_revision == revision
+                    for evaluation in evaluation_by_invocation[launch.invocation_id]
+                )
             ):
                 selected.append(launch)
         if not selected:
             raise PacketError(f"revision {revision} not found")
-    return {"subject": subject, "launches": launches, "latest_launch": launches[-1], "revision": revision}
+    launch_dicts = [dataclasses.asdict(launch) for launch in selected_launches]
+    return {"subject": subject, "launches": launch_dicts, "latest_launch": launch_dicts[-1], "revision": revision}
 
 
 def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -> tuple[GateArtifact, ...]:
@@ -317,6 +324,8 @@ def _usage_rows(root: Path, launches: Sequence[dict[str, object]]) -> list[dict[
 
 
 def _report(root: Path, subject: Subject, results: Sequence[VerificationResult], launches: Sequence[dict[str, object]], evaluations: Sequence[dict[str, object]], completeness: Sequence[Item]) -> str:
+    launches = [dataclasses.asdict(launch) for launch in launches]
+    evaluations = [dataclasses.asdict(evaluation) for evaluation in evaluations]
     lines = [f"# Attestation: {html.escape(subject.value)}", ""]
     for launch in launches:
         lines.extend([
@@ -367,15 +376,8 @@ def export_packet(
         raise PacketError(f"missing evidence root: {root}")
     journal = _require_file(root / "attestation.db", "attestation journal")
     verification_path = root / "verification.db"
-    launches = [dataclasses.asdict(record) for record in read_launches(journal)]
-    if not launches:
-        raise PacketError(f"no subject {subject}")
-    selected_launches = [
-        launch for launch in launches
-        if _safe_target(str(launch.get("target"))) == _safe_target(parsed.target)
-        and launch.get("epic_id") == parsed.epic_id
-        and launch.get("node_id") == parsed.node_id
-    ]
+    launches = read_launches(journal)
+    selected_launches = _selected_launches(launches, parsed)
     if not selected_launches:
         raise PacketError(f"no subject {subject}")
     subject_launch = selected_launches[0]
@@ -391,12 +393,7 @@ def export_packet(
         results = ()
 
     records = read_scoring_evaluations(journal)
-    alias_prefix = f"{parsed.epic_id}:{parsed.node_id}:"
-    evaluations = [
-        dataclasses.asdict(record)
-        for record in records
-        if record.key_alias.startswith(alias_prefix)
-    ]
+    evaluations = _selected_evaluations(records, selected_launches)
     identities = tuple(Identity(*selector) for selector in selectors)
     if len(set(identities)) != len(identities):
         raise PacketError("duplicate artifact selection")
@@ -404,6 +401,19 @@ def export_packet(
     contents: dict[str, bytes] = {}
     total = 0
     used_names: set[str] = set()
+    selected_invocation_ids = {launch.invocation_id for launch in selected_launches}
+    alias_prefix = f"{parsed.epic_id}:{parsed.node_id}:"
+    unattributed = sum(
+        record.key_alias.startswith(alias_prefix)
+        and record.invocation_id not in selected_invocation_ids
+        for record in records
+    )
+    if unattributed:
+        items.append(Item(
+            Identity("evaluation", "unattributed", "", str(unattributed)),
+            "unattributed",
+            f"unattributed evaluations: {unattributed}",
+        ))
     for identity in identities:
         found = _find_artifacts(results, identity)
         artifact = found[0] if found else None
@@ -498,15 +508,15 @@ def export_packet(
     else:
         predecessor = max((str(item.get("content_revision")) for item in existing), default=None)
         revision = hashlib.sha256(
-            f"{subject}\0{FORMAT}\0{subject_launch.get('spec_revision')}\0{subject_launch.get('spec_fingerprint')}\0{content_digest}\0{predecessor}".encode()
+            f"{subject}\0{FORMAT}\0{subject_launch.spec_revision}\0{subject_launch.spec_fingerprint}\0{content_digest}\0{predecessor}".encode()
         ).hexdigest()
     manifest = {
         "schema_version": 1,
         "format": FORMAT,
         "generator_version": GENERATOR_VERSION,
         "subject": subject,
-        "spec_revision": subject_launch.get("spec_revision"),
-        "spec_fingerprint": subject_launch.get("spec_fingerprint"),
+        "spec_revision": subject_launch.spec_revision,
+        "spec_fingerprint": subject_launch.spec_fingerprint,
         "content_revision": revision,
         "content_digest": content_digest,
         "predecessor_revision": predecessor,
