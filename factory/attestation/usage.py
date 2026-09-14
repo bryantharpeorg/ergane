@@ -30,12 +30,13 @@ class UsageEvidence:
     cost_basis: str
     final_usage_confirmed: bool
     metrics: dict[str, MetricEvidence]
+    source_is_current: bool = False
 
     @property
     def complete_token_total(self) -> int | None:
         prompt = self.metrics["prompt_tokens"]
         completion = self.metrics["completion_tokens"]
-        if prompt.value is None or completion.value is None:
+        if not (prompt.complete and completion.complete):
             return None
         return int(prompt.value) + int(completion.value)
 
@@ -44,9 +45,10 @@ class UsageEvidence:
         spend = self.metrics["spend_usd"]
         if (
             spend.value is None
-            or self.metrics["prompt_tokens"].value is None
-            or self.metrics["completion_tokens"].value is None
+            or not self.metrics["prompt_tokens"].complete
+            or not self.metrics["completion_tokens"].complete
             or self.usage_status != "complete"
+            or not self.source_is_current
         ):
             return None
         return float(spend.value)
@@ -97,12 +99,12 @@ def read_usage_evidence(path: str | Path) -> tuple[UsageEvidence, ...]:
     finally:
         connection.close()
 
-    evidence: list[UsageEvidence] = []
+    evidence_by_identity: dict[tuple[str, int], UsageEvidence] = {}
     for row in rows:
         source = row["usage_source"] if "usage_source" in columns else "legacy"
         status = row["usage_status"] if "usage_status" in columns else "legacy"
         basis = row["cost_basis"] if "cost_basis" in columns else "unknown"
-        evidence.append(
+        evidence_by_identity[("usage", row["id"])] = (
             UsageEvidence(
                 usage_id=row["id"],
                 invocation_id=None,
@@ -115,33 +117,43 @@ def read_usage_evidence(path: str | Path) -> tuple[UsageEvidence, ...]:
                 cost_basis=basis,
                 final_usage_confirmed=bool(row["final_usage_confirmed"]),
                 metrics=_metrics(row, status=status),
+                source_is_current=status != "legacy",
             )
         )
-    if codex:
-        evidence.extend(codex)
-    return tuple(evidence)
+    for codex_evidence in codex:
+        evidence_by_identity[
+            ("codex", codex_evidence.usage_id if codex_evidence.usage_id is not None else -1)
+        ] = codex_evidence
+    return tuple(evidence_by_identity.values())
 
 
-def _codex_by_alias(connection: sqlite3.Connection) -> list[UsageEvidence]:
+def _codex_by_alias(connection: sqlite3.Connection) -> tuple[UsageEvidence, ...]:
     tables = {
         row[0]
         for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
     if "codex_usage_evidence" not in tables:
         return []
-    result: list[UsageEvidence] = []
+    result: dict[int, UsageEvidence] = {}
     for row in connection.execute("SELECT * FROM codex_usage_evidence").fetchall():
         metrics = {
-            "prompt_tokens": MetricEvidence(row["input_tokens"], row["input_tokens"] is not None),
-            "completion_tokens": MetricEvidence(row["output_tokens"], row["output_tokens"] is not None),
+            "prompt_tokens": MetricEvidence(
+                row["input_tokens"],
+                bool(row["complete"]) and row["input_tokens"] is not None,
+            ),
+            "completion_tokens": MetricEvidence(
+                row["output_tokens"],
+                bool(row["complete"]) and row["output_tokens"] is not None,
+            ),
             "cache_read_tokens": MetricEvidence(
-                row["cached_input_tokens"], row["cached_input_tokens"] is not None
+                row["cached_input_tokens"],
+                bool(row["complete"]) and row["cached_input_tokens"] is not None,
             ),
             "cache_write_tokens": MetricEvidence(None, False, "unavailable"),
             "request_count": MetricEvidence(None, False, "unavailable"),
             "spend_usd": MetricEvidence(None, False, "unavailable"),
         }
-        result.append(
+        result[row["id"]] = (
             UsageEvidence(
                 usage_id=row["id"],
                 invocation_id=None,
@@ -152,18 +164,20 @@ def _codex_by_alias(connection: sqlite3.Connection) -> list[UsageEvidence]:
                 cost_basis="unknown",
                 final_usage_confirmed=bool(row["complete"]),
                 metrics=metrics,
+                source_is_current=True,
             )
         )
-    return result
+    return tuple(result.values())
 
 
 def _metrics(row: sqlite3.Row, *, status: str) -> dict[str, MetricEvidence]:
     values: dict[str, MetricEvidence] = {}
     for name in METRICS:
         value = row[name]
+        is_legacy_metric = status == "legacy" and name == "completion_tokens"
         values[name] = MetricEvidence(
             value,
-            value is not None,
+            value is not None and (is_legacy_metric or status == "complete"),
             None if value is not None else "unavailable",
         )
     return values
