@@ -148,3 +148,73 @@ async def test_raced_candidate_uses_byte_capture_not_exists(
     )
 
     await assert_missing_terminal(owner, result, 2)
+
+
+@pytest.mark.parametrize("crash_after", ["before-intent", "after-intent", "before-terminal", "after-terminal"])
+async def test_missing_candidate_crashes_recover_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    crash_after: str,
+) -> None:
+    """Crashes around the journal writes converge to one terminal outcome."""
+    owner, lease = await owner_for(tmp_path)
+    await commit_generation(owner, lease, "generation-1", managed_auth(), 1)
+    write_active_lease(owner, lease)
+    candidate = owner.owner_directory / "staging" / "missing" / "auth.json"
+    original_append = owner._append_event
+    appended = 0
+
+    def crash_on_durable_write(event: dict[str, object]) -> None:
+        nonlocal appended
+        if appended == 0 and crash_after == "before-intent":
+            raise RuntimeError("injected crash before intent")
+        original_append(event)
+        appended += 1
+        if crash_after == "after-intent" and appended == 1:
+            raise RuntimeError("injected crash after intent")
+        if crash_after == "before-terminal" and appended == 1:
+            raise RuntimeError("injected crash before terminal")
+        if crash_after == "after-terminal" and appended == 2:
+            raise RuntimeError("injected crash after terminal")
+
+    monkeypatch.setattr(owner, "_append_event", crash_on_durable_write)
+    try:
+        await owner.finalize_intent(
+            lease,
+            "missing",
+            CredentialCandidate(candidate, 2),
+            termination="failure",
+            now=NOW,
+        )
+    except RuntimeError as error:
+        assert "injected crash" in str(error)
+    else:
+        raise AssertionError("crash injection did not interrupt finalization")
+
+    fresh_owner, _ = await owner_for(tmp_path)
+    recovery = await fresh_owner.recover(None, now=NOW)
+    replay = await fresh_owner.finalize_intent(
+        lease,
+        "missing",
+        CredentialCandidate(candidate, 2),
+        termination="failure",
+        now=NOW,
+    )
+
+    await assert_missing_terminal(fresh_owner, replay, 2)
+    terminal_events = [
+        json.loads(line)
+        for line in (fresh_owner.owner_directory / "journal.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if json.loads(line)["kind"] == "quarantined"
+    ]
+    assert recovery.released_ownership is True
+    assert recovery.generation == 1
+    assert recovery.path == fresh_owner.owner_directory / "generations" / "1" / "auth.json"
+    assert len(terminal_events) == 1
+    assert terminal_events[0]["reason"] == "missing-source"
+    assert "path" not in terminal_events[0]
+    assert (fresh_owner.owner_directory / "generations" / "1" / "auth.json").read_text(
+        encoding="utf-8"
+    ) == json.dumps(managed_auth())

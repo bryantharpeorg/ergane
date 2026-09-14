@@ -739,8 +739,7 @@ class CodexCredentialOwner:
                             "kind": "quarantined",
                             "intent_id": intent_id,
                             "generation": event.get("generation", 0),
-                            "reason": "intent candidate was missing after a crash",
-                            "path": None,
+                            "reason": CredentialFailure.MISSING_SOURCE.value,
                         }
                     )
                     outcomes.add(intent_id)
