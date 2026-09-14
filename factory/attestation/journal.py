@@ -18,6 +18,27 @@ DEFAULT_JOURNAL_PATH = ".factory/attestation.db"
 FACTORY_JOURNAL_PATH_ENV = "FACTORY_ATTESTATION_DB"
 ERGANE_JOURNAL_PATH_ENV = "ERGANE_ATTESTATION_DB"
 
+_FROZEN_LAUNCH_FIELDS = (
+    "target",
+    "spec_revision",
+    "spec_fingerprint",
+    "epic_id",
+    "epic_workflow_id",
+    "epic_run_id",
+    "node_id",
+    "ladder_ordinal",
+    "launch_ordinal",
+    "phase",
+    "form",
+    "scoring_job_id",
+    "scoring_call_ordinal",
+    "delivery_id",
+    "key_alias",
+    "actual_rung",
+    "ladder",
+    "transition_reason",
+)
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS launches (
@@ -151,32 +172,32 @@ def _selection(value: str) -> RungSelection:
 
 
 def record_launch(path: str | Path, record: LaunchRecord) -> LaunchRecord:
-    """Upsert one invocation, preserving its identity across activity retries."""
+    """Insert one invocation or refuse an identity conflict across retries."""
     if not record.invocation_id:
         raise ValueError("launch identity is absent")
     with connect(path) as connection:
+        connection.row_factory = sqlite3.Row
         connection.execute("BEGIN IMMEDIATE")
-        previous = connection.execute(
-            "SELECT usage_id, outcome, outcome_reason, key_alias FROM launches"
-            " WHERE invocation_id = ?",
+        row = connection.execute(
+            "SELECT * FROM launches WHERE invocation_id = ?",
             (record.invocation_id,),
         ).fetchone()
-        if previous is not None:
-            usage_id = record.usage_id if record.usage_id is not None else previous[0]
-            outcome = record.outcome if record.outcome is not None else previous[1]
-            outcome_reason = (
-                record.outcome_reason if record.outcome_reason is not None else previous[2]
-            )
-            key_alias = record.key_alias or previous[3]
-            record = LaunchRecord(
-                **{
-                    **{field.name: getattr(record, field.name) for field in record.__dataclass_fields__.values()},
-                    "usage_id": usage_id,
-                    "outcome": outcome,
-                    "outcome_reason": outcome_reason,
-                    "key_alias": key_alias,
-                }
-            )
+        if row is not None:
+            previous = _launch_from_row(row)
+            incoming = _launch_values(record)
+            stored = _launch_values(previous)
+            conflicts = [
+                name
+                for name in _FROZEN_LAUNCH_FIELDS
+                if _canonical(incoming[name]) != _canonical(stored[name])
+            ]
+            if conflicts:
+                raise ValueError(
+                    "launch identity conflict for "
+                    f"{record.invocation_id}: {', '.join(conflicts)}"
+                )
+            connection.commit()
+            return previous
         values = {
             **{field.name: getattr(record, field.name) for field in record.__dataclass_fields__.values()},
             "actual_rung": _selection_json(record.actual_rung),
@@ -185,13 +206,30 @@ def record_launch(path: str | Path, record: LaunchRecord) -> LaunchRecord:
         columns = tuple(values)
         connection.execute(
             f"INSERT INTO launches ({', '.join(columns)}) VALUES "
-            f"({', '.join(':' + name for name in columns)}) "
-            "ON CONFLICT(invocation_id) DO UPDATE SET "
-            + ", ".join(f"{name} = excluded.{name}" for name in columns if name != "invocation_id"),
+            f"({', '.join(':' + name for name in columns)})",
             values,
         )
         connection.commit()
     return record
+
+
+def _launch_values(record: LaunchRecord) -> dict[str, object]:
+    return {
+        **{field.name: getattr(record, field.name) for field in record.__dataclass_fields__.values()},
+        "actual_rung": _selection_json(record.actual_rung),
+        "ladder": json.dumps([_selection_json(item) for item in record.ladder]),
+    }
+
+
+def _canonical(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def _launch_from_row(row: sqlite3.Row) -> LaunchRecord:
+    data = dict(row)
+    data["actual_rung"] = _selection(data.pop("actual_rung"))
+    data["ladder"] = tuple(_selection(item) for item in json.loads(data.pop("ladder")))
+    return LaunchRecord(**data)
 
 
 def link_usage(path: str | Path, invocation_id: str, usage_id: int | None) -> None:
