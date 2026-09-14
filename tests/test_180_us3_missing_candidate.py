@@ -150,6 +150,50 @@ async def test_raced_candidate_uses_byte_capture_not_exists(
     await assert_missing_terminal(owner, result, 2)
 
 
+@dataclass(frozen=True)
+class CaptureRacePath:
+    """A positive observation cannot be reused after byte capture."""
+
+    path: Path
+
+    def exists(self) -> bool:
+        return True
+
+    def read_bytes(self) -> bytes:
+        captured = self.path.read_bytes()
+        self.path.unlink()
+        return captured
+
+    def __fspath__(self) -> str:
+        return str(self.path)
+
+
+async def test_persistence_uses_the_single_captured_buffer(tmp_path: Path) -> None:
+    """An exists-then-copy seam fails after capture, while one capture persists."""
+    owner, lease = await owner_for(tmp_path)
+    await commit_generation(owner, lease, "generation-1", managed_auth(), 1)
+    write_active_lease(owner, lease)
+    observed = owner.owner_directory / "staging" / "capture-race" / "auth.json"
+    observed.parent.mkdir(parents=True, exist_ok=True)
+    observed.write_text(json.dumps(managed_auth()), encoding="utf-8")
+    candidate = CaptureRacePath(observed)
+
+    result = await owner.finalize_intent(
+        lease,
+        "capture-race",
+        CredentialCandidate(candidate, 2),
+        termination="normal",
+        now=NOW,
+    )
+
+    committed = owner.owner_directory / "generations" / "2" / "auth.json"
+    assert result.result.action == "commit"
+    assert result.result.generation == 2
+    assert committed.read_bytes() == json.dumps(managed_auth()).encode("utf-8")
+    assert not observed.exists()
+    assert not (owner.owner_directory / "active-lease.json").exists()
+
+
 @pytest.mark.parametrize("crash_after", ["before-intent", "after-intent", "before-terminal", "after-terminal"])
 async def test_missing_candidate_crashes_recover_once(
     tmp_path: Path,
