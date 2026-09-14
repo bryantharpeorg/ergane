@@ -190,6 +190,11 @@ class FakeCli:
         return 0
 
 
+def _is_build_ship(argv: Sequence[str]) -> bool:
+    """Identify the dispatch command from its declared command tokens only."""
+    return list(argv[:2]) == ["build", "ship"]
+
+
 async def _wait_until(predicate: Callable[[], bool], timeout: float = 2.0) -> bool:
     """Poll `predicate` on the event loop until true or the timeout elapses."""
     loop = asyncio.get_running_loop()
@@ -446,6 +451,7 @@ def test_probe_refusal_prints_stderr_and_a_remedy_and_dispatches_nothing(
 ) -> None:
     """The probe's own stderr, one named remedy, no dispatch, nonzero exit."""
     paths = _isolate(monkeypatch, tmp_path)
+    paths.answers = tmp_path / "subscription-ownership" / "answers.toml"
     cli = FakeCli(paths.config)
     probe = ScriptedProbe(
         driver_mod, ok=False, stderr="bwrap: Can't mount proc on /newroot/proc"
@@ -469,7 +475,9 @@ def test_probe_refusal_prints_stderr_and_a_remedy_and_dispatches_nothing(
     # No dispatch step was taken: the CLI seam saw install and nothing else.
     verbs = [call[0] for call in cli.calls]
     assert verbs == ["install"], cli.calls
-    assert not any("ship" in " ".join(call) for call in cli.calls)
+    assert not _is_build_ship(cli.calls[0]), cli.calls
+    assert _is_build_ship(["build", "ship"])
+    assert not _is_build_ship(["install", "--from-file", str(paths.answers)])
 
     # No sentinel of either kind was written (FR-006).
     assert not (paths.state / "demo" / driver_mod.PREPARED_SENTINEL).exists()
