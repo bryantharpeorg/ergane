@@ -4,7 +4,7 @@ focused:
   coverage: absent and raced candidates, crash convergence, monotonic replay, external-token quarantine, denied network seam
 
 story-diff-before-evidence:
-  base: 086911a
+  base: 18bd0bd
   bytes: 15799
   limit: 65536
   result: whole
