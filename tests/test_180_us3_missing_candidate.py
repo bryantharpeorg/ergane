@@ -217,3 +217,45 @@ async def test_old_committed_intent_replays_without_regression(tmp_path: Path) -
         managed_auth()
     )
     assert not (owner.owner_directory / "active-lease.json").exists()
+
+
+async def test_external_token_candidate_quarantines_without_secrets(
+    tmp_path: Path,
+) -> None:
+    """A locally ineligible token shape keeps the quarantine contract redacted."""
+    owner, lease = await owner_for(tmp_path)
+    await commit_generation(owner, lease, "generation-1", managed_auth(), 1)
+    write_active_lease(owner, lease)
+    candidate = owner.owner_directory / "staging" / "external" / "auth.json"
+    candidate.parent.mkdir(parents=True, exist_ok=True)
+    candidate.write_text(
+        json.dumps(
+            {
+                "auth_mode": "external-token",
+                "CODEX_ACCESS_TOKEN": "synthetic-external-token-value",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = await owner.finalize_intent(
+        lease,
+        "external",
+        CredentialCandidate(candidate, 2),
+        termination="normal",
+        now=NOW,
+    )
+
+    assert result.result.action == "quarantined"
+    assert result.result.reason is not None
+    assert "external-token" in result.result.reason
+    assert result.result.generation == 2
+    assert owner._current_generation() == 1
+    journal = (owner.owner_directory / "journal.jsonl").read_text(encoding="utf-8")
+    assert "synthetic-external-token-value" not in journal
+    quarantine_path = result.result.path
+    assert quarantine_path is not None
+    assert quarantine_path.read_text(encoding="utf-8") == candidate.read_text(
+        encoding="utf-8"
+    )
+    assert not (owner.owner_directory / "active-lease.json").exists()
