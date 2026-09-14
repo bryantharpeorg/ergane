@@ -113,7 +113,8 @@ def parse_subject(value: str) -> Subject:
     epic, node = remainder.split("/", 1)
     if not target or not epic or not node:
         raise PacketError("subject must be TARGET:EPIC/NODE")
-    _safe_component(target.replace("/", "-"), "target")
+    for component in target.split("/"):
+        _safe_component(component, "target")
     _safe_component(epic, "epic")
     _safe_component(node, "node")
     return Subject(target, epic, node)
