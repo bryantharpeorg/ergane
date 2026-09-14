@@ -27,7 +27,10 @@ from factory.attestation.archive import (
     verify_packet,
 )
 from factory.attestation.journal import record_launch, record_scoring_evaluation
-from factory.attestation.models import JudgeEvaluationRecord, LaunchRecord, RungSelection
+from factory.attestation.archive import show_subject
+from factory.attestation.models import (
+    JudgeDelivery, JudgeEvaluationRecord, LaunchRecord, RungSelection,
+)
 from factory.usage.ledger import connect as connect_usage, upsert_record
 from factory.usage.models import Termination, UsageRecord
 from factory.verify.models import (
@@ -46,15 +49,35 @@ SUBJECT = "org/repo:167/US3"
 US3_S1 = "US3-S1"
 
 
-def _launch_record(*, invocation: str, ordinal: int, outcome: str, node_id: str = "US3") -> LaunchRecord:
+def _launch_record(
+    *, invocation: str, ordinal: int, outcome: str, node_id: str = "US3",
+    target: str = "org/repo", key_alias: str | None = None,
+) -> LaunchRecord:
     rung = RungSelection("builder", "claude", "gateway", ("small",), "first")
     return LaunchRecord(
-        target="org/repo", spec_revision="167-spec", spec_fingerprint="f" * 64,
+        target=target, spec_revision="167-spec", spec_fingerprint="f" * 64,
         epic_id="167", epic_workflow_id="wf", epic_run_id="run", node_id=node_id,
         invocation_id=invocation, ladder_ordinal=ordinal, launch_ordinal=ordinal,
         phase="build", form="node", scoring_job_id=None, scoring_call_ordinal=None,
-        delivery_id=None, key_alias=f"167:{node_id}:{ordinal}:builder", usage_id=None,
+        delivery_id=None, key_alias=key_alias or f"167:{node_id}:{ordinal}:builder",
+        usage_id=None,
         actual_rung=rung, ladder=(rung,), transition_reason="dispatch", outcome=outcome,
+    )
+
+
+def _judge_launch(
+    *, invocation: str, ordinal: int, target: str = "org/repo",
+    key_alias: str, outcome: str = "completed",
+) -> LaunchRecord:
+    rung = RungSelection("judge", "litellm-chat-completions", "gateway", ("judge",), "first")
+    return LaunchRecord(
+        target=target, spec_revision="167-spec", spec_fingerprint="f" * 64,
+        epic_id="167", epic_workflow_id="wf", epic_run_id="run", node_id="US3",
+        invocation_id=invocation, ladder_ordinal=ordinal, launch_ordinal=ordinal,
+        phase="judge", form="node", scoring_job_id=f"job-{ordinal}",
+        scoring_call_ordinal=ordinal, delivery_id=None, key_alias=key_alias,
+        usage_id=None, actual_rung=rung, ladder=(rung,),
+        transition_reason="judge-dispatch", outcome=outcome,
     )
 
 
@@ -67,6 +90,22 @@ def _evaluation(invocation: str, ordinal: int, verdict: str) -> JudgeEvaluationR
         scenario_results=((US3_S1, verdict == "valid", "covered"),),
         feedback="failed" if verdict == "parse_error" else "passed",
         prompt_tokens=12, completion_tokens=3, usage_status="complete",
+    )
+
+
+def _target_evaluation(
+    invocation: str, evaluation_id: str, key_alias: str, marker: str,
+    response_id: str,
+) -> JudgeEvaluationRecord:
+    return JudgeEvaluationRecord(
+        evaluation_id=evaluation_id, scoring_job_id=f"job-{evaluation_id}",
+        scoring_call_ordinal=1, invocation_id=invocation, key_alias=key_alias,
+        criteria_fingerprint="c" * 64, tested_revision=f"attempt-{evaluation_id}",
+        status="valid", model_alias="judge", route="gateway",
+        scenario_results=((US3_S1, True, f"{marker} scenario"),),
+        feedback=f"{marker} feedback",
+        deliveries=(JudgeDelivery(1, "succeeded", response_id=response_id),),
+        prompt_tokens=21, completion_tokens=7, usage_status="complete",
     )
 
 
@@ -106,12 +145,12 @@ def _verification(
         ))
 
 
-def _usage(path: Path, node_id: str, ordinal: int, status: str) -> None:
+def _usage(path: Path, node_id: str, ordinal: int, status: str, *, key_alias: str | None = None) -> None:
     complete = status == "complete"
     with closing(connect_usage(path)) as usage:
         upsert_record(usage, UsageRecord(
             epic_id="167", node_id=node_id, attempt=ordinal, persona="builder",
-            spec_ref=f"167/{node_id}", key_alias=f"167:{node_id}:{ordinal}:builder",
+            spec_ref=f"167/{node_id}", key_alias=key_alias or f"167:{node_id}:{ordinal}:builder",
             prompt_tokens=10 if complete else None,
             completion_tokens=2 if complete else None, cache_read_tokens=None,
             cache_write_tokens=None, request_count=None,
@@ -137,6 +176,12 @@ def _write(root: Path) -> None:
         ))
     record_launch(journal, _launch_record(invocation="builder-1", ordinal=1, outcome="failed"))
     record_launch(journal, _launch_record(invocation="builder-2", ordinal=2, outcome="succeeded"))
+    record_launch(journal, _judge_launch(
+        invocation="judge-1", ordinal=1, key_alias="167:US3:1:judge"
+    ))
+    record_launch(journal, _judge_launch(
+        invocation="judge-2", ordinal=2, key_alias="167:US3:2:judge"
+    ))
     record_scoring_evaluation(journal, _evaluation("judge-1", 1, "parse_error"))
     record_scoring_evaluation(journal, _evaluation("judge-2", 2, "valid"))
     _usage(root / "usage.db", "US3", 1, "partial")
@@ -226,6 +271,48 @@ def test_export_scopes_evidence_to_the_selected_subject(tmp_path: Path) -> None:
     export_packet(root, SUBJECT, output=root / "scoped.zip", selectors=(_selector(2),))
     report = _read_zip(root / "scoped.zip")[1]["report.md"].decode()
     assert "other" not in report and "9.99" not in report
+
+
+def test_shared_story_aliases_keep_target_packets_isolated(tmp_path: Path) -> None:
+    root = tmp_path / "evidence"
+    _write(root)
+    journal = root / "attestation.db"
+    other = "other/repo:167/US3"
+    record_launch(journal, _launch_record(
+        invocation="builder-second", ordinal=91, outcome="succeeded",
+        target="other/repo", key_alias="second-target-builder",
+    ))
+    record_launch(journal, _judge_launch(
+        invocation="judge-second", ordinal=92, target="other/repo",
+        key_alias="second-target-judge",
+    ))
+    record_scoring_evaluation(journal, _target_evaluation(
+        "judge-second", "eval-second", "167:US3:1:judge",
+        "second-target", "delivery-second",
+    ))
+    _usage(root / "usage.db", "US3", 91, "complete", key_alias="second-target-judge")
+
+    first = root / "first.zip"
+    export_packet(root, SUBJECT, output=first, selectors=(_selector(2),))
+    first_names, first_contents = _read_zip(first)
+    assert first_names == ["manifest.json", "manifest.sha256", "report.md", "attachments/coverage.txt"]
+    assert b"second-target" not in b"".join(first_contents.values())
+    assert b"delivery-second" not in b"".join(first_contents.values())
+    assert b"0.02" not in b"".join(first_contents.values())
+    show_subject(root, SUBJECT)
+    verify_packet(first, strict=True)
+
+    record_scoring_evaluation(journal, _target_evaluation(
+        "judge-1", "eval-first", "first-target-judge", "first-target", "delivery-first"
+    ))
+    _usage(root / "usage.db", "US3", 1, "complete", key_alias="first-target-judge")
+    second = root / "second.zip"
+    export_packet(root, other, output=second, selectors=(_selector(2),))
+    second_contents = _read_zip(second)[1]
+    assert b"first-target" not in b"".join(second_contents.values())
+    assert b"delivery-first" not in b"".join(second_contents.values())
+    show_subject(root, other)
+    verify_packet(second, strict=True)
 
 
 def test_packet_reads_do_not_migrate_the_journal(tmp_path: Path) -> None:
