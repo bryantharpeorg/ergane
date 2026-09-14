@@ -9,6 +9,7 @@ from typing import Any, AsyncIterator
 import pytest
 from temporalio import activity
 from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import Replayer, UnsandboxedWorkflowRunner, Worker
 
 from factory.config import SUBSCRIPTION_AGENT, Persona, WriteScope
 from factory.workgraph.codex_credential import (
@@ -20,13 +21,13 @@ from factory.workgraph.codex_credential import (
     release_codex_owner,
 )
 from factory.workgraph.workflow import EpicWorkflow
+from factory.workgraph.workflow import EpicInput
 from tests.test_interpreter import (
     PERSONAS,
     ScriptedWorld,
     passing,
     make_graph,
     make_node,
-    start_epic,
 )
 from tests.test_interpreter import wait_for
 
@@ -134,11 +135,12 @@ class OwnerScriptedWorld(ScriptedWorld):
         ]
 
 
-async def run_busy_kill(
+async def run_owner_kill(
     environment: WorkflowEnvironment,
     tmp_path: Path,
     *,
     monkeypatch: pytest.MonkeyPatch,
+    mode: str,
 ) -> Any:
     registry = subscription_registry()
     monkeypatch.setattr("factory.config.load_personas", lambda path=None: registry)
@@ -151,7 +153,7 @@ async def run_busy_kill(
         operator_uid=_operator_uid(),
     )
     owner = roots.owner_directory(declaration(operator_root))
-    held = await roots.admit(owner, declaration(operator_root))
+    await roots.admit(owner, declaration(operator_root))
     before = owner_bytes(owner)
 
     admission_results: list[CredentialOwnerAdmissionResult] = []
@@ -175,38 +177,111 @@ async def run_busy_kill(
         specs_root="specs",
         target_repo="fixture-repo",
     )
-    async with start_epic(
-        environment,
-        script,
+    input_data = EpicInput(
         graph=graph,
+        proxy_url="https://gateway.invalid",
         codex_owner=declaration_for_epic(tmp_path),  # type: ignore[arg-type]
         deployment_shape="test",
-        workflow_id="owner-kill",
-    ) as handle:
-        await wait_for(
-            lambda: any(result.busy is not None for result in admission_results),
-            what="the first BUSY admission result",
+    )
+    worker = Worker(
+        environment.client,
+        task_queue=WORKFLOW_QUEUE,
+        workflows=[EpicWorkflow],
+        activities=script.activities(),
+        workflow_runner=UnsandboxedWorkflowRunner(),
+    )
+    if mode == "before-admission":
+        handle = await environment.client.start_workflow(
+            EpicWorkflow.run,
+            input_data,
+            id="owner-kill",
+            task_queue=WORKFLOW_QUEUE,
         )
         await handle.signal("kill_epic")
-        status = await asyncio.wait_for(handle.result(), timeout=10.0)
+        async with worker:
+            status = await asyncio.wait_for(handle.result(), timeout=10.0)
+    else:
+        async with worker:
+            handle = await environment.client.start_workflow(
+                EpicWorkflow.run,
+                input_data,
+                id="owner-kill",
+                task_queue=WORKFLOW_QUEUE,
+            )
+            await wait_for(
+                lambda: any(result.busy is not None for result in admission_results),
+                what="the first BUSY admission result",
+            )
+            await handle.signal("kill_epic")
+            status = await asyncio.wait_for(handle.result(), timeout=10.0)
 
-        assert not release_results
-        assert not script.key_requests
-        assert not script.attempts
-        node = status.nodes["subscription-node"]
-        assert node.state.value == "KILLED"
-        assert node.attempt == 0
-        assert not node.history
-        assert owner_bytes(owner) == before
-        return status
+    assert not release_results
+    assert not script.key_requests
+    assert not script.attempts
+    node = status.nodes["subscription-node"]
+    assert node.state.value == "KILLED"
+    assert node.attempt == 0
+    assert not node.history
+    assert owner_bytes(owner) == before
+    history = await handle.fetch_history()
+    return status, history
 
 
-async def test_kill_during_busy_wait_opens_no_attempt(
+async def test_kill_before_first_admission_opens_no_attempt(
     owner_env: WorkflowEnvironment,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Kill during replay-safe owner waiting stops before attempt accounting."""
-    status = await run_busy_kill(owner_env, tmp_path, monkeypatch=monkeypatch)
+    """Kill recorded before admission stops before charging the node."""
+    status, history = await run_owner_kill(
+        owner_env,
+        tmp_path,
+        monkeypatch=monkeypatch,
+        mode="before-admission",
+    )
 
     assert status.epic_state.value == "KILLED"
+    scheduled = [
+        event.activity_task_scheduled_event_attributes.activity_type.name
+        for event in history.events
+        if event.HasField("activity_task_scheduled_event_attributes")
+    ]
+    assert "admit_codex_owner" not in scheduled
+    assert "issue_attempt_key" not in scheduled
+    assert "run_agent_attempt" not in scheduled
+    assert "release_codex_owner" not in scheduled
+
+    await Replayer(
+        workflows=[EpicWorkflow],
+        workflow_runner=UnsandboxedWorkflowRunner(),
+    ).replay_workflow(history)
+
+
+async def test_kill_after_busy_redelivery_opens_no_attempt(
+    owner_env: WorkflowEnvironment,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A kill delivered while BUSY waiting settles the same as an earlier kill."""
+    status, history = await run_owner_kill(
+        owner_env,
+        tmp_path,
+        monkeypatch=monkeypatch,
+        mode="post-busy",
+    )
+
+    assert status.epic_state.value == "KILLED"
+    scheduled = [
+        event.activity_task_scheduled_event_attributes.activity_type.name
+        for event in history.events
+        if event.HasField("activity_task_scheduled_event_attributes")
+    ]
+    assert scheduled.count("admit_codex_owner") == 1
+    assert "issue_attempt_key" not in scheduled
+    assert "run_agent_attempt" not in scheduled
+    assert "release_codex_owner" not in scheduled
+
+    await Replayer(
+        workflows=[EpicWorkflow],
+        workflow_runner=UnsandboxedWorkflowRunner(),
+    ).replay_workflow(history)
