@@ -1477,3 +1477,21 @@ The migration is additive; old Temporal payloads remain valid, and read-only CLI
 calls do not migrate stores. No new dependency, enforcement rule, or model route
 is introduced. Historical writes and deployment during active attempts are outside
 the repair rollout.
+
+## D-057 · Governance separates account execution from landing (decided)
+
+**2026-09-14.** An operator-approved governance amendment narrows account-backed
+execution without changing landing eligibility.
+
+`agent:` names the runner and `route:` names the credential route. A
+subscription-routed Codex attempt uses no LiteLLM virtual key; account usage not
+present in supported current-attempt evidence is unknown, not zero. The
+independent gateway judge and Claude/gateway rollback remain.
+
+The only approved account-backed cell is an exact declaration of
+`bryantharpeorg/paperpelican` whose observed repository is organization-owned
+and private, whose declared route is `subscription`, and whose run is frozen at
+`halt_after_pass: true`. It has no landing eligibility: proposal, push, PR,
+ruleset, queue and landing mutations are refused before they are attempted.
+D-007/D-049 and the organization-owned-public merge-queue predicate remain
+unchanged.
