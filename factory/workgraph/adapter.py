@@ -2245,7 +2245,16 @@ class CodexAdapter:
 
         bootstrap_value = os.environ.get(CODEX_BOOTSTRAP_SOURCE_ENV)
         owner_value = os.environ.get(CODEX_OWNER_PATH_ENV)
-        if bootstrap_value and owner_value:
+        if bootstrap_value or owner_value:
+            if not (bootstrap_value and owner_value):
+                return CredentialStage(
+                    gateway=False,
+                    path=None,
+                    error=(
+                        "codex subscription deployment declares both a bootstrap "
+                        "source and an owner root, or neither"
+                    ),
+                )
             credential_path = codex_owner_credential_path(Path(owner_value))
             if credential_path is None:
                 credential_path = Path(bootstrap_value)

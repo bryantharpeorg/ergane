@@ -197,6 +197,19 @@ def test_host_policy_stages_durable_owner_and_child_does_not_see_declaration(
     assert not any(key.startswith("ERGANE_CODEX_") for key in env)
 
 
+def test_partial_host_declaration_never_falls_back_to_discovery(
+    monkeypatch: pytest.MonkeyPatch, codex_layout: InstallLayout
+) -> None:
+    """One half of a declaration cannot silently reopen ambient discovery."""
+    assert codex_layout.codex_owner_path is not None
+    monkeypatch.setenv("ERGANE_CODEX_OWNER_PATH", str(codex_layout.codex_owner_path))
+    credential = CodexAdapter()._credential(
+        _context(codex_layout.codex_attempt_stage_root / "us1", attempt=1)
+    )
+    assert credential.path is None
+    assert credential.error is not None
+
+
 def test_production_backend_carries_the_negative_owner_mount(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codex_layout: InstallLayout
 ) -> None:
