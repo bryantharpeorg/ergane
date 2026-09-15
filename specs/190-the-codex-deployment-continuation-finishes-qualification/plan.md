@@ -15,14 +15,14 @@
   only `test_regeneration_and_uninstall_preserve_durable_owner_files` failed
   because it reached `factory/cli/nouns/__init__.py::_open_client` at
   localhost port 7233.
-- `factory/supervision/units.py:946` — `install` owns generated deployment
-  reconciliation; `factory/supervision/units.py:1040` — `uninstall` accepts
-  injectable open-epic state; `factory/supervision/units.py:1309` is the live
+- `factory/supervision/units.py:1111` — `install` owns generated deployment
+  reconciliation; `factory/supervision/units.py:1220` — `uninstall` accepts
+  injectable open-epic state at `:1224`; `:1243` is the live
   default that tests must not accidentally invoke.
 - `factory/workgraph/adapter.py:428` — `BwrapBackend` is the outer
-  confinement boundary; `factory/workgraph/adapter.py:2105` —
+  confinement boundary; `factory/workgraph/adapter.py:2121` —
   `CodexAdapter` runs inside it.
-- `factory/workgraph/workflow.py:1375` — halting onboarding excludes only
+- `factory/workgraph/workflow.py:1452` — halting onboarding excludes only
   landing findings; the immutable halt path remains terminal before landing.
 - `factory/mergequeue/wiring.py:356` — public organization ownership and
   visibility remain the unchanged merge-queue boundary.
