@@ -1456,7 +1456,16 @@ class SharedAttemptPolicy:
                 f"sandbox backend {runtime!r} is not supported on this platform "
                 f"(known: {known})"
             )
-        return backend_class(executable=self._cli.executable)
+        from factory.supervision.units import CODEX_OWNER_PATH_ENV
+
+        return backend_class(
+            executable=self._cli.executable,
+            **(
+                {"owner_path": os.environ.get(CODEX_OWNER_PATH_ENV)}
+                if backend_class is BwrapBackend
+                else {}
+            ),
+        )
 
     def _archive_plain_final(self, env: Mapping[str, str], archive: Path) -> None:
         """Let per-CLI evidence provide the plain compatibility value."""
@@ -2228,7 +2237,20 @@ class CodexAdapter:
         gateway no persona asked for."""
         if effective_route(context.route, context.agent) != ROUTE_SUBSCRIPTION:
             return CredentialStage(gateway=True)
-        credential_path = discover_codex_credential()
+        from factory.supervision.units import (
+            CODEX_BOOTSTRAP_SOURCE_ENV,
+            CODEX_OWNER_PATH_ENV,
+            codex_owner_credential_path,
+        )
+
+        bootstrap_value = os.environ.get(CODEX_BOOTSTRAP_SOURCE_ENV)
+        owner_value = os.environ.get(CODEX_OWNER_PATH_ENV)
+        if bootstrap_value and owner_value:
+            credential_path = codex_owner_credential_path(Path(owner_value))
+            if credential_path is None:
+                credential_path = Path(bootstrap_value)
+        else:
+            credential_path = discover_codex_credential()
         if credential_path is None:
             operator_home = _operator_home()
             return CredentialStage(

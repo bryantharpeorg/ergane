@@ -640,6 +640,22 @@ def codex_deployment_readiness(
     )
 
 
+def codex_owner_credential_path(owner: Path) -> Path | None:
+    """Return the newest committed durable generation, or `None` on no commit."""
+    if owner.is_symlink() or not owner.is_dir() or (owner.stat().st_mode & 0o777) != 0o700:
+        return None
+    candidates: list[tuple[int, Path]] = []
+    for generation in (owner / "generations").glob("*") if (owner / "generations").is_dir() else ():
+        if not generation.is_dir() or not generation.name.isdigit():
+            continue
+        candidate = generation / "auth.json"
+        if (generation / "committed.json").is_file() and candidate.is_file():
+            candidates.append((int(generation.name), candidate))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: item[0])[1]
+
+
 def _retired_candidates(layout: InstallLayout) -> tuple[GeneratedFile, ...]:
     """The files the engine no longer writes but may still have to remove.
 

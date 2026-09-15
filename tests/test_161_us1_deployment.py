@@ -29,10 +29,16 @@ from factory.workgraph.credential_status import (
     render_preflight_credential_status,
 )
 from factory.workgraph.preflight import credential_readiness_preflight
-from factory.workgraph.adapter import CODEX_HOME_ENV, BwrapBackend, CodexAdapter
+from factory.workgraph.adapter import (
+    CODEX_HOME_ENV,
+    BwrapBackend,
+    CodexAdapter,
+    SharedAttemptPolicy,
+)
 from factory.workgraph.models import AttemptContext
 from tests.strict_codex_child import install_as
 from tests.test_toolchain_discovery import PlantedHost, _binds
+from factory.cli.errors import OperatorError
 
 NOW = datetime(2026, 9, 15, 12, 0, 0, tzinfo=timezone.utc)
 OWNER_ID = "factory-codex-owner"
@@ -153,6 +159,58 @@ def test_declared_layout_reads_the_codex_paths_from_control_plane(
     )
     assert layout.codex_bootstrap_source == codex_layout.codex_bootstrap_source
     assert layout.codex_owner_path == codex_layout.codex_owner_path
+
+
+def test_host_policy_stages_durable_owner_and_child_does_not_see_declaration(
+    monkeypatch: pytest.MonkeyPatch, codex_layout: InstallLayout
+) -> None:
+    """The newest committed owner wins; the child env is built without it."""
+    assert codex_layout.codex_bootstrap_source is not None
+    assert codex_layout.codex_owner_path is not None
+    generation = codex_layout.codex_owner_path / "generations/7"
+    generation.mkdir(parents=True, exist_ok=True)
+    committed = generation / "auth.json"
+    committed.write_text(json.dumps(managed_payload()), encoding="utf-8")
+    committed.chmod(0o600)
+    (generation / "committed.json").write_text(
+        json.dumps({"generation": 7, "intent_id": "synthetic"}), encoding="utf-8"
+    )
+
+    monkeypatch.setenv(
+        "ERGANE_CODEX_BOOTSTRAP_SOURCE", str(codex_layout.codex_bootstrap_source)
+    )
+    monkeypatch.setenv("ERGANE_CODEX_OWNER_PATH", str(codex_layout.codex_owner_path))
+    stage = codex_layout.codex_attempt_stage_root / "us1"
+    stage.mkdir(parents=True, exist_ok=True)
+    stage.chmod(0o700)
+    adapter = CodexAdapter()
+    credential = adapter._credential(_context(stage, attempt=3))
+    assert credential.path == committed
+
+    stage.mkdir(parents=True, exist_ok=True)
+    adapter._seed_home(stage, credential.path, _context(stage, attempt=3))
+    staged = stage / ".codex/auth.json"
+    assert staged.is_file()
+    assert staged.stat().st_mode & 0o777 == 0o600
+
+    env = adapter._provider_env({}, _context(stage, attempt=3))
+    assert not any(key.startswith("ERGANE_CODEX_") for key in env)
+
+
+def test_production_backend_carries_the_negative_owner_mount(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codex_layout: InstallLayout
+) -> None:
+    """The resolved bwrap backend, not a test-only backend, denies the owner."""
+    worktree = tmp_path / "target"
+    worktree.mkdir()
+    (worktree / "ergane.yaml").write_text(
+        "version: 1\nruntime: bwrap\ngates:\n  test: uv run pytest -q\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ERGANE_CODEX_OWNER_PATH", str(codex_layout.codex_owner_path))
+    backend = SharedAttemptPolicy(CodexAdapter())._resolve_backend(worktree, None)
+    assert isinstance(backend, BwrapBackend)
+    assert backend.owner_path == codex_layout.codex_owner_path
 
 
 def _sandbox_binds(backend: BwrapBackend) -> list[tuple[str, str, str]]:
