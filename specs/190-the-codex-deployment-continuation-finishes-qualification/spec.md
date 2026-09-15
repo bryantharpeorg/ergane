@@ -1,9 +1,19 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
   - 159-a-subscription-credential-has-one-durable-owner
   - 160-each-codex-attempt-owns-its-evidence
   - 180-subscription-ownership-reaches-every-release-boundary
+# Source-attested 2026-09-15. The continuation's four immutable stories landed
+# through the native queue at US1 7365d52c (#596), US2 caba2553 (#597), US3
+# 96ef1d4c (#598), and US4 01b999d1 (#599). The final US4 attempt passed its
+# complete deterministic gate and independent judge; pull-request run
+# 34986347950 and merge-group run 34988649877 both passed. GitHub merged the
+# exact verified merge-group commit 01b999d1, whose parent is 96ef1d4c and
+# whose tree is bef01ec4. Independent landed qualification passed all twelve
+# focused packet/event/public-landing controls. This attests the immutable 190
+# continuation; spec 161 remains deferred history and is neither replayed nor
+# rewritten.
 ---
 
 # Feature Specification: the Codex deployment continuation finishes qualification
