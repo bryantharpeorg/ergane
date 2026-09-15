@@ -15,6 +15,7 @@ from factory.supervision.units import (
     CODEX_OWNER_PATH_ENV,
     WORKER_TEMPLATE_UNIT,
     InstallLayout,
+    resolve_layout,
     generated_files,
 )
 from factory.workgraph.adapter import CODEX_HOME_ENV, BwrapBackend, CodexAdapter
@@ -177,4 +178,43 @@ def _context(home: Path, *, attempt: int) -> AttemptContext:
         timeout_s=60,
         agent="codex",
         route="subscription",
+    )
+
+
+def test_gateway_and_claude_deployments_gain_no_codex_subscription_surface(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The existing non-Codex artifacts stay semantically unchanged."""
+    layout = resolve_layout(
+        home=tmp_path / "home",
+        install_root=tmp_path / "ergane",
+        unit_dir=tmp_path / "units",
+        generated_dir=tmp_path / "generated",
+        interpreter=tmp_path / "home/.venv/bin/python3",
+        temporal_mode="external",
+    )
+    worker = _worker_text(layout)
+    assert not any(
+        value.startswith("ERGANE_CODEX_") for value in _directive(worker, "Environment")
+    )
+    assert "auth.json" not in worker
+
+    host = PlantedHost(tmp_path / "host")
+    for name in ("uv", "node", "git", "claude"):
+        host.plant(name)
+    codex_bin = tmp_path / "bin"
+    install_as(codex_bin, "codex")
+    host.activate(monkeypatch, host.bin_dir, codex_bin)
+    worktree = tmp_path / "node-worktrees/161/us1"
+    worktree.mkdir(parents=True)
+    argv = BwrapBackend(executable="codex")._build_argv(
+        _invocation(worktree, codex_bin)
+    )
+    assert not any(
+        "auth.json" in source or "bootstrap" in source
+        for source, _destination in _binds(argv)
+    )
+    assert not any(
+        token.startswith("ERGANE_CODEX_") for token in argv
     )
