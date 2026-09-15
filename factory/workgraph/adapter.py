@@ -468,6 +468,7 @@ class BwrapBackend(AgentBackendBase):
         *,
         executable: str = DEFAULT_EXECUTABLE,
         system_root: Path | str = Path("/"),
+        owner_path: Path | str | None = None,
         codex_layout: CodexToolchainLayout | None = None,
     ) -> None:
         self.executable = executable
@@ -475,6 +476,10 @@ class BwrapBackend(AgentBackendBase):
         #: root in production; a supplied tree in a test, which is the only way
         #: to assert both the `/lib64` and the no-`/lib64` branch on one machine.
         self.system_root = Path(system_root)
+        #: The declared durable owner root, mounted as an empty tmpfs overlay
+        #: when present. Its bytes stay host-side; this is the explicit negative
+        #: mount the child boundary carries (161-US1).
+        self.owner_path = Path(owner_path) if owner_path is not None else None
         self.codex_layout = codex_layout
 
     def _binary(self) -> Path:
@@ -684,6 +689,8 @@ class BwrapBackend(AgentBackendBase):
             )
 
         argv.extend(ordered_binds(binds))
+        if self.owner_path is not None:
+            argv.extend(["--tmpfs", str(self.owner_path)])
         argv.extend(["--chdir", str(worktree)])
         argv.extend(["--setenv", "HOME", str(home)])
         for cache in cache_binds:
@@ -1457,7 +1464,16 @@ class SharedAttemptPolicy:
                 f"sandbox backend {runtime!r} is not supported on this platform "
                 f"(known: {known})"
             )
-        return backend_class(executable=self._cli.executable)
+        from factory.supervision.units import CODEX_OWNER_PATH_ENV
+
+        return backend_class(
+            executable=self._cli.executable,
+            **(
+                {"owner_path": os.environ.get(CODEX_OWNER_PATH_ENV)}
+                if backend_class is BwrapBackend
+                else {}
+            ),
+        )
 
     def _archive_plain_final(self, env: Mapping[str, str], archive: Path) -> None:
         """Let per-CLI evidence provide the plain compatibility value."""
@@ -2229,7 +2245,29 @@ class CodexAdapter:
         gateway no persona asked for."""
         if effective_route(context.route, context.agent) != ROUTE_SUBSCRIPTION:
             return CredentialStage(gateway=True)
-        credential_path = discover_codex_credential()
+        from factory.supervision.units import (
+            CODEX_BOOTSTRAP_SOURCE_ENV,
+            CODEX_OWNER_PATH_ENV,
+            codex_owner_credential_path,
+        )
+
+        bootstrap_value = os.environ.get(CODEX_BOOTSTRAP_SOURCE_ENV)
+        owner_value = os.environ.get(CODEX_OWNER_PATH_ENV)
+        if bootstrap_value or owner_value:
+            if not (bootstrap_value and owner_value):
+                return CredentialStage(
+                    gateway=False,
+                    path=None,
+                    error=(
+                        "codex subscription deployment declares both a bootstrap "
+                        "source and an owner root, or neither"
+                    ),
+                )
+            credential_path = codex_owner_credential_path(Path(owner_value))
+            if credential_path is None:
+                credential_path = Path(bootstrap_value)
+        else:
+            credential_path = discover_codex_credential()
         if credential_path is None:
             operator_home = _operator_home()
             return CredentialStage(
