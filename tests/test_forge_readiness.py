@@ -197,7 +197,7 @@ def test_the_github_forge_authors_the_d007_finding_for_a_private_repository(
 
     assert profile.passed is False
     assert profile.findings[0] == Finding("visibility", False, D007_REMEDY)
-    assert _failing(profile) == {"visibility"}
+    assert _failing(profile) == {"visibility", "account_execution"}
 
     # The control: the same implementation, one field changed.
     passing = onboard_target_repo(GithubForge(GithubRepositoryModel()), str(repo))

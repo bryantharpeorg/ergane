@@ -318,6 +318,7 @@ def test_the_interview_gains_no_question_for_a_carried_key() -> None:
         "boundary_only_gates",
         "artifacts",
         "packet",
+        "account_execution",
     ]
     assert not set(carried) & set(init_module._PROMPTS)
 

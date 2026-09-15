@@ -268,6 +268,10 @@ with workflow.unsafe.imports_passed_through():
         admit_codex_owner,
         release_codex_owner,
     )
+    from factory.workgraph.governance import (
+        account_execution_route_refusal,
+        account_execution_run_refusal,
+    )
     from factory.config import (
         Persona,
         ROUTE_SUBSCRIPTION,
@@ -955,6 +959,9 @@ class EpicWorkflow:
         #: 109-US3: whether this epic halts at PASSED. Recorded with the other
         #: dispatch flags so a status query answers it without holding the request.
         self._halt_after_pass: bool = False
+        #: 190-US3: whether onboarding observed and declared the sole private
+        #: non-landing account-execution cell. False is every other target.
+        self._account_execution_allowed: bool = False
         #: 118-US2 (FR-007): the target repository this epic builds against, so
         #: the status reader can resolve the landing branch's *current* head
         #: against the declared repo rather than against whatever directory the
@@ -1174,6 +1181,22 @@ class EpicWorkflow:
         # scheduler can count in-flight subscription-routed nodes without recomputing
         # it on every dispatch decision.
         self._persona_by_node_id = {item.node.id: item.node.persona for item in resolved}
+        if self._account_execution_allowed:
+            routes = {
+                item.node.id: effective_route(
+                    self._personas[item.node.persona].route,
+                    self._personas[item.node.persona].agent,
+                )
+                for item in resolved
+                if self._personas[item.node.persona].agent != DETERMINISTIC_AGENT
+            }
+            route_refusal = account_execution_route_refusal(routes)
+            if route_refusal is not None:
+                raise ApplicationError(
+                    route_refusal,
+                    type=GRAPH_INVALID,
+                    non_retryable=True,
+                )
         # The one persona no node names, read in the same breath as the graph and
         # under the same snapshot rule: an epic with nobody to score its stories
         # fails here, not four attempts and one spent key later.
@@ -1390,6 +1413,16 @@ class EpicWorkflow:
             ValidateTargetRepoInput(target_repo=graph.target_repo),
             **_FAST,
         )
+        refusal = account_execution_run_refusal(
+            profile.account_execution_allowed,
+            halt_after_pass=self._halt_after_pass,
+        )
+        if refusal is not None:
+            raise ApplicationError(
+                refusal,
+                type=GRAPH_INVALID,
+                non_retryable=True,
+            )
         if profile.passed:
             return
 
