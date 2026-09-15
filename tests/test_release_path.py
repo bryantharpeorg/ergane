@@ -547,6 +547,34 @@ def test_github_release_job_is_post_package_and_uses_canonical_notes() -> None:
     assert "gh release upload" not in _job_text("publish-github-release")
 
 
+def test_release_graph_denylist_has_no_container_release_paths() -> None:
+    """FR-004: executable release data reaches no image, registry, or Compose path."""
+    workflow = _load_release_workflow()
+    jobs = workflow.get("jobs", {})
+    executable_data: list[Any] = [jobs]
+    for job_id, job in jobs.items():
+        executable_data.append({"job": job_id, **job})
+    executable_text = yaml.safe_dump(executable_data, sort_keys=False)
+
+    forbidden_tokens = (
+        "buildx",
+        "compose",
+        "cosign",
+        "docker",
+        "ghcr",
+        "image",
+        "packages: write",
+        "qemu",
+        "release upload",
+        "registry:",
+    )
+    for token in forbidden_tokens:
+        assert token not in executable_text.lower(), (
+            f"forbidden release capability {token!r} is reachable in the executable graph:\n"
+            f"{executable_text}"
+        )
+
+
 # --- US1 drift tests: the release workflow gains the image job -----------------
 
 
