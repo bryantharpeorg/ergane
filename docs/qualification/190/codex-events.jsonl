@@ -1,0 +1,15 @@
+{"type":"thread.started","thread_id":"01a0a532-1f26-72c0-9f7b-bebcb6069047"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"agent-message-1","type":"agent_message","text":"[redacted agent message 1]"}}
+{"type":"item.completed","item":{"id":"agent-message-2","type":"agent_message","text":"[redacted agent message 2]"}}
+{"type":"item.completed","item":{"id":"agent-message-3","type":"agent_message","text":"[redacted agent message 3]"}}
+{"type":"item.completed","item":{"id":"command-1","type":"command_execution","command":"<redacted command 1>","aggregated_output":"<redacted output 1>","exit_code":0}}
+{"type":"item.completed","item":{"id":"command-2","type":"command_execution","command":"<redacted command 2>","aggregated_output":"<redacted output 2>","exit_code":0}}
+{"type":"item.completed","item":{"id":"command-3","type":"command_execution","command":"<redacted command 3>","aggregated_output":"<redacted output 3>","exit_code":0}}
+{"type":"item.completed","item":{"id":"command-4","type":"command_execution","command":"<redacted command 4>","aggregated_output":"<redacted output 4>","exit_code":0}}
+{"type":"item.completed","item":{"id":"command-5","type":"command_execution","command":"<redacted command 5>","aggregated_output":"<redacted output 5>","exit_code":0}}
+{"type":"item.completed","item":{"id":"command-6","type":"command_execution","command":"<redacted command 6>","aggregated_output":"<redacted output 6>","exit_code":0}}
+{"type":"item.completed","item":{"id":"file-change-1","type":"file_change","path":"<redacted path 1>","kind":"edit"}}
+{"type":"item.completed","item":{"id":"file-change-2","type":"file_change","path":"<redacted path 2>","kind":"edit"}}
+{"type":"item.completed","item":{"id":"agent-message-final","type":"agent_message","text":"Pilot stopped at PASSED."}}
+{"type":"turn.completed","usage":{"input_tokens":74363,"cached_input_tokens":69376,"output_tokens":739,"reasoning_output_tokens":70}}

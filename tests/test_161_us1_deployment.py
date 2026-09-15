@@ -485,5 +485,5 @@ def test_shared_readiness_refuses_declared_layout_mismatches(
     assert _shared_answer(owner_wrong_mode) == _shared_answer(owner_wrong_mode)
 
     owner.chmod(0o700)
-    preflight = credential_readiness_preflight(layout=codex_layout)
+    preflight = credential_readiness_preflight(layout=codex_layout, now=NOW)
     assert preflight == render_preflight_credential_status(valid)

@@ -1,0 +1,34 @@
+{
+  "source": "bryantharpeorg/ergane pull 598",
+  "pr_head": "64af7854ed018b484b35c4ef6599ff94bb7cf5b5",
+  "merge_group": {
+    "head_sha": "96ef1d4cb2ee5b872a0580a1db130d5a441dd541",
+    "run_id": 34954981419,
+    "event": "merge_group",
+    "check": "test",
+    "conclusion": "success"
+  },
+  "merged_commit": "96ef1d4cb2ee5b872a0580a1db130d5a441dd541",
+  "merged_git_identity": "GitHub <noreply@github.com>",
+  "author_git_identity": "Bryan Tharpe <bryan.tharpe@gmail.com>",
+  "derivation": {
+    "pr_head": {
+      "command": "gh pr view 598 --repo bryantharpeorg/ergane --json headRefOid",
+      "observed": "{\"headRefOid\":\"64af7854ed018b484b35c4ef6599ff94bb7cf5b5\"}"
+    },
+    "merge_group": {
+      "command": "gh run view 34954981419 --repo bryantharpeorg/ergane --json event,headSha,status,conclusion",
+      "observed": "{\"event\":\"merge_group\",\"headSha\":\"96ef1d4cb2ee5b872a0580a1db130d5a441dd541\",\"status\":\"completed\",\"conclusion\":\"success\"}"
+    },
+    "author": {
+      "command": "git show -s --format=%an <%ae> 96ef1d4cb2ee5b872a0580a1db130d5a441dd541",
+      "observed": "Bryan Tharpe <bryan.tharpe@gmail.com>"
+    },
+    "committer": {
+      "command": "git show -s --format=%cn <%ce> 96ef1d4cb2ee5b872a0580a1db130d5a441dd541",
+      "observed": "GitHub <noreply@github.com>"
+    }
+  },
+  "separate_from_private": true,
+  "no_account_backed_private_landing": true
+}
