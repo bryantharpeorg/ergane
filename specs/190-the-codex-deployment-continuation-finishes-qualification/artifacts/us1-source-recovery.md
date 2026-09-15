@@ -17,3 +17,6 @@ Red, `TEMPORAL_ADDRESS=127.0.0.1:1`: focused lifecycle test failed at
 Green, same closed address: lifecycle test injects `open_epics=()`
 and records no `_open_client` attempt; 1 passed. Production's open-state
 refusal remains covered by the existing supervision lifecycle tests.
+
+Focused matrix, same closed address: 42 passed across deployment,
+credential, staging, owner denial, and uninstall controls.
