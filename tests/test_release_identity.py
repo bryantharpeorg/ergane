@@ -124,6 +124,48 @@ def test_portable_artifacts_carry_one_release_identity_and_skills(
             )
 
 
+def test_wheel_builds_without_docker_context_exclusions(tmp_path: Path) -> None:
+    """The wheel build must not require paths a clean Docker build excludes.
+
+    The 0.6.0 story does not build or endorse a Docker image, but the existing
+    committed image test does.  This reproduces only that build's context rule:
+    a clean repository with the ``.claude`` compatibility symlinks removed must
+    still be able to generate package metadata.
+    """
+    context = tmp_path / "docker-context"
+    context.mkdir()
+    listed = subprocess.run(
+        ["git", "ls-files", "--cached", "-z"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+    ).stdout
+    for raw_path in listed.split(b"\0"):
+        if not raw_path:
+            continue
+        relative = os.fsdecode(raw_path)
+        if relative == ".dockerignore" or relative.startswith(".claude/"):
+            continue
+        source = REPO_ROOT / relative
+        target = context / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_symlink():
+            os.symlink(os.readlink(source), target)
+        elif source.is_file():
+            shutil.copy2(source, target, follow_symlinks=False)
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = ""
+    environment.pop("VIRTUAL_ENV", None)
+    subprocess.run(
+        [UV, "build", "--wheel", "--out-dir", "dist"],
+        cwd=context,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+
+
 def test_project_declares_the_release_exactly() -> None:
     assert _declared_version() == RELEASE_VERSION
 

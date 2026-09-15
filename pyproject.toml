@@ -101,12 +101,7 @@ include = [
 # config but `test_every_shipped_pack_travels_in_the_wheel`, which reads a built
 # wheel — an exclusion added below would show up there and nowhere else.
 [tool.hatch.build.targets.wheel.force-include]
-".claude/skills/away-mode" = ".claude/skills/away-mode"
-".claude/skills/build-metrics" = ".claude/skills/build-metrics"
-".claude/skills/escalation-triage" = ".claude/skills/escalation-triage"
-".claude/skills/findings-ingest" = ".claude/skills/findings-ingest"
-".claude/skills/floor-status" = ".claude/skills/floor-status"
-".claude/skills/spec-html" = ".claude/skills/spec-html"
+".agents/skills" = ".claude/skills"
 ".agents/skills/floor-status" = "factory/skills/floor-status"
 ".agents/skills/escalation-triage" = "factory/skills/escalation-triage"
 ".agents/skills/findings-ingest" = "factory/skills/findings-ingest"
