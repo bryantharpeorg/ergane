@@ -436,6 +436,117 @@ def _workflow_is_operator_tag_trigger_only(workflow_text: str) -> bool:
     return False
 
 
+def _release_workflow_event_block() -> dict[str, Any]:
+    """Return GitHub's event block, accounting for PyYAML's `on:` normalization."""
+    workflow = _load_release_workflow()
+    event_block = workflow.get("on", workflow.get(True))
+    assert isinstance(event_block, dict), f"release triggers must be a mapping: {event_block!r}"
+    return event_block
+
+
+def _ordered_release_steps(job: dict[str, Any]) -> list[str]:
+    """Return executable step names for one parsed release job."""
+    steps = job.get("steps")
+    assert isinstance(steps, list), f"release job steps must be a list: {steps!r}"
+    names = [step.get("name") for step in steps]
+    assert all(isinstance(name, str) and name for name in names), f"unnamed release step: {steps!r}"
+    return names
+
+
+def test_release_graph_orders_tag_validation_build_validation_and_pypi() -> None:
+    """FR-004/FR-005: safety gates precede both artifact construction and publication."""
+    workflow = _load_release_workflow()
+    jobs = workflow.get("jobs", {})
+    package_job = jobs.get("build-and-publish")
+    assert isinstance(package_job, dict), "build-and-publish job missing"
+
+    steps = _ordered_release_steps(package_job)
+    assert steps.index("Validate tag against declared version") < steps.index(
+        "Build wheel and source distribution"
+    )
+    assert steps.index("Build wheel and source distribution") < steps.index(
+        "Validate wheel and source distribution"
+    )
+    assert steps.index("Validate wheel and source distribution") < steps.index(
+        "Publish to PyPI"
+    )
+
+    publishing_actions = [step for step in package_job["steps"] if step.get("uses")]
+    registry_publishing_actions = [
+        step for step in publishing_actions if step.get("uses") != "actions/checkout@v4" and step.get("uses") != "astral-sh/setup-uv@v5"
+    ]
+    assert [step["uses"] for step in registry_publishing_actions] == [
+        "pypa/gh-action-pypi-publish@release/v1"
+    ]
+
+
+def test_matching_tag_rehearsal_denies_external_children_and_does_not_publish(
+    tmp_path: Path,
+) -> None:
+    """FR-005/FR-010: a captured v0.6.0 rehearsal validates without an external child."""
+    declared = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
+    result = _run_release_workflow_dry_run(
+        tmp_path,
+        env={"GITHUB_REF_TAG": f"v{declared}"},
+    )
+
+    assert result.returncode == 0, (
+        f"matching rehearsal failed:\nstdout={result.stdout}\nstderr={result.stderr}"
+    )
+    assert "TAG-MISMATCH" not in result.stdout
+    assert "VALIDATION-FAIL" not in result.stdout
+    assert "RELEASE-MUTATION" not in result.stdout
+    assert "PUBLISH:" not in result.stdout
+    assert "STOP: no PyPI credential present" in result.stdout
+    assert "SOURCE-DIST-VALIDATION: passed" in result.stdout
+
+
+def test_mismatching_tag_rehearsal_denies_external_children_and_does_not_build(
+    tmp_path: Path,
+) -> None:
+    """FR-005/FR-010: a mismatching tag stops before build or external mutation."""
+    result = _run_release_workflow_dry_run(
+        tmp_path,
+        env={"GITHUB_REF_TAG": "v99.99.99"},
+    )
+
+    assert result.returncode != 0
+    assert "TAG-MISMATCH" in result.stdout
+    assert "Build wheel and source distribution" not in result.stdout
+    assert "SOURCE-DIST-VALIDATION" not in result.stdout
+    assert "PUBLISH:" not in result.stdout
+    assert "RELEASE-MUTATION" not in result.stdout
+
+
+def test_non_tag_and_ordinary_ci_events_are_unreachable_before_publishing() -> None:
+    """FR-005: branch, PR, merge-group and dispatch-free ref events cannot publish."""
+    events = _release_workflow_event_block()
+    assert set(events) == {"push"}
+    assert events["push"] == {"tags": ["v[0-9]+.[0-9]+.[0-9]+"]}
+
+    workflow = _load_release_workflow()
+    jobs = workflow.get("jobs", {})
+    for job_id in ("build-and-publish", "publish-github-release"):
+        assert job_id in jobs, f"required release job {job_id} missing"
+        condition = jobs[job_id].get("if")
+        assert condition == (
+            "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+        ), f"job {job_id} must be tag-push-only, got {condition!r}"
+
+
+def test_github_release_job_is_post_package_and_uses_canonical_notes() -> None:
+    """FR-004/FR-005: canonical notes create a verified tag-bound release after PyPI."""
+    workflow = _load_release_workflow()
+    jobs = workflow.get("jobs", {})
+    release_job = jobs["publish-github-release"]
+    assert release_job.get("needs") == ["build-and-publish"]
+    assert release_job.get("permissions") == {"contents": "write"}
+    assert "gh release create" in _job_text("publish-github-release")
+    assert "--notes-file docs/releases/0.6.0.md" in _job_text("publish-github-release")
+    assert "--verify-tag" in _job_text("publish-github-release")
+    assert "gh release upload" not in _job_text("publish-github-release")
+
+
 # --- US1 drift tests: the release workflow gains the image job -----------------
 
 
