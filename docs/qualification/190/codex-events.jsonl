@@ -1,0 +1,9 @@
+{"type":"thread.started","thread_id":"thread-redacted-190-us4-attempt-1"}
+{"type":"turn.started"}
+{"type":"error","message":"failure: redacted"}
+{"type":"item.completed","item":{"id":"reasoning-redacted","type":"reasoning","text":"searched the declared isolated repository"}}
+{"type":"item.completed","item":{"id":"command-redacted","type":"command_execution","command":"<redacted command>","aggregated_output":"<redacted gate output>","exit_code":0}}
+{"type":"item.completed","item":{"id":"file-change-redacted","type":"file_change","path":"<redacted path>","kind":"edit"}}
+{"type":"item.completed","item":{"id":"question-redacted","type":"error","message":"question: redacted"}}
+{"type":"item.completed","item":{"id":"message-final","type":"agent_message","text":"Pilot stopped at PASSED."}}
+{"type":"turn.completed","usage":{"input_tokens":42,"cached_input_tokens":7,"output_tokens":23,"reasoning_output_tokens":5}}
