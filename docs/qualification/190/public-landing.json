@@ -1,0 +1,16 @@
+{
+  "source": "bryantharpeorg/ergane pull 598",
+  "pr_head": "64af7854ed018b484b35c4ef6599ff94bb7cf5b5",
+  "merge_group": {
+    "head_sha": "96ef1d4cb2ee5b872a0580a1db130d5a441dd541",
+    "run_id": 34954981419,
+    "event": "merge_group",
+    "check": "test",
+    "conclusion": "success"
+  },
+  "merged_commit": "96ef1d4cb2ee5b872a0580a1db130d5a441dd541",
+  "merged_git_identity": "GitHub <noreply@github.com>",
+  "author_git_identity": "Bryan Tharpe <bryan.tharpe@gmail.com>",
+  "separate_from_private": true,
+  "no_account_backed_private_landing": true
+}
