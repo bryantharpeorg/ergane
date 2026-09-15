@@ -24,6 +24,7 @@ from factory.supervision.units import (
     generated_files,
 )
 from factory.cli.errors import OperatorError
+from factory.notify.service import TEMPORAL_ADDRESS_ENV, TEMPORAL_NAMESPACE_ENV
 from factory.workgraph.credential_status import (
     CredentialCode,
     render_preflight_credential_status,
@@ -323,9 +324,11 @@ def _context(home: Path, *, attempt: int) -> AttemptContext:
 
 
 def test_regeneration_and_uninstall_preserve_durable_owner_files(
-    tmp_path: Path, codex_layout: InstallLayout
+    tmp_path: Path,
+    codex_layout: InstallLayout,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Digest ownership removes declarations, not durable credentials."""
+    """Digest ownership removes declarations, without consulting Temporal."""
     assert codex_layout.codex_bootstrap_source is not None
     assert codex_layout.codex_owner_path is not None
     generation = codex_layout.codex_owner_path / "generations/1/auth.json"
@@ -335,12 +338,31 @@ def test_regeneration_and_uninstall_preserve_durable_owner_files(
     )
     generation.chmod(0o600)
 
+    monkeypatch.setenv(TEMPORAL_ADDRESS_ENV, "127.0.0.1:1")
+    monkeypatch.setenv(TEMPORAL_NAMESPACE_ENV, "factory")
+    attempted_connections: list[object] = []
+
+    def record_connection(*args: object, **kwargs: object) -> object:
+        attempted_connections.append((args, kwargs))
+        raise AssertionError("uninstall attempted a Temporal client connection")
+
+    monkeypatch.setattr(
+        "factory.cli.nouns._open_client",
+        record_connection,
+        raising=True,
+    )
+
     install(codex_layout, run=lambda _argv: CommandResult(0))
     before_reinstall = _tree(codex_layout.install_root.parent)
     install(codex_layout, run=lambda _argv: CommandResult(0))
     assert _tree(codex_layout.install_root.parent) == before_reinstall
 
-    report = uninstall(codex_layout, run=lambda _argv: CommandResult(0))
+    open_epics = lambda: ()
+    report = uninstall(
+        codex_layout,
+        run=lambda _argv: CommandResult(0),
+        open_epics=open_epics,
+    )
     assert set(report.removed) == {
         "ergane-bridge.service",
         "ergane-probe.service",
@@ -354,6 +376,7 @@ def test_regeneration_and_uninstall_preserve_durable_owner_files(
     )
     assert generation.is_file()
     assert generation.stat().st_mode & 0o777 == 0o600
+    assert attempted_connections == []
 
 
 def _tree(root: Path) -> dict[str, str]:
