@@ -2,7 +2,8 @@
 
 ## Implementation map
 
-- `factory/cli/status.py:386-453` — keep the existing readiness-basis contract,
+- `factory/cli/status.py:387` — `_readiness_basis` and
+  `factory/cli/status.py:451` — `_repo_holding` keep the existing readiness-basis contract,
   but make `_repo_holding` verify candidate ancestors through Git instead of
   treating any `.git` path as sufficient. An invalid nearer marker must not
   prevent discovery of a higher valid repository.

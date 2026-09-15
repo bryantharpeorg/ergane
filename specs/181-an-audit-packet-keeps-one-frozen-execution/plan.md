@@ -29,7 +29,8 @@ the named boundary.
 - `factory/attestation/usage.py:36` and `factory/attestation/usage.py:173` —
   `complete_token_total` and `_metrics` now preserve per-metric completeness and
   distinguish known subtotals from complete totals.
-- `factory/attestation/archive.py:151` and `factory/attestation/archive.py:354`
+- `factory/attestation/archive.py:172` — `show_subject` and
+  `factory/attestation/archive.py:364` — `export_packet`
   — `show_subject` and `export_packet` join evaluations through selected launch
   invocation IDs, but currently qualify a launch by sanitized target equality;
   distinct raw targets that normalize to the same filename can still collide.
