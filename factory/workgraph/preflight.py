@@ -88,6 +88,7 @@ from __future__ import annotations
 import re
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -325,7 +326,9 @@ def prompt_assembly_preflight(
     ]
 
 
-def credential_readiness_preflight(layout: Any = None) -> str:
+def credential_readiness_preflight(
+    layout: Any = None, *, now: datetime | None = None
+) -> str:
     """Render the route-independent gateway credential check.
 
     Subscription readiness is route-dependent and belongs to build status; the
@@ -334,7 +337,7 @@ def credential_readiness_preflight(layout: Any = None) -> str:
     if layout is not None:
         from factory.supervision.units import codex_deployment_readiness
 
-        status = codex_deployment_readiness(layout)
+        status = codex_deployment_readiness(layout, now=now)
     else:
         status = credential_status(runner=CredentialRunner.GATEWAY)
     return render_preflight_credential_status(status)
