@@ -236,6 +236,7 @@ def test_invalid_manifest_path_refuses_without_writing(
     home = make_home(tmp_path, monkeypatch)
     path = manifest_path(home)
     path.parent.mkdir(parents=True)
+    # Invalid-manifest fixture: a stale ownership record and an out-of-root path.
     path.write_text(
         json.dumps(
             {

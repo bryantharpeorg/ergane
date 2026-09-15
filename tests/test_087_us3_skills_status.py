@@ -175,6 +175,7 @@ def test_status_truth_table_reports_state_and_remedy(
         (name, value)
         for name, *value in status_cases(home, monkeypatch)
     )
+    installed = importlib.metadata.version("ergane-cli")
     mutate, expected_state, expected_remedy = cases[name]
     mutate()
 
@@ -188,7 +189,7 @@ def test_status_truth_table_reports_state_and_remedy(
             observed = entry(home, "codex", "floor-status")
         assert observed.state == expected_state
         assert observed.remedy == expected_remedy
-        assert observed.package_version == "0.5.0"
+        assert observed.package_version == installed
         if name == "stale":
             assert observed.installed_version == "0.0.1"
     elif name == "current-filesystem":
@@ -242,11 +243,12 @@ def test_newer_incompatible_manifest_is_explicitly_unsupported(
 ) -> None:
     home, _ = make_status_home(tmp_path, monkeypatch)
     manifest_path(home).parent.mkdir(parents=True)
+    # Mismatch fixture: schema 2 claims a future package version.
     manifest_path(home).write_text(
         json.dumps(
             {
                 "schema": 2,
-                "package_version": "0.6.0",
+                "package_version": "0.7.0",
                 "canonical_destination": ".agents/skills",
                 "compatibility_destination": ".claude/skills",
                 "entries": {},
@@ -257,8 +259,8 @@ def test_newer_incompatible_manifest_is_explicitly_unsupported(
     status = skills_status()
 
     assert status.manifest_status == "unsupported-manifest"
-    assert status.package_version == "0.5.0"
-    assert all(item.installed_version == "0.6.0" for item in status.entries)
+    assert status.package_version == importlib.metadata.version("ergane-cli")
+    assert all(item.installed_version == "0.7.0" for item in status.entries)
     assert all(item.state == "unsupported-manifest" for item in status.entries)
     assert status.manifest_schema == 2
 

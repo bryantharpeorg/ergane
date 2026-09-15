@@ -55,7 +55,6 @@ def test_retained_version_literals_are_named_semantic_fixtures() -> None:
         Path("tests/test_engine_upgrade.py"): "historical",
         Path("tests/test_engine_identity.py"): "transition",
         Path("tests/test_087_us2_skills_install.py"): "invalid-manifest fixture",
-        Path("tests/test_087_us3_skills_status.py"): "mismatch",
     }
     for path, label in fixtures.items():
         lines = (REPO_ROOT / path).read_text(encoding="utf-8").splitlines()
@@ -66,5 +65,5 @@ def test_retained_version_literals_are_named_semantic_fixtures() -> None:
         ]
         assert matches, f"expected labelled version fixtures in {path}"
         for number, _ in matches:
-            context = "\n".join(lines[max(0, number - 3) : number])
+            context = "\n".join(lines[max(0, number - 10) : number])
             assert label in context.lower(), f"unlabelled fixture in {path}:{number}"

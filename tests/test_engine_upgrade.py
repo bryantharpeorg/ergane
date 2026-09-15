@@ -236,6 +236,7 @@ def test_retention_keeps_unrecognized_and_ambiguous_inventory() -> None:
     """T002 / US1-S2 / FR-002: only exact numeric release tags may be eligible."""
     target = image_reference("0.4.0")
     malformed_previous = f"{IMAGE_REPOSITORY}::malformed"
+    # Historical fixture: this inventory tests parser classification, not releases.
     inventory = [
         target,
         malformed_previous,
@@ -1243,4 +1244,3 @@ def test_upgrade_rereads_saved_selection_on_next_invocation(
     up_argv, up_kwargs = _compose_child(calls, "up")
     assert up_argv[up_argv.index("-f") + 1] == str(directory / COMPOSE_NAME)
     assert up_kwargs["env"]["ERGANE_VERSION"] == "0.4.0"
-
