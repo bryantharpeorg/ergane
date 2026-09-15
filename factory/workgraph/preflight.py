@@ -325,13 +325,18 @@ def prompt_assembly_preflight(
     ]
 
 
-def credential_readiness_preflight() -> str:
+def credential_readiness_preflight(layout: Any = None) -> str:
     """Render the route-independent gateway credential check.
 
     Subscription readiness is route-dependent and belongs to build status; the
     shared model still owns this surface so gateway facts cannot drift.
     """
-    status = credential_status(runner=CredentialRunner.GATEWAY)
+    if layout is not None:
+        from factory.supervision.units import codex_deployment_readiness
+
+        status = codex_deployment_readiness(layout)
+    else:
+        status = credential_status(runner=CredentialRunner.GATEWAY)
     return render_preflight_credential_status(status)
 
 

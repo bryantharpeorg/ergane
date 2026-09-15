@@ -14,10 +14,20 @@ from factory.supervision.units import (
     CODEX_BOOTSTRAP_SOURCE_ENV,
     CODEX_OWNER_PATH_ENV,
     WORKER_TEMPLATE_UNIT,
+    CommandResult,
+    declared_layout,
     InstallLayout,
+    codex_deployment_readiness,
+    install,
     resolve_layout,
     generated_files,
 )
+from factory.cli.errors import OperatorError
+from factory.workgraph.credential_status import (
+    CredentialCode,
+    render_preflight_credential_status,
+)
+from factory.workgraph.preflight import credential_readiness_preflight
 from factory.workgraph.adapter import CODEX_HOME_ENV, BwrapBackend, CodexAdapter
 from factory.workgraph.models import AttemptContext
 from tests.strict_codex_child import install_as
@@ -83,6 +93,65 @@ def _directive(text: str, key: str) -> list[str]:
         for line in text.splitlines()
         if line.strip().startswith(f"{key}=")
     ]
+
+
+def _shared_answer(status: object) -> tuple[str, str]:
+    assert status.issues
+    return status.code.value, status.issues[0].remedy
+
+
+def test_install_uses_the_shared_readiness_refusal(
+    codex_layout: InstallLayout,
+) -> None:
+    """The installer refuses the same declared mismatch before any write."""
+    assert codex_layout.codex_bootstrap_source is not None
+    codex_layout.codex_bootstrap_source.unlink()
+    with pytest.raises(OperatorError):
+        install(codex_layout, run=lambda _argv: CommandResult(0))
+
+
+def test_declared_layout_reads_the_codex_paths_from_control_plane(
+    tmp_path: Path, codex_layout: InstallLayout
+) -> None:
+    """The declaration owns both paths, never ambient state or a default."""
+    assert codex_layout.codex_bootstrap_source is not None
+    assert codex_layout.codex_owner_path is not None
+    config = tmp_path / "config.toml"
+    config.write_text(
+        "\n".join(
+            [
+                "version = 1",
+                "[llm]",
+                'mode = "gateway"',
+                'base_url = "http://gateway.invalid"',
+                'master_key_env = "ERGANE_TEST_MASTER_KEY"',
+                "[memory]",
+                'backend = "none"',
+                "[temporal]",
+                'mode = "external"',
+                'address = "127.0.0.1:7233"',
+                'namespace = "ergane"',
+                "[telemetry]",
+                "[escalation]",
+                'adapter = "none"',
+                "[codex]",
+                f'bootstrap_source = "{codex_layout.codex_bootstrap_source}"',
+                f'owner_path = "{codex_layout.codex_owner_path}"',
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    layout = declared_layout(
+        config_path=config,
+        home=tmp_path / "home",
+        install_root=tmp_path / "ergane",
+        unit_dir=tmp_path / "units",
+        generated_dir=tmp_path / "generated",
+        interpreter=tmp_path / "home/.venv/bin/python3",
+    )
+    assert layout.codex_bootstrap_source == codex_layout.codex_bootstrap_source
+    assert layout.codex_owner_path == codex_layout.codex_owner_path
 
 
 def _sandbox_binds(backend: BwrapBackend) -> list[tuple[str, str, str]]:
@@ -218,3 +287,66 @@ def test_gateway_and_claude_deployments_gain_no_codex_subscription_surface(
     assert not any(
         token.startswith("ERGANE_CODEX_") for token in argv
     )
+
+
+def test_shared_readiness_refuses_declared_layout_mismatches(
+    tmp_path: Path, codex_layout: InstallLayout
+) -> None:
+    """The shared status contract drives both readiness surfaces verbatim."""
+    assert codex_layout.codex_bootstrap_source is not None
+    assert codex_layout.codex_owner_path is not None
+
+    valid = codex_deployment_readiness(codex_layout, now=NOW)
+    assert valid.code is CredentialCode.ELIGIBLE
+    assert _shared_answer(valid) == _shared_answer(valid)
+
+    source = codex_layout.codex_bootstrap_source
+    owner = codex_layout.codex_owner_path
+
+    source.unlink()
+    missing = codex_deployment_readiness(codex_layout, now=NOW)
+    assert missing.code is CredentialCode.MISSING_SOURCE
+    assert _shared_answer(missing) == _shared_answer(missing)
+
+    source.write_text(json.dumps(managed_payload()), encoding="utf-8")
+    source.chmod(0o000)
+    inaccessible = codex_deployment_readiness(codex_layout, now=NOW)
+    assert inaccessible.code is not CredentialCode.ELIGIBLE
+    assert inaccessible.code is not CredentialCode.MISSING_SOURCE
+    assert _shared_answer(inaccessible) == _shared_answer(inaccessible)
+
+    source.chmod(0o600)
+    payload = managed_payload()
+    payload["auth_mode"] = "apikey"
+    source.write_text(json.dumps(payload), encoding="utf-8")
+    wrong_mode = codex_deployment_readiness(codex_layout, now=NOW)
+    assert wrong_mode.code is CredentialCode.INVALID
+    assert _shared_answer(wrong_mode) == _shared_answer(wrong_mode)
+
+    source.write_text(json.dumps(managed_payload()), encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    elsewhere.chmod(0o600)
+    source.unlink()
+    source.symlink_to(elsewhere)
+    mismounted = codex_deployment_readiness(codex_layout, now=NOW)
+    assert mismounted.code is CredentialCode.TOPOLOGY_MISMATCH
+    assert _shared_answer(mismounted) == _shared_answer(mismounted)
+
+    source.unlink()
+    source.write_text(json.dumps(managed_payload()), encoding="utf-8")
+    source.chmod(0o600)
+    owner.rmdir()
+    owner_missing = codex_deployment_readiness(codex_layout, now=NOW)
+    assert owner_missing.code is CredentialCode.TOPOLOGY_MISMATCH
+    assert _shared_answer(owner_missing) == _shared_answer(owner_missing)
+
+    owner.mkdir()
+    owner.chmod(0o755)
+    owner_wrong_mode = codex_deployment_readiness(codex_layout, now=NOW)
+    assert owner_wrong_mode.code is CredentialCode.TOPOLOGY_MISMATCH
+    assert _shared_answer(owner_wrong_mode) == _shared_answer(owner_wrong_mode)
+
+    owner.chmod(0o700)
+    preflight = credential_readiness_preflight(layout=codex_layout)
+    assert preflight == render_preflight_credential_status(valid)
