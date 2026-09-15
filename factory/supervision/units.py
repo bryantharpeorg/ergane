@@ -47,6 +47,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Mapping, Sequence
 
@@ -151,6 +152,13 @@ DEPLOYMENTS_DIRNAME = "deployments"
 #: one path and the reaper never `rm`s a tree git still tracks (trap 3).
 DEPLOYMENT_TREE_DIRNAME = "tree"
 
+# 161-US1: the only Codex paths the worker unit carries. They are names, not
+# credential bytes; the adapter reads them on the host and stages a copy.
+CODEX_BOOTSTRAP_SOURCE_ENV = "ERGANE_CODEX_BOOTSTRAP_SOURCE"
+CODEX_OWNER_PATH_ENV = "ERGANE_CODEX_OWNER_PATH"
+CODEX_ATTEMPT_STAGE_NAME = ".codex"
+CODEX_OWNER_ID = "factory-codex-owner"
+
 
 def worker_instance(build_id: str) -> str:
     """The unit name serving one deployed build id."""
@@ -229,6 +237,15 @@ class InstallLayout:
     #: generation rather than read as external (FR-003).
     temporal_mode: str = UNDECLARED_TEMPORAL_MODE
 
+    #: 161-US1's declared read-only bootstrap source. Absent means the
+    #: deployment makes no Codex subscription declaration; it never means
+    #: "search the operator's home".
+    codex_bootstrap_source: Path | None = None
+
+    #: The host-global durable owner root. It is host-side policy state, never
+    #: a mount delivered to the confined child.
+    codex_owner_path: Path | None = None
+
     @property
     def roots(self) -> tuple[Path, ...]:
         # The Temporal db lives under the state home, one directory above the
@@ -241,6 +258,11 @@ class InstallLayout:
             self.generated_dir.parent,
             self.deployments_dir,
             self.interpreter,
+            *(
+                path
+                for path in (self.codex_bootstrap_source, self.codex_owner_path)
+                if path is not None
+            ),
         )
 
     @property
@@ -270,6 +292,11 @@ class InstallLayout:
         """Where the managed Temporal server keeps its SQLite history."""
         return self.generated_dir.parent / "temporal" / "dev.db"
 
+    @property
+    def codex_attempt_stage_root(self) -> Path:
+        """Where generated attempt staging lives, beneath generated ownership."""
+        return self.generated_dir / "codex-attempts"
+
 
 def supervision_home() -> Path:
     """Where the engine keeps what supervision generates and remembers.
@@ -290,6 +317,8 @@ def resolve_layout(
     generated_dir: Path | str | None = None,
     env_command: str | None = None,
     temporal_mode: str | None = None,
+    codex_bootstrap_source: Path | str | None = None,
+    codex_owner_path: Path | str | None = None,
 ) -> InstallLayout:
     """Resolve where this installation actually is.
 
@@ -321,6 +350,10 @@ def resolve_layout(
         ),
         env_command=env_command,
         temporal_mode=_checked_temporal_mode(temporal_mode),
+        codex_bootstrap_source=(
+            None if codex_bootstrap_source is None else Path(codex_bootstrap_source)
+        ),
+        codex_owner_path=None if codex_owner_path is None else Path(codex_owner_path),
     )
 
 
@@ -377,8 +410,28 @@ def declared_layout(
     then resolve" is spelled once and every verb that writes units gets the same
     refusal. `overrides` are `resolve_layout`'s own parameters, forwarded.
     """
+    from factory.controlplane.config import (
+        ControlPlaneConfigError,
+        load_controlplane_config,
+        resolve_config_path,
+    )
+
+    path = Path(config_path) if config_path is not None else resolve_config_path()
+    try:
+        config = load_controlplane_config(path)
+    except ControlPlaneConfigError as error:
+        raise OperatorError(
+            f"the deployment this installation declares could not be read from "
+            f"{path}: {error.problem}. `temporal.mode` decides whether the "
+            "engine installs and supervises a Temporal server of its own, so "
+            "this verb refuses rather than guessing a layout"
+        ) from error
+    codex = config.codex
     return resolve_layout(
-        temporal_mode=declared_temporal_mode(config_path), **overrides
+        temporal_mode=config.temporal.mode,
+        codex_bootstrap_source=codex.bootstrap_source if codex else None,
+        codex_owner_path=codex.owner_path if codex else None,
+        **overrides,
     )
 
 
@@ -496,6 +549,111 @@ def generated_files(layout: InstallLayout) -> tuple[GeneratedFile, ...]:
             3, GeneratedFile(TEMPORAL_UNIT, _temporal_text(layout), units)
         )
     return tuple(files)
+
+
+def codex_deployment_readiness(
+    layout: InstallLayout, *, now: datetime | None = None
+) -> "CredentialStatus":
+    """Return the shared redacted status for this deployment's Codex state.
+
+    This is the host-side declaration check only: path topology, access mode,
+    and the existing managed-ChatGPT structure validator. It never renders a
+    credential path and never stages or refreshes a token.
+    """
+    from factory.workgraph.codex_credential import (
+        CredentialDeclaration,
+        validate_codex_credential,
+    )
+    from factory.workgraph.credential_status import (
+        CredentialCheck,
+        CredentialCode,
+        CredentialOwnerState,
+        CredentialRoute,
+        CredentialRunner,
+        credential_status,
+    )
+
+    source = layout.codex_bootstrap_source
+    owner = layout.codex_owner_path
+    if source is None or owner is None:
+        return credential_status(runner=CredentialRunner.GATEWAY)
+
+    def owner_refusal(label: str) -> CredentialOwnerState:
+        return CredentialOwnerState(
+            CredentialCode.TOPOLOGY_MISMATCH,
+            {"path_kind": label},
+            "recreate the private host-global credential owner root with mode 0700",
+        )
+
+    owner_stat = owner.lstat() if owner.exists() else None
+    if (
+        owner.is_symlink()
+        or owner_stat is None
+        or (owner_stat.st_mode & 0o170000) != 0o040000
+        or (owner_stat.st_mode & 0o777) != 0o700
+    ):
+        return credential_status(
+            runner=CredentialRunner.CODEX,
+            route=CredentialRoute.SUBSCRIPTION,
+            owner_state=owner_refusal("owner-root"),
+        )
+
+    if source.is_symlink() or source.resolve() != source.absolute():
+        return credential_status(
+            runner=CredentialRunner.CODEX,
+            route=CredentialRoute.SUBSCRIPTION,
+            owner_state=owner_refusal("bootstrap-source"),
+        )
+    try:
+        source_stat = source.lstat()
+    except OSError:
+        source_stat = None
+    if source_stat is None or (source_stat.st_mode & 0o170000) != 0o100000:
+        return credential_status(
+            runner=CredentialRunner.CODEX,
+            route=CredentialRoute.SUBSCRIPTION,
+            owner_state=CredentialOwnerState(
+                CredentialCode.MISSING_SOURCE,
+                {},
+                "declare an explicit file-backed managed ChatGPT credential",
+            ),
+        )
+    if (source_stat.st_mode & 0o777) != 0o600:
+        return credential_status(
+            runner=CredentialRunner.CODEX,
+            route=CredentialRoute.SUBSCRIPTION,
+            owner_state=owner_refusal("bootstrap-source"),
+        )
+
+    credential = validate_codex_credential(
+        CredentialDeclaration(
+            owner_id=CODEX_OWNER_ID,
+            source_path=source,
+            generation=1,
+        ),
+        now=now or datetime.now(timezone.utc),
+    )
+    return credential_status(
+        runner=CredentialRunner.CODEX,
+        route=CredentialRoute.SUBSCRIPTION,
+        codex_credential=credential,
+    )
+
+
+def codex_owner_credential_path(owner: Path) -> Path | None:
+    """Return the newest committed durable generation, or `None` on no commit."""
+    if owner.is_symlink() or not owner.is_dir() or (owner.stat().st_mode & 0o777) != 0o700:
+        return None
+    candidates: list[tuple[int, Path]] = []
+    for generation in (owner / "generations").glob("*") if (owner / "generations").is_dir() else ():
+        if not generation.is_dir() or not generation.name.isdigit():
+            continue
+        candidate = generation / "auth.json"
+        if (generation / "committed.json").is_file() and candidate.is_file():
+            candidates.append((int(generation.name), candidate))
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: item[0])[1]
 
 
 def _retired_candidates(layout: InstallLayout) -> tuple[GeneratedFile, ...]:
@@ -632,6 +790,13 @@ def _worker_template_text(layout: InstallLayout) -> str:
     from factory.versioning import WORKER_BUILD_ID_ENV
 
     tree = layout.deployment_tree("%i")
+    codex_environment = []
+    if layout.codex_bootstrap_source is not None:
+        codex_environment.append(
+            f"{CODEX_BOOTSTRAP_SOURCE_ENV}={layout.codex_bootstrap_source}"
+        )
+    if layout.codex_owner_path is not None:
+        codex_environment.append(f"{CODEX_OWNER_PATH_ENV}={layout.codex_owner_path}")
     return _service_text(
         layout,
         description="ergane — factory worker, version %i (workgraph task queue)",
@@ -642,7 +807,7 @@ def _worker_template_text(layout: InstallLayout) -> str:
         stop_timeout_s=120,
         working_directory=tree,
         exec_arguments=f" {tree} {layout.deployment_interpreter('%i')}",
-        environment=(f"{WORKER_BUILD_ID_ENV}=%i",),
+        environment=(f"{WORKER_BUILD_ID_ENV}=%i", *codex_environment),
     )
 
 
@@ -957,6 +1122,21 @@ def install(
     gives it, and a managed installation gets the directory its server's
     database lives in before the unit that needs it is enabled.
     """
+    if (layout.codex_bootstrap_source is None) != (layout.codex_owner_path is None):
+        raise OperatorError(
+            "a Codex subscription deployment declares both "
+            f"{CODEX_BOOTSTRAP_SOURCE_ENV} and {CODEX_OWNER_PATH_ENV}, or neither"
+        )
+    if layout.codex_bootstrap_source is not None:
+        from factory.workgraph.credential_status import (
+            CredentialCode,
+            render_install_credential_status,
+        )
+
+        readiness = codex_deployment_readiness(layout)
+        if readiness.code not in {CredentialCode.ELIGIBLE, CredentialCode.RECOVERABLE}:
+            raise OperatorError(render_install_credential_status(readiness))
+
     runner = _run_command if run is None else run
     layout.unit_dir.mkdir(parents=True, exist_ok=True)
     layout.generated_dir.mkdir(parents=True, exist_ok=True)
