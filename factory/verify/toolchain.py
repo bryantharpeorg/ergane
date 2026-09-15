@@ -133,9 +133,6 @@ CODEX_RUNNER = "codex"
 CODEX_RUNNER_PACKAGE = "@openai/codex"
 CODEX_RUNNER_VERSION = "0.153.4"
 
-# 161-US2: the host's selected standalone distribution, separate from the
-# image's npm pin above. A version update is an explicit change to this value,
-# never a follow of the newest binary found on the worker's search path.
 CODEX_STANDALONE_VERSION = "0.154.0"
 
 #: Directories appended to `PATH` when searching, after it and in this order.
