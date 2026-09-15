@@ -11,19 +11,25 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
 from pathlib import Path
 
 import pytest
 
 import factory.verify.toolchain as toolchain_module
 from factory.verify.toolchain import (
+    CODEX_STANDALONE_VERSION,
     CODEX_RUNNER,
     CODEX_RUNNER_PACKAGE,
     CODEX_RUNNER_VERSION,
     npm_install_root,
+    codex_container_path,
     toolchain_binds,
     resolve_codex_toolchain,
 )
+from factory.supervision.units import generated_files, resolve_layout
+from factory.supervision.units import WRAPPER_NAME
+from factory.workgraph.adapter import BwrapBackend
 from factory.verify.toolchain import ToolchainLayoutError
 
 
@@ -188,3 +194,99 @@ def test_existing_npm_resolution_is_unchanged(
     assert npm_install_root(resolved) == tmp_path / "prefix" / "lib" / "node_modules"
     assert CODEX_RUNNER_PACKAGE == "@openai/codex"
     assert CODEX_RUNNER_VERSION == "0.153.4"
+
+
+# --- US2-S2: artifacts resolve the selected layout -----------------------------
+
+
+def _selected_home_layout(tmp_path: Path) -> tuple[Path, Path, object]:
+    """Plant the home installation and resolve its temporary install layout."""
+    home = tmp_path / "operator-home"
+    install_root = home / ".local" / "bin"
+    executable = _plant_standalone_home(install_root)
+    layout = resolve_layout(
+        home=home,
+        install_root=tmp_path / "repository",
+        interpreter=tmp_path / "venv" / "bin" / "python3",
+        unit_dir=home / ".config" / "systemd" / "user",
+        generated_dir=tmp_path / "supervision",
+        temporal_mode="external",
+    )
+    return home, executable, layout
+
+
+def _plant_standalone_home(install_root: Path) -> Path:
+    """Plant the standalone layout at the home path the wrapper composes."""
+    _plant_tool(
+        install_root / "codex",
+        'if [ "$1" = "--version" ]; then printf "codex-cli %s\\n" '
+        f'"{DECLARED_VERSION}"; else printf "codex-payload-ran\\n"; fi',
+    )
+    for name in ("uv", "node", "git"):
+        _plant_tool(install_root / name, f'printf "{name}-required-tool-ran\\n"; exit 0')
+    return install_root / "codex"
+
+
+def test_the_worker_wrapper_search_path_names_the_selected_install_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The unit artifact resolves the same bin root the resolver declares."""
+    monkeypatch.setattr(
+        toolchain_module, "_SYSTEM_FALLBACK_DIRS", (str(tmp_path / "empty"),)
+    )
+    _home, executable, layout = _selected_home_layout(tmp_path)
+    wrapper = next(
+        generated for generated in generated_files(layout) if generated.name == WRAPPER_NAME
+    )
+    resolved = resolve_codex_toolchain(
+        executable=executable,
+        declared_version=DECLARED_VERSION,
+        install_root=executable.parent,
+        env={"PATH": str(executable.parent)},
+    )
+
+    assert f'PATH="$HOME/.local/bin:$PATH"' in wrapper.text
+    assert executable.parent == resolved.install_root
+    assert resolved.observed_version == CODEX_STANDALONE_VERSION
+    assert subprocess.run(
+        [str(resolved.required_tools[0])],
+        check=False,
+        capture_output=True,
+        text=True,
+    ).stdout == "uv-required-tool-ran\n"
+
+
+def test_host_bwrap_binds_and_paths_come_from_the_same_layout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PATH and mounts agree, and required tool leaves are mounted too."""
+    monkeypatch.setattr(
+        toolchain_module, "_SYSTEM_FALLBACK_DIRS", (str(tmp_path / "empty"),)
+    )
+    _home, executable, _layout = _selected_home_layout(tmp_path)
+    resolved = resolve_codex_toolchain(
+        executable=executable,
+        declared_version=DECLARED_VERSION,
+        install_root=executable.parent,
+        env={"PATH": str(executable.parent)},
+    )
+    backend = BwrapBackend(
+        executable=CODEX_RUNNER,
+        system_root=tmp_path / "system",
+        codex_layout=resolved,
+    )
+
+    binds = backend._toolchain_binds()
+    path = codex_container_path(resolved)
+
+    assert ("--ro-bind", str(resolved.install_root), str(resolved.install_root)) in binds
+    assert path == (
+        f"{resolved.install_root}:{resolved.install_root}:/usr/bin"
+    )
+    for tool in resolved.required_tools:
+        assert subprocess.run(
+            [str(tool.real_path)],
+            check=False,
+            capture_output=True,
+            text=True,
+        ).stdout == f"{tool.name}-required-tool-ran\n"
