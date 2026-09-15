@@ -7,7 +7,12 @@ target literal in this module is the release boundary itself.
 from __future__ import annotations
 
 import importlib.metadata
+import os
+import shutil
+import subprocess
+import tarfile
 import tomllib
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -19,14 +24,104 @@ from factory.supervision.engine_identity import cli_version
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
+UV = shutil.which("uv")
 
 # Target-release fixture: the exact version boundary for this story.
 RELEASE_VERSION = "0.6.0"
+
+pytestmark = pytest.mark.skipif(UV is None, reason="uv must be on PATH to build")
 
 
 def _declared_version() -> str:
     with PYPROJECT.open("rb") as project:
         return tomllib.load(project)["project"]["version"]
+
+
+def _build_artifacts(tmp_path: Path) -> tuple[Path, Path]:
+    build_root = tmp_path / "candidate"
+    build_root.mkdir()
+    listed = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+    ).stdout
+    for raw_path in listed.split(b"\0"):
+        if not raw_path:
+            continue
+        source = REPO_ROOT / os.fsdecode(raw_path)
+        target = build_root / os.fsdecode(raw_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_symlink():
+            os.symlink(os.readlink(source), target)
+        elif source.is_file():
+            shutil.copy2(source, target, follow_symlinks=False)
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = ""
+    environment.pop("VIRTUAL_ENV", None)
+    subprocess.run(
+        [UV, "build", "--wheel", "--sdist", "--out-dir", "dist"],
+        cwd=build_root,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    artifacts = sorted((build_root / "dist").iterdir())
+    wheels = [path for path in artifacts if path.suffix == ".whl"]
+    sdists = [path for path in artifacts if path.name.endswith(".tar.gz")]
+    assert len(wheels) == 1 and len(sdists) == 1
+    return wheels[0], sdists[0]
+
+
+def test_portable_artifacts_carry_one_release_identity_and_skills(
+    tmp_path: Path,
+) -> None:
+    wheel, sdist = _build_artifacts(tmp_path)
+    with zipfile.ZipFile(wheel) as archive:
+        metadata_name = next(
+            name for name in archive.namelist() if name.endswith(".dist-info/METADATA")
+        )
+        metadata = archive.read(metadata_name).decode("utf-8")
+        wheel_names = set(archive.namelist())
+    assert wheel.name == f"ergane_cli-{RELEASE_VERSION}-py3-none-any.whl"
+    assert "Name: ergane-cli" in metadata and f"Version: {RELEASE_VERSION}" in metadata
+    assert all(
+        f"factory/skills/{skill}/SKILL.md" in wheel_names for skill in skills.DECLARED_SKILLS
+    )
+    assert all(
+        f".claude/skills/{skill}/SKILL.md" in wheel_names for skill in skills.DECLARED_SKILLS
+    )
+    assert {
+        "factory/personas.yaml",
+        "factory/default_floor.md",
+        "factory/container/seccomp-ergane.json",
+        "factory/container/ergane-engine.profile",
+        "factory/mergequeue/merge_queue_ruleset.json",
+    } <= wheel_names
+
+    with tarfile.open(sdist, "r:*") as archive:
+        raw_names = [member.name for member in archive.getmembers()]
+        members = {member.name: member for member in archive.getmembers()}
+        package_info = archive.extractfile(
+            next(name for name in raw_names if name.endswith("PKG-INFO"))
+        )
+        assert package_info is not None
+        package_info_text = package_info.read().decode("utf-8")
+        assert "Name: ergane-cli" in package_info_text
+        assert f"Version: {RELEASE_VERSION}" in package_info_text
+        assert all(
+            any(
+                name.endswith(f".agents/skills/{skill}/SKILL.md")
+                for name in raw_names
+            )
+            for skill in skills.DECLARED_SKILLS
+        )
+        for skill in skills.DECLARED_SKILLS:
+            assert any(
+                name.endswith(f".claude/skills/{skill}/SKILL.md")
+                for name in raw_names
+            )
 
 
 def test_project_declares_the_release_exactly() -> None:
