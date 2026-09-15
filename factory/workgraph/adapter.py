@@ -83,6 +83,7 @@ from factory.verify.factory_yaml import FactoryConfigError, MANIFEST_NAME, load_
 from factory.verify.gates import BwrapGateExecutor, ordered_binds
 from factory.verify.toolchain import (
     CODEX_RUNNER,
+    CodexToolchainLayout,
     GIT,
     NODE,
     UV,
@@ -91,6 +92,7 @@ from factory.verify.toolchain import (
     container_path,
     npm_install_root,
     resolve_toolchain,
+    toolchain_binds,
     system_tree_argv,
 )
 from factory.workgraph.detector import compare_and_report, capture_start
@@ -466,12 +468,14 @@ class BwrapBackend(AgentBackendBase):
         *,
         executable: str = DEFAULT_EXECUTABLE,
         system_root: Path | str = Path("/"),
+        codex_layout: CodexToolchainLayout | None = None,
     ) -> None:
         self.executable = executable
         #: The host whose system layout the mount set is read from. The real
         #: root in production; a supplied tree in a test, which is the only way
         #: to assert both the `/lib64` and the no-`/lib64` branch on one machine.
         self.system_root = Path(system_root)
+        self.codex_layout = codex_layout
 
     def _binary(self) -> Path:
         return BWRAP_BACKEND_BINARY
@@ -499,6 +503,8 @@ class BwrapBackend(AgentBackendBase):
         matches the literal list this replaced, so on the host that ran the
         literals the assembled argv is unchanged — proven by diffing the two.
         """
+        if self.executable == CODEX_RUNNER and self.codex_layout is not None:
+            return [self.codex_layout.executable, *self.codex_layout.required_tools]
         return resolve_toolchain(
             (self.executable, UV, NODE, GIT),
             purpose="the agent sandbox",
@@ -531,6 +537,8 @@ class BwrapBackend(AgentBackendBase):
         and any entry at that path makes bwrap refuse to start (measured for
         claude in the demo container, 2026-08-26).
         """
+        if self.executable == CODEX_RUNNER and self.codex_layout is not None:
+            return toolchain_binds(self.codex_layout)
         resolved = self._toolchain() if tools is None else tools
         binds: list[tuple[str, str, str]] = []
         for tool in resolved:
