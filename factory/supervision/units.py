@@ -151,6 +151,12 @@ DEPLOYMENTS_DIRNAME = "deployments"
 #: one path and the reaper never `rm`s a tree git still tracks (trap 3).
 DEPLOYMENT_TREE_DIRNAME = "tree"
 
+# 161-US1: the only Codex paths the worker unit carries. They are names, not
+# credential bytes; the adapter reads them on the host and stages a copy.
+CODEX_BOOTSTRAP_SOURCE_ENV = "ERGANE_CODEX_BOOTSTRAP_SOURCE"
+CODEX_OWNER_PATH_ENV = "ERGANE_CODEX_OWNER_PATH"
+CODEX_ATTEMPT_STAGE_NAME = ".codex"
+
 
 def worker_instance(build_id: str) -> str:
     """The unit name serving one deployed build id."""
@@ -229,6 +235,15 @@ class InstallLayout:
     #: generation rather than read as external (FR-003).
     temporal_mode: str = UNDECLARED_TEMPORAL_MODE
 
+    #: 161-US1's declared read-only bootstrap source. Absent means the
+    #: deployment makes no Codex subscription declaration; it never means
+    #: "search the operator's home".
+    codex_bootstrap_source: Path | None = None
+
+    #: The host-global durable owner root. It is host-side policy state, never
+    #: a mount delivered to the confined child.
+    codex_owner_path: Path | None = None
+
     @property
     def roots(self) -> tuple[Path, ...]:
         # The Temporal db lives under the state home, one directory above the
@@ -241,6 +256,11 @@ class InstallLayout:
             self.generated_dir.parent,
             self.deployments_dir,
             self.interpreter,
+            *(
+                path
+                for path in (self.codex_bootstrap_source, self.codex_owner_path)
+                if path is not None
+            ),
         )
 
     @property
@@ -269,6 +289,11 @@ class InstallLayout:
     def temporal_db_path(self) -> Path:
         """Where the managed Temporal server keeps its SQLite history."""
         return self.generated_dir.parent / "temporal" / "dev.db"
+
+    @property
+    def codex_attempt_stage_root(self) -> Path:
+        """Where generated attempt staging lives, beneath generated ownership."""
+        return self.generated_dir / "codex-attempts"
 
 
 def supervision_home() -> Path:
@@ -632,6 +657,13 @@ def _worker_template_text(layout: InstallLayout) -> str:
     from factory.versioning import WORKER_BUILD_ID_ENV
 
     tree = layout.deployment_tree("%i")
+    codex_environment = []
+    if layout.codex_bootstrap_source is not None:
+        codex_environment.append(
+            f"{CODEX_BOOTSTRAP_SOURCE_ENV}={layout.codex_bootstrap_source}"
+        )
+    if layout.codex_owner_path is not None:
+        codex_environment.append(f"{CODEX_OWNER_PATH_ENV}={layout.codex_owner_path}")
     return _service_text(
         layout,
         description="ergane — factory worker, version %i (workgraph task queue)",
@@ -642,7 +674,7 @@ def _worker_template_text(layout: InstallLayout) -> str:
         stop_timeout_s=120,
         working_directory=tree,
         exec_arguments=f" {tree} {layout.deployment_interpreter('%i')}",
-        environment=(f"{WORKER_BUILD_ID_ENV}=%i",),
+        environment=(f"{WORKER_BUILD_ID_ENV}=%i", *codex_environment),
     )
 
 

@@ -466,12 +466,17 @@ class BwrapBackend(AgentBackendBase):
         *,
         executable: str = DEFAULT_EXECUTABLE,
         system_root: Path | str = Path("/"),
+        owner_path: Path | str | None = None,
     ) -> None:
         self.executable = executable
         #: The host whose system layout the mount set is read from. The real
         #: root in production; a supplied tree in a test, which is the only way
         #: to assert both the `/lib64` and the no-`/lib64` branch on one machine.
         self.system_root = Path(system_root)
+        #: The declared durable owner root, mounted as an empty tmpfs overlay
+        #: when present. Its bytes stay host-side; this is the explicit negative
+        #: mount the child boundary carries (161-US1).
+        self.owner_path = Path(owner_path) if owner_path is not None else None
 
     def _binary(self) -> Path:
         return BWRAP_BACKEND_BINARY
@@ -676,6 +681,8 @@ class BwrapBackend(AgentBackendBase):
             )
 
         argv.extend(ordered_binds(binds))
+        if self.owner_path is not None:
+            argv.extend(["--tmpfs", str(self.owner_path)])
         argv.extend(["--chdir", str(worktree)])
         argv.extend(["--setenv", "HOME", str(home)])
         for cache in cache_binds:
