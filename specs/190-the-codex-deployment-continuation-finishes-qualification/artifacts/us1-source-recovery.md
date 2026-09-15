@@ -20,3 +20,5 @@ refusal remains covered by the existing supervision lifecycle tests.
 
 Focused matrix, same closed address: 42 passed across deployment,
 credential, staging, owner denial, and uninstall controls.
+
+Full declared gate, same closed address: 6,865 passed, 58 skipped.
