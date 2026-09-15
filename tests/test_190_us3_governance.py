@@ -289,3 +289,18 @@ def test_merge_queue_predicate_keeps_its_exact_four_cells() -> None:
     assert repository_can_host_merge_queue(
         is_in_organization=False, visibility="PRIVATE"
     ) is False
+
+
+def test_authority_reads_no_ambient_identity() -> None:
+    """Only declarations and observed forge facts can authorize execution."""
+    from inspect import signature
+
+    finding_inputs = set(signature(account_execution_finding).parameters)
+    assert finding_inputs == {"declaration", "observation"}
+    assert set(signature(account_execution_run_refusal).parameters) == {
+        "account_execution_allowed",
+        "halt_after_pass",
+    }
+    assert set(signature(account_execution_route_refusal).parameters) == {
+        "persona_routes"
+    }
