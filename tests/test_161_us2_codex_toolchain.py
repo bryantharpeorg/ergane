@@ -290,3 +290,69 @@ def test_host_bwrap_binds_and_paths_come_from_the_same_layout(
             capture_output=True,
             text=True,
         ).stdout == f"{tool.name}-required-tool-ran\n"
+
+
+# --- US2-S3: competing versions are never resolved by newest -------------------
+
+
+def test_the_exact_declared_executable_wins_over_a_newer_search_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pinning the path pins the version, even when 0.155 comes first."""
+    monkeypatch.setattr(
+        toolchain_module, "_SYSTEM_FALLBACK_DIRS", (str(tmp_path / "empty"),)
+    )
+    baseline = _plant_standalone(tmp_path / "baseline", version="0.154.0")
+    newest = _plant_standalone(tmp_path / "newest", version="0.155.0")
+
+    layout = resolve_codex_toolchain(
+        executable=baseline,
+        declared_version="0.154.0",
+        install_root=baseline.parent,
+        env={"PATH": f"{newest.parent}:{baseline.parent}"},
+    )
+
+    assert layout.executable.found_at == baseline
+    assert layout.observed_version == "0.154.0"
+
+
+def test_a_changed_version_requires_a_separate_declared_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same pinned path cannot be retargeted by an upgraded binary."""
+    monkeypatch.setattr(
+        toolchain_module, "_SYSTEM_FALLBACK_DIRS", (str(tmp_path / "empty"),)
+    )
+    executable = _plant_standalone(tmp_path, version="0.155.0")
+
+    with pytest.raises(ToolchainLayoutError) as raised:
+        resolve_codex_toolchain(
+            executable=executable,
+            declared_version="0.154.0",
+            install_root=executable.parent,
+            env={"PATH": str(executable.parent)},
+        )
+
+    assert raised.value.code == "CODEX_STANDALONE_VERSION_MISMATCH"
+    assert raised.value.message.count("0.154.0") == 1
+    assert raised.value.message.count("0.155.0") == 1
+
+
+def test_an_undeclared_host_newest_is_refused_rather_than_selected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No PATH lookup can stand in for an explicit executable declaration."""
+    monkeypatch.setattr(
+        toolchain_module, "_SYSTEM_FALLBACK_DIRS", (str(tmp_path / "empty"),)
+    )
+    newest = _plant_standalone(tmp_path, version="0.155.0")
+
+    with pytest.raises(ToolchainLayoutError) as raised:
+        resolve_codex_toolchain(
+            declared_version="0.154.0",
+            install_root=newest.parent,
+            env={"PATH": str(newest.parent)},
+        )
+
+    assert raised.value.code == "CODEX_STANDALONE_EXECUTABLE_UNDECLARED"
+    assert str(newest) not in raised.value.message
