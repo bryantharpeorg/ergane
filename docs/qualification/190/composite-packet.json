@@ -1,0 +1,42 @@
+{
+  "packet_version": 1,
+  "private_execution": {
+    "evidence_status": "missing",
+    "account": null,
+    "target": null,
+    "confinement": null,
+    "refresh": null,
+    "stop": null
+  },
+  "matrix": [],
+  "ladder": {
+    "selected": true,
+    "persona": "codex-subscription",
+    "model": "model-subscription",
+    "route": "subscription",
+    "judge": "independent-gateway-judge",
+    "stop": "halt_after_pass",
+    "bounds_retained": true,
+    "per_use_approval": false,
+    "absent_control": "existing-behavior",
+    "disabled_control": "existing-behavior",
+    "exhausted_control": "existing-behavior"
+  },
+  "event_fixture": {
+    "codex_version": "0.154.0",
+    "stdout_path": "docs/qualification/190/codex-events.jsonl",
+    "stderr_path": "docs/qualification/190/codex-stderr.log",
+    "stdout_stderr_separated": true,
+    "decoding_complete": true
+  },
+  "public_landing": {
+    "separate": true,
+    "pr_head": "64af7854ed018b484b35c4ef6599ff94bb7cf5b5",
+    "merge_group_check": "test",
+    "required_check_conclusion": "success",
+    "merged_commit": "96ef1d4cb2ee5b872a0580a1db130d5a441dd541",
+    "merged_git_identity": "GitHub <noreply@github.com>",
+    "no_account_backed_private_landing": true
+  },
+  "future_default_unchanged": true
+}
