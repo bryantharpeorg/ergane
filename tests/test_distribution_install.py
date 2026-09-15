@@ -20,11 +20,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from factory.cli.skills import DECLARED_SKILLS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FACTORY_DIR = REPO_ROOT / "factory"
@@ -171,6 +174,10 @@ class _InstallFixture:
         # root and would hold personas.yaml.
         self.install_root = tmp_path / "install"
         self.install_root.mkdir(parents=True)
+        self.home = self.install_root / "home"
+        self.state = self.install_root / "state"
+        self.home.mkdir()
+        self.state.mkdir()
         self.wheel = _build_wheel(tmp_path, version=version)
 
         # Create a venv in the isolated temp directory.
@@ -198,7 +205,12 @@ class _InstallFixture:
         return self.venv_bin / "python"
 
     def run(self, args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        return _run_in_venv(self.venv_bin, args, cwd=self.install_root, **kwargs)
+        environment = {
+            "HOME": str(self.home),
+            "XDG_STATE_HOME": str(self.state),
+        }
+        environment.update(kwargs.pop("env", {}))
+        return _run_in_venv(self.venv_bin, args, cwd=self.install_root, env=environment, **kwargs)
 
 
 # --- T012 [US2] `ergane --version` works from a clean install ------------------
@@ -260,6 +272,27 @@ print(f"OK {len(personas)} personas")
     resolved_line = result.stdout.splitlines()[0]
     assert "personas.yaml" in resolved_line
     assert "OUTSIDE-PACKAGE" not in result.stdout
+
+
+def test_clean_home_skill_status_reports_installed_release(tmp_path: Path) -> None:
+    with (REPO_ROOT / "pyproject.toml").open("rb") as project:
+        declared = tomllib.load(project)["project"]["version"]
+    fixture = _InstallFixture(tmp_path)
+
+    install_result = fixture.run(["ergane", "skills", "install"])
+    assert install_result.returncode == 0, (
+        f"stdout={install_result.stdout!r} stderr={install_result.stderr!r}"
+    )
+
+    status_result = fixture.run(["ergane", "skills", "status"])
+    assert status_result.returncode == 0
+    assert (
+        f"skills status: package={declared} installed={declared} "
+        "manifest=available schema=1" in status_result.stdout
+    )
+    for skill in DECLARED_SKILLS:
+        assert f"codex {skill} .agents/skills/{skill}: current-filesystem" in status_result.stdout
+        assert f"claude {skill} .claude/skills/{skill}: current-filesystem" in status_result.stdout
 
 
 # --- T014 [P] [US2] distinct from the unrelated `ergane` distribution --------
