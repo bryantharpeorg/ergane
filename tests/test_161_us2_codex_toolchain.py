@@ -249,7 +249,7 @@ def test_the_worker_wrapper_search_path_names_the_selected_install_root(
     assert executable.parent == resolved.install_root
     assert resolved.observed_version == CODEX_STANDALONE_VERSION
     assert subprocess.run(
-        [str(resolved.required_tools[0])],
+        [str(resolved.required_tools[0].real_path)],
         check=False,
         capture_output=True,
         text=True,
@@ -281,7 +281,7 @@ def test_host_bwrap_binds_and_paths_come_from_the_same_layout(
 
     assert ("--ro-bind", str(resolved.install_root), str(resolved.install_root)) in binds
     assert path == (
-        f"{resolved.install_root}:{resolved.install_root}:/usr/bin"
+        f"{resolved.install_root}:/usr/bin"
     )
     for tool in resolved.required_tools:
         assert subprocess.run(

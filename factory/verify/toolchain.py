@@ -103,6 +103,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
@@ -131,6 +132,11 @@ CODEX_RUNNER = "codex"
 #: would be the version-number rot this module exists to refuse.
 CODEX_RUNNER_PACKAGE = "@openai/codex"
 CODEX_RUNNER_VERSION = "0.153.4"
+
+# 161-US2: the host's selected standalone distribution, separate from the
+# image's npm pin above. A version update is an explicit change to this value,
+# never a follow of the newest binary found on the worker's search path.
+CODEX_STANDALONE_VERSION = "0.154.0"
 
 #: Directories appended to `PATH` when searching, after it and in this order.
 #: `/bin` is not listed: on every host this factory targets it is a symlink to
@@ -173,6 +179,19 @@ class SystemTreeError(ToolchainError):
     """
 
 
+class ToolchainLayoutError(ToolchainError):
+    """A selected toolchain layout is incomplete, changed, or undeclared.
+
+    `code` is the stable refusal the deployment contract is tested against; the
+    message carries the paths and versions needed to remedy the declaration.
+    """
+
+    def __init__(self, message: str, *, code: str) -> None:
+        super().__init__(message)
+        self.message = message
+        self.code = code
+
+
 @dataclass(frozen=True)
 class ResolvedTool:
     """One executable, as the host actually holds it.
@@ -196,6 +215,18 @@ class ResolvedTool:
     def bind(self) -> tuple[str, str]:
         """`(host source, container destination)` for a read-only leaf bind."""
         return (str(self.real_path), str(self.found_at))
+
+
+@dataclass(frozen=True)
+class CodexToolchainLayout:
+    """The selected standalone Codex layout, qualified as one fact."""
+
+    executable: ResolvedTool
+    install_root: Path
+    declared_version: str
+    observed_version: str
+    required_tools: tuple[ResolvedTool, ...]
+    payload_facts: tuple[tuple[str, str], ...]
 
 
 def _describe(path: Path) -> str:
@@ -406,6 +437,160 @@ def resolve_toolchain(
             continue
         resolved.append(require_tool(name, purpose=purpose, env=env))
     return resolved
+
+
+def _observe_codex_version(executable: Path) -> str:
+    """Read the selected executable's own declared version."""
+    try:
+        finished = subprocess.run(
+            (str(executable), "--version"),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ToolchainLayoutError(
+            f"codex standalone layout: {executable} could not report its version: "
+            f"{error}",
+            code="CODEX_STANDALONE_EXECUTABLE_UNREADABLE",
+        ) from error
+    match = re.search(r"codex-cli\s+(v?\d+\.\d+\.\d+)", finished.stdout)
+    if finished.returncode != 0 or match is None:
+        detail = finished.stderr.strip() or finished.stdout.strip() or "no output"
+        raise ToolchainLayoutError(
+            f"codex standalone layout: {executable} did not report a supported "
+            f"`--version` line: {detail}",
+            code="CODEX_STANDALONE_EXECUTABLE_UNREADABLE",
+        )
+    return match.group(1).lstrip("v")
+
+
+def resolve_codex_toolchain(
+    *,
+    executable: Path | str | None = None,
+    declared_version: str,
+    install_root: Path | str,
+    required_tools: Sequence[str] = (UV, NODE, GIT),
+    env: Mapping[str, str] | None = None,
+) -> CodexToolchainLayout:
+    """Qualify one explicitly selected standalone Codex installation.
+
+    Every argument is a declaration: the exact executable path, the exact
+    version the worker is pinned to, and the root whose runtime payload is
+    mounted. There is deliberately no PATH fallback. A search-path hit can
+    change with an upgrade, so absence is a refusal at this seam, not a guess.
+
+    The npm distribution remains on its own npm-install-root path; passing an
+    npm launcher here is a refusal rather than a new support claim.
+    """
+    if executable is None:
+        raise ToolchainLayoutError(
+            "codex standalone layout: no executable was declared; select the "
+            "exact installation path and version instead of following PATH.",
+            code="CODEX_STANDALONE_EXECUTABLE_UNDECLARED",
+        )
+    if not declared_version:
+        raise ToolchainLayoutError(
+            "codex standalone layout: no declared version was provided.",
+            code="CODEX_STANDALONE_VERSION_UNDECLARED",
+        )
+    executable_path = Path(executable)
+    if not executable_path.is_file():
+        raise ToolchainLayoutError(
+            f"codex standalone layout: declared executable {executable_path} is "
+            f"{_describe(executable_path)}.",
+            code="CODEX_STANDALONE_EXECUTABLE_MISSING",
+        )
+    real_executable = executable_path.resolve(strict=True)
+    root = Path(install_root)
+    if not root.is_dir():
+        raise ToolchainLayoutError(
+            f"codex standalone layout: declared install root {root} is "
+            f"{_describe(root)}.",
+            code="CODEX_STANDALONE_INSTALL_ROOT_MISSING",
+        )
+    if real_executable != root.resolve(strict=True) and root not in real_executable.parents:
+        raise ToolchainLayoutError(
+            f"codex standalone layout: executable {real_executable} is not inside "
+            f"declared install root {root.resolve(strict=True)}.",
+            code="CODEX_STANDALONE_LAYOUT_MISMATCH",
+        )
+    resolved_candidate = ResolvedTool(
+        CODEX_RUNNER, executable_path, real_executable
+    )
+    if npm_install_root(resolved_candidate) is not None:
+        raise ToolchainLayoutError(
+            f"codex standalone layout: {real_executable} is npm-packaged; this "
+            "resolver qualifies only the explicitly selected standalone "
+            "distribution. Existing npm resolution is unchanged.",
+            code="CODEX_STANDALONE_LAYOUT_MISMATCH",
+        )
+
+    resolved_required: list[ResolvedTool] = []
+    missing_required: list[str] = []
+    for name in required_tools:
+        tool = find_tool(name, env=env)
+        if tool is None:
+            missing_required.append(name)
+        else:
+            resolved_required.append(tool)
+    if missing_required:
+        raise ToolchainLayoutError(
+            "codex standalone layout: required payload is incomplete; no "
+            f"executable was found for: {', '.join(missing_required)}.",
+            code="CODEX_STANDALONE_PAYLOAD_MISSING",
+        )
+
+    observed = _observe_codex_version(executable_path)
+    if observed != declared_version:
+        raise ToolchainLayoutError(
+            f"codex standalone layout: {executable_path} reports {observed}, "
+            f"but the worker declares {declared_version}. Qualify and declare "
+            "the update separately.",
+            code="CODEX_STANDALONE_VERSION_MISMATCH",
+        )
+    facts: list[tuple[str, str]] = [(CODEX_RUNNER, "self-contained")]
+    facts.extend(
+        (
+            tool.name,
+            "beside-executable"
+            if tool.found_at.parent == executable_path.parent
+            else "separately-declared",
+        )
+        for tool in resolved_required
+    )
+    return CodexToolchainLayout(
+        executable=resolved_candidate,
+        install_root=root.resolve(strict=True),
+        declared_version=declared_version,
+        observed_version=observed,
+        required_tools=tuple(resolved_required),
+        payload_facts=tuple(facts),
+    )
+
+
+def toolchain_binds(layout: CodexToolchainLayout) -> list[tuple[str, str, str]]:
+    """Read-only mounts that carry the selected layout, not a lone leaf.
+
+    The whole install root is mounted so the executable and any payload beside
+    it resolve at their real paths. A required tool outside that root still
+    needs its own leaf bind; omitting it would leave a command reachable only
+    by `--version`, if at all.
+    """
+    binds: list[tuple[str, str, str]] = [
+        ("--ro-bind", str(layout.install_root), str(layout.install_root))
+    ]
+    for tool in layout.required_tools:
+        if tool.found_at.parent != layout.install_root:
+            binds.append(("--ro-bind", *tool.bind))
+    return binds
+
+
+def codex_container_path(layout: CodexToolchainLayout) -> str:
+    """The confined child's `PATH`, derived from the same layout facts."""
+    tools = (layout.executable, *layout.required_tools)
+    return container_path(tools)
 
 
 def container_path(tools: Sequence[ResolvedTool]) -> str:
