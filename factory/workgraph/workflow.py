@@ -1413,9 +1413,6 @@ class EpicWorkflow:
             ValidateTargetRepoInput(target_repo=graph.target_repo),
             **_FAST,
         )
-        if profile.passed:
-            return
-
         refusal = account_execution_run_refusal(
             profile.account_execution_allowed,
             halt_after_pass=self._halt_after_pass,
@@ -1426,6 +1423,8 @@ class EpicWorkflow:
                 type=GRAPH_INVALID,
                 non_retryable=True,
             )
+        if profile.passed:
+            return
 
         failed = [f for f in profile.findings if not f.passed]
 

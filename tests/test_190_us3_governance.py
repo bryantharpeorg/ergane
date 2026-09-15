@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
+from dataclasses import replace
+from typing import Any
+
+import pytest
 
 from factory.mergequeue.governance import AccountExecutionDeclaration, TargetObservation, account_execution_finding
 from factory.activities.merge_activities import onboard_target_repo
 from factory.mergequeue.models import Finding
+from factory.mergequeue.wiring import repository_can_host_merge_queue
 from factory.verify.factory_yaml import parse_factory_config
 from factory.workgraph.governance import (
     account_execution_route_refusal,
@@ -15,6 +20,24 @@ from factory.workgraph.governance import (
 from factory.workgraph.workflow import _is_landing_only_check
 from tests.fake_forge import FakeForge, RepositoryModel
 from tests.target_repo import build_target_repo
+from tests.test_interpreter import (
+    PERSONAS,
+    ScriptedWorld,
+    make_graph,
+    make_node,
+    passing,
+    run_epic,
+    states,
+)
+
+
+@pytest.fixture
+async def env():
+    from temporalio.testing import WorkflowEnvironment
+
+    environment = await WorkflowEnvironment.start_time_skipping()
+    yield environment
+    await environment.shutdown()
 
 DECISIONS = Path(__file__).resolve().parents[1] / "docs" / "decisions.md"
 CONSTITUTION = (
@@ -158,3 +181,111 @@ def test_private_account_execution_requires_subscription_routes() -> None:
     assert refusal is not None
     assert "gateway" in refusal
     assert "subscription" in refusal
+
+
+PRIVATE_POSITIVE_PROFILE_FIELDS: dict[str, object] = {
+    "repo": "bryantharpeorg/paperpelican",
+    "default_branch": "main",
+    "visibility": "PRIVATE",
+    "queue_enabled": False,
+    "required_checks": (),
+    "declared_gates": ("test",),
+    "findings": (
+        Finding(
+            "account_execution",
+            True,
+            "approved private non-landing account execution is allowed",
+        ),
+    ),
+    "passed": True,
+    "account_execution_allowed": True,
+}
+
+
+def _private_profile() -> object:
+    from factory.mergequeue.models import TargetRepoProfile
+
+    return TargetRepoProfile(**PRIVATE_POSITIVE_PROFILE_FIELDS)
+
+
+async def test_private_halt_runs_but_reaches_no_landing_seam(
+    env: Any,
+    monkeypatch: Any,
+) -> None:
+    """The approved cell stops at PASSED, before every forge mutation seam."""
+    persona = PERSONAS["implementer"]
+    monkeypatch.setitem(
+        PERSONAS,
+        "implementer",
+        replace(persona, route="subscription"),
+    )
+    script = ScriptedWorld({"us1": [passing()]}, client=env.client)
+    script.onboard_profile = _private_profile()
+
+    status = await run_epic(
+        env,
+        script,
+        graph=make_graph([make_node("us1", "US1")]),
+        halt_after_pass=True,
+    )
+
+    assert states(status) == {"us1": "PASSED"}
+    forbidden = {
+        "archive_and_clear_remote_branch",
+        "disable_auto_merge",
+        "enqueue_landing",
+        "open_landing_pr",
+        "poll_landing",
+        "prepare_landing_pr",
+    }
+    assert forbidden.isdisjoint(script.calls)
+    assert script.landing_requests == []
+    assert script.enqueue_requests == []
+    assert script.poll_requests == []
+
+
+async def test_private_account_execution_without_runtime_halt_refuses_first(
+    env: Any,
+) -> None:
+    """A declared positive cell is inert if the run is not itself halting."""
+    script = ScriptedWorld({}, client=env.client)
+    script.onboard_profile = _private_profile()
+
+    from temporalio.client import WorkflowFailureError
+
+    with pytest.raises(WorkflowFailureError) as failure:
+        await run_epic(env, script, graph=make_graph([make_node("us1", "US1")]))
+
+    assert "halt" in str(failure.value.__cause__)
+    assert "landing" in str(failure.value.__cause__)
+    assert script.calls == ["validate_target_repo"]
+    assert script.prepare_requests == []
+    assert script.attempts == []
+
+
+async def test_public_gateway_landing_remains_unchanged(env: Any) -> None:
+    """The old public organization-owned path still proposes and enqueues."""
+    script = ScriptedWorld({"us1": [passing()]}, client=env.client)
+
+    status = await run_epic(env, script, graph=make_graph([make_node("us1", "US1")]))
+
+    assert states(status) == {"us1": "MERGED"}
+    assert "open_landing_pr" in script.calls
+    assert "enqueue_landing" in script.calls
+    assert script.landing_requests and script.enqueue_requests
+
+
+def test_merge_queue_predicate_keeps_its_exact_four_cells() -> None:
+    """D-007/D-049 do not widen because a private pilot can execute."""
+    assert repository_can_host_merge_queue(
+        is_in_organization=True, visibility="PUBLIC"
+    )
+    assert repository_can_host_merge_queue(
+        is_in_organization=False, visibility="PUBLIC"
+    ) is False
+    assert repository_can_host_merge_queue(
+        is_in_organization=True, visibility="PRIVATE"
+    ) is False
+    assert repository_can_host_merge_queue(
+        is_in_organization=False, visibility="PRIVATE"
+    ) is False
