@@ -162,6 +162,7 @@ def test_restart_replaces_whole_file(tmp_path: Path) -> None:
 
 def test_write_is_atomic(tmp_path: Path) -> None:
     """Concurrent readers never see a partial document: a temp file is renamed over."""
+    # Transition fixture: the record body is arbitrary; atomicity is the behavior.
     record = EngineIdentity(version="0.5.0", started_at="2026-08-25T00:00:00+00:00", image_reference=None, image_digest=None)
     path = write_identity(tmp_path, record)
     # The parent should contain the final file and no stray temp files.

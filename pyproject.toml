@@ -1,6 +1,6 @@
 [project]
 name = "ergane-cli"
-version = "0.5.0"
+version = "0.6.0"
 description = "Agentic software factory: per-node usage tracking, verification gating, merge queue"
 readme = "README.md"
 license = "Apache-2.0"
@@ -58,7 +58,6 @@ exclude = ["**/*.py.base"]
 [tool.hatch.build.targets.sdist]
 include = [
     "/.agents/skills/**",
-    "/.claude/skills/**",
     "/container/**",
     "/default_floor.md",
     "/factory/**",
@@ -66,6 +65,16 @@ include = [
     "/pyproject.toml",
     "/README.md",
 ]
+
+# Hatchling's archive walkers dereference symlinked skill entries, so the
+# portable compatibility routes are included as regular trees in both formats.
+[tool.hatch.build.targets.sdist.force-include]
+".claude/skills/away-mode" = ".claude/skills/away-mode"
+".claude/skills/build-metrics" = ".claude/skills/build-metrics"
+".claude/skills/escalation-triage" = ".claude/skills/escalation-triage"
+".claude/skills/findings-ingest" = ".claude/skills/findings-ingest"
+".claude/skills/floor-status" = ".claude/skills/floor-status"
+".claude/skills/spec-html" = ".claude/skills/spec-html"
 
 # The persona registry travels inside the package.
 #
@@ -92,6 +101,7 @@ include = [
 # config but `test_every_shipped_pack_travels_in_the_wheel`, which reads a built
 # wheel — an exclusion added below would show up there and nowhere else.
 [tool.hatch.build.targets.wheel.force-include]
+".agents/skills" = ".claude/skills"
 ".agents/skills/floor-status" = "factory/skills/floor-status"
 ".agents/skills/escalation-triage" = "factory/skills/escalation-triage"
 ".agents/skills/findings-ingest" = "factory/skills/findings-ingest"
