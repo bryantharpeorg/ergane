@@ -14,8 +14,8 @@
   line 100 and Compose release-asset publisher at line 168 are outside the
   revised 0.6.0 boundary and must be unreachable/removed from that release
   graph without weakening the PyPI tag/version gate.
-- `tests/test_release_path.py:209` and
-  `tests/test_release_path.py:642` own captured release safety and
+- `tests/test_release_path.py:327` and
+  `tests/test_release_path.py:760` own captured release safety and
   agent/ordinary-CI publication refusal. Extend their executable graph checks.
 - `tests/test_distribution_install.py` owns outside-checkout artifact and
   installation proof.

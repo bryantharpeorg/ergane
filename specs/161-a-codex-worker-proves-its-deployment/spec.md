@@ -1,5 +1,5 @@
 ---
-state: ready
+state: deferred
 depends_on_landed:
   - 159-a-subscription-credential-has-one-durable-owner
   - 160-each-codex-attempt-owns-its-evidence
@@ -7,6 +7,18 @@ depends_on_landed:
 ---
 
 # Feature Specification: a Codex worker proves its deployment
+
+> **Partial execution record (2026-09-15):** US2 landed through PR 594 as
+> `04d104d87cc021bbda2af357102a22f6b1b1ff8e` and is never replayed. US1
+> passed its first factory gate and judge, but hosted retry job 104253322720
+> proved its new uninstall test depended on ambient Temporal. After US2 moved
+> the base, the sole debugger recovery merged only US2 and entered a gate with
+> the same deterministic defect. The operator killed that doomed execution
+> under explicit recovery authority; its empty final salvage is
+> `a6a5c547010861df4ffa1ba7d481976e06931f78`. US3, US5 and US4 never
+> started. Do not reset or redispatch this graph: immutable continuation spec
+> 190 owns repaired US1 and the three unfinished slices under new story
+> identities.
 
 ## Provenance and qualification hold
 
