@@ -761,13 +761,23 @@ def _profile_from_forge_failure(
         f"could not read the repo via its forge ({error.kind}): "
         f"{error.detail or str(error)}"
     )
-    from factory.mergequeue.governance import TargetObservation, account_execution_finding
-
-    execution_finding = account_execution_finding(
-        account_execution,
-        TargetObservation(address=address, is_in_organization=None, visibility=visibility),
+    from factory.mergequeue.governance import (
+        TargetObservation,
+        account_execution_evaluation_requested,
+        account_execution_finding,
     )
-    findings = [Finding("repo_read", False, detail), execution_finding]
+
+    observation = TargetObservation(
+        address=address, is_in_organization=None, visibility=visibility
+    )
+    execution_finding = (
+        account_execution_finding(account_execution, observation)
+        if account_execution_evaluation_requested(account_execution, observation)
+        else None
+    )
+    findings = [Finding("repo_read", False, detail)]
+    if execution_finding is not None:
+        findings.append(execution_finding)
     if manifest_error is not None:
         findings.append(
             Finding(
