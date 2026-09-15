@@ -139,9 +139,19 @@ def _run_release_workflow_dry_run(
     run_env = os.environ.copy()
     run_env["PYTHONPATH"] = ""
     run_env.pop("VIRTUAL_ENV", None)
+    controlled_bin = tmp_path / "controlled-bin"
+    controlled_bin.mkdir()
+    for external_child in ("cosign", "docker", "docker-buildx", "docker-compose", "gh"):
+        stub = controlled_bin / external_child
+        stub.write_text(
+            "#!/usr/bin/env bash\n"
+            'echo "RELEASE-MUTATION: external child denied" >&2\n'
+            "exit 127\n",
+            encoding="utf-8",
+        )
+        stub.chmod(0o700)
+    run_env["PATH"] = f"{controlled_bin}:{run_env.get('PATH', '')}"
     if listing_producer is not None:
-        controlled_bin = tmp_path / "controlled-bin"
-        controlled_bin.mkdir()
         real_unzip = shutil.which("unzip")
         assert real_unzip, "unzip must be on PATH to exercise the dry-run seam"
         controlled_unzip = controlled_bin / "unzip"
@@ -558,6 +568,24 @@ def test_non_tag_and_ordinary_ci_events_are_unreachable_before_publishing() -> N
         assert condition == (
             "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
         ), f"job {job_id} must be tag-push-only, got {condition!r}"
+
+
+def test_no_workflow_can_publish_on_branch_pr_or_merge_group() -> None:
+    """FR-011/SC-005: publishing is reachable only from an operator action on a version tag."""
+    workflows = sorted(WORKFLOWS_DIR.glob("*.yml"))
+    assert workflows, f"no workflows found in {WORKFLOWS_DIR}"
+
+    forbidden: list[str] = []
+    for path in workflows:
+        text = path.read_text(encoding="utf-8")
+        if re.search(r"\bpublish\b", text, re.IGNORECASE):
+            if not _workflow_is_operator_tag_trigger_only(text):
+                forbidden.append(str(path.relative_to(REPO_ROOT)))
+
+    assert forbidden == [], (
+        "publishing workflows must be triggered only by an operator action on a version tag; "
+        f"these can fire from branch/PR/merge-group: {forbidden}"
+    )
 
 
 def test_github_release_job_is_post_package_and_uses_canonical_notes() -> None:

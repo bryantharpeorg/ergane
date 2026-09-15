@@ -459,6 +459,8 @@ def _inventory_directory(
 ) -> None:
     for entry in sorted(directory.iterdir(), key=lambda path: path.name):
         relative = entry.relative_to(canonical_root).as_posix()
+        if entry.is_dir() and entry.name == "__pycache__":
+            continue
         if entry.is_symlink():
             _validate_safe_file_symlink(entry, canonical_root)
             target = entry.resolve(strict=True)
