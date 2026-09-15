@@ -56,6 +56,7 @@ from typing import Mapping, Sequence
 # safe in both directions — `factory.mergequeue.models` imports nothing from
 # `factory` — and an annotation that resolves is the only kind worth writing.
 from factory.config import DETERMINISTIC_AGENT, SUBSCRIPTION_AGENT
+from factory.mergequeue.governance import AccountExecutionDeclaration
 from factory.mergequeue.models import CheckFailure
 
 
@@ -460,6 +461,10 @@ class FactoryConfig:
     #: reads this field yet; 128 US2 threads it into onboarding, and this field
     #: is the key that story consults.
     boundary_only_gates: tuple[str, ...] = ()
+    #: 190-US3. The sole declared account-backed private non-landing pilot.
+    #: `None` preserves every pre-D-057 manifest exactly; a value is a v2-only
+    #: declaration, not a default.
+    account_execution: AccountExecutionDeclaration | None = None
     #: 134 FR-001. The artifacts this repository's gates write, in declaration
     #: order. Empty is what every manifest that exists says, and it means
     #: today's behaviour exactly: collect nothing, and change no gate verdict.

@@ -67,6 +67,9 @@ class RepositoryModel:
     address: str = "acme/app"
     default_branch: str = "main"
     visibility: str = ""
+    #: 190-US3: the forge's own answer about organization ownership. `None`
+    #: means the forge could not report the fact, never "not an organization".
+    is_in_organization: bool | None = None
     findings: tuple[Finding, ...] = ()
     unreachable: str = ""
     #: US4: why this forge's credentials cannot change this repository. Non-empty
@@ -180,6 +183,7 @@ class FakeForge:
             address=self.model.address,
             default_branch=self.model.default_branch,
             visibility=self.model.visibility,
+            is_in_organization=self.model.is_in_organization,
             findings=tuple(self.model.findings),
         )
 

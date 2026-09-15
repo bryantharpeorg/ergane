@@ -89,10 +89,13 @@ class GithubForge:
             else str(default_ref)
         )
         visibility = str(payload.get("visibility") or "")
+        org_flag = payload.get("isInOrganization")
+        is_in_organization = None if org_flag is None else bool(org_flag)
         self._description = RepositoryDescription(
             address=str(payload.get("nameWithOwner") or ""),
             default_branch=default_branch,
             visibility=visibility,
+            is_in_organization=is_in_organization,
             # D-007 is GitHub's own answer about whether this repository can be
             # gated and landed at all, so GitHub is where it is stated (FR-007).
             findings=(_readiness_visibility_finding(visibility),),

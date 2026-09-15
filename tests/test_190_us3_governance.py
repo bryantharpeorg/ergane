@@ -5,6 +5,16 @@ from __future__ import annotations
 from pathlib import Path
 
 from factory.mergequeue.governance import AccountExecutionDeclaration, TargetObservation, account_execution_finding
+from factory.activities.merge_activities import onboard_target_repo
+from factory.mergequeue.models import Finding
+from factory.verify.factory_yaml import parse_factory_config
+from factory.workgraph.governance import (
+    account_execution_route_refusal,
+    account_execution_run_refusal,
+)
+from factory.workgraph.workflow import _is_landing_only_check
+from tests.fake_forge import FakeForge, RepositoryModel
+from tests.target_repo import build_target_repo
 
 DECISIONS = Path(__file__).resolve().parents[1] / "docs" / "decisions.md"
 CONSTITUTION = (
@@ -83,3 +93,68 @@ def replace_declaration(**changes: object) -> AccountExecutionDeclaration:
     from dataclasses import replace
 
     return replace(APPROVED, **changes)
+
+
+ACCOUNT_MANIFEST = """
+version: 2
+runtime: bwrap
+gates:
+  test: "uv run pytest -q"
+account_execution:
+  target: bryantharpeorg/paperpelican
+  route: subscription
+  halt_after_pass: true
+"""
+
+
+def test_the_target_manifest_declares_the_private_nonlanding_cell() -> None:
+    """Schema v2 carries target, route and halt without changing defaults."""
+    config = parse_factory_config(ACCOUNT_MANIFEST)
+    assert config.account_execution == APPROVED
+
+
+def test_private_halt_onboarding_passes_but_local_readiness_still_refuses(
+    tmp_path: Path,
+) -> None:
+    """Landing findings are ignorable only in the approved halting cell."""
+    repo = build_target_repo(tmp_path / "target")
+    (repo / "ergane.yaml").write_text(ACCOUNT_MANIFEST, encoding="utf-8")
+    model = RepositoryModel(
+        address=APPROVED.target,
+        visibility="PRIVATE",
+        is_in_organization=True,
+        findings=(Finding("visibility", False, "repo is 'PRIVATE'"),),
+    )
+    profile = onboard_target_repo(FakeForge(model), str(repo))
+
+    assert profile.passed is True
+    assert profile.account_execution_allowed is True
+    assert "account_execution" in {finding.check for finding in profile.findings}
+    assert "visibility" not in {finding.check for finding in profile.findings}
+
+    model.unreachable = "the forge cannot answer"
+    failed = onboard_target_repo(FakeForge(model), str(repo))
+    failing = {finding.check for finding in failed.findings if not finding.passed}
+    assert "account_execution" in failing
+    assert "repo_read" in failing
+    assert not _is_landing_only_check("account_execution")
+    assert not _is_landing_only_check("factory_yaml")
+
+
+def test_private_account_execution_refuses_when_the_run_is_not_halting() -> None:
+    """A runtime halt flag must agree with the frozen declaration."""
+    assert account_execution_run_refusal(True, halt_after_pass=True) is None
+    refusal = account_execution_run_refusal(True, halt_after_pass=False)
+    assert refusal is not None
+    assert "halt" in refusal
+    assert "landing" in refusal
+    assert account_execution_run_refusal(False, halt_after_pass=False) is None
+
+
+def test_private_account_execution_requires_subscription_routes() -> None:
+    """The node route, not an ambient remote or checkout, supplies authority."""
+    assert account_execution_route_refusal({"us1": "subscription"}) is None
+    refusal = account_execution_route_refusal({"us1": "gateway"})
+    assert refusal is not None
+    assert "gateway" in refusal
+    assert "subscription" in refusal

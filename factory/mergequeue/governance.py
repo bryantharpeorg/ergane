@@ -76,3 +76,32 @@ def account_execution_finding(
         False,
         "; ".join(problems) + "; nothing may be executed or mutated",
     )
+
+
+def observation_from_reading(address: str, reading: object) -> TargetObservation:
+    """Read a neutral forge report without spelling one forge's vocabulary."""
+    return TargetObservation(
+        address=address,
+        is_in_organization=getattr(reading, "is_in_organization", None),
+        visibility=getattr(reading, "visibility", None),
+    )
+
+
+def account_execution_evaluation_requested(
+    declaration: AccountExecutionDeclaration | None,
+    observation: TargetObservation,
+) -> bool:
+    """Whether governance has a question to answer for this observed target."""
+    return declaration is not None or (
+        observation.visibility is not None
+        and observation.visibility.strip().lower() == APPROVED_VISIBILITY
+    )
+
+
+def execution_readings(findings: tuple[Finding, ...]) -> tuple[Finding, ...]:
+    """The forge readings that still apply when the private run will not land."""
+    return tuple(
+        finding
+        for finding in findings
+        if finding.check != "visibility" or finding.passed
+    )

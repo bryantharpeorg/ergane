@@ -684,11 +684,13 @@ def onboard_target_repo(
         # reaches onboarding reaches it here, so no door reports a verdict the
         # others do not.
         boundary_only_gates = tuple(config.boundary_only_gates)
+        account_execution = config.account_execution
         manifest_error = None
     except FactoryConfigError as error:
         declared_gates = ()
         gate_commands = {}
         boundary_only_gates = ()
+        account_execution = None
         manifest_error = str(error)
 
     try:
@@ -698,6 +700,7 @@ def onboard_target_repo(
             target_repo, visibility="", default_branch="", address="",
             manifest_error=manifest_error, declared_gates=declared_gates,
             error=error, init_facts=init_facts,
+            account_execution=account_execution,
         )
 
     try:
@@ -709,6 +712,7 @@ def onboard_target_repo(
             default_branch=repository.default_branch,
             address=repository.address, manifest_error=manifest_error,
             declared_gates=declared_gates, error=error, init_facts=init_facts,
+            account_execution=account_execution,
         )
 
     return evaluate_repo(
@@ -718,6 +722,7 @@ def onboard_target_repo(
         declared_gates=declared_gates,
         gate_commands=gate_commands,
         boundary_only_gates=boundary_only_gates,
+        account_execution=account_execution,
         factory_yaml_error=manifest_error,
         init_facts=init_facts,
     )
@@ -733,6 +738,7 @@ def _profile_from_forge_failure(
     declared_gates: tuple[str, ...],
     error: ForgeError,
     init_facts: "InitFacts | None" = None,
+    account_execution: "AccountExecutionDeclaration | None" = None,
 ) -> TargetRepoProfile:
     """A failed validation from a forge refusal — never a pass (FR-010).
 
@@ -755,7 +761,13 @@ def _profile_from_forge_failure(
         f"could not read the repo via its forge ({error.kind}): "
         f"{error.detail or str(error)}"
     )
-    findings = [Finding("repo_read", False, detail)]
+    from factory.mergequeue.governance import TargetObservation, account_execution_finding
+
+    execution_finding = account_execution_finding(
+        account_execution,
+        TargetObservation(address=address, is_in_organization=None, visibility=visibility),
+    )
+    findings = [Finding("repo_read", False, detail), execution_finding]
     if manifest_error is not None:
         findings.append(
             Finding(

@@ -65,6 +65,9 @@ class RepositoryDescription:
     address: str
     default_branch: str
     visibility: str = ""
+    #: 190-US3: whether the forge observes organization ownership. `None` is
+    #: unavailable, never a refusal to ask and never inferred from a slug.
+    is_in_organization: bool | None = None
     findings: tuple[Finding, ...] = ()
 
 

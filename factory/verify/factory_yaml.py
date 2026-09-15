@@ -58,6 +58,7 @@ from typing import Any, Mapping
 import yaml
 
 from factory.verify.diffbounds import DIFF_INPUT_LIMIT, DIFF_REFUSAL_THRESHOLD
+from factory.mergequeue.governance import AccountExecutionDeclaration
 from factory.verify.models import (
     ArtifactDeclaration,
     ArtifactType,
@@ -155,7 +156,10 @@ _V2_TOP_LEVEL_KEYS = _TOP_LEVEL_KEYS + (
     "boundary_only_gates",
     "artifacts",
     "packet",
+    "account_execution",
 )
+
+_ACCOUNT_KEYS = ("target", "route", "halt_after_pass")
 
 #: The keys a `roadmap:` block may declare, and the dial each one sets.
 _ROADMAP_KEYS = ("cadence_s", "max_concurrent_epics", "max_concurrent_nodes")
@@ -250,6 +254,7 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
     packet_policy = _read_packet_policy(document, source)
     caches = _read_caches(document, source)
     artifacts = _read_artifacts(document, gates, source)
+    account_execution = _read_account_execution(document, source)
 
     return FactoryConfig(
         version=version,
@@ -268,6 +273,7 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
         packet_policy=packet_policy,
         caches=caches,
         artifacts=artifacts,
+        account_execution=account_execution,
     )
 
 
@@ -607,6 +613,61 @@ def _read_landing_branch(document: Mapping[Any, Any], source: str) -> str:
             source=source,
         )
     return landing_branch
+
+
+def _read_account_execution(
+    document: Mapping[Any, Any], source: str
+) -> AccountExecutionDeclaration | None:
+    """Read the v2-only account-backed non-landing declaration, if present."""
+    if "account_execution" not in document:
+        return None
+    value = document["account_execution"]
+    if not isinstance(value, Mapping):
+        raise FactoryConfigError(
+            "account_execution",
+            f"declares `account_execution: {value!r}`; it must be a mapping with "
+            f"{_names(_ACCOUNT_KEYS)}",
+            source=source,
+        )
+    unknown = [key for key in value if key not in _ACCOUNT_KEYS]
+    if unknown:
+        raise FactoryConfigError(
+            "account_execution_key",
+            f"declares {_names(unknown)} in `account_execution`; it knows only "
+            f"{_names(_ACCOUNT_KEYS)}",
+            source=source,
+        )
+    missing = [key for key in _ACCOUNT_KEYS if key not in value]
+    if missing:
+        raise FactoryConfigError(
+            "account_execution_required",
+            f"does not declare {_names(missing)} in `account_execution`",
+            source=source,
+        )
+    target = value["target"]
+    route = value["route"]
+    halt = value["halt_after_pass"]
+    if not isinstance(target, str) or not target.strip():
+        raise FactoryConfigError(
+            "account_execution_target",
+            f"declares `target: {target!r}`; it must be a non-empty owner/repo",
+            source=source,
+        )
+    if not isinstance(route, str) or not route.strip():
+        raise FactoryConfigError(
+            "account_execution_route",
+            f"declares `route: {route!r}`; it must be a non-empty credential route",
+            source=source,
+        )
+    if not isinstance(halt, bool):
+        raise FactoryConfigError(
+            "account_execution_halt",
+            f"declares `halt_after_pass: {halt!r}`; it must be a boolean",
+            source=source,
+        )
+    return AccountExecutionDeclaration(
+        target=target, route=route, halt_after_pass=halt
+    )
 
 
 def _read_forge(document: Mapping[Any, Any], source: str) -> str:

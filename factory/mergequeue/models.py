@@ -279,6 +279,10 @@ class TargetRepoProfile:
     declared_gates: tuple[str, ...]
     findings: tuple["Finding", ...]
     passed: bool
+    #: 190-US3: whether the observed target and declaration matched the sole
+    #: account-backed private non-landing cell. False preserves every older
+    #: payload's meaning.
+    account_execution_allowed: bool = False
 
     @classmethod
     def from_readiness(
@@ -308,6 +312,10 @@ class TargetRepoProfile:
             declared_gates=declared_gates,
             findings=findings,
             passed=passed,
+            account_execution_allowed=any(
+                finding.check == "account_execution" and finding.passed
+                for finding in findings
+            ),
         )
 
 

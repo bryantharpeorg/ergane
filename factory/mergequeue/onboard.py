@@ -88,6 +88,13 @@ from typing import Mapping, Sequence
 
 from factory.constitution import DEFAULT_FLOOR_VERSION
 from factory.mergequeue.forge import LandingPolicy, RepositoryDescription
+from factory.mergequeue.governance import (
+    AccountExecutionDeclaration,
+    account_execution_evaluation_requested,
+    account_execution_finding,
+    execution_readings,
+    observation_from_reading,
+)
 from factory.mergequeue.models import Finding, Severity, TargetRepoProfile
 
 
@@ -167,6 +174,7 @@ def evaluate_repo(
     declared_gates: Sequence[str],
     gate_commands: Mapping[str, str] | None = None,
     boundary_only_gates: Sequence[str] | None = None,
+    account_execution: AccountExecutionDeclaration | None = None,
     factory_yaml_error: str | None = None,
     init_facts: "InitFacts | None" = None,
 ) -> TargetRepoProfile:
@@ -199,14 +207,33 @@ def evaluate_repo(
     declaration, not this judgment's guess.
     """
 
-    findings: list[Finding] = list(reading.findings)
+    observation = observation_from_reading(repo, reading)
+    evaluation_requested = account_execution_evaluation_requested(
+        account_execution, observation
+    )
+    execution_finding = (
+        account_execution_finding(account_execution, observation)
+        if evaluation_requested
+        else None
+    )
+    execution_allowed = execution_finding is not None and execution_finding.passed
+    findings: list[Finding] = []
+    if execution_finding is not None and execution_allowed:
+        findings.extend(execution_readings(reading.findings))
+        findings.append(execution_finding)
+    elif execution_finding is not None:
+        findings.extend(reading.findings)
+        findings.append(execution_finding)
+    else:
+        findings.extend(reading.findings)
 
     # Q2: the branch must refuse a landing until named checks pass, and Q3: it
     # must then finish the job itself. One forge may answer both from a single
     # setting; that is its coincidence, not a property of forges, so they are
     # two findings and an operator is told which one is missing.
-    _gated_landing_finding(findings, policy)
-    _autonomous_landing_finding(findings, policy)
+    if not execution_allowed:
+        _gated_landing_finding(findings, policy)
+        _autonomous_landing_finding(findings, policy)
 
     # The manifest must be present, valid, and declare gates. A broken manifest
     # is a failing finding carrying the loader's error — never a shrug that
@@ -216,7 +243,8 @@ def evaluate_repo(
     # Q5: the landing commit must carry the proposal's title so the landing
     # grammar survives the merge. A forge that would not say fails closed,
     # matching the factory_yaml precedent.
-    _landing_title_finding(findings, policy)
+    if not execution_allowed:
+        _landing_title_finding(findings, policy)
 
     # Q4: the gate ↔ check mapping, by name (position is irrelevant), and
     # whether the command behind the matched check can fail at all (061 US3).
@@ -227,16 +255,17 @@ def evaluate_repo(
     required = set(policy.required_checks)
     commands: Mapping[str, str] = gate_commands or {}
     boundary_only = set(boundary_only_gates or ())
-    for gate in declared:
-        _gate_check_finding(
-            findings,
-            gate,
-            gate in required,
-            commands.get(gate),
-            boundary_only,
-        )
-    for check in sorted(required - declared):
-        _unknown_check_finding(findings, check)
+    if not execution_allowed:
+        for gate in declared:
+            _gate_check_finding(
+                findings,
+                gate,
+                gate in required,
+                commands.get(gate),
+                boundary_only,
+            )
+        for check in sorted(required - declared):
+            _unknown_check_finding(findings, check)
 
     # Init's own checks, when the caller gathered them (034 FR-010). Appended
     # rather than interleaved so the 003 report an operator already knows how to
