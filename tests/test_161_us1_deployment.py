@@ -16,6 +16,7 @@ from factory.supervision.units import (
     WORKER_TEMPLATE_UNIT,
     CommandResult,
     declared_layout,
+    uninstall,
     InstallLayout,
     codex_deployment_readiness,
     install,
@@ -248,6 +249,48 @@ def _context(home: Path, *, attempt: int) -> AttemptContext:
         agent="codex",
         route="subscription",
     )
+
+
+def test_regeneration_and_uninstall_preserve_durable_owner_files(
+    tmp_path: Path, codex_layout: InstallLayout
+) -> None:
+    """Digest ownership removes declarations, not durable credentials."""
+    assert codex_layout.codex_bootstrap_source is not None
+    assert codex_layout.codex_owner_path is not None
+    generation = codex_layout.codex_owner_path / "generations/1/auth.json"
+    generation.parent.mkdir(parents=True, exist_ok=True)
+    generation.write_text(
+        codex_layout.codex_bootstrap_source.read_text(), encoding="utf-8"
+    )
+    generation.chmod(0o600)
+
+    install(codex_layout, run=lambda _argv: CommandResult(0))
+    before_reinstall = _tree(codex_layout.install_root.parent)
+    install(codex_layout, run=lambda _argv: CommandResult(0))
+    assert _tree(codex_layout.install_root.parent) == before_reinstall
+
+    report = uninstall(codex_layout, run=lambda _argv: CommandResult(0))
+    assert set(report.removed) == {
+        "ergane-bridge.service",
+        "ergane-probe.service",
+        "ergane-probe.timer",
+        "ergane-run.sh",
+        "ergane.slice",
+        "ergane-worker@.service",
+    }
+    assert codex_layout.codex_bootstrap_source.read_text() == (
+        generation.read_text()
+    )
+    assert generation.is_file()
+    assert generation.stat().st_mode & 0o777 == 0o600
+
+
+def _tree(root: Path) -> dict[str, str]:
+    return {
+        str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
 
 
 def test_gateway_and_claude_deployments_gain_no_codex_subscription_surface(
