@@ -1,5 +1,6 @@
 ---
-state: ready
+state: landed
+# Source-attested 2026-09-15: US1 cae2cbe38b88eaae55442265a618709b30f9b06b.
 depends_on_landed:
   - 181-an-audit-packet-keeps-one-frozen-execution
 fixes:

@@ -1,5 +1,9 @@
 ---
-state: ready
+state: landed
+# Source-attested 2026-09-15: US1 ade55145ebc69978aeb290dea3a5054e65fc8035;
+# US2 433edfbed6e5d61980c2f19dfe78ac97f7157456; US3
+# 885948368b4e71319fdd41011e7358a4b8baa351; US4
+# 5c6d2bb41c1fe9c4b87e47464323464ea5eb35a4.
 depends_on_landed:
   - 167-each-story-and-spec-keeps-an-audit-packet
   - 185-a-required-ci-gate-has-release-headroom
