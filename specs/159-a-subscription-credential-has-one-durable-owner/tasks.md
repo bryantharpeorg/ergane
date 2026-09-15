@@ -8,7 +8,7 @@ qualification in this epic.
 ## Phase 1: User Story 1 — Subscription means validated managed ChatGPT authentication
 
 - [ ] [US1-S1] Replace the API-key-shaped control with real-shape synthetic managed, API-key, external-token, malformed, missing-refresh, and inaccessible fixtures; write failing parser/refusal tests for `factory/workgraph/codex_credential.py`.
-- [ ] [US1-S2] Add a failing explicit-missing-versus-interactive-fallback filesystem test around `factory/workgraph/adapter.py:943` — `discover_codex_credential`.
+- [ ] [US1-S2] Add a failing explicit-missing-versus-interactive-fallback filesystem test around `factory/workgraph/adapter.py:982` — `discover_codex_credential`.
 - [ ] [US1-S3] Add fixed-clock/status tests distinguishing expired access with structurally present refresh data, locally missing/malformed refresh data, and a prior Codex provider-rejection record; offline results say eligible-to-attempt rather than usable.
 - [ ] [US1-S4] Add failing redacted provenance serialization and credential-sweep tests.
 - [ ] [US1] Implement pure declaration, managed-auth validation, readiness, and redacted provenance; integrate `CodexAdapter._credential` without reading token values into workflow records.
@@ -42,7 +42,7 @@ qualification in this epic.
 ## Phase 5: User Story 4 — Readiness explains the same credential contract everywhere
 
 - [ ] [US4-S1] Add table-driven failing status tests for Claude subscription, Codex subscription, gateway, and no-runner in `factory/workgraph/credential_status.py`.
-- [ ] [US4-S2] Add contract tests feeding structurally eligible/unqualified, busy, invalid, recoverable, provider-rejected, host/root-mismatch, and missing-source states through install, preflight, and `factory/cli/nouns/build.py:1208` — `credential_status_command`.
+- [ ] [US4-S2] Add contract tests feeding structurally eligible/unqualified, busy, invalid, recoverable, provider-rejected, host/root-mismatch, and missing-source states through install, preflight, and `factory/cli/nouns/build.py:1214` — `credential_status_command`.
 - [ ] [US4-S3] Add renderer tests for complete, partial and absent subscription runner measurements without a gateway row. Preserve landed source/status/cost provenance and measured subtotals, unknown optional metrics and unavailable subscription dollars; independently vary auth readiness so it never supplies usage evidence.
 - [ ] [US4] Implement the shared runner-aware status model and migrate all three consumers without duplicating auth parsers.
 

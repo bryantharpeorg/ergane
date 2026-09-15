@@ -1,14 +1,18 @@
 # Tasks: a Codex worker proves its deployment
 
-Do not touch a live worker, unit, credential, registry, or public account-backed
-target. Stories 1–3 and 5 are implementation tests; story 4 begins only after explicit
-operator approval of the owner and private pilot.
+Do not touch a live worker, unit, registry, merge-queue rule, or public
+account-backed target. Stories 1–3 and 5 use synthetic credentials and denied
+mutation seams. Story 4 is the only real-account phase and uses only the
+approved private target with an immutable non-landing dispatch.
 
 This is the approved current-deployment slice: systemd-user worker, host bwrap,
 and the selected installed standalone Codex. Spec 112 onboarding, new container
 credential delivery, cross-layout parity and image-pin changes are outside it.
-The whole trio stays draft until its dependencies and governance/target holds
-are resolved; this scope refinement is not operational approval.
+The trio is ready because its dependencies and governance/target holds are
+resolved. The operator approved the narrow governance amendment, named
+`bryantharpeorg/paperpelican`, authorized factory-specific login and real use,
+and approved the full controlled pilot matrix on 2026-09-14. Those approvals do
+not permit a private landing, a public account-backed run, or a worker change.
 
 ## Phase 1: User Story 1 — Deployment carries the declared owner, not an operator home
 
@@ -32,25 +36,27 @@ are resolved; this scope refinement is not operational approval.
 - [ ] [US3-S3] Add a local descendant-process cancellation test requiring group reap, current archive finalization, and owner fencing.
 - [ ] [US3] Implement the production-path qualification probe and stable refusal codes without adding bypasses or unconfined fallback.
 
-## Phase 4: User Story 5 — A private target proves queue eligibility before dispatch
+## Phase 4: User Story 5 — Governance separates a private pilot from landing proof
 
-- [ ] [US5-S1] Add failing target/forge fixtures for explicit account-backed pilot intent plus observed organization ownership, private visibility, and GitHub Enterprise Cloud queue capability.
-- [ ] [US5-S2] Add the full ownership/visibility/route matrix, preserving current public gateway behavior and refusing private-without-capability, user-owned, and public account-backed cells before mutation.
-- [ ] [US5-S3] Add declaration/forge mismatch and unavailable-fact tests that deny ambient remote/checkout inference.
-- [ ] [US5-S4] Add a governance-held test with ruleset, PR, queue, and dispatch mutation seams denied.
-- [ ] [US5] Extend `repository_can_host_merge_queue`, GitHub readiness, and target declaration parsing only for the approved private organization/Enterprise Cloud cell.
+- [ ] [US5-S1] Add governance tests that preserve every existing decision byte, append D-057 if D-056 is still last, and require the constitution's derived minor version bump plus exact runner/route, private non-landing, unknown-usage, independent-judge and rollback clauses.
+- [ ] [US5-S2] Add the complete declared-target/observed-owner/visibility/route/halt matrix. Its only account-backed positive cell is the exact PaperPelican declaration with organization ownership, private visibility, subscription route and immutable `halt_after_pass: true`.
+- [ ] [US5-S3] Add tests proving halt mode ignores only landing-related forge findings while local manifest/worktree findings still refuse, and proving a false or absent halt flag refuses the private Team target before any mutation.
+- [ ] [US5-S4] Add denied ruleset, proposal, PR, queue, push and landing seams for the private positive cell; retain current public gateway controls and the exact four-cell `repository_can_host_merge_queue` contract unchanged.
+- [ ] [US5-S5] Add undeclared, public account-backed, user-owned, mismatched and unavailable-fact refusals that never infer identity or trust from an ambient checkout or remote.
+- [ ] [US5] Apply the approved governance amendment through `.specify/memory/constitution.md` and a new immutable `docs/decisions.md` entry, then implement only the narrow declaration/readiness guard needed to bind account execution to the private halting cell; do not widen merge-queue eligibility or touch a live worker.
 
-## Phase 5: User Story 4 — A private pilot proves a complete Codex attempt
+## Phase 5: User Story 4 — A private non-landing pilot proves a complete Codex attempt
 
-- [ ] [US4-S1] After approval, run one small story on the named private target through the actual deployment and record immutable search/edit/gate/commit/archive/refresh/judge/landing identities.
+- [ ] [US4-S1] With the factory-specific owner initialized, run one small story in an isolated PaperPelican clone through the exact deployed worker with `halt_after_pass: true`; record immutable search/edit/gate/commit/archive/refresh/judge/PASS/worktree-removal identities and prove no proposal, PR, push, queue or landing action occurred.
 - [ ] [US4-S2] Run controlled refusal, retry, auth, question, timeout/cancel, and route-transition exercises and assemble the redacted outcome matrix.
-- [ ] [US4-S3] Add qualification-report tests that render missing evidence as held/failed and cannot switch defaults.
+- [ ] [US4-S3] Add qualification-report tests that render missing account, target, confinement, refresh, non-landing-stop or separate gateway-landing evidence as held/failed and cannot switch defaults.
 - [ ] [US4-S4] Commit a redacted supported-version stdout/stderr event fixture and prove spec 160 decodes current identity, messages, classifications, and usage completeness.
-- [ ] [US4-S5] Qualify an automatic ladder-selected Codex subscription upper rung after controlled gateway failures, retaining configured bounds, judge, landing, and refresh ownership; record absent/disabled/exhausted controls and prove no per-use confirmation is introduced.
-- [ ] [US4] Commit only the redacted qualification artifact; retain raw private and credential evidence in its authorized host stores.
+- [ ] [US4-S5] Qualify an automatic ladder-selected Codex subscription upper rung after controlled gateway failures, retaining configured bounds, independent judge, non-landing stop and refresh ownership; record absent/disabled/exhausted controls and prove no per-use confirmation is introduced.
+- [ ] [US4-S6] Independently re-derive one existing public gateway execution's exact native merge-group candidate, required-check result and merged git identity; label it separate landing-mechanism evidence and state explicitly that no account-backed private execution landed.
+- [ ] [US4] Commit only the redacted composite qualification artifact; retain raw private and credential evidence in authorized host stores and keep the two execution identities distinct.
 
 ## Verification
 
 - [ ] Run focused deployment, unit, toolchain, confinement, uninstall, credential, evidence, and 155 regressions, then the declared repository gate.
 - [ ] Keep existing npm/container compatibility controls green without labelling them new deployment qualification; preserve the explicit gateway builders, independent gateway judge and Claude alternatives.
-- [ ] Re-derive every account-backed artifact field from the approved private execution and observed landing before recommending any default change.
+- [ ] Re-derive every account-backed field from the approved private halting execution and every landing field from the separately named public gateway merge group before recommending any default change; reject any packet that conflates them.

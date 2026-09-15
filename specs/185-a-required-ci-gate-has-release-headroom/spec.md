@@ -1,5 +1,6 @@
 ---
-state: ready
+state: landed
+# Source-attested 2026-09-15: US1 165417ad3cdb39a721f34d216ef89c021ed9e98e.
 depends_on_landed:
   - 184-a-declared-test-gate-has-release-headroom
 fixes:

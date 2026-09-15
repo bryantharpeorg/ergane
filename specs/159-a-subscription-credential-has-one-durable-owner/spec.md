@@ -1,5 +1,10 @@
 ---
-state: draft
+state: landed
+# Source-attested 2026-09-15: US1 f575559915230c7a3feebbb70e263859258a3990;
+# US2 834ff90d141dc4c1e252d28aebc325604fb7653e; US3
+# 9d291e69747b3e2c1f57d4dc4de59f52505a511f; US4
+# 3f2d104465f72693fea52fdc3d35a3a564080d6a; US5
+# fb5c8b413dee047bc676c56f4f6e28b212be339c.
 ---
 
 # Feature Specification: a subscription credential has one durable owner
@@ -16,10 +21,10 @@ decision as permission to choose API billing.
 
 On 2026-09-09 the operator approved an operator-created factory login session
 and credential directory separate from interactive Codex, owned by one serialized
-stream on one trusted host. The eligible private pilot is still unnamed, and no
-login or account-backed qualification has been performed. This spec remains
-draft pending a promotion decision; its synthetic implementation is separable
-from the held real account qualification in 161.
+stream on one trusted host. All five synthetic implementation stories later
+landed normally and are source-attested here; real login and account-backed
+qualification remain separate work in 161 and are not retroactively claimed by
+this state transition.
 
 The later subscription use is an automatic ladder-selected upper rung, matching
 the operator's prior Claude subscription arrangement. The configured ladder

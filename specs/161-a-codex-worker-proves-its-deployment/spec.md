@@ -1,8 +1,9 @@
 ---
-state: draft
+state: ready
 depends_on_landed:
   - 159-a-subscription-credential-has-one-durable-owner
   - 160-each-codex-attempt-owns-its-evidence
+  - 180-subscription-ownership-reaches-every-release-boundary
 ---
 
 # Feature Specification: a Codex worker proves its deployment
@@ -37,10 +38,11 @@ must record and verify its own exact executable, version, installation payload,
 worker revision and confinement declaration before dispatch, without silently
 upgrading the image pin or following a changed host symlink.
 
-This remains a draft. Before dispatch, spec 159 and spec 160 must be landed and
-the subscription governance/private-target holds must be resolved. Narrowing
-the implementation matrix does not approve that policy, supply an account,
-name a pilot target, start a login, or authorize a future-default switch.
+This spec is ready after specs 159, 160 and immutable continuation 180 landed
+and the operator approved the narrow governance amendment, named PaperPelican,
+authorized factory-specific login/real use, and approved the full non-landing
+pilot matrix on 2026-09-14. Readiness does not itself start a login or dispatch,
+and nothing here authorizes a future-default switch.
 
 ### User Story 1 - Deployment carries the declared owner, not an operator home (Priority: P1)
 
@@ -52,7 +54,7 @@ attempt copy.
 
 1. **Given** the current systemd-user worker declaration for Codex subscription, **When** its unit and host launch artifacts are rendered, **Then** the declared read-only bootstrap source and host-global owner state are accessible only to host-side factory policy, while the bwrap-confined Codex child receives one staged attempt copy and never the owner store or operator's whole home — proven by generated-artifact and mount-boundary tests.
 2. **Given** gateway-only or Claude-only deployment, **When** artifacts are rendered, **Then** no Codex subscription credential mount or secret-bearing environment value appears and existing output remains unchanged — proven by golden semantic comparisons.
-3. **Given** a declared source is absent, inaccessible, wrong-mode, or mounted at a different path, **When** install verification and worker preflight run, **Then** both refuse before dispatch with the same redacted status code and remedy from spec 159 — proven by temporary-layout tests.
+3. **Given** a declared source is absent, inaccessible, wrong-mode, or mounted at a different path, **When** install verification and worker preflight run, **Then** both refuse before dispatch with the same redacted status code and remedy from specs 159 and 180 — proven by temporary-layout tests.
 4. **Given** a deployment is regenerated or uninstalled, **When** ownership is reconciled, **Then** operator-created credentials and valid durable generations are preserved unless the operator explicitly targets them; generated declarations are removed only under digest ownership — proven by filesystem-difference tests.
 
 **Why this priority**: A confined child cannot use a credential that the host policy never staged for its attempt.
@@ -89,44 +91,46 @@ Codex receives a permission-bypass flag inside that outer boundary.
 
 **Independent Test**: Run the synthetic probe through the actual backend/process-group path, not a mocked `--version` call.
 
-### User Story 5 - A private target proves queue eligibility before dispatch (Priority: P1)
+### User Story 5 - Governance separates a private pilot from landing proof (Priority: P1)
 
-As an operator, I can select the narrow private target allowed by provider
-guidance without pretending the current public-only merge predicate supports it.
+As an operator, I can authorize a narrowly declared private account-backed
+pilot without claiming that its repository can land through GitHub's native
+merge queue.
 
 **Acceptance Scenarios**:
 
-1. **Given** an operator-approved organization-owned private repository with an explicit account-backed-pilot declaration and verified GitHub Enterprise Cloud merge-queue capability, **When** readiness evaluates it, **Then** the private positive cell is eligible and names the governance decision/evidence that supersedes D-007/D-049 for this case — proven by forge-response and manifest fixtures.
-2. **Given** a private organization without verified Enterprise Cloud capability, a user-owned repository of either visibility, or a public account-backed target, **When** readiness runs, **Then** each refuses before ruleset or dispatch mutation with a stable remedy, while existing public gateway-routed target behavior is unchanged — proven by a full ownership/visibility/route table.
-3. **Given** the target declaration and observed forge facts disagree or cannot be read, **When** eligibility is evaluated, **Then** it refuses rather than inferring plan, ownership, or visibility from an ambient remote or checkout — proven by mismatched and unavailable fixtures.
-4. **Given** the governance amendment is not approved, **When** the private positive cell is requested, **Then** readiness reports held and performs no ruleset, PR, queue, or dispatch action — proven by denied-mutation seams.
+1. **Given** the approved account-backed automation policy and current decision log ending at D-056, **When** the amendment is applied, **Then** the next immutable decision and constitution version distinguish runner from credential route, allow account-backed Codex only on an operator-approved trusted private non-landing pilot, retain unknown subscription usage, the independent gateway judge and Claude/gateway rollback, and preserve every prior decision byte-for-byte — proven by a committed before/after digest fixture and governance tests.
+2. **Given** the explicitly named pilot target `bryantharpeorg/paperpelican`, independently observed organization ownership and private visibility, and a dispatch frozen with `halt_after_pass: true`, **When** readiness evaluates the pilot, **Then** landing-only forge findings cannot disqualify the run, local manifest/worktree checks still apply, and the declaration names this as account execution evidence only — proven by immutable-input, target-fact and onboarding tests.
+3. **Given** the same private Team target with no merge-queue capability, **When** a non-halting dispatch or any landing action is requested, **Then** unchanged D-007/D-049 eligibility refuses before ruleset, proposal, PR, queue or landing mutation; `repository_can_host_merge_queue` still accepts only organization-owned public repositories — proven by the complete ownership/visibility/halt/route matrix and denied mutation seams.
+4. **Given** a public account-backed target, a user-owned target, a target/declaration mismatch, unavailable target facts, or an undeclared pilot, **When** readiness runs, **Then** it refuses rather than inferring identity or trust from an ambient checkout or remote, while existing public gateway-routed behavior remains unchanged — proven by table-driven fixtures.
 
-**Why this priority**: D-007/D-049 currently make a private landed pilot unreachable even if Codex itself is ready.
+**Why this priority**: Account execution and landing are separate claims. The approved pilot needs the former and deliberately does not widen the latter.
 
-**Independent Test**: Evaluate the complete declared/observed target matrix through pure readiness and fake forge seams.
+**Independent Test**: Apply the governance amendment and evaluate the complete declared/observed target matrix with fake forge mutation seams, proving only the exact private, halting pilot cell can reach account execution and that it can never reach landing.
 
-### User Story 4 - A private pilot proves a complete Codex attempt (Priority: P1)
+### User Story 4 - A private non-landing pilot proves a complete Codex attempt (Priority: P1)
 
 As the operator qualifying the configured Codex subscription upper rung, I receive one
 account-backed end-to-end record from the actual supported deployment.
 
 **Acceptance Scenarios**:
 
-1. **Given** the approved private pilot, quiescent or isolated worker, settled credential owner, and pinned model, **When** one small story runs, **Then** Codex searches, edits, runs the declared gate, commits, archives current-attempt evidence, persists any refreshed generation, passes the independent judge, and lands through the queue — proven by a committed redacted qualification record naming immutable revisions and landing identity.
+1. **Given** the approved PaperPelican pilot, isolated target clone, settled credential owner, pinned deployed worker/toolchain/model, and immutable `halt_after_pass: true`, **When** one small story runs, **Then** Codex searches, edits, runs the declared gate, commits, archives current-attempt evidence, persists any refreshed generation, passes the independent judge, terminates as `PASSED` without opening or landing a proposal, and removes its worktree — proven by a committed redacted qualification record naming immutable execution identities and the non-landing stop.
 2. **Given** controlled startup refusal, ordinary retry, auth refusal, question, timeout/cancellation, and route transition exercises, **When** the pilot suite completes, **Then** each outcome belongs to the correct attempt and no credential, stale rollout, unexplained rung charge, or route residue appears — proven by the redacted matrix and underlying store/Temporal references.
-3. **Given** any required account, target, model, confinement, refresh, or landing evidence is unavailable, **When** qualification is evaluated, **Then** the result is held/failed with missing evidence named and Codex is not made the default — proven by qualification-report tests.
+3. **Given** any required account, target, model, confinement, refresh, non-landing stop, or separately sourced gateway landing evidence is unavailable, **When** qualification is evaluated, **Then** the result is held/failed with missing evidence named and Codex is not made the default — proven by qualification-report tests.
 4. **Given** the supported real Codex version's redacted event stream, **When** pilot evidence is accepted, **Then** spec 160 decodes its stdout/stderr separation, current thread/turn, final message, failure/question classes, and usage completeness without relying only on synthetic shapes — proven by a committed redacted conformance artifact.
-5. **Given** the qualified deployment and an explicitly configured Codex subscription upper rung, **When** controlled ordinary gateway failures cause the existing ladder to select it, **Then** the declared persona/model/route runs automatically within configured bounds, retains the independent judge and normal landing path, persists refreshed state, and requires no per-use approval — proven by a redacted ladder-transition record and absent/disabled/exhausted-rung controls.
+5. **Given** the qualified deployment and an explicitly configured Codex subscription upper rung, **When** controlled ordinary gateway failures cause the existing ladder to select it for the approved halting pilot, **Then** the declared persona/model/route runs automatically within configured bounds, retains the independent judge, persists refreshed state, stops before landing, and requires no per-use approval — proven by a redacted ladder-transition record and absent/disabled/exhausted-rung controls.
+6. **Given** an existing public gateway-routed execution with a passing native merge-group check, **When** the final qualification packet is assembled, **Then** it records that immutable landing identity as separate evidence for the unchanged landing mechanism and explicitly states that no account-backed private execution landed — proven by independently re-derived GitHub and git identities rather than by reusing the private pilot's PASS.
 
 **Why this priority**: Production readiness is an observed run, not a property inferred from implementation tests.
 
-**Independent Test**: A reviewer can re-derive every redacted record field from the named private pilot execution and git landing without seeing credential material.
+**Independent Test**: A reviewer can re-derive every private-pilot field from the named halting execution and every landing field from the separately named public gateway merge group, without seeing credentials or private repository content and without conflating the two evidence sources.
 
 ## Functional Requirements
 
 - **FR-001**: The selected systemd-user/host-bwrap deployment MUST expose bootstrap and owner state only to host-side factory policy; the Codex child MUST receive one staged attempt copy and MUST NOT see the durable owner store or operator's whole home.
 - **FR-002**: Gateway-only and Claude-only deployments MUST NOT acquire Codex credential mounts or secret-bearing environment values.
-- **FR-003**: Install verification and worker preflight MUST consume spec 159's shared readiness contract and refuse path/mode/access mismatches before dispatch.
+- **FR-003**: Install verification and worker preflight MUST consume the shared readiness contract completed by specs 159 and 180 and refuse path/mode/access mismatches before dispatch.
 - **FR-004**: Regeneration and uninstall MUST preserve operator credentials and valid generations unless separately and explicitly targeted.
 - **FR-005**: Toolchain resolution MUST validate executable, declared version, install root, and required runtime payload for the selected current standalone layout, while preserving existing npm/container behavior without claiming new qualification of those layouts.
 - **FR-006**: An executable leaf or `--version` success alone MUST NOT establish toolchain readiness.
@@ -134,15 +138,17 @@ account-backed end-to-end record from the actual supported deployment.
 - **FR-008**: A synthetic qualification MUST exercise the production launch builder and prove worktree access, allowed writes, outside denial, and owner-store denial.
 - **FR-009**: Deployment/preflight mismatch MUST refuse; it MUST NOT weaken confinement or add a bypass flag.
 - **FR-010**: Cancellation MUST reap the process group, finalize the archive, and satisfy the credential owner's fencing contract.
-- **FR-011**: Account-backed qualification MUST run only on an operator-approved eligible private target using isolated or quiescent infrastructure.
-- **FR-012**: The qualification record MUST name immutable worker, CLI, model, route, target, spec, attempt, judge, and landing identities while redacting credentials.
+- **FR-011**: Account-backed qualification MUST run only on the explicitly named, operator-approved, organization-owned private target using isolated infrastructure and an immutable `halt_after_pass: true` dispatch.
+- **FR-012**: The qualification record MUST name immutable worker, CLI, model, route, target, spec, attempt, judge, and non-landing-stop identities while redacting credentials and private content; separately sourced public gateway landing identities MUST be labelled as a different execution.
 - **FR-013**: Missing required evidence MUST hold the rollout and MUST NOT be converted into a default switch.
 - **FR-014**: This epic MUST NOT modify a live imported worker or unit in place.
-- **FR-015**: Account-backed private landing eligibility MUST require an explicit target declaration plus observed organization ownership, private visibility, and GitHub Enterprise Cloud merge-queue capability.
-- **FR-016**: The private positive cell MUST supersede D-007/D-049 only after approved governance; user-owned, public account-backed, unverified, unavailable, and mismatched cases MUST refuse before mutation.
+- **FR-015**: The only private positive cell in this epic MUST require the exact pilot declaration, observed organization ownership and private visibility, a subscription route, and `halt_after_pass: true`; it MUST grant account execution but no landing eligibility.
+- **FR-016**: D-007/D-049 and `repository_can_host_merge_queue` MUST remain unchanged. A private non-halting attempt, user-owned target, public account-backed target, unavailable fact, mismatch, or undeclared pilot MUST refuse before mutation.
 - **FR-017**: Existing public gateway-routed target eligibility MUST remain unchanged.
 - **FR-018**: The real pilot MUST include a redacted supported-version event artifact decoded by spec 160's current-attempt contract.
-- **FR-019**: Qualification MUST prove automatic gateway-to-Codex-subscription selection by the configured ladder, with existing attempt bounds and absent/disabled/exhausted controls; it MUST NOT introduce per-use approval.
+- **FR-019**: Qualification MUST prove automatic gateway-to-Codex-subscription selection by the configured ladder, with existing attempt bounds and absent/disabled/exhausted controls; it MUST NOT introduce per-use approval or bypass the private pilot's non-landing stop.
+- **FR-020**: The approved governance amendment MUST append the next immutable decision, update constitution version metadata, distinguish runner from credential route, retain unknown subscription usage and independent judging/rollback, and authorize only the declared private non-landing pilot.
+- **FR-021**: Final qualification MUST pair private account-execution evidence with separately re-derived public gateway merge-group evidence and MUST state that no single account-backed execution proved landing.
 
 ## Work Graph
 
@@ -160,9 +166,9 @@ US3:
 US5:
   depends_on: []
   depends_on_merged: [US1]
-  implements: [FR-015, FR-016, FR-017]
+  implements: [FR-015, FR-016, FR-017, FR-020]
 US4:
   depends_on: []
   depends_on_merged: [US3, US5]
-  implements: [FR-011, FR-012, FR-013, FR-018, FR-019]
+  implements: [FR-011, FR-012, FR-013, FR-018, FR-019, FR-021]
 ```

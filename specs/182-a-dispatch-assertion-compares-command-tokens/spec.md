@@ -1,5 +1,6 @@
 ---
-state: ready
+state: landed
+# Source-attested 2026-09-15: US1 abdc03df27b4bae816c3b2520c55f7490a632182.
 depends_on_landed:
   - 110-the-demo-dispatches-the-story-it-promised
   - 183-a-wheel-content-check-consumes-the-whole-listing
