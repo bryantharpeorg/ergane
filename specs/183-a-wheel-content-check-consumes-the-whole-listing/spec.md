@@ -1,5 +1,6 @@
 ---
-state: ready
+state: landed
+# Source-attested 2026-09-15: US1 84941a1c73621854f2fdeb81134bcd041c690409.
 depends_on_landed:
   - 056-the-factory-ships-as-a-package
   - 185-a-required-ci-gate-has-release-headroom

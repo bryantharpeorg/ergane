@@ -1,5 +1,6 @@
 ---
-state: ready
+state: landed
+# Source-attested 2026-09-15: US1 d632cf38c5c5a9b20d77655f1158679c88c5e1c4.
 depends_on_landed:
   - 163-a-declared-gate-deadline-reaches-the-workflow
 fixes:

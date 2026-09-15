@@ -9,8 +9,8 @@
   parses the real checked-in workflow, proves its exact protected surface and
   exercises 30-minute and omitted-deadline negative controls without waiting
   for either deadline.
-- `tests/test_release_path.py:235-310` and
-  `tests/test_ergane_init_wiring.py:420-490` — preserve the existing workflow
+- `tests/test_release_path.py:327` — `test_release_path_builds_validates_and_stops_without_pypi_credentials` and
+  `tests/test_ergane_init_wiring.py:417` — `test_wiring_writes_a_workflow_whose_jobs_are_the_gates` preserve the existing workflow
   trigger, merge-group and required-check controls. Reuse their YAML handling
   conventions where useful; do not replace or weaken them.
 - `.github/workflows/test-release.yml` and `.github/workflows/release.yml` —

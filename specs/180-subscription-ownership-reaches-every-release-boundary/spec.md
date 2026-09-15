@@ -1,5 +1,9 @@
 ---
-state: ready
+state: landed
+# Source-attested 2026-09-15: US1 b9a457bf4abfd8e48efb61c55be348f0bfb234a4;
+# US2 086911a11ce5573a1f1ab7af2cc720538ff52ff6; US3
+# 7e60296ee6c40fc386f04aee4ce3bb41bed85439; US4
+# 00a0c55cb28ce7f70443e89104150e319c2c7959.
 depends_on_landed:
   - 159-a-subscription-credential-has-one-durable-owner
   - 182-a-dispatch-assertion-compares-command-tokens

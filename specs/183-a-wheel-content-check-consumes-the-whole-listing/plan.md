@@ -10,7 +10,7 @@ Re-resolve these anchors by symbol or workflow step on the dispatch base:
   real shell mirror with an isolated temporary output directory and caller
   environment. Its adjacent script enables `set -euo pipefail`, builds the
   wheel, and currently confuses upstream SIGPIPE with an absent archive member.
-- `tests/test_release_path.py:209` —
+- `tests/test_release_path.py:327` —
   `test_release_path_builds_validates_and_stops_without_pypi_credentials`
   preserves the no-credential/no-tag publication boundary.
 - `.github/workflows/release.yml:68` — `Validate wheel metadata and contents`

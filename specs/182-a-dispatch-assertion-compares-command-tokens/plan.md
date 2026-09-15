@@ -10,7 +10,7 @@ Re-resolve these anchors on the dependency-complete dispatch base:
   argv vector without executing it.
 - `tests/test_110_us1_demo_first_boot.py:446` — the refusal test drives the real
   `run_prepare_phase` seam with an injected probe and CLI recorder.
-- `tests/test_110_us1_demo_first_boot.py:469` — the exact verb assertion already
+- `tests/test_110_us1_demo_first_boot.py:477` — the exact verb assertion already
   proves the recorder saw only `install`.
 - `tests/test_110_us1_demo_first_boot.py:472` — the faulty second assertion
   joins every token and searches for `ship`, so any argument containing
