@@ -120,6 +120,7 @@ class ControlPlaneConfig:
     temporal: "ControlPlaneConfig.Temporal"
     telemetry: "ControlPlaneConfig.Telemetry"
     escalation: "ControlPlaneConfig.Escalation"
+    codex: "ControlPlaneConfig.Codex | None" = None
 
     @dataclasses.dataclass(frozen=True)
     class LLMGateway:
@@ -203,6 +204,18 @@ class ControlPlaneConfig:
         timeout_s: int = 30
         authorized_responders: tuple[str, ...] = ()
 
+    @dataclasses.dataclass(frozen=True)
+    class Codex:
+        """Optional systemd-user Codex deployment paths (161-US1).
+
+        Both are declarations, not secrets: `bootstrap_source` names the
+        read-only file the host policy may read, and `owner_path` names the
+        private host-global root that holds durable generations.
+        """
+
+        bootstrap_source: Path
+        owner_path: Path
+
 
 def resolve_config_path() -> Path:
     """Return the config path: env override, then XDG_CONFIG_HOME, then HOME.
@@ -285,6 +298,7 @@ def parse_controlplane_config(
     temporal = _read_temporal(document, source)
     telemetry = _read_telemetry(document, source)
     escalation = _read_escalation(document, source)
+    codex = _read_codex(document, source)
 
     return ControlPlaneConfig(
         version=version,
@@ -293,6 +307,7 @@ def parse_controlplane_config(
         temporal=temporal,
         telemetry=telemetry,
         escalation=escalation,
+        codex=codex,
     )
 
 
@@ -315,7 +330,15 @@ def _load_mapping(text: str, source: str) -> Mapping[str, Any]:
     return document
 
 
-_TOP_LEVEL_KEYS = {"version", "llm", "memory", "temporal", "telemetry", "escalation"}
+_TOP_LEVEL_KEYS = {
+    "version",
+    "llm",
+    "memory",
+    "temporal",
+    "telemetry",
+    "escalation",
+    "codex",
+}
 
 
 def _reject_unknown_top_level_keys(document: Mapping[str, Any], source: str) -> None:
@@ -569,6 +592,45 @@ def _read_responders(block: Mapping[str, Any], source: str) -> tuple[str, ...]:
     return tuple(raw)
 
 
+def _read_codex(
+    document: Mapping[str, Any], source: str
+) -> ControlPlaneConfig.Codex | None:
+    block = document.get("codex")
+    if block is None:
+        return None
+    if not isinstance(block, Mapping):
+        raise ControlPlaneConfigError(
+            RULE_FIELD_TYPE,
+            f"`[codex]` must be a table, not {_kind(block)}",
+            source=source,
+            field="codex",
+        )
+    bootstrap = block.get("bootstrap_source")
+    owner = block.get("owner_path")
+    if (bootstrap is None) != (owner is None):
+        raise ControlPlaneConfigError(
+            RULE_MISSING_REQUIRED,
+            "`[codex]` declares both bootstrap_source and owner_path, or neither",
+            source=source,
+            field="codex",
+        )
+    if bootstrap is None:
+        return None
+    for field in ("codex.bootstrap_source", "codex.owner_path"):
+        value = block.get(field.removeprefix("codex."))
+        if not isinstance(value, str) or not value:
+            raise ControlPlaneConfigError(
+                RULE_FIELD_TYPE,
+                f"`{field}` must be a non-empty string path, not {_kind(value)}",
+                source=source,
+                field=field,
+            )
+    return ControlPlaneConfig.Codex(
+        bootstrap_source=Path(str(bootstrap)),
+        owner_path=Path(block.get("owner_path")),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Rendering (US3): the parser's inverse, deterministic by construction
 # ---------------------------------------------------------------------------
@@ -614,6 +676,7 @@ _RENDER_ORDER: tuple[tuple[str, tuple[str, ...]], ...] = (
             "timeout_s",
         ),
     ),
+    ("codex", ("bootstrap_source", "owner_path")),
 )
 
 
@@ -670,6 +733,11 @@ def controlplane_document(config: ControlPlaneConfig) -> dict[str, Any]:
     if config.escalation.timeout_s != 30:
         escalation["timeout_s"] = config.escalation.timeout_s
 
+    codex: dict[str, Any] = {}
+    if config.codex is not None:
+        codex["bootstrap_source"] = str(config.codex.bootstrap_source)
+        codex["owner_path"] = str(config.codex.owner_path)
+
     return {
         "version": config.version,
         "llm": llm,
@@ -677,6 +745,7 @@ def controlplane_document(config: ControlPlaneConfig) -> dict[str, Any]:
         "temporal": temporal,
         "telemetry": telemetry,
         "escalation": escalation,
+        "codex": codex,
     }
 
 
