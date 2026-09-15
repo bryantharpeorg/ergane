@@ -117,6 +117,9 @@ uv tool install ergane-cli
 ergane --help
 ```
 
+0.6.0 does not include Docker/container support. Canonical notes are in
+[docs/releases/0.6.0.md](docs/releases/0.6.0.md).
+
 ### Configure an engine and target repository
 
 The current runtime needs a Linux execution environment, a Temporal engine and
@@ -128,9 +131,9 @@ Follow the [operator setup guide](docs/getting-started.md) for prerequisites and
 the setup sequence. Use the [installation reference](docs/cli/install.md) to configure
 the control plane and choose an engine deployment. Then follow
 [repository initialization](docs/cli/init.md) and [onboarding](docs/cli/repo.md) to
-prepare a target. Native worker operation and
-container operation are covered in the [worker guide](docs/cli/worker.md) and
-[container guide](docs/container.md).
+prepare a target. Native worker operation is covered in the
+[worker guide](docs/cli/worker.md); the [container guide](docs/container.md) is
+experimental and compatibility context, not a supported runtime for 0.6.0.
 
 ### Try one prepared specification
 

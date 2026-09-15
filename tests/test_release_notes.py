@@ -1,0 +1,120 @@
+"""Public 0.6.0 release notes and the package onboarding support boundary."""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+PYPROJECT = REPO_ROOT / "pyproject.toml"
+RELEASE_INDEX = REPO_ROOT / "docs" / "releases" / "README.md"
+RELEASE_NOTES = REPO_ROOT / "docs" / "releases" / "0.6.0.md"
+README = REPO_ROOT / "README.md"
+ONRAMP = REPO_ROOT / "docs" / "onramp.html"
+
+
+def test_release_note_index_lists_the_060_notes() -> None:
+    index = RELEASE_INDEX.read_text(encoding="utf-8")
+    assert "## v0.6.0" in index
+    assert "[0.6.0](0.6.0.md)" in index
+
+
+def test_notes_summarize_the_verified_delta_and_upgrade_path() -> None:
+    notes = RELEASE_NOTES.read_text(encoding="utf-8")
+    assert "# Ergane 0.6.0" in notes
+    assert "from 0.5.0" in notes
+    assert "client-neutral" in notes and "Codex" in notes
+    assert "portable skills" in notes
+    assert "audit packets" in notes
+    assert "resilience" in notes
+    assert "compatibility behavior" in notes
+    assert "uv tool upgrade ergane-cli" in notes
+    assert "[operator setup](../getting-started.md)" in notes
+    assert "[installation reference](../cli/install.md)" in notes
+    assert "[Codex gateway setup](../codex-gateway-setup.md)" in notes
+    assert "[audit packet guide](../attestation-packets.md)" in notes
+
+
+def test_release_metadata_points_at_the_note_index() -> None:
+    metadata = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    assert metadata["project"]["version"] == "0.6.0"
+    assert metadata["project"]["urls"]["Changelog"] == (
+        "https://github.com/bryantharpeorg/ergane/blob/main/docs/releases/README.md"
+    )
+
+
+def test_changed_links_and_documented_commands_resolve() -> None:
+    public_paths = (RELEASE_INDEX, RELEASE_NOTES, README)
+    for source_path in public_paths:
+        source = source_path.read_text(encoding="utf-8")
+        for label, target in re.findall(r"\[([^]]+)\]\(([^)]+)\)", source):
+            if target.startswith(("http://", "https://", "#")):
+                continue
+            assert not target.startswith("/"), f"{source_path}: absolute {target}"
+            resolved = (source_path.parent / target).resolve()
+            assert resolved.exists(), f"{source_path}: {target} does not resolve"
+
+    notes = RELEASE_NOTES.read_text(encoding="utf-8")
+    commands = [
+        command.strip()
+        for block in re.findall(r"```bash\n(.*?)```", notes, flags=re.DOTALL)
+        for command in block.splitlines()
+        if command.strip() and not command.strip().startswith("#")
+    ]
+    assert commands == ["uv tool upgrade ergane-cli"]
+
+
+def test_support_boundary_is_explicit_and_deferral_is_named() -> None:
+    notes = RELEASE_NOTES.read_text(encoding="utf-8")
+    boundary = re.sub(r"\s+", " ", notes)
+    assert "Docker/container support is not included in 0.6.0." in boundary
+    assert "No 0.6.0 GHCR image or Compose release asset is published." in boundary
+    assert "Deferred specs 178 and 179" in notes
+    assert "future release" in notes
+
+    readme = README.read_text(encoding="utf-8")
+    assert "0.6.0 does not include Docker/container support." in readme
+    assert "experimental and compatibility context" in readme
+
+    onboarding = ONRAMP.read_text(encoding="utf-8")
+    rendered = re.sub(r"<[^>]+>", " ", onboarding)
+    assert "historical v0.5.0 record" in rendered
+    assert "0.6.0 does not include Docker/container support" in rendered
+    assert "Deferred specs 178 and 179" in rendered
+
+
+def test_public_bytes_have_no_private_or_unsupported_release_claims() -> None:
+    public_bytes = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (RELEASE_INDEX, RELEASE_NOTES, README, ONRAMP)
+    ).lower()
+    forbidden = (
+        "ghcr.io/bryantharpeorg/ergane:0.6.0",
+        "releases/0.6.0/download/compose.yaml",
+        "supported container",
+        "supported docker",
+        "operator-home path",
+        "/home/admin",
+        "sk-",
+        "gh_token=",
+    )
+    for claim in forbidden:
+        assert claim not in public_bytes, claim
+
+
+def test_current_onboarding_examples_and_commands_are_reconciled() -> None:
+    readme = README.read_text(encoding="utf-8")
+    getting_started = (REPO_ROOT / "docs" / "getting-started.md").read_text(
+        encoding="utf-8"
+    )
+    cli_readme = (REPO_ROOT / "docs" / "cli" / "README.md").read_text(
+        encoding="utf-8"
+    )
+
+    assert "uv tool install ergane-cli" in readme
+    assert "uv tool install ergane-cli" in getting_started
+    assert "ergane 0.6.0 (" in cli_readme
+    assert "ergane 0.5.0 (" not in cli_readme
+    assert "historical v0.5.0 record" in re.sub(r"<[^>]+>", " ", ONRAMP.read_text(encoding="utf-8"))

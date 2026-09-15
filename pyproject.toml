@@ -30,7 +30,7 @@ Homepage = "https://github.com/bryantharpeorg/ergane"
 Documentation = "https://github.com/bryantharpeorg/ergane/tree/main/docs"
 Repository = "https://github.com/bryantharpeorg/ergane"
 Issues = "https://github.com/bryantharpeorg/ergane/issues"
-Changelog = "https://github.com/bryantharpeorg/ergane/blob/main/docs/decisions.md"
+Changelog = "https://github.com/bryantharpeorg/ergane/blob/main/docs/releases/README.md"
 
 [project.scripts]
 ergane = "factory.cli.main:main"

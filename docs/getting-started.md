@@ -17,8 +17,8 @@ your environment before running its commands.
 The same path is also set as a single illustrated page — the supervised demo
 with the ladder it climbs, the six steps, and the trap each one hides — at
 [`docs/onramp.html`](onramp.html). Open it in a browser rather than on
-GitHub, which renders it as markup. It is the shorter read; this page is the
-fuller one.
+GitHub, which renders it as markup. That page is the shorter read and a
+historical v0.5.0 record; this page is the fuller one.
 
 ## What you must already have
 
@@ -186,9 +186,9 @@ ergane install --scan
 ## Installing the worker
 
 For native versioned workers, use an Ergane source checkout: the deploy command
-needs a Git commit to freeze, not only an installed wheel. A package-only
-installation can use the [container engine](container.md), with the engine
-image matching the CLI version.
+needs a Git commit to freeze, not only an installed wheel. In 0.6.0, a
+package-only installation does not provide a supported engine deployment; the
+[container engine](container.md) is experimental and compatibility context.
 
 Put the bridge and probe under systemd user supervision, then put a worker
 version on the floor. Install writes a *versioned* unit template rather than a
