@@ -5,6 +5,17 @@ from dataclasses import replace
 
 import pytest
 
+from factory.verify.ladder import next_action
+from factory.verify.models import (
+    AttemptRecord,
+    JudgeOutcome,
+    NextAction,
+    OverallVerdict,
+    VerificationConfig,
+)
+from factory.workgraph.governance import account_execution_run_refusal
+from factory.workgraph.models import ResolvedPersona, WorkNode
+from factory.workgraph.workflow import EpicWorkflow, JUDGE_PERSONA, JUDGE_SCORING_BACKEND
 from factory.workgraph.qualification import (
     PUBLIC_FIELDS,
     QualificationPacket,
@@ -14,6 +25,18 @@ from factory.workgraph.qualification import (
 
 
 PAPERPELICAN = "bryantharpeorg/paperpelican"
+
+
+def gateway_failure_history() -> list[AttemptRecord]:
+    return [
+        AttemptRecord(
+            attempt=attempt,
+            persona="gateway-codex",
+            verdict=OverallVerdict.FAIL,
+            judge_outcome=JudgeOutcome.RETRY,
+        )
+        for attempt in range(1, 4)
+    ]
 
 
 def private_execution() -> dict[str, object]:
@@ -47,8 +70,8 @@ def matrix() -> list[dict[str, object]]:
 def ladder() -> dict[str, object]:
     return {
         "selected": True,
-        "persona": "declared-persona",
-        "model": "declared-model",
+        "persona": "codex-subscription",
+        "model": "model-subscription",
         "route": "subscription",
         "judge": "independent-gateway-judge",
         "stop": "halt_after_pass",
@@ -98,6 +121,71 @@ def test_a_complete_redacted_packet_qualifies() -> None:
 
     assert evaluation.status is QualificationStatus.PASSED
     assert evaluation.reasons == ()
+
+
+def test_gateway_failures_select_subscription_without_new_approval() -> None:
+    history = gateway_failure_history()
+    configured = VerificationConfig(
+        max_attempts=3,
+        debugger_cycles=0,
+        promotion_persona="codex-subscription",
+        promotion_cycles=1,
+    )
+    absent = replace(configured, promotion_persona=None)
+    disabled = replace(configured, promotion_cycles=0)
+    exhausted = [
+        *history,
+        AttemptRecord(
+            attempt=4,
+            persona="codex-subscription",
+            verdict=OverallVerdict.FAIL,
+        ),
+    ]
+
+    assert next_action(history, configured) is NextAction.PROMOTE
+    assert next_action(history, absent) is NextAction.ESCALATE
+    assert next_action(history, disabled) is NextAction.ESCALATE
+    assert next_action(exhausted, configured) is NextAction.ESCALATE
+
+    workflow = EpicWorkflow()
+    workflow._personas = {
+        "gateway-codex": ResolvedPersona(
+            persona="gateway-codex",
+            model_alias="model-gateway",
+            models=["model-gateway"],
+            agent="codex",
+            route="gateway",
+        ),
+        "codex-subscription": ResolvedPersona(
+            persona="codex-subscription",
+            model_alias="model-subscription",
+            models=["model-subscription"],
+            agent="codex",
+            route="subscription",
+        ),
+    }
+    node = WorkNode(
+        id="node-a",
+        story_key="US1",
+        persona="gateway-codex",
+        spec_ref="190-the-codex-deployment-continuation-finishes-qualification/us4",
+        requirement_keys=["US4"],
+        depends_on=[],
+    )
+    assert workflow._rung_selection(NextAction.PROMOTE, node, configured) == (
+        "codex-subscription",
+        "promotion rung",
+    )
+    routing = workflow._routing_for("codex-subscription", rung="promotion rung")
+    assert (routing.agent, routing.route, routing.model_alias) == (
+        "codex",
+        "subscription",
+        "model-subscription",
+    )
+    assert JUDGE_PERSONA == "judge"
+    assert JUDGE_SCORING_BACKEND == "litellm-chat-completions"
+    assert account_execution_run_refusal(True, halt_after_pass=False) is not None
+    assert account_execution_run_refusal(True, halt_after_pass=True) is None
 
 
 @pytest.mark.parametrize(
