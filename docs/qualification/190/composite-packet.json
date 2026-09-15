@@ -1,33 +1,134 @@
 {
   "packet_version": 1,
   "private_execution": {
-    "evidence_status": "missing",
-    "account": null,
-    "target": null,
-    "confinement": null,
-    "refresh": null,
-    "stop": null
+    "evidence_status": "redacted_external_record",
+    "account": "codex-production",
+    "target": "bryantharpeorg/paperpelican",
+    "observed_target": "organization-owned private; checked outside this node",
+    "route": "subscription",
+    "halt_after_pass": true,
+    "worker": "ergane-worker:7919438",
+    "worker_state": "unchanged",
+    "successful_harness_candidate_source": "96ef1d4cb2ee5b872a0580a1db130d5a441dd541",
+    "codex_cli": "codex 0.154.0 standalone",
+    "model": "gpt-5.6-sol",
+    "thread_id": "01a0a532-1f26-72c0-9f7b-bebcb6069047",
+    "story": "create one tracked PILOT_PROOF.md containing only the approved proof marker",
+    "attempt": "external-attempt-3",
+    "judge": "independent-gateway-judge",
+    "confinement": "Bubblewrap; complete installed standalone toolchain root read-only; isolated clone is the only writable repository; durable owner state negatively mounted",
+    "refresh": "codex-production managed-ChatGPT credential generation 4 committed and released; no active lease; refresh validation succeeded; committed bytes unchanged from bootstrap",
+    "base_commit": "5641864ab74e1b016728d77fa1cbcb30697d341a",
+    "pilot_commit": "36244c741aed8ba87695d876df8a78dd1695af9c",
+    "git_identity": "Ergane Factory <factory@ergane.invalid>",
+    "observed_actions": {
+      "searched": true,
+      "edited_files": [
+        "PILOT_PROOF.md"
+      ],
+      "local_diff_verified": true,
+      "committed": true,
+      "archived": true,
+      "refresh_validated": true
+    },
+    "stop": "PASSED",
+    "worktree_removed": true,
+    "landing_actions": [],
+    "landing_action_checks": {
+      "proposal": false,
+      "push": false,
+      "pr": false,
+      "queue": false,
+      "landing": false
+    },
+    "residue": {
+      "target_clone_at_base_and_clean": true,
+      "pilot_commit_retained_by_ref": false,
+      "staged_home_removed": true,
+      "staged_worktree_removed": true,
+      "push_url_disabled": true,
+      "forge_operations": []
+    }
   },
-  "matrix": [],
+  "matrix": [
+    {
+      "case": "startup-refusal",
+      "attempt": "external-attempt-1",
+      "outcome": "refused: legacy leaf-only Codex bind omitted codex-code-mode-host",
+      "residue": "clean"
+    },
+    {
+      "case": "retry",
+      "attempt": "external-attempt-3",
+      "outcome": "passed after using the landed whole-toolchain layout",
+      "residue": "clean"
+    },
+    {
+      "case": "auth-refusal",
+      "attempt": "auth-control-1",
+      "outcome": "synthetic API-key-shaped credential refused before child launch",
+      "residue": "clean"
+    },
+    {
+      "case": "question",
+      "attempt": "external-attempt-5",
+      "outcome": "operator-question marker (redacted); no commands or changes; complete decoding",
+      "residue": "clean"
+    },
+    {
+      "case": "timeout-cancel",
+      "attempt": "external-attempt-6",
+      "outcome": "three-second timeout fenced the child before a model turn; no turn or usage was claimed",
+      "residue": "clean"
+    },
+    {
+      "case": "route-transition",
+      "attempt": "candidate-control",
+      "outcome": "gateway failures selected the Codex subscription promotion rung; absent, disabled, and exhausted controls escalated",
+      "residue": "clean"
+    }
+  ],
   "ladder": {
     "selected": true,
     "persona": "codex-subscription",
-    "model": "model-subscription",
+    "model": "gpt-5.6-sol",
     "route": "subscription",
-    "judge": "independent-gateway-judge",
+    "judge": "litellm-chat-completions",
+    "independent_judge_retained": true,
     "stop": "halt_after_pass",
     "bounds_retained": true,
     "per_use_approval": false,
-    "absent_control": "existing-behavior",
-    "disabled_control": "existing-behavior",
-    "exhausted_control": "existing-behavior"
+    "absent_control": "escalated",
+    "disabled_control": "escalated",
+    "exhausted_control": "escalated"
+  },
+  "judge_boundary": {
+    "private_pilot_identity": "independent-gateway-judge",
+    "configuration": "litellm-chat-completions",
+    "current_epicworkflow_result_claimed": false
   },
   "event_fixture": {
     "codex_version": "0.154.0",
     "stdout_path": "docs/qualification/190/codex-events.jsonl",
     "stderr_path": "docs/qualification/190/codex-stderr.log",
     "stdout_stderr_separated": true,
-    "decoding_complete": true
+    "decoding_complete": true,
+    "redaction": "bounded redacted fixture; raw stream remains in authorized store",
+    "raw_stdout_bytes": 4294,
+    "raw_stderr_bytes": 0,
+    "thread_id": "01a0a532-1f26-72c0-9f7b-bebcb6069047",
+    "agent_message_count": 4,
+    "command_count": 6,
+    "file_change_count": 2,
+    "fatal_event_count": 0,
+    "decoded_failure_reason_count": 0,
+    "usage": {
+      "input_tokens": 74363,
+      "cached_input_tokens": 69376,
+      "output_tokens": 739,
+      "reasoning_output_tokens": 70
+    },
+    "subscription_dollar_cost": "unknown"
   },
   "public_landing": {
     "separate": true,
