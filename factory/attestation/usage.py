@@ -31,6 +31,10 @@ class UsageEvidence:
     final_usage_confirmed: bool
     metrics: dict[str, MetricEvidence]
     source_is_current: bool = False
+    # `usage_records.id` and `codex_usage_evidence.id` are independent
+    # namespaces. Consumers that join a launch's `usage_id` must use only the
+    # primary row rather than whichever table happened to reuse the integer.
+    evidence_kind: str = "usage"
 
     @property
     def complete_token_total(self) -> int | None:
@@ -165,6 +169,7 @@ def _codex_by_alias(connection: sqlite3.Connection) -> tuple[UsageEvidence, ...]
                 final_usage_confirmed=bool(row["complete"]),
                 metrics=metrics,
                 source_is_current=True,
+                evidence_kind="codex",
             )
         )
     return tuple(result.values())

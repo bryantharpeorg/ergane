@@ -127,6 +127,7 @@ class FakeGh:
         state: str = "OPEN",
         is_draft: bool = False,
         merged_at: str | None = None,
+        merge_commit: str | None = None,
         closed_at: str | None = None,
         merge_state_status: str = "CLEAN",
         auto_merge: bool = True,
@@ -144,6 +145,7 @@ class FakeGh:
             "state": state,
             "isDraft": is_draft,
             "mergedAt": merged_at,
+            "mergeCommit": None if merge_commit is None else {"oid": merge_commit},
             "closedAt": closed_at,
             "mergeStateStatus": merge_state_status,
             "autoMergeRequest": {"enabledAt": "2026-08-06T10:00:00Z"} if auto_merge else None,
@@ -152,7 +154,11 @@ class FakeGh:
 
     @classmethod
     def view_merged(cls, observed_at: str = "2026-08-06T10:10:00Z") -> dict[str, Any]:
-        return cls.pr_view_payload(state="MERGED", merged_at="2026-08-06T10:09:00Z")
+        return cls.pr_view_payload(
+            state="MERGED",
+            merged_at="2026-08-06T10:09:00Z",
+            merge_commit="merge-commit-sha",
+        )
 
     @classmethod
     def view_closed_unmerged(cls, observed_at: str = "2026-08-06T10:10:00Z") -> dict[str, Any]:

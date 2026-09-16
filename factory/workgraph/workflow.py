@@ -213,7 +213,12 @@ with workflow.unsafe.imports_passed_through():
         FinalizeObservabilityInput,
         finalize_observability_bundle,
     )
-    from factory.observability.bundle import BundleEvent, BundleInput, BundleNode
+    from factory.observability.bundle import (
+        BundleEvent,
+        BundleInput,
+        BundleNode,
+        redact_bundle_input,
+    )
     from factory.mergequeue.classify import classify
     from factory.mergequeue.models import (
         CheckFailure,
@@ -578,6 +583,27 @@ def _failure_detail(exc: BaseException) -> str:
             detail = text
         cause = cause.__cause__
     return detail
+
+
+def _terminal_reason_class(reason: str | None) -> str | None:
+    """A stable structural category; raw diagnostics never enter telemetry."""
+    if reason is None:
+        return None
+    lowered = reason.lower()
+    for needle, category in (
+        ("landing poll stopped", "landing_poll_stopped"),
+        ("schedule-to-start timeout", "no_agent_started"),
+        ("launch failed", "agent_launch_failed"),
+        ("heartbeat", "agent_heartbeat_timeout"),
+        ("timeout", "timeout"),
+        ("question", "operator_question"),
+        ("escalat", "operator_escalation"),
+        ("conflict", "landing_conflict"),
+        ("check", "gate_or_check_failure"),
+    ):
+        if needle in lowered:
+            return category
+    return "terminal_failure"
 
 
 # The two workflow-internal faults that reach `_LaunchFailed`, named so one
@@ -1502,12 +1528,12 @@ class EpicWorkflow:
                     model_alias=record.model_alias,
                     base_ref=record.base_ref,
                     verified=record.verified,
-                    terminal_reason=record.terminal_reason,
+                    terminal_reason=_terminal_reason_class(record.terminal_reason),
                     escalations=tuple(
                         {"escalation_id": escalation_id}
                         for escalation_id in record.escalations
                     ) + (
-                        ({"ending_answer": record.ending_answer},)
+                        ({"ending_answer_recorded": True},)
                         if record.ending_answer is not None
                         else ()
                     ),
@@ -1523,6 +1549,9 @@ class EpicWorkflow:
                         else None
                     ),
                     merged_at=merged_at,
+                    merge_commit_sha=(
+                        record.landing.merge_commit_sha if record.landing else None
+                    ),
                 )
             )
         config = {
@@ -1554,7 +1583,9 @@ class EpicWorkflow:
         try:
             output = await workflow.execute_activity(
                 finalize_observability_bundle,
-                FinalizeObservabilityInput(bundle),
+                FinalizeObservabilityInput(
+                    redact_bundle_input(bundle, registered=False)
+                ),
                 **_FAST,
             )
         except Exception as error:
@@ -3305,20 +3336,32 @@ class EpicWorkflow:
         self._observe(
             "gate", "started", node_id=node.id, attempt=attempt, phase="gates"
         )
-        gate_results = await workflow.execute_activity(
-            run_gates,
-            _gate_input(
-                epic_id=request.graph.epic_id,
-                node_id=node.id,
-                attempt=attempt,
-                dispatch=dispatch,
-                worktree_path=prepared.path,
-            ),
-            heartbeat_timeout=timedelta(
-                seconds=config.gate_timeout_s + _GATE_HEARTBEAT_GRACE_S
-            ),
-            **_GATES,
-        )
+        try:
+            gate_results = await workflow.execute_activity(
+                run_gates,
+                _gate_input(
+                    epic_id=request.graph.epic_id,
+                    node_id=node.id,
+                    attempt=attempt,
+                    dispatch=dispatch,
+                    worktree_path=prepared.path,
+                ),
+                heartbeat_timeout=timedelta(
+                    seconds=config.gate_timeout_s + _GATE_HEARTBEAT_GRACE_S
+                ),
+                **_GATES,
+            )
+        except Exception as error:
+            self._observe(
+                "gate", "ended", node_id=node.id, attempt=attempt,
+                phase="gates", state="ERROR",
+                detail=_terminal_reason_class(_failure_detail(error)),
+            )
+            self._observe(
+                "verification", "ended", node_id=node.id, attempt=attempt,
+                phase="verification", state="ERROR",
+            )
+            raise
         self._observe(
             "gate",
             "ended",
@@ -3382,23 +3425,36 @@ class EpicWorkflow:
                 phase="judge", persona=JUDGE_PERSONA,
                 model_alias=judge.model_alias,
             )
-            verdict = await self._judge(
-                request,
-                node,
-                criteria,
-                diff_text,
-                attempt,
-                judge,
-                prior_feedback,
-                # 116 FR-001: the measurements this guard was just handed. They
-                # were in scope on the line above and thrown away, which is how
-                # a scenario whose Then-clause is a runtime outcome became
-                # unscoreable — the judge was asked to guess an answer the
-                # factory had already written down.
-                gate_results,
-                git_evidence.attempted_commit if git_evidence is not None else "",
-                spec_revision,
-            )
+            try:
+                verdict = await self._judge(
+                    request,
+                    node,
+                    criteria,
+                    diff_text,
+                    attempt,
+                    judge,
+                    prior_feedback,
+                    # 116 FR-001: the measurements this guard was just handed. They
+                    # were in scope on the line above and thrown away, which is how
+                    # a scenario whose Then-clause is a runtime outcome became
+                    # unscoreable — the judge was asked to guess an answer the
+                    # factory had already written down.
+                    gate_results,
+                    git_evidence.attempted_commit if git_evidence is not None else "",
+                    spec_revision,
+                )
+            except Exception as error:
+                self._observe(
+                    "judge", "ended", node_id=node.id, attempt=attempt,
+                    phase="judge", state="ERROR",
+                    persona=JUDGE_PERSONA, model_alias=judge.model_alias,
+                    detail=_terminal_reason_class(_failure_detail(error)),
+                )
+                self._observe(
+                    "verification", "ended", node_id=node.id, attempt=attempt,
+                    phase="verification", state="ERROR",
+                )
+                raise
             self._observe(
                 "judge", "ended", node_id=node.id, attempt=attempt,
                 phase="judge", state=verdict.outcome.value,
@@ -4349,6 +4405,11 @@ class EpicWorkflow:
         record.state = NodeState.KILLED
         if landing is not None:
             record.landing = replace(landing, state=LandingState.KILLED)
+            self._observe(
+                "landing", "queue_exited", node_id=record.node_id,
+                attempt=record.attempt, phase="queue", state="KILLED",
+                detail="landing poll stopped",
+            )
 
     async def _poll_landing(
         self,
@@ -4411,7 +4472,11 @@ class EpicWorkflow:
                 # sweep has actually happened. The epic must not complete with a
                 # worktree still on disk (US1-S4, plan.md § US1).
                 await self._remove_worktree(graph, node_id, packet_outcome="merged")
-                record.landing = replace(record.landing, state=LandingState.MERGED)
+                record.landing = replace(
+                    record.landing,
+                    state=LandingState.MERGED,
+                    merge_commit_sha=snapshot.merge_commit_sha,
+                )
                 record.state = NodeState.MERGED
                 self._observe(
                     "landing", "queue_exited", node_id=node_id,

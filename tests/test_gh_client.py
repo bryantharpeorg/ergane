@@ -227,7 +227,7 @@ def test_poll_pr_uses_the_full_json_field_set() -> None:
         # by the node's own tree. Asked for by name here because a field the
         # classifier reads and `gh` was never asked for is `None` in production
         # and green in the suite.
-        "state,isDraft,mergedAt,closedAt,mergeStateStatus,autoMergeRequest,"
+        "state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,"
         "statusCheckRollup,baseRefOid",
         payload=payload,
     )

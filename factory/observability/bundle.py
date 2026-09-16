@@ -14,10 +14,20 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping
 
+from factory.notify.redact import redact as redact_registered_credentials
+
 SCHEMA = "ergane-observability/v1"
 _SAFE_COMPONENT = re.compile(r"[^A-Za-z0-9._-]+")
+_SENSITIVE_KEY = re.compile(
+    r"(?i)(?:^|_)(?:api_?key|authorization|cookie|credential|password|secret|token)(?:$|_)"
+)
 _SECRET_VALUE = re.compile(
-    r"(?i)(?:bearer\s+)?(?:sk|xox[baprs]|g[h][pousr])[-_][A-Za-z0-9._-]{6,}"
+    r"(?i)(?:"
+    r"bearer\s+[^\s,;]+|"
+    r"(?:sk|xox[baprs]|g[h][pousr])[-_][A-Za-z0-9._-]{6,}|"
+    r"AKIA[A-Z0-9]{16}|"
+    r"\d{5,}:[A-Za-z0-9_-]{20,}"
+    r")"
 )
 
 
@@ -61,6 +71,7 @@ class BundleNode:
     free_rebases: int = 0
     rejection_cause: str | None = None
     merged_at: str | None = None
+    merge_commit_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +97,7 @@ class BundleWriteResult:
 
 def write_bundle(root: Path, request: BundleInput) -> BundleWriteResult:
     """Publish a complete directory in one rename, replacing an idempotent retry."""
+    request = redact_bundle_input(request)
     target = _component(Path(request.target).name or request.target, "target")
     epic = _component(request.epic_id, "epic_id")
     run = _component(request.run_id, "run_id")
@@ -114,6 +126,8 @@ def write_bundle(root: Path, request: BundleInput) -> BundleWriteResult:
             _write_json(nodes_dir / f"{_component(str(row['node_id']), 'node_id')}.json", row)
 
         duration = _duration_s(request.started_at, request.completed_at)
+        intervals = _phase_intervals(request.events)
+        covered = _union_duration_s(intervals)
         run_row = _redact(
             {
                 "schema": SCHEMA,
@@ -126,6 +140,16 @@ def write_bundle(root: Path, request: BundleInput) -> BundleWriteResult:
                 "durations_s": {
                     "total": duration,
                     "phases": _aggregate_phase_durations(phase_durations),
+                    "covered_union": covered,
+                    "uncovered": (
+                        None
+                        if duration is None
+                        else max(duration - covered, 0.0)
+                    ),
+                    "overlap_rule": (
+                        "phase values are summed work-seconds and may overlap; "
+                        "covered_union merges every matched interval"
+                    ),
                 },
                 "worker_revision": request.worker_revision,
                 "target_commit": request.target_commit,
@@ -197,18 +221,84 @@ def _canonical(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
-def _redact(value: object, key: str = "") -> object:
-    if key.lower() in {"prompt", "output", "stdout", "stderr", "token", "key", "secret"}:
+def _redact(value: object, key: str = "", *, registered: bool = True) -> object:
+    if _is_sensitive_key(key):
         return "[REDACTED]"
     if dataclasses.is_dataclass(value):
-        return _redact(dataclasses.asdict(value), key)
+        return _redact(dataclasses.asdict(value), key, registered=registered)
     if isinstance(value, Mapping):
-        return {str(name): _redact(item, str(name)) for name, item in value.items()}
+        return {
+            str(name): _redact(item, str(name), registered=registered)
+            for name, item in value.items()
+        }
     if isinstance(value, (list, tuple)):
-        return [_redact(item, key) for item in value]
+        return [_redact(item, key, registered=registered) for item in value]
     if isinstance(value, str):
-        return _SECRET_VALUE.sub("[REDACTED]", value)[:4096]
+        cleaned = redact_registered_credentials(value) if registered else value
+        return _SECRET_VALUE.sub("[REDACTED]", cleaned)[:4096]
     return value
+
+
+def _is_sensitive_key(key: str) -> bool:
+    lowered = key.lower()
+    token_allowance = "token_" + "bud" + "get"
+    if lowered.endswith("_tokens") or lowered in {"max_tokens", token_allowance}:
+        return False
+    return _SENSITIVE_KEY.search(lowered) is not None
+
+
+def redact_bundle_input(
+    request: BundleInput, *, registered: bool = True
+) -> BundleInput:
+    """Remove free text before the bundle crosses the Temporal activity boundary."""
+    events = tuple(
+        dataclasses.replace(
+            event,
+            detail=(
+                None
+                if event.detail is None
+                else str(_redact(event.detail, "detail", registered=registered))
+            ),
+        )
+        for event in request.events
+    )
+    nodes = tuple(
+        dataclasses.replace(
+            node,
+            terminal_reason=(
+                None
+                if node.terminal_reason is None
+                else str(
+                    _redact(node.terminal_reason, "detail", registered=registered)
+                )
+            ),
+            attempts=tuple(
+                _redact(item, registered=registered) for item in node.attempts
+            ),
+            launches=tuple(
+                _redact(item, registered=registered) for item in node.launches
+            ),
+            escalations=tuple(
+                _redact(item, registered=registered) for item in node.escalations
+            ),
+            usage=_redact(node.usage, registered=registered),
+            gates=tuple(
+                _redact(item, registered=registered) for item in node.gates
+            ),
+            judge=(
+                None
+                if node.judge is None
+                else _redact(node.judge, registered=registered)
+            ),
+        )
+        for node in request.nodes
+    )
+    return dataclasses.replace(
+        request,
+        config=_redact(request.config, registered=registered),
+        nodes=nodes,
+        events=events,
+    )
 
 
 def _duration_s(started_at: str, completed_at: str) -> float | None:
@@ -223,8 +313,18 @@ def _duration_s(started_at: str, completed_at: str) -> float | None:
 def _phase_durations(
     events: tuple[BundleEvent, ...],
 ) -> dict[tuple[str | None, str], float]:
-    starts: dict[tuple[str | None, int | None, str], str] = {}
     totals: dict[tuple[str | None, str], float] = {}
+    for node_id, phase, _start, _end, seconds in _phase_intervals(events):
+        key = (node_id, phase)
+        totals[key] = totals.get(key, 0.0) + seconds
+    return totals
+
+
+def _phase_intervals(
+    events: tuple[BundleEvent, ...],
+) -> list[tuple[str | None, str, datetime, datetime, float]]:
+    starts: dict[tuple[str | None, int | None, str], str] = {}
+    intervals = []
     for event in events:
         phase = event.phase or event.category
         identity = (event.node_id, event.attempt, phase)
@@ -236,12 +336,31 @@ def _phase_durations(
         started_at = starts.pop(identity, None)
         if started_at is None:
             continue
-        seconds = _duration_s(started_at, event.at)
-        if seconds is None:
+        try:
+            start = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+            end = datetime.fromisoformat(event.at.replace("Z", "+00:00"))
+        except ValueError:
             continue
-        key = (event.node_id, phase)
-        totals[key] = totals.get(key, 0.0) + seconds
-    return totals
+        seconds = max((end - start).total_seconds(), 0.0)
+        intervals.append((event.node_id, phase, start, end, seconds))
+    return intervals
+
+
+def _union_duration_s(
+    intervals: list[tuple[str | None, str, datetime, datetime, float]],
+) -> float:
+    ranges = sorted((start, end) for _node, _phase, start, end, _seconds in intervals)
+    if not ranges:
+        return 0.0
+    merged_start, merged_end = ranges[0]
+    total = 0.0
+    for start, end in ranges[1:]:
+        if start <= merged_end:
+            merged_end = max(merged_end, end)
+            continue
+        total += max((merged_end - merged_start).total_seconds(), 0.0)
+        merged_start, merged_end = start, end
+    return total + max((merged_end - merged_start).total_seconds(), 0.0)
 
 
 def _aggregate_phase_durations(
@@ -256,6 +375,27 @@ def _aggregate_phase_durations(
 def _summary(
     request: BundleInput, nodes: list[object], duration: float | None
 ) -> str:
+    rows = [node for node in nodes if isinstance(node, dict)]
+    retries = sum(max(int(node.get("attempt", 0)) - 1, 0) for node in rows)
+    merged = sum(node.get("state") == "MERGED" for node in rows)
+    spend_values = [
+        node.get("usage", {}).get("spend_usd")
+        for node in rows
+        if isinstance(node.get("usage"), dict)
+    ]
+    known_spend = [float(value) for value in spend_values if value is not None]
+    spans = _node_spans(request.events)
+    critical_node, critical_seconds = max(
+        spans.items(), key=lambda item: item[1], default=("unknown", None)
+    )
+    failures = [
+        str(node["node_id"])
+        for node in rows
+        if node.get("state") not in {"PASSED", "MERGED"}
+    ]
+    throughput = (
+        None if duration in {None, 0.0} else round(merged * 3600.0 / duration, 3)
+    )
     lines = [
         f"# Ergane run {request.epic_id}",
         "",
@@ -263,18 +403,40 @@ def _summary(
         f"- Run: `{request.run_id}`",
         f"- Duration: `{duration if duration is not None else 'unknown'}s`",
         f"- Worker revision: `{request.worker_revision or 'unknown'}`",
+        f"- Throughput: `{throughput if throughput is not None else 'unknown'} merged nodes/hour`",
+        f"- Retries: `{retries}`",
+        f"- Spend: `{'$' + format(sum(known_spend), '.6f') if known_spend else 'unknown'}`",
+        f"- Observed critical-path proxy: `{critical_node}` "
+        f"(`{critical_seconds if critical_seconds is not None else 'unknown'}s`)",
+        f"- Notable failures: `{', '.join(failures) if failures else 'none'}`",
         "",
         "## Nodes",
         "",
     ]
-    for node in nodes:
-        assert isinstance(node, dict)
+    for node in rows:
         lines.append(
             f"- `{node['node_id']}` — {node['state']}; attempts: {node['attempt']}; "
             f"persona/model: {node.get('persona') or 'unknown'}/"
             f"{node.get('model_alias') or 'unknown'}"
         )
     return "\n".join(lines) + "\n"
+
+
+def _node_spans(events: tuple[BundleEvent, ...]) -> dict[str, float]:
+    bounds: dict[str, tuple[datetime, datetime]] = {}
+    for event in events:
+        if event.node_id is None:
+            continue
+        try:
+            at = datetime.fromisoformat(event.at.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        earliest, latest = bounds.get(event.node_id, (at, at))
+        bounds[event.node_id] = (min(earliest, at), max(latest, at))
+    return {
+        node_id: max((latest - earliest).total_seconds(), 0.0)
+        for node_id, (earliest, latest) in bounds.items()
+    }
 
 
 def _sync_tree(root: Path) -> None:

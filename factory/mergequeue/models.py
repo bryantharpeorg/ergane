@@ -175,6 +175,9 @@ class Landing:
     #: forever must still eventually stop, and a free path with no bound turns a
     #: bounded expensive failure into an unbounded cheap one.
     free_rebases: int = 0
+    #: The commit the forge says landed. `None` for pre-observability histories
+    #: and for forges that do not expose a merge revision.
+    merge_commit_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -210,6 +213,8 @@ class PrSnapshot:
     #: is "this forge did not say", never "it did not move": an unknown base is
     #: classified as the node's own fault and charged as it always was.
     base_sha: str | None = None
+    #: The forge-authored landing revision, available once state is MERGED.
+    merge_commit_sha: str | None = None
 
     def __post_init__(self) -> None:
         """Carry a pre-049 history's conflict across, once, at the boundary.
@@ -256,6 +261,11 @@ class PrSnapshot:
             # base the node built on, and a value we computed ourselves would be
             # our opinion of the world rather than the forge's report of it.
             base_sha=_nullable_str(payload.get("baseRefOid")),
+            merge_commit_sha=_nullable_str(
+                (payload.get("mergeCommit") or {}).get("oid")
+                if isinstance(payload.get("mergeCommit"), Mapping)
+                else None
+            ),
         )
 
 

@@ -11,6 +11,7 @@ from temporalio import activity
 
 from factory.activities.agent_activities import factory_root
 from factory.attestation.journal import read_launches, read_usage_observations
+from factory.attestation.models import LaunchRecord
 from factory.attestation.usage import UsageEvidence, read_usage_evidence
 from factory.env import (
     ERGANE_LEDGER_PATH_ENV,
@@ -67,11 +68,13 @@ def _enrich_nodes(root: Path, bundle: BundleInput) -> tuple[BundleNode, ...]:
         for observation in read_usage_observations(journal)
         if observation.invocation_id in {launch.invocation_id for launch in launches}
     )
-    usage_by_id = {
-        evidence.usage_id: evidence
+    # Launch.usage_id points at usage_records. Codex corroboration has its own
+    # integer primary-key namespace and must never overwrite that join.
+    usage_evidence = tuple(
+        evidence
         for evidence in read_usage_evidence(ledger)
-        if evidence.usage_id is not None
-    }
+        if evidence.evidence_kind == "usage"
+    )
 
     histories: dict[str, list[object]] = {}
     if verification.is_file():
@@ -86,31 +89,41 @@ def _enrich_nodes(root: Path, bundle: BundleInput) -> tuple[BundleNode, ...]:
     enriched = []
     for node in bundle.nodes:
         node_launches = [launch for launch in launches if launch.node_id == node.node_id]
-        evidence = [
-            usage_by_id.get(launch.usage_id)
+        evidence = tuple(
+            matched
             for launch in node_launches
-            if launch.usage_id is not None
-        ]
+            if (matched := _launch_evidence(launch, usage_evidence)) is not None
+        )
         results = histories.get(node.node_id, [])
         attempts = tuple(_attempt_row(result) for result in results)
-        launch_rows = tuple(
-            {
-                "invocation_id": launch.invocation_id,
-                "ladder_ordinal": launch.ladder_ordinal,
-                "launch_ordinal": launch.launch_ordinal,
-                "phase": launch.phase,
-                "persona": launch.actual_rung.persona,
-                "runner": launch.actual_rung.runner,
-                "route": launch.actual_rung.route,
-                "model_aliases": launch.actual_rung.model_aliases,
-                "rung": launch.actual_rung.reason,
-                "transition_reason": launch.transition_reason,
-                "outcome": launch.outcome,
-                "outcome_reason": launch.outcome_reason,
-                "usage_id": launch.usage_id,
-            }
-            for launch in node_launches
-        )
+        launch_rows = []
+        for launch in node_launches:
+            matched = _launch_evidence(launch, usage_evidence)
+            launch_observations = tuple(
+                observation
+                for observation in observations
+                if observation.invocation_id == launch.invocation_id
+            )
+            launch_rows.append(
+                {
+                    "invocation_id": launch.invocation_id,
+                    "ladder_ordinal": launch.ladder_ordinal,
+                    "launch_ordinal": launch.launch_ordinal,
+                    "phase": launch.phase,
+                    "persona": launch.actual_rung.persona,
+                    "runner": launch.actual_rung.runner,
+                    "route": launch.actual_rung.route,
+                    "model_aliases": launch.actual_rung.model_aliases,
+                    "rung": launch.actual_rung.reason,
+                    "transition_reason": launch.transition_reason,
+                    "outcome": launch.outcome,
+                    "outcome_reason_class": _reason_class(launch.outcome_reason),
+                    "usage_id": launch.usage_id,
+                    "usage": _aggregate_usage(
+                        () if matched is None else (matched,), launch_observations
+                    ),
+                }
+            )
         gates = tuple(
             {
                 "attempt": result.attempt,
@@ -139,9 +152,9 @@ def _enrich_nodes(root: Path, bundle: BundleInput) -> tuple[BundleNode, ...]:
                 node,
                 route=route,
                 attempts=attempts,
-                launches=launch_rows,
+                launches=tuple(launch_rows),
                 usage=_aggregate_usage(
-                    (item for item in evidence if item is not None),
+                    evidence,
                     (
                         observation
                         for observation in observations
@@ -154,6 +167,24 @@ def _enrich_nodes(root: Path, bundle: BundleInput) -> tuple[BundleNode, ...]:
             )
         )
     return tuple(enriched)
+
+
+def _launch_evidence(
+    launch: LaunchRecord, evidence: Iterable[UsageEvidence]
+) -> UsageEvidence | None:
+    """Join in the primary table's namespace and verify its durable alias."""
+    if launch.usage_id is None:
+        return None
+    return next(
+        (
+            row
+            for row in evidence
+            if row.evidence_kind == "usage"
+            and row.usage_id == launch.usage_id
+            and row.key_alias == launch.key_alias
+        ),
+        None,
+    )
 
 
 def _attempt_row(result: object) -> dict[str, object]:
@@ -170,6 +201,23 @@ def _attempt_row(result: object) -> dict[str, object]:
         "judge_outcome": None if result.judge is None else result.judge.outcome.value,
         "judge_unavailable": result.judge_unavailable,
     }
+
+
+def _reason_class(reason: str | None) -> str | None:
+    """Keep only structural launch facts, never verbatim agent/model output."""
+    if reason is None:
+        return None
+    lowered = reason.lower()
+    for needle, category in (
+        ("question", "operator_question"),
+        ("timeout", "timeout"),
+        ("killed", "killed"),
+        ("failed", "failed"),
+        ("pass", "passed"),
+    ):
+        if needle in lowered:
+            return category
+    return "terminal"
 
 
 def _aggregate_usage(

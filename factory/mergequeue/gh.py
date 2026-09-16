@@ -12,7 +12,7 @@ The command surface is exactly the plan's table:
 | find existing PR | `gh pr list --head <branch> --state open --json number,url` |
 | open PR | `gh pr create --base <default> --head <branch> --title <t> --body-file <f>` |
 | enqueue | `gh pr merge <n> --auto --<merge_method>` |
-| poll | `gh pr view <n> --json state,isDraft,mergedAt,closedAt,mergeStateStatus,autoMergeRequest,statusCheckRollup` |
+| poll | `gh pr view <n> --json state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,statusCheckRollup` |
 | kill cleanup | `gh pr merge <n> --disable-auto` |
 
 Two structural guards hold here, and the tests assert them against the module
@@ -67,7 +67,7 @@ GH_UNAVAILABLE = "GH_UNAVAILABLE"
 #: own fault and the free rebase never fires in production, however green the
 #: suite is.
 _VIEW_FIELDS = (
-    "state,isDraft,mergedAt,closedAt,mergeStateStatus,autoMergeRequest,"
+    "state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,"
     "statusCheckRollup,baseRefOid"
 )
 

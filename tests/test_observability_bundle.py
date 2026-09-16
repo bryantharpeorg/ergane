@@ -9,15 +9,20 @@ from temporalio.testing import WorkflowEnvironment
 
 from factory.activities.observability_activities import (
     FinalizeObservabilityInput,
+    _launch_evidence,
     finalize_observability_bundle,
 )
+from factory.attestation.models import LaunchRecord, RungSelection
+from factory.attestation.usage import MetricEvidence, UsageEvidence
 from factory.observability.bundle import (
     BundleEvent,
     BundleInput,
     BundleNode,
+    redact_bundle_input,
     write_bundle,
 )
 from factory.cli.nouns.build import render_status
+from factory.notify.redact import register_secret
 from factory.workgraph.models import EpicState, NodeState
 from tests.test_interpreter import (
     KILL_SIGNAL,
@@ -33,6 +38,8 @@ from tests.test_interpreter import (
 
 
 def test_bundle_is_offline_complete_and_keeps_unknown_usage_null(tmp_path: Path) -> None:
+    registered_secret = "registered-observability-secret"
+    register_secret(registered_secret)
     request = BundleInput(
         epic_id="003-pelican",
         run_id="run-1",
@@ -42,7 +49,11 @@ def test_bundle_is_offline_complete_and_keeps_unknown_usage_null(tmp_path: Path)
         completed_at="2026-09-16T10:04:00Z",
         worker_revision="abc1234",
         target_commit="deadbeef",
-        config={"max_concurrent_nodes": 2, "ladder": {"max_attempts": 3}},
+        config={
+            "max_concurrent_nodes": 2,
+            "ladder": {"max_attempts": 3},
+            "api_key": registered_secret,
+        },
         nodes=(
             BundleNode(
                 node_id="us1",
@@ -62,6 +73,7 @@ def test_bundle_is_offline_complete_and_keeps_unknown_usage_null(tmp_path: Path)
                 judge={"outcome": "PASS", "duration_s": None},
                 pr_number=15,
                 merged_at="2026-09-16T10:04:00Z",
+                merge_commit_sha="merge-deadbeef",
             ),
         ),
         events=(
@@ -72,7 +84,11 @@ def test_bundle_is_offline_complete_and_keeps_unknown_usage_null(tmp_path: Path)
                 "landing",
                 "merged",
                 node_id="us1",
-                detail="provider said sk-secret-value",
+                detail=(
+                    "provider said sk-secret-value, bearer bearer-value, "
+                    "123456789:abcdefghijklmnopqrstuvwxyzABCDE, "
+                    "AKIAABCDEFGHIJKLMNOP and " + registered_secret
+                ),
             ),
         ),
     )
@@ -91,11 +107,60 @@ def test_bundle_is_offline_complete_and_keeps_unknown_usage_null(tmp_path: Path)
     events = [json.loads(line) for line in (result.directory / "events.jsonl").read_text().splitlines()]
     assert run["schema"] == "ergane-observability/v1"
     assert run["durations_s"]["total"] == 240.0
+    assert run["config"]["api_key"] == "[REDACTED]"
     assert run["durations_s"]["phases"] == {}
     assert node["usage"]["prompt_tokens"] is None
     assert node["usage"]["status"] == "unavailable"
-    assert events[-1]["detail"] == "provider said [REDACTED]"
-    assert "sk-secret-value" not in "".join(path.read_text() for path in result.files)
+    assert node["merge_commit_sha"] == "merge-deadbeef"
+    assert events[-1]["detail"].startswith("provider said [REDACTED]")
+    exported = "".join(path.read_text() for path in result.files)
+    for secret in (
+        "sk-secret-value",
+        "bearer-value",
+        "123456789:abcdefghijklmnopqrstuvwxyzABCDE",
+        "AKIAABCDEFGHIJKLMNOP",
+        registered_secret,
+    ):
+        assert secret not in exported
+
+
+def test_launch_usage_join_cannot_cross_independent_id_namespaces() -> None:
+    launch = LaunchRecord(
+        target="repo",
+        spec_revision="abc",
+        spec_fingerprint="fingerprint",
+        epic_id="demo",
+        epic_workflow_id="workflow",
+        epic_run_id="run",
+        node_id="us1",
+        invocation_id="invocation",
+        ladder_ordinal=2,
+        launch_ordinal=3,
+        phase="builder",
+        form="agent",
+        scoring_job_id=None,
+        scoring_call_ordinal=None,
+        delivery_id=None,
+        key_alias="attempt-key",
+        usage_id=7,
+        actual_rung=RungSelection(persona="debugger"),
+        ladder=(),
+        transition_reason="retry",
+    )
+    metric = {name: MetricEvidence(None, False) for name in (
+        "prompt_tokens", "completion_tokens", "cache_read_tokens",
+        "cache_write_tokens", "request_count", "spend_usd",
+    )}
+    authoritative = UsageEvidence(
+        7, None, "attempt-key", "builder", "gateway", "complete",
+        "proxy_estimate", True, metric, evidence_kind="usage",
+    )
+    colliding = UsageEvidence(
+        7, None, "attempt-key", "builder", "codex_cli", "partial",
+        "unknown", False, metric, evidence_kind="codex",
+    )
+
+    assert _launch_evidence(launch, (colliding, authoritative)) is authoritative
 
 
 def test_bundle_replaces_one_run_atomically_without_leaving_stale_nodes(tmp_path: Path) -> None:
@@ -123,6 +188,66 @@ def test_bundle_replaces_one_run_atomically_without_leaving_stale_nodes(tmp_path
 
     assert [path.name for path in (result.directory / "nodes").iterdir()] == ["us1.json"]
     assert json.loads((result.directory / "run.json").read_text())["outcome"] == "killed"
+
+
+def test_activity_payload_is_redacted_before_temporal_persistence() -> None:
+    secret = "sk-before-history-secret"
+    request = BundleInput(
+        epic_id="demo",
+        run_id="run",
+        target="repo",
+        outcome="killed",
+        started_at="2026-09-16T10:00:00Z",
+        completed_at="2026-09-16T10:00:01Z",
+        config={"authorization": f"Bearer {secret}"},
+        nodes=(
+            BundleNode(
+                "us1",
+                "KILLED",
+                1,
+                terminal_reason=f"provider refused {secret}",
+                escalations=({"error": secret},),
+            ),
+        ),
+        events=(
+            BundleEvent(1, "2026-09-16T10:00:00Z", "gate", "ended", detail=secret),
+        ),
+    )
+
+    redacted = redact_bundle_input(request)
+    assert secret not in repr(redacted)
+    assert redacted.config["authorization"] == "[REDACTED]"
+
+
+def test_parallel_phase_totals_publish_a_wall_clock_union(tmp_path: Path) -> None:
+    request = BundleInput(
+        epic_id="parallel",
+        run_id="run",
+        target="repo",
+        outcome="completed",
+        started_at="2026-09-16T10:00:00Z",
+        completed_at="2026-09-16T10:00:10Z",
+        nodes=(
+            BundleNode("us1", "MERGED", 2, usage={"spend_usd": 0.25}),
+            BundleNode("us2", "MERGED", 1, usage={"spend_usd": None}),
+        ),
+        events=(
+            BundleEvent(1, "2026-09-16T10:00:01Z", "agent", "started", node_id="us1", attempt=1, phase="builder"),
+            BundleEvent(2, "2026-09-16T10:00:02Z", "agent", "started", node_id="us2", attempt=1, phase="builder"),
+            BundleEvent(3, "2026-09-16T10:00:05Z", "agent", "ended", node_id="us1", attempt=1, phase="builder"),
+            BundleEvent(4, "2026-09-16T10:00:06Z", "agent", "ended", node_id="us2", attempt=1, phase="builder"),
+        ),
+    )
+
+    result = write_bundle(tmp_path, request)
+    durations = json.loads((result.directory / "run.json").read_text())["durations_s"]
+    summary = (result.directory / "summary.md").read_text()
+    assert durations["phases"]["builder"] == 8.0
+    assert durations["covered_union"] == 5.0
+    assert durations["uncovered"] == 5.0
+    assert "Throughput:" in summary
+    assert "Retries: `1`" in summary
+    assert "Spend: `$0.250000`" in summary
 
 
 @pytest.mark.asyncio
@@ -268,6 +393,32 @@ async def test_interrupted_epic_still_exports_terminal_bundle() -> None:
     assert ("agent", "ended", "KILLED") in {
         (event.category, event.action, event.state) for event in request.bundle.events
     }
+
+
+@pytest.mark.asyncio
+async def test_completed_bundle_history_replays_as_one_recovered_export() -> None:
+    from temporalio.worker import Replayer
+
+    from factory.workgraph.workflow import EpicWorkflow
+
+    environment = await WorkflowEnvironment.start_time_skipping()
+    try:
+        script = ScriptedWorld({"us1": [passing()]}, client=environment.client)
+        async with start_epic(
+            environment,
+            script,
+            graph=make_graph([make_node("us1", "US1")]),
+            halt_after_pass=True,
+            workflow_id="observability-recovery-replay",
+        ) as handle:
+            status = await handle.result()
+            history = await handle.fetch_history()
+    finally:
+        await environment.shutdown()
+
+    await Replayer(workflows=[EpicWorkflow]).replay_workflow(history)
+    assert status.epic_state == EpicState.COMPLETED
+    assert len(script.observability_requests) == 1
 
 
 def test_human_status_names_bundle_and_export_failure() -> None:

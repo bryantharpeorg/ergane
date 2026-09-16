@@ -1508,7 +1508,11 @@ bundle under the runtime root. This does not reverse D-028: GitHub remains the l
 source of truth, and the bundle is a read model rather than a landing store.
 
 Unknown usage and latency remain null. Prompts, model outputs and gate output do not enter
-the bundle; bounded reason fields are credential-redacted. A failed export is visible in
+the bundle; workflow inputs carry structural reason classes rather than raw diagnostics,
+and bounded activity-side fields pass through the worker's registered-credential redactor.
+A failed export is visible in
 the epic status and never changes a node verdict, graph edge or epic outcome. A Temporal
 patch marker preserves replay of histories that predate the new terminal activity. No new
-dependency, service, schema migration or model route is introduced.
+dependency, service, schema migration or model route is introduced. Schema v1 retains runs
+until an operator explicitly archives or removes their directories; it performs no silent
+pruning.
