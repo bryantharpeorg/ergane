@@ -405,6 +405,16 @@ def fields_without_a_default(record: type) -> tuple[str, ...]:
 #: 049's FR-010, made enforceable instead of remembered.
 _PACKET_ATTEMPT_FIELDS = ("packet_id","evidence_id","target","epic_id","node_id","attempt","outcome")
 MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
+    # 606: kind 2 — finalization without the assembled bundle would silently
+    # write a different retrospective than the workflow made durable.
+    "factory.activities.observability_activities.FinalizeObservabilityInput": (
+        "bundle",
+    ),
+    # 606: kind 1 — the directory is the durable address returned to the
+    # workflow; an empty default would point at no published evidence.
+    "factory.activities.observability_activities.FinalizeObservabilityOutput": (
+        "directory",
+    ),
     "factory.activities.agent_activities.LoadPromptSourcesInput": (
         "specs_root", "feature", "target_repo"
     ),
@@ -441,6 +451,20 @@ MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
     "factory.attestation.models.PacketEvidence": ("evidence_id","target","epic_id","node_id","attempt","outcome","worktree_path","files","reason","complete"),
     "factory.attestation.models.PacketFile": ("relative_path","size","sha256","truncated"),
     "factory.attestation.models.PacketRecord": ("packet_id","target","epic_id","node_id","subject","outcome","status","evidence_id","reason"),
+    # 606: kinds 1 and 3 — category/action identify the recorded transition;
+    # sequence and time are its ordering and measurement. Defaults would invent
+    # retrospective chronology.
+    "factory.observability.bundle.BundleEvent": (
+        "sequence", "at", "category", "action"
+    ),
+    # 606: kinds 1 and 3 — the ids and target address one epic execution,
+    # outcome is its verdict, and the two timestamps are measured boundaries.
+    "factory.observability.bundle.BundleInput": (
+        "epic_id", "run_id", "target", "outcome", "started_at", "completed_at"
+    ),
+    # 606: kinds 1 and 3 — node_id/attempt address the attempt and state is the
+    # observed verdict. Defaulting any of them would misattribute evidence.
+    "factory.observability.bundle.BundleNode": ("node_id", "state", "attempt"),
     "factory.activities.agent_activities.ResolvePersonaInput": ("persona",),
     "factory.activities.agent_activities.SalvageWorktreeInput": (
         "epic_id", "node_id", "termination", "attempt"
