@@ -519,6 +519,12 @@ def render_status(
     lines.extend(_ladder_dial_lines(document))
     lines.extend(_landing_dial_lines(document))
     lines.extend(_halt_after_pass_lines(document))
+    bundle = document.get("observability_bundle")
+    if bundle:
+        lines.append(f"observability bundle  {bundle}")
+    observability_error = document.get("observability_error")
+    if observability_error:
+        lines.append(f"observability error  {observability_error}")
     for node_id, node in nodes.items():
         figure = live.get(node_id)
         live_token = _live_agent_token(figure)

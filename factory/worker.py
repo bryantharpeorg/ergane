@@ -73,6 +73,7 @@ from factory.activities import (
     attestation_activities,
     merge_activities,
     notify_activities,
+    observability_activities,
     roadmap_activities,
     usage_activities,
     verify_activities,
@@ -137,6 +138,8 @@ ACTIVITIES = [
     usage_activities.teardown_attempt,
     attestation_activities.collect_packet_evidence, attestation_activities.finalize_attempt_packet,
     attestation_activities.finalize_epic_packet,
+    # #606 — terminal, offline-readable retrospective bundle.
+    observability_activities.finalize_observability_bundle,
     # 002 — the verification ladder's evidence, in the order the flow reads it.
     verify_activities.snapshot_criteria,
     verify_activities.run_gates,

@@ -152,6 +152,10 @@ from factory.activities.merge_activities import (
     SyncLandingBranchResult,
     ValidateTargetRepoInput,
 )
+from factory.activities.observability_activities import (
+    FinalizeObservabilityInput,
+    FinalizeObservabilityOutput,
+)
 from factory.mergequeue.models import (
     CheckFailure,
     Finding,
@@ -1093,6 +1097,8 @@ class ScriptedWorld:
         #: What `epic_status` said while each node's attempt was in flight — the
         #: only place a mid-epic view of the graph can be taken.
         self.observed: dict[str, Any] = {}
+        self.observability_requests: list[FinalizeObservabilityInput] = []
+        self.observability_error: str | None = None
 
         #: The set of nodes whose state was RUNNING at the moment each agent
         #: attempt started, in dispatch order. The concurrency claim — "N nodes
@@ -1855,6 +1861,16 @@ class ScriptedWorld:
             script._log("find_ferried_question", request.node_id)
             return FindFerriedQuestion(question_id=None)
 
+        @activity.defn(name="finalize_observability_bundle")
+        async def finalize_observability_bundle(
+            request: FinalizeObservabilityInput,
+        ) -> FinalizeObservabilityOutput:
+            script.observability_requests.append(request)
+            return FinalizeObservabilityOutput(
+                directory=f"/tmp/observability/{request.bundle.epic_id}/{request.bundle.run_id}",
+                error=script.observability_error,
+            )
+
         return [
             resolve_graph,
             resolve_persona,
@@ -1898,6 +1914,7 @@ class ScriptedWorld:
             send_question,
             expire_question,
             find_ferried_question,
+            finalize_observability_bundle,
         ]
 
 

@@ -1495,3 +1495,20 @@ and private, whose declared route is `subscription`, and whose run is frozen at
 ruleset, queue and landing mutations are refused before they are attempted.
 D-007/D-049 and the organization-owned-public merge-queue predicate remain
 unchanged.
+
+## D-058 · Retrospective telemetry is a terminal projection, not a verdict input (decided)
+
+**2026-09-16.** Epic #606 adds a durable offline observability bundle for factory
+retrospectives and dashboards.
+
+The workflow records only the lifecycle transitions that no existing authority owns.
+At terminal state, one activity joins that stream with the verification store, usage
+ledger, attestation journal and landing state, then atomically publishes a versioned
+bundle under the runtime root. This does not reverse D-028: GitHub remains the landing
+source of truth, and the bundle is a read model rather than a landing store.
+
+Unknown usage and latency remain null. Prompts, model outputs and gate output do not enter
+the bundle; bounded reason fields are credential-redacted. A failed export is visible in
+the epic status and never changes a node verdict, graph edge or epic outcome. A Temporal
+patch marker preserves replay of histories that predate the new terminal activity. No new
+dependency, service, schema migration or model route is introduced.
