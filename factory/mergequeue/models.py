@@ -178,6 +178,8 @@ class Landing:
     #: The commit the forge says landed. `None` for pre-observability histories
     #: and for forges that do not expose a merge revision.
     merge_commit_sha: str | None = None
+    #: The forge-authored merge time, distinct from when the poll observed it.
+    merged_at: str | None = None
 
 
 @dataclass(frozen=True)

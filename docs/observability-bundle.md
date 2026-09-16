@@ -45,6 +45,7 @@ discovery pointer and is not a retention boundary. A future automatic retention 
 must be explicit, preserve pinned/exported runs, and publish a new schema version if it
 changes what offline analysis can assume is present.
 
-`summary.md` reports wall time, an observed critical-path proxy (the longest first-to-last
-node event span), merged-node throughput, retries, known spend, and notable terminal
-failures. The event stream and node documents remain authoritative for analysis.
+`summary.md` reports wall time, a DAG critical path weighted by each node's unioned active
+intervals, merged-node throughput, retries, known spend plus its completeness, and notable
+terminal failure classifications. The event stream and node documents remain authoritative
+for analysis.

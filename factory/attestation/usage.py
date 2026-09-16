@@ -35,6 +35,7 @@ class UsageEvidence:
     # namespaces. Consumers that join a launch's `usage_id` must use only the
     # primary row rather than whichever table happened to reuse the integer.
     evidence_kind: str = "usage"
+    attempt: int | None = None
 
     @property
     def complete_token_total(self) -> int | None:
@@ -122,6 +123,7 @@ def read_usage_evidence(path: str | Path) -> tuple[UsageEvidence, ...]:
                 final_usage_confirmed=bool(row["final_usage_confirmed"]),
                 metrics=_metrics(row, status=status),
                 source_is_current=status != "legacy",
+                attempt=row["attempt"] if "attempt" in columns else None,
             )
         )
     for codex_evidence in codex:
@@ -170,6 +172,7 @@ def _codex_by_alias(connection: sqlite3.Connection) -> tuple[UsageEvidence, ...]
                 metrics=metrics,
                 source_is_current=True,
                 evidence_kind="codex",
+                attempt=None,
             )
         )
     return tuple(result.values())

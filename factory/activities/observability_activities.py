@@ -109,6 +109,7 @@ def _enrich_nodes(root: Path, bundle: BundleInput) -> tuple[BundleNode, ...]:
                     "invocation_id": launch.invocation_id,
                     "ladder_ordinal": launch.ladder_ordinal,
                     "launch_ordinal": launch.launch_ordinal,
+                    "attempt": None if matched is None else matched.attempt,
                     "phase": launch.phase,
                     "persona": launch.actual_rung.persona,
                     "runner": launch.actual_rung.runner,
@@ -120,7 +121,9 @@ def _enrich_nodes(root: Path, bundle: BundleInput) -> tuple[BundleNode, ...]:
                     "outcome_reason_class": _reason_class(launch.outcome_reason),
                     "usage_id": launch.usage_id,
                     "usage": _aggregate_usage(
-                        () if matched is None else (matched,), launch_observations
+                        () if matched is None else (matched,),
+                        launch_observations,
+                        expected_count=1,
                     ),
                 }
             )
@@ -161,6 +164,7 @@ def _enrich_nodes(root: Path, bundle: BundleInput) -> tuple[BundleNode, ...]:
                         if observation.invocation_id
                         in {launch.invocation_id for launch in node_launches}
                     ),
+                    expected_count=len(node_launches),
                 ),
                 gates=gates,
                 judge=judge,
@@ -221,7 +225,10 @@ def _reason_class(reason: str | None) -> str | None:
 
 
 def _aggregate_usage(
-    evidence: Iterable[UsageEvidence], observations: Iterable[object] = ()
+    evidence: Iterable[UsageEvidence],
+    observations: Iterable[object] = (),
+    *,
+    expected_count: int | None = None,
 ) -> dict[str, object]:
     rows = tuple(evidence)
     observed = tuple(observations)
@@ -236,9 +243,10 @@ def _aggregate_usage(
     ):
         values = [row.metrics[name].value for row in rows if row.metrics[name].value is not None]
         metrics[name] = sum(values) if values else None
+    missing = max((expected_count or 0) - len(rows), 0)
     if not rows:
         status = "unavailable"
-    elif all(row.usage_status == "complete" for row in rows):
+    elif missing == 0 and all(row.usage_status == "complete" for row in rows):
         status = "complete"
     elif any(any(metric.value is not None for metric in row.metrics.values()) for row in rows):
         status = "partial"
@@ -248,6 +256,8 @@ def _aggregate_usage(
         **metrics,
         "provider_latency_ms": None,
         "status": status,
+        "matched_launches": len(rows),
+        "missing_launches": missing,
         "sources": sorted({row.usage_source for row in rows}),
         "cost_basis": sorted({row.cost_basis for row in rows}),
         "serving_models": sorted(

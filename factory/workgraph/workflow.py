@@ -1328,6 +1328,18 @@ class EpicWorkflow:
                 # and a timeout just re-evaluates it. (PAUSE_EPIC's resume is a
                 # signal, which lands as an activation and re-evaluates the
                 # condition before any timeout matters.)
+                pause_reason = (
+                    "operator_question"
+                    if any(
+                        record.pending_question_id is not None
+                        for record in self._nodes.values()
+                    )
+                    else "operator_pause"
+                )
+                self._observe(
+                    "scheduler", "started", phase="paused_idle",
+                    state=EpicState.PAUSED.value, reason_class=pause_reason,
+                )
                 while self._paused and not self._kill_requested:
                     try:
                         await workflow.wait_condition(
@@ -1336,6 +1348,15 @@ class EpicWorkflow:
                         )
                     except asyncio.TimeoutError:
                         continue
+                self._observe(
+                    "scheduler", "ended", phase="paused_idle",
+                    state=(
+                        EpicState.KILLED.value
+                        if self._kill_requested
+                        else EpicState.RUNNING.value
+                    ),
+                    reason_class=pause_reason,
+                )
                 if not self._kill_requested:
                     self._epic_state = EpicState.RUNNING
                 continue
@@ -1454,7 +1475,7 @@ class EpicWorkflow:
             "epic", "finished", state=self._epic_state.value
         )
         if self._observability_enabled:
-            await self._finalize_observability(graph, request)
+            await self._finalize_observability(graph, request, resolved)
         await self._finalize_epic_packet(graph)
         return self.epic_status()
 
@@ -1472,6 +1493,7 @@ class EpicWorkflow:
         model_alias: str | None = None,
         route: str | None = None,
         rung: str | None = None,
+        reason_class: str | None = None,
     ) -> None:
         if not self._observability_enabled:
             return
@@ -1490,14 +1512,33 @@ class EpicWorkflow:
                 model_alias=model_alias,
                 route=route,
                 rung=rung,
+                reason_class=reason_class,
             )
         )
 
+    def _observe_verification_error(
+        self, node_id: str, attempt: int, error: BaseException
+    ) -> None:
+        self._observe(
+            "verification", "ended", node_id=node_id, attempt=attempt,
+            phase="verification", state="ERROR",
+            detail=_terminal_reason_class(_failure_detail(error)),
+        )
+
     async def _finalize_observability(
-        self, graph: WorkGraph, request: EpicInput
+        self,
+        graph: WorkGraph,
+        request: EpicInput,
+        resolved: Sequence[ResolvedNode],
     ) -> None:
         completed_at = _now()
         nodes = []
+        dependencies = {
+            item.node.id: (
+                tuple(item.node.depends_on), tuple(item.node.depends_on_merged)
+            )
+            for item in resolved
+        }
         # Build from the workflow's normalized records. Some compatibility
         # callers reconstruct only the WorkGraph envelope, leaving its node
         # payloads as dictionaries even though the resolved runtime state is
@@ -1511,14 +1552,7 @@ class EpicWorkflow:
                 }
                 for outcome in (record.landing.outcomes if record.landing else ())
             )
-            merged_at = next(
-                (
-                    outcome.at
-                    for outcome in reversed(record.landing.outcomes)
-                    if outcome.outcome == QueueOutcome.MERGED
-                ),
-                None,
-            ) if record.landing else None
+            node_dependencies = dependencies.get(node_id, ((), ()))
             nodes.append(
                 BundleNode(
                     node_id=node_id,
@@ -1530,8 +1564,8 @@ class EpicWorkflow:
                     verified=record.verified,
                     terminal_reason=_terminal_reason_class(record.terminal_reason),
                     escalations=tuple(
-                        {"escalation_id": escalation_id}
-                        for escalation_id in record.escalations
+                        {"resolution": resolution}
+                        for resolution in record.escalations
                     ) + (
                         ({"ending_answer_recorded": True},)
                         if record.ending_answer is not None
@@ -1548,10 +1582,12 @@ class EpicWorkflow:
                         if record.landing and record.landing.rejection_cause
                         else None
                     ),
-                    merged_at=merged_at,
+                    merged_at=(record.landing.merged_at if record.landing else None),
                     merge_commit_sha=(
                         record.landing.merge_commit_sha if record.landing else None
                     ),
+                    depends_on=node_dependencies[0],
+                    depends_on_merged=node_dependencies[1],
                 )
             )
         config = {
@@ -2185,6 +2221,11 @@ class EpicWorkflow:
             await self._collect_node_packet(graph, node_id, record, outcome="passed-without-landing")
             await self._finalize_node_packet(graph, node_id, record, outcome="passed-without-landing")
             record.landing = replace(landing, state=LandingState.KILLED)
+            self._observe(
+                "landing", "queue_exited", node_id=node_id,
+                attempt=record.attempt, phase="queue", state="KILLED",
+                detail="epic killed",
+            )
 
     def _kill_remaining(self) -> None:
         """Account for every node the kill caught short (US3-S3).
@@ -3375,51 +3416,63 @@ class EpicWorkflow:
             ),
             detail=f"{len(gate_results)} gate result(s)",
         )
-        output = await workflow.execute_activity(
-            check_output,
-            CheckOutputInput(
-                worktree_path=prepared.path,
-                write_scope=resolved.write_scope,
-                # Work is measured from where the node began (D-027): the agent
-                # commits as it goes, so HEAD has moved with the work.
-                base_ref=prepared.base_ref,
-                expected_artifacts=[],
-                # 092 FR-004: the target repo's own ceiling, pinned at dispatch.
-                # Until this line the seam had no production caller and the
-                # operator's manifest could not reach it at all.
-                diff_size_limit=request.diff_refusal_bytes,
-            ),
-            **_FAST,
-        )
+        try:
+            output = await workflow.execute_activity(
+                check_output,
+                CheckOutputInput(
+                    worktree_path=prepared.path,
+                    write_scope=resolved.write_scope,
+                    # Work is measured from where the node began (D-027): the agent
+                    # commits as it goes, so HEAD has moved with the work.
+                    base_ref=prepared.base_ref,
+                    expected_artifacts=[],
+                    # 092 FR-004: the target repo's own ceiling, pinned at dispatch.
+                    # Until this line the seam had no production caller and the
+                    # operator's manifest could not reach it at all.
+                    diff_size_limit=request.diff_refusal_bytes,
+                ),
+                **_FAST,
+            )
+        except Exception as error:
+            self._observe_verification_error(node.id, attempt, error)
+            raise
 
         git_evidence = None
         if workflow.patched("attempt-git-evidence"):
-            git_evidence = await workflow.execute_activity(
-                capture_attempt_evidence,
-                CaptureAttemptEvidenceInput(
-                    evidence_id=f"{dispatch}:{node.id}:{attempt}:git",
-                    epic_id=request.graph.epic_id,
-                    node_id=node.id,
-                    attempt=attempt,
-                    dispatch=dispatch,
-                    worktree_path=prepared.path,
-                    base_ref=prepared.base_ref,
-                    attempted_ref="worktree",
-                    verified_ref="worktree",
-                    gate_results=list(gate_results),
-                ),
-                **_GIT,
-            )
+            try:
+                git_evidence = await workflow.execute_activity(
+                    capture_attempt_evidence,
+                    CaptureAttemptEvidenceInput(
+                        evidence_id=f"{dispatch}:{node.id}:{attempt}:git",
+                        epic_id=request.graph.epic_id,
+                        node_id=node.id,
+                        attempt=attempt,
+                        dispatch=dispatch,
+                        worktree_path=prepared.path,
+                        base_ref=prepared.base_ref,
+                        attempted_ref="worktree",
+                        verified_ref="worktree",
+                        gate_results=list(gate_results),
+                    ),
+                    **_GIT,
+                )
+            except Exception as error:
+                self._observe_verification_error(node.id, attempt, error)
+                raise
 
         verdict: JudgeVerdict | None = None
         if judge_required(gate_results, output, criteria):
-            diff_text = await workflow.execute_activity(
-                read_worktree_diff,
-                ReadWorktreeDiffInput(
-                    worktree_path=prepared.path, base_ref=prepared.base_ref
-                ),
-                **_GIT,
-            )
+            try:
+                diff_text = await workflow.execute_activity(
+                    read_worktree_diff,
+                    ReadWorktreeDiffInput(
+                        worktree_path=prepared.path, base_ref=prepared.base_ref
+                    ),
+                    **_GIT,
+                )
+            except Exception as error:
+                self._observe_verification_error(node.id, attempt, error)
+                raise
             self._observe(
                 "judge", "started", node_id=node.id, attempt=attempt,
                 phase="judge", persona=JUDGE_PERSONA,
@@ -3866,6 +3919,11 @@ class EpicWorkflow:
                 default_choice=default_choice,
                 exhausted_bound=exhausted_bound,
             ),
+            cause=(
+                "ladder_exhausted"
+                if exhausted_bound is not None
+                else "agent_launch_failed"
+            ),
         )
         if outcome is None:
             return None
@@ -3876,7 +3934,7 @@ class EpicWorkflow:
         )
 
     async def _page_the_operator(
-        self, record: NodeRecord, request: EscalationRequest
+        self, record: NodeRecord, request: EscalationRequest, *, cause: str
     ) -> EscalationOutcome | None:
         """Raise one escalation child and wait for it — or for the epic's stop.
 
@@ -3919,6 +3977,7 @@ class EpicWorkflow:
             "escalation", "started", node_id=request.node_id,
             attempt=record.attempt, phase="operator",
             detail=child.id,
+            reason_class=cause,
         )
         try:
             await workflow.wait_condition(
@@ -3930,6 +3989,7 @@ class EpicWorkflow:
                     "escalation", "ended", node_id=request.node_id,
                     attempt=record.attempt, phase="operator", state="cancelled",
                     detail=child.id,
+                    reason_class=cause,
                 )
                 return None
             outcome = await child
@@ -3937,6 +3997,7 @@ class EpicWorkflow:
                 "escalation", "ended", node_id=request.node_id,
                 attempt=record.attempt, phase="operator", state=outcome.resolution,
                 detail=outcome.escalation_id,
+                reason_class=cause,
             )
             return outcome
         finally:
@@ -4191,6 +4252,7 @@ class EpicWorkflow:
                     timeout_s=request.config.escalation_timeout_s,
                     ref_conflict=ref_facts,
                 ),
+                cause="ref_conflict",
             )
             if outcome is None or not outcome.delivered:
                 # Nobody was reached, or the epic stopped with the page open:
@@ -4476,6 +4538,7 @@ class EpicWorkflow:
                     record.landing,
                     state=LandingState.MERGED,
                     merge_commit_sha=snapshot.merge_commit_sha,
+                    merged_at=snapshot.merged_at,
                 )
                 record.state = NodeState.MERGED
                 self._observe(
@@ -5311,6 +5374,7 @@ class EpicWorkflow:
                 check_evidence=record.landing.check_evidence,
                 exhausted_bound=exhausted_bound,
             ),
+            cause="landing_recovery_exhausted",
         )
         if outcome is None or not outcome.delivered:
             return EscalationChoice.KILL.value

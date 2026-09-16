@@ -823,6 +823,7 @@ def _snapshot(
     state: str = "OPEN",
     auto_merge: bool = True,
     merged_at: str | None = None,
+    merge_commit_sha: str | None = None,
     failing_checks: tuple[str, ...] = (),
     merge_state_status: str = "CLEAN",
     observed_at: str = "2026-08-06T10:10:00Z",
@@ -837,6 +838,7 @@ def _snapshot(
         closed_at=None,
         failing_required_checks=failing_checks,
         observed_at=observed_at,
+        merge_commit_sha=merge_commit_sha,
     )
 
 
@@ -847,7 +849,12 @@ def pending_snapshot() -> PrSnapshot:
 
 def merged_snapshot() -> PrSnapshot:
     """The queue landed the PR — the reconciled success (FR-004)."""
-    return _snapshot(state="MERGED", auto_merge=False, merged_at="2026-08-06T10:09:00Z")
+    return _snapshot(
+        state="MERGED",
+        auto_merge=False,
+        merged_at="2026-08-06T10:09:00Z",
+        merge_commit_sha="merge-commit-sha",
+    )
 
 
 def dequeued_snapshot() -> PrSnapshot:

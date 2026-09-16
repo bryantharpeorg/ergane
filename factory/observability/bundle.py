@@ -46,6 +46,7 @@ class BundleEvent:
     model_alias: str | None = None
     route: str | None = None
     rung: str | None = None
+    reason_class: str | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,8 @@ class BundleNode:
     rejection_cause: str | None = None
     merged_at: str | None = None
     merge_commit_sha: str | None = None
+    depends_on: tuple[str, ...] = ()
+    depends_on_merged: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -384,15 +387,21 @@ def _summary(
         if isinstance(node.get("usage"), dict)
     ]
     known_spend = [float(value) for value in spend_values if value is not None]
-    spans = _node_spans(request.events)
-    critical_node, critical_seconds = max(
-        spans.items(), key=lambda item: item[1], default=("unknown", None)
-    )
+    critical_nodes, critical_seconds = _critical_path(rows, request.events)
     failures = [
-        str(node["node_id"])
+        _failure_summary(node)
         for node in rows
         if node.get("state") not in {"PASSED", "MERGED"}
     ]
+    spend_complete = bool(rows) and all(
+        isinstance(node.get("usage"), dict)
+        and node["usage"].get("spend_usd") is not None
+        and node["usage"].get("status") == "complete"
+        for node in rows
+    )
+    spend_status = "complete" if spend_complete else (
+        "partial" if known_spend else "unavailable"
+    )
     throughput = (
         None if duration in {None, 0.0} else round(merged * 3600.0 / duration, 3)
     )
@@ -405,8 +414,9 @@ def _summary(
         f"- Worker revision: `{request.worker_revision or 'unknown'}`",
         f"- Throughput: `{throughput if throughput is not None else 'unknown'} merged nodes/hour`",
         f"- Retries: `{retries}`",
-        f"- Spend: `{'$' + format(sum(known_spend), '.6f') if known_spend else 'unknown'}`",
-        f"- Observed critical-path proxy: `{critical_node}` "
+        f"- Known spend: `{'$' + format(sum(known_spend), '.6f') if known_spend else 'unknown'}`",
+        f"- Spend completeness: `{spend_status}`",
+        f"- DAG critical path: `{' -> '.join(critical_nodes) if critical_nodes else 'unknown'}` "
         f"(`{critical_seconds if critical_seconds is not None else 'unknown'}s`)",
         f"- Notable failures: `{', '.join(failures) if failures else 'none'}`",
         "",
@@ -422,21 +432,62 @@ def _summary(
     return "\n".join(lines) + "\n"
 
 
-def _node_spans(events: tuple[BundleEvent, ...]) -> dict[str, float]:
-    bounds: dict[str, tuple[datetime, datetime]] = {}
-    for event in events:
-        if event.node_id is None:
-            continue
-        try:
-            at = datetime.fromisoformat(event.at.replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        earliest, latest = bounds.get(event.node_id, (at, at))
-        bounds[event.node_id] = (min(earliest, at), max(latest, at))
-    return {
-        node_id: max((latest - earliest).total_seconds(), 0.0)
-        for node_id, (earliest, latest) in bounds.items()
+def _critical_path(
+    nodes: list[dict[str, object]], events: tuple[BundleEvent, ...]
+) -> tuple[list[str], float | None]:
+    intervals = _phase_intervals(events)
+    weights = {
+        str(node["node_id"]): _union_duration_s(
+            [interval for interval in intervals if interval[0] == node["node_id"]]
+        )
+        for node in nodes
     }
+    dependencies = {
+        str(node["node_id"]): tuple(
+            str(item)
+            for item in (
+                tuple(node.get("depends_on", ()))
+                + tuple(node.get("depends_on_merged", ()))
+            )
+        )
+        for node in nodes
+    }
+    memo: dict[str, tuple[float, list[str]]] = {}
+
+    def visit(node_id: str, stack: frozenset[str] = frozenset()) -> tuple[float, list[str]]:
+        if node_id in memo:
+            return memo[node_id]
+        if node_id in stack:
+            return 0.0, []
+        predecessors = [
+            visit(item, stack | {node_id})
+            for item in dependencies.get(node_id, ())
+            if item in weights
+        ]
+        prior_seconds, prior_path = max(
+            predecessors, key=lambda item: item[0], default=(0.0, [])
+        )
+        answer = prior_seconds + weights.get(node_id, 0.0), prior_path + [node_id]
+        memo[node_id] = answer
+        return answer
+
+    if not weights:
+        return [], None
+    seconds, path = max((visit(node_id) for node_id in weights), key=lambda item: item[0])
+    return path, seconds
+
+
+def _failure_summary(node: dict[str, object]) -> str:
+    classifications = [
+        value
+        for value in (node.get("terminal_reason"), node.get("rejection_cause"))
+        if value
+    ]
+    for escalation in node.get("escalations", ()):
+        if isinstance(escalation, Mapping) and escalation.get("resolution"):
+            classifications.append(f"escalation:{escalation['resolution']}")
+    detail = ", ".join(str(item) for item in classifications) or "unclassified"
+    return f"{node['node_id']} ({detail})"
 
 
 def _sync_tree(root: Path) -> None:

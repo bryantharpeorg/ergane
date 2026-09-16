@@ -9,6 +9,7 @@ from temporalio.testing import WorkflowEnvironment
 
 from factory.activities.observability_activities import (
     FinalizeObservabilityInput,
+    _aggregate_usage,
     _launch_evidence,
     finalize_observability_bundle,
 )
@@ -26,10 +27,13 @@ from factory.notify.redact import register_secret
 from factory.workgraph.models import EpicState, NodeState
 from tests.test_interpreter import (
     KILL_SIGNAL,
+    PAUSE_SIGNAL,
+    RESUME_SIGNAL,
     ScriptedWorld,
     failing,
     make_graph,
     make_node,
+    merged_snapshot,
     passing,
     run_epic,
     start_epic,
@@ -151,9 +155,10 @@ def test_launch_usage_join_cannot_cross_independent_id_namespaces() -> None:
         "prompt_tokens", "completion_tokens", "cache_read_tokens",
         "cache_write_tokens", "request_count", "spend_usd",
     )}
+    metric["prompt_tokens"] = MetricEvidence(10, True)
     authoritative = UsageEvidence(
         7, None, "attempt-key", "builder", "gateway", "complete",
-        "proxy_estimate", True, metric, evidence_kind="usage",
+        "proxy_estimate", True, metric, evidence_kind="usage", attempt=2,
     )
     colliding = UsageEvidence(
         7, None, "attempt-key", "builder", "codex_cli", "partial",
@@ -161,6 +166,11 @@ def test_launch_usage_join_cannot_cross_independent_id_namespaces() -> None:
     )
 
     assert _launch_evidence(launch, (colliding, authoritative)) is authoritative
+    aggregate = _aggregate_usage((authoritative,), expected_count=2)
+    assert authoritative.attempt == 2
+    assert aggregate["status"] == "partial"
+    assert aggregate["matched_launches"] == 1
+    assert aggregate["missing_launches"] == 1
 
 
 def test_bundle_replaces_one_run_atomically_without_leaving_stale_nodes(tmp_path: Path) -> None:
@@ -229,7 +239,10 @@ def test_parallel_phase_totals_publish_a_wall_clock_union(tmp_path: Path) -> Non
         completed_at="2026-09-16T10:00:10Z",
         nodes=(
             BundleNode("us1", "MERGED", 2, usage={"spend_usd": 0.25}),
-            BundleNode("us2", "MERGED", 1, usage={"spend_usd": None}),
+            BundleNode(
+                "us2", "MERGED", 1, usage={"spend_usd": None},
+                depends_on=("us1",),
+            ),
         ),
         events=(
             BundleEvent(1, "2026-09-16T10:00:01Z", "agent", "started", node_id="us1", attempt=1, phase="builder"),
@@ -247,7 +260,8 @@ def test_parallel_phase_totals_publish_a_wall_clock_union(tmp_path: Path) -> Non
     assert durations["uncovered"] == 5.0
     assert "Throughput:" in summary
     assert "Retries: `1`" in summary
-    assert "Spend: `$0.250000`" in summary
+    assert "Known spend: `$0.250000`" in summary
+    assert "DAG critical path: `us1 -> us2`" in summary
 
 
 @pytest.mark.asyncio
@@ -285,6 +299,8 @@ async def test_finalize_activity_writes_bundle_when_evidence_stores_are_absent(
         "sources": [],
         "spend_usd": None,
         "status": "unavailable",
+        "matched_launches": 0,
+        "missing_launches": 0,
     }
 
 
@@ -419,6 +435,64 @@ async def test_completed_bundle_history_replays_as_one_recovered_export() -> Non
     await Replayer(workflows=[EpicWorkflow]).replay_workflow(history)
     assert status.epic_state == EpicState.COMPLETED
     assert len(script.observability_requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_operator_pause_is_a_bounded_idle_interval() -> None:
+    environment = await WorkflowEnvironment.start_time_skipping()
+    try:
+        script = ScriptedWorld(
+            {"us1": [passing()], "us2": [passing()]},
+            client=environment.client,
+            signal_during={"us1": PAUSE_SIGNAL},
+        )
+        async with start_epic(
+            environment,
+            script,
+            graph=make_graph([make_node("us1", "US1"), make_node("us2", "US2")]),
+            halt_after_pass=True,
+            workflow_id="observability-pause-idle",
+        ) as handle:
+            await wait_for_status(
+                handle,
+                lambda status: status.epic_state == EpicState.PAUSED,
+                what="epic to pause",
+            )
+            await handle.signal(RESUME_SIGNAL)
+            await handle.result()
+    finally:
+        await environment.shutdown()
+
+    [request] = script.observability_requests
+    paused = [
+        event
+        for event in request.bundle.events
+        if event.phase == "paused_idle"
+    ]
+    assert [(event.action, event.reason_class) for event in paused] == [
+        ("started", "operator_pause"),
+        ("ended", "operator_pause"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_landing_exports_the_forge_merge_time_and_revision() -> None:
+    environment = await WorkflowEnvironment.start_time_skipping()
+    try:
+        script = ScriptedWorld({"us1": [passing()]}, client=environment.client)
+        script.script_landing("us1", merged_snapshot())
+        await run_epic(
+            environment,
+            script,
+            graph=make_graph([make_node("us1", "US1")]),
+        )
+    finally:
+        await environment.shutdown()
+
+    [request] = script.observability_requests
+    [node] = request.bundle.nodes
+    assert node.merged_at == "2026-08-06T10:09:00Z"
+    assert node.merge_commit_sha == "merge-commit-sha"
 
 
 def test_human_status_names_bundle_and_export_failure() -> None:
