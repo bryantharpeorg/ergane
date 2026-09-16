@@ -119,6 +119,23 @@ async def prove(prepared: PreparedWorktree, **overrides):
     return await env.run(prove_spec_revision, ProveSpecRevisionInput(**fields))
 
 
+async def test_absolute_snapshot_path_is_proved_relative_to_the_target_repo(
+    repo: Path, factory_root: Path,
+) -> None:
+    prepared = await prepare(repo, factory_root=factory_root)
+    absolute = repo / SPEC_PATH
+
+    proof = await prove(
+        prepared,
+        criteria=criteria(source_path=str(absolute)),
+        target_repo=str(repo),
+    )
+
+    assert proof.revision == git(
+        repo, "rev-parse", f"{prepared.base_ref}:{SPEC_PATH}"
+    ).strip()
+
+
 async def run_proof_workflow(
     repo: Path,
     factory_root: Path,

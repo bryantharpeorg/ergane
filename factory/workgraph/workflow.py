@@ -2292,7 +2292,11 @@ class EpicWorkflow:
         if workflow.patched("spec-revision-proof"):
             proof = await workflow.execute_activity(
                 prove_spec_revision,
-                ProveSpecRevisionInput(criteria=criteria, prepared=prepared),
+                ProveSpecRevisionInput(
+                    criteria=criteria,
+                    prepared=prepared,
+                    target_repo=graph.target_repo,
+                ),
                 **_GIT,
             )
             spec_revision = proof.revision
