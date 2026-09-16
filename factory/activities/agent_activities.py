@@ -440,17 +440,29 @@ class ProveSpecRevisionInput:
 
     criteria: CriteriaSet
     prepared: PreparedWorktree
+    target_repo: str = ""
 
 
 @activity.defn
 async def prove_spec_revision(request: ProveSpecRevisionInput) -> SpecRevisionProof:
     """Turn the pinned base into an immutable revision only after content proof."""
+    spec_path = request.criteria.source_path
+    source = Path(spec_path)
+    if source.is_absolute() and request.target_repo:
+        try:
+            spec_path = str(source.relative_to(Path(request.target_repo).resolve()))
+        except ValueError as exc:
+            raise ApplicationError(
+                f"spec source path is outside the target repository: {source}",
+                type=SPEC_REVISION_PROOF_FAILED,
+                non_retryable=True,
+            ) from exc
     try:
         return await asyncio.to_thread(
             worktrees.prove_spec_revision,
             request.prepared.path,
             base_ref=request.prepared.base_ref,
-            spec_path=request.criteria.source_path,
+            spec_path=spec_path,
             spec_fingerprint=request.criteria.source_sha256,
         )
     except WorktreeError as exc:

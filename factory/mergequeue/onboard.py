@@ -208,8 +208,12 @@ def evaluate_repo(
     """
 
     observation = observation_from_reading(repo, reading)
-    evaluation_requested = account_execution_evaluation_requested(
-        account_execution, observation
+    # The non-landing pilot is a fallback for a private target that the forge
+    # says is otherwise ineligible.  A private Enterprise target whose forge
+    # finding is already green follows the ordinary landing path.
+    evaluation_requested = account_execution is not None or (
+        account_execution_evaluation_requested(None, observation)
+        and any(not finding.passed for finding in reading.findings)
     )
     execution_finding = (
         account_execution_finding(account_execution, observation)

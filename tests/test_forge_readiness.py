@@ -38,9 +38,9 @@ NEUTRAL_TITLE_SOURCE = "proposal-title"
 #: Verbatim from `onboard.py` before this story moved it; a literal, because
 #: "the same remedy an operator reads today" is the criterion (US2-S2).
 D007_REMEDY = (
-    "repo is 'PRIVATE'; the merge queue is available on any plan only for "
-    "public repos — make the repo public, or dispatch against a public target "
-    "(D-007)"
+    "repo is 'PRIVATE'; private repositories require organization ownership "
+    "on GitHub Enterprise Cloud — upgrade the organization, make the repo "
+    "public, or dispatch against an eligible target (D-007)"
 )
 
 
@@ -155,13 +155,19 @@ class GithubRepositoryModel:
     visibility: str = "PUBLIC"
     squash_merge_commit_title: str | None = "PR_TITLE"
     required_checks: tuple[str, ...] = FIXTURE_GATES
+    is_in_organization: bool = False
+    organization_plan_name: str | None = None
 
     def repo_view(self) -> dict[str, Any]:
         return {
             "nameWithOwner": "acme/app",
             "visibility": self.visibility,
+            "isInOrganization": self.is_in_organization,
             "defaultBranchRef": {"name": "main"},
         }
+
+    def organization_plan(self, owner_repo: str) -> str | None:
+        return self.organization_plan_name
 
     def merge_settings(self, owner_repo: str) -> dict[str, Any]:
         return {"squash_merge_commit_title": self.squash_merge_commit_title}
@@ -204,6 +210,28 @@ def test_the_github_forge_authors_the_d007_finding_for_a_private_repository(
 
     assert passing.passed is True, [f for f in passing.findings if not f.passed]
     assert passing.findings[0] == Finding("visibility", True, "repo is public")
+
+
+def test_private_enterprise_organization_is_merge_queue_eligible(
+    tmp_path: Path,
+) -> None:
+    repo = build_target_repo(tmp_path / "target")
+    enterprise = GithubForge(
+        GithubRepositoryModel(
+            visibility="PRIVATE",
+            is_in_organization=True,
+            organization_plan_name="enterprise",
+        )
+    )
+
+    profile = onboard_target_repo(enterprise, str(repo))
+
+    assert profile.passed is True, [f for f in profile.findings if not f.passed]
+    assert profile.findings[0] == Finding(
+        "visibility",
+        True,
+        "repo is private in an organization on GitHub Enterprise Cloud",
+    )
 
 
 # --- US2-S3 / FR-006: the judgment names no forge's own configuration ---------

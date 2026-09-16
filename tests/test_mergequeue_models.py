@@ -333,6 +333,23 @@ def test_pr_snapshot_from_gh_json_handles_absent_auto_merge_request() -> None:
     assert snapshot.state == "OPEN"
 
 
+def test_pr_snapshot_from_gh_json_captures_the_landed_revision() -> None:
+    payload = {
+        "state": "MERGED",
+        "isDraft": False,
+        "mergedAt": "2026-08-06T11:00:00Z",
+        "mergeCommit": {"oid": "merge-commit-sha"},
+        "closedAt": "2026-08-06T11:00:00Z",
+        "mergeStateStatus": "UNKNOWN",
+        "autoMergeRequest": None,
+        "statusCheckRollup": [],
+    }
+
+    snapshot = PrSnapshot.from_gh_json(payload, observed_at="2026-08-06T11:00:01Z")
+
+    assert snapshot.merge_commit_sha == "merge-commit-sha"
+
+
 def test_pr_snapshot_from_gh_json_captures_failing_status_contexts() -> None:
     """`statusCheckRollup` also carries legacy StatusContext entries, not just
     CheckRuns — a failing required status check must surface the same way."""

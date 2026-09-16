@@ -104,7 +104,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from typing import Sequence
 
@@ -209,6 +209,16 @@ with workflow.unsafe.imports_passed_through():
     from factory.attestation.models import GitFileChange, RungSelection
     from factory.activities.attestation_activities import (CollectPacketEvidenceInput, FinalizeAttemptPacketInput,
         FinalizeEpicPacketInput, PacketNode, collect_packet_evidence, finalize_attempt_packet, finalize_epic_packet)
+    from factory.activities.observability_activities import (
+        FinalizeObservabilityInput,
+        finalize_observability_bundle,
+    )
+    from factory.observability.bundle import (
+        BundleEvent,
+        BundleInput,
+        BundleNode,
+        redact_bundle_input,
+    )
     from factory.mergequeue.classify import classify
     from factory.mergequeue.models import (
         CheckFailure,
@@ -575,6 +585,27 @@ def _failure_detail(exc: BaseException) -> str:
     return detail
 
 
+def _terminal_reason_class(reason: str | None) -> str | None:
+    """A stable structural category; raw diagnostics never enter telemetry."""
+    if reason is None:
+        return None
+    lowered = reason.lower()
+    for needle, category in (
+        ("landing poll stopped", "landing_poll_stopped"),
+        ("schedule-to-start timeout", "no_agent_started"),
+        ("launch failed", "agent_launch_failed"),
+        ("heartbeat", "agent_heartbeat_timeout"),
+        ("timeout", "timeout"),
+        ("question", "operator_question"),
+        ("escalat", "operator_escalation"),
+        ("conflict", "landing_conflict"),
+        ("check", "gate_or_check_failure"),
+    ):
+        if needle in lowered:
+            return category
+    return "terminal_failure"
+
+
 # The two workflow-internal faults that reach `_LaunchFailed`, named so one
 # reason producer can tell an adapter that could not fork the agent from a
 # scheduled task that no worker accepted.
@@ -805,6 +836,10 @@ class EpicStatus:
     #: directory (constitution IX). `""` for an older worker's answer, which the
     #: reader degrades on rather than guessing a repository.
     target_repo: str = ""
+    #: A terminal epic's durable offline retrospective, or None before export.
+    observability_bundle: str | None = None
+    #: Export failure is visible but never changes a node or epic verdict.
+    observability_error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -970,6 +1005,12 @@ class EpicWorkflow:
         self._target_repo: str = ""
         self._packet_policy: PacketPolicy = PacketPolicy()
         self._packet_records: dict[str, str] = {}
+        self._observability_events: list[BundleEvent] = []
+        self._observability_started_at: str | None = None
+        self._observability_bundle: str | None = None
+        self._observability_error: str | None = None
+        self._observability_ready: set[str] = set()
+        self._observability_enabled = False
 
         #: The epic's persona snapshot: one resolved entry per persona any
         #: attempt of this epic may be built for — every node's persona, the
@@ -1101,6 +1142,8 @@ class EpicWorkflow:
             ladder_config=self._ladder_config,
             halt_after_pass=self._halt_after_pass,
             target_repo=self._target_repo,
+            observability_bundle=self._observability_bundle,
+            observability_error=self._observability_error,
         )
 
     # --- the main loop (R10) -------------------------------------------------
@@ -1115,6 +1158,11 @@ class EpicWorkflow:
         widen — the ready set is already computed, only the picker is narrow.
         """
         graph = request.graph
+        # Preserve every recorded history that predates the new terminal
+        # activity and its event markers. New runs record the patch once.
+        self._observability_enabled = workflow.patched("observability-bundle-v1")
+        self._observability_started_at = _now()
+        self._observe("epic", "started", state=EpicState.RUNNING.value)
         # 053 US3: the worker revision is part of dispatch input, captured once at
         # worker boot, so the query answer can report the worker's revision without
         # re-reading the tree (which would always report the CLI's revision).
@@ -1211,6 +1259,20 @@ class EpicWorkflow:
             )
             for item in resolved
         }
+        for item in resolved:
+            blockers = tuple(item.node.depends_on) + tuple(item.node.depends_on_merged)
+            if blockers:
+                self._observe(
+                    "dag", "blocked", node_id=item.node.id,
+                    state=NodeState.PENDING.value,
+                    detail="blocked by " + ", ".join(blockers),
+                )
+            else:
+                self._observability_ready.add(item.node.id)
+                self._observe(
+                    "dag", "ready", node_id=item.node.id,
+                    state=NodeState.PENDING.value,
+                )
 
         # The epic's authored text, read once: every node's prompt is cut from
         # these bytes, so a spec edited mid-epic reaches the next epic and not
@@ -1266,6 +1328,18 @@ class EpicWorkflow:
                 # and a timeout just re-evaluates it. (PAUSE_EPIC's resume is a
                 # signal, which lands as an activation and re-evaluates the
                 # condition before any timeout matters.)
+                pause_reason = (
+                    "operator_question"
+                    if any(
+                        record.pending_question_id is not None
+                        for record in self._nodes.values()
+                    )
+                    else "operator_pause"
+                )
+                self._observe(
+                    "scheduler", "started", phase="paused_idle",
+                    state=EpicState.PAUSED.value, reason_class=pause_reason,
+                )
                 while self._paused and not self._kill_requested:
                     try:
                         await workflow.wait_condition(
@@ -1274,6 +1348,15 @@ class EpicWorkflow:
                         )
                     except asyncio.TimeoutError:
                         continue
+                self._observe(
+                    "scheduler", "ended", phase="paused_idle",
+                    state=(
+                        EpicState.KILLED.value
+                        if self._kill_requested
+                        else EpicState.RUNNING.value
+                    ),
+                    reason_class=pause_reason,
+                )
                 if not self._kill_requested:
                     self._epic_state = EpicState.RUNNING
                 continue
@@ -1296,6 +1379,12 @@ class EpicWorkflow:
                     break
                 if item.node.id in in_flight:
                     continue
+                if item.node.id not in self._observability_ready:
+                    self._observability_ready.add(item.node.id)
+                    self._observe(
+                        "dag", "ready", node_id=item.node.id,
+                        state=self._nodes[item.node.id].state.value,
+                    )
                 # US4 FR-010: a declared scheduler cap bounds how many
                 # subscription-routed nodes this epic dispatches at once. It is
                 # not credential serialization; the effective-rung owner is.
@@ -1308,6 +1397,12 @@ class EpicWorkflow:
                         if subscription_in_flight >= limit:
                             continue
                 landing = self._nodes[item.node.id].landing
+                self._observe(
+                    "scheduler",
+                    "dispatched",
+                    node_id=item.node.id,
+                    state=self._nodes[item.node.id].state.value,
+                )
                 if landing is not None and landing.state == LandingState.REJECTED:
                     in_flight[item.node.id] = asyncio.create_task(
                         self._run_recovery(item, request, sources, judge)
@@ -1325,10 +1420,18 @@ class EpicWorkflow:
                 # it (US1-S4), and a REJECTED landing wakes it into a recovery.
                 if self._all_landings_terminal():
                     break
+                self._observe(
+                    "scheduler", "started", phase="idle",
+                    detail="waiting for landing or recovery",
+                )
                 await workflow.wait_condition(
                     lambda: self._all_landings_terminal()
                     or self._next_recovery(resolved) is not None
                     or self._kill_requested
+                )
+                self._observe(
+                    "scheduler", "ended", phase="idle",
+                    detail="landing or recovery became actionable",
                 )
                 continue
 
@@ -1368,8 +1471,167 @@ class EpicWorkflow:
             self._epic_state = EpicState.KILLED
         else:
             self._epic_state = EpicState.COMPLETED
+        self._observe(
+            "epic", "finished", state=self._epic_state.value
+        )
+        if self._observability_enabled:
+            await self._finalize_observability(graph, request, resolved)
         await self._finalize_epic_packet(graph)
         return self.epic_status()
+
+    def _observe(
+        self,
+        category: str,
+        action: str,
+        *,
+        node_id: str | None = None,
+        attempt: int | None = None,
+        phase: str | None = None,
+        state: str | None = None,
+        detail: str | None = None,
+        persona: str | None = None,
+        model_alias: str | None = None,
+        route: str | None = None,
+        rung: str | None = None,
+        reason_class: str | None = None,
+    ) -> None:
+        if not self._observability_enabled:
+            return
+        self._observability_events.append(
+            BundleEvent(
+                sequence=len(self._observability_events) + 1,
+                at=_now(),
+                category=category,
+                action=action,
+                node_id=node_id,
+                attempt=attempt,
+                phase=phase,
+                state=state,
+                detail=detail,
+                persona=persona,
+                model_alias=model_alias,
+                route=route,
+                rung=rung,
+                reason_class=reason_class,
+            )
+        )
+
+    def _observe_verification_error(
+        self, node_id: str, attempt: int, error: BaseException
+    ) -> None:
+        self._observe(
+            "verification", "ended", node_id=node_id, attempt=attempt,
+            phase="verification", state="ERROR",
+            detail=_terminal_reason_class(_failure_detail(error)),
+        )
+
+    async def _finalize_observability(
+        self,
+        graph: WorkGraph,
+        request: EpicInput,
+        resolved: Sequence[ResolvedNode],
+    ) -> None:
+        completed_at = _now()
+        nodes = []
+        dependencies = {
+            item.node.id: (
+                tuple(item.node.depends_on), tuple(item.node.depends_on_merged)
+            )
+            for item in resolved
+        }
+        # Build from the workflow's normalized records. Some compatibility
+        # callers reconstruct only the WorkGraph envelope, leaving its node
+        # payloads as dictionaries even though the resolved runtime state is
+        # fully typed.
+        for node_id, record in self._nodes.items():
+            queue_history = tuple(
+                {
+                    "at": outcome.at,
+                    "outcome": outcome.outcome.value,
+                    "failing_checks": outcome.failing_checks,
+                }
+                for outcome in (record.landing.outcomes if record.landing else ())
+            )
+            node_dependencies = dependencies.get(node_id, ((), ()))
+            nodes.append(
+                BundleNode(
+                    node_id=node_id,
+                    state=record.state.value,
+                    attempt=record.attempt,
+                    persona=record.persona,
+                    model_alias=record.model_alias,
+                    base_ref=record.base_ref,
+                    verified=record.verified,
+                    terminal_reason=_terminal_reason_class(record.terminal_reason),
+                    escalations=tuple(
+                        {"resolution": resolution}
+                        for resolution in record.escalations
+                    ) + (
+                        ({"ending_answer_recorded": True},)
+                        if record.ending_answer is not None
+                        else ()
+                    ),
+                    pr_number=record.landing.pr_number if record.landing else None,
+                    queue_history=queue_history,
+                    recovery_cycles=(
+                        record.landing.recovery_cycles if record.landing else 0
+                    ),
+                    free_rebases=(record.landing.free_rebases if record.landing else 0),
+                    rejection_cause=(
+                        record.landing.rejection_cause.value
+                        if record.landing and record.landing.rejection_cause
+                        else None
+                    ),
+                    merged_at=(record.landing.merged_at if record.landing else None),
+                    merge_commit_sha=(
+                        record.landing.merge_commit_sha if record.landing else None
+                    ),
+                    depends_on=node_dependencies[0],
+                    depends_on_merged=node_dependencies[1],
+                )
+            )
+        config = {
+            "max_concurrent_nodes": request.max_concurrent_nodes,
+            "max_concurrent_subscription_nodes": request.max_concurrent_subscription_nodes,
+            "halt_after_pass": request.halt_after_pass,
+            "diff_refusal_bytes": request.diff_refusal_bytes,
+            "verify_order": request.verify_order,
+            "ladder": asdict(request.config),
+            "landing": asdict(request.landing_config),
+            "landing_overrides": request.landing_overrides,
+        }
+        bundle = BundleInput(
+            epic_id=graph.epic_id,
+            run_id=workflow.info().run_id,
+            target=graph.target_repo,
+            outcome=self._epic_state.value.lower(),
+            started_at=self._observability_started_at or completed_at,
+            completed_at=completed_at,
+            worker_revision=self._worker_revision,
+            target_commit=next(
+                (record.base_ref for record in self._nodes.values() if record.base_ref),
+                None,
+            ),
+            config=config,
+            nodes=tuple(nodes),
+            events=tuple(self._observability_events),
+        )
+        try:
+            output = await workflow.execute_activity(
+                finalize_observability_bundle,
+                FinalizeObservabilityInput(
+                    redact_bundle_input(bundle, registered=False)
+                ),
+                **_FAST,
+            )
+        except Exception as error:
+            self._observability_error = _failure_detail(error)
+            workflow.logger.warning(
+                "observability bundle for %s failed: %s", graph.epic_id, error
+            )
+            return
+        self._observability_bundle = output.directory or None
+        self._observability_error = output.error
 
     async def _finalize_epic_packet(self, graph: WorkGraph) -> None:
         if not self._packet_policy.enabled: return
@@ -1959,6 +2221,11 @@ class EpicWorkflow:
             await self._collect_node_packet(graph, node_id, record, outcome="passed-without-landing")
             await self._finalize_node_packet(graph, node_id, record, outcome="passed-without-landing")
             record.landing = replace(landing, state=LandingState.KILLED)
+            self._observe(
+                "landing", "queue_exited", node_id=node_id,
+                attempt=record.attempt, phase="queue", state="KILLED",
+                detail="epic killed",
+            )
 
     def _kill_remaining(self) -> None:
         """Account for every node the kill caught short (US3-S3).
@@ -2025,7 +2292,11 @@ class EpicWorkflow:
         if workflow.patched("spec-revision-proof"):
             proof = await workflow.execute_activity(
                 prove_spec_revision,
-                ProveSpecRevisionInput(criteria=criteria, prepared=prepared),
+                ProveSpecRevisionInput(
+                    criteria=criteria,
+                    prepared=prepared,
+                    target_repo=graph.target_repo,
+                ),
                 **_GIT,
             )
             spec_revision = proof.revision
@@ -2196,6 +2467,17 @@ class EpicWorkflow:
                 retry_policy=_ISSUE_KEY_RETRIES,
             )
             record.state = NodeState.KEY_ISSUED
+            self._observe(
+                "ladder",
+                "attempt_routed",
+                node_id=node.id,
+                attempt=record.attempt,
+                state=record.state.value,
+                persona=persona,
+                model_alias=routing.model_alias,
+                route=route,
+                rung=rung,
+            )
             # A snapshot of some earlier attempt's key is not this attempt's
             # fallback figure: teardown would attribute another attempt's spend.
             record.last_snapshot = None
@@ -2866,6 +3148,17 @@ class EpicWorkflow:
         `AdapterResult`.
         """
         record.state = NodeState.RUNNING
+        self._observe(
+            "agent",
+            "started",
+            node_id=context.node_id,
+            attempt=context.attempt,
+            phase="builder",
+            state=record.state.value,
+            persona=record.persona,
+            model_alias=context.model_alias,
+            route=context.route,
+        )
         agent = workflow.start_activity(
             run_agent_attempt,
             context,
@@ -2898,6 +3191,10 @@ class EpicWorkflow:
             record.last_snapshot = await workflow.execute_activity(
                 poll_usage, lease, **_FAST
             )
+            self._observe(
+                "agent", "ended", node_id=context.node_id,
+                attempt=context.attempt, phase="builder", state="KILLED"
+            )
             return None
 
         try:
@@ -2908,11 +3205,27 @@ class EpicWorkflow:
                 isinstance(cause, ApplicationError)
                 and cause.type == AGENT_LAUNCH_FAILED
             ):
+                self._observe(
+                    "agent", "ended", node_id=context.node_id,
+                    attempt=context.attempt, phase="builder",
+                    state=Termination.PRE_AGENT_FAILURE.value,
+                )
                 raise _LaunchFailed(
                     cause.message, fault=_AGENT_LAUNCH_FAULT
                 ) from exc
-            return self._attempt_timeout(record, exc)
+            timed_out = self._attempt_timeout(record, exc)
+            self._observe(
+                "agent", "ended", node_id=context.node_id,
+                attempt=context.attempt, phase="builder",
+                state=timed_out.termination.value,
+            )
+            return timed_out
         record.last_snapshot = result.last_snapshot
+        self._observe(
+            "agent", "ended", node_id=context.node_id,
+            attempt=context.attempt, phase="builder",
+            state=result.termination.value,
+        )
         return result
 
     def _attempt_timeout(
@@ -3061,81 +3374,148 @@ class EpicWorkflow:
         started_at = _now()
         dispatch = workflow.info().run_id
 
-        gate_results = await workflow.execute_activity(
-            run_gates,
-            _gate_input(
-                epic_id=request.graph.epic_id,
-                node_id=node.id,
-                attempt=attempt,
-                dispatch=dispatch,
-                worktree_path=prepared.path,
-            ),
-            heartbeat_timeout=timedelta(
-                seconds=config.gate_timeout_s + _GATE_HEARTBEAT_GRACE_S
-            ),
-            **_GATES,
+        self._observe(
+            "verification", "started", node_id=node.id, attempt=attempt,
+            phase="verification", state=NodeState.VERIFYING.value,
         )
-        output = await workflow.execute_activity(
-            check_output,
-            CheckOutputInput(
-                worktree_path=prepared.path,
-                write_scope=resolved.write_scope,
-                # Work is measured from where the node began (D-027): the agent
-                # commits as it goes, so HEAD has moved with the work.
-                base_ref=prepared.base_ref,
-                expected_artifacts=[],
-                # 092 FR-004: the target repo's own ceiling, pinned at dispatch.
-                # Until this line the seam had no production caller and the
-                # operator's manifest could not reach it at all.
-                diff_size_limit=request.diff_refusal_bytes,
-            ),
-            **_FAST,
+        self._observe(
+            "gate", "started", node_id=node.id, attempt=attempt, phase="gates"
         )
-
-        git_evidence = None
-        if workflow.patched("attempt-git-evidence"):
-            git_evidence = await workflow.execute_activity(
-                capture_attempt_evidence,
-                CaptureAttemptEvidenceInput(
-                    evidence_id=f"{dispatch}:{node.id}:{attempt}:git",
+        try:
+            gate_results = await workflow.execute_activity(
+                run_gates,
+                _gate_input(
                     epic_id=request.graph.epic_id,
                     node_id=node.id,
                     attempt=attempt,
                     dispatch=dispatch,
                     worktree_path=prepared.path,
-                    base_ref=prepared.base_ref,
-                    attempted_ref="worktree",
-                    verified_ref="worktree",
-                    gate_results=list(gate_results),
                 ),
-                **_GIT,
+                heartbeat_timeout=timedelta(
+                    seconds=config.gate_timeout_s + _GATE_HEARTBEAT_GRACE_S
+                ),
+                **_GATES,
             )
+        except Exception as error:
+            self._observe(
+                "gate", "ended", node_id=node.id, attempt=attempt,
+                phase="gates", state="ERROR",
+                detail=_terminal_reason_class(_failure_detail(error)),
+            )
+            self._observe(
+                "verification", "ended", node_id=node.id, attempt=attempt,
+                phase="verification", state="ERROR",
+            )
+            raise
+        self._observe(
+            "gate",
+            "ended",
+            node_id=node.id,
+            attempt=attempt,
+            phase="gates",
+            state=(
+                "PASS"
+                if all(result.status.value == "PASS" for result in gate_results)
+                else "FAIL"
+            ),
+            detail=f"{len(gate_results)} gate result(s)",
+        )
+        try:
+            output = await workflow.execute_activity(
+                check_output,
+                CheckOutputInput(
+                    worktree_path=prepared.path,
+                    write_scope=resolved.write_scope,
+                    # Work is measured from where the node began (D-027): the agent
+                    # commits as it goes, so HEAD has moved with the work.
+                    base_ref=prepared.base_ref,
+                    expected_artifacts=[],
+                    # 092 FR-004: the target repo's own ceiling, pinned at dispatch.
+                    # Until this line the seam had no production caller and the
+                    # operator's manifest could not reach it at all.
+                    diff_size_limit=request.diff_refusal_bytes,
+                ),
+                **_FAST,
+            )
+        except Exception as error:
+            self._observe_verification_error(node.id, attempt, error)
+            raise
+
+        git_evidence = None
+        if workflow.patched("attempt-git-evidence"):
+            try:
+                git_evidence = await workflow.execute_activity(
+                    capture_attempt_evidence,
+                    CaptureAttemptEvidenceInput(
+                        evidence_id=f"{dispatch}:{node.id}:{attempt}:git",
+                        epic_id=request.graph.epic_id,
+                        node_id=node.id,
+                        attempt=attempt,
+                        dispatch=dispatch,
+                        worktree_path=prepared.path,
+                        base_ref=prepared.base_ref,
+                        attempted_ref="worktree",
+                        verified_ref="worktree",
+                        gate_results=list(gate_results),
+                    ),
+                    **_GIT,
+                )
+            except Exception as error:
+                self._observe_verification_error(node.id, attempt, error)
+                raise
 
         verdict: JudgeVerdict | None = None
         if judge_required(gate_results, output, criteria):
-            diff_text = await workflow.execute_activity(
-                read_worktree_diff,
-                ReadWorktreeDiffInput(
-                    worktree_path=prepared.path, base_ref=prepared.base_ref
-                ),
-                **_GIT,
+            try:
+                diff_text = await workflow.execute_activity(
+                    read_worktree_diff,
+                    ReadWorktreeDiffInput(
+                        worktree_path=prepared.path, base_ref=prepared.base_ref
+                    ),
+                    **_GIT,
+                )
+            except Exception as error:
+                self._observe_verification_error(node.id, attempt, error)
+                raise
+            self._observe(
+                "judge", "started", node_id=node.id, attempt=attempt,
+                phase="judge", persona=JUDGE_PERSONA,
+                model_alias=judge.model_alias,
             )
-            verdict = await self._judge(
-                request,
-                node,
-                criteria,
-                diff_text,
-                attempt,
-                judge,
-                prior_feedback,
-                # 116 FR-001: the measurements this guard was just handed. They
-                # were in scope on the line above and thrown away, which is how
-                # a scenario whose Then-clause is a runtime outcome became
-                # unscoreable — the judge was asked to guess an answer the
-                # factory had already written down.
-                gate_results,
-                git_evidence.attempted_commit if git_evidence is not None else "",
-                spec_revision,
+            try:
+                verdict = await self._judge(
+                    request,
+                    node,
+                    criteria,
+                    diff_text,
+                    attempt,
+                    judge,
+                    prior_feedback,
+                    # 116 FR-001: the measurements this guard was just handed. They
+                    # were in scope on the line above and thrown away, which is how
+                    # a scenario whose Then-clause is a runtime outcome became
+                    # unscoreable — the judge was asked to guess an answer the
+                    # factory had already written down.
+                    gate_results,
+                    git_evidence.attempted_commit if git_evidence is not None else "",
+                    spec_revision,
+                )
+            except Exception as error:
+                self._observe(
+                    "judge", "ended", node_id=node.id, attempt=attempt,
+                    phase="judge", state="ERROR",
+                    persona=JUDGE_PERSONA, model_alias=judge.model_alias,
+                    detail=_terminal_reason_class(_failure_detail(error)),
+                )
+                self._observe(
+                    "verification", "ended", node_id=node.id, attempt=attempt,
+                    phase="verification", state="ERROR",
+                )
+                raise
+            self._observe(
+                "judge", "ended", node_id=node.id, attempt=attempt,
+                phase="judge", state=verdict.outcome.value,
+                persona=JUDGE_PERSONA, model_alias=judge.model_alias,
             )
 
         gate_names = tuple(r.name for r in gate_results)
@@ -3195,6 +3575,10 @@ class EpicWorkflow:
                 result=result, criteria_source_path=criteria.source_path
             ),
             **_FAST,
+        )
+        self._observe(
+            "verification", "ended", node_id=node.id, attempt=attempt,
+            phase="verification", state=result.verdict.value,
         )
         # The activity re-hashed the spec file and may have found drift the
         # workflow could not see; the retry prompt and the escalation summary are
@@ -3539,6 +3923,11 @@ class EpicWorkflow:
                 default_choice=default_choice,
                 exhausted_bound=exhausted_bound,
             ),
+            cause=(
+                "ladder_exhausted"
+                if exhausted_bound is not None
+                else "agent_launch_failed"
+            ),
         )
         if outcome is None:
             return None
@@ -3549,7 +3938,7 @@ class EpicWorkflow:
         )
 
     async def _page_the_operator(
-        self, record: NodeRecord, request: EscalationRequest
+        self, record: NodeRecord, request: EscalationRequest, *, cause: str
     ) -> EscalationOutcome | None:
         """Raise one escalation child and wait for it — or for the epic's stop.
 
@@ -3588,14 +3977,33 @@ class EpicWorkflow:
         # What `epic_status` reports as `awaiting_operator`, and so what `reset`
         # reads to tell a waiting node from a working one.
         record.pending_escalation_id = child.id
+        self._observe(
+            "escalation", "started", node_id=request.node_id,
+            attempt=record.attempt, phase="operator",
+            detail=child.id,
+            reason_class=cause,
+        )
         try:
             await workflow.wait_condition(
                 lambda: child.done() or self._kill_requested
             )
             if not child.done():
                 child.cancel()
+                self._observe(
+                    "escalation", "ended", node_id=request.node_id,
+                    attempt=record.attempt, phase="operator", state="cancelled",
+                    detail=child.id,
+                    reason_class=cause,
+                )
                 return None
-            return await child
+            outcome = await child
+            self._observe(
+                "escalation", "ended", node_id=request.node_id,
+                attempt=record.attempt, phase="operator", state=outcome.resolution,
+                detail=outcome.escalation_id,
+                reason_class=cause,
+            )
+            return outcome
         finally:
             record.pending_escalation_id = None
 
@@ -3848,6 +4256,7 @@ class EpicWorkflow:
                     timeout_s=request.config.escalation_timeout_s,
                     ref_conflict=ref_facts,
                 ),
+                cause="ref_conflict",
             )
             if outcome is None or not outcome.delivered:
                 # Nobody was reached, or the epic stopped with the page open:
@@ -3951,6 +4360,11 @@ class EpicWorkflow:
         )
         record.landing = landing
         record.state = NodeState.PR_OPEN
+        self._observe(
+            "landing", "pr_opened", node_id=node.id, attempt=record.attempt,
+            phase="landing", state=record.state.value,
+            detail=f"PR #{opened.number}",
+        )
         # 069-US1: the verdict this landing was opened on, kept so a rebase that
         # spends no attempt can still re-render the body the node already earned.
         record.last_result = result
@@ -3988,6 +4402,11 @@ class EpicWorkflow:
             state=LandingState.ENQUEUED,
         )
         record.state = NodeState.ENQUEUED
+        self._observe(
+            "landing", "queue_entered", node_id=node.id, attempt=record.attempt,
+            phase="queue", state=record.state.value,
+            detail=f"PR #{opened.number}",
+        )
         self._landing_tasks[node.id] = asyncio.ensure_future(
             self._ride_landing(graph, record, config)
         )
@@ -4052,6 +4471,11 @@ class EpicWorkflow:
         record.state = NodeState.KILLED
         if landing is not None:
             record.landing = replace(landing, state=LandingState.KILLED)
+            self._observe(
+                "landing", "queue_exited", node_id=record.node_id,
+                attempt=record.attempt, phase="queue", state="KILLED",
+                detail="landing poll stopped",
+            )
 
     async def _poll_landing(
         self,
@@ -4114,8 +4538,21 @@ class EpicWorkflow:
                 # sweep has actually happened. The epic must not complete with a
                 # worktree still on disk (US1-S4, plan.md § US1).
                 await self._remove_worktree(graph, node_id, packet_outcome="merged")
-                record.landing = replace(record.landing, state=LandingState.MERGED)
+                record.landing = replace(
+                    record.landing,
+                    state=LandingState.MERGED,
+                    merge_commit_sha=snapshot.merge_commit_sha,
+                    merged_at=snapshot.merged_at,
+                )
                 record.state = NodeState.MERGED
+                self._observe(
+                    "landing", "queue_exited", node_id=node_id,
+                    attempt=record.attempt, phase="queue", state="MERGED",
+                )
+                self._observe(
+                    "landing", "merged", node_id=node_id,
+                    attempt=record.attempt, phase="landing", state="MERGED",
+                )
                 await self._finalize_node_packet(graph, node_id, record, outcome="merged")
                 return
             if outcome in _RECOVERY_OUTCOMES:
@@ -4136,6 +4573,11 @@ class EpicWorkflow:
                         observed_base=snapshot.base_sha,
                     ),
                 )
+                self._observe(
+                    "landing", "queue_exited", node_id=node_id,
+                    attempt=record.attempt, phase="queue", state="REJECTED",
+                    detail=outcome.value,
+                )
                 return
             # DEQUEUED_BY_HUMAN and STALLED: operator/queue rejections that are
             # terminal. Node ends killed, branch preserved. US2 archives the branch
@@ -4144,6 +4586,11 @@ class EpicWorkflow:
             await self._archive_and_clear_remote_branch(graph, record)
             record.landing = replace(record.landing, state=LandingState.KILLED)
             record.state = NodeState.KILLED
+            self._observe(
+                "landing", "queue_exited", node_id=node_id,
+                attempt=record.attempt, phase="queue", state="KILLED",
+                detail=outcome.value,
+            )
             await self._finalize_node_packet(graph, node_id, record, outcome="killed")
             return
 
@@ -4625,6 +5072,11 @@ class EpicWorkflow:
             retry_policy=_ISSUE_KEY_RETRIES,
         )
         record.last_snapshot = None
+        self._observe(
+            "ladder", "attempt_routed", node_id=node.id,
+            attempt=record.attempt, phase="recovery", persona=persona,
+            model_alias=routing.model_alias, route=recovery_route, rung=rung,
+        )
 
         # Bound before the bracket so a raise out of `_attempt` still reaches
         # the finally with a defined key ending instead of becoming an
@@ -4856,6 +5308,11 @@ class EpicWorkflow:
         )
         record.state = NodeState.ENQUEUED
         record.last_result = result
+        self._observe(
+            "landing", "queue_entered", node_id=record.node_id,
+            attempt=record.attempt, phase="queue", state=record.state.value,
+            detail=f"PR #{opened.number}; recovery",
+        )
         # 078-US3: the requeue path's poller is observed exactly as the first
         # one is. This is the site a busy epic runs — every node whose sibling
         # lands ahead of it comes back through here — so a fix applied only to
@@ -4921,6 +5378,7 @@ class EpicWorkflow:
                 check_evidence=record.landing.check_evidence,
                 exhausted_bound=exhausted_bound,
             ),
+            cause="landing_recovery_exhausted",
         )
         if outcome is None or not outcome.delivered:
             return EscalationChoice.KILL.value

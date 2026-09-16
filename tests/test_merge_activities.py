@@ -704,8 +704,8 @@ async def test_poll_landing_returns_a_pr_snapshot(
     fake = FakeGh()
     fake.expect_json(
         "pr", "view", str(PR_NUMBER), "--json",
-        # 069-US1: `baseRefOid` joined the set — see `test_gh_client.py`.
-        "state,isDraft,mergedAt,closedAt,mergeStateStatus,autoMergeRequest,"
+        # 069-US1 added `baseRefOid`; 606 adds GitHub's authoritative merge SHA.
+        "state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,"
         "statusCheckRollup,baseRefOid",
         payload=payload,
     )

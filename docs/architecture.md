@@ -849,6 +849,20 @@ in a CHECK-pinned enum, so a sibling `questions` table holds it.
   read from the worker environment inside the send activity only — never in inputs,
   results, rows, or logs (001/D-022 discipline, extended to the question channel).
 
+## 9.1 Offline epic observability
+
+A terminal epic exports the evidence already owned by workflow state, the verification
+store, the usage ledger and the attestation journal into one versioned directory under
+the runtime root. The lifecycle event stream supplies the phase timestamps those stores
+do not own. The export is a projection, never a second authority: GitHub remains the
+landing source of truth and the existing stores remain the sources for verification and
+usage. A dashboard discovers `latest.json` and reads the bundle directly; it does not
+parse worker logs. See `docs/observability-bundle.md` for the file contract.
+
+The finalizer is an activity and is deliberately best-effort. Its error is visible in
+`EpicStatus`, but no telemetry result participates in a verdict or unlocks a graph edge.
+The workflow patch marker keeps histories recorded before the finalizer replayable.
+
 ## 10. Security notes
 
 - Master key: worker-host env only; activities redact it from errors; never in Temporal

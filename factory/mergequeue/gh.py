@@ -12,7 +12,7 @@ The command surface is exactly the plan's table:
 | find existing PR | `gh pr list --head <branch> --state open --json number,url` |
 | open PR | `gh pr create --base <default> --head <branch> --title <t> --body-file <f>` |
 | enqueue | `gh pr merge <n> --auto --<merge_method>` |
-| poll | `gh pr view <n> --json state,isDraft,mergedAt,closedAt,mergeStateStatus,autoMergeRequest,statusCheckRollup` |
+| poll | `gh pr view <n> --json state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,statusCheckRollup` |
 | kill cleanup | `gh pr merge <n> --disable-auto` |
 
 Two structural guards hold here, and the tests assert them against the module
@@ -67,7 +67,7 @@ GH_UNAVAILABLE = "GH_UNAVAILABLE"
 #: own fault and the free rebase never fires in production, however green the
 #: suite is.
 _VIEW_FIELDS = (
-    "state,isDraft,mergedAt,closedAt,mergeStateStatus,autoMergeRequest,"
+    "state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,"
     "statusCheckRollup,baseRefOid"
 )
 
@@ -359,6 +359,26 @@ class GhClient:
                 GH_REFUSED, "gh repo view returned an unexpected JSON shape"
             )
         return payload
+
+    def organization_plan(self, owner_repo: str) -> str | None:
+        """Return the owning organization's GitHub plan when it is visible.
+
+        Private repositories can host merge queues on Enterprise Cloud.  The
+        repository view exposes ownership but not the organization's plan, so
+        onboarding asks the organization endpoint for the missing eligibility
+        fact instead of treating every private repository as Free-tier.
+        """
+        owner, separator, _ = owner_repo.partition("/")
+        if not separator or not owner:
+            return None
+        payload = self._run_json("api", f"orgs/{owner}")
+        if not isinstance(payload, dict):
+            return None
+        plan = payload.get("plan")
+        if not isinstance(plan, dict):
+            return None
+        name = plan.get("name")
+        return str(name).strip().lower() if name else None
 
     def rules_for_branch(self, owner_repo: str, branch: str) -> list[dict[str, Any]]:
         """The branch rules list for `owner_repo`'s `branch` (the merge_queue rule).

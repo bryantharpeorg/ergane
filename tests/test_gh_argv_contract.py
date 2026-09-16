@@ -145,6 +145,8 @@ def _extract_argvs(method_name: str) -> list[list[str]]:
             method("123")
         elif method_name == "repo_view":
             method()
+        elif method_name == "organization_plan":
+            method("owner/repo")
         elif method_name == "rules_for_branch":
             method("owner/repo", "main")
         elif method_name == "classic_branch_protection":
