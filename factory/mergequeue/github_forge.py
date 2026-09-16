@@ -91,6 +91,14 @@ class GithubForge:
         visibility = str(payload.get("visibility") or "")
         org_flag = payload.get("isInOrganization")
         is_in_organization = None if org_flag is None else bool(org_flag)
+        organization_plan = None
+        if visibility.strip().lower() == "private" and is_in_organization is True:
+            try:
+                organization_plan = self.client.organization_plan(
+                    str(payload.get("nameWithOwner") or "")
+                )
+            except GhError as error:
+                raise _refused(error) from error
         self._description = RepositoryDescription(
             address=str(payload.get("nameWithOwner") or ""),
             default_branch=default_branch,
@@ -98,7 +106,13 @@ class GithubForge:
             is_in_organization=is_in_organization,
             # D-007 is GitHub's own answer about whether this repository can be
             # gated and landed at all, so GitHub is where it is stated (FR-007).
-            findings=(_readiness_visibility_finding(visibility),),
+            findings=(
+                _readiness_visibility_finding(
+                    visibility,
+                    is_in_organization=is_in_organization,
+                    organization_plan=organization_plan,
+                ),
+            ),
         )
         return self._description
 
@@ -302,20 +316,31 @@ class GithubForge:
         return tuple(results)
 
 
-def _readiness_visibility_finding(visibility: str) -> Finding:
-    """D-007 as GitHub's own finding, verbatim from the judgment it left.
-
-    It did not soften crossing the seam — still *failing*, because
-    private-on-Free cannot ever enqueue and advice is what nobody acts on.
-    """
+def _readiness_visibility_finding(
+    visibility: str,
+    *,
+    is_in_organization: bool | None,
+    organization_plan: str | None,
+) -> Finding:
+    """Judge GitHub merge-queue eligibility from visibility and account plan."""
     if str(visibility).strip().lower() == "public":
         return Finding("visibility", True, "repo is public")
+    if (
+        str(visibility).strip().lower() == "private"
+        and is_in_organization is True
+        and organization_plan == "enterprise"
+    ):
+        return Finding(
+            "visibility",
+            True,
+            "repo is private in an organization on GitHub Enterprise Cloud",
+        )
     return Finding(
         "visibility",
         False,
-        f"repo is {visibility!r}; the merge queue is available on any "
-        "plan only for public repos — make the repo public, or dispatch "
-        "against a public target (D-007)",
+        f"repo is {visibility!r}; private repositories require organization "
+        "ownership on GitHub Enterprise Cloud — upgrade the organization, "
+        "make the repo public, or dispatch against an eligible target (D-007)",
     )
 
 

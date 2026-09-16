@@ -360,6 +360,26 @@ class GhClient:
             )
         return payload
 
+    def organization_plan(self, owner_repo: str) -> str | None:
+        """Return the owning organization's GitHub plan when it is visible.
+
+        Private repositories can host merge queues on Enterprise Cloud.  The
+        repository view exposes ownership but not the organization's plan, so
+        onboarding asks the organization endpoint for the missing eligibility
+        fact instead of treating every private repository as Free-tier.
+        """
+        owner, separator, _ = owner_repo.partition("/")
+        if not separator or not owner:
+            return None
+        payload = self._run_json("api", f"orgs/{owner}")
+        if not isinstance(payload, dict):
+            return None
+        plan = payload.get("plan")
+        if not isinstance(plan, dict):
+            return None
+        name = plan.get("name")
+        return str(name).strip().lower() if name else None
+
     def rules_for_branch(self, owner_repo: str, branch: str) -> list[dict[str, Any]]:
         """The branch rules list for `owner_repo`'s `branch` (the merge_queue rule).
 
