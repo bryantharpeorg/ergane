@@ -1,8 +1,8 @@
 """The one place a model is allowed to have an opinion, and the fence around it.
 
 Everything else in verification is deterministic; the judge is the single bounded
-LLM edge (constitution IV), reached as one chat completion rather than an agent
-(R4). It is bounded in four directions, and each bound is here because without it
+LLM edge (constitution IV), reached as a bounded scoring completion, not a
+producing-node attempt (R4, D-059). It is bounded in four directions, and each bound is here because without it
 this module is a way to talk the factory into a false PASS:
 
 - **The criteria go in verbatim.** Requirement bodies and every dispatched
@@ -66,6 +66,7 @@ from factory.verify.diffbounds import (
     split_sections as _split_sections,
 )
 from factory.attestation.models import JudgeDelivery, JudgeEvaluationRecord
+from factory.verify.judge_transport import Completion, JudgeUnavailableError
 from factory.verify.models import (
     CriteriaSet,
     GateContradiction,
@@ -267,14 +268,6 @@ class JudgeParseError(ValueError):
     judge attempt is shown (R5) — the same discipline the criteria parser
     follows: name the offender, so the retry has something to act on.
     """
-
-
-class JudgeUnavailableError(RuntimeError):
-    """An outage; its deliveries are retained for the packet."""
-
-    def __init__(self, message: str, *, deliveries: tuple[JudgeDelivery, ...] = ()):
-        super().__init__(message)
-        self.deliveries = deliveries
 
 
 @dataclass(frozen=True)
@@ -769,15 +762,6 @@ def _parse_findings(
 # --- the call itself ----------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Completion:
-    content: str
-    response_id: str | None = None
-    prompt_tokens: int | None = None
-    completion_tokens: int | None = None
-    deliveries: tuple[JudgeDelivery, ...] = ()
-
-
 async def run_judge(
     criteria: CriteriaSet,
     diff_text: str,
@@ -799,6 +783,7 @@ async def run_judge(
     key_alias: str = "",
     route: str = "gateway",
     backend: str = "litellm-chat-completions",
+    reasoning_effort: str | None = None,
 ) -> JudgeVerdict:
     """Score `diff_text` against `criteria` with one bounded chat completion.
 
@@ -806,6 +791,10 @@ async def run_judge(
     and `model_alias` is that persona's registry alias — both arguments, because
     this module neither reads credentials from the environment nor knows a model
     name (constitution V, VII).
+
+    The explicit Codex/subscription backend requires an empty key and declared
+    reasoning effort. Its isolated CLI uses saved ChatGPT login with tools and
+    provider keys disabled; prompt assembly and verdict semantics stay here.
 
     `gate_results` is this attempt's deterministic measurements, which the
     caller is already holding: `judge_required` was handed them one step
@@ -847,11 +836,27 @@ async def run_judge(
                 status=status, feedback=feedback, parse_error=parse_error,
                 truncated_input=prompt.truncated_input, gates_shown=prompt.gates_shown,
                 key_alias=key_alias, route=route, backend=backend,
+                reasoning_effort=reasoning_effort,
             )
             evaluation_sink(_record)
 
     try:
-        completion = await _complete(prompt, proxy_url=proxy_url, virtual_key=virtual_key, model_alias=model_alias, transport=transport, timeout=timeout, retry_backoff_s=retry_backoff_s)
+        if backend == "codex-subscription":
+            from factory.verify.codex_judge import complete
+            if route != "subscription" or virtual_key:
+                raise ValueError("subscription judge refuses gateway credentials or route")
+            completion = await complete(
+                prompt, model_alias=model_alias, reasoning_effort=reasoning_effort,
+                timeout=timeout,
+            )
+        elif backend == "litellm-chat-completions" and route == "gateway":
+            completion = await _complete(
+                prompt, proxy_url=proxy_url, virtual_key=virtual_key,
+                model_alias=model_alias, transport=transport, timeout=timeout,
+                retry_backoff_s=retry_backoff_s,
+            )
+        else:
+            raise ValueError("unsupported judge backend/route combination")
     except JudgeUnavailableError as exc:
         persist("unavailable", Completion("", deliveries=exc.deliveries), feedback=str(exc))
         raise
@@ -891,16 +896,18 @@ def _evaluation(
     status: str, feedback: str, key_alias: str, parse_error: str | None = None,
     truncated_input: bool | None = None, gates_shown: bool | None = None,
     route: str = "gateway", backend: str = "litellm-chat-completions",
+    reasoning_effort: str | None = None,
 ) -> JudgeEvaluationRecord:
     return JudgeEvaluationRecord(
         evaluation_id=f"{scoring_job_id}:{status}:{judge_attempt}", scoring_job_id=scoring_job_id,
         scoring_call_ordinal=judge_attempt, invocation_id=invocation_id, key_alias=key_alias,
         criteria_fingerprint=criteria.source_sha256, tested_revision=tested_revision,
         status=status, model_alias=model_alias,
-        route=route, backend=backend,
+        route=route, backend=backend, reasoning_effort=reasoning_effort,
         scenario_results=() if verdict is None else tuple((finding.scenario, finding.passed, finding.reasoning) for finding in verdict.findings),
         feedback=feedback, parse_error=parse_error, deliveries=completion.deliveries,
         prompt_tokens=completion.prompt_tokens, completion_tokens=completion.completion_tokens,
+        cached_input_tokens=completion.cached_input_tokens,
         usage_status="unknown" if completion.prompt_tokens is None or completion.completion_tokens is None else "partial",
         truncated_input=verdict.truncated_input if verdict is not None else truncated_input,
         gates_shown=verdict.gates_shown if verdict is not None else gates_shown,

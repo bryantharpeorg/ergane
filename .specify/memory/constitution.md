@@ -159,7 +159,12 @@ way to know.
 `agent:` names the executable runner and `route:` names the credential route.
 A subscription-routed attempt receives no LiteLLM virtual key; account usage
 absent from supported current-attempt evidence is unknown, not zero. The
-independent gateway judge and Claude/gateway rollback remain. Account-backed
+gateway judge remains the default and Claude/gateway rollback remains. An
+operator may explicitly select a Codex/subscription **scorer** for an observed
+private target: model, reasoning effort and timeout are declared; tools are
+disabled; saved ChatGPT login is enforced without provider keys or fallback;
+actual judge agreement is required. This scoring-only exception grants no
+builder or landing authority (D-059). Account-backed **producing-node**
 execution is authorized only for the exact declared
 `bryantharpeorg/paperpelican`, when the observed target is organization-owned
 and private and the run is frozen at `halt_after_pass: true`; that cell confers
@@ -177,8 +182,9 @@ a citation nobody but its author can repair.
   `workgraph.json` artifact for explicit DAG declarations.
 - **Orchestration**: self-hosted Temporal; one generic WorkGraph interpreter workflow
   per epic reading a JSON DAG; no codegen'd workflows.
-- **Model access**: exclusively through the already-deployed LiteLLM proxy (vLLM/DGX
-  Spark, Ollama Cloud, Anthropic) via per-node virtual keys.
+- **Model access**: through the already-deployed LiteLLM proxy (vLLM/DGX Spark,
+  Ollama Cloud, Anthropic) via per-node virtual keys, or the explicit account
+  execution/scoring exceptions in Principle XI with keyless attribution.
 - **Agents**: headless coding agents behind a narrow, swappable adapter (Claude Code
   first; pi.dev/OpenCode later). Adapter outputs are process outcome + termination
   class only; diffs are read from the worktree, usage from the ledger. One isolated git
@@ -209,7 +215,9 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.9.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-14 (2.9.0 —
+**Version**: 2.10.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-19 (2.10.0 —
+D-059: explicit private-target, tool-free subscription scoring with actual
+agreement and no API-key fallback; producing-node and landing rules unchanged. 2.9.0 —
 D-057: Principle XI separates runner identity from credential route, preserves
 unknown account usage, retains the independent gateway judge and rollback, and
 authorizes only the exact private non-landing PaperPelican cell. 2.8.0 —

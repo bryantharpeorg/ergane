@@ -1956,6 +1956,7 @@ async def start_epic(
     *,
     graph: WorkGraph | None = None,
     workflow_id: str = WORKFLOW_ID,
+    heartbeat_throttle_s: float = 5,
     **input_overrides: Any,
 ) -> AsyncIterator[Any]:
     """Start one epic and hold the worker open while the test steers it.
@@ -1985,8 +1986,8 @@ async def start_epic(
         workflow_runner=UnsandboxedWorkflowRunner(),
         # 006-US4: mirror the production heartbeat-throttle cap so tests that
         # exercise heartbeat timeouts finish in seconds rather than minutes.
-        max_heartbeat_throttle_interval=timedelta(seconds=5),
-        default_heartbeat_throttle_interval=timedelta(seconds=5),
+        max_heartbeat_throttle_interval=timedelta(seconds=heartbeat_throttle_s),
+        default_heartbeat_throttle_interval=timedelta(seconds=heartbeat_throttle_s),
     ):
         handle = await env.client.start_workflow(
             EpicWorkflow.run,

@@ -74,6 +74,8 @@ class JudgeEvaluationRecord:
     usage_status: str = "unknown"
     truncated_input: bool = False
     gates_shown: bool = False
+    reasoning_effort: str | None = None
+    cached_input_tokens: int | None = None
 
 
 @dataclass(frozen=True)

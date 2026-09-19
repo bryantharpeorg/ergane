@@ -324,6 +324,8 @@ class ResolvedPersona:
     #: field — `effective_route` answers those from the legacy `agent`
     #: sentinel, so an old payload still reads as itself.
     route: str = ""
+    reasoning_effort: str | None = None
+    timeout_s: int | None = None
 
 
 @dataclass

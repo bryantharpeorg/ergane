@@ -478,6 +478,12 @@ _JUDGE = {
     "retry_policy": _RETRIES,
 }
 
+#: The native scorer beats independently of model output. Fifteen seconds is
+#: three times the worker's five-second delivery ceiling: a short host hiccup
+#: survives, while an epic kill reaches a still-running subscription turn well
+#: before its declared completion timeout.
+_SUBSCRIPTION_JUDGE_HEARTBEAT_TIMEOUT = timedelta(seconds=15)
+
 #: Grace on top of one gate's own deadline before the *activity* is declared
 #: dead: the runner's SIGTERM → SIGKILL escalation has to have time to land and
 #: be reported as a TIMEOUT gate result rather than as a lost activity.
@@ -997,6 +1003,7 @@ class EpicWorkflow:
         #: 190-US3: whether onboarding observed and declared the sole private
         #: non-landing account-execution cell. False is every other target.
         self._account_execution_allowed: bool = False
+        self._subscription_judging = False
         #: 118-US2 (FR-007): the target repository this epic builds against, so
         #: the status reader can resolve the landing branch's *current* head
         #: against the declared repo rather than against whatever directory the
@@ -1223,7 +1230,7 @@ class EpicWorkflow:
         # here, with its findings carried in the failure message so the operator
         # is told exactly what to change. Checked at every epic start, never
         # cached (spec § US3 IT).
-        await self._onboard_target(graph)
+        profile = await self._onboard_target(graph)
         resolved = await self._resolve(graph, request.config)
         # US4 FR-010: a stable lookup from node id to persona name so the
         # scheduler can count in-flight subscription-routed nodes without recomputing
@@ -1251,6 +1258,15 @@ class EpicWorkflow:
         judge = await workflow.execute_activity(
             resolve_persona, ResolvePersonaInput(persona=JUDGE_PERSONA), **_FAST
         )
+        self._subscription_judging = (
+            workflow.patched("subscription-backed-judge")
+            and effective_route(judge.route, judge.agent) == ROUTE_SUBSCRIPTION
+        )
+        if self._subscription_judging and profile.visibility.lower() != "private":
+            raise ApplicationError(
+                "subscription judge requires an observed private target",
+                type=GRAPH_INVALID, non_retryable=True,
+            )
 
         self._nodes = {
             item.node.id: NodeRecord(
@@ -1657,7 +1673,7 @@ class EpicWorkflow:
         except Exception as error:
             workflow.logger.warning("epic packet finalization for %s failed: %s", graph.epic_id, error)
 
-    async def _onboard_target(self, graph: WorkGraph) -> None:
+    async def _onboard_target(self, graph: WorkGraph) -> TargetRepoProfile:
         """Validate the target repo before anything dispatches (FR-010, SC-005).
 
         The onboarding gate is structural and live at every epic start: it reads
@@ -1686,7 +1702,7 @@ class EpicWorkflow:
                 non_retryable=True,
             )
         if profile.passed:
-            return
+            return profile
 
         failed = [f for f in profile.findings if not f.passed]
 
@@ -1719,7 +1735,7 @@ class EpicWorkflow:
                     "anyway because --halt-after-pass means this epic never lands",
                     graph.target_repo,
                 )
-                return
+                return profile
 
         findings = "\n".join(f"  [{f.mark}] {f.check}: {f.detail}" for f in failed)
         raise ApplicationError(
@@ -3530,6 +3546,7 @@ class EpicWorkflow:
             gate_results=gate_results,
             output_check=output,
             judge=verdict,
+            require_judge_pass=self._subscription_judging and verdict is not None,
             criteria_sha256=criteria.source_sha256,
             spec_ref=node.spec_ref,
             started_at=started_at,
@@ -3618,7 +3635,7 @@ class EpicWorkflow:
         would buy the same verdict at twice the price, so it ends the attempt
         and the ladder takes over.
 
-        An outage is not a verdict and not a failure of the node: once the
+        On the legacy gateway route an outage is not a failure of the node: once the
         workflow's own retry budget is spent, `JUDGE_UNAVAILABLE` becomes the
         UNAVAILABLE verdict `compose_result` reads as "did not block this PASS,
         and say so in the row". Every other error propagates — a judge that
@@ -3641,13 +3658,15 @@ class EpicWorkflow:
                 # else: a key that could call anything is attribution
                 # without constraint (constitution V).
                 models=list(judge.models),
-                # The judge is a gateway persona by registry contract; it is
-                # resolved by name, not routed, so agent is not required here.
-                agent="",
+                # Subscription scoring uses its frozen route and no proxy key.
+                # Preserve the older gateway payload behind the patch marker.
+                agent=judge.agent if self._subscription_judging else "",
+                route=judge.route if self._subscription_judging else "",
                 scoring_backend=(
-                    JUDGE_SCORING_BACKEND
-                    if workflow.patched("judge-scoring-boundary")
-                    else ""
+                    "codex-subscription" if self._subscription_judging else (
+                        JUDGE_SCORING_BACKEND
+                        if workflow.patched("judge-scoring-boundary") else ""
+                    )
                 ),
                 target=request.graph.target_repo,
                 spec_revision=(
@@ -3823,32 +3842,64 @@ class EpicWorkflow:
         describe the same measurement, and a second reading would be a second
         moment.
         """
+        scoring_input = RunJudgeInput(
+            criteria=criteria,
+            diff_text=diff_text,
+            virtual_key=lease.key,
+            proxy_url=request.proxy_url,
+            model_alias=judge.model_alias,
+            judge_attempt=judge_attempt,
+            prior_feedback=prior_feedback,
+            max_judge_retries=request.config.max_judge_retries,
+            gate_results=list(gate_results),
+            scoring_job_id=lease.scoring_job_id
+            or f"{lease.epic_id}:{lease.node_id}:{lease.attempt}:score",
+            invocation_id=lease.invocation_id,
+            tested_revision=tested_revision,
+            key_alias=lease.key_alias,
+            route=(
+                effective_route(judge.route, judge.agent)
+                if workflow.patched("judge-scoring-boundary")
+                else "gateway"
+            ),
+            **({
+                "backend": "codex-subscription",
+                "reasoning_effort": judge.reasoning_effort,
+                "timeout_s": judge.timeout_s,
+            } if self._subscription_judging else {}),
+        )
         try:
-            return await workflow.execute_activity(
+            if not self._subscription_judging:
+                return await workflow.execute_activity(
+                    run_judge, scoring_input, **_JUDGE,
+                )
+
+            scorer = workflow.start_activity(
                 run_judge,
-                RunJudgeInput(
-                    criteria=criteria,
-                    diff_text=diff_text,
-                    virtual_key=lease.key,
-                    proxy_url=request.proxy_url,
-                    model_alias=judge.model_alias,
-                    judge_attempt=judge_attempt,
-                    prior_feedback=prior_feedback,
-                    max_judge_retries=request.config.max_judge_retries,
-                    gate_results=list(gate_results),
-                    scoring_job_id=lease.scoring_job_id
-                    or f"{lease.epic_id}:{lease.node_id}:{lease.attempt}:score",
-                    invocation_id=lease.invocation_id,
-                    tested_revision=tested_revision,
-                    key_alias=lease.key_alias,
-                    route=(
-                        effective_route(judge.route, judge.agent)
-                        if workflow.patched("judge-scoring-boundary")
-                        else "gateway"
-                    ),
-                ),
-                **_JUDGE,
+                scoring_input,
+                start_to_close_timeout=timedelta(seconds=judge.timeout_s + 30),
+                heartbeat_timeout=_SUBSCRIPTION_JUDGE_HEARTBEAT_TIMEOUT,
+                cancellation_type=workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED,
+                retry_policy=RetryPolicy(maximum_attempts=1),
             )
+            await workflow.wait_condition(
+                lambda: scorer.done() or self._kill_requested,
+            )
+            if self._kill_requested and not scorer.done():
+                scorer.cancel()
+                try:
+                    await scorer
+                except ActivityError:
+                    pass
+                return JudgeVerdict(
+                    outcome=JudgeOutcome.UNAVAILABLE,
+                    findings=[],
+                    feedback="subscription scoring cancelled by epic stop",
+                    judge_attempt=judge_attempt,
+                    truncated_input=False,
+                    model_alias=judge.model_alias,
+                )
+            return await scorer
         except ActivityError as exc:
             outage = exc.cause
             if not (
