@@ -212,7 +212,7 @@ def effective_route(route: str | None, agent: str | None) -> str:
     return ROUTE_GATEWAY
 
 _REQUIRED_FIELDS = ("agent", "model", "write_scope", "needs_worktree")
-_OPTIONAL_FIELDS = ("fallback", "skills", "timeout", "context_window", "route")
+_OPTIONAL_FIELDS = ("fallback", "skills", "timeout", "context_window", "route", "reasoning_effort")
 
 
 class ConfigError(Exception):
@@ -261,6 +261,8 @@ class Persona:
     #: a caller that constructs a `Persona` directly gets the same pair the
     #: loader would have derived (FR-003: the derivation is total).
     route: str | None = None
+    #: Explicit effort for the Codex/subscription judge, not a builder default.
+    reasoning_effort: str | None = None
 
     def __post_init__(self) -> None:
         if self.route is None:
@@ -426,6 +428,20 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
     if not isinstance(needs_worktree, bool):
         raise fail(f"field 'needs_worktree' must be a boolean, got {needs_worktree!r}")
 
+    reasoning_effort = entry.get("reasoning_effort")
+    if name == "judge" and route == ROUTE_SUBSCRIPTION:
+        from factory.verify.codex_judge import EFFORTS
+        if agent != "codex" or fallback is not None:
+            raise fail("subscription judging requires codex and no fallback model")
+        if not isinstance(reasoning_effort, str) or reasoning_effort not in EFFORTS:
+            raise fail("subscription judging requires a declared reasoning_effort")
+        if timeout_s is None or not 0 < timeout_s <= 600:
+            raise fail("subscription judging requires timeout between 1 and 600 seconds")
+        if write_scope != WriteScope.READ or needs_worktree:
+            raise fail("subscription judging requires read scope and no worktree")
+    elif reasoning_effort is not None:
+        raise fail("reasoning_effort is supported only for the codex/subscription judge")
+
     return Persona(
         name=name,
         agent=agent,
@@ -437,6 +453,7 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
         timeout_s=timeout_s,
         context_window=context_window,
         route=route,
+        reasoning_effort=reasoning_effort,
     )
 
 

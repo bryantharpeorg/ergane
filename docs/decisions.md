@@ -1516,3 +1516,39 @@ patch marker preserves replay of histories that predate the new terminal activit
 dependency, service, schema migration or model route is introduced. Schema v1 retains runs
 until an operator explicitly archives or removes their directories; it performs no silent
 pruning.
+
+## D-059 · A declared subscription scorer is keyless and fails closed (decided)
+
+**2026-09-19.** The operator selected Sol/high through an existing ChatGPT
+subscription, prohibited OpenAI API keys, and approved native factory integration.
+This supersedes the gateway-only **scorer** restriction in D-057; it does not
+supersede any producing-node route, private execution cell or landing restriction.
+
+The registry may explicitly declare `judge` as Codex/subscription, with one model,
+reasoning effort, read scope, no worktree, no fallback and a timeout of 1–600
+seconds. The workflow freezes these fields and refuses a subscription scorer for
+targets not observed private. Gateway remains the default and older histories
+retain their route through a Temporal patch marker. No model alias is hardcoded.
+
+Codex is only a completion transport at the existing scoring seam. It receives
+the same ordered criteria, measurements and diff; the current strict scenario
+parser and bounded re-asks remain. Its constructed environment carries no provider
+keys; saved ChatGPT login is enforced; user configuration and repository tooling
+are disabled in a scratch directory with read-only sandboxing. It cannot launch
+a producing node, perform a forge mutation or replace a deterministic gate.
+
+A completed tool-free turn is required. Codex 0.154's exact pre-turn notice that
+its disabled Code Mode host is unavailable is an expected capability denial,
+not a scoring failure. Only that exact startup notice is recognized; errors
+during the turn, tool events, incomplete events and nonzero exits are refused.
+An unavailable scorer remains recorded as UNAVAILABLE and cannot yield a
+subscription PASS. The workflow does not automatically redeliver a failed native
+scoring activity; malformed-verdict re-asks retain their declared bound. Timeout
+and cancellation stop the invocation's process group, including descendants.
+
+Launch and evaluation evidence share the real invocation identity, tested
+revision, backend, route and criteria fingerprint; evaluations also retain the
+declared effort and supported token counts. Missing account usage and cost stay
+unknown. No raw stderr, reasoning transcript or credential file is recorded.
+Only synthetic tests enter the public Ergane repository. Live account-backed
+scoring stays on the trusted operator host for private work, outside CI.

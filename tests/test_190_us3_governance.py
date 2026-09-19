@@ -45,8 +45,8 @@ CONSTITUTION = (
 )
 
 
-def test_d057_appends_after_d056_and_updates_the_constitution_minor() -> None:
-    """The amendment is additive, version 2.9.0, and keeps the private cell closed."""
+def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
+    """The amendment remains additive after later constitution amendments."""
     decisions = DECISIONS.read_text(encoding="utf-8")
     constitution = CONSTITUTION.read_text(encoding="utf-8")
 
@@ -61,7 +61,7 @@ def test_d057_appends_after_d056_and_updates_the_constitution_minor() -> None:
     assert "no landing eligibility" in decisions
     assert "D-007/D-049" in decisions
 
-    assert "**Version**: 2.9.0 |" in constitution
+    assert "**Version**: 2.10.0 |" in constitution
     assert "### XI. Runner and route are separate; private execution does not land" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution

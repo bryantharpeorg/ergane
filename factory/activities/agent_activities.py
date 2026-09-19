@@ -374,6 +374,8 @@ async def resolve_persona(request: ResolvePersonaInput) -> ResolvedPersona:
         models=[alias for alias in (persona.model, persona.fallback) if alias],
         agent=persona.agent,
         route=persona.route,
+        reasoning_effort=persona.reasoning_effort,
+        timeout_s=persona.timeout_s,
     )
 
 

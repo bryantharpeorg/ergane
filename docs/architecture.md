@@ -520,6 +520,18 @@ ships as the documented pattern in
 `specs/002-verification-gating/contracts/verification-flow.md` (exercised by a test-only
 reference workflow under time skipping); the WorkGraph interpreter owns running it.
 
+### 6.2 Explicit subscription scoring
+
+D-059 adds an opt-in Codex/subscription completion transport behind `run_judge`,
+not a producing-node adapter. The workflow freezes model, effort and timeout,
+refuses targets not observed private, and records a keyless scoring launch.
+The CLI runs tool-free with enforced ChatGPT login in a scratch read-only
+directory. Prompt assembly, scenario parsing and evaluation journaling remain
+shared with the gateway route. An unavailable subscription scorer cannot yield
+a PASS; the gateway behavior described above remains the legacy/default path.
+The new command and verdict choices are gated by a Temporal patch marker.
+See [subscription-judge.md](subscription-judge.md) for configuration and evidence.
+
 ## 7. Component 3 — merge (LAST)
 
 GitHub-native (D-007): branch-per-node → PR on verify-pass → `gh pr merge --auto` →

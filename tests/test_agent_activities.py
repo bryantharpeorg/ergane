@@ -761,6 +761,8 @@ async def test_resolve_persona_snapshots_the_entry_for_a_role_no_node_names(
         # one persona's agent under another persona's model (FR-002).
             agent=persona.agent,
             route=persona.route,
+            reasoning_effort=persona.reasoning_effort,
+            timeout_s=persona.timeout_s,
         )
 
 

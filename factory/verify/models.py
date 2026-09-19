@@ -1128,6 +1128,7 @@ def compose_result(
     persona: str = UNKNOWN_BUILDER,
     model_alias: str = UNKNOWN_BUILDER,
     route: str = UNKNOWN_BUILDER,
+    require_judge_pass: bool = False,
 ) -> VerificationResult:
     """Turn one attempt's evidence into the verdict downstream edges read.
 
@@ -1203,6 +1204,11 @@ def compose_result(
         or judge_unavailable
         or (bool(contradictions) and not standing)
     )
+    # Explicit subscription scoring requires actual agreement. Keep the
+    # unavailable evidence intact; never relabel an outage as a model FAIL.
+    # The default preserves gateway behavior and historical replay.
+    if require_judge_pass:
+        judge_accepts = judge is not None and judge.outcome == JudgeOutcome.PASS
     passed = gates_passed(gate_results) and output_check.passed and judge_accepts
 
     return VerificationResult(

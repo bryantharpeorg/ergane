@@ -489,6 +489,8 @@ class RunJudgeInput:
     key_alias: str = ""
     route: str = "gateway"
     backend: str = "litellm-chat-completions"
+    reasoning_effort: str | None = None
+    timeout_s: float = judge.DEFAULT_TIMEOUT_S
 
 
 @activity.defn
@@ -505,6 +507,14 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
     falling back to a gates-only verdict is `compose_result`'s decision to make
     after the workflow's retry budget is spent, not this activity's.
     """
+    heartbeat_task: asyncio.Task[None] | None = None
+    if request.backend == "codex-subscription":
+        async def heartbeat_subscription_scorer() -> None:
+            while True:
+                activity.heartbeat("subscription-scoring")
+                await asyncio.sleep(1)
+
+        heartbeat_task = asyncio.create_task(heartbeat_subscription_scorer())
     try:
         return await judge.run_judge(
             request.criteria,
@@ -524,12 +534,18 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             key_alias=request.key_alias,
             route=request.route,
             backend=request.backend,
+            reasoning_effort=request.reasoning_effort,
+            timeout=request.timeout_s,
             evaluation_sink=lambda record: record_scoring_evaluation(default_journal_path(), record),
         )
     except judge.JudgeUnavailableError as exc:
         # The library already scrubbed its own message; nothing is added here
         # that was not already safe to write down (FR-009).
         raise ApplicationError(str(exc), type=JUDGE_UNAVAILABLE) from exc
+    finally:
+        if heartbeat_task is not None:
+            heartbeat_task.cancel()
+            await asyncio.gather(heartbeat_task, return_exceptions=True)
 
 
 # --- recording --------------------------------------------------------------
