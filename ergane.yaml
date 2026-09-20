@@ -67,7 +67,7 @@ landing_branch: ergane-buildout
 #   attempt 1-2  implementer  ollama-cloud/glm-5.3-flash  gateway   (Zhipu)
 #   attempt 3    closer       ollama-cloud/glm-5.3        gateway   (Zhipu)  <- promotion rung
 #   attempt 4    debugger     ollama-cloud/glm-5.3        gateway   (Zhipu)
-#   every verdict judge       ollama-cloud/kimi-k3        gateway   (Moonshot)
+#   every verdict judge       ollama-cloud/kimi-k2.7-code gateway   (Moonshot)
 #   then         escalate to the operator
 #
 # OPUS IS OFF THE LADDER. The 2026-08-30 table this replaces had all four rungs

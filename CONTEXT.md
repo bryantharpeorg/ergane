@@ -48,6 +48,32 @@ scope, and a timeout. A persona is not a model; swapping the model behind a pers
 leaves the persona intact.
 _Avoid_: agent type, model tier, seat
 
+### Operator release vocabulary
+
+**Batch**:
+A durable, operator-approved selection of specs for one project on one factory host, carried forward under a mandate.
+_Avoid_: epic, roadmap, all ready specs
+
+**Mandate**:
+The operator's recorded authority for a batch, including its scope and ending conditions.
+_Avoid_: remembered permission, session, blanket approval
+
+**Batch deadline**:
+The end of a batch's admission window, after which already-admitted stories may finish.
+_Avoid_: explicit stop, when referring to deadline expiry
+
+**Operator agent**:
+The interactive agent helping the operator understand, refine and direct factory work.
+_Avoid_: builder, supervisor, factory node
+
+**Operator-agent factual answer**:
+A source-backed answer that supplies established information without changing requirements or granting authority.
+_Avoid_: human decision, approval, independent review
+
+**Host supervisor**:
+The durable owner of continuation for approved work on a factory host.
+_Avoid_: client window, second scheduler, operator agent
+
 ### Dependencies and landing
 
 **Pass-edge** (`depends_on`):
@@ -94,6 +120,18 @@ _Avoid_: reviewer, critic, evaluator
 **Verdict**:
 The judge's outcome for one attempt — PASS, RETRY, or FAIL.
 _Avoid_: result, score
+
+**Review candidate**:
+The exact version of a node's output offered for independent judgment.
+_Avoid_: latest branch, when referring to the version actually reviewed
+
+**Pending review**:
+A review candidate awaiting required independent judgment, without approval or a code rejection implied by the wait.
+_Avoid_: passed, failed build
+
+**Work hold**:
+A recorded wait for an operator decision that preserves affected work without itself pausing unrelated work.
+_Avoid_: killed work, paused epic
 
 **Acceptance scenario**:
 A Given/When/Then item parsed mechanically from a spec's story; the unit the judge scores
@@ -172,13 +210,36 @@ The one committed file `factory.yaml` names, whose path prompt assembly tells ev
 attempt to read and obey. Ergane's is its constitution.
 _Avoid_: style guide, docs
 
+**Blocked step**:
+The part of approved work that cannot currently advance. Passing it is distinct
+from merely restarting an agent or observing fresh output.
+_Avoid_: stuck epic, when only one part of its work is blocked
+
+**Recovery cause**:
+A distinct reason preventing a blocked step from advancing. One blocked step can
+have several causes; repeated symptoms can belong to the same cause.
+_Avoid_: error message, when referring to the underlying cause
+
 ## Relationships
 
+- A **Blocked step** can have several **Recovery causes**; a new symptom does not
+  necessarily identify a new cause.
+
+- A **Batch** selects **Specs**; each **Epic** is one execution of one selected spec.
+- A **Mandate** records authority for a **Batch**; an operator agent conversation is not a mandate.
+- A **Batch deadline** closes admission; an explicit stop revokes continuation
+  of that batch's owned work.
+- The **Operator agent** and **Host supervisor** are distinct roles around the same
+  approved work.
 - An **Epic** contains one or more **Nodes**; a **Node** spends one or more **Attempts**
   up to its **Ladder**'s bound
 - A **Node** runs under exactly one **Persona**; a **Persona** may serve many nodes
 - An **Attempt** produces a **Verdict** only after its **Gates** pass — a red gate is
   never judged
+- **Pending review** belongs to an exact **Review candidate**; a passed **Gate**
+  alone is not a judge's PASS **Verdict**.
+- A **Work hold** can suspend a review candidate's continuation without ending
+  its **Epic** or widening its **Mandate**.
 - A PASS **Verdict** begins a **Landing**; every terminal attempt is **Salvaged** first
 - A **Merge-edge** guarantees the dependent's **Base pin** contains the predecessor's
   merge; a **Pass-edge** guarantees nothing about content
@@ -194,6 +255,16 @@ _Avoid_: style guide, docs
   retargeted at `main`
 
 ## Example dialogue
+
+> **Operator:** "The tests passed; is the story approved?"
+>
+> **Factory:** "Its **Review candidate** is still in **Pending review** because
+> the judge is unavailable; a passed **Gate** is not independent approval."
+
+> **Operator:** "Is the batch another name for an epic?"
+>
+> **Factory:** "No. Your **Batch** is the approved selection of **Specs**. An **Epic**
+> is one run of one of those specs. Its authority is recorded in the **Mandate**."
 
 > **Operator:** "us3 and us4 both have their dependencies landed, so they can run as a
 > concurrent pair."
@@ -211,6 +282,12 @@ _Avoid_: style guide, docs
 
 ## Flagged ambiguities
 
+- **"batch" vs "epic"** — resolved during 0.7 planning: the approved selection and an
+  individual spec execution are different objects; this vocabulary does not claim
+  that batch support is already implemented.
+- **"operator" vs "supervisor"** — the human operator grants authority; the
+  **Operator agent** supports their interactive work; the **Host supervisor** owns
+  continuation. None of these names substitutes for a builder **Attempt**.
 - **"landed" vs "shipped"** — used interchangeably on an early status board, implying two
   degrees of done. Resolved: there is one terminal state, **landed**. How the code got
   there (bootstrap, or built by the factory through a **Landing**) is provenance, recorded

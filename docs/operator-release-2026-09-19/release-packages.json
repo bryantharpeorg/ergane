@@ -1,0 +1,141 @@
+{
+  "release": "0.7",
+  "feature_areas": 10,
+  "packages": [
+    {
+      "id": "198",
+      "directory": "198-refinement-reconciles-instructions-tests-and-shared-ownership",
+      "label": "Coherent refinement and testing"
+    },
+    {
+      "id": "201",
+      "directory": "201-runtime-bindings-and-readiness-evidence-are-reusable",
+      "label": "Runtime and readiness foundations"
+    },
+    {
+      "id": "195",
+      "directory": "195-a-launch-proves-its-runtime-policy-and-capabilities",
+      "label": "Actual builder and scorer readiness"
+    },
+    {
+      "id": "202",
+      "directory": "202-batch-records-and-quiet-observation-have-durable-identity",
+      "label": "Batch records and quiet observation"
+    },
+    {
+      "id": "205",
+      "directory": "205-operator-context-and-memory-retain-scope-and-provenance",
+      "label": "Context storage and Hindsight"
+    },
+    {
+      "id": "209",
+      "directory": "209-review-candidates-and-transports-have-exact-identity",
+      "label": "Review candidate and delivery foundations"
+    },
+    {
+      "id": "217",
+      "directory": "217-qualification-inputs-and-accounting-freeze-their-evidence",
+      "label": "Qualification evidence and accounting"
+    },
+    {
+      "id": "162",
+      "directory": "162-away-mode-has-one-owner-and-an-explicit-policy",
+      "label": "Host ownership and batch lifecycle"
+    },
+    {
+      "id": "204",
+      "directory": "204-bounded-native-events-have-one-journal",
+      "label": "Event journal and native capture"
+    },
+    {
+      "id": "203",
+      "directory": "203-batch-controls-use-one-service-in-cli-and-lan",
+      "label": "CLI and LAN batch controls"
+    },
+    {
+      "id": "124",
+      "directory": "124-the-factory-emits-what-it-just-did",
+      "label": "Workflow events and isolated webhooks"
+    },
+    {
+      "id": "207",
+      "directory": "207-progress-evidence-distinguishes-loops-from-legitimate-waits",
+      "label": "Progress rules and uncertainty clock"
+    },
+    {
+      "id": "206",
+      "directory": "206-native-session-ownership-consumes-terminal-results-once",
+      "label": "Native owner and terminal results"
+    },
+    {
+      "id": "208",
+      "directory": "208-recovery-policy-and-shared-holds-preserve-authority",
+      "label": "Recovery policy and shared holds"
+    },
+    {
+      "id": "192",
+      "directory": "192-one-launch-restores-the-operators-working-context",
+      "label": "Native bindings, memory pause and delegation"
+    },
+    {
+      "id": "210",
+      "directory": "210-factory-recovery-preserves-the-original-coding-contract",
+      "label": "Preserved factory-agent recovery"
+    },
+    {
+      "id": "211",
+      "directory": "211-all-decision-channels-settle-the-same-guarded-hold",
+      "label": "Guarded decisions across channels"
+    },
+    {
+      "id": "193",
+      "directory": "193-a-live-attempt-proves-progress-or-names-its-wait",
+      "label": "Live progress consumers"
+    },
+    {
+      "id": "212",
+      "directory": "212-operator-provider-eligibility-is-qualified-and-read-only",
+      "label": "Qualified operator provider eligibility"
+    },
+    {
+      "id": "197",
+      "directory": "197-an-operator-session-survives-a-subscription-outage-without-paid-fallback",
+      "label": "Provider switching and outage continuity"
+    },
+    {
+      "id": "213",
+      "directory": "213-bounded-interpretation-produces-evidence-without-authority",
+      "label": "Bounded evidence interpretation"
+    },
+    {
+      "id": "214",
+      "directory": "214-guidance-and-factual-answers-use-current-evidence",
+      "label": "Guidance grants and factual answers"
+    },
+    {
+      "id": "215",
+      "directory": "215-operator-agent-recovery-preserves-native-owner-fences",
+      "label": "Preserved Operator-agent recovery"
+    },
+    {
+      "id": "196",
+      "directory": "196-delegated-recovery-stops-at-its-authority-and-reports-the-outcome",
+      "label": "Recovery integration and activation"
+    },
+    {
+      "id": "194",
+      "directory": "194-independent-review-stays-pending-until-it-actually-approves",
+      "label": "Pending review in all factory callers"
+    },
+    {
+      "id": "216",
+      "directory": "216-review-controls-and-activation-preserve-retained-holds",
+      "label": "Review controls and final activation"
+    },
+    {
+      "id": "199",
+      "directory": "199-the-operator-release-proves-less-waste-with-the-same-quality",
+      "label": "Combined qualification and pilot evaluation"
+    }
+  ]
+}
