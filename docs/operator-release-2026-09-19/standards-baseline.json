@@ -1,0 +1,10 @@
+{
+  "kind": "prospective_patch_not_applied",
+  "checked_revision": "7cfa628139718fe79b13624b1f157d01c166c994",
+  "sha256": {
+    ".specify/memory/constitution.md": "4bc8f1ea6b97846807402a464bf26e6b9b3364e9eaf0cd1efccc2900532fbe8e",
+    "docs/decisions.md": "3910e69c21be83636c93aafa1a2e14f276a05edde6ad609a0b5c48dd96014991"
+  },
+  "proposed_decision": "D-060",
+  "proposed_version": "2.11.0"
+}

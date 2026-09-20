@@ -1,0 +1,107 @@
+--- a/.specify/memory/constitution.md
++++ b/.specify/memory/constitution.md
+@@ -46,6 +46,13 @@
+ decisions; all side effects live in activities (plan-then-apply). LLM judgment is
+ bounded, opt-in, and confined to designated nodes (agent work, judge scoring).
+ 
++A designated supervisor activity may interpret a bounded evidence packet and
++propose an action under an explicit operator mandate. A proposal cannot grant
++authority, change its own policy or execute an orchestration decision. Pure
++policy evaluation must validate current evidence, scope, remaining limits and
++authority before an existing action boundary performs any effect. Invalid,
++unavailable or ambiguous proposals authorize no effect.
++
+ ### V. Spend Is Attributed, Never Anonymous
+ 
+ Every LLM-consuming node runs on its own model-constrained, TTL'd virtual key, issued
+@@ -59,8 +66,20 @@
+ ### VI. No Work Is Ever Lost
+ 
+ Agent output is salvaged on every termination path — breach, kill, timeout, failure —
+-by committing the worktree to the node's branch before cleanup. Escalations that expire
+-default to kill, but only after salvage.
++by committing the worktree to the node's branch before cleanup.
++
++Escalation behavior is declared and versioned when the decision is created.
++Existing escalation policies retain their recorded expiry behavior. An
++explicitly declared hold policy preserves its affected work awaiting the
++operator's decision: exhausted delegated recovery holds that work, paused
++independent review stops that candidate's retries, and unavailable required
++memory pauses the affected Operator-agent work. Missing delivery, elapsed
++notification time, an absent reply and recovery of an external service do not
++resolve these holds or authorize killing or discarding preserved work.
++Unaffected approved work remains eligible under its existing dependencies,
++holds and resource constraints. Attention on still-running inconclusive work
++is not itself a hold or an execution deadline. Explicit stop still revokes
++continuation, and an actual termination still salvages before cleanup.
+ 
+ ### VII. Personas Over Model Tiers
+ 
+@@ -215,7 +234,9 @@
+ amendment. Complexity beyond what a principle allows must be justified in writing in
+ the relevant spec's Assumptions section.
+ 
+-**Version**: 2.10.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-19 (2.10.0 —
++**Version**: 2.11.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-20 (2.11.0 —
++D-060: bounded supervisor proposals and versioned preserved-work holds; legacy
++expiry, deterministic authority and salvage remain. 2.10.0 —
+ D-059: explicit private-target, tool-free subscription scoring with actual
+ agreement and no API-key fallback; producing-node and landing rules unchanged. 2.9.0 —
+ D-057: Principle XI separates runner identity from credential route, preserves
+--- a/docs/decisions.md
++++ b/docs/decisions.md
+@@ -1552,3 +1552,54 @@
+ unknown. No raw stderr, reasoning transcript or credential file is recorded.
+ Only synthetic tests enter the public Ergane repository. Live account-backed
+ scoring stays on the trusted operator host for private work, outside CI.
++
++## D-060 · Supervision proposes within authority; versioned holds preserve work (decided)
++
++**2026-09-20.** The operator approved the 0.7 release direction: fewer avoidable
++interruptions through bounded recovery and explicit decisions at real authority
++boundaries. This prospectively extends Principle IV's designated interpretation
++seam and replaces Principle VI's unconditional escalation-expiry sentence.
++
++The Host supervisor may request bounded interpretation in an activity. A model
++proposal cannot grant authority or control routing, retry, dependency or merge
++decisions. Deterministic policy checks the current mandate, evidence, exact owned
++execution, preserved work, remaining allowances and independent holds before an
++existing effect boundary acts. Shared service, installation, credential, product,
++acceptance and work-discard changes remain operator decisions.
++
++A qualified isolated restart may recover a confirmed looping, crashed or wedged
++factory agent or Operator agent. Two failed automatic recoveries are allowed per
++proven cause at a blocked step; only passing that step resets its history. A
++confirmed non-start uses a separate five-minute bounded startup wait and spends
++no failed-recovery allowance. Unknown execution is reconciled before replacement.
++One guidance-qualified extra coding attempt is separately recorded, only for new
++relevant Ergane guidance addressing the latest failure; neither a restart nor
++fresh batch approval replenishes that grant. Frozen builder/judge routes remain.
++
++New versioned holds preserve their declared scope awaiting explicit reply:
++recovery holds affected work; after fifteen minutes of temporary reviewer
++unavailability, review retries pause with the candidate retained; a required
++Hindsight outage is reported with a task-specific recommendation and pauses all
++affected Operator-agent work. Service recovery, failed delivery or silence cannot
++settle these holds. Unaffected approved work retains its existing authority.
++Inconclusive running work remains monitored and asks at its known operation
++deadline, or after the common configurable ten-minute uncertainty limit. That
++attention limit does not terminate the operation.
++
++An explicit batch stop closes admission and safely stops owned running work with
++preservation. An optional batch deadline instead closes new-story admission and
++lets admitted stories finish through their existing review, recovery and landing
++rules. Continuing the same batch requires fresh explicit approval of remaining
++scope; preserved history, unresolved holds and consumed grants survive.
++
++Clear factual factory questions may be answered automatically from current
++spec/repository evidence under the declared question policy. Retain distinct
++Operator-agent provenance and source citations; no answer becomes a human reply,
++new product decision or additional authority. Repeated already-answered questions
++follow bounded recovery rather than unlimited refunded question attempts.
++
++Old escalation records and workflow histories keep their recorded expiry and
++command behavior. Compatible readers, workers and consumers precede activation;
++rollback disables new automation while retaining ownership, holds and evidence.
++No changed gate, independent approval, merge-queue, producing-node route,
++publication or deployment authority follows from this amendment.
