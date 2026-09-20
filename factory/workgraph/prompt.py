@@ -179,14 +179,19 @@ the verdict on your work:
 1. Work the tasks in your slice in the order they are written; do not skip ahead
    and do not start work the slice does not name.
 2. Test first — write the failing test before the code that makes it pass.
-3. Run the repository's own gate commands (the ones its `factory.yaml` declares)
-   after each task, and keep them green.
-4. Commit once per task, so the work stays legible in history and salvageable at
-   any moment.
-5. Stop when the slice is done, or when it is blocked and you cannot proceed —
+3. Read the plan's check and checkpoint contract before editing. Use focused
+   development checks while editing; run the complete declared handoff gates
+   when the slice is ready.
+4. Rerun relevant checks after subsequent changes or failures. After a relevant
+   edit or failure, a previously green check no longer covers the current state.
+5. Follow any checkpoint/commit contract declared by the plan. Absent one, make
+   useful incremental checkpoints — especially before risky or long work —
+   without inventing a fixed commit count.
+6. Stop when the slice is done, or when it is blocked and you cannot proceed —
    and say which.
 
-Green gates here mean you have fast feedback, not that you are finished."""
+Focused checks mean fast feedback, not verification. Green gates here mean you
+have fast feedback, not that you are finished."""
 
 _OUTER_LOOP = """## The outer loop (authoritative)
 
@@ -196,6 +201,10 @@ and a judge scores that diff against this story's acceptance scenarios, which
 were snapshotted before you started. That verdict is the only one that counts.
 Your own assessment of success carries no weight, and nothing you write in your
 final message is read as a result.
+
+Required handoff gates and required merge-group checks remain outside your
+control, and judge evidence dependencies remain unchanged: a builder's report
+of success cannot substitute for a verdict.
 
 Do not weaken tests, skip gates, or narrow acceptance criteria to reach a green
 run. A diff that passes by deleting the check fails the outer loop."""

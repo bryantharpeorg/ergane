@@ -418,6 +418,10 @@ def test_inner_loop_is_stated_as_advisory_fast_feedback() -> None:
     assert "commit" in inner.lower()
     assert "gate" in inner.lower()
     assert "fast feedback" in inner.lower()
+    inner = " ".join(inner.lower().split())
+    assert "focused development checks" in inner
+    assert "complete declared handoff gates" in inner
+    assert "one commit per task" not in inner.lower()
 
 
 def test_outer_loop_is_stated_as_the_authoritative_verdict() -> None:
