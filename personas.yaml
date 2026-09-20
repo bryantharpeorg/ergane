@@ -22,7 +22,7 @@
 # the per-persona history blocks below carry the full lineage, and ergane.yaml
 # carries the rung table): every build rung rides the flat-rate Ollama gateway
 # on Zhipu — `glm-5.3-flash` (implementer), `glm-5.3` (closer, debugger) — and
-# every verdict is judged by Moonshot (`kimi-k3`). Architect and researcher
+# every verdict is judged by Moonshot (`kimi-k2.7-code`). Architect and researcher
 # stay on `ollama-cloud/deepseek-v4-flash`. Judge's fallback is null
 # deliberately — a judge outage is loud rather than same-family — and every
 # other non-subscription persona keeps `local/qwen3.6-27b`. `opus-closer`
@@ -371,7 +371,14 @@ judge:
   # The pre-2026-09-06 value was `local/qwen3.6-27b` and the risk it carried is
   # pre-existing, not introduced here; the ladder change is simply the moment
   # it was decided.
-  model: ollama-cloud/kimi-k3
+  # MOVED BACK TO KIMI K2.7 CODE ON 2026-09-20 (Bryan). K3 remained advertised
+  # by the gateway but had already shown the reasoning-budget failure named
+  # above: availability at /v1/models did not mean a bounded judge completion
+  # would return content. Before this change, `kimi-k2.7-code` passed the real
+  # known-bad-diff judge canary with a schema-valid FAIL verdict. Keep GLM 5.3
+  # on the closer/debugger rungs and DeepSeek V4 Flash on architect/researcher;
+  # Moonshot still judges Zhipu-authored work, so the lineage rule is unchanged.
+  model: ollama-cloud/kimi-k2.7-code
   fallback: null
   skills: [code-review]
   write_scope: read
