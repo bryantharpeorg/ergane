@@ -26,12 +26,12 @@ names the retained integration ordering and producer/consumer boundaries.
 
 ## Source and architecture: Approach and standards
 
-Five slices preserve existing mechanisms: pure binding inspection, receipt
-identity/storage, static capability checks, real builder integration, and scorer
-integration/readback. Use the standard library, existing SQLite, PyYAML and
-Temporal dependencies. No dependency, credential, model or live service is added
-by refinement or required by fixture tests. Target standards, test-first work,
-salvage and independent verification remain binding.
+Three slices preserve existing mechanisms: pure binding inspection, receipt
+identity/storage, and static capability checks. Real builder integration and
+scorer integration/readback remain assigned to spec 195. Use the standard library,
+existing SQLite, PyYAML and Temporal dependencies. No dependency, credential,
+model or live service is added by refinement or required by fixture tests. Target
+standards, test-first work, salvage and independent verification remain binding.
 
 Do not reinterpret launch receipts as authorization. A check establishes an
 observation under named inputs; existing mandate, credential owner and workflow
@@ -192,9 +192,9 @@ Expired/unavailable results cannot become permissions.
 ## Preserved checks: Size, verification and rollout
 
 Estimated total implementation plus compact proof: US1 20–35 KiB; US2 25–40 KiB;
-US3 30–45 KiB; 195-US4 40–55 KiB; 195-US5 30–50 KiB. These are estimates, not measured
-diffs. Split before dispatch if the resolved bound cannot accommodate the real
-source and meaningful evidence; do not compress tests or skip negative controls.
+US3 30–45 KiB. These are estimates, not measured diffs. Split before dispatch if
+the resolved bound cannot accommodate the real source and meaningful evidence; do
+not compress tests or skip negative controls.
 
 Use focused temporary-tree, journal, manifest/cache and actual caller tests,
 then complete declared handoff gates. Independent verification and merge-group
@@ -223,5 +223,5 @@ Use the current [interface review](../../docs/operator-release-2026-09-19/integr
 upgrade, explicit worker-refresh approval, policy activation and the final pilot
 separate from implementation landing. Rerun affected checks after relevant
 edits; complete handoff gates, independent review and merge-group checks remain
-required. Recheck implementation plus tests/evidence against the64KiB refusal
+required. Recheck implementation plus tests/evidence against the 64 KiB refusal
 bound before dispatch; do not shrink required assertions to fit.

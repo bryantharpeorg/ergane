@@ -227,5 +227,5 @@ Use the current [interface review](../../docs/operator-release-2026-09-19/integr
 upgrade, explicit worker-refresh approval, policy activation and the final pilot
 separate from implementation landing. Rerun affected checks after relevant
 edits; complete handoff gates, independent review and merge-group checks remain
-required. Recheck implementation plus tests/evidence against the64KiB refusal
+required. Recheck implementation plus tests/evidence against the 64 KiB refusal
 bound before dispatch; do not shrink required assertions to fit.
