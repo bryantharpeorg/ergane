@@ -39,6 +39,7 @@ from factory.spec.report import SpecFinding as _ValidateFinding
 from factory.spec.report import SpecValidation
 from factory.spec.anchors import _check_anchor_resolution, _check_symbol_anchors
 from factory.spec.evidence import _check_evidence
+from factory.spec.refinement import check_refinement_record
 from factory.spec.layers import (
     _candidate_graph,
     _check_fixes,
@@ -214,6 +215,21 @@ def validate_spec(
                 ),
             }
         )
+
+    refinement = check_refinement_record(
+        spec_dir,
+        graph=graph,
+        target_repo=target_repo,
+        specs_root=specs_root,
+        spec_text=spec_text,
+    )
+    findings.extend(
+        _ValidateFinding("refinement_record", refusal) for refusal in refinement.refusals
+    )
+    checked.append("refinement_record")
+    skipped.extend(
+        {"layer": "refinement_record", "reason": reason} for reason in refinement.skipped
+    )
 
     # 8. Sentinels that mark mandatory blanks (106-US3).
     #

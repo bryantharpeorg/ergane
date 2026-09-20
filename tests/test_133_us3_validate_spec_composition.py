@@ -259,7 +259,10 @@ def test_the_library_form_returns_the_typed_report_over_the_clean_trio() -> None
     assert report.refusals == []
     assert report.advisories == []
     assert [note.layer for note in report.information] == ["sentinel"]
-    assert [entry["layer"] for entry in report.skipped] == ["anchor_resolution"]
+    assert [entry["layer"] for entry in report.skipped] == [
+        "refinement_record",
+        "anchor_resolution",
+    ]
     assert report.judge_evidence is not None
     assert report.judge_evidence.all_provable is True
 
@@ -479,8 +482,9 @@ def test_the_checked_sequence_is_the_seeded_then_appended_order(
         "fixes",
         "prompt_assembly",
         "slice_coverage",
-        "slice_contention",
-        "sentinels",
+            "slice_contention",
+            "refinement_record",
+            "sentinels",
         "anchor_resolution",
         "symbol_anchors",
         "evidence",

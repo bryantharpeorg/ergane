@@ -55,6 +55,14 @@ ergane spec validate specs/072-a-stale-anchor-fails-validate-not-the-attempt \
 
 ### What the output means
 
+`spec validate` also reads an optional `## Refinement Record` in `plan.md`.
+Legacy trios without it get one skipped note and keep their existing
+eligibility; an opted-in record is checked for story coverage, safe existing
+references, declared write ownership, unresolved questions and the literal
+development/handoff/independent/release boundaries. The checker is read-only,
+does not execute declarations, and cannot approve semantics: a complete record
+is not evidence that an assertion, citation or command was correct.
+
 The command speaks in three registers, and they are not interchangeable:
 
 | register | prefix | reaches the exit code |

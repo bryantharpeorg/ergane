@@ -8,11 +8,16 @@
     "prompt_assembly",
     "slice_coverage",
     "slice_contention",
+    "refinement_record",
     "sentinels",
     "symbol_anchors",
     "evidence"
   ],
   "skipped": [
+    {
+      "layer": "refinement_record",
+      "reason": "legacy absence: refinement record not checked"
+    },
     {
       "layer": "anchor_resolution",
       "reason": "none of the cited paths exist under target repository <REPO_ROOT>/tests/fixtures/spec_validate/target-repo"
