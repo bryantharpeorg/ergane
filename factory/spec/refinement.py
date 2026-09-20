@@ -33,6 +33,10 @@ def _refusal(message: str) -> str:
     return f"refinement_record: {message}"
 
 
+def _fail(refusals: list[str], where: str, message: str) -> None:
+    refusals.append(_refusal(f"{where}: {message}" if where else message))
+
+
 class _StrictSafeLoader(yaml.SafeLoader):
     """SafeLoader that refuses anchors, aliases and tags."""
 
@@ -153,12 +157,12 @@ def _expected_stories(graph: WorkGraph | None) -> tuple[str, ...] | None:
 def _safe_target_path(
     target: Path, value: Any, where: str, refusals: list[str]
 ) -> Path | None:
-    if not isinstance(value, str) or not value or PurePosixPath(value).is_absolute() or "\\" in value:
-        refusals.append(_refusal(f"{where}: path must be a nonempty target-relative string"))
+    if not isinstance(value, str) or not value or "\x00" in value or "\\" in value or PurePosixPath(value).is_absolute():
+        _fail(refusals, where, "path must be a nonempty target-relative string")
         return None
     pure = PurePosixPath(value)
     if not pure.parts or any(part in {"", ".", ".."} for part in pure.parts):
-        refusals.append(_refusal(f"{where}: path must be target-relative and concrete"))
+        _fail(refusals, where, "path must be target-relative and concrete")
         return None
     return target / value
 
@@ -168,44 +172,67 @@ def _resolve_within(
 ) -> Path | None:
     try:
         resolved = candidate.resolve(strict=False)
-    except OSError as error:
-        refusals.append(_refusal(f"{where}: unsafe path: {error}"))
+    except (OSError, ValueError, RuntimeError) as error:
+        _fail(refusals, where, f"unsafe path: {error}")
         return None
     target_root = target.resolve()
     try:
         resolved.relative_to(target_root)
     except ValueError:
-        refusals.append(_refusal(f"{where}: path resolves outside the target repository"))
+        _fail(refusals, where, "path resolves outside the target repository")
         return None
     return resolved
 
 
 def _require_string_list(value: Any, where: str, refusals: list[str]) -> None:
     if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
-        refusals.append(_refusal(f"{where}: must be a list of nonempty strings"))
+        _fail(refusals, where, "must be a list of nonempty strings")
+
+
+def _nonempty_strings(value: Any) -> bool:
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(item, str) and item.strip() for item in value)
+    )
+
+
+def _exact_keys(
+    value: Any, required: set[str], optional: set[str], where: str, refusals: list[str]
+) -> bool:
+    if not isinstance(value, dict):
+        _fail(refusals, where, "must be a mapping")
+        return False
+    keys = set(value)
+    missing, unknown = sorted(required - keys), sorted(keys - required - optional)
+    if missing:
+        _fail(refusals, where, f"missing keys {', '.join(missing)}")
+    if unknown:
+        _fail(refusals, where, f"unsupported keys {', '.join(unknown)}")
+    return not missing and not unknown
 
 
 def _validate_test_entry(entry: Any, where: str, refusals: list[str]) -> None:
-    if not isinstance(entry, dict):
-        refusals.append(_refusal(f"{where}: must be a mapping"))
-        return
     required = {"path", "status", "disposition", "assertion", "decision"}
-    if set(entry) != required:
-        refusals.append(_refusal(f"{where}: keys must be exactly {', '.join(sorted(required))}"))
+    if not _exact_keys(entry, required, set(), where, refusals):
         return
     for field in ("path", "assertion", "decision"):
         if not isinstance(entry[field], str) or not entry[field].strip():
-            refusals.append(_refusal(f"{where}.{field}: must be a nonempty string"))
+            _fail(refusals, f"{where}.{field}", "must be a nonempty string")
     if entry["status"] not in {"existing", "new"}:
-        refusals.append(_refusal(f"{where}.status: must be 'existing' or 'new'"))
+        _fail(refusals, f"{where}.status", "must be 'existing' or 'new'")
     if entry["disposition"] not in {"preserve", "replace", "add"}:
-        refusals.append(_refusal(f"{where}.disposition: must be 'preserve', 'replace', or 'add'"))
+        _fail(refusals, f"{where}.disposition", "must be 'preserve', 'replace', or 'add'")
     if entry["status"] == "new" and entry["disposition"] != "add":
-        refusals.append(_refusal(f"{where}.disposition: a new test must pair with 'add'"))
+        _fail(refusals, f"{where}.disposition", "a new test must pair with 'add'")
     if entry["status"] == "existing" and entry["disposition"] not in {"preserve", "replace"}:
-        refusals.append(_refusal(f"{where}.disposition: an existing test must pair with 'preserve' or 'replace'"))
+        _fail(
+            refusals,
+            f"{where}.disposition",
+            "an existing test must pair with 'preserve' or 'replace'",
+        )
     if entry["disposition"] == "replace" and not (isinstance(entry["assertion"], str) and entry["assertion"].strip()):
-        refusals.append(_refusal(f"{where}.assertion: a replacement requires a replacement assertion"))
+        _fail(refusals, f"{where}.assertion", "a replacement requires a replacement assertion")
 
 
 def _validate_story(
@@ -215,22 +242,13 @@ def _validate_story(
         "tests", "preserved_behavior", "checks", "writes", "shared_writes", "open_questions"
     }
     optional = {"no_test_change_reason", "no_write_reason"}
-    if not isinstance(story, dict):
-        refusals.append(_refusal(f"{where}: must be a mapping"))
-        return [], []
-    unknown = set(story) - required - optional
-    if unknown:
-        refusals.append(_refusal(f"{where}: unsupported keys {', '.join(sorted(unknown))}"))
-        return [], []
-    missing = required - set(story)
-    if missing:
-        refusals.append(_refusal(f"{where}: missing keys {', '.join(sorted(missing))}"))
+    if not _exact_keys(story, required, optional, where, refusals):
         return [], []
 
     test_paths: list[str] = []
     tests = story["tests"]
     if not isinstance(tests, list):
-        refusals.append(_refusal(f"{where}.tests: must be a list"))
+        _fail(refusals, f"{where}.tests", "must be a list")
         tests = []
     else:
         for index, entry in enumerate(tests):
@@ -242,39 +260,35 @@ def _validate_story(
                 )
     no_tests = story.get("no_test_change_reason", "")
     if not isinstance(no_tests, str):
-        refusals.append(_refusal(f"{where}.no_test_change_reason: must be a string"))
+        _fail(refusals, f"{where}.no_test_change_reason", "must be a string")
         no_tests = ""
     if not tests and not no_tests.strip():
-        refusals.append(_refusal(f"{where}.tests: empty list requires a nonempty no_test_change_reason"))
+        _fail(refusals, f"{where}.tests", "empty list requires a nonempty no_test_change_reason")
     if tests and no_tests.strip():
-        refusals.append(_refusal(f"{where}.no_test_change_reason: must be empty when tests are declared"))
+        _fail(refusals, f"{where}.no_test_change_reason", "must be empty when tests are declared")
 
     behavior = story["preserved_behavior"]
-    if not isinstance(behavior, list) or not behavior or any(not isinstance(item, str) or not item.strip() for item in behavior):
-        refusals.append(_refusal(f"{where}.preserved_behavior: must be a nonempty list of nonempty strings"))
+    if not _nonempty_strings(behavior):
+        _fail(refusals, f"{where}.preserved_behavior", "must be a nonempty list of nonempty strings")
 
     checks = story["checks"]
     if not isinstance(checks, dict):
-        refusals.append(_refusal(f"{where}.checks: must be a mapping"))
+        _fail(refusals, f"{where}.checks", "must be a mapping")
         checks = {}
-    if set(checks) != {"development", "handoff", "independent", "release"}:
-        refusals.append(_refusal(f"{where}.checks: keys must be exactly development, handoff, independent, release"))
-    else:
-        development = checks["development"]
-        if not isinstance(development, list) or not development or any(not isinstance(item, str) or not item.strip() for item in development):
-            refusals.append(_refusal(f"{where}.checks.development: must be a nonempty list of nonempty strings"))
+    elif _exact_keys(checks, {"development", "handoff", "independent", "release"}, set(), f"{where}.checks", refusals):
+        if not _nonempty_strings(checks["development"]):
+            _fail(refusals, f"{where}.checks.development", "must be a nonempty list of nonempty strings")
         if checks["handoff"] != "declared_gates":
-            refusals.append(_refusal(f"{where}.checks.handoff: must be literal 'declared_gates'; a development subset is not the handoff boundary"))
+            _fail(refusals, f"{where}.checks.handoff", "must be literal 'declared_gates'; a development subset is not the handoff boundary")
         if checks["independent"] != "declared_pipeline":
-            refusals.append(_refusal(f"{where}.checks.independent: must be literal 'declared_pipeline'"))
-        release = checks["release"]
-        if not isinstance(release, list) or not release or any(not isinstance(item, str) or not item.strip() for item in release):
-            refusals.append(_refusal(f"{where}.checks.release: must be a nonempty list of nonempty strings"))
+            _fail(refusals, f"{where}.checks.independent", "must be literal 'declared_pipeline'")
+        if not _nonempty_strings(checks["release"]):
+            _fail(refusals, f"{where}.checks.release", "must be a nonempty list of nonempty strings")
 
     write_paths: list[str] = []
     writes = story["writes"]
     if not isinstance(writes, list) or any(not isinstance(item, str) for item in writes):
-        refusals.append(_refusal(f"{where}.writes: must be a list of target-relative strings"))
+        _fail(refusals, f"{where}.writes", "must be a list of target-relative strings")
     else:
         write_paths = writes
         for index, path in enumerate(writes):
@@ -283,55 +297,46 @@ def _validate_story(
                 _resolve_within(target, candidate, f"{where}.writes[{index}]", refusals)
     no_writes = story.get("no_write_reason", "")
     if not isinstance(no_writes, str):
-        refusals.append(_refusal(f"{where}.no_write_reason: must be a string"))
+        _fail(refusals, f"{where}.no_write_reason", "must be a string")
         no_writes = ""
     if not writes and not no_writes.strip():
-        refusals.append(_refusal(f"{where}.writes: empty list requires a nonempty no_write_reason"))
+        _fail(refusals, f"{where}.writes", "empty list requires a nonempty no_write_reason")
     if writes and no_writes.strip():
-        refusals.append(_refusal(f"{where}.no_write_reason: must be empty when writes are declared"))
+        _fail(refusals, f"{where}.no_write_reason", "must be empty when writes are declared")
 
     shared = story["shared_writes"]
     if not isinstance(shared, list):
-        refusals.append(_refusal(f"{where}.shared_writes: must be a list"))
+        _fail(refusals, f"{where}.shared_writes", "must be a list")
         shared = []
     for index, entry in enumerate(shared):
         _validate_shared_write(entry, f"{where}.shared_writes[{index}]", target, refusals)
 
     questions = story["open_questions"]
     if not isinstance(questions, list) or any(not isinstance(item, str) or not item.strip() for item in questions):
-        refusals.append(_refusal(f"{where}.open_questions: must be a list of nonempty strings"))
+        _fail(refusals, f"{where}.open_questions", "must be a list of nonempty strings")
         questions = []
     if questions:
         redacted = "; ".join(_redact(item) for item in questions[:4])
-        refusals.append(
-            _refusal(
-                f"{where}.open_questions: unresolved questions remain "
-                f"(redacted: {redacted})"
-            )
-        )
+        _fail(refusals, f"{where}.open_questions", f"unresolved questions remain (redacted: {redacted})")
     return test_paths, write_paths
 
 
 def _validate_shared_write(
     entry: Any, where: str, target: Path, refusals: list[str]
 ) -> None:
-    if not isinstance(entry, dict):
-        refusals.append(_refusal(f"{where}: must be a mapping"))
-        return
     required = {"path", "other_spec", "other_story", "disposition", "reason"}
-    if set(entry) != required:
-        refusals.append(_refusal(f"{where}: keys must be exactly {', '.join(sorted(required))}"))
+    if not _exact_keys(entry, required, set(), where, refusals):
         return
     for field in ("other_spec", "other_story", "reason"):
         if not isinstance(entry[field], str) or not entry[field].strip():
-            refusals.append(_refusal(f"{where}.{field}: must be a nonempty string"))
+            _fail(refusals, f"{where}.{field}", "must be a nonempty string")
     candidate = _safe_target_path(target, entry.get("path"), f"{where}.path", refusals)
     if candidate is not None:
         _resolve_within(target, candidate, f"{where}.path", refusals)
     if entry.get("disposition") not in {"merge_order", "integration_owner", "concurrent"}:
-        refusals.append(_refusal(f"{where}.disposition: must be 'merge_order', 'integration_owner', or 'concurrent'"))
+        _fail(refusals, f"{where}.disposition", "must be 'merge_order', 'integration_owner', or 'concurrent'")
     if isinstance(entry.get("reason"), str) and not entry["reason"].strip():
-        refusals.append(_refusal(f"{where}.reason: must be nonempty"))
+        _fail(refusals, f"{where}.reason", "must be nonempty")
 
 
 def _redact(value: str) -> str:
@@ -343,7 +348,7 @@ def _redact(value: str) -> str:
 
 def _resolve_revision(target: Path, revision: Any, where: str, refusals: list[str]) -> None:
     if not isinstance(revision, str) or not revision.strip():
-        refusals.append(_refusal(f"{where}: reviewed_revision must be a nonempty string"))
+        _fail(refusals, where, "reviewed_revision must be a nonempty string")
         return
     command = [
         "git", "-C", str(target), "rev-parse", "--verify", "--end-of-options",
@@ -358,10 +363,10 @@ def _resolve_revision(target: Path, revision: Any, where: str, refusals: list[st
     try:
         completed = subprocess.run(command, env=env, check=False, capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError) as error:
-        refusals.append(_refusal(f"{where}: reviewed_revision could not be resolved locally: {error}"))
+        _fail(refusals, where, f"reviewed_revision could not be resolved locally: {error}")
         return
     if completed.returncode != 0:
-        refusals.append(_refusal(f"{where}: reviewed_revision {revision!r} does not resolve locally in the target repository"))
+        _fail(refusals, where, f"reviewed_revision {revision!r} does not resolve locally in the target repository")
 
 
 def _dependencies(spec_text: str) -> set[str] | None:
@@ -417,18 +422,17 @@ def check_refinement_record(
     expected = _expected_stories(graph)
     stories = record.get("stories")
     if set(record) != {"version", "reviewed_revision", "stories"}:
-        unknown = set(record) - {"version", "reviewed_revision", "stories"}
-        missing = {"version", "reviewed_revision", "stories"} - set(record)
-        where = "record"
-        if missing:
-            where += f": missing keys {', '.join(sorted(missing))}"
-        if unknown:
-            where += f": unsupported keys {', '.join(sorted(unknown))}"
-        refusals.append(_refusal(where))
+        _exact_keys(
+            record,
+            {"version", "reviewed_revision", "stories"},
+            set(),
+            "record",
+            refusals,
+        )
     if record.get("version") != 1 or isinstance(record.get("version"), bool):
-        refusals.append(_refusal("record.version: unsupported version; version must be integer 1"))
+        _fail(refusals, "record.version", "unsupported version; version must be integer 1")
     if not isinstance(stories, dict):
-        refusals.append(_refusal("record.stories: must be a mapping"))
+        _fail(refusals, "record.stories", "must be a mapping")
         stories = {}
     if expected is not None:
         checked.append("coverage")
@@ -469,11 +473,7 @@ def check_refinement_record(
                         if resolved is None:
                             continue
                         if not resolved.is_file():
-                            refusals.append(
-                                _refusal(
-                                    f"{where}: existing reference must resolve to a regular file"
-                                )
-                            )
+                            _fail(refusals, where, "existing reference must resolve to a regular file")
         else:
             skipped.append("references: record stories are malformed; references not checked")
     else:
@@ -489,11 +489,7 @@ def check_refinement_record(
                     continue
                 where = f"{story_key}.shared_writes[{index}]"
                 if entry["path"] not in paths:
-                    refusals.append(
-                        _refusal(
-                            f"{where}: path is not declared in {story_key}.writes; a shared write cannot be unowned"
-                        )
-                    )
+                    _fail(refusals, where, f"path is not declared in {story_key}.writes; a shared write cannot be unowned")
                 _check_disposition(
                     spec_dir, graph, specs_root, story_key, entry, where, refusals, skipped
                 )
@@ -526,11 +522,11 @@ def _check_disposition(
     if not isinstance(other_spec, str) or not isinstance(other_story, str):
         return
     if "/" in other_spec or other_spec in {"", ".", ".."}:
-        refusals.append(_refusal(f"{where}.other_spec: path must be target-relative and concrete"))
+        _fail(refusals, f"{where}.other_spec", "path must be target-relative and concrete")
         return
     if other_spec == graph.epic_id:
         if other_story not in graph.nodes and other_story.lower() not in {node.id for node in graph.nodes}:
-            refusals.append(_refusal(f"{where}.other_story: {other_story} is not declared in this spec"))
+            _fail(refusals, f"{where}.other_story", f"{other_story} is not declared in this spec")
             return
         other_id = other_story.lower()
         if disposition == "merge_order":
@@ -541,20 +537,20 @@ def _check_disposition(
                 (node.depends_on_merged for node in graph.nodes if node.id == other_id), []
             )
             if not has_edge:
-                refusals.append(_refusal(f"{where}: disposition merge_order has no corresponding merge edge in the derived graph"))
+                _fail(refusals, where, "disposition merge_order has no corresponding merge edge in the derived graph")
         elif disposition == "concurrent":
             spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8")
             declared = _concurrent_declarations(spec_text)
             one = other_story in declared.get(story_key, ())
             both = story_key in declared.get(other_story, ())
             if not (one and both):
-                refusals.append(_refusal(f"{where}: disposition concurrent requires matching concurrent_with declarations and a record reason"))
+                _fail(refusals, where, "disposition concurrent requires matching concurrent_with declarations and a record reason")
         elif disposition == "integration_owner":
             spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8")
             tasks_text = (spec_dir / "tasks.md").read_text(encoding="utf-8")
             writers = _writers_for_path(graph, tasks_text, entry["path"])
             if len(writers) != 1:
-                refusals.append(_refusal(f"{where}: integration_owner requires exactly one story to declare the shared-file write"))
+                _fail(refusals, where, "integration_owner requires exactly one story to declare the shared-file write")
         return
 
     other_dir = specs_root / other_spec
@@ -568,14 +564,10 @@ def _check_disposition(
         other_text = ""
     declared = _spec_stories(other_text)
     if other_story not in declared:
-        refusals.append(_refusal(f"{where}.other_story: {other_story} is not declared in {other_spec}"))
+        _fail(refusals, f"{where}.other_story", f"{other_story} is not declared in {other_spec}")
         return
     if disposition == "concurrent":
-        refusals.append(
-                _refusal(
-                    f"{where}: cross-spec concurrency is advisory only and must be resolved by final release ownership"
-                )
-            )
+        _fail(refusals, where, "cross-spec concurrency is advisory only and must be resolved by final release ownership")
         return
     dependencies = _dependencies((spec_dir / "spec.md").read_text(encoding="utf-8"))
     if dependencies is None:
@@ -583,11 +575,7 @@ def _check_disposition(
             f"cross-spec landing prerequisite {other_spec} unavailable; frontmatter not checked"
         )
     elif other_spec not in dependencies:
-        refusals.append(
-            _refusal(
-                f"{where}: {graph.epic_id} does not declare {other_spec} in depends_on_landed"
-            )
-        )
+        _fail(refusals, where, f"{graph.epic_id} does not declare {other_spec} in depends_on_landed")
 
 
 def _concurrent_declarations(spec_text: str) -> dict[str, set[str]]:

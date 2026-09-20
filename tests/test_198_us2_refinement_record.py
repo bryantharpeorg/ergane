@@ -136,6 +136,14 @@ def _trio(
     return spec_dir
 
 
+def _write_record(spec_dir: Path, record: Any, sections: int = 1) -> None:
+    rendered = record if isinstance(record, str) else yaml.safe_dump(record, sort_keys=False)
+    (spec_dir / "plan.md").write_text(
+        "# Plan\n\n" + RECORD_SECTION.format(record=rendered) * sections,
+        encoding="utf-8",
+    )
+
+
 def _target(root: Path, name: str = "target") -> Path:
     repo = root / name
     repo.mkdir(parents=True, exist_ok=True)
@@ -289,12 +297,22 @@ def test_parser_refuses_unsupported_yaml_shapes(tmp_path, yaml_text, expected):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
     spec_dir = _trio(specs_root)
-    (spec_dir / "plan.md").write_text("# Plan\n\n" + RECORD_SECTION.format(record=yaml_text), encoding="utf-8")
+    _write_record(spec_dir, yaml_text)
     graph = _derive(spec_dir, target, specs_root)
     report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
     assert len(report.refusals) == 1
     assert expected in report.refusals[0]
     assert "US1" not in report.refusals[0]
+
+
+def test_duplicate_record_sections_are_refused(tmp_path):
+    target = _target(tmp_path)
+    specs_root = tmp_path / "specs"
+    spec_dir = _trio(specs_root)
+    graph = _derive(spec_dir, target, specs_root)
+    _write_record(spec_dir, _pair(), sections=2)
+    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
+    assert "more than one '## Refinement Record' section" in report.refusals[0]
 
 
 @pytest.mark.parametrize(
@@ -305,7 +323,7 @@ def test_parser_refuses_bounds(tmp_path, yaml_text, expected):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
     spec_dir = _trio(specs_root)
-    (spec_dir / "plan.md").write_text("# Plan\n\n" + RECORD_SECTION.format(record=yaml_text), encoding="utf-8")
+    _write_record(spec_dir, yaml_text)
     graph = _derive(spec_dir, target, specs_root)
     report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
     assert len(report.refusals) == 1
@@ -345,12 +363,24 @@ def test_reference_and_decision_refusals_accumulate(tmp_path, mutation, expected
     assert expected in report.refusals[0]
 
 
-def test_handoff_cannot_be_development_subset(tmp_path):
+def test_independent_refusals_accumulate_by_owner(tmp_path):
     record = _pair()
-    record["stories"]["US1"]["checks"]["handoff"] = "development-only"
+    story = record["stories"]["US1"]
+    story["tests"][0]["path"] = "../outside.py"
+    story["open_questions"] = ["Which product behavior wins?"]
+    report = _checked(tmp_path, record)[4]
+    assert len(report.refusals) >= 2
+    assert "US1.tests[0].path" in report.refusals[0]
+    assert "US1.open_questions" in report.refusals[1]
+
+
+@pytest.mark.parametrize("field", ["handoff", "independent"])
+def test_verification_boundaries_cannot_be_development_subsets(tmp_path, field):
+    record = _pair()
+    record["stories"]["US1"]["checks"][field] = "development-only"
     _, _, _, _, report = _checked(tmp_path, record)
-    assert "US1.checks.handoff" in report.refusals[0]
-    assert "declared_gates" in report.refusals[0]
+    assert f"US1.checks.{field}" in report.refusals[0]
+    assert "declared_" in report.refusals[0]
 
 
 def test_unsafe_write_reference_is_refused(tmp_path):
@@ -408,10 +438,7 @@ def test_dispatch_preflight_refuses_invalid_record(tmp_path, monkeypatch):
     report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
     assert report.verdict == "pass"
     record["stories"]["US1"]["open_questions"] = ["Changed after validation"]
-    (spec_dir / "plan.md").write_text(
-        "# Plan\n\n" + RECORD_SECTION.format(record=yaml.safe_dump(record, sort_keys=False)),
-        encoding="utf-8",
-    )
+    _write_record(spec_dir, record)
     findings = prompt_assembly_preflight(graph, spec_dir)
     assert [finding.check for finding in findings] == ["refinement-record"]
     assert findings[0].transport is False
@@ -436,10 +463,7 @@ def test_direct_build_preflight_refuses_after_changed_record(tmp_path, monkeypat
     graph = _derive(spec_dir, target, specs_root)
     assert validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root)).verdict == "pass"
     record["stories"]["US1"]["open_questions"] = ["changed after validation"]
-    (spec_dir / "plan.md").write_text(
-        "# Plan\n\n" + RECORD_SECTION.format(record=yaml.safe_dump(record, sort_keys=False)),
-        encoding="utf-8",
-    )
+    _write_record(spec_dir, record)
 
     async def reject_attempt(*args: Any, **kwargs: Any):
         raise AssertionError("attempt start was reached")
@@ -471,10 +495,7 @@ def test_roadmap_preflight_refuses_after_changed_record(tmp_path):
     record["stories"]["US1"]["tests"][0]["path"] = "tests/changed-after-validation.py"
     record["stories"]["US1"]["tests"][0]["status"] = "existing"
     record["stories"]["US1"]["tests"][0]["disposition"] = "preserve"
-    (spec_dir / "plan.md").write_text(
-        "# Plan\n\n" + RECORD_SECTION.format(record=yaml.safe_dump(record, sort_keys=False)),
-        encoding="utf-8",
-    )
+    _write_record(spec_dir, record)
 
     from types import SimpleNamespace
     from factory.activities import roadmap_activities
@@ -501,16 +522,14 @@ def test_roadmap_preflight_refuses_after_changed_record(tmp_path):
 
 
 def test_pass_edge_is_not_merge_order(tmp_path):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
     paths = {"US1": "factory/shared.py", "US2": "factory/shared.py"}
     record = _pair("factory/shared.py", "factory/shared.py")
     record["stories"]["US1"]["shared_writes"] = [_shared_write("factory/shared.py")]
-    spec_dir = _trio(specs_root, record=record, paths=paths)
-    spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8").replace(
+    target, specs_root, spec_dir, _, _ = _checked(tmp_path, record, paths=paths)
+    spec_path = spec_dir / "spec.md"
+    spec_path.write_text(spec_path.read_text(encoding="utf-8").replace(
         "US2:\n  depends_on: []", "US2:\n  depends_on: [US1]"
-    )
-    (spec_dir / "spec.md").write_text(spec_text, encoding="utf-8")
+    ), encoding="utf-8")
     graph = _derive(spec_dir, target, specs_root)
     assert graph.inferred_edges == []
     report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
@@ -518,90 +537,69 @@ def test_pass_edge_is_not_merge_order(tmp_path):
 
 
 def test_single_integration_writer_is_accepted(tmp_path):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
     paths = {"US1": "factory/shared.py", "US2": "factory/integration-input.py"}
     record = _pair("factory/shared.py", "factory/integration-input.py")
     record["stories"]["US1"]["shared_writes"] = [_shared_write("factory/shared.py", disposition="integration_owner")]
-    spec_dir = _trio(specs_root, record=record, paths=paths)
-    graph = _derive(spec_dir, target, specs_root)
-    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
-    assert report.refusals == ()
+    assert _checked(tmp_path, record, paths=paths)[4].refusals == ()
 
 
 def test_justified_concurrency_requires_matching_declarations(tmp_path):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
     paths = {"US1": "factory/shared.py", "US2": "factory/shared.py"}
     record = _pair("factory/shared.py", "factory/shared.py")
     record["stories"]["US1"]["shared_writes"] = [{
         "path": "factory/shared.py", "other_spec": "001-refinement", "other_story": "US2",
         "disposition": "concurrent", "reason": "writes are disjoint sections",
     }]
-    spec_dir = _trio(specs_root, record=record, paths=paths)
-    spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8")
-    spec_text = spec_text.replace(
+    target, specs_root, spec_dir, graph, initial = _checked(tmp_path, record, paths=paths)
+    assert initial.refusals and "matching concurrent_with declarations" in initial.refusals[0]
+    spec_path = spec_dir / "spec.md"
+    spec_path.write_text(spec_path.read_text(encoding="utf-8").replace(
         "US1:\n  depends_on: []", "US1:\n  depends_on: []\n  concurrent_with: [US2]"
     ).replace(
         "US2:\n  depends_on: []", "US2:\n  depends_on: []\n  concurrent_with: [US1]"
-    )
-    (spec_dir / "spec.md").write_text(spec_text, encoding="utf-8")
+    ), encoding="utf-8")
     graph = _derive(spec_dir, target, specs_root)
     assert graph.inferred_edges == []
-    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
-    assert report.refusals == ()
+    assert check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root).refusals == ()
 
 
 def test_cross_spec_merge_order_requires_declared_prerequisite(tmp_path):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
     record = _pair()
     record["stories"]["US1"]["shared_writes"] = [{
         "path": "factory/one.py", "other_spec": "002-other", "other_story": "US1",
         "disposition": "merge_order", "reason": "the other spec lands first",
     }]
-    spec_dir = _trio(specs_root, record=record)
+    target, specs_root, spec_dir, graph, report = _checked(tmp_path, record)
     other = specs_root / "002-other"
     other.mkdir()
     (other / "spec.md").write_text(_spec_body(stories=(1,)), encoding="utf-8")
-    graph = _derive(spec_dir, target, specs_root)
     report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
     assert "001-refinement does not declare 002-other in depends_on_landed" in report.refusals[0]
-    (spec_dir / "spec.md").write_text(
-        (spec_dir / "spec.md").read_text(encoding="utf-8").replace(
-            "state: draft", "state: draft\ndepends_on_landed: [002-other]"
-        ),
-        encoding="utf-8",
-    )
+    spec_path = spec_dir / "spec.md"
+    spec_path.write_text(spec_path.read_text(encoding="utf-8").replace(
+        "state: draft", "state: draft\ndepends_on_landed: [002-other]"
+    ), encoding="utf-8")
     graph = _derive(spec_dir, target, specs_root)
     assert check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root).refusals == ()
 
 
 def test_unsafe_cross_spec_writer_is_refused(tmp_path):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
     record = _pair()
     record["stories"]["US1"]["shared_writes"] = [{
         "path": "factory/one.py", "other_spec": "../target", "other_story": "US1",
         "disposition": "merge_order", "reason": "unsafe directory escape",
     }]
-    spec_dir = _trio(specs_root, record=record)
-    graph = _derive(spec_dir, target, specs_root)
-    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
+    report = _checked(tmp_path, record)[4]
     assert "other_spec: path must be target-relative and concrete" in report.refusals[0]
 
 
 def test_structurally_complete_contradiction_is_not_semantic_approval(tmp_path):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
     record = _pair()
     record["stories"]["US1"]["tests"][0]["status"] = "existing"
     record["stories"]["US1"]["tests"][0]["disposition"] = "replace"
     record["stories"]["US1"]["tests"][0]["assertion"] = "the old behavior remains exactly as before"
     record["stories"]["US1"]["preserved_behavior"] = ["the old behavior remains exactly as before"]
-    spec_dir = _trio(specs_root, record=record)
-    graph = _derive(spec_dir, target, specs_root)
-    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
+    report = _checked(tmp_path, record)[4]
     assert report.refusals == ()
     assert report.checked == ("coverage", "references", "contention")
     assert "semantic correctness not reviewed" in report.skipped[0]

@@ -1,9 +1,13 @@
 # US2 validation
 
-7cfa628139718fe79b13624b1f157d01c166c994
+source: 7cfa628139718fe79b13624b1f157d01c166c994
 
-spec: 9902dd3976d966783847ab96fe432702ca5f3ff768c86ddf189621224205cb1d unchanged
+spec before/after: 9902dd3976d966783847ab96fe432702ca5f3ff768c86ddf189621224205cb1d
 
-target: d7dd6ce1904d8b4d6a04246af95395cb68c63aa741b4ba4f3d0317cd9d928249 unchanged
+target before/after: ea7bf1c6bb9261ee422c6f1e194b73e1f07f81054e71db3f94636af4919d2905
 
-Focused: 37 passed. Full: 7077 passed, 58 skipped.
+Focused (`uv run pytest -q tests/test_198_us2_refinement_record.py tests/test_133_us3_validate_spec_composition.py tests/test_133_us9_verb_renders_the_composition.py tests/test_prompt_assembly.py tests/test_slice_coverage.py`):
+86 passed in 1.63s
+
+Full (`uv run pytest -q`):
+7080 passed, 58 skipped, 21 warnings in 834.22s (0:13:54)
