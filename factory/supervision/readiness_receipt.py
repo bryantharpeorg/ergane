@@ -1,0 +1,487 @@
+"""Immutable readiness observations and their receipt contract."""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import asdict, dataclass, fields, replace
+from pathlib import Path
+from typing import Any
+
+RECEIPT_SCHEMA_VERSION = 1
+RECEIPT_SIZE_LIMIT = 128 * 1024
+CHECK_COUNT_LIMIT = 128
+REASON_LIMIT_BYTES = 1024
+SCOPES = ("preliminary", "execution")
+CHECK_STATUSES = ("satisfied", "mismatch", "unavailable", "not_applicable")
+ROLES = ("builder", "judge", "operator agent", "supervisor")
+
+
+class ReceiptValidationError(ValueError):
+    """A receipt does not satisfy the immutable schema contract."""
+
+
+@dataclass(frozen=True)
+class ReceiptValue:
+    """One known value with its source, or one unavailable value's reason."""
+
+    value: str | int | float | bool | None
+    source: str | None
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class PolicyValue:
+    """A resolved policy value, deliberately separate from estimates."""
+
+    name: str
+    value: str | int | float | bool
+    source: str
+
+
+@dataclass(frozen=True)
+class RefinementEstimate:
+    """A separately labelled estimate; absence is a reason, not zero."""
+
+    estimated_bytes: int | None
+    source: str | None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class HostIdentity:
+    observed_host_id: str
+    boot_identity: ReceiptValue
+    deployment_identity: ReceiptValue
+
+
+@dataclass(frozen=True)
+class TargetIdentity:
+    target: str
+    base_revision: ReceiptValue
+    spec_revision: ReceiptValue
+
+
+@dataclass(frozen=True)
+class RunnerIdentity:
+    role: str
+    runner: str
+    backend: str | None
+    model: str | None
+    route: str
+    reasoning_effort: str | None
+
+
+@dataclass(frozen=True)
+class ExecutionIdentity:
+    invocation_id: str
+    workflow_id: str
+    run_id: str
+    node_id: str
+    activity_delivery_id: str
+
+
+@dataclass(frozen=True)
+class JudgeIdentity:
+    scoring_job_id: str
+    candidate_fingerprint: str
+    criteria_fingerprint: str
+
+
+@dataclass(frozen=True)
+class PolicyProvenance:
+    policy_version: ReceiptValue
+    manifest_fingerprint: ReceiptValue
+    standards_fingerprint: ReceiptValue
+    resolved_values: tuple[PolicyValue, ...]
+    common_uncertainty: ReceiptValue
+
+
+@dataclass(frozen=True)
+class CheckRecord:
+    check_id: str
+    status: str
+    reason: str
+    observation_time: str | None = None
+    expiry_time: str | None = None
+
+
+@dataclass(frozen=True)
+class Receipt:
+    """The complete version-1 readiness observation."""
+
+    receipt_id: str
+    schema_version: int
+    observation_time: str
+    scope: str
+    host: HostIdentity
+    target: TargetIdentity
+    runner: RunnerIdentity
+    execution: ExecutionIdentity | None
+    judge: JudgeIdentity | None
+    bindings: tuple[tuple[str, str], ...]
+    policy: PolicyProvenance
+    checks: tuple[CheckRecord, ...]
+    diff_bound: ReceiptValue
+    refinement_estimate: RefinementEstimate | None
+
+
+_SECRET_HINT_RE = re.compile(
+    r"(?i)\b(api[-_ ]?key|authorization|password|credential|bearer|token)\b"
+)
+_FINGERPRINT_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+_PROMPT_RE = re.compile(r"(?i)\b(?:raw\s+)?prompt\b[^\n]*")
+
+
+def unavailable(reason: str) -> ReceiptValue:
+    return ReceiptValue(value=None, source=None, reason=reason)
+
+
+def redact_reason(reason: str) -> str:
+    """Remove credential, authentication, prompt, and command-argument content."""
+
+    if _SECRET_HINT_RE.search(reason):
+        return "[REDACTED CREDENTIAL EVIDENCE]"
+    return _PROMPT_RE.sub("[REDACTED PROMPT]", reason)
+
+
+def _require_text(name: str, value: object) -> str:
+    if not isinstance(value, str) or not value:
+        raise ReceiptValidationError(f"{name} is absent")
+    return value
+
+
+def _reject_secret_text(name: str, value: str) -> str:
+    if _SECRET_HINT_RE.search(value) or _PROMPT_RE.search(value):
+        raise ReceiptValidationError(f"{name} contains credential or prompt evidence")
+    return value
+
+
+def _validate_value(name: str, value: ReceiptValue) -> ReceiptValue:
+    if not isinstance(value, ReceiptValue):
+        raise ReceiptValidationError(f"{name} is not a receipt value")
+    if value.value is not None:
+        if not isinstance(value.source, str) or not value.source:
+            raise ReceiptValidationError(f"{name} has no source")
+        if value.reason is not None:
+            raise ReceiptValidationError(f"{name} mixes known and unavailable evidence")
+        if not isinstance(value.value, (str, int, float, bool)):
+            raise ReceiptValidationError(f"{name} has an unsupported value type")
+        if isinstance(value.value, str):
+            _reject_secret_text(f"{name} value", value.value)
+        _reject_secret_text(f"{name} source", value.source)
+        return value
+    if value.source is not None or not isinstance(value.reason, str) or not value.reason:
+        raise ReceiptValidationError(f"{name} unavailable value has no reason")
+    return value
+
+
+def _validate_policy_values(values: tuple[PolicyValue, ...]) -> tuple[PolicyValue, ...]:
+    names: set[str] = set()
+    for value in values:
+        if not isinstance(value, PolicyValue):
+            raise ReceiptValidationError("policy value is not a PolicyValue")
+        _reject_secret_text(
+            f"policy value {value.name} name",
+            _require_text(f"policy value {value.name} name", value.name),
+        )
+        _reject_secret_text(
+            f"policy value {value.name} source",
+            _require_text(f"policy value {value.name} source", value.source),
+        )
+        if not isinstance(value.value, (str, int, float, bool)):
+            raise ReceiptValidationError(
+                f"policy value {value.name} has an unsupported value type"
+            )
+        if isinstance(value.value, str):
+            _reject_secret_text(f"policy value {value.name} value", value.value)
+        if value.name in names:
+            raise ReceiptValidationError(f"duplicate policy value {value.name}")
+        names.add(value.name)
+    return values
+
+
+def _validate_bindings(values: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    names: set[str] = set()
+    for name, value in values:
+        _reject_secret_text(
+            f"binding {name} name", _require_text(f"binding {name} name", name)
+        )
+        _reject_secret_text(
+            f"binding {name} value", _require_text(f"binding {name} value", value)
+        )
+        if name in names:
+            raise ReceiptValidationError(f"duplicate binding name {name}")
+        names.add(name)
+        if not Path(value).is_absolute():
+            raise ReceiptValidationError(f"binding {name} is not absolute")
+    return values
+
+
+def _normalize_check(check: CheckRecord) -> CheckRecord:
+    reason = redact_reason(check.reason)
+    if len(reason.encode("utf-8")) > REASON_LIMIT_BYTES:
+        return replace(
+            check,
+            status="unavailable",
+            reason="reason is longer than the 1024-byte redaction bound",
+        )
+    if _SECRET_HINT_RE.search(check.reason):
+        return replace(
+            check,
+            status="unavailable",
+            reason="credential-bearing reason is unavailable",
+        )
+    return replace(check, reason=reason)
+
+
+def _normalized_receipt(receipt: Receipt) -> Receipt:
+    receipt = replace(
+        receipt,
+        host=replace(
+            receipt.host,
+            boot_identity=_clean_value(receipt.host.boot_identity),
+            deployment_identity=_clean_value(receipt.host.deployment_identity),
+        ),
+        target=replace(
+            receipt.target,
+            base_revision=_clean_value(receipt.target.base_revision),
+            spec_revision=_clean_value(receipt.target.spec_revision),
+        ),
+        policy=replace(
+            receipt.policy,
+            policy_version=_clean_value(receipt.policy.policy_version),
+            manifest_fingerprint=_clean_value(receipt.policy.manifest_fingerprint),
+            standards_fingerprint=_clean_value(receipt.policy.standards_fingerprint),
+            common_uncertainty=_clean_value(receipt.policy.common_uncertainty),
+        ),
+        checks=tuple(_normalize_check(check) for check in receipt.checks),
+        refinement_estimate=_clean_estimate(receipt.refinement_estimate),
+    )
+    return receipt
+
+
+def _clean_value(value: ReceiptValue) -> ReceiptValue:
+    if value.reason is None:
+        return value
+    reason = redact_reason(value.reason)
+    if len(reason.encode("utf-8")) > REASON_LIMIT_BYTES:
+        return unavailable("reason is longer than the 1024-byte redaction bound")
+    return replace(value, reason=reason)
+
+
+def _clean_estimate(value: RefinementEstimate | None) -> RefinementEstimate | None:
+    if value is None or value.reason is None:
+        return value
+    reason = redact_reason(value.reason)
+    if len(reason.encode("utf-8")) > REASON_LIMIT_BYTES:
+        reason = "reason is longer than the 1024-byte redaction bound"
+    return replace(value, reason=reason)
+
+
+def _validate_receipt(receipt: Receipt) -> Receipt:
+    normalized = _normalized_receipt(receipt)
+    _reject_secret_text(
+        "receipt id", _require_text("receipt id", normalized.receipt_id)
+    )
+    _reject_secret_text(
+        "observation time",
+        _require_text("observation time", normalized.observation_time),
+    )
+    if normalized.schema_version != RECEIPT_SCHEMA_VERSION:
+        raise ReceiptValidationError(
+            f"unsupported receipt schema {normalized.schema_version}; expected "
+            f"{RECEIPT_SCHEMA_VERSION}"
+        )
+    if normalized.scope not in SCOPES:
+        raise ReceiptValidationError(f"unknown receipt scope {normalized.scope}")
+    _reject_secret_text(
+        "observed host id",
+        _require_text("observed host id", normalized.host.observed_host_id),
+    )
+    _validate_value("boot identity", normalized.host.boot_identity)
+    _validate_value("deployment identity", normalized.host.deployment_identity)
+    _reject_secret_text("target", _require_text("target", normalized.target.target))
+    _validate_value("base revision", normalized.target.base_revision)
+    _validate_value("spec revision", normalized.target.spec_revision)
+    _validate_runner(normalized.runner)
+    if normalized.scope == "execution":
+        if normalized.execution is None:
+            raise ReceiptValidationError("execution receipt has no execution identity")
+        for field in fields(normalized.execution):
+            _reject_secret_text(
+                field.name,
+                _require_text(
+                    f"execution {field.name}", getattr(normalized.execution, field.name)
+                ),
+            )
+    else:
+        if normalized.execution is not None:
+            raise ReceiptValidationError("preliminary receipt carries execution identity")
+    if normalized.runner.role == "judge":
+        if normalized.judge is None:
+            raise ReceiptValidationError("judge receipt has no judge identity")
+        for field_name in ("scoring_job_id", "candidate_fingerprint", "criteria_fingerprint"):
+            _reject_secret_text(
+                field_name,
+                _require_text(field_name, getattr(normalized.judge, field_name)),
+            )
+    _validate_policy_values(normalized.policy.resolved_values)
+    _validate_value("policy version", normalized.policy.policy_version)
+    for fingerprint_name in ("manifest fingerprint", "standards fingerprint"):
+        value = getattr(normalized.policy, fingerprint_name.replace(" ", "_"))
+        _validate_value(fingerprint_name, value)
+        if value.value is not None and not _FINGERPRINT_RE.fullmatch(str(value.value)):
+            raise ReceiptValidationError(f"{fingerprint_name} is not a SHA-256 digest")
+    _validate_value("common uncertainty", normalized.policy.common_uncertainty)
+    _validate_bindings(normalized.bindings)
+    if len(normalized.checks) > CHECK_COUNT_LIMIT:
+        raise ReceiptValidationError(
+            f"check count is larger than {CHECK_COUNT_LIMIT}: {len(normalized.checks)}"
+        )
+    check_ids: set[str] = set()
+    for check in normalized.checks:
+        _reject_secret_text("check id", _require_text("check id", check.check_id))
+        if check.observation_time is not None:
+            _reject_secret_text(
+                "check observation time",
+                _require_text("check observation time", check.observation_time),
+            )
+        if check.expiry_time is not None:
+            _reject_secret_text(
+                "check expiry time", _require_text("check expiry time", check.expiry_time)
+            )
+        if check.status not in CHECK_STATUSES:
+            raise ReceiptValidationError(f"unknown check status {check.status}")
+        if check.check_id in check_ids:
+            raise ReceiptValidationError(f"duplicate check id {check.check_id}")
+        check_ids.add(check.check_id)
+    _validate_value("diff bound", normalized.diff_bound)
+    if normalized.diff_bound.value is None or not isinstance(
+        normalized.diff_bound.value, int
+    ):
+        raise ReceiptValidationError("diff bound is unavailable")
+    if normalized.diff_bound.value <= 0:
+        raise ReceiptValidationError("diff bound is not positive")
+    if normalized.refinement_estimate is not None:
+        estimate = normalized.refinement_estimate
+        if estimate.estimated_bytes is None:
+            _require_text("estimate reason", estimate.reason)
+            if estimate.source is not None:
+                raise ReceiptValidationError("absent estimate has a source")
+        else:
+            _reject_secret_text(
+                "estimate source",
+                _require_text("estimate source", estimate.source),
+            )
+            if estimate.reason is not None:
+                raise ReceiptValidationError("known estimate has a reason")
+            if not isinstance(estimate.estimated_bytes, int) or estimate.estimated_bytes < 0:
+                raise ReceiptValidationError("estimate is not a byte count")
+    payload = json.dumps(asdict(normalized), sort_keys=True, separators=(",", ":"))
+    if len(payload.encode("utf-8")) > RECEIPT_SIZE_LIMIT:
+        raise ReceiptValidationError(
+            f"serialized receipt is larger than {RECEIPT_SIZE_LIMIT} bytes"
+        )
+    return normalized
+
+
+def _validate_runner(runner: RunnerIdentity) -> None:
+    if not isinstance(runner, RunnerIdentity):
+        raise ReceiptValidationError("runner is not a RunnerIdentity")
+    _require_text("role", runner.role)
+    if runner.role not in ROLES:
+        raise ReceiptValidationError(f"unknown runner role {runner.role}")
+    _require_text("runner", runner.runner)
+    _reject_secret_text("runner", runner.runner)
+    _require_text("route", runner.route)
+    _reject_secret_text("route", runner.route)
+    if runner.backend is not None:
+        _reject_secret_text("backend", runner.backend)
+    if runner.model is not None:
+        _reject_secret_text("model", runner.model)
+    if runner.reasoning_effort is not None:
+        _reject_secret_text("reasoning effort", runner.reasoning_effort)
+
+
+def normalized_receipt(receipt: Receipt) -> Receipt:
+    return _validate_receipt(receipt)
+
+
+def serialize_receipt(receipt: Receipt) -> dict[str, object]:
+    """Serialize a receipt after validation and bounded redaction."""
+
+    return asdict(_validate_receipt(receipt))
+
+
+def receipt_payload_bytes(receipt: Receipt) -> bytes:
+    payload = serialize_receipt(receipt)
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def deserialize_receipt(payload: dict[str, object]) -> Receipt:
+    """Decode the canonical receipt payload with the same closed validation."""
+
+    if not isinstance(payload, dict):
+        raise ReceiptValidationError("receipt payload is not an object")
+    version = payload.get("schema_version")
+    if version != RECEIPT_SCHEMA_VERSION:
+        raise ReceiptValidationError(f"unsupported receipt schema {version}")
+    def value(data: object) -> ReceiptValue:
+        if not isinstance(data, dict):
+            raise ReceiptValidationError("receipt value is not an object")
+        return ReceiptValue(**data)
+
+    try:
+        return Receipt(
+            receipt_id=payload["receipt_id"],
+            schema_version=payload["schema_version"],
+            observation_time=payload["observation_time"],
+            scope=payload["scope"],
+            host=HostIdentity(
+                observed_host_id=payload["host"]["observed_host_id"],
+                boot_identity=value(payload["host"]["boot_identity"]),
+                deployment_identity=value(payload["host"]["deployment_identity"]),
+            ),
+            target=TargetIdentity(
+                target=payload["target"]["target"],
+                base_revision=value(payload["target"]["base_revision"]),
+                spec_revision=value(payload["target"]["spec_revision"]),
+            ),
+            runner=RunnerIdentity(**payload["runner"]),
+            execution=(
+                ExecutionIdentity(**payload["execution"])
+                if payload["execution"] is not None
+                else None
+            ),
+            judge=(
+                JudgeIdentity(**payload["judge"]) if payload["judge"] is not None else None
+            ),
+            bindings=tuple((name, path) for name, path in payload["bindings"]),
+            policy=PolicyProvenance(
+                policy_version=value(payload["policy"]["policy_version"]),
+                manifest_fingerprint=value(payload["policy"]["manifest_fingerprint"]),
+                standards_fingerprint=value(payload["policy"]["standards_fingerprint"]),
+                resolved_values=tuple(
+                    PolicyValue(**value) for value in payload["policy"]["resolved_values"]
+                ),
+                common_uncertainty=value(payload["policy"]["common_uncertainty"]),
+            ),
+            checks=tuple(CheckRecord(**check) for check in payload["checks"]),
+            diff_bound=value(payload["diff_bound"]),
+            refinement_estimate=(
+                RefinementEstimate(**payload["refinement_estimate"])
+                if payload["refinement_estimate"] is not None
+                else None
+            ),
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise ReceiptValidationError(f"invalid receipt payload: {error}") from error
+
+
+def receipt_from_json(payload: str | bytes) -> Receipt:
+    try:
+        data = json.loads(payload)
+    except (TypeError, json.JSONDecodeError) as error:
+        raise ReceiptValidationError(f"invalid receipt JSON: {error}") from error
+    return deserialize_receipt(data)
