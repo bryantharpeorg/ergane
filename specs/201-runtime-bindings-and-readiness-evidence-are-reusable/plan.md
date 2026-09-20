@@ -13,6 +13,7 @@ acceptance strength, required tests and preserved runtime boundaries.
 | --- | --- | --- |
 | US1 | 195-US1 | Inspection reports the bindings a host actually uses |
 | US2 | 195-US2 | Each receipt has precise identity and durable provenance |
+| US4 | Corrective 0.7 scope approved 2026-09-20 | Receipt readback enforces the closed receipt contract |
 | US3 | 195-US3 | Static readiness is reused without becoming stale authority |
 
 This package has no new-release prerequisite and may start alongside other
@@ -26,12 +27,13 @@ names the retained integration ordering and producer/consumer boundaries.
 
 ## Source and architecture: Approach and standards
 
-Three slices preserve existing mechanisms: pure binding inspection, receipt
-identity/storage, and static capability checks. Real builder integration and
-scorer integration/readback remain assigned to spec 195. Use the standard library,
-existing SQLite, PyYAML and Temporal dependencies. No dependency, credential,
-model or live service is added by refinement or required by fixture tests. Target
-standards, test-first work, salvage and independent verification remain binding.
+Four slices preserve existing mechanisms: pure binding inspection, receipt
+identity/storage, strict receipt readback, and static capability checks. Real
+builder integration and scorer integration/readback remain assigned to spec 195.
+Use the standard library, existing SQLite, PyYAML and Temporal dependencies. No
+dependency, credential, model or live service is added by refinement or required
+by fixture tests. Target standards, test-first work, salvage and independent
+verification remain binding.
 
 Do not reinterpret launch receipts as authorization. A check establishes an
 observation under named inputs; existing mandate, credential owner and workflow
@@ -43,6 +45,7 @@ policies still authorize effects. A cached check never authorizes a later action
 | --- | --- | --- | --- |
 | US1 | `resolve_factory_root` in `factory/workgraph/worktree.py`; `resolve_env_path` in `factory/env.py`; `_ledger_path`, `_journal_path` in `factory/activities/usage_activities.py`; `_store_path` in `factory/activities/verify_activities.py`; active `_verification_store_path` in `factory/cli/nouns/build.py` | new `factory/supervision/runtime_bindings.py`; narrowly factored selector in `factory/workgraph/worktree.py`; other store selectors remain unchanged | `tests/test_201_us1_runtime_bindings.py`; `artifacts/us1-bindings.md` under this spec |
 | US2 | `LaunchRecord` in `factory/attestation/models.py`; `record_launch`, `journal_path` in `factory/attestation/journal.py`; immutable invocation conflict checks | new `factory/supervision/readiness_receipt.py`; additive receipt persistence in `factory/attestation/journal.py`; exports in `factory/attestation/__init__.py` only if needed | `tests/test_201_us2_receipt.py`; `artifacts/us2-receipts.md` |
+| US4 | `deserialize_receipt`, `receipt_from_json`, `_validate_receipt` and `serialize_receipt` in `factory/supervision/readiness_receipt.py`; duplicate/read-only receipt paths in `factory/attestation/journal.py` | close and validate all receipt decode mappings in `factory/supervision/readiness_receipt.py`; change `factory/attestation/journal.py` only if needed to preserve a bounded typed read failure | `tests/test_201_us4_receipt_readback.py`; `artifacts/us4-receipt-readback.md` |
 | US3 | `parse_factory_config`, `load_factory_config` in `factory/verify/factory_yaml.py`; `FactoryConfig` in `factory/verify/models.py`; `CredentialStatus` in `factory/workgraph/credential_status.py`; `_require_tool_isolated_model` in `factory/verify/codex_judge.py` | new `factory/supervision/readiness_checks.py`; manifest parser/config types; manifest reference documentation | `tests/test_201_us3_readiness_checks.py`; `artifacts/us3-checks.md` |
 
 ## US1: non-creating binding projection
@@ -122,6 +125,38 @@ Policy extension values let 193 supply its resolved shared uncertainty setting
 and provenance later. 195 does not add that setting's parser or choose its timer
 semantics. The receipt reports what the common policy resolver supplies.
 
+## US4: closed receipt deserialization and readback
+
+Treat the receipt schema as closed on both sides of the serialization boundary.
+`deserialize_receipt` currently constructs a `Receipt` from selected keys and
+returns it without the semantic validation used by `serialize_receipt`; this can
+accept a valid schema version with an invalid scope and silently discard unknown
+top-level fields. Make every public decode path reject unknown keys at every
+receipt-owned mapping level, construct the typed value, and then run the same
+complete validation used by canonical serialization before returning it.
+
+Exercise dictionary and JSON decode, the existing identical-duplicate return in
+`record_readiness_receipt`, and `read_receipt_store`. Cover unknown top-level and
+nested keys, missing/wrongly typed fields, unsupported enums/schema, duplicate
+check ids, invalid unavailable-value combinations, bounded text/receipt limits,
+and secret-bearing content. Do not validate only the happy-path dataclass shape:
+prove that a mutated payload which construction can accept is still rejected by
+the shared semantic validator.
+
+Preserve valid version-1 payloads and canonical byte identity. A malformed row
+already present in a journal is evidence, not migration input: surface one
+bounded `ReceiptValidationError` (or the existing typed unavailable wrapper where
+that public read contract already requires it), and do not rewrite, delete,
+quarantine, partially return or reinterpret the row. Do not introduce a second
+receipt schema, permissive compatibility mode, credential inspection, journal
+migration or provider call.
+
+US4 has a merge-edge from the physically landed US2 implementation and owns its
+correction under a new immutable story number. US3 has a merge-edge from US4 so
+the remainder cannot complete or expose downstream readiness on a base that
+lacks strict receipt readback. The already-landed US2 identity is not rewritten
+or treated as accepted proof of this correction.
+
 ## US3: requirements and bounded static checks
 
 Add optional `readiness` to schema v2 using the existing parser. Its closed keys:
@@ -198,13 +233,20 @@ Expired/unavailable results cannot become permissions.
 15. **A correct selected path can carry a false reason.** Cross explicit absent
     overrides with both competing default directories and assert path, source,
     existence and unavailable reason as one internally consistent result.
+16. **Write validation is not read validation.** A canonical serializer can be
+    strict while a decoder constructs and returns an invalid dataclass or drops
+    unknown fields. Mutate serialized payloads and exercise every public readback
+    path, not only direct object construction.
+17. **A malformed stored row is not migration permission.** Readback must fail
+    closed with bounded typed evidence and leave the journal byte-for-byte
+    untouched; never repair history as a side effect of observation.
 
 ## Preserved checks: Size, verification and rollout
 
 Estimated total implementation plus compact proof: US1 20–35 KiB; US2 25–40 KiB;
-US3 30–45 KiB. These are estimates, not measured diffs. Split before dispatch if
-the resolved bound cannot accommodate the real source and meaningful evidence; do
-not compress tests or skip negative controls.
+US4 8–16 KiB; US3 30–45 KiB. These are estimates, not measured diffs. Split before
+dispatch if the resolved bound cannot accommodate the real source and meaningful
+evidence; do not compress tests or skip negative controls.
 
 Use focused temporary-tree, journal, manifest/cache and actual caller tests,
 then complete declared handoff gates. Independent verification and merge-group
@@ -212,9 +254,10 @@ checks remain unchanged. Evidence states source revision, exact command/result,
 negative controls and any unavailable qualification. Fixtures must not contact
 real providers, Temporal, Telegram, forge or operator stores.
 
-Roll out additive schema/projection/parser support first. Upgrade workers with a
-documented drain/restart barrier; no live code replacement during an attempt.
-Enable receipt policy only for new executions after caller and replay checks.
+Roll out additive schema/projection/parser support first, with US4's strict
+readback correction landed before US3 or any receipt consumer proceeds. Upgrade
+workers with a documented drain/restart barrier; no live code replacement during
+an attempt. Enable receipt policy only for new executions after caller and replay checks.
 Scoring enforcement waits for the 194 combined-policy barrier. Preserve pending
 review eligibility during rollback; disable new admission/activation if needed,
 retain receipts and run already-started new-policy histories on compatible code.
