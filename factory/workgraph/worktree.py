@@ -76,6 +76,7 @@ import re
 import subprocess
 import tempfile
 import warnings
+from collections.abc import Mapping
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from enum import StrEnum
@@ -210,36 +211,111 @@ def resolve_factory_root(
     is invoked many times per epic and a per-read warning trains the operator to
     ignore it (trap 7).
     """
-    override = resolve_env_path(
-        ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, default=""
-    )
-    if override != Path(""):
-        source = _env_source(ERGANE_ROOT_ENV, FACTORY_ROOT_ENV)
-        return override, RuntimeRootChoice.OVERRIDE, source
+    cwd = Path.cwd()
+    # `resolve_env_path` is the existing warning seam for legacy overrides and
+    # modern/legacy conflicts. Calling it here preserves that process-level
+    # behavior while the selector itself stays side-effect free for inspection.
+    resolve_env_path(ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, default="")
 
-    new = DEFAULT_RUNTIME_ROOT
-    legacy = LEGACY_FACTORY_ROOT
+    new_path = _absolute(cwd / DEFAULT_RUNTIME_ROOT)
+    legacy_path = _absolute(cwd / LEGACY_FACTORY_ROOT)
+    new_exists = new_path.is_dir()
+    legacy_exists = legacy_path.is_dir()
+    if new_exists and legacy_exists:
+        _warn_legacy_root_once(
+            f"{LEGACY_FACTORY_ROOT} is ignored in favor of {DEFAULT_RUNTIME_ROOT}; "
+            "run `ergane repo migrate-runtime-root` to remove the legacy directory"
+        )
+    elif not new_exists and legacy_exists:
+        _warn_legacy_root_once(
+            f"{LEGACY_FACTORY_ROOT} is deprecated; run "
+            "`ergane repo migrate-runtime-root` to move it to "
+            f"{DEFAULT_RUNTIME_ROOT}"
+        )
+
+    root, choice, source = resolve_runtime_root(os.environ, cwd)
+    if choice is RuntimeRootChoice.NEW and not new_exists:
+        root.mkdir(parents=True, exist_ok=True)
+        new_exists = True
+    if choice is RuntimeRootChoice.OVERRIDE:
+        return root, choice, source
+    return _wrapper_path(root, cwd), choice, source
+
+
+def _wrapper_path(path: Path, cwd: Path) -> Path:
+    """Keep the legacy wrapper's relative default while accepting absolute overrides."""
+    try:
+        return path.relative_to(cwd)
+    except ValueError:
+        return path
+
+
+def resolve_runtime_root(
+    env: Mapping[str, str],
+    cwd: Path,
+    *,
+    create: bool = False,
+) -> tuple[Path, RuntimeRootChoice, str | None]:
+    """Resolve the runtime root without directory creation unless asked.
+
+    `env` supplies the explicit modern and legacy override values, and `cwd` is
+    the observed working directory against which relative paths are resolved.
+    """
+    override_value = _resolve_root_override_value(env)
+    if override_value != Path(""):
+        source = _explicit_env_source(
+            ERGANE_ROOT_ENV,
+            FACTORY_ROOT_ENV,
+            env,
+        )
+        return override_value, RuntimeRootChoice.OVERRIDE, source
+
+    new = _absolute(cwd / DEFAULT_RUNTIME_ROOT)
+    legacy = _absolute(cwd / LEGACY_FACTORY_ROOT)
 
     new_exists = new.is_dir()
     legacy_exists = legacy.is_dir()
 
     if new_exists:
-        if legacy_exists:
-            _warn_legacy_root_once(
-                f"{legacy} is ignored in favor of {new}; "
-                f"run `ergane repo migrate-runtime-root` to remove the legacy directory"
-            )
         return new, RuntimeRootChoice.NEW, None
 
     if legacy_exists:
-        _warn_legacy_root_once(
-            f"{legacy} is deprecated; run `ergane repo migrate-runtime-root` "
-            f"to move it to {new}"
-        )
         return legacy, RuntimeRootChoice.LEGACY, None
 
-    new.mkdir(parents=True, exist_ok=True)
+    if create:
+        new.mkdir(parents=True, exist_ok=True)
     return new, RuntimeRootChoice.NEW, None
+
+
+def _resolve_root_override_value(env: Mapping[str, str]) -> Path:
+    """Return the selected root override without consulting ambient state."""
+    new_value = env.get(ERGANE_ROOT_ENV)
+    old_value = env.get(FACTORY_ROOT_ENV)
+    if new_value is not None:
+        return Path(new_value)
+    if old_value is not None:
+        return Path(old_value)
+    return Path("")
+
+
+def _explicit_env_source(
+    new_name: str,
+    old_name: str,
+    env: Mapping[str, str],
+) -> str:
+    """Return the variable that supplied an override, per modern-first precedence."""
+    if env.get(new_name) is not None:
+        return new_name
+    if env.get(old_name) is not None:
+        return old_name
+    raise RuntimeError(
+        f"_explicit_env_source called when neither {new_name} nor {old_name} is set"
+    )
+
+
+def _absolute(path: Path) -> Path:
+    """Resolve a path lexically without requiring it to exist."""
+    return path.resolve(strict=False)
 
 
 def _env_source(new_name: str, old_name: str) -> str:
