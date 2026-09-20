@@ -8,7 +8,6 @@
     "prompt_assembly",
     "slice_coverage",
     "slice_contention",
-    "refinement_record",
     "sentinels",
     "symbol_anchors",
     "evidence"

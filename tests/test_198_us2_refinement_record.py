@@ -1,10 +1,4 @@
-"""198-US2: refinement records are checked at validation and dispatch boundaries.
-
-The fixtures are synthetic trios created under `tmp_path`; tests assert only the
-report those runs return and the hash difference their own runs made. Nothing in
-this module contacts a provider, runs a declared gate, or touches a real operator
-home.
-"""
+"""198-US2: refinement records are checked at validation and dispatch."""
 
 from __future__ import annotations
 
@@ -78,7 +72,7 @@ def _tasks(paths: dict[str, str]) -> str:
     return "# Tasks\n\n" + "".join(phases)
 
 
-def _story_record(*, story: str = "US1", test_path: str, write_path: str) -> dict[str, Any]:
+def _story_record(test_path: str, write_path: str) -> dict[str, Any]:
     return {
         "tests": [
             {
@@ -193,7 +187,7 @@ def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_valid_record_reports_same_checked_layers_from_library_and_cli(tmp_path, monkeypatch):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
-    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")})
+    record = _record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")})
     spec_dir = _trio(specs_root, record=record)
     monkeypatch.chdir(tmp_path)
     _block_commands(monkeypatch, "uv run pytest")
@@ -221,7 +215,7 @@ def test_valid_record_reports_same_checked_layers_from_library_and_cli(tmp_path,
 def test_valid_record_is_checked_with_graph_semantics(tmp_path):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
-    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")})
+    record = _record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")})
     spec_dir = _trio(specs_root, record=record)
     graph = _derive(spec_dir, target, specs_root)
     report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
@@ -243,11 +237,11 @@ def test_missing_record_is_legacy_skipped(tmp_path):
 @pytest.mark.parametrize(
     ("record", "expected"),
     [
-        (_record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py")}), "coverage"),
-        (_record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US3": _story_record(test_path="tests/example.py", write_path="factory/two.py")}), "coverage"),
-        ({**_record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")}), "version": 2}, "version"),
-        ({**_record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")}), "extra": True}, "unsupported"),
-        ({**_record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")}), "reviewed_revision": ""}, "revision"),
+        (_record({"US1": _story_record("tests/example.py", "factory/one.py")}), "coverage"),
+        (_record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/one.py"), "US3": _story_record("tests/example.py", "factory/two.py")}), "coverage"),
+        ({**_record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")}), "version": 2}, "version"),
+        ({**_record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")}), "extra": True}, "unsupported"),
+        ({**_record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")}), "reviewed_revision": ""}, "revision"),
     ],
 )
 def test_structural_and_coverage_refusals_name_owner(tmp_path, record, expected):
@@ -302,7 +296,7 @@ def test_parser_refuses_unsupported_yaml_shapes(tmp_path, yaml_text, expected):
 def test_reference_and_decision_refusals_accumulate(tmp_path, mutation, expected):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
-    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")})
+    record = _record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")})
     story = record["stories"]["US1"]
     if mutation == "missing-test":
         story["tests"] = []
@@ -329,7 +323,7 @@ def test_reference_and_decision_refusals_accumulate(tmp_path, mutation, expected
 def test_handoff_cannot_be_development_subset(tmp_path):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
-    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")})
+    record = _record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")})
     record["stories"]["US1"]["checks"]["handoff"] = "development-only"
     spec_dir = _trio(specs_root, record=record)
     graph = _derive(spec_dir, target, specs_root)
@@ -342,7 +336,7 @@ def test_shared_writes_use_graph_order(tmp_path):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
     paths = {"US1": "factory/shared.py", "US2": "factory/shared.py"}
-    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/shared.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/shared.py")})
+    record = _record({"US1": _story_record("tests/example.py", "factory/shared.py"), "US2": _story_record("tests/example.py", "factory/shared.py")})
     record["stories"]["US1"]["shared_writes"] = [{
         "path": "factory/shared.py", "other_spec": "001-refinement", "other_story": "US2",
         "disposition": "merge_order", "reason": "US2 waits for the US1 merge",
@@ -357,7 +351,7 @@ def test_shared_writes_use_graph_order(tmp_path):
 def test_unowned_shared_write_is_refused(tmp_path):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
-    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")})
+    record = _record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")})
     record["stories"]["US1"]["shared_writes"] = [{
         "path": "factory/shared.py", "other_spec": "001-refinement", "other_story": "US2",
         "disposition": "merge_order", "reason": "ordered",
@@ -372,7 +366,7 @@ def test_unowned_shared_write_is_refused(tmp_path):
 def test_missing_corpus_is_skipped_not_success(tmp_path):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
-    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")})
+    record = _record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")})
     record["stories"]["US1"]["shared_writes"] = [{
         "path": "factory/one.py", "other_spec": "999-missing", "other_story": "US1",
         "disposition": "merge_order", "reason": "other spec should be available",
@@ -387,7 +381,7 @@ def test_missing_corpus_is_skipped_not_success(tmp_path):
 
 def test_missing_target_remains_unavailable(tmp_path):
     specs_root = tmp_path / "specs"
-    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")})
+    record = _record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")})
     spec_dir = _trio(specs_root, record=record)
     graph = _derive(spec_dir, tmp_path / "absent-target", specs_root)
     report = check_refinement_record(spec_dir, graph=graph, target_repo=tmp_path / "absent-target", specs_root=specs_root)
@@ -399,7 +393,7 @@ def test_missing_target_remains_unavailable(tmp_path):
 def test_dispatch_preflight_refuses_invalid_record(tmp_path, monkeypatch):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
-    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")})
+    record = _record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")})
     spec_dir = _trio(specs_root, record=record)
     graph = _derive(spec_dir, target, specs_root)
     report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
@@ -417,7 +411,7 @@ def test_dispatch_preflight_refuses_invalid_record(tmp_path, monkeypatch):
 def test_direct_build_preflight_refuses_after_changed_record(tmp_path, monkeypatch):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
-    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")})
+    record = _record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/two.py")})
     spec_dir = _trio(specs_root, record=record)
     graph = _derive(spec_dir, target, specs_root)
     assert validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root)).verdict == "pass"
@@ -559,6 +553,20 @@ def test_cross_spec_merge_order_checks_available_corpus(tmp_path):
     graph = _derive(spec_dir, target, specs_root)
     report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
     assert report.refusals == ()
+
+
+def test_unsafe_cross_spec_writer_is_refused(tmp_path):
+    target = _target(tmp_path)
+    specs_root = tmp_path / "specs"
+    record = _record({"US1": _story_record(test_path="tests/example.py", write_path="factory/one.py"), "US2": _story_record(test_path="tests/example.py", write_path="factory/two.py")})
+    record["stories"]["US1"]["shared_writes"] = [{
+        "path": "factory/one.py", "other_spec": "../target", "other_story": "US1",
+        "disposition": "merge_order", "reason": "unsafe directory escape",
+    }]
+    spec_dir = _trio(specs_root, record=record)
+    graph = _derive(spec_dir, target, specs_root)
+    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
+    assert "other_spec: path must be target-relative and concrete" in report.refusals[0]
 
 
 def test_structurally_complete_contradiction_is_not_semantic_approval(tmp_path):

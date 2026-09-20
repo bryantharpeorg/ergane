@@ -317,7 +317,7 @@ def prompt_assembly_preflight(
     not about a service the operator restarts, and `check_prompt_assembly`
     already reports that as a finding naming the path.
     """
-    from factory.spec.refinement import REFINEMENT_RECORD_CHECK, check_refinement_record
+    from factory.spec.refinement import check_refinement_record
 
     record = check_refinement_record(
         Path(feature_dir),

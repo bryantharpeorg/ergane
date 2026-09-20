@@ -226,7 +226,8 @@ def validate_spec(
     findings.extend(
         _ValidateFinding("refinement_record", refusal) for refusal in refinement.refusals
     )
-    checked.append("refinement_record")
+    if refinement.refusals or refinement.checked:
+        checked.append("refinement_record")
     skipped.extend(
         {"layer": "refinement_record", "reason": reason} for reason in refinement.skipped
     )

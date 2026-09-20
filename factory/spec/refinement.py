@@ -1,10 +1,4 @@
-"""The optional refinement-record layer for authored spec trios.
-
-The record is untrusted metadata. It is parsed into a small, closed structure,
-then checked for coverage, reference safety and ownership. It never executes a
-declared command, resolves a citation's authority, mutates a graph, or treats a
-complete review as semantic approval.
-"""
+"""Strict refinement-record parsing, references and ownership checks."""
 
 from __future__ import annotations
 
@@ -13,7 +7,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 import yaml
 
@@ -23,13 +17,11 @@ from factory.workgraph.models import WorkGraph
 SECTION_HEADING = "## Refinement Record"
 RECORD_LIMIT_BYTES = 64 * 1024
 STORY_LIMIT = 256
-RECORD_CHECK = "refinement-record"
-REFINEMENT_RECORD_CHECK = RECORD_CHECK
 
 
 @dataclass(frozen=True)
 class RefinementRecordReport:
-    """The checker's bounded, typed answer for both validation surfaces."""
+    """The checker's bounded, typed answer."""
 
     refusals: tuple[str, ...] = ()
     skipped: tuple[str, ...] = ()
@@ -38,12 +30,11 @@ class RefinementRecordReport:
 
 
 def _refusal(message: str) -> str:
-    """Stable prefix for every record refusal."""
     return f"refinement_record: {message}"
 
 
 class _StrictSafeLoader(yaml.SafeLoader):
-    """SafeLoader with anchors, aliases and explicit tags refused."""
+    """SafeLoader that refuses anchors, aliases and tags."""
 
     def construct_mapping(self, node, deep=False):
         keys: list[Any] = []
@@ -80,12 +71,7 @@ def _reject_non_string_keys(value: Any) -> None:
 
 
 def _extract_record(plan_text: str) -> str:
-    """Return the exactly-one YAML fence under the exactly-one section heading.
-
-    The fence boundary is deliberately textual. A malformed section must be
-    reported as malformed, not silently ignored by a markdown reader that
-    invents a fence.
-    """
+    """Return the exactly-one YAML fence under the exactly-one heading."""
     lines = plan_text.splitlines()
     in_code = mask_fences(lines)
     headings = [i for i, line in enumerate(lines) if not in_code[i] and line.strip() == SECTION_HEADING]
@@ -390,7 +376,6 @@ def check_refinement_record(
     specs_root: Path | str,
     spec_text: str | None = None,
 ) -> RefinementRecordReport:
-    """Check one record and return stable refusals plus honest skipped checks."""
     spec_dir = Path(spec_dir)
     target = Path(target_repo)
     specs_root = Path(specs_root)
@@ -524,6 +509,9 @@ def _check_disposition(
     other_spec = entry.get("other_spec")
     other_story = entry.get("other_story")
     if not isinstance(other_spec, str) or not isinstance(other_story, str):
+        return
+    if "/" in other_spec or other_spec in {"", ".", ".."}:
+        refusals.append(_refusal(f"{where}.other_spec: path must be target-relative and concrete"))
         return
     if other_spec == graph.epic_id:
         if other_story not in graph.nodes and other_story.lower() not in {node.id for node in graph.nodes}:
