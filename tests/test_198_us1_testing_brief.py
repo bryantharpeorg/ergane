@@ -12,9 +12,18 @@ Edit against the focused checks named by each task. Run the complete declared
 handoff gates only when the slice is ready.
 """
 
+CONTRACT_PLAN_TEXT = PLAN_TEXT.replace(
+    "Run the complete declared",
+    "## Checkpoint contract\n\nCommit at the milestones the plan declares.\n\nRun the complete declared",
+)
 
-def _build() -> str:
-    node = WorkNode(
+SPEC_TEXT = "# Feature\n\n### User Story 1\n\nDoes the work.\n"
+
+TASKS_TEXT = "## Phase 1: User Story 1\n\n- [ ] T001 Do the work\n"
+
+
+def _node() -> WorkNode:
+    return WorkNode(
         id="us1",
         story_key="US1",
         persona="implementer",
@@ -22,20 +31,27 @@ def _build() -> str:
         requirement_keys=["US1"],
         depends_on=[],
     )
+
+
+def _build() -> str:
     return build_attempt_prompt(
-        node=node,
+        node=_node(),
         epic_id="demo",
-        spec_text="# Feature\n\n### User Story 1\n\nDoes the work.\n",
+        spec_text=SPEC_TEXT,
         plan_text=PLAN_TEXT,
-        tasks_text="## Phase 1: User Story 1\n\n- [ ] T001 Do the work\n",
+        tasks_text=TASKS_TEXT,
     )
+
+
+def _inner_loop(prompt: str) -> str:
+    start = prompt.index("## The inner loop (advisory)")
+    end = prompt.find("\n## ", start + 1)
+    return prompt[start:end]
 
 
 def test_inner_loop_advises_focused_checks_and_complete_handoff_gates() -> None:
     prompt = _build()
-    start = prompt.index("## The inner loop (advisory)")
-    end = prompt.find("\n## ", start + 1)
-    inner_loop = prompt[start:end]
+    inner_loop = _inner_loop(prompt)
 
     assert "focused development checks" in inner_loop
     assert "complete declared handoff gates" in inner_loop
@@ -58,3 +74,29 @@ def test_outer_loop_retains_independent_verdict_and_evidence_dependencies() -> N
     assert "judge evidence" in outer_loop
     assert "report of success" in outer_loop
     assert "Do not weaken tests" in outer_loop
+
+
+def test_checkpoint_advice_follows_a_declared_contract() -> None:
+    inner_loop = _inner_loop(
+        build_attempt_prompt(
+            node=_node(),
+            epic_id="demo",
+            spec_text=SPEC_TEXT,
+            plan_text=CONTRACT_PLAN_TEXT,
+            tasks_text=TASKS_TEXT,
+        )
+    )
+
+    assert "checkpoint contract" in inner_loop
+    assert "the milestones the plan declares" not in inner_loop
+    assert "one commit per task" not in inner_loop.lower()
+    assert "one commit per story" not in inner_loop.lower()
+
+
+def test_default_checkpoint_advice_keeps_incremental_useful_work() -> None:
+    inner_loop = _inner_loop(_build())
+
+    assert "useful incremental checkpoints" in inner_loop
+    assert "risky or long work" in inner_loop
+    assert "one commit per task" not in inner_loop.lower()
+    assert "one commit per story" not in inner_loop.lower()
