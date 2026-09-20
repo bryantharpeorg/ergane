@@ -331,7 +331,10 @@ def prompt_assembly_preflight(
             passed=False,
             detail=f"{refusal}. Nothing was dispatched.",
         )
-        for refusal in record.refusals
+        for refusal in (
+            *record.refusals,
+            *(reason for reason in record.skipped if "unavailable" in reason),
+        )
     ]
     return record_findings + [
         PreflightFinding(

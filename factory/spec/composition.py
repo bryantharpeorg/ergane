@@ -221,7 +221,6 @@ def validate_spec(
         graph=graph,
         target_repo=target_repo,
         specs_root=specs_root,
-        spec_text=spec_text,
     )
     findings.extend(
         _ValidateFinding("refinement_record", refusal) for refusal in refinement.refusals

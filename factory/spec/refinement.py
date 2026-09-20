@@ -144,18 +144,10 @@ def _parse_record(plan_text: str) -> dict[str, Any]:
     return record
 
 
-def _expected_stories(graph: WorkGraph | None, spec_text: str | None) -> tuple[str, ...] | None:
-    if graph is not None:
-        return tuple(node.story_key for node in graph.nodes)
-    if spec_text is None:
+def _expected_stories(graph: WorkGraph | None) -> tuple[str, ...] | None:
+    if graph is None:
         return None
-    return tuple(
-        item.key
-        for item in sorted(
-            (item for item in parse_spec(spec_text) if item.key.startswith("US")),
-            key=lambda item: int(item.key.removeprefix("US")),
-        )
-    )
+    return tuple(node.story_key for node in graph.nodes)
 
 
 def _safe_target_path(
@@ -286,7 +278,9 @@ def _validate_story(
     else:
         write_paths = writes
         for index, path in enumerate(writes):
-            _safe_target_path(target, path, f"{where}.writes[{index}]", refusals)
+            candidate = _safe_target_path(target, path, f"{where}.writes[{index}]", refusals)
+            if candidate is not None:
+                _resolve_within(target, candidate, f"{where}.writes[{index}]", refusals)
     no_writes = story.get("no_write_reason", "")
     if not isinstance(no_writes, str):
         refusals.append(_refusal(f"{where}.no_write_reason: must be a string"))
@@ -331,7 +325,9 @@ def _validate_shared_write(
     for field in ("other_spec", "other_story", "reason"):
         if not isinstance(entry[field], str) or not entry[field].strip():
             refusals.append(_refusal(f"{where}.{field}: must be a nonempty string"))
-    _safe_target_path(target, entry.get("path"), f"{where}.path", refusals)
+    candidate = _safe_target_path(target, entry.get("path"), f"{where}.path", refusals)
+    if candidate is not None:
+        _resolve_within(target, candidate, f"{where}.path", refusals)
     if entry.get("disposition") not in {"merge_order", "integration_owner", "concurrent"}:
         refusals.append(_refusal(f"{where}.disposition: must be 'merge_order', 'integration_owner', or 'concurrent'"))
     if isinstance(entry.get("reason"), str) and not entry["reason"].strip():
@@ -368,13 +364,32 @@ def _resolve_revision(target: Path, revision: Any, where: str, refusals: list[st
         refusals.append(_refusal(f"{where}: reviewed_revision {revision!r} does not resolve locally in the target repository"))
 
 
+def _dependencies(spec_text: str) -> set[str] | None:
+    lines = spec_text.splitlines()
+    if not lines or lines[0] != "---":
+        return set()
+    for index in range(1, len(lines)):
+        if lines[index] != "---":
+            continue
+        try:
+            frontmatter = yaml.safe_load("\n".join(lines[1:index]))
+        except yaml.YAMLError:
+            return None
+        if not isinstance(frontmatter, dict):
+            return None
+        dependencies = frontmatter.get("depends_on_landed", [])
+        if not isinstance(dependencies, list) or any(not isinstance(item, str) for item in dependencies):
+            return None
+        return set(dependencies)
+    return None
+
+
 def check_refinement_record(
     spec_dir: Path,
     *,
     graph: WorkGraph | None = None,
     target_repo: Path | str,
     specs_root: Path | str,
-    spec_text: str | None = None,
 ) -> RefinementRecordReport:
     spec_dir = Path(spec_dir)
     target = Path(target_repo)
@@ -399,7 +414,7 @@ def check_refinement_record(
     checked: list[str] = []
     skipped: list[str] = []
 
-    expected = _expected_stories(graph, spec_text)
+    expected = _expected_stories(graph)
     stories = record.get("stories")
     if set(record) != {"version", "reviewed_revision", "stories"}:
         unknown = set(record) - {"version", "reviewed_revision", "stories"}
@@ -546,15 +561,31 @@ def _check_disposition(
     if not other_dir.is_dir():
         skipped.append(f"cross-spec shared writer {other_spec} unavailable; corpus input not checked")
         return
-    other_text = (other_dir / "spec.md").read_text(encoding="utf-8")
+    other_path = other_dir / "spec.md"
+    try:
+        other_text = other_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        other_text = ""
     declared = _spec_stories(other_text)
     if other_story not in declared:
         refusals.append(_refusal(f"{where}.other_story: {other_story} is not declared in {other_spec}"))
         return
     if disposition == "concurrent":
         refusals.append(
+                _refusal(
+                    f"{where}: cross-spec concurrency is advisory only and must be resolved by final release ownership"
+                )
+            )
+        return
+    dependencies = _dependencies((spec_dir / "spec.md").read_text(encoding="utf-8"))
+    if dependencies is None:
+        skipped.append(
+            f"cross-spec landing prerequisite {other_spec} unavailable; frontmatter not checked"
+        )
+    elif other_spec not in dependencies:
+        refusals.append(
             _refusal(
-                f"{where}: cross-spec concurrency is advisory only and must be resolved by final release ownership"
+                f"{where}: {graph.epic_id} does not declare {other_spec} in depends_on_landed"
             )
         )
 

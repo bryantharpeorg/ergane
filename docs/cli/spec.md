@@ -59,9 +59,8 @@ ergane spec validate specs/072-a-stale-anchor-fails-validate-not-the-attempt \
 Legacy trios without it get one skipped note and keep their existing
 eligibility; an opted-in record is checked for story coverage, safe existing
 references, declared write ownership, unresolved questions and the literal
-development/handoff/independent/release boundaries. The checker is read-only,
-does not execute declarations, and cannot approve semantics: a complete record
-is not evidence that an assertion, citation or command was correct.
+development/handoff/independent/release boundaries. The read-only checker does
+not execute declarations and does not approve semantics.
 
 The command speaks in three registers, and they are not interchangeable:
 
