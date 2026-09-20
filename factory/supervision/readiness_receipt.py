@@ -284,7 +284,10 @@ def _validate_receipt(receipt: Receipt) -> Receipt:
     _reject_secret_text(
         "receipt id", _require_text("receipt id", normalized.receipt_id)
     )
-    _require_text("observation time", normalized.observation_time)
+    _reject_secret_text(
+        "observation time",
+        _require_text("observation time", normalized.observation_time),
+    )
     if normalized.schema_version != RECEIPT_SCHEMA_VERSION:
         raise ReceiptValidationError(
             f"unsupported receipt schema {normalized.schema_version}; expected "
@@ -367,7 +370,10 @@ def _validate_receipt(receipt: Receipt) -> Receipt:
             if estimate.source is not None:
                 raise ReceiptValidationError("absent estimate has a source")
         else:
-            _require_text("estimate source", estimate.source)
+            _reject_secret_text(
+                "estimate source",
+                _require_text("estimate source", estimate.source),
+            )
             if estimate.reason is not None:
                 raise ReceiptValidationError("known estimate has a reason")
             if not isinstance(estimate.estimated_bytes, int) or estimate.estimated_bytes < 0:

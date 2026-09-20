@@ -13,6 +13,7 @@ from factory.supervision.readiness_receipt import (
     CheckRecord,
     HostIdentity,
     ReceiptValidationError,
+    RefinementEstimate,
     ReceiptValue,
     PolicyValue,
     Receipt,
@@ -222,6 +223,13 @@ def test_receipt_refuses_secret_bearing_identity_keys() -> None:
             ),
         ),
         (
+            "receipt observation time",
+            lambda: replace(
+                base_receipt(),
+                observation_time="Bearer sk-secret",
+            ),
+        ),
+        (
             "check observation time",
             lambda: replace(
                 base_receipt(),
@@ -248,6 +256,16 @@ def test_receipt_refuses_secret_bearing_identity_keys() -> None:
             lambda: replace(
                 base_receipt(),
                 bindings=(("Bearer sk-secret", "/tmp/journal"),),
+            ),
+        ),
+        (
+            "refinement estimate source",
+            lambda: replace(
+                base_receipt(),
+                refinement_estimate=RefinementEstimate(
+                    estimated_bytes=2048,
+                    source="raw prompt sk-secret",
+                ),
             ),
         ),
     ],
