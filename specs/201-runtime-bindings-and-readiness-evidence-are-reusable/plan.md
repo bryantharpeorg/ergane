@@ -54,6 +54,13 @@ creating wrapper's return shape/behavior. The projection returns absolute paths,
 selection/source, existence and unavailable reasons; it does not mkdir, chdir,
 open SQLite, fetch git or repair configuration.
 
+Compute an unavailable reason from the same winning selection decision as the
+returned path and source. Do not rerun only the default-directory precedence
+after an explicit override wins: specifically, when `ERGANE_ROOT` selects an
+absent path and both `.ergane` and `.factory` exist, the result must retain the
+explicit path/source and explain that selected path is missing, not claim one of
+the unselected defaults won.
+
 Ledger, verification, packet and launch-journal bindings are separate named
 fields. In particular, usage `_journal_path` is not proof that the launch journal
 uses that path. Reuse their actual constants and environment selection, resolving
@@ -188,6 +195,9 @@ Expired/unavailable results cannot become permissions.
     receipt completeness proves actual execution.
 14. **Cross-epic shared files need real ordering.** Coordinate parser, workflow,
     preflight, attestation and caller ownership in the final DAG.
+15. **A correct selected path can carry a false reason.** Cross explicit absent
+    overrides with both competing default directories and assert path, source,
+    existence and unavailable reason as one internally consistent result.
 
 ## Preserved checks: Size, verification and rollout
 

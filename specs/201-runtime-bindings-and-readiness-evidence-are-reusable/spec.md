@@ -40,7 +40,10 @@ resolver callers. Compare filesystem snapshots before and after reads.
 2. **Given** neither runtime directory exists, legacy-only data or both names,
    **When** inspection runs, **Then** it reports the existing selection rule and
    missing/competing locations without creating, opening writable, moving or
-   deleting data; the existing creating resolver retains its behavior.
+   deleting data; the existing creating resolver retains its behavior. When an
+   explicit `ERGANE_ROOT` selects an absent path while both default directory
+   names exist, the explicit path/source still wins and its unavailable reason
+   names that missing selection rather than claiming either default won.
 3. **Given** independent ledger, verification, packet and launch-journal overrides,
    **When** projection is compared with actual reader/writer resolvers, **Then**
    every binding agrees with its caller, distinct stores stay distinct and
