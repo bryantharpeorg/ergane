@@ -148,7 +148,7 @@ def test_store_bindings_agree_with_actual_resolvers(
     assert bindings.ledger.source == "ERGANE_LEDGER_PATH"
     assert bindings.verification.source == "ERGANE_VERIFICATION_DB_PATH"
     assert bindings.launch_journal.source == "ERGANE_ATTESTATION_DB"
-    assert bindings.packet.source == "ERGANE_ROOT"
+    assert bindings.packet.source == "packet_root"
     assert len({ledger, verification, packet_root, journal}) == 4
     assert bindings.ledger.exists is False
     assert bindings.ledger.reason == "store does not exist"
