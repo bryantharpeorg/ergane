@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Callable
 
 import pytest
 
@@ -13,6 +14,8 @@ from factory.supervision.readiness_receipt import (
     HostIdentity,
     ReceiptValidationError,
     ReceiptValue,
+    PolicyValue,
+    Receipt,
     TargetIdentity,
     serialize_receipt,
     unavailable,
@@ -140,6 +143,120 @@ def test_receipt_refuses_secret_bearing_identity_keys() -> None:
 
     with pytest.raises(ReceiptValidationError, match="receipt id contains"):
         serialize_receipt(receipt)
+
+
+@pytest.mark.parametrize(
+    ("description", "receipt"),
+    [
+        (
+            "host value",
+            lambda: replace(
+                base_receipt(),
+                host=replace(
+                    base_receipt().host,
+                    boot_identity=_known("Bearer sk-secret"),
+                ),
+            ),
+        ),
+        (
+            "target value",
+            lambda: replace(
+                base_receipt(),
+                target=replace(
+                    base_receipt().target,
+                    base_revision=_known("api-key sk-secret"),
+                ),
+            ),
+        ),
+        (
+            "policy value",
+            lambda: replace(
+                base_receipt(),
+                policy=replace(
+                    base_receipt().policy,
+                    policy_version=_known("Bearer sk-secret"),
+                ),
+            ),
+        ),
+        (
+            "resolved policy value",
+            lambda: replace(
+                base_receipt(),
+                policy=replace(
+                    base_receipt().policy,
+                    resolved_values=(
+                        PolicyValue("limit", "api-key sk-secret", "manifest"),
+                    ),
+                ),
+            ),
+        ),
+        (
+            "resolved policy source",
+            lambda: replace(
+                base_receipt(),
+                policy=replace(
+                    base_receipt().policy,
+                    resolved_values=(PolicyValue("limit", 65536, "Bearer sk-secret"),),
+                ),
+            ),
+        ),
+        (
+            "runner route",
+            lambda: replace(
+                base_receipt(),
+                runner=replace(base_receipt().runner, route="Bearer sk-secret"),
+            ),
+        ),
+        (
+            "runner backend",
+            lambda: replace(
+                base_receipt(),
+                runner=replace(base_receipt().runner, backend="api-key sk-secret"),
+            ),
+        ),
+        (
+            "runner model",
+            lambda: replace(
+                base_receipt(),
+                runner=replace(base_receipt().runner, model="Bearer sk-secret"),
+            ),
+        ),
+        (
+            "check observation time",
+            lambda: replace(
+                base_receipt(),
+                checks=(
+                    CheckRecord(
+                        "probe", "mismatch", "not run", "raw prompt sk-secret"
+                    ),
+                ),
+            ),
+        ),
+        (
+            "check expiry time",
+            lambda: replace(
+                base_receipt(),
+                checks=(
+                    CheckRecord(
+                        "probe", "mismatch", "not run", None, "api-key sk-secret"
+                    ),
+                ),
+            ),
+        ),
+        (
+            "binding name",
+            lambda: replace(
+                base_receipt(),
+                bindings=(("Bearer sk-secret", "/tmp/journal"),),
+            ),
+        ),
+    ],
+)
+def test_receipt_refuses_secret_bearing_external_fields(
+    description: str, receipt: Callable[[], Receipt]
+) -> None:
+    with pytest.raises(ReceiptValidationError, match="credential or prompt evidence"):
+        serialize_receipt(receipt())
 
 
 def test_receipt_refuses_secret_manifest_fingerprints() -> None:

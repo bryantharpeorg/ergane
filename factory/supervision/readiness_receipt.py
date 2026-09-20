@@ -152,8 +152,8 @@ def _require_text(name: str, value: object) -> str:
 
 
 def _reject_secret_text(name: str, value: str) -> str:
-    if _SECRET_HINT_RE.search(value):
-        raise ReceiptValidationError(f"{name} contains credential evidence")
+    if _SECRET_HINT_RE.search(value) or _PROMPT_RE.search(value):
+        raise ReceiptValidationError(f"{name} contains credential or prompt evidence")
     return value
 
 
@@ -167,6 +167,9 @@ def _validate_value(name: str, value: ReceiptValue) -> ReceiptValue:
             raise ReceiptValidationError(f"{name} mixes known and unavailable evidence")
         if not isinstance(value.value, (str, int, float, bool)):
             raise ReceiptValidationError(f"{name} has an unsupported value type")
+        if isinstance(value.value, str):
+            _reject_secret_text(f"{name} value", value.value)
+        _reject_secret_text(f"{name} source", value.source)
         return value
     if value.source is not None or not isinstance(value.reason, str) or not value.reason:
         raise ReceiptValidationError(f"{name} unavailable value has no reason")
@@ -178,12 +181,20 @@ def _validate_policy_values(values: tuple[PolicyValue, ...]) -> tuple[PolicyValu
     for value in values:
         if not isinstance(value, PolicyValue):
             raise ReceiptValidationError("policy value is not a PolicyValue")
-        _require_text(f"policy value {value.name} name", value.name)
-        _require_text(f"policy value {value.name} source", value.source)
+        _reject_secret_text(
+            f"policy value {value.name} name",
+            _require_text(f"policy value {value.name} name", value.name),
+        )
+        _reject_secret_text(
+            f"policy value {value.name} source",
+            _require_text(f"policy value {value.name} source", value.source),
+        )
         if not isinstance(value.value, (str, int, float, bool)):
             raise ReceiptValidationError(
                 f"policy value {value.name} has an unsupported value type"
             )
+        if isinstance(value.value, str):
+            _reject_secret_text(f"policy value {value.name} value", value.value)
         if value.name in names:
             raise ReceiptValidationError(f"duplicate policy value {value.name}")
         names.add(value.name)
@@ -193,7 +204,9 @@ def _validate_policy_values(values: tuple[PolicyValue, ...]) -> tuple[PolicyValu
 def _validate_bindings(values: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
     names: set[str] = set()
     for name, value in values:
-        _require_text(f"binding {name} name", name)
+        _reject_secret_text(
+            f"binding {name} name", _require_text(f"binding {name} name", name)
+        )
         _reject_secret_text(
             f"binding {name} value", _require_text(f"binding {name} value", value)
         )
@@ -326,6 +339,15 @@ def _validate_receipt(receipt: Receipt) -> Receipt:
     check_ids: set[str] = set()
     for check in normalized.checks:
         _reject_secret_text("check id", _require_text("check id", check.check_id))
+        if check.observation_time is not None:
+            _reject_secret_text(
+                "check observation time",
+                _require_text("check observation time", check.observation_time),
+            )
+        if check.expiry_time is not None:
+            _reject_secret_text(
+                "check expiry time", _require_text("check expiry time", check.expiry_time)
+            )
         if check.status not in CHECK_STATUSES:
             raise ReceiptValidationError(f"unknown check status {check.status}")
         if check.check_id in check_ids:
@@ -367,6 +389,13 @@ def _validate_runner(runner: RunnerIdentity) -> None:
     _require_text("runner", runner.runner)
     _reject_secret_text("runner", runner.runner)
     _require_text("route", runner.route)
+    _reject_secret_text("route", runner.route)
+    if runner.backend is not None:
+        _reject_secret_text("backend", runner.backend)
+    if runner.model is not None:
+        _reject_secret_text("model", runner.model)
+    if runner.reasoning_effort is not None:
+        _reject_secret_text("reasoning effort", runner.reasoning_effort)
 
 
 def normalized_receipt(receipt: Receipt) -> Receipt:
