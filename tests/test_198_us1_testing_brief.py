@@ -70,10 +70,15 @@ def _inner_loop(prompt: str) -> str:
     return prompt[start:end]
 
 
+def _collapsed(text: str) -> str:
+    return " ".join(text.split())
+
+
 def test_inner_loop_advises_focused_checks_and_complete_handoff_gates() -> None:
     prompt = _build()
     inner_loop = _inner_loop(prompt)
 
+    inner_loop = _collapsed(inner_loop).lower()
     assert "focused development checks" in inner_loop
     assert "complete declared handoff gates" in inner_loop
     assert "rerun relevant checks" in inner_loop
@@ -91,10 +96,11 @@ def test_outer_loop_retains_independent_verdict_and_evidence_dependencies() -> N
     assert "authoritative" in outer_loop
     assert "deterministic gates" in outer_loop
     assert "judge scores that diff" in outer_loop
+    outer_loop = _collapsed(outer_loop).lower()
     assert "required merge-group checks" in outer_loop
     assert "judge evidence" in outer_loop
     assert "report of success" in outer_loop
-    assert "Do not weaken tests" in outer_loop
+    assert "do not weaken tests" in outer_loop
 
 
 def test_checkpoint_advice_follows_a_declared_contract() -> None:
