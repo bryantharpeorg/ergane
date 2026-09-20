@@ -43,3 +43,18 @@ def test_inner_loop_advises_focused_checks_and_complete_handoff_gates() -> None:
     assert "after subsequent changes or failures" in inner_loop
     assert "full gate" not in inner_loop.lower()
     assert "after every task" not in inner_loop.lower()
+
+
+def test_outer_loop_retains_independent_verdict_and_evidence_dependencies() -> None:
+    prompt = _build()
+    start = prompt.index("## The outer loop (authoritative)")
+    end = prompt.find("\n## ", start + 1)
+    outer_loop = prompt[start:end]
+
+    assert "authoritative" in outer_loop
+    assert "deterministic gates" in outer_loop
+    assert "judge scores that diff" in outer_loop
+    assert "required merge-group checks" in outer_loop
+    assert "judge evidence" in outer_loop
+    assert "report of success" in outer_loop
+    assert "Do not weaken tests" in outer_loop
