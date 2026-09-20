@@ -10,4 +10,4 @@
 - Persistence: `record_readiness_receipt` appends to an existing launch journal, rejects a changed identity or content, preserves distinct chronological deliveries, and `read_receipt_store` opens read-only and returns unavailable without initializing an old or absent store.
 - Provenance: serialized schema, scope, host/boot identity, target/base/spec revision, role/route, resolved policy values with sources, 193 common uncertainty, resolved diff bound, and separately labelled refinement estimate are represented. Unavailable fields carry reasons and no source/value.
 - No live provider, Temporal, Telegram, forge, operator store, browser, or private-target qualification was exercised.
-- Story diff measured after this artifact: 53455 bytes; below `DIFF_INPUT_LIMIT` (65536).
+- Story diff measured after this artifact: 53503 bytes; below `DIFF_INPUT_LIMIT` (65536).
