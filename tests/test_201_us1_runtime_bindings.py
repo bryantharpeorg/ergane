@@ -6,6 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from factory.activities.attestation_activities import FinalizeAttemptPacketInput
+from factory.attestation.journal import journal_path
+
 import factory.workgraph.worktree as worktree_module
 from factory.activities import attestation_activities, usage_activities
 from factory.activities import verify_activities
@@ -50,6 +53,76 @@ def test_legacy_override_wins_ambient_directories(tmp_path: Path) -> None:
     assert bindings.runtime_root.path == host_cwd / "legacy-root"
     assert bindings.runtime_root.source == "FACTORY_ROOT"
     assert bindings.runtime_root.exists is False
+
+
+@pytest.mark.parametrize("root_env", ["ERGANE_ROOT", "FACTORY_ROOT"])
+def test_relative_runtime_and_packet_overrides_are_host_bound(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    root_env: str,
+) -> None:
+    host_cwd = tmp_path / "worker-host"
+    host_cwd.mkdir()
+    cli_cwd = tmp_path / "cli-host"
+    cli_cwd.mkdir()
+    monkeypatch.chdir(cli_cwd)
+
+    bindings = project_runtime_bindings(
+        host_cwd,
+        env={
+            root_env: "runtime",
+            "ERGANE_LEDGER_PATH": "ledger.db",
+            "ERGANE_VERIFICATION_DB_PATH": "verification.db",
+            "ERGANE_ATTESTATION_DB": "attestation.db",
+        },
+        packet_root="packet-evidence",
+    )
+
+    actual_packet_request = FinalizeAttemptPacketInput(
+        packet_id="packet-id",
+        evidence_id="packet-id",
+        target="team/repo",
+        epic_id="201",
+        node_id="US1",
+        attempt=1,
+        outcome="passed",
+        root="packet-evidence",
+    )
+
+    assert bindings.runtime_root.path == host_cwd / "runtime"
+    assert bindings.runtime_root.source == root_env
+    assert bindings.packet.path == (
+        host_cwd / "packet-evidence" / "attestation" / "packets"
+    )
+    monkeypatch.chdir(host_cwd)
+    assert bindings.packet.path == (
+        Path(actual_packet_request.root).resolve() / "attestation" / "packets"
+    )
+    monkeypatch.delenv("ERGANE_ROOT", raising=False)
+    monkeypatch.delenv("FACTORY_ROOT", raising=False)
+    monkeypatch.setenv(root_env, "runtime")
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", "attestation.db")
+    monkeypatch.setenv("ERGANE_LEDGER_PATH", "ledger.db")
+    monkeypatch.setenv("ERGANE_VERIFICATION_DB_PATH", "verification.db")
+    assert bindings.launch_journal.path == (host_cwd / journal_path()).resolve()
+    assert bindings.ledger.path == (
+        host_cwd / usage_activities._ledger_path()
+    ).resolve()
+    assert bindings.verification.path == (
+        host_cwd / verify_activities._store_path()
+    ).resolve()
+    assert bindings.verification.path == (
+        host_cwd / build._verification_store_path()
+    ).resolve()
+    actual_root, _choice, _source = resolve_factory_root()
+    assert (host_cwd / actual_root).resolve() == bindings.runtime_root.path
+    assert bindings.packet.source == "packet_root"
+    assert bindings.packet.exists is False
+    assert bindings.packet.reason == "packet directory does not exist"
+    assert bindings.launch_journal.path == (host_cwd / "attestation.db").resolve()
+    assert cli_cwd.joinpath(
+        "packet-evidence", "attestation", "packets"
+    ).exists() is False
 
 
 def test_missing_and_competing_roots_are_observed_without_creation(

@@ -83,6 +83,9 @@ def project_runtime_bindings(
     observed_env: Mapping[str, str] = {} if env is None else env
 
     runtime_path, choice, source = resolve_runtime_root(observed_env, cwd)
+    if not runtime_path.is_absolute():
+        runtime_path = cwd / runtime_path
+    runtime_path = _absolute(runtime_path)
     modern_path = _absolute(cwd / DEFAULT_RUNTIME_ROOT)
     legacy_path = _absolute(cwd / LEGACY_FACTORY_ROOT)
     modern_exists = modern_path.is_dir()
@@ -127,7 +130,7 @@ def project_runtime_bindings(
         default_source="default:.factory/attestation.db",
     )
     packet_source, packet_base = _packet_base(
-        packet_root, observed_env, launch_journal
+        packet_root, cwd, observed_env, launch_journal
     )
     packet = RuntimeBinding(
         path=_absolute(packet_base / "attestation" / "packets"),
@@ -211,11 +214,12 @@ def _store_binding(
 
 def _packet_base(
     packet_root: Path | str | None,
+    cwd: Path,
     env: Mapping[str, str],
     launch_journal: RuntimeBinding,
 ) -> tuple[str, Path]:
     if packet_root is not None:
-        return "packet_root", _absolute(Path(packet_root))
+        return "packet_root", _absolute(cwd / Path(packet_root))
     return "launch journal parent", launch_journal.path.parent
 
 
