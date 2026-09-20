@@ -7,7 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from factory.attestation import read_launches
-from factory.attestation.journal import record_readiness_receipt, read_receipt_store
+from factory.attestation.journal import record_launch
+from factory.attestation.journal import read_receipt_store, record_readiness_receipt
 from factory.supervision.readiness_receipt import (
     CheckRecord,
     PolicyValue,
@@ -110,7 +111,7 @@ def test_oversized_or_secret_reason_becomes_unavailable(tmp_path: Path) -> None:
     assert check.status == "unavailable"
     assert "sk-secret" not in check.reason
     assert "second-secret" not in check.reason
-    assert check.reason == "reason exceeded the 1024-byte redaction bound"
+    assert check.reason == "credential-bearing reason is unavailable"
 
 
 def test_policy_values_sources_and_estimate_remain_distinct(tmp_path: Path) -> None:

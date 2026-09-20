@@ -68,7 +68,9 @@ def test_changed_delivery_refuses_reused_receipt_id(tmp_path: Path) -> None:
     record_launch(journal, launch_record("org/repo", "invocation-1", "delivery-1"))
     record_readiness_receipt(journal, execution_receipt())
 
-    with pytest.raises(ValueError, match="delivery identity conflict"):
+    with pytest.raises(
+        ValueError, match=r"receipt identity conflict.*delivery identity conflicts"
+    ):
         record_readiness_receipt(
             journal,
             execution_receipt(delivery_id="delivery-2"),

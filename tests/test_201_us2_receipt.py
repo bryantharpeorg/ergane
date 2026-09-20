@@ -10,8 +10,10 @@ from factory.supervision.readiness_receipt import (
     CHECK_COUNT_LIMIT,
     RECEIPT_SIZE_LIMIT,
     CheckRecord,
+    HostIdentity,
     ReceiptValidationError,
     ReceiptValue,
+    TargetIdentity,
     serialize_receipt,
     unavailable,
 )
@@ -63,7 +65,8 @@ def test_unavailable_fields_never_supply_agreement_or_approval() -> None:
     [
         ({"receipt_id": ""}, "receipt id is absent"),
         ({"observation_time": ""}, "observation time is absent"),
-        ("host", {"observed_host_id": ""}, "observed host id is absent"),
+        ({"host": HostIdentity("", unavailable("absent"), unavailable("absent"))},
+         "observed host id is absent"),
     ],
 )
 def test_receipt_rejects_incomplete_identity(changes: object, message: str) -> None:
@@ -107,7 +110,7 @@ def test_receipt_rejects_more_than_the_check_limit() -> None:
     )
     receipt = replace(base_receipt(), checks=checks)
 
-    with pytest.raises(ReceiptValidationError, match="check count exceeds"):
+    with pytest.raises(ReceiptValidationError, match="check count is larger than"):
         serialize_receipt(receipt)
 
 
@@ -129,6 +132,34 @@ def test_receipt_redacts_secret_reasons() -> None:
     assert "raw prompt" not in serialized
 
 
+def test_receipt_refuses_secret_bearing_identity_keys() -> None:
+    receipt = replace(
+        base_receipt(),
+        receipt_id="credential digest sha256 sk-secret",
+    )
+
+    with pytest.raises(ReceiptValidationError, match="receipt id contains"):
+        serialize_receipt(receipt)
+
+
+def test_receipt_refuses_secret_manifest_fingerprints() -> None:
+    receipt = replace(
+        base_receipt(),
+        target=TargetIdentity(
+            target="org/repo",
+            base_revision=_known("base-1"),
+            spec_revision=_known("spec-1"),
+        ),
+        policy=replace(
+            base_receipt().policy,
+            manifest_fingerprint=_known("api-key sk-secret", "manifest"),
+        ),
+    )
+
+    with pytest.raises(ReceiptValidationError, match="manifest fingerprint"):
+        serialize_receipt(receipt)
+
+
 def test_serialized_receipt_stays_within_its_own_size_limit() -> None:
     receipt = replace(
         base_receipt(),
@@ -141,5 +172,7 @@ def test_serialized_receipt_stays_within_its_own_size_limit() -> None:
         ),
     )
 
-    with pytest.raises(ReceiptValidationError, match="serialized receipt exceeds"):
+    with pytest.raises(
+        ReceiptValidationError, match="serialized receipt is larger than"
+    ):
         serialize_receipt(receipt)
