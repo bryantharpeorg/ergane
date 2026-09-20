@@ -8,7 +8,7 @@ No live deployment or external account/service changes are authorized by tests.
 ## Phase 1: User Story 1 - Inspection reports the bindings a host actually uses
 
 - [ ] T001 [US1-S1] Add failing explicit-host/cwd and modern/legacy override fixtures in `tests/test_201_us1_runtime_bindings.py`.
-- [ ] T002 [US1-S2] Cover absent, legacy-only and competing runtime directories; assert filesystem identity before/after reads and unchanged creating-wrapper behavior.
+- [ ] T002 [US1-S2] Cover absent, legacy-only and competing runtime directories, including an explicit absent `ERGANE_ROOT` while both `.ergane` and `.factory` exist; assert the selected path/source and unavailable reason agree, plus filesystem identity before/after reads and unchanged creating-wrapper behavior.
 - [ ] T003 [US1-S3] Compare each projected store with its actual reader/writer resolver, including independent overrides and the active duplicate CLI binding.
 - [ ] T004 [US1-S1] [US1-S2] [US1-S3] Add `factory/supervision/runtime_bindings.py` and narrowly factor non-creating selection in `factory/workgraph/worktree.py`; reuse actual existing store selectors/constants without moving data or changing precedence.
 - [ ] T005 [US1-S1] [US1-S2] [US1-S3] Run focused resolver tests and complete handoff gates; retain exact bounded output and filesystem controls in `specs/201-runtime-bindings-and-readiness-evidence-are-reusable/artifacts/us1-bindings.md`.
