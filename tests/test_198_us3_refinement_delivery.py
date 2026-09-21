@@ -251,6 +251,22 @@ def test_declared_validation_command_resolves_with_explicit_roots(tmp_path: Path
     assert "refinement_record" in report.checked
 
 
+def test_local_templates_reconcile_with_canonical_guidance() -> None:
+    plan_template = (REPO_ROOT / ".specify" / "templates" / "plan-template.md").read_text(
+        encoding="utf-8"
+    )
+    tasks_template = (REPO_ROOT / ".specify" / "templates" / "tasks-template.md").read_text(
+        encoding="utf-8"
+    )
+    assert "canonical refine-spec skill" in plan_template
+    assert "Target standards govern" in plan_template
+    assert "declared_gates" in plan_template
+    assert "declared_pipeline" in plan_template
+    assert "Tests are OPTIONAL" not in tasks_template
+    assert "test-first default" in tasks_template
+    assert "no commit-count rule" in tasks_template
+
+
 def test_source_wheels_sdist_rebuild_and_installer_preserve_refine_spec(tmp_path: Path) -> None:
     """Compare the canonical source to every archive and preserve a live collision."""
     repo = _copy_worktree(tmp_path / "repo")
