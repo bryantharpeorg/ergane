@@ -11,6 +11,7 @@ from pathlib import Path
 from factory.attestation.models import (AttemptGitEvidence, GitFileChange, JudgeDelivery, JudgeEvaluationRecord,
     LaunchRecord, PacketEvidence, PacketRecord, RungSelection)
 from factory.env import resolve_env_path
+from factory.supervision.action_journal import ACTION_SCHEMA
 from factory.attestation.usage import UsageObservation
 from factory.supervision.readiness_receipt import (
     RECEIPT_SCHEMA_VERSION,
@@ -141,7 +142,7 @@ CREATE TABLE IF NOT EXISTS readiness_receipts (
     role TEXT NOT NULL,
     observed_at TEXT NOT NULL
 );
-"""
+""" + ACTION_SCHEMA
 
 
 @dataclass(frozen=True)
