@@ -67,6 +67,7 @@ from factory.verify.models import (
     GateResult,
     GateStatus,
     RoadmapDials,
+    ReadinessRequirements,
     VerificationConfig,
     PacketPolicy,
     gate_watchdog_basis,
@@ -157,7 +158,11 @@ _V2_TOP_LEVEL_KEYS = _TOP_LEVEL_KEYS + (
     "artifacts",
     "packet",
     "account_execution",
+    "readiness",
 )
+
+_READINESS_KEYS = ("required_tools", "static_cache_ttl_s")
+_TOOL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
 
 _ACCOUNT_KEYS = ("target", "route", "halt_after_pass")
 
@@ -255,6 +260,7 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
     caches = _read_caches(document, source)
     artifacts = _read_artifacts(document, gates, source)
     account_execution = _read_account_execution(document, source)
+    readiness = _read_readiness(document, source)
 
     return FactoryConfig(
         version=version,
@@ -274,7 +280,83 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
         caches=caches,
         artifacts=artifacts,
         account_execution=account_execution,
+        readiness=readiness,
     )
+
+
+def _read_readiness(
+    document: Mapping[Any, Any], source: str
+) -> ReadinessRequirements | None:
+    """Read the v2-only readiness block, preserving omission exactly."""
+    if "readiness" not in document:
+        return None
+    value = document["readiness"]
+    if not isinstance(value, Mapping):
+        raise FactoryConfigError(
+            "readiness",
+            f"declares `readiness: {value!r}`; it must be a mapping",
+            source=source,
+        )
+    unknown = [key for key in value if key not in _READINESS_KEYS]
+    if unknown:
+        raise FactoryConfigError(
+            "readiness_key",
+            f"declares {_names(unknown)} in `readiness`; it knows only "
+            f"{_names(_READINESS_KEYS)}",
+            source=source,
+        )
+
+    tools: tuple[str, ...] = ()
+    if "required_tools" in value:
+        tools_value = value["required_tools"]
+        if not isinstance(tools_value, list):
+            raise FactoryConfigError(
+                "required_tools",
+                f"declares `required_tools: {tools_value!r}`; it must be a list of "
+                "1–128 character executable names",
+                source=source,
+            )
+        names: list[str] = []
+        for tool in tools_value:
+            if not isinstance(tool, str) or len(tool) < 1 or len(tool) > 128:
+                raise FactoryConfigError(
+                    "required_tools",
+                    f"declares tool {tool!r}; it must be 1–128 characters",
+                    source=source,
+                )
+            if not _TOOL_NAME_RE.fullmatch(tool):
+                raise FactoryConfigError(
+                    "required_tools",
+                    f"declares unsafe executable name {tool!r}",
+                    source=source,
+                )
+            if tool in names:
+                raise FactoryConfigError(
+                    "required_tools",
+                    f"declares duplicate executable {tool!r}",
+                    source=source,
+                )
+            names.append(tool)
+        if len(names) > 32:
+            raise FactoryConfigError(
+                "required_tools",
+                f"declares {len(names)} executables; it allows at most 32",
+                source=source,
+            )
+        tools = tuple(names)
+
+    ttl = 300
+    if "static_cache_ttl_s" in value:
+        ttl_value = value["static_cache_ttl_s"]
+        if type(ttl_value) is not int or not 0 <= ttl_value <= 3600:
+            raise FactoryConfigError(
+                "static_cache_ttl_s",
+                f"declares `static_cache_ttl_s: {ttl_value!r}`; it must be an "
+                "integer from 0 to 3600",
+                source=source,
+            )
+        ttl = ttl_value
+    return ReadinessRequirements(required_tools=tools, static_cache_ttl_s=ttl)
 
 
 def _load_mapping(text: str, source: str) -> Mapping[Any, Any]:
