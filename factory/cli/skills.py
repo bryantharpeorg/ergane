@@ -31,6 +31,7 @@ DECLARED_SKILLS: tuple[str, ...] = (
     "away-mode",
     "build-metrics",
     "spec-html",
+    "refine-spec",
 )
 
 CANONICAL_DESTINATION = CANONICAL_SKILLS_ROOT.as_posix()
@@ -156,26 +157,21 @@ def _prune_installed_directories(
     home: Path,
     entries: Mapping[str, Mapping[str, Any]],
 ) -> None:
+    del entries
     canonical_root = home / CANONICAL_SKILLS_ROOT
     compatibility_root = home / COMPATIBILITY_SKILLS_ROOT
     for root in (canonical_root, compatibility_root):
-        if not root.is_dir():
+        if root.is_symlink() or not root.is_dir():
             continue
-        for relative in sorted(
-            {
-                "/".join(PurePosixPath(path).parts[:-1])
-                for path in entries
-                if path.startswith(str(root.relative_to(home).as_posix()) + "/")
-            },
-            key=lambda value: value.count("/"),
+        for directory in sorted(
+            (path for path in root.rglob("*") if path.is_dir() and not path.is_symlink()),
+            key=lambda path: len(path.parts),
             reverse=True,
         ):
-            directory = home / relative
-            if directory.is_dir() and not directory.is_symlink():
-                try:
-                    directory.rmdir()
-                except OSError:
-                    continue
+            try:
+                directory.rmdir()
+            except OSError:
+                continue
         for relative in (
             str(root.relative_to(home)),
             str(root.parent.relative_to(home)),
@@ -430,7 +426,7 @@ def _validate_compatibility_aliases(repo_root: Path, failures: list[str]) -> Non
 
 
 def source_inventory(repo_root: Path) -> tuple[ResourceRecord, ...]:
-    """Inventory the six declared canonical skills and their compatibility aliases."""
+    """Inventory the seven declared canonical skills and their compatibility aliases."""
     canonical_root = repo_root / CANONICAL_SKILLS_ROOT
     failures: list[str] = []
     if canonical_root.is_symlink() or not canonical_root.is_dir():

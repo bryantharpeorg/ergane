@@ -74,6 +74,7 @@ include = [
 ".claude/skills/escalation-triage" = ".claude/skills/escalation-triage"
 ".claude/skills/findings-ingest" = ".claude/skills/findings-ingest"
 ".claude/skills/floor-status" = ".claude/skills/floor-status"
+".claude/skills/refine-spec" = ".claude/skills/refine-spec"
 ".claude/skills/spec-html" = ".claude/skills/spec-html"
 
 # The persona registry travels inside the package.
@@ -108,6 +109,7 @@ include = [
 ".agents/skills/away-mode" = "factory/skills/away-mode"
 ".agents/skills/build-metrics" = "factory/skills/build-metrics"
 ".agents/skills/spec-html" = "factory/skills/spec-html"
+".agents/skills/refine-spec" = "factory/skills/refine-spec"
 "personas.example.yaml" = "factory/personas.yaml"
 "container/seccomp-ergane.json" = "factory/container/seccomp-ergane.json"
 "container/ergane-engine.profile" = "factory/container/ergane-engine.profile"

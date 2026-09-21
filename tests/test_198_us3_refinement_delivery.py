@@ -276,8 +276,8 @@ def test_source_wheels_sdist_rebuild_and_installer_preserve_refine_spec(tmp_path
     install_root = tmp_path / "operator"
     home = install_root / "home"
     state = install_root / "state"
-    home.mkdir()
-    state.mkdir()
+    home.mkdir(parents=True)
+    state.mkdir(parents=True)
     collision = home / CANONICAL_SKILLS_ROOT / SKILL / "SKILL.md"
     collision.parent.mkdir(parents=True)
     collision.write_text("operator-owned review procedure\n", encoding="utf-8")
@@ -305,7 +305,7 @@ def test_source_wheels_sdist_rebuild_and_installer_preserve_refine_spec(tmp_path
         text=True,
         check=True,
     )
-    assert f"codex {SKILL} .agents/skills/{SKILL}: absent" in status.stdout
+    assert f"codex {SKILL} .agents/skills/{SKILL}: collided" in status.stdout
     assert all(
         f"codex {skill} .agents/skills/{skill}: absent" in status.stdout
         for skill in DECLARED_SKILLS
