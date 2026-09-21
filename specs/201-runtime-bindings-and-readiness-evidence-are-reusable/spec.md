@@ -40,7 +40,10 @@ resolver callers. Compare filesystem snapshots before and after reads.
 2. **Given** neither runtime directory exists, legacy-only data or both names,
    **When** inspection runs, **Then** it reports the existing selection rule and
    missing/competing locations without creating, opening writable, moving or
-   deleting data; the existing creating resolver retains its behavior.
+   deleting data; the existing creating resolver retains its behavior. When an
+   explicit `ERGANE_ROOT` selects an absent path while both default directory
+   names exist, the explicit path/source still wins and its unavailable reason
+   names that missing selection rather than claiming either default won.
 3. **Given** independent ledger, verification, packet and launch-journal overrides,
    **When** projection is compared with actual reader/writer resolvers, **Then**
    every binding agrees with its caller, distinct stores stay distinct and
@@ -73,6 +76,35 @@ local ids across targets, duplicate recording, conflict, redaction and old store
    receipt is rendered, **Then** values and sources remain distinct from estimates;
    the common uncertainty setting supplied by 193 is represented without another
    adapter default or a change to its policy.
+
+### User Story 4 - Receipt readback enforces the closed receipt contract (Priority: P1)
+
+As an operator, I can trust that a receipt read from JSON or the launch journal
+was validated as strictly as one written through the canonical serializer.
+
+**Independent Test**: Start from one canonical version-1 receipt, mutate its
+top-level and nested mappings, and exercise direct dictionary/JSON decode plus
+the existing duplicate-record and store-read paths. The valid receipt must round
+trip exactly; every malformed or widened payload must fail closed without
+rewriting the journal.
+
+**Acceptance Scenarios**:
+
+1. **Given** a version-1 receipt payload with an unknown top-level or nested key,
+   an unsupported scope/status/role, a missing required field, a wrong field
+   type or duplicate check identity, **When** any public deserialization path
+   reads it, **Then** a typed receipt-validation failure is returned before a
+   `Receipt` can escape; ignored extension fields cannot widen the closed schema.
+2. **Given** the exact canonical payload emitted for a valid receipt, **When** it
+   is decoded directly, decoded from JSON, returned from the idempotent duplicate
+   record path or loaded by the read-only receipt-store path, **Then** the same
+   complete validation runs and the receipt round trips byte-for-byte under the
+   canonical serializer.
+3. **Given** an externally inserted journal payload containing secret-bearing or
+   oversized bounded text, inconsistent unavailable values, or an otherwise
+   invalid nested record, **When** readback encounters it, **Then** it refuses
+   deterministically with bounded typed evidence and does not repair, replace,
+   delete or partially return the stored row.
 
 ### User Story 3 - Static readiness is reused without becoming stale authority (Priority: P1)
 
@@ -110,6 +142,12 @@ execution; count cache reuse and invalidations.
 - **FR-004**: Execution receipts MUST append idempotently to existing launch evidence without rewriting history or leaking secrets.
 - **FR-005**: Readiness requirements MUST resolve from the common active manifest with strict validation and compatible omission.
 - **FR-006**: Static caching MUST expire/invalidate by relevant identity; dynamic ownership MUST be rechecked without a provider probe.
+- **FR-007**: Receipt deserialization and every journal readback MUST apply the
+  same closed-schema and semantic validation as construction/serialization,
+  refusing unknown or invalid fields before returning a receipt.
+- **FR-008**: Corrective readback MUST preserve canonical version-1 round trips
+  and idempotent reads while surfacing malformed stored data as a bounded typed
+  failure without rewriting history.
 
 ## Work Graph
 
@@ -124,10 +162,17 @@ US2:
   implements:
   - FR-003
   - FR-004
-US3:
+US4:
   depends_on: []
   depends_on_merged:
   - US2
+  implements:
+  - FR-007
+  - FR-008
+US3:
+  depends_on: []
+  depends_on_merged:
+  - US4
   implements:
   - FR-005
   - FR-006

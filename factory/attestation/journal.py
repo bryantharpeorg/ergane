@@ -5,13 +5,19 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing
-from dataclasses import asdict, fields
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from factory.attestation.models import (AttemptGitEvidence, GitFileChange, JudgeDelivery, JudgeEvaluationRecord,
     LaunchRecord, PacketEvidence, PacketRecord, RungSelection)
 from factory.env import resolve_env_path
 from factory.attestation.usage import UsageObservation
+from factory.supervision.readiness_receipt import (
+    RECEIPT_SCHEMA_VERSION,
+    Receipt,
+    deserialize_receipt,
+    receipt_payload_bytes,
+)
 
 SCHEMA_VERSION = 1
 DEFAULT_JOURNAL_PATH = ".factory/attestation.db"
@@ -125,7 +131,26 @@ CREATE TABLE IF NOT EXISTS attachment_events (
     content BLOB NOT NULL,
     UNIQUE(target, epic_id, node_id, delivery_id)
 );
+CREATE TABLE IF NOT EXISTS readiness_receipts (
+    receipt_id TEXT PRIMARY KEY,
+    schema_version INTEGER NOT NULL CHECK(schema_version = 1),
+    payload TEXT NOT NULL,
+    target TEXT NOT NULL,
+    invocation_id TEXT NOT NULL,
+    delivery_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    observed_at TEXT NOT NULL
+);
 """
+
+
+@dataclass(frozen=True)
+class ReceiptStoreRead:
+    """A bounded read result that never rewrites or initializes a store."""
+
+    available: bool
+    unavailable_reason: str | None
+    receipts: tuple[Receipt, ...]
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -324,6 +349,140 @@ def read_launches(path: str | Path) -> tuple[LaunchRecord, ...]:
         data["ladder"] = tuple(_selection(item) for item in json.loads(data.pop("ladder")))
         records.append(LaunchRecord(**data))
     return tuple(records)
+
+
+def record_readiness_receipt(path: str | Path, record: Receipt) -> Receipt:
+    """Append one immutable execution receipt to the existing launch journal."""
+
+    if record.scope != "execution" or record.execution is None:
+        raise ValueError("only execution scope may be recorded to a launch journal")
+    payload = receipt_payload_bytes(record).decode("utf-8")
+    identity = (
+        record.target.target,
+        record.execution.invocation_id,
+        record.execution.activity_delivery_id,
+        record.runner.role,
+    )
+    with connect(path) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("BEGIN IMMEDIATE")
+        existing = connection.execute(
+            "SELECT payload, target, invocation_id, delivery_id, role "
+            "FROM readiness_receipts WHERE receipt_id = ?",
+            (record.receipt_id,),
+        ).fetchone()
+        if existing is not None:
+            _check_receipt_identity(record.receipt_id, identity, existing)
+            if existing["payload"] != payload:
+                raise ValueError(f"receipt content conflict for {record.receipt_id}")
+            connection.commit()
+            return deserialize_receipt(json.loads(existing["payload"]))
+        launch = connection.execute(
+            "SELECT target, delivery_id FROM launches WHERE invocation_id = ?",
+            (record.execution.invocation_id,),
+        ).fetchone()
+        if launch is None:
+            raise ValueError(
+                f"no launch invocation {record.execution.invocation_id} for "
+                f"{record.receipt_id}"
+            )
+        if launch["target"] != record.target.target:
+            raise ValueError(
+                f"launch target conflict for {record.receipt_id}: "
+                f"{launch['target']} is already linked"
+            )
+        if launch["delivery_id"] != record.execution.activity_delivery_id:
+            raise ValueError(
+                f"launch delivery conflict for {record.receipt_id}: "
+                f"{launch['delivery_id']} is already linked"
+            )
+        connection.execute(
+            "INSERT INTO readiness_receipts "
+            "(receipt_id, schema_version, payload, target, invocation_id, "
+            "delivery_id, role, observed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                record.receipt_id,
+                RECEIPT_SCHEMA_VERSION,
+                payload,
+                record.target.target,
+                record.execution.invocation_id,
+                record.execution.activity_delivery_id,
+                record.runner.role,
+                record.observation_time,
+            ),
+        )
+        connection.commit()
+    return record
+
+
+def _check_receipt_identity(
+    receipt_id: str,
+    identity: tuple[str, str, str, str],
+    existing: sqlite3.Row,
+) -> None:
+    stored = (
+        existing["target"],
+        existing["invocation_id"],
+        existing["delivery_id"],
+        existing["role"],
+    )
+    if identity != stored:
+        labels = ("target", "invocation", "delivery", "role")
+        conflicts = [
+            label
+            for label, before, after in zip(labels, stored, identity)
+            if before != after
+        ]
+        raise ValueError(
+            f"receipt identity conflict for {receipt_id}: "
+            + ", ".join(
+                f"{label} identity conflicts with stored {before}"
+                for label, before in zip(labels, stored)
+                if label in conflicts
+            )
+        )
+
+
+def read_receipt_store(
+    path: str | Path,
+    *,
+    target: str | None = None,
+    invocation_id: str | None = None,
+    delivery_id: str | None = None,
+    role: str | None = None,
+) -> ReceiptStoreRead:
+    """Read receipts from an existing journal; absent tables are unavailable."""
+
+    location = Path(path)
+    if not location.is_file():
+        return ReceiptStoreRead(False, f"no attestation journal at {location}", ())
+    clauses: list[str] = []
+    parameters: list[object] = []
+    for name, value in (
+        ("target", target),
+        ("invocation_id", invocation_id),
+        ("delivery_id", delivery_id),
+        ("role", role),
+    ):
+        if value is not None:
+            clauses.append(f"{name} = ?")
+            parameters.append(value)
+    where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    try:
+        with closing(connect_readonly(path)) as connection:
+            rows = connection.execute(
+                "SELECT payload FROM readiness_receipts"
+                f"{where} ORDER BY observed_at, receipt_id",
+                tuple(parameters),
+            ).fetchall()
+    except FileNotFoundError:
+        return ReceiptStoreRead(False, f"no attestation journal at {location}", ())
+    except sqlite3.OperationalError as error:
+        if "no such table: readiness_receipts" not in str(error):
+            raise
+        return ReceiptStoreRead(False, "readiness_receipts table is absent", ())
+    receipts = tuple(deserialize_receipt(json.loads(row[0])) for row in rows)
+    return ReceiptStoreRead(True, None, receipts)
 
 
 def record_usage_observation(path: str | Path, record: UsageObservation) -> UsageObservation:
