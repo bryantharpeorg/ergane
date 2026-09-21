@@ -32,6 +32,17 @@ def _fixture(name: str) -> Path:
     return REPO_ROOT / ".agents" / "skills" / SKILL / "fixtures" / name
 
 
+def _skill_text() -> str:
+    return "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (
+            REPO_ROOT / ".agents" / "skills" / SKILL / "SKILL.md",
+            REPO_ROOT / ".agents" / "skills" / SKILL / "references" / "review-record.md",
+            REPO_ROOT / ".agents" / "skills" / SKILL / "references" / "capability-evidence.md",
+        )
+    )
+
+
 def _copy_spec(source: Path, root: Path, name: str = "001-refinement") -> Path:
     destination = root / name
     shutil.copytree(source, destination)
@@ -132,7 +143,7 @@ def test_packaged_shared_decision_write_uses_derived_merge_order(tmp_path: Path)
     assert graph.inferred_edges
     assert "docs/decisions.md" in (spec_dir / "tasks.md").read_text(encoding="utf-8")
     report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
-    assert report.refusals == []
+    assert not report.refusals
     assert "landed entries" in (spec_dir / "plan.md").read_text(encoding="utf-8")
 
 
@@ -175,6 +186,69 @@ def test_packaged_independent_writers_keep_parallelism(tmp_path: Path) -> None:
     assert not graph.inferred_edges
     report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
     assert report.refusals == []
+
+
+def test_declared_workflow_names_complete_evidence_and_boundaries() -> None:
+    guidance = _skill_text()
+    for required in (
+        "Read all three",
+        "current behavior",
+        "current tests",
+        "domain vocabulary",
+        "accepted decisions",
+        "cross-session memory",
+        "plan trap",
+        "factual answer",
+        "unresolved product choice",
+        "open_questions",
+        "declared",
+        "available",
+        "executed",
+        "development",
+        "declared_gates",
+        "declared_pipeline",
+        "release",
+        "selector",
+        "renderer",
+        "lifecycle",
+        "actual task text",
+        "release DAG",
+        "one unchanged version",
+        "skill changes",
+        "loses that context",
+        "review record",
+        "validator report",
+        "does not implement",
+        "does not grant",
+        "does not dispatch",
+    ):
+        assert required in guidance
+
+
+def test_capability_evidence_keeps_declared_available_executed_distinct() -> None:
+    table = (
+        REPO_ROOT / ".agents" / "skills" / SKILL / "references" / "capability-evidence.md"
+    ).read_text(encoding="utf-8")
+    assert "| Capability | Declared | Available | Executed | Evidence |" in table
+    assert "| Skill instruction | Yes | Yes | Not observed | SKILL.md |" in table
+    assert "| Skill fixture replay | No | Yes | Yes | deterministic validator report |" in table
+    assert "| Client follow-through | No | Unknown | No | authorized release trial |" in table
+
+
+def test_declared_validation_command_resolves_with_explicit_roots(tmp_path: Path) -> None:
+    target = _target(
+        tmp_path,
+        {
+            "docs/decisions.md": "# Decisions\n",
+            "factory/behavior.py": "BEHAVIOR = 'accepted'\n",
+            "tests/test_example.py": "def test_behavior(): assert BEHAVIOR == 'accepted'\n",
+        },
+    )
+    specs_root = tmp_path / "specs"
+    spec_dir = _copy_spec(_fixture("accepted-replacement"), specs_root)
+    report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
+    assert not report.refusals
+    assert "refinement_record" in report.checked
 
 
 def test_source_wheels_sdist_rebuild_and_installer_preserve_refine_spec(tmp_path: Path) -> None:
