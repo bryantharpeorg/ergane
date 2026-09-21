@@ -1,5 +1,12 @@
 ---
-state: ready
+state: landed
+# Attested landed 2026-09-21. US1 fa7d4b00d4dd (#610), US2
+# c35071d534a2 (#616), and US3 6d93f381e907 (#617) were independently
+# observed on ergane-buildout by ancestry and content. US2 and US3 passed their
+# exact-head and merge-group checks, and stable patch identity ties each landed
+# diff to its verified story head. US1's later recovery attempt was killed only
+# after its earlier landing was proved; that recovery state does not supersede
+# the immutable landing evidence.
 ---
 
 # Coherent refinement and testing
