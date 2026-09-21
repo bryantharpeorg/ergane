@@ -561,6 +561,24 @@ def test_unsafe_cross_spec_writer_is_refused(tmp_path):
     assert "other_spec: path must be target-relative and concrete" in report.refusals[0]
 
 
+def test_cross_spec_concurrency_is_advisory_not_refusal(tmp_path):
+    record = _pair()
+    record["stories"]["US1"]["shared_writes"] = [
+        _shared_write("factory/one.py", story="US1", disposition="concurrent", other_spec="002-other")
+    ]
+    specs_root = tmp_path / "specs"
+    spec_dir = _trio(specs_root)
+    _write_record(spec_dir, record)
+    _write(specs_root / "002-other" / "spec.md", _spec_body(stories=(1,)))
+    target = _target(tmp_path)
+    graph = _derive(spec_dir, target, specs_root)
+    report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
+    assert report.refusals == []
+    assert [finding.message for finding in report.advisories][-1:] == [
+        "US1.shared_writes[0]: cross-spec concurrency is advisory only and must be resolved by final release ownership"
+    ]
+
+
 def test_structurally_complete_contradiction_is_not_semantic_approval(tmp_path):
     record = _pair()
     story = record["stories"]["US1"]

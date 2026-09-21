@@ -23,6 +23,7 @@ SEMANTIC_SKIP = "semantic correctness not reviewed; record completeness is not s
 @dataclass(frozen=True)
 class RefinementRecordReport:
     refusals: tuple[str, ...] = ()
+    advisories: tuple[str, ...] = ()
     skipped: tuple[str, ...] = ()
     checked: tuple[str, ...] = ()
     open_questions: tuple[str, ...] = ()
@@ -412,6 +413,7 @@ def check_refinement_record(
     refusals: list[str] = []
     checked: list[str] = []
     skipped: list[str] = []
+    advisories: list[str] = []
     _exact_keys(record, {"version", "reviewed_revision", "stories"}, set(), "record", refusals)
     if record.get("version") != 1 or isinstance(record.get("version"), bool):
         _fail(refusals, "record.version", "unsupported version; version must be integer 1")
@@ -479,11 +481,20 @@ def check_refinement_record(
                         f"path is not declared in {story_key}.writes; a shared write cannot be unowned",
                     )
                 _check_disposition(
-                    spec_dir, graph, specs_root, str(story_key), entry, where, refusals, skipped
+                    spec_dir,
+                    graph,
+                    specs_root,
+                    str(story_key),
+                    entry,
+                    where,
+                    refusals,
+                    skipped,
+                    advisories,
                 )
 
     return RefinementRecordReport(
         refusals=tuple(refusals),
+        advisories=tuple(advisories),
         skipped=tuple([*skipped, SEMANTIC_SKIP]),
         checked=tuple(checked),
     )
@@ -498,6 +509,7 @@ def _check_disposition(
     where: str,
     refusals: list[str],
     skipped: list[str],
+    advisories: list[str],
 ) -> None:
     disposition = entry.get("disposition")
     other_spec, other_story = entry.get("other_spec"), entry.get("other_story")
@@ -559,10 +571,8 @@ def _check_disposition(
         _fail(refusals, f"{where}.other_story", f"{other_story} is not declared in {other_spec}")
         return
     if disposition == "concurrent":
-        _fail(
-            refusals,
-            where,
-            "cross-spec concurrency is advisory only and must be resolved by final release ownership",
+        advisories.append(
+            f"{where}: cross-spec concurrency is advisory only and must be resolved by final release ownership"
         )
         return
     dependencies = _dependencies((spec_dir / "spec.md").read_text(encoding="utf-8"))

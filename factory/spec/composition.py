@@ -225,6 +225,10 @@ def validate_spec(
     findings.extend(
         _ValidateFinding("refinement_record", refusal) for refusal in refinement.refusals
     )
+    findings.extend(
+        _ValidateFinding("refinement_record", advisory, severity="advisory")
+        for advisory in refinement.advisories
+    )
     if refinement.refusals or refinement.checked:
         checked.append("refinement_record")
     skipped.extend(
