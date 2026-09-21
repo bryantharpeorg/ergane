@@ -79,6 +79,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from enum import StrEnum
+from collections.abc import Mapping
 from pathlib import Path
 
 from factory.usage.models import Termination
@@ -186,7 +187,97 @@ class RuntimeRootChoice(StrEnum):
     OVERRIDE = "override"
 
 
-#: Module-level sentinel so the deprecation warning fires once per command/process.
+@dataclass(frozen=True)
+class FactoryRootSelection:
+    """A non-creating choice from an explicit host cwd and environment."""
+
+    path: Path
+    choice: RuntimeRootChoice
+    source: str | None
+    exists: bool
+    unavailable_reason: str | None = None
+    competing_path: Path | None = None
+    note: str | None = None
+
+
+def _env_source(
+    new_name: str,
+    old_name: str,
+    env: Mapping[str, str] | None = None,
+) -> str:
+    """Return the variable name that supplied an override, per precedence."""
+    values = os.environ if env is None else env
+    if values.get(new_name) is not None:
+        return new_name
+    if values.get(old_name) is not None:
+        return old_name
+    raise RuntimeError(
+        f"_env_source called when neither {new_name} nor {old_name} is set"
+    )
+
+
+def _absolute(base: Path, value: str | Path) -> Path:
+    path = Path(value)
+    return (path if path.is_absolute() else base / path).resolve(strict=False)
+
+
+def select_factory_root(
+    env: Mapping[str, str] | None = None,
+    cwd: Path | str | None = None,
+) -> FactoryRootSelection:
+    """Select the runtime root without creating either directory."""
+    host_cwd = Path(cwd) if cwd is not None else Path.cwd()
+    override = resolve_env_path(
+        ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, default="", env=env
+    )
+    if override != Path(""):
+        source = _env_source(ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, env)
+        path = _absolute(host_cwd, override)
+        if path.is_dir():
+            return FactoryRootSelection(
+                path, RuntimeRootChoice.OVERRIDE, source, True
+            )
+        return FactoryRootSelection(
+            path,
+            RuntimeRootChoice.OVERRIDE,
+            source,
+            False,
+            f"selected {source} path is missing",
+        )
+
+    new = _absolute(host_cwd, DEFAULT_RUNTIME_ROOT)
+    legacy = _absolute(host_cwd, LEGACY_FACTORY_ROOT)
+    new_exists = new.is_dir()
+    legacy_exists = legacy.is_dir()
+
+    if new_exists:
+        note = (
+            f"{LEGACY_FACTORY_ROOT} is ignored in favor of "
+            f"{DEFAULT_RUNTIME_ROOT}"
+            if legacy_exists
+            else None
+        )
+        return FactoryRootSelection(
+            new,
+            RuntimeRootChoice.NEW,
+            None,
+            True,
+            competing_path=legacy if legacy_exists else None,
+            note=note,
+        )
+    if legacy_exists:
+        return FactoryRootSelection(
+            legacy, RuntimeRootChoice.LEGACY, None, True
+        )
+    return FactoryRootSelection(
+        new,
+        RuntimeRootChoice.NEW,
+        None,
+        False,
+        f"{DEFAULT_RUNTIME_ROOT} and {LEGACY_FACTORY_ROOT} are absent",
+    )
+
+
 _DEPRECATED_LEGACY_ROOT: str | None = None
 
 
@@ -210,47 +301,27 @@ def resolve_factory_root(
     is invoked many times per epic and a per-read warning trains the operator to
     ignore it (trap 7).
     """
-    override = resolve_env_path(
-        ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, default=""
-    )
-    if override != Path(""):
-        source = _env_source(ERGANE_ROOT_ENV, FACTORY_ROOT_ENV)
-        return override, RuntimeRootChoice.OVERRIDE, source
-
-    new = DEFAULT_RUNTIME_ROOT
-    legacy = LEGACY_FACTORY_ROOT
-
-    new_exists = new.is_dir()
-    legacy_exists = legacy.is_dir()
-
-    if new_exists:
-        if legacy_exists:
-            _warn_legacy_root_once(
-                f"{legacy} is ignored in favor of {new}; "
-                f"run `ergane repo migrate-runtime-root` to remove the legacy directory"
-            )
-        return new, RuntimeRootChoice.NEW, None
-
-    if legacy_exists:
+    selection = select_factory_root(cwd=Path.cwd())
+    if selection.choice is RuntimeRootChoice.NEW and not selection.exists:
+        selection.path.mkdir(parents=True, exist_ok=True)
+        if selection.source is None:
+            return DEFAULT_RUNTIME_ROOT, selection.choice, selection.source
+        return selection.path, selection.choice, selection.source
+    if selection.note is not None:
         _warn_legacy_root_once(
-            f"{legacy} is deprecated; run `ergane repo migrate-runtime-root` "
-            f"to move it to {new}"
+            f"{selection.note}; "
+            f"run `ergane repo migrate-runtime-root` to remove the legacy directory"
         )
-        return legacy, RuntimeRootChoice.LEGACY, None
-
-    new.mkdir(parents=True, exist_ok=True)
-    return new, RuntimeRootChoice.NEW, None
-
-
-def _env_source(new_name: str, old_name: str) -> str:
-    """Return the variable name that supplied an override, per resolve_env_path precedence."""
-    if os.environ.get(new_name) is not None:
-        return new_name
-    if os.environ.get(old_name) is not None:
-        return old_name
-    raise RuntimeError(
-        f"_env_source called when neither {new_name} nor {old_name} is set"
-    )
+    if selection.choice is RuntimeRootChoice.LEGACY:
+        _warn_legacy_root_once(
+            f"{LEGACY_FACTORY_ROOT} is deprecated; run `ergane repo migrate-runtime-root` "
+            f"to move it to {DEFAULT_RUNTIME_ROOT}"
+        )
+    if selection.source is None:
+        if selection.choice is RuntimeRootChoice.NEW:
+            return DEFAULT_RUNTIME_ROOT, selection.choice, selection.source
+        return LEGACY_FACTORY_ROOT, selection.choice, selection.source
+    return selection.path, selection.choice, selection.source
 
 
 def _warn_legacy_root_once(message: str) -> None:
