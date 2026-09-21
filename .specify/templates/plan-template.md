@@ -10,6 +10,14 @@
 
 [Extract from feature spec: primary requirement + technical approach from research]
 
+## Refinement Contract
+
+Use the canonical refine-spec skill at `.agents/skills/refine-spec/SKILL.md`.
+Target standards govern over generic template wording. Keep test-first
+assertions, focused development checks, `declared_gates` at handoff, and
+`declared_pipeline` for independent verification. Release qualification and
+fresh client-loading evidence remain separate.
+
 ## Technical Context
 
 <!--
