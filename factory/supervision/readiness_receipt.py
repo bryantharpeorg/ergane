@@ -152,6 +152,8 @@ def _require_text(name: str, value: object) -> str:
 
 
 def _reject_secret_text(name: str, value: str) -> str:
+    if not isinstance(value, str):
+        raise ReceiptValidationError(f"{name} is absent")
     if _SECRET_HINT_RE.search(value) or _PROMPT_RE.search(value):
         raise ReceiptValidationError(f"{name} contains credential or prompt evidence")
     return value
@@ -219,7 +221,9 @@ def _validate_bindings(values: tuple[tuple[str, str], ...]) -> tuple[tuple[str, 
 
 
 def _normalize_check(check: CheckRecord) -> CheckRecord:
-    reason = redact_reason(check.reason)
+    if not isinstance(check, CheckRecord):
+        raise ReceiptValidationError("check is not a CheckRecord")
+    reason = redact_reason(_require_text("check reason", check.reason))
     if len(reason.encode("utf-8")) > REASON_LIMIT_BYTES:
         return replace(
             check,
@@ -279,7 +283,7 @@ def _clean_estimate(value: RefinementEstimate | None) -> RefinementEstimate | No
     return replace(value, reason=reason)
 
 
-def _validate_receipt(receipt: Receipt) -> Receipt:
+def _validate_receipt(receipt: Receipt, *, strict: bool = False) -> Receipt:
     normalized = _normalized_receipt(receipt)
     _reject_secret_text(
         "receipt id", _require_text("receipt id", normalized.receipt_id)
@@ -288,7 +292,11 @@ def _validate_receipt(receipt: Receipt) -> Receipt:
         "observation time",
         _require_text("observation time", normalized.observation_time),
     )
-    if normalized.schema_version != RECEIPT_SCHEMA_VERSION:
+    if (
+        not isinstance(normalized.schema_version, int)
+        or isinstance(normalized.schema_version, bool)
+        or normalized.schema_version != RECEIPT_SCHEMA_VERSION
+    ):
         raise ReceiptValidationError(
             f"unsupported receipt schema {normalized.schema_version}; expected "
             f"{RECEIPT_SCHEMA_VERSION}"
@@ -326,6 +334,8 @@ def _validate_receipt(receipt: Receipt) -> Receipt:
                 field_name,
                 _require_text(field_name, getattr(normalized.judge, field_name)),
             )
+    elif normalized.judge is not None:
+        raise ReceiptValidationError("non-judge receipt carries judge identity")
     _validate_policy_values(normalized.policy.resolved_values)
     _validate_value("policy version", normalized.policy.policy_version)
     for fingerprint_name in ("manifest fingerprint", "standards fingerprint"):
@@ -359,7 +369,7 @@ def _validate_receipt(receipt: Receipt) -> Receipt:
     _validate_value("diff bound", normalized.diff_bound)
     if normalized.diff_bound.value is None or not isinstance(
         normalized.diff_bound.value, int
-    ):
+    ) or isinstance(normalized.diff_bound.value, bool):
         raise ReceiptValidationError("diff bound is unavailable")
     if normalized.diff_bound.value <= 0:
         raise ReceiptValidationError("diff bound is not positive")
@@ -376,8 +386,17 @@ def _validate_receipt(receipt: Receipt) -> Receipt:
             )
             if estimate.reason is not None:
                 raise ReceiptValidationError("known estimate has a reason")
-            if not isinstance(estimate.estimated_bytes, int) or estimate.estimated_bytes < 0:
+            if (
+                not isinstance(estimate.estimated_bytes, int)
+                or isinstance(estimate.estimated_bytes, bool)
+                or estimate.estimated_bytes < 0
+            ):
                 raise ReceiptValidationError("estimate is not a byte count")
+    if strict:
+        if receipt != normalized:
+            raise ReceiptValidationError(
+                "receipt contains oversized or secret-bearing bounded evidence"
+            )
     payload = json.dumps(asdict(normalized), sort_keys=True, separators=(",", ":"))
     if len(payload.encode("utf-8")) > RECEIPT_SIZE_LIMIT:
         raise ReceiptValidationError(
@@ -427,56 +446,138 @@ def deserialize_receipt(payload: dict[str, object]) -> Receipt:
     version = payload.get("schema_version")
     if version != RECEIPT_SCHEMA_VERSION:
         raise ReceiptValidationError(f"unsupported receipt schema {version}")
-    def value(data: object) -> ReceiptValue:
-        if not isinstance(data, dict):
-            raise ReceiptValidationError("receipt value is not an object")
-        return ReceiptValue(**data)
-
     try:
-        return Receipt(
-            receipt_id=payload["receipt_id"],
-            schema_version=payload["schema_version"],
-            observation_time=payload["observation_time"],
-            scope=payload["scope"],
-            host=HostIdentity(
-                observed_host_id=payload["host"]["observed_host_id"],
-                boot_identity=value(payload["host"]["boot_identity"]),
-                deployment_identity=value(payload["host"]["deployment_identity"]),
-            ),
-            target=TargetIdentity(
-                target=payload["target"]["target"],
-                base_revision=value(payload["target"]["base_revision"]),
-                spec_revision=value(payload["target"]["spec_revision"]),
-            ),
-            runner=RunnerIdentity(**payload["runner"]),
-            execution=(
-                ExecutionIdentity(**payload["execution"])
-                if payload["execution"] is not None
-                else None
-            ),
-            judge=(
-                JudgeIdentity(**payload["judge"]) if payload["judge"] is not None else None
-            ),
-            bindings=tuple((name, path) for name, path in payload["bindings"]),
-            policy=PolicyProvenance(
-                policy_version=value(payload["policy"]["policy_version"]),
-                manifest_fingerprint=value(payload["policy"]["manifest_fingerprint"]),
-                standards_fingerprint=value(payload["policy"]["standards_fingerprint"]),
-                resolved_values=tuple(
-                    PolicyValue(**value) for value in payload["policy"]["resolved_values"]
-                ),
-                common_uncertainty=value(payload["policy"]["common_uncertainty"]),
-            ),
-            checks=tuple(CheckRecord(**check) for check in payload["checks"]),
-            diff_bound=value(payload["diff_bound"]),
-            refinement_estimate=(
-                RefinementEstimate(**payload["refinement_estimate"])
-                if payload["refinement_estimate"] is not None
-                else None
-            ),
-        )
+        receipt = _decode_receipt(payload)
+        return _validate_receipt(receipt, strict=True)
     except (KeyError, TypeError, ValueError) as error:
         raise ReceiptValidationError(f"invalid receipt payload: {error}") from error
+
+
+def _mapping(data: object, name: str, field_names: tuple[str, ...]) -> dict[str, object]:
+    if not isinstance(data, dict):
+        raise ReceiptValidationError(f"{name} is not an object")
+    keys = set(data)
+    allowed = set(field_names)
+    unknown = keys - allowed
+    if unknown:
+        raise ReceiptValidationError(f"{name} has unknown keys: {sorted(unknown)[0]}")
+    missing = allowed - keys
+    if missing:
+        raise ReceiptValidationError(f"{name} is missing {sorted(missing)[0]}")
+    return data
+
+
+def _value(data: object) -> ReceiptValue:
+    mapping = _mapping(data, "receipt value", ("value", "source", "reason"))
+    return ReceiptValue(**mapping)
+
+
+def _decode_receipt(payload: dict[str, object]) -> Receipt:
+    top = _mapping(payload, "receipt", tuple(field.name for field in fields(Receipt)))
+    host_data = _mapping(
+        top["host"],
+        "host",
+        ("observed_host_id", "boot_identity", "deployment_identity"),
+    )
+    target_data = _mapping(top["target"], "target", ("target", "base_revision", "spec_revision"))
+    runner = RunnerIdentity(
+        **_mapping(top["runner"], "runner", tuple(field.name for field in fields(RunnerIdentity)))
+    )
+    execution = (
+        ExecutionIdentity(
+            **_mapping(
+                top["execution"],
+                "execution identity",
+                tuple(field.name for field in fields(ExecutionIdentity)),
+            )
+        )
+        if top["execution"] is not None
+        else None
+    )
+    judge = (
+        JudgeIdentity(
+            **_mapping(
+                top["judge"],
+                "judge identity",
+                tuple(field.name for field in fields(JudgeIdentity)),
+            )
+        )
+        if top["judge"] is not None
+        else None
+    )
+    binding_data = top["bindings"]
+    if not isinstance(binding_data, list):
+        raise ReceiptValidationError("bindings are not an array")
+    bindings = []
+    for entry in binding_data:
+        if not isinstance(entry, list) or len(entry) != 2:
+            raise ReceiptValidationError("binding is not a name-path pair")
+        bindings.append((entry[0], entry[1]))
+    policy_data = _mapping(
+        top["policy"],
+        "policy",
+        (
+            "policy_version",
+            "manifest_fingerprint",
+            "standards_fingerprint",
+            "resolved_values",
+            "common_uncertainty",
+        ),
+    )
+    resolved_values = policy_data["resolved_values"]
+    if not isinstance(resolved_values, list):
+        raise ReceiptValidationError("policy values are not an array")
+    check_data = top["checks"]
+    if not isinstance(check_data, list):
+        raise ReceiptValidationError("checks are not an array")
+    check_names = tuple(field.name for field in fields(CheckRecord))
+    checks = tuple(CheckRecord(**_mapping(check, "check", check_names)) for check in check_data)
+    estimate = (
+        RefinementEstimate(
+            **_mapping(
+                top["refinement_estimate"],
+                "refinement estimate",
+                tuple(field.name for field in fields(RefinementEstimate)),
+            )
+        )
+        if top["refinement_estimate"] is not None
+        else None
+    )
+    return Receipt(
+        receipt_id=top["receipt_id"],
+        schema_version=top["schema_version"],
+        observation_time=top["observation_time"],
+        scope=top["scope"],
+        host=HostIdentity(
+            observed_host_id=host_data["observed_host_id"],
+            boot_identity=_value(host_data["boot_identity"]),
+            deployment_identity=_value(host_data["deployment_identity"]),
+        ),
+        target=TargetIdentity(
+            target=target_data["target"],
+            base_revision=_value(target_data["base_revision"]),
+            spec_revision=_value(target_data["spec_revision"]),
+        ),
+        runner=runner,
+        execution=execution,
+        judge=judge,
+        bindings=tuple(bindings),
+        policy=PolicyProvenance(
+            policy_version=_value(policy_data["policy_version"]),
+            manifest_fingerprint=_value(policy_data["manifest_fingerprint"]),
+            standards_fingerprint=_value(policy_data["standards_fingerprint"]),
+            resolved_values=tuple(
+                PolicyValue(
+                    **_mapping(value, "policy value", ("name", "value", "source"))
+                )
+                for value in resolved_values
+            ),
+            common_uncertainty=_value(policy_data["common_uncertainty"]),
+        ),
+        checks=checks,
+        diff_bound=_value(top["diff_bound"]),
+        refinement_estimate=estimate,
+    )
 
 
 def receipt_from_json(payload: str | bytes) -> Receipt:
