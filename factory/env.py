@@ -8,6 +8,7 @@ same names and emits one deprecation per command, not one per read (trap 7).
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 import warnings
 from pathlib import Path
 from typing import Any
@@ -50,6 +51,7 @@ def resolve_env_path(
     default: str | Path,
     *,
     _seen: set[tuple[str, str]] | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> Path:
     """Return the path for a variable with a modern and a legacy name.
 
@@ -65,8 +67,9 @@ def resolve_env_path(
     seen = _seen if _seen is not None else _WARNED
     key = (new_name, old_name)
 
-    new_value = os.environ.get(new_name)
-    old_value = os.environ.get(old_name)
+    values = os.environ if env is None else env
+    new_value = values.get(new_name)
+    old_value = values.get(old_name)
 
     if new_value is not None:
         if old_value is not None and old_value != new_value:
