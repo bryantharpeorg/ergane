@@ -595,6 +595,10 @@ def test_the_attempt_context_carries_exactly_the_adapters_inputs() -> None:
         # 167-US1: launch identity, so adapter evidence is not correlated by
         # host path or wall-clock timestamps.
         "invocation_id",
+        # 195-US4: frozen requirements and post-admission owner state, observed
+        # again at the adapter boundary on every delivery.
+        "readiness_requirements",
+        "owner_admission",
     }
 
 

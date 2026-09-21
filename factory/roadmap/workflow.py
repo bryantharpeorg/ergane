@@ -1389,7 +1389,7 @@ class RoadmapWorkflow:
         try:
             loop_config: ReadLoopConfigResult = await workflow.execute_activity(
                 read_loop_config,
-                ReadLoopConfigInput(target_repo=request.target_repo),
+                ReadLoopConfigInput(target_repo=request.target_repo, graph=graph),
                 **_FAST,
             )
         except FailureError as exc:
@@ -1452,6 +1452,7 @@ class RoadmapWorkflow:
                     max_concurrent_nodes=request.max_concurrent_nodes,
                     halt_after_pass=request.halt_after_pass,
                     packet_policy=loop_config.packet_policy,
+                    builder_requirements=loop_config.builder_requirements,
                 ),
                 id=child_workflow_id,
                 task_queue=TASK_QUEUE,

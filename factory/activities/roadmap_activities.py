@@ -55,6 +55,7 @@ from temporalio import activity
 from factory.config import Persona, load_personas
 from factory.mergequeue.models import TargetRepoProfile
 from factory.roadmap.models import LandedKind, LandedStatus
+from factory.supervision.worker_readiness import freeze_builder_requirements
 from factory.usage.litellm_client import LiteLLMClient
 from factory.workgraph.derive import DerivationError
 from factory.workgraph.models import WorkGraph
@@ -875,6 +876,9 @@ class ReadLoopConfigInput:
     """
 
     target_repo: str
+    #: 195-US4: the graph to freeze requirements for. Legacy callers omit it;
+    #: their result stays without a builder snapshot.
+    graph: WorkGraph | None = None
 
 
 @dataclass(frozen=True)
@@ -892,6 +896,9 @@ class ReadLoopConfigResult:
     verify_order: tuple[str, ...]
     diff_refusal_bytes: int = DIFF_REFUSAL_THRESHOLD
     packet_policy: PacketPolicy = PacketPolicy()
+    #: 195-US4: the versioned builder requirements pinned from the same
+    #: manifest read. Optional for old histories and scripted results.
+    builder_requirements: dict[str, Any] | None = None
 
 
 #: Test seam for `read_loop_config`: production reads the clone's manifest;
@@ -927,6 +934,15 @@ async def read_loop_config(request: ReadLoopConfigInput) -> ReadLoopConfigResult
         verify_order=verify_order,
         diff_refusal_bytes=diff_refusal_bytes,
         packet_policy=packet_policy,
+        builder_requirements=(
+            freeze_builder_requirements(
+                request.graph,
+                diff_refusal_bytes=diff_refusal_bytes,
+                registry=load_personas(),
+            )
+            if request.graph is not None
+            else None
+        ),
     )
 
 

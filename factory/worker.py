@@ -89,6 +89,10 @@ from factory.roadmap.workflow import (
     RoadmapWorkflow,
 )
 from factory.workgraph.workflow import TASK_QUEUE, EpicWorkflow
+from factory.supervision.worker_readiness import (
+    WorkerBootIdentity,
+    set_worker_boot_provider,
+)
 from factory.workgraph import codex_credential
 
 logger = logging.getLogger(__name__)
@@ -257,6 +261,17 @@ def _worker_revision() -> str | None:
 #: The worker is the process that imported `EpicWorkflow`; carrying the value
 #: into the query answer is what lets the CLI compare it against its own revision.
 _WORKER_REVISION = _worker_revision()
+
+# 195-US4: captured once with the existing boot revision, not re-read at use.
+_WORKER_BOOT_IDENTITY = WorkerBootIdentity(
+    observed_host_id=os.uname().nodename or "unknown-host",
+    boot_identity=_WORKER_REVISION,
+    deployment_identity=versioning.resolve_deployment_version(
+        revision=_WORKER_REVISION,
+        requested=versioning.ENGAGED_BUILD_ID,
+    ),
+)
+set_worker_boot_provider(lambda: _WORKER_BOOT_IDENTITY)
 
 
 def _deployment_registration() -> dict[str, WorkerDeploymentConfig]:
