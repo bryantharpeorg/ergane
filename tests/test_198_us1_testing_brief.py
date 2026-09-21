@@ -79,6 +79,7 @@ def test_inner_loop_advises_focused_checks_and_complete_handoff_gates() -> None:
     inner_loop = _inner_loop(prompt)
 
     inner_loop = _collapsed(inner_loop).lower()
+    assert "ergane.yaml" in inner_loop
     assert "focused development checks" in inner_loop
     assert "complete declared handoff gates" in inner_loop
     assert "rerun relevant checks" in inner_loop

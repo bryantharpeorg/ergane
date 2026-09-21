@@ -179,9 +179,9 @@ the verdict on your work:
 1. Work the tasks in your slice in the order they are written; do not skip ahead
    and do not start work the slice does not name.
 2. Test first — write the failing test before the code that makes it pass.
-3. Read the plan's check and checkpoint contract before editing. Use focused
-   development checks while editing; run the complete declared handoff gates
-   when the slice is ready.
+3. Read the plan's check and checkpoint contract and the gates declared by
+   `ergane.yaml` before editing. Use focused development checks while editing;
+   run the complete declared handoff gates when the slice is ready.
 4. Rerun relevant checks after subsequent changes or failures. After a relevant
    edit or failure, a previously green check no longer covers the current state.
 5. Follow any checkpoint/commit contract declared by the plan. Absent one, make
