@@ -68,6 +68,13 @@ class ReadinessRequirements:
     static_cache_ttl_s: int = 300
 
 
+@dataclass(frozen=True)
+class SupervisionSettings:
+    """The one reconciliation cadence every supervision consumer declares."""
+
+    reconciliation_interval_s: int = 30
+
+
 class RequirementKind(StrEnum):
     """What a parsed requirement is (D-023).
 
@@ -477,6 +484,9 @@ class FactoryConfig:
     #: manifest that omitted the key; a declared empty block resolves to the
     #: common defaults.
     readiness: ReadinessRequirements | None = None
+    #: 202-US3. Optional supervision cadence. `None` preserves every manifest
+    #: that omitted the key; a declared empty block resolves to 30 seconds.
+    supervision: SupervisionSettings | None = None
     #: 134 FR-001. The artifacts this repository's gates write, in declaration
     #: order. Empty is what every manifest that exists says, and it means
     #: today's behaviour exactly: collect nothing, and change no gate verdict.

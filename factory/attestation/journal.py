@@ -142,6 +142,48 @@ CREATE TABLE IF NOT EXISTS readiness_receipts (
     role TEXT NOT NULL,
     observed_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS watch_cursors (
+    consumer_id TEXT PRIMARY KEY,
+    target TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    cursor TEXT NOT NULL,
+    health TEXT NOT NULL,
+    available INTEGER NOT NULL CHECK(available IN (0, 1)),
+    semantic_fingerprint TEXT NOT NULL,
+    gap_reason TEXT,
+    ticks INTEGER NOT NULL,
+    observed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS watch_events (
+    event_id TEXT PRIMARY KEY,
+    consumer_id TEXT NOT NULL,
+    target TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    consumer_generation INTEGER NOT NULL,
+    work_generation INTEGER NOT NULL,
+    semantic_fingerprint TEXT NOT NULL,
+    state TEXT NOT NULL,
+    evidence_references TEXT NOT NULL,
+    interpretation_state TEXT NOT NULL CHECK(interpretation_state IN
+        ('requested', 'unavailable', 'failed')),
+    created_at TEXT NOT NULL,
+    UNIQUE(consumer_id, semantic_fingerprint)
+);
+CREATE TABLE IF NOT EXISTS watch_notification_intents (
+    notification_id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL UNIQUE,
+    target TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    consumer_id TEXT NOT NULL,
+    work_generation INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending', 'delivered', 'failed',
+        'unknown', 'unavailable')),
+    message TEXT NOT NULL,
+    attempts INTEGER NOT NULL,
+    evidence TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """ + ACTION_SCHEMA
 
 
