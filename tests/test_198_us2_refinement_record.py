@@ -123,16 +123,12 @@ def _trio(
     name: str = "001-refinement",
     *,
     paths: dict[str, str] | None = None,
-    record: dict[str, Any] | None = None,
 ) -> Path:
     spec_dir = root / name
     paths = paths or {"US1": "factory/one.py", "US2": "factory/two.py"}
     _write(spec_dir / "spec.md", _spec_body())
     _write(spec_dir / "tasks.md", _tasks(paths))
-    plan = "# Plan\n\nBounded work.\n"
-    if record is not None:
-        plan += "\n" + RECORD_SECTION.format(record=yaml.safe_dump(record, sort_keys=False))
-    _write(spec_dir / "plan.md", plan)
+    _write(spec_dir / "plan.md", "# Plan\n\nBounded work.\n")
     return spec_dir
 
 
@@ -175,10 +171,18 @@ def _derive(spec_dir: Path, target: Path, specs_root: Path) -> WorkGraph:
     )
 
 
-def _checked(root: Path, record: dict[str, Any], *, paths: dict[str, str] | None = None):
+def _checked(
+    root: Path,
+    record: Any = None,
+    *,
+    paths: dict[str, str] | None = None,
+    sections: int = 1,
+):
     target = _target(root)
     specs_root = root / "specs"
-    spec_dir = _trio(specs_root, record=record, paths=paths)
+    spec_dir = _trio(specs_root, paths=paths)
+    if record is not None:
+        _write_record(spec_dir, record, sections)
     graph = _derive(spec_dir, target, specs_root)
     report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
     return target, specs_root, spec_dir, graph, report
@@ -218,7 +222,8 @@ def test_valid_record_reports_same_checked_layers_from_library_and_cli(tmp_path,
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
     record = _pair()
-    spec_dir = _trio(specs_root, record=record)
+    spec_dir = _trio(specs_root)
+    _write_record(spec_dir, record)
     monkeypatch.chdir(tmp_path)
     _block_commands(monkeypatch, "uv run pytest")
     _block_network(monkeypatch)
@@ -250,11 +255,7 @@ def test_valid_record_is_checked_with_graph_semantics(tmp_path):
 
 
 def test_missing_record_is_legacy_skipped(tmp_path):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
-    spec_dir = _trio(specs_root)
-    graph = _derive(spec_dir, target, specs_root)
-    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
+    report = _checked(tmp_path)[4]
     assert report.refusals == ()
     assert report.checked == ()
     assert report.skipped == ("legacy absence: refinement record not checked",)
@@ -294,24 +295,14 @@ def test_structural_and_coverage_refusals_name_owner(tmp_path, record, expected)
     ],
 )
 def test_parser_refuses_unsupported_yaml_shapes(tmp_path, yaml_text, expected):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
-    spec_dir = _trio(specs_root)
-    _write_record(spec_dir, yaml_text)
-    graph = _derive(spec_dir, target, specs_root)
-    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
+    report = _checked(tmp_path, yaml_text)[4]
     assert len(report.refusals) == 1
     assert expected in report.refusals[0]
     assert "US1" not in report.refusals[0]
 
 
 def test_duplicate_record_sections_are_refused(tmp_path):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
-    spec_dir = _trio(specs_root)
-    graph = _derive(spec_dir, target, specs_root)
-    _write_record(spec_dir, _pair(), sections=2)
-    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
+    report = _checked(tmp_path, _pair(), sections=2)[4]
     assert "more than one '## Refinement Record' section" in report.refusals[0]
 
 
@@ -320,12 +311,7 @@ def test_duplicate_record_sections_are_refused(tmp_path):
     [("x: " + "a" * 70_000, "over the 65536 byte limit"), ("stories:\n" + "- x\n" * 257, "more than 256 stories")],
 )
 def test_parser_refuses_bounds(tmp_path, yaml_text, expected):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
-    spec_dir = _trio(specs_root)
-    _write_record(spec_dir, yaml_text)
-    graph = _derive(spec_dir, target, specs_root)
-    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
+    report = _checked(tmp_path, yaml_text)[4]
     assert len(report.refusals) == 1
     assert expected in report.refusals[0]
 
@@ -421,7 +407,8 @@ def test_missing_corpus_is_skipped_not_success(tmp_path):
 def test_missing_target_remains_unavailable(tmp_path):
     specs_root = tmp_path / "specs"
     record = _pair()
-    spec_dir = _trio(specs_root, record=record)
+    spec_dir = _trio(specs_root)
+    _write_record(spec_dir, record)
     graph = _derive(spec_dir, tmp_path / "absent-target", specs_root)
     report = check_refinement_record(spec_dir, graph=graph, target_repo=tmp_path / "absent-target", specs_root=specs_root)
     assert report.refusals == ()
@@ -430,11 +417,8 @@ def test_missing_target_remains_unavailable(tmp_path):
 
 
 def test_dispatch_preflight_refuses_invalid_record(tmp_path, monkeypatch):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
     record = _pair()
-    spec_dir = _trio(specs_root, record=record)
-    graph = _derive(spec_dir, target, specs_root)
+    target, specs_root, spec_dir, graph, report = _checked(tmp_path, record)
     report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
     assert report.verdict == "pass"
     record["stories"]["US1"]["open_questions"] = ["Changed after validation"]
@@ -446,7 +430,8 @@ def test_dispatch_preflight_refuses_invalid_record(tmp_path, monkeypatch):
 
 def test_dispatch_preflight_refuses_unavailable_target(tmp_path):
     specs_root = tmp_path / "specs"
-    spec_dir = _trio(specs_root, record=_pair())
+    spec_dir = _trio(specs_root)
+    _write_record(spec_dir, _pair())
     target = tmp_path / "absent-target"
     graph = _derive(spec_dir, target, specs_root)
     findings = prompt_assembly_preflight(graph, spec_dir)
@@ -456,11 +441,8 @@ def test_dispatch_preflight_refuses_unavailable_target(tmp_path):
 
 
 def test_direct_build_preflight_refuses_after_changed_record(tmp_path, monkeypatch):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
     record = _pair()
-    spec_dir = _trio(specs_root, record=record)
-    graph = _derive(spec_dir, target, specs_root)
+    target, specs_root, spec_dir, graph, report = _checked(tmp_path, record)
     assert validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root)).verdict == "pass"
     record["stories"]["US1"]["open_questions"] = ["changed after validation"]
     _write_record(spec_dir, record)
@@ -486,11 +468,8 @@ def test_direct_build_preflight_refuses_after_changed_record(tmp_path, monkeypat
 
 
 def test_roadmap_preflight_refuses_after_changed_record(tmp_path):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
     record = _pair()
-    spec_dir = _trio(specs_root, record=record)
-    graph = _derive(spec_dir, target, specs_root)
+    target, specs_root, spec_dir, graph, report = _checked(tmp_path, record)
     assert validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root)).verdict == "pass"
     record["stories"]["US1"]["tests"][0]["path"] = "tests/changed-after-validation.py"
     record["stories"]["US1"]["tests"][0]["status"] = "existing"
@@ -607,10 +586,8 @@ def test_structurally_complete_contradiction_is_not_semantic_approval(tmp_path):
 
 
 def test_graph_failure_marks_graph_dependent_checks_unavailable(tmp_path):
-    target = _target(tmp_path)
-    specs_root = tmp_path / "specs"
     record = _pair()
-    spec_dir = _trio(specs_root, record=record)
+    target, specs_root, spec_dir, graph, report = _checked(tmp_path, record)
     spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8").replace(
         "US1:\n  depends_on: []", "US1:\n  depends_on: [US1]"
     )

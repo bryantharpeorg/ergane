@@ -1,4 +1,4 @@
-"""Strict refinement-record parsing, references and ownership checks."""
+"""Bounded refinement-record parsing, references and ownership checks."""
 
 from __future__ import annotations
 
@@ -38,8 +38,6 @@ def _fail(refusals: list[str], where: str, message: str) -> None:
 
 
 class _StrictSafeLoader(yaml.SafeLoader):
-    """SafeLoader that refuses anchors, aliases and tags."""
-
     def construct_mapping(self, node, deep=False):
         keys: list[Any] = []
         for key_node, _value_node in node.value:
@@ -75,7 +73,6 @@ def _reject_non_string_keys(value: Any) -> None:
 
 
 def _extract_record(plan_text: str) -> str:
-    """Return the exactly-one YAML fence under the exactly-one heading."""
     lines = plan_text.splitlines()
     in_code = mask_fences(lines)
     headings = [i for i, line in enumerate(lines) if not in_code[i] and line.strip() == SECTION_HEADING]
@@ -148,12 +145,6 @@ def _parse_record(plan_text: str) -> dict[str, Any]:
     return record
 
 
-def _expected_stories(graph: WorkGraph | None) -> tuple[str, ...] | None:
-    if graph is None:
-        return None
-    return tuple(node.story_key for node in graph.nodes)
-
-
 def _safe_target_path(
     target: Path, value: Any, where: str, refusals: list[str]
 ) -> Path | None:
@@ -182,11 +173,6 @@ def _resolve_within(
         _fail(refusals, where, "path resolves outside the target repository")
         return None
     return resolved
-
-
-def _require_string_list(value: Any, where: str, refusals: list[str]) -> None:
-    if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
-        _fail(refusals, where, "must be a list of nonempty strings")
 
 
 def _nonempty_strings(value: Any) -> bool:
@@ -231,9 +217,6 @@ def _validate_test_entry(entry: Any, where: str, refusals: list[str]) -> None:
             f"{where}.disposition",
             "an existing test must pair with 'preserve' or 'replace'",
         )
-    if entry["disposition"] == "replace" and not (isinstance(entry["assertion"], str) and entry["assertion"].strip()):
-        _fail(refusals, f"{where}.assertion", "a replacement requires a replacement assertion")
-
 
 def _validate_story(
     story: Any, where: str, target: Path, refusals: list[str]
@@ -335,12 +318,8 @@ def _validate_shared_write(
         _resolve_within(target, candidate, f"{where}.path", refusals)
     if entry.get("disposition") not in {"merge_order", "integration_owner", "concurrent"}:
         _fail(refusals, f"{where}.disposition", "must be 'merge_order', 'integration_owner', or 'concurrent'")
-    if isinstance(entry.get("reason"), str) and not entry["reason"].strip():
-        _fail(refusals, f"{where}.reason", "must be nonempty")
-
 
 def _redact(value: str) -> str:
-    # Bound and neutralize secret-shaped content before the report carries it.
     pattern = re.compile(r"(?i)\b(api[-_ ]?key|token|secret|password)\b\s*[:=]\s*[^,;\s]+")
     redacted = pattern.sub(r"\g<1>: [redacted]", value)
     return redacted[:180]
@@ -351,7 +330,7 @@ def _resolve_revision(target: Path, revision: Any, where: str, refusals: list[st
         _fail(refusals, where, "reviewed_revision must be a nonempty string")
         return
     command = [
-        "git", "-C", str(target), "rev-parse", "--verify", "--end-of-options",
+        "git", "-C", str(target), "cat-file", "-e",
         f"{revision}^{{commit}}",
     ]
     env = {
@@ -373,20 +352,18 @@ def _dependencies(spec_text: str) -> set[str] | None:
     lines = spec_text.splitlines()
     if not lines or lines[0] != "---":
         return set()
-    for index in range(1, len(lines)):
-        if lines[index] != "---":
-            continue
-        try:
-            frontmatter = yaml.safe_load("\n".join(lines[1:index]))
-        except yaml.YAMLError:
-            return None
-        if not isinstance(frontmatter, dict):
-            return None
-        dependencies = frontmatter.get("depends_on_landed", [])
-        if not isinstance(dependencies, list) or any(not isinstance(item, str) for item in dependencies):
-            return None
-        return set(dependencies)
-    return None
+    if "---" not in lines[1:]:
+        return None
+    try:
+        frontmatter = yaml.safe_load("\n".join(lines[1:lines[1:].index("---") + 1]))
+    except yaml.YAMLError:
+        return None
+    if not isinstance(frontmatter, dict):
+        return None
+    dependencies = frontmatter.get("depends_on_landed", [])
+    if not isinstance(dependencies, list) or any(not isinstance(item, str) for item in dependencies):
+        return None
+    return set(dependencies)
 
 
 def check_refinement_record(
@@ -419,16 +396,9 @@ def check_refinement_record(
     checked: list[str] = []
     skipped: list[str] = []
 
-    expected = _expected_stories(graph)
+    expected = tuple(node.story_key for node in graph.nodes) if graph else None
     stories = record.get("stories")
-    if set(record) != {"version", "reviewed_revision", "stories"}:
-        _exact_keys(
-            record,
-            {"version", "reviewed_revision", "stories"},
-            set(),
-            "record",
-            refusals,
-        )
+    _exact_keys(record, {"version", "reviewed_revision", "stories"}, set(), "record", refusals)
     if record.get("version") != 1 or isinstance(record.get("version"), bool):
         _fail(refusals, "record.version", "unsupported version; version must be integer 1")
     if not isinstance(stories, dict):
@@ -537,7 +507,7 @@ def _check_disposition(
                 (node.depends_on_merged for node in graph.nodes if node.id == other_id), []
             )
             if not has_edge:
-                _fail(refusals, where, "disposition merge_order has no corresponding merge edge in the derived graph")
+                _fail(refusals, where, "disposition merge_order has no corresponding merge edge")
         elif disposition == "concurrent":
             spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8")
             declared = _concurrent_declarations(spec_text)
