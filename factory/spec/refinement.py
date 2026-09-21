@@ -17,12 +17,11 @@ from factory.workgraph.models import WorkGraph
 SECTION_HEADING = "## Refinement Record"
 RECORD_LIMIT_BYTES = 64 * 1024
 STORY_LIMIT = 256
+SEMANTIC_SKIP = "semantic correctness not reviewed; record completeness is not semantic approval"
 
 
 @dataclass(frozen=True)
 class RefinementRecordReport:
-    """The checker's bounded, typed answer."""
-
     refusals: tuple[str, ...] = ()
     skipped: tuple[str, ...] = ()
     checked: tuple[str, ...] = ()
@@ -38,7 +37,7 @@ def _fail(refusals: list[str], where: str, message: str) -> None:
 
 
 class _StrictSafeLoader(yaml.SafeLoader):
-    def construct_mapping(self, node, deep=False):
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         keys: list[Any] = []
         for key_node, _value_node in node.value:
             key = self.construct_object(key_node, deep=deep)
@@ -75,11 +74,12 @@ def _reject_non_string_keys(value: Any) -> None:
 def _extract_record(plan_text: str) -> str:
     lines = plan_text.splitlines()
     in_code = mask_fences(lines)
-    headings = [i for i, line in enumerate(lines) if not in_code[i] and line.strip() == SECTION_HEADING]
+    headings = [index for index, line in enumerate(lines) if not in_code[index] and line.strip() == SECTION_HEADING]
     if len(headings) > 1:
         raise ValueError("plan contains more than one '## Refinement Record' section")
     if not headings:
         raise LookupError("plan has no refinement record")
+
     start = headings[0]
     end = len(lines)
     for index in range(start + 1, len(lines)):
@@ -91,27 +91,22 @@ def _extract_record(plan_text: str) -> str:
             break
 
     fences: list[list[str]] = []
-    fence_char = ""
     fence_width = 0
     block: list[str] = []
     for line in lines[start:end]:
         stripped = line.lstrip()
-        if not fence_char:
+        if not fence_width:
             if not stripped.startswith("```"):
                 continue
-            fence_char = "```"
             fence_width = len(stripped) - len(stripped.lstrip("`"))
-            language = stripped[fence_width:].strip()
-            block = [language]
-            continue
-        closes = stripped.startswith("`" * fence_width) and stripped.strip() == "`" * fence_width
-        if closes:
+            block = [stripped[fence_width:].strip()]
+        elif stripped.startswith("`" * fence_width) and stripped.strip() == "`" * fence_width:
             fences.append(block)
-            fence_char = ""
+            fence_width = 0
             block = []
         else:
             block.append(line)
-    if fence_char:
+    if fence_width:
         raise ValueError("refinement record fence is not closed")
     if len(fences) != 1:
         raise ValueError(
@@ -129,9 +124,7 @@ def _parse_record(plan_text: str) -> dict[str, Any]:
     yaml_text = _extract_record(plan_text)
     encoded = yaml_text.encode("utf-8")
     if len(encoded) > RECORD_LIMIT_BYTES:
-        raise ValueError(
-            f"refinement record is {len(encoded)} bytes, over the {RECORD_LIMIT_BYTES} byte limit"
-        )
+        raise ValueError(f"refinement record is {len(encoded)} bytes, over the {RECORD_LIMIT_BYTES} byte limit")
     _scan_yaml_events(yaml_text)
     try:
         record = yaml.load(yaml_text, Loader=_StrictSafeLoader)
@@ -140,7 +133,8 @@ def _parse_record(plan_text: str) -> dict[str, Any]:
     if not isinstance(record, dict):
         raise ValueError("refinement record must be a mapping")
     _reject_non_string_keys(record)
-    if len(record.get("stories", {})) > STORY_LIMIT:
+    stories = record.get("stories", {})
+    if isinstance(stories, (dict, list)) and len(stories) > STORY_LIMIT:
         raise ValueError(f"refinement record has more than {STORY_LIMIT} stories")
     return record
 
@@ -148,7 +142,13 @@ def _parse_record(plan_text: str) -> dict[str, Any]:
 def _safe_target_path(
     target: Path, value: Any, where: str, refusals: list[str]
 ) -> Path | None:
-    if not isinstance(value, str) or not value or "\x00" in value or "\\" in value or PurePosixPath(value).is_absolute():
+    if (
+        not isinstance(value, str)
+        or not value
+        or "\x00" in value
+        or "\\" in value
+        or PurePosixPath(value).is_absolute()
+    ):
         _fail(refusals, where, "path must be a nonempty target-relative string")
         return None
     pure = PurePosixPath(value)
@@ -163,23 +163,18 @@ def _resolve_within(
 ) -> Path | None:
     try:
         resolved = candidate.resolve(strict=False)
-    except (OSError, ValueError, RuntimeError) as error:
-        _fail(refusals, where, f"unsafe path: {error}")
-        return None
-    target_root = target.resolve()
-    try:
+        target_root = target.resolve()
         resolved.relative_to(target_root)
-    except ValueError:
-        _fail(refusals, where, "path resolves outside the target repository")
+    except (OSError, ValueError, RuntimeError) as error:
+        message = "path resolves outside the target repository" if isinstance(error, ValueError) else f"unsafe path: {error}"
+        _fail(refusals, where, message)
         return None
     return resolved
 
 
 def _nonempty_strings(value: Any) -> bool:
-    return (
-        isinstance(value, list)
-        and bool(value)
-        and all(isinstance(item, str) and item.strip() for item in value)
+    return isinstance(value, list) and bool(value) and all(
+        isinstance(item, str) and item.strip() for item in value
     )
 
 
@@ -218,6 +213,7 @@ def _validate_test_entry(entry: Any, where: str, refusals: list[str]) -> None:
             "an existing test must pair with 'preserve' or 'replace'",
         )
 
+
 def _validate_story(
     story: Any, where: str, target: Path, refusals: list[str]
 ) -> tuple[list[str], list[str]]:
@@ -235,12 +231,11 @@ def _validate_story(
         tests = []
     else:
         for index, entry in enumerate(tests):
-            _validate_test_entry(entry, f"{where}.tests[{index}]", refusals)
+            entry_where = f"{where}.tests[{index}]"
+            _validate_test_entry(entry, entry_where, refusals)
             if isinstance(entry, dict) and isinstance(entry.get("path"), str):
                 test_paths.append(entry["path"])
-                _safe_target_path(
-                    target, entry["path"], f"{where}.tests[{index}].path", refusals
-                )
+                _safe_target_path(target, entry["path"], f"{entry_where}.path", refusals)
     no_tests = story.get("no_test_change_reason", "")
     if not isinstance(no_tests, str):
         _fail(refusals, f"{where}.no_test_change_reason", "must be a string")
@@ -250,23 +245,32 @@ def _validate_story(
     if tests and no_tests.strip():
         _fail(refusals, f"{where}.no_test_change_reason", "must be empty when tests are declared")
 
-    behavior = story["preserved_behavior"]
-    if not _nonempty_strings(behavior):
-        _fail(refusals, f"{where}.preserved_behavior", "must be a nonempty list of nonempty strings")
+    if not _nonempty_strings(story["preserved_behavior"]):
+        _fail(
+            refusals,
+            f"{where}.preserved_behavior",
+            "must be a nonempty list of nonempty strings",
+        )
 
     checks = story["checks"]
+    check_keys = {"development", "handoff", "independent", "release"}
     if not isinstance(checks, dict):
         _fail(refusals, f"{where}.checks", "must be a mapping")
-        checks = {}
-    elif _exact_keys(checks, {"development", "handoff", "independent", "release"}, set(), f"{where}.checks", refusals):
-        if not _nonempty_strings(checks["development"]):
-            _fail(refusals, f"{where}.checks.development", "must be a nonempty list of nonempty strings")
+    elif _exact_keys(checks, check_keys, set(), f"{where}.checks", refusals):
+        for field, message in (
+            ("development", "must be a nonempty list of nonempty strings"),
+            ("release", "must be a nonempty list of nonempty strings"),
+        ):
+            if not _nonempty_strings(checks[field]):
+                _fail(refusals, f"{where}.checks.{field}", message)
         if checks["handoff"] != "declared_gates":
-            _fail(refusals, f"{where}.checks.handoff", "must be literal 'declared_gates'; a development subset is not the handoff boundary")
+            _fail(
+                refusals,
+                f"{where}.checks.handoff",
+                "must be literal 'declared_gates'; a development subset is not the handoff boundary",
+            )
         if checks["independent"] != "declared_pipeline":
             _fail(refusals, f"{where}.checks.independent", "must be literal 'declared_pipeline'")
-        if not _nonempty_strings(checks["release"]):
-            _fail(refusals, f"{where}.checks.release", "must be a nonempty list of nonempty strings")
 
     write_paths: list[str] = []
     writes = story["writes"]
@@ -275,9 +279,10 @@ def _validate_story(
     else:
         write_paths = writes
         for index, path in enumerate(writes):
-            candidate = _safe_target_path(target, path, f"{where}.writes[{index}]", refusals)
+            path_where = f"{where}.writes[{index}]"
+            candidate = _safe_target_path(target, path, path_where, refusals)
             if candidate is not None:
-                _resolve_within(target, candidate, f"{where}.writes[{index}]", refusals)
+                _resolve_within(target, candidate, path_where, refusals)
     no_writes = story.get("no_write_reason", "")
     if not isinstance(no_writes, str):
         _fail(refusals, f"{where}.no_write_reason", "must be a string")
@@ -295,12 +300,18 @@ def _validate_story(
         _validate_shared_write(entry, f"{where}.shared_writes[{index}]", target, refusals)
 
     questions = story["open_questions"]
-    if not isinstance(questions, list) or any(not isinstance(item, str) or not item.strip() for item in questions):
+    if not isinstance(questions, list) or any(
+        not isinstance(item, str) or not item.strip() for item in questions
+    ):
         _fail(refusals, f"{where}.open_questions", "must be a list of nonempty strings")
         questions = []
     if questions:
         redacted = "; ".join(_redact(item) for item in questions[:4])
-        _fail(refusals, f"{where}.open_questions", f"unresolved questions remain (redacted: {redacted})")
+        _fail(
+            refusals,
+            f"{where}.open_questions",
+            f"unresolved questions remain (redacted: {redacted})",
+        )
     return test_paths, write_paths
 
 
@@ -317,22 +328,23 @@ def _validate_shared_write(
     if candidate is not None:
         _resolve_within(target, candidate, f"{where}.path", refusals)
     if entry.get("disposition") not in {"merge_order", "integration_owner", "concurrent"}:
-        _fail(refusals, f"{where}.disposition", "must be 'merge_order', 'integration_owner', or 'concurrent'")
+        _fail(
+            refusals,
+            f"{where}.disposition",
+            "must be 'merge_order', 'integration_owner', or 'concurrent'",
+        )
+
 
 def _redact(value: str) -> str:
     pattern = re.compile(r"(?i)\b(api[-_ ]?key|token|secret|password)\b\s*[:=]\s*[^,;\s]+")
-    redacted = pattern.sub(r"\g<1>: [redacted]", value)
-    return redacted[:180]
+    return pattern.sub(r"\g<1>: [redacted]", value)[:180]
 
 
 def _resolve_revision(target: Path, revision: Any, where: str, refusals: list[str]) -> None:
     if not isinstance(revision, str) or not revision.strip():
         _fail(refusals, where, "reviewed_revision must be a nonempty string")
         return
-    command = [
-        "git", "-C", str(target), "cat-file", "-e",
-        f"{revision}^{{commit}}",
-    ]
+    command = ["git", "-C", str(target), "cat-file", "-e", f"{revision}^{{commit}}"]
     env = {
         **os.environ,
         "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -340,12 +352,18 @@ def _resolve_revision(target: Path, revision: Any, where: str, refusals: list[st
         "GIT_TERMINAL_PROMPT": "0",
     }
     try:
-        completed = subprocess.run(command, env=env, check=False, capture_output=True, text=True, timeout=5)
+        completed = subprocess.run(
+            command, env=env, check=False, capture_output=True, text=True, timeout=5
+        )
     except (OSError, subprocess.SubprocessError) as error:
         _fail(refusals, where, f"reviewed_revision could not be resolved locally: {error}")
         return
     if completed.returncode != 0:
-        _fail(refusals, where, f"reviewed_revision {revision!r} does not resolve locally in the target repository")
+        _fail(
+            refusals,
+            where,
+            f"reviewed_revision {revision!r} does not resolve locally in the target repository",
+        )
 
 
 def _dependencies(spec_text: str) -> set[str] | None:
@@ -355,13 +373,15 @@ def _dependencies(spec_text: str) -> set[str] | None:
     if "---" not in lines[1:]:
         return None
     try:
-        frontmatter = yaml.safe_load("\n".join(lines[1:lines[1:].index("---") + 1]))
+        frontmatter = yaml.safe_load("\n".join(lines[1 : lines[1:].index("---") + 1]))
     except yaml.YAMLError:
         return None
     if not isinstance(frontmatter, dict):
         return None
     dependencies = frontmatter.get("depends_on_landed", [])
-    if not isinstance(dependencies, list) or any(not isinstance(item, str) for item in dependencies):
+    if not isinstance(dependencies, list) or any(
+        not isinstance(item, str) for item in dependencies
+    ):
         return None
     return set(dependencies)
 
@@ -376,14 +396,11 @@ def check_refinement_record(
     spec_dir = Path(spec_dir)
     target = Path(target_repo)
     specs_root = Path(specs_root)
-    plan_path = spec_dir / "plan.md"
     try:
-        plan_text = plan_path.read_text(encoding="utf-8")
+        plan_text = (spec_dir / "plan.md").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         return RefinementRecordReport(
-            skipped=(
-                f"legacy absence cannot be determined: plan.md is unreadable ({error})",
-            ),
+            skipped=(f"legacy absence cannot be determined: plan.md is unreadable ({error})",)
         )
     try:
         record = _parse_record(plan_text)
@@ -395,19 +412,18 @@ def check_refinement_record(
     refusals: list[str] = []
     checked: list[str] = []
     skipped: list[str] = []
-
-    expected = tuple(node.story_key for node in graph.nodes) if graph else None
-    stories = record.get("stories")
     _exact_keys(record, {"version", "reviewed_revision", "stories"}, set(), "record", refusals)
     if record.get("version") != 1 or isinstance(record.get("version"), bool):
         _fail(refusals, "record.version", "unsupported version; version must be integer 1")
+
+    stories = record.get("stories")
     if not isinstance(stories, dict):
         _fail(refusals, "record.stories", "must be a mapping")
         stories = {}
-    if expected is not None:
+    if graph is not None:
         checked.append("coverage")
-        extra = sorted(set(stories) - set(expected))
-        missing = sorted(set(expected) - set(stories))
+        expected = {node.story_key for node in graph.nodes}
+        extra, missing = sorted(set(stories) - expected), sorted(expected - set(stories))
         if extra or missing:
             where = "record.stories: keys must be exactly the declared stories"
             if missing:
@@ -420,32 +436,29 @@ def check_refinement_record(
 
     declared_tests: dict[str, list[str]] = {}
     declared_writes: dict[str, list[str]] = {}
-    if isinstance(stories, dict):
-        for key, story in stories.items():
-            tests, writes = _validate_story(story, f"{key}", target, refusals)
-            declared_tests[key] = tests
-            declared_writes[key] = writes
-    target_available = target.is_dir()
-    if target_available:
+    for key, story in stories.items():
+        tests, writes = _validate_story(story, str(key), target, refusals)
+        declared_tests[key] = tests
+        declared_writes[key] = writes
+
+    if target.is_dir():
         checked.append("references")
         _resolve_revision(target, record.get("reviewed_revision"), "record.reviewed_revision", refusals)
-        if isinstance(stories, dict):
-            for key, tests in declared_tests.items():
-                for index, path in enumerate(tests):
-                    story = stories[key]
-                    entry = story["tests"][index] if isinstance(story, dict) and isinstance(story.get("tests"), list) and index < len(story["tests"]) else None
-                    if isinstance(entry, dict) and entry.get("status") == "existing":
-                        where = f"{key}.tests[{index}].path"
-                        candidate = _safe_target_path(target, path, where, refusals)
-                        if candidate is None:
-                            continue
-                        resolved = _resolve_within(target, candidate, where, refusals)
-                        if resolved is None:
-                            continue
-                        if not resolved.is_file():
-                            _fail(refusals, where, "existing reference must resolve to a regular file")
-        else:
-            skipped.append("references: record stories are malformed; references not checked")
+        for key, paths in declared_tests.items():
+            for index, path in enumerate(paths):
+                story = stories[key]
+                if not isinstance(story, dict) or not isinstance(story.get("tests"), list):
+                    continue
+                entry = story["tests"][index] if index < len(story["tests"]) else None
+                if not isinstance(entry, dict) or entry.get("status") != "existing":
+                    continue
+                where = f"{key}.tests[{index}].path"
+                candidate = _safe_target_path(target, path, where, refusals)
+                if candidate is None:
+                    continue
+                resolved = _resolve_within(target, candidate, where, refusals)
+                if resolved is not None and not resolved.is_file():
+                    _fail(refusals, where, "existing reference must resolve to a regular file")
     else:
         skipped.append("references: target unavailable; reference checks not run")
 
@@ -454,25 +467,25 @@ def check_refinement_record(
     else:
         checked.append("contention")
         for story_key, paths in declared_writes.items():
-            for index, entry in enumerate(stories.get(story_key, {}).get("shared_writes", [])):
+            entries = stories.get(story_key, {}).get("shared_writes", [])
+            for index, entry in enumerate(entries):
                 if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
                     continue
                 where = f"{story_key}.shared_writes[{index}]"
                 if entry["path"] not in paths:
-                    _fail(refusals, where, f"path is not declared in {story_key}.writes; a shared write cannot be unowned")
+                    _fail(
+                        refusals,
+                        where,
+                        f"path is not declared in {story_key}.writes; a shared write cannot be unowned",
+                    )
                 _check_disposition(
-                    spec_dir, graph, specs_root, story_key, entry, where, refusals, skipped
+                    spec_dir, graph, specs_root, str(story_key), entry, where, refusals, skipped
                 )
+
     return RefinementRecordReport(
         refusals=tuple(refusals),
-        skipped=tuple(
-            [
-                *skipped,
-                "semantic correctness not reviewed; record completeness is not semantic approval",
-            ]
-        ),
+        skipped=tuple([*skipped, SEMANTIC_SKIP]),
         checked=tuple(checked),
-        open_questions=tuple(),
     )
 
 
@@ -487,57 +500,70 @@ def _check_disposition(
     skipped: list[str],
 ) -> None:
     disposition = entry.get("disposition")
-    other_spec = entry.get("other_spec")
-    other_story = entry.get("other_story")
+    other_spec, other_story = entry.get("other_spec"), entry.get("other_story")
     if not isinstance(other_spec, str) or not isinstance(other_story, str):
         return
     if "/" in other_spec or other_spec in {"", ".", ".."}:
         _fail(refusals, f"{where}.other_spec", "path must be target-relative and concrete")
         return
+
     if other_spec == graph.epic_id:
-        if other_story not in graph.nodes and other_story.lower() not in {node.id for node in graph.nodes}:
+        node_ids = {node.id for node in graph.nodes}
+        other_id = other_story.lower()
+        if other_story not in graph.nodes and other_id not in node_ids:
             _fail(refusals, f"{where}.other_story", f"{other_story} is not declared in this spec")
             return
-        other_id = other_story.lower()
         if disposition == "merge_order":
-            has_edge = any(
+            other_node = next((node for node in graph.nodes if node.id == other_id), None)
+            has_edge = story_key.lower() in (other_node.depends_on_merged if other_node else []) or any(
                 edge.node_id == other_id and edge.depends_on_merged == story_key.lower()
                 for edge in graph.inferred_edges
-            ) or story_key.lower() in next(
-                (node.depends_on_merged for node in graph.nodes if node.id == other_id), []
             )
             if not has_edge:
                 _fail(refusals, where, "disposition merge_order has no corresponding merge edge")
         elif disposition == "concurrent":
-            spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8")
-            declared = _concurrent_declarations(spec_text)
+            declared = _concurrent_declarations((spec_dir / "spec.md").read_text(encoding="utf-8"))
             one = other_story in declared.get(story_key, ())
             both = story_key in declared.get(other_story, ())
             if not (one and both):
-                _fail(refusals, where, "disposition concurrent requires matching concurrent_with declarations and a record reason")
+                _fail(
+                    refusals,
+                    where,
+                    "disposition concurrent requires matching concurrent_with declarations and a record reason",
+                )
         elif disposition == "integration_owner":
-            spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8")
-            tasks_text = (spec_dir / "tasks.md").read_text(encoding="utf-8")
-            writers = _writers_for_path(graph, tasks_text, entry["path"])
+            writers = _writers_for_path(
+                graph,
+                (spec_dir / "tasks.md").read_text(encoding="utf-8"),
+                entry["path"],
+            )
             if len(writers) != 1:
-                _fail(refusals, where, "integration_owner requires exactly one story to declare the shared-file write")
+                _fail(
+                    refusals,
+                    where,
+                    "integration_owner requires exactly one story to declare the shared-file write",
+                )
         return
 
     other_dir = specs_root / other_spec
     if not other_dir.is_dir():
-        skipped.append(f"cross-spec shared writer {other_spec} unavailable; corpus input not checked")
+        skipped.append(
+            f"cross-spec shared writer {other_spec} unavailable; corpus input not checked"
+        )
         return
-    other_path = other_dir / "spec.md"
     try:
-        other_text = other_path.read_text(encoding="utf-8")
+        other_text = (other_dir / "spec.md").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         other_text = ""
-    declared = _spec_stories(other_text)
-    if other_story not in declared:
+    if other_story not in _spec_stories(other_text):
         _fail(refusals, f"{where}.other_story", f"{other_story} is not declared in {other_spec}")
         return
     if disposition == "concurrent":
-        _fail(refusals, where, "cross-spec concurrency is advisory only and must be resolved by final release ownership")
+        _fail(
+            refusals,
+            where,
+            "cross-spec concurrency is advisory only and must be resolved by final release ownership",
+        )
         return
     dependencies = _dependencies((spec_dir / "spec.md").read_text(encoding="utf-8"))
     if dependencies is None:
@@ -553,8 +579,7 @@ def _concurrent_declarations(spec_text: str) -> dict[str, set[str]]:
     try:
         from factory.workgraph.derive import _declarations
 
-        declarations = _declarations(spec_text)
-        for story, declaration in declarations.items():
+        for story, declaration in _declarations(spec_text).items():
             result[story] = set(declaration.concurrent_with)
     except (ValueError, TypeError):
         pass
@@ -574,7 +599,8 @@ def _writers_for_path(graph: WorkGraph, tasks_text: str, path: str) -> set[str]:
 
 def _spec_stories(spec_text: str) -> set[str]:
     try:
-        requirements = parse_spec(spec_text)
-        return {item.key for item in requirements if item.key.startswith("US")}
+        return {
+            item.key for item in parse_spec(spec_text) if item.key.startswith("US")
+        }
     except (ValueError, TypeError):
         return set()

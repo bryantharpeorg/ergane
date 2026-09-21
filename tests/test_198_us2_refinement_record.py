@@ -1,24 +1,30 @@
 from __future__ import annotations
 
-import hashlib
 import asyncio
+import contextlib
+import hashlib
+import io
 import json
 import socket
 import subprocess
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Iterable
 
 import pytest
 import yaml
 
+import factory.cli.nouns.build as build_module
+from factory.activities import roadmap_activities
+from factory.cli.main import main
+from factory.spec import validate_spec
+from factory.spec.refinement import check_refinement_record
 from factory.workgraph.derive import derive_workgraph
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.preflight import prompt_assembly_preflight
-from factory.spec import validate_spec
-from factory.spec.refinement import check_refinement_record
 
-RECORD_SECTION = "## Refinement Record\n\n```yaml\n{record}\n```\n"
+SECTION = "## Refinement Record\n\n```yaml\n{record}\n```\n"
 
 
 def _write(path: Path, text: str) -> Path:
@@ -32,53 +38,42 @@ def _spec_body(stories: Iterable[int] = (1, 2)) -> str:
         f"- **FR-{number:03d}**: Story {number} MUST do its bounded work."
         for number in stories
     )
-    sections = []
-    graph = []
+    body = ""
+    graph = ""
     for number in stories:
-        sections.append(
+        body += (
             f"\n### User Story {number} - Story {number} works (Priority: P1)\n\n"
-            f"As the operator, I want story {number}.\n\n"
-            "**Acceptance Scenarios**:\n\n"
+            f"As the operator, I want story {number}.\n\n**Acceptance Scenarios**:\n\n"
             f"1. **Given** story {number}, **When** it runs, **Then** it reports success.\n"
         )
-        graph.append(
-            f"US{number}:\n  depends_on: []\n  implements: [FR-{number:03d}]\n"
-        )
+        graph += f"US{number}:\n  depends_on: []\n  implements: [FR-{number:03d}]\n"
     return (
-        "---\nstate: draft\n---\n\n"
-        "# Feature Specification: Refinement record fixture\n\n"
-        "## Requirements *(mandatory)*\n\n"
-        f"{requirements}\n\n"
-        + "".join(sections)
-        + "\n## Work Graph\n\n```yaml\n"
-        + "".join(graph)
-        + "```\n"
+        "---\nstate: draft\n---\n\n# Feature Specification: Refinement record fixture\n\n"
+        f"## Requirements *(mandatory)*\n\n{requirements}\n\n{body}"
+        f"\n## Work Graph\n\n```yaml\n{graph}```\n"
     )
 
 
 def _tasks(paths: dict[str, str]) -> str:
     by_story: dict[str, list[str]] = {}
     for story, path in paths.items():
-        by_story.setdefault(story, []).append(
-            f"- [ ] T{len(by_story[story]) + 1:03d} [US{story[2:]}-S1] edit `{path}`\n"
-        )
-    phases = []
-    for story in sorted(by_story):
-        phases.append(f"## Phase 1: User Story {story[2:]}\n\n" + "".join(by_story[story]))
-    return "# Tasks\n\n" + "".join(phases)
+        number = len(by_story.setdefault(story, []))
+        by_story[story].append(f"- [ ] T{number + 1:03d} [US{story[2:]}-S1] edit `{path}`\n")
+    return "# Tasks\n\n" + "".join(
+        f"## Phase 1: User Story {story[2:]}\n\n" + "".join(lines)
+        for story, lines in sorted(by_story.items())
+    )
 
 
 def _story_record(test_path: str, write_path: str) -> dict[str, Any]:
     return {
-        "tests": [
-            {
-                "path": test_path,
-                "status": "new",
-                "disposition": "add",
-                "assertion": "the bounded behavior is asserted",
-                "decision": "spec.md:FR-001",
-            }
-        ],
+        "tests": [{
+            "path": test_path,
+            "status": "new",
+            "disposition": "add",
+            "assertion": "the bounded behavior is asserted",
+            "decision": "spec.md:FR-001",
+        }],
         "preserved_behavior": ["the bounded behavior remains deterministic"],
         "checks": {
             "development": ["uv run pytest tests/example.py"],
@@ -94,11 +89,7 @@ def _story_record(test_path: str, write_path: str) -> dict[str, Any]:
 
 
 def _record(stories: dict[str, dict[str, Any]], *, revision: str = "HEAD") -> dict[str, Any]:
-    return {
-        "version": 1,
-        "reviewed_revision": revision,
-        "stories": stories,
-    }
+    return {"version": 1, "reviewed_revision": revision, "stories": stories}
 
 
 def _pair(one: str = "factory/one.py", two: str = "factory/two.py") -> dict[str, Any]:
@@ -108,22 +99,22 @@ def _pair(one: str = "factory/one.py", two: str = "factory/two.py") -> dict[str,
     })
 
 
-def _shared_write(path: str, story: str = "US2", disposition: str = "merge_order") -> dict[str, Any]:
+def _shared_write(
+    path: str,
+    story: str = "US2",
+    disposition: str = "merge_order",
+    other_spec: str = "001-refinement",
+) -> dict[str, Any]:
     return {
         "path": path,
-        "other_spec": "001-refinement",
+        "other_spec": other_spec,
         "other_story": story,
         "disposition": disposition,
         "reason": "the graph records this ordering",
     }
 
 
-def _trio(
-    root: Path,
-    name: str = "001-refinement",
-    *,
-    paths: dict[str, str] | None = None,
-) -> Path:
+def _trio(root: Path, name: str = "001-refinement", *, paths: dict[str, str] | None = None) -> Path:
     spec_dir = root / name
     paths = paths or {"US1": "factory/one.py", "US2": "factory/two.py"}
     _write(spec_dir / "spec.md", _spec_body())
@@ -135,18 +126,14 @@ def _trio(
 def _write_record(spec_dir: Path, record: Any, sections: int = 1) -> None:
     rendered = record if isinstance(record, str) else yaml.safe_dump(record, sort_keys=False)
     (spec_dir / "plan.md").write_text(
-        "# Plan\n\n" + RECORD_SECTION.format(record=rendered) * sections,
-        encoding="utf-8",
+        "# Plan\n\n" + SECTION.format(record=rendered) * sections, encoding="utf-8"
     )
 
 
 def _target(root: Path, name: str = "target") -> Path:
     repo = root / name
     repo.mkdir(parents=True, exist_ok=True)
-    (repo / "ergane.yaml").write_text(
-        "version: 1\ngates:\n  test: 'uv run pytest'\n",
-        encoding="utf-8",
-    )
+    (repo / "ergane.yaml").write_text("version: 1\ngates:\n  test: 'uv run pytest'\n", encoding="utf-8")
     _write(repo / "docs" / "decisions.md", "# Decisions\n")
     _write(repo / "factory" / "one.py", "ONE = 1\n")
     _write(repo / "factory" / "two.py", "TWO = 2\n")
@@ -171,13 +158,7 @@ def _derive(spec_dir: Path, target: Path, specs_root: Path) -> WorkGraph:
     )
 
 
-def _checked(
-    root: Path,
-    record: Any = None,
-    *,
-    paths: dict[str, str] | None = None,
-    sections: int = 1,
-):
+def _checked(root: Path, record: Any = None, *, paths: dict[str, str] | None = None, sections: int = 1):
     target = _target(root)
     specs_root = root / "specs"
     spec_dir = _trio(specs_root, paths=paths)
@@ -218,12 +199,33 @@ def _block_network(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(socket, "create_connection", refuse)
 
 
+class _FakeProxyClient:
+    async def list_model_ids(self):
+        return set()
+
+    async def list_key_aliases(self):
+        return set()
+
+    async def aclose(self):
+        pass
+
+    async def start_workflow(self, *args: Any, **kwargs: Any):
+        raise AssertionError("attempt start was reached")
+
+
+async def _fake_connect(*args: Any, **kwargs: Any):
+    return _FakeProxyClient()
+
+
+async def _empty_aliases(*args: Any, **kwargs: Any):
+    return []
+
+
 def test_valid_record_reports_same_checked_layers_from_library_and_cli(tmp_path, monkeypatch):
     target = _target(tmp_path)
     specs_root = tmp_path / "specs"
-    record = _pair()
     spec_dir = _trio(specs_root)
-    _write_record(spec_dir, record)
+    _write_record(spec_dir, _pair())
     monkeypatch.chdir(tmp_path)
     _block_commands(monkeypatch, "uv run pytest")
     _block_network(monkeypatch)
@@ -231,14 +233,12 @@ def test_valid_record_reports_same_checked_layers_from_library_and_cli(tmp_path,
     library = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
     assert "refinement_record" in library.checked
     assert library.refusals == []
-    after = (_tree_hash(spec_dir), _tree_hash(target))
-    assert before == after
+    assert before == (_tree_hash(spec_dir), _tree_hash(target))
 
-    from factory.cli.main import main
-    import contextlib, io
     stdout = io.StringIO()
     with contextlib.redirect_stdout(stdout):
-        code = main(["spec", "validate", str(spec_dir), "--target-repo", str(target), "--specs-root", str(specs_root), "--json"])
+        command = ["spec", "validate", str(spec_dir), "--target-repo", str(target), "--specs-root", str(specs_root), "--json"]
+        code = main(command)
     assert code == 0
     cli = json.loads(stdout.getvalue())
     normalized = asdict(library)
@@ -248,8 +248,7 @@ def test_valid_record_reports_same_checked_layers_from_library_and_cli(tmp_path,
 
 
 def test_valid_record_is_checked_with_graph_semantics(tmp_path):
-    record = _pair()
-    _, _, _, _, report = _checked(tmp_path, record)
+    report = _checked(tmp_path, _pair())[4]
     assert report.refusals == ()
     assert report.checked == ("coverage", "references", "contention")
 
@@ -261,18 +260,22 @@ def test_missing_record_is_legacy_skipped(tmp_path):
     assert report.skipped == ("legacy absence: refinement record not checked",)
 
 
+def _story() -> dict[str, Any]:
+    return _story_record("tests/example.py", "factory/one.py")
+
+
 @pytest.mark.parametrize(
     ("record", "expected"),
     [
-        (_record({"US1": _story_record("tests/example.py", "factory/one.py")}), "coverage"),
-        (_record({"US1": _story_record("tests/example.py", "factory/one.py"), "US2": _story_record("tests/example.py", "factory/one.py"), "US3": _story_record("tests/example.py", "factory/two.py")}), "coverage"),
+        (_record({"US1": _story()}), "coverage"),
+        (_record({f"US{number}": _story() for number in range(1, 4)}), "coverage"),
         ({**_pair(), "version": 2}, "version"),
         ({**_pair(), "extra": True}, "unsupported"),
         ({**_pair(), "reviewed_revision": ""}, "revision"),
     ],
 )
 def test_structural_and_coverage_refusals_name_owner(tmp_path, record, expected):
-    _, _, _, _, report = _checked(tmp_path, record)
+    report = _checked(tmp_path, record)[4]
     assert len(report.refusals) == 1
     if expected == "coverage":
         assert "record.stories" in report.refusals[0]
@@ -307,13 +310,31 @@ def test_duplicate_record_sections_are_refused(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("yaml_text", "expected"),
-    [("x: " + "a" * 70_000, "over the 65536 byte limit"), ("stories:\n" + "- x\n" * 257, "more than 256 stories")],
+    "yaml_text,expected",
+    [
+        ("x: " + "a" * 70_000, "over the 65536 byte limit"),
+        ("stories:\n" + "- x\n" * 257, "more than 256 stories"),
+    ],
 )
 def test_parser_refuses_bounds(tmp_path, yaml_text, expected):
     report = _checked(tmp_path, yaml_text)[4]
     assert len(report.refusals) == 1
     assert expected in report.refusals[0]
+
+
+def _mutate(record: dict[str, Any], mutation: str) -> None:
+    story = record["stories"]["US1"]
+    test = story["tests"][0]
+    if mutation == "missing-test":
+        story["tests"] = []
+    elif mutation == "existing-missing":
+        test.update(status="existing", disposition="preserve", path="tests/missing.py")
+    elif mutation == "unsafe-path":
+        test["path"] = "../outside.py"
+    elif mutation == "replacement-no-assertion":
+        test.update(status="existing", disposition="replace", assertion="")
+    elif mutation == "open-question":
+        story["open_questions"] = ["Which product behavior wins?"]
 
 
 @pytest.mark.parametrize(
@@ -328,23 +349,8 @@ def test_parser_refuses_bounds(tmp_path, yaml_text, expected):
 )
 def test_reference_and_decision_refusals_accumulate(tmp_path, mutation, expected):
     record = _pair()
-    story = record["stories"]["US1"]
-    if mutation == "missing-test":
-        story["tests"] = []
-        story["no_test_change_reason"] = ""
-    elif mutation == "existing-missing":
-        story["tests"][0]["status"] = "existing"
-        story["tests"][0]["disposition"] = "preserve"
-        story["tests"][0]["path"] = "tests/missing.py"
-    elif mutation == "unsafe-path":
-        story["tests"][0]["path"] = "../outside.py"
-    elif mutation == "replacement-no-assertion":
-        story["tests"][0]["status"] = "existing"
-        story["tests"][0]["disposition"] = "replace"
-        story["tests"][0]["assertion"] = ""
-    elif mutation == "open-question":
-        story["open_questions"] = ["Which product behavior wins?"]
-    _, _, _, _, report = _checked(tmp_path, record)
+    _mutate(record, mutation)
+    report = _checked(tmp_path, record)[4]
     assert report.refusals
     assert expected in report.refusals[0]
 
@@ -364,7 +370,7 @@ def test_independent_refusals_accumulate_by_owner(tmp_path):
 def test_verification_boundaries_cannot_be_development_subsets(tmp_path, field):
     record = _pair()
     record["stories"]["US1"]["checks"][field] = "development-only"
-    _, _, _, _, report = _checked(tmp_path, record)
+    report = _checked(tmp_path, record)[4]
     assert f"US1.checks.{field}" in report.refusals[0]
     assert "declared_" in report.refusals[0]
 
@@ -372,7 +378,7 @@ def test_verification_boundaries_cannot_be_development_subsets(tmp_path, field):
 def test_unsafe_write_reference_is_refused(tmp_path):
     record = _pair()
     record["stories"]["US1"]["writes"].append("../outside.py")
-    _, _, _, _, report = _checked(tmp_path, record)
+    report = _checked(tmp_path, record)[4]
     assert "US1.writes[1]: path must be target-relative and concrete" in report.refusals[0]
 
 
@@ -388,17 +394,15 @@ def test_shared_writes_use_graph_order(tmp_path):
 def test_unowned_shared_write_is_refused(tmp_path):
     record = _pair()
     record["stories"]["US1"]["shared_writes"] = [_shared_write("factory/shared.py")]
-    _, _, _, _, report = _checked(tmp_path, record)
+    report = _checked(tmp_path, record)[4]
     assert "US1.shared_writes[0]" in report.refusals[0]
     assert any("not declared in US1.writes" in refusal for refusal in report.refusals)
 
 
 def test_missing_corpus_is_skipped_not_success(tmp_path):
     record = _pair()
-    record["stories"]["US1"]["shared_writes"] = [
-        {**_shared_write("factory/one.py"), "other_spec": "999-missing"}
-    ]
-    _, _, _, _, report = _checked(tmp_path, record)
+    record["stories"]["US1"]["shared_writes"] = [_shared_write("factory/one.py", other_spec="999-missing")]
+    report = _checked(tmp_path, record)[4]
     assert report.refusals == ()
     assert report.skipped
     assert "cross-spec" in report.skipped[0]
@@ -406,21 +410,20 @@ def test_missing_corpus_is_skipped_not_success(tmp_path):
 
 def test_missing_target_remains_unavailable(tmp_path):
     specs_root = tmp_path / "specs"
-    record = _pair()
     spec_dir = _trio(specs_root)
-    _write_record(spec_dir, record)
-    graph = _derive(spec_dir, tmp_path / "absent-target", specs_root)
-    report = check_refinement_record(spec_dir, graph=graph, target_repo=tmp_path / "absent-target", specs_root=specs_root)
+    _write_record(spec_dir, _pair())
+    target = tmp_path / "absent-target"
+    graph = _derive(spec_dir, target, specs_root)
+    report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
     assert report.refusals == ()
     assert report.checked == ("coverage", "contention")
     assert "target unavailable" in report.skipped[0]
 
 
-def test_dispatch_preflight_refuses_invalid_record(tmp_path, monkeypatch):
+def test_dispatch_preflight_refuses_invalid_record(tmp_path):
     record = _pair()
-    target, specs_root, spec_dir, graph, report = _checked(tmp_path, record)
-    report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
-    assert report.verdict == "pass"
+    target, specs_root, spec_dir, graph, _ = _checked(tmp_path, record)
+    assert validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root)).verdict == "pass"
     record["stories"]["US1"]["open_questions"] = ["Changed after validation"]
     _write_record(spec_dir, record)
     findings = prompt_assembly_preflight(graph, spec_dir)
@@ -440,79 +443,76 @@ def test_dispatch_preflight_refuses_unavailable_target(tmp_path):
     assert findings[0].transport is False
 
 
+def _patch_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(build_module, "engine_skew_findings", lambda: [])
+    monkeypatch.setattr(build_module, "_preflight_factory_root", lambda: tmp_path)
+    monkeypatch.setattr(build_module, "landing_readiness_preflight", lambda graph, root: [])
+    monkeypatch.setattr(build_module, "check_aliases", _empty_aliases)
+    monkeypatch.setattr(build_module, "_open_preflight_client", lambda: _FakeProxyClient())
+    monkeypatch.setattr(build_module, "_connect", _fake_connect)
+    monkeypatch.setattr(build_module, "_cli_revision", lambda: None)
+
+
+def _patch_roadmap(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(roadmap_activities, "_preflight_factory_root", lambda: tmp_path)
+    monkeypatch.setattr(roadmap_activities, "_preflight_registry", lambda: {})
+    monkeypatch.setattr(roadmap_activities, "_preflight_client", lambda url: _FakeProxyClient())
+    monkeypatch.setattr(roadmap_activities, "landing_readiness_preflight", lambda graph, root: [])
+    monkeypatch.setattr(roadmap_activities, "check_aliases", _empty_aliases)
+
+
 def test_direct_build_preflight_refuses_after_changed_record(tmp_path, monkeypatch):
     record = _pair()
-    target, specs_root, spec_dir, graph, report = _checked(tmp_path, record)
+    target, specs_root, spec_dir, graph, _ = _checked(tmp_path, record)
     assert validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root)).verdict == "pass"
     record["stories"]["US1"]["open_questions"] = ["changed after validation"]
     _write_record(spec_dir, record)
-
-    async def reject_attempt(*args: Any, **kwargs: Any):
-        raise AssertionError("attempt start was reached")
-
-    import factory.cli.nouns.build as build_module
-
-    monkeypatch.setattr(build_module, "engine_skew_findings", lambda: [])
-    monkeypatch.setattr(build_module, "landing_readiness_preflight", lambda graph, root: [])
-    async def fake_aliases(*args: Any, **kwargs: Any):
-        return []
-    monkeypatch.setattr(build_module, "check_aliases", fake_aliases)
-    class _FakeClient:
-        async def aclose(self) -> None:
-            pass
-
-    monkeypatch.setattr(build_module, "_open_preflight_client", lambda: _FakeClient())
-    monkeypatch.setattr(build_module, "_connect", reject_attempt)
+    _patch_build(monkeypatch, tmp_path)
     findings = asyncio.run(build_module._run_preflight(graph))
     assert [finding.check for finding in findings] == ["refinement-record"]
+    assert asyncio.run(build_module._start_epic(graph, "")) == 1
 
 
-def test_roadmap_preflight_refuses_after_changed_record(tmp_path):
+def test_roadmap_preflight_refuses_after_changed_record(tmp_path, monkeypatch):
     record = _pair()
-    target, specs_root, spec_dir, graph, report = _checked(tmp_path, record)
+    target, specs_root, spec_dir, graph, _ = _checked(tmp_path, record)
     assert validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root)).verdict == "pass"
-    record["stories"]["US1"]["tests"][0]["path"] = "tests/changed-after-validation.py"
-    record["stories"]["US1"]["tests"][0]["status"] = "existing"
-    record["stories"]["US1"]["tests"][0]["disposition"] = "preserve"
+    test = record["stories"]["US1"]["tests"][0]
+    test.update(path="tests/changed-after-validation.py", status="existing", disposition="preserve")
     _write_record(spec_dir, record)
+    request = SimpleNamespace(graph=graph, specs_root=str(specs_root), spec_dir=spec_dir.name, proxy_url="")
+    _patch_roadmap(monkeypatch, tmp_path)
+    findings = asyncio.run(roadmap_activities.preflight_spec(request))
+    assert [finding.check for finding in findings] == ["refinement-record"]
 
-    from types import SimpleNamespace
-    from factory.activities import roadmap_activities
+
+def test_legacy_absence_still_proceeds_at_preflight_boundaries(tmp_path, monkeypatch):
+    target, specs_root, spec_dir, graph, _ = _checked(tmp_path)
+    assert validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root)).verdict == "pass"
+    _patch_build(monkeypatch, tmp_path)
+    with pytest.raises(AssertionError, match="attempt start"):
+        asyncio.run(build_module._start_epic(graph, ""))
 
     request = SimpleNamespace(graph=graph, specs_root=str(specs_root), spec_dir=spec_dir.name, proxy_url="")
-    monkeypatch = pytest.MonkeyPatch()
-    with monkeypatch.context() as patch:
-        class _FakeClient:
-            async def list_model_ids(self):
-                return set()
-            async def list_key_aliases(self):
-                return set()
-            async def aclose(self):
-                pass
-        patch.setattr(roadmap_activities, "_preflight_factory_root", lambda: tmp_path)
-        patch.setattr(roadmap_activities, "_preflight_registry", lambda: {})
-        patch.setattr(roadmap_activities, "_preflight_client", lambda url: _FakeClient())
-        async def fake_aliases(*args: Any, **kwargs: Any):
-            return []
-        patch.setattr(roadmap_activities, "landing_readiness_preflight", lambda graph, root: [])
-        patch.setattr(roadmap_activities, "check_aliases", fake_aliases)
-        findings = asyncio.run(roadmap_activities.preflight_spec(request))
-    assert [finding.check for finding in findings] == ["refinement-record"]
+    _patch_roadmap(monkeypatch, tmp_path)
+    assert asyncio.run(roadmap_activities.preflight_spec(request)) == []
+
+
+def _replace(spec_dir: Path, old: str, new: str) -> None:
+    spec_path = spec_dir / "spec.md"
+    spec_path.write_text(spec_path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
 
 
 def test_pass_edge_is_not_merge_order(tmp_path):
     paths = {"US1": "factory/shared.py", "US2": "factory/shared.py"}
     record = _pair("factory/shared.py", "factory/shared.py")
-    record["stories"]["US1"]["shared_writes"] = [_shared_write("factory/shared.py")]
+    record["stories"]["US2"]["shared_writes"] = [_shared_write("factory/shared.py", story="US1")]
     target, specs_root, spec_dir, _, _ = _checked(tmp_path, record, paths=paths)
-    spec_path = spec_dir / "spec.md"
-    spec_path.write_text(spec_path.read_text(encoding="utf-8").replace(
-        "US2:\n  depends_on: []", "US2:\n  depends_on: [US1]"
-    ), encoding="utf-8")
+    _replace(spec_dir, "US2:\n  depends_on: []", "US2:\n  depends_on: [US1]")
     graph = _derive(spec_dir, target, specs_root)
     assert graph.inferred_edges == []
     report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
-    assert "pass-edge" in "\n".join(report.refusals).lower() or "no corresponding merge edge" in "\n".join(report.refusals)
+    assert any("no corresponding merge edge" in refusal for refusal in report.refusals)
 
 
 def test_single_integration_writer_is_accepted(tmp_path):
@@ -525,59 +525,49 @@ def test_single_integration_writer_is_accepted(tmp_path):
 def test_justified_concurrency_requires_matching_declarations(tmp_path):
     paths = {"US1": "factory/shared.py", "US2": "factory/shared.py"}
     record = _pair("factory/shared.py", "factory/shared.py")
-    record["stories"]["US1"]["shared_writes"] = [{
-        "path": "factory/shared.py", "other_spec": "001-refinement", "other_story": "US2",
-        "disposition": "concurrent", "reason": "writes are disjoint sections",
-    }]
-    target, specs_root, spec_dir, graph, initial = _checked(tmp_path, record, paths=paths)
-    assert initial.refusals and "matching concurrent_with declarations" in initial.refusals[0]
-    spec_path = spec_dir / "spec.md"
-    spec_path.write_text(spec_path.read_text(encoding="utf-8").replace(
-        "US1:\n  depends_on: []", "US1:\n  depends_on: []\n  concurrent_with: [US2]"
-    ).replace(
-        "US2:\n  depends_on: []", "US2:\n  depends_on: []\n  concurrent_with: [US1]"
-    ), encoding="utf-8")
+    record["stories"]["US1"]["shared_writes"] = [_shared_write("factory/shared.py", disposition="concurrent")]
+    target, specs_root, spec_dir, _, report = _checked(tmp_path, record, paths=paths)
+    assert "matching concurrent_with declarations" in report.refusals[0]
+    _replace(spec_dir, "US1:\n  depends_on: []", "US1:\n  depends_on: []\n  concurrent_with: [US2]")
+    _replace(spec_dir, "US2:\n  depends_on: []", "US2:\n  depends_on: []\n  concurrent_with: [US1]")
     graph = _derive(spec_dir, target, specs_root)
     assert graph.inferred_edges == []
-    assert check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root).refusals == ()
+    checked = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
+    assert checked.refusals == ()
 
 
 def test_cross_spec_merge_order_requires_declared_prerequisite(tmp_path):
     record = _pair()
-    record["stories"]["US1"]["shared_writes"] = [{
-        "path": "factory/one.py", "other_spec": "002-other", "other_story": "US1",
-        "disposition": "merge_order", "reason": "the other spec lands first",
-    }]
-    target, specs_root, spec_dir, graph, report = _checked(tmp_path, record)
-    other = specs_root / "002-other"
-    other.mkdir()
-    (other / "spec.md").write_text(_spec_body(stories=(1,)), encoding="utf-8")
+    record["stories"]["US1"]["shared_writes"] = [
+        _shared_write("factory/one.py", story="US1", other_spec="002-other")
+    ]
+    target, specs_root, spec_dir, graph, _ = _checked(tmp_path, record)
+    (specs_root / "002-other").mkdir()
+    _write(specs_root / "002-other" / "spec.md", _spec_body(stories=(1,)))
     report = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
     assert "001-refinement does not declare 002-other in depends_on_landed" in report.refusals[0]
-    spec_path = spec_dir / "spec.md"
-    spec_path.write_text(spec_path.read_text(encoding="utf-8").replace(
-        "state: draft", "state: draft\ndepends_on_landed: [002-other]"
-    ), encoding="utf-8")
+    _replace(spec_dir, "state: draft", "state: draft\ndepends_on_landed: [002-other]")
     graph = _derive(spec_dir, target, specs_root)
-    assert check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root).refusals == ()
+    checked = check_refinement_record(spec_dir, graph=graph, target_repo=target, specs_root=specs_root)
+    assert checked.refusals == ()
 
 
 def test_unsafe_cross_spec_writer_is_refused(tmp_path):
     record = _pair()
-    record["stories"]["US1"]["shared_writes"] = [{
-        "path": "factory/one.py", "other_spec": "../target", "other_story": "US1",
-        "disposition": "merge_order", "reason": "unsafe directory escape",
-    }]
+    record["stories"]["US1"]["shared_writes"] = [
+        _shared_write("factory/one.py", story="US1", other_spec="../target")
+    ]
     report = _checked(tmp_path, record)[4]
     assert "other_spec: path must be target-relative and concrete" in report.refusals[0]
 
 
 def test_structurally_complete_contradiction_is_not_semantic_approval(tmp_path):
     record = _pair()
-    record["stories"]["US1"]["tests"][0]["status"] = "existing"
-    record["stories"]["US1"]["tests"][0]["disposition"] = "replace"
-    record["stories"]["US1"]["tests"][0]["assertion"] = "the old behavior remains exactly as before"
-    record["stories"]["US1"]["preserved_behavior"] = ["the old behavior remains exactly as before"]
+    story = record["stories"]["US1"]
+    story["tests"][0].update(
+        status="existing", disposition="replace", assertion="the old behavior remains exactly as before"
+    )
+    story["preserved_behavior"] = ["the old behavior remains exactly as before"]
     report = _checked(tmp_path, record)[4]
     assert report.refusals == ()
     assert report.checked == ("coverage", "references", "contention")
@@ -587,17 +577,9 @@ def test_structurally_complete_contradiction_is_not_semantic_approval(tmp_path):
 
 def test_graph_failure_marks_graph_dependent_checks_unavailable(tmp_path):
     record = _pair()
-    target, specs_root, spec_dir, graph, report = _checked(tmp_path, record)
-    spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8").replace(
-        "US1:\n  depends_on: []", "US1:\n  depends_on: [US1]"
-    )
-    (spec_dir / "spec.md").write_text(spec_text, encoding="utf-8")
-    report = check_refinement_record(
-        spec_dir,
-        graph=None,
-        target_repo=target,
-        specs_root=specs_root,
-    )
+    target, specs_root, spec_dir, _, _ = _checked(tmp_path, record)
+    _replace(spec_dir, "US1:\n  depends_on: []", "US1:\n  depends_on: [US1]")
+    report = check_refinement_record(spec_dir, graph=None, target_repo=target, specs_root=specs_root)
     assert report.refusals == ()
     assert report.checked == ("references",)
     assert "coverage: derived graph unavailable" in report.skipped[0]
