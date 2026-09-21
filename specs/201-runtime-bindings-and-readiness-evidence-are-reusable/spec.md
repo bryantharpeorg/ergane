@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 ---
 
 # Runtime and readiness foundations
