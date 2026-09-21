@@ -293,6 +293,7 @@ def check_prompt_assembly(
 #: the way the other four layers are; one check, two surfaces, and the wording
 #: an operator acts on — the assembler's own refusal — is identical in both.
 PROMPT_ASSEMBLY_CHECK = "prompt-assembly"
+REFINEMENT_RECORD_CHECK = "refinement-record"
 
 
 def prompt_assembly_preflight(
@@ -316,7 +317,26 @@ def prompt_assembly_preflight(
     not about a service the operator restarts, and `check_prompt_assembly`
     already reports that as a finding naming the path.
     """
-    return [
+    from factory.spec.refinement import check_refinement_record
+
+    record = check_refinement_record(
+        Path(feature_dir),
+        graph=graph,
+        target_repo=Path(graph.target_repo),
+        specs_root=Path(graph.specs_root),
+    )
+    record_findings = [
+        PreflightFinding(
+            check=REFINEMENT_RECORD_CHECK,
+            passed=False,
+            detail=f"{refusal}. Nothing was dispatched.",
+        )
+        for refusal in (
+            *record.refusals,
+            *(reason for reason in record.skipped if "unavailable" in reason),
+        )
+    ]
+    return record_findings + [
         PreflightFinding(
             check=PROMPT_ASSEMBLY_CHECK,
             passed=False,

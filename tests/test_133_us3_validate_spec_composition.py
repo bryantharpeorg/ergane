@@ -259,7 +259,10 @@ def test_the_library_form_returns_the_typed_report_over_the_clean_trio() -> None
     assert report.refusals == []
     assert report.advisories == []
     assert [note.layer for note in report.information] == ["sentinel"]
-    assert [entry["layer"] for entry in report.skipped] == ["anchor_resolution"]
+    assert [entry["layer"] for entry in report.skipped] == [
+        "refinement_record",
+        "anchor_resolution",
+    ]
     assert report.judge_evidence is not None
     assert report.judge_evidence.all_provable is True
 
