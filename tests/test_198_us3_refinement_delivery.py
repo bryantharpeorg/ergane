@@ -10,7 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from factory.spec import validate_spec
 from factory.cli.skills import CANONICAL_SKILLS_ROOT, DECLARED_SKILLS, source_inventory, wheel_inventory
+from factory.workgraph.derive import derive_workgraph
 
 from tests.test_release_skill_payload import (
     REPO_ROOT,
@@ -24,6 +26,155 @@ from tests.test_release_skill_payload import (
 SKILL = "refine-spec"
 UV = shutil.which("uv")
 pytestmark = pytest.mark.skipif(UV is None, reason="uv must be on PATH to build")
+
+
+def _fixture(name: str) -> Path:
+    return REPO_ROOT / ".agents" / "skills" / SKILL / "fixtures" / name
+
+
+def _copy_spec(source: Path, root: Path, name: str = "001-refinement") -> Path:
+    destination = root / name
+    shutil.copytree(source, destination)
+    return destination
+
+
+def _target(root: Path, files: dict[str, str]) -> Path:
+    target = root / "target"
+    for relative, content in files.items():
+        path = target / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    (target / "ergane.yaml").write_text(
+        "version: 1\ngates:\n  test: 'uv run pytest -q'\n", encoding="utf-8"
+    )
+    subprocess.run(["git", "init", "-q", str(target)], check=True)
+    subprocess.run(["git", "-C", str(target), "add", "."], check=True)
+    subprocess.run(
+        [
+            "git", "-C", str(target), "-c", "user.email=t@example",
+            "-c", "user.name=T", "commit", "-qm", "fixture",
+        ],
+        check=True,
+    )
+    return target
+
+
+def _validated_fixture(root: Path, name: str, files: dict[str, str]):
+    source = _fixture(name)
+    target = _target(root, files)
+    specs_root = root / "specs"
+    spec_dir = _copy_spec(source, specs_root)
+    return validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
+
+
+def test_packaged_accepted_replacement_passes_real_validator(tmp_path: Path) -> None:
+    report = _validated_fixture(
+        tmp_path,
+        "accepted-replacement",
+        {
+            "docs/decisions.md": "# Decisions\n",
+            "factory/behavior.py": "BEHAVIOR = 'accepted'\n",
+            "tests/test_example.py": "def test_behavior(): assert BEHAVIOR == 'accepted'\n",
+        },
+    )
+    assert not report.refusals
+    assert "refinement_record" in report.checked
+
+
+def test_packaged_unresolved_intent_blocks_validator(tmp_path: Path) -> None:
+    report = _validated_fixture(
+        tmp_path,
+        "unresolved-intent",
+        {
+            "docs/decisions.md": "# Decisions\n",
+            "factory/behavior.py": "BEHAVIOR = 'current'\n",
+            "tests/test_example.py": "def test_behavior(): assert BEHAVIOR == 'current'\n",
+        },
+    )
+    assert report.refusals
+    assert any("US1.open_questions" in refusal.message for refusal in report.refusals)
+
+
+def test_packaged_stale_reference_refuses(tmp_path: Path) -> None:
+    report = _validated_fixture(
+        tmp_path,
+        "stale-reference",
+        {
+            "docs/decisions.md": "# Decisions\n",
+            "factory/behavior.py": "BEHAVIOR = 'current'\n",
+        },
+    )
+    assert report.refusals
+    assert any("US1.tests[0].path" in refusal.message for refusal in report.refusals)
+
+
+def test_packaged_shared_decision_write_uses_derived_merge_order(tmp_path: Path) -> None:
+    source = _fixture("shared-decision-write")
+    target = _target(
+        tmp_path,
+        {
+            "docs/decisions.md": "# Decisions\n- landed entry\n",
+            "factory/decision.py": "DECISION = 'D-001'\n",
+            "factory/integration-input.py": "INPUT = 'ready'\n",
+            "tests/test_decisions.py": "def test_decision(): assert True\n",
+        },
+    )
+    specs_root = tmp_path / "specs"
+    spec_dir = _copy_spec(source, specs_root, name="001-refinement")
+    graph = derive_workgraph(
+        (spec_dir / "spec.md").read_text(encoding="utf-8"),
+        epic_id=spec_dir.name,
+        feature=spec_dir.name,
+        specs_root=str(specs_root),
+        target_repo=str(target),
+        tasks_text=(spec_dir / "tasks.md").read_text(encoding="utf-8"),
+    )
+    assert graph.inferred_edges
+    assert "docs/decisions.md" in (spec_dir / "tasks.md").read_text(encoding="utf-8")
+    report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
+    assert report.refusals == []
+    assert "landed entries" in (spec_dir / "plan.md").read_text(encoding="utf-8")
+
+
+def test_packaged_integration_ownership_preserves_immutable_log(tmp_path: Path) -> None:
+    report = _validated_fixture(
+        tmp_path,
+        "integration-owner",
+        {
+            "docs/decisions.md": "# Decisions\n- landed entry\n",
+            "factory/decision.py": "DECISION = 'D-001'\n",
+            "factory/integration-input.py": "INPUT = 'ready'\n",
+            "tests/test_decisions.py": "def test_decision(): assert True\n",
+        },
+    )
+    assert report.refusals == []
+
+
+def test_packaged_independent_writers_keep_parallelism(tmp_path: Path) -> None:
+    source = _fixture("independent-files")
+    target = _target(
+        tmp_path,
+        {
+            "docs/decisions.md": "# Decisions\n",
+            "factory/first.py": "FIRST = 1\n",
+            "factory/second.py": "SECOND = 2\n",
+            "tests/test_first.py": "def test_first(): assert True\n",
+            "tests/test_second.py": "def test_second(): assert True\n",
+        },
+    )
+    specs_root = tmp_path / "specs"
+    spec_dir = _copy_spec(source, specs_root, name="001-refinement")
+    graph = derive_workgraph(
+        (spec_dir / "spec.md").read_text(encoding="utf-8"),
+        epic_id=spec_dir.name,
+        feature=spec_dir.name,
+        specs_root=str(specs_root),
+        target_repo=str(target),
+        tasks_text=(spec_dir / "tasks.md").read_text(encoding="utf-8"),
+    )
+    assert not graph.inferred_edges
+    report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
+    assert report.refusals == []
 
 
 def test_source_wheels_sdist_rebuild_and_installer_preserve_refine_spec(tmp_path: Path) -> None:
