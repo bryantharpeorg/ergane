@@ -20,8 +20,7 @@ stories:
         - uv run pytest tests/missing.py
       handoff: declared_gates
       independent: declared_pipeline
-      release:
-        - release owner: docs/decisions.md
+      release: ['release owner: docs/decisions.md']
     writes:
       - factory/behavior.py
     no_write_reason: ""

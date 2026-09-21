@@ -20,8 +20,7 @@ stories:
         - uv run pytest tests/test_example.py
       handoff: declared_gates
       independent: declared_pipeline
-      release:
-        - release owner: docs/decisions.md
+      release: ['release owner: docs/decisions.md']
     writes: []
     no_write_reason: no product choice is accepted
     shared_writes: []
