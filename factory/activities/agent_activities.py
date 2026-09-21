@@ -74,6 +74,7 @@ from temporalio.exceptions import ApplicationError, CancelledError
 from factory.activities.usage_activities import open_client
 from factory.activities.notify_activities import ferry_read_answer, ferry_send_question
 from factory.config import ConfigError, Persona, load_personas
+from factory.supervision import worker_readiness
 from factory.usage.models import Termination, UsageSnapshot
 from factory.verify.factory_yaml import (
     MANIFEST_NAME,
@@ -162,6 +163,11 @@ WORKTREE_OWNERSHIP_MISMATCH = "WORKTREE_OWNERSHIP_MISMATCH"
 #: such adapter, or no such binary on the worker host. Distinct from a non-zero
 #: exit, which is an `AGENT_ERROR` termination and ordinary ladder input.
 AGENT_LAUNCH_FAILED = "AGENT_LAUNCH_FAILED"
+
+# 195-US4: readiness is a pre-agent launch refusal, but it names its own
+# boundary so the workflow can avoid a launch retry without inventing an
+# ordinary failed attempt.
+BUILDER_READINESS_REFUSAL = "BUILDER_READINESS_REFUSAL"
 
 #: The activity error type for authored text the prompt cannot be assembled
 #: without (contracts/prompt-assembly.md): a missing input is a loud dispatch
@@ -553,6 +559,43 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         derived = derive_session_id(context.session_id, execution_attempt)
         if derived != context.session_id:
             context = replace(context, session_id=derived)
+        if context.readiness_requirements is not None:
+            info = activity.info() if activity.in_activity() else None
+            try:
+                receipt = worker_readiness.check_builder_requirements(
+                    context.readiness_requirements,
+                    context,
+                    owner_state=context.owner_admission,
+                    delivery_id=str(execution_attempt),
+                    execution=worker_readiness.ExecutionIdentity(
+                        invocation_id=context.invocation_id,
+                        workflow_id=info.workflow_id if info else "activity",
+                        run_id=info.run_id if info else context.session_id,
+                        node_id=(info.activity_id or context.node_id) if info else context.node_id,
+                        activity_delivery_id=str(execution_attempt),
+                    ),
+                )
+            except Exception as exc:
+                raise ApplicationError(
+                    f"builder readiness refused before adapter launch: {exc}",
+                    type=BUILDER_READINESS_REFUSAL,
+                    non_retryable=True,
+                ) from exc
+            refusal = worker_readiness.builder_readiness_refusal(receipt)
+            try:
+                worker_readiness.persist_builder_receipt(root, receipt)
+            except OSError as exc:
+                raise ApplicationError(
+                    f"builder readiness receipt could not be recorded: {exc}",
+                    type=BUILDER_READINESS_REFUSAL,
+                    non_retryable=True,
+                ) from exc
+            if refusal is not None:
+                raise ApplicationError(
+                    refusal,
+                    type=BUILDER_READINESS_REFUSAL,
+                    non_retryable=True,
+                )
         # The launch backend is resolved from the target repo's `runtime:` key
         # by the adapter itself (011-US2). Nothing overrides it here: an
         # unconditional assignment on this line pinned every production attempt

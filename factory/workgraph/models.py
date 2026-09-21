@@ -45,7 +45,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from factory.config import Persona
 from factory.mergequeue.models import Landing
@@ -503,6 +503,12 @@ class AttemptContext:
     #: 167-US1: the launch identity supplied with the key. Carried so adapter
     #: archives and outcomes are not correlated by path or timestamp.
     invocation_id: str = ""
+    #: 195-US4: the versioned requirements frozen by either dispatch path.
+    #: Absent is a legacy payload and preserves its old adapter behavior.
+    readiness_requirements: dict[str, Any] | None = None
+    #: The owner state the workflow saw after admission, for the actual host
+    #: to compare at use. A gateway attempt and a legacy payload omit it.
+    owner_admission: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)

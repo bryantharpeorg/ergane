@@ -440,6 +440,7 @@ def test_epic_input_is_byte_identical_under_the_overrides(
         graph=build_module.load_workgraph(tmp_path / "workgraph.json"),
         proxy_url=OVERRIDE_BASE_URL,
         max_concurrent_nodes=1,
+        builder_requirements=built.builder_requirements,
     )
 
     assert built == expected

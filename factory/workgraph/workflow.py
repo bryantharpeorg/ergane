@@ -106,7 +106,7 @@ import asyncio
 import sys
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
-from typing import Sequence
+from typing import Any, Sequence
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy, VersioningBehavior
@@ -121,6 +121,7 @@ with workflow.unsafe.imports_passed_through():
     from factory.activities.agent_activities import (
         AGENT_LAUNCH_FAILED,
         ArchiveAndClearRemoteBranchInput,
+        BUILDER_READINESS_REFUSAL,
         GRAPH_INVALID,
         HEARTBEAT_INTERVAL_S,
         LoadPromptSourcesInput,
@@ -617,6 +618,11 @@ def _terminal_reason_class(reason: str | None) -> str | None:
 # scheduled task that no worker accepted.
 _AGENT_LAUNCH_FAULT = AGENT_LAUNCH_FAILED
 _NO_AGENT_STARTED = "NO_AGENT_STARTED"
+_READINESS_FAULT = BUILDER_READINESS_REFUSAL
+
+
+class _ReadinessRefused(Exception):
+    """A new-policy execution refused before the adapter was invoked."""
 
 
 def _launch_failed_reason(exc: _LaunchFailed, failures: int) -> str:
@@ -712,6 +718,9 @@ class EpicInput:
     #: that callers with different shapes resolve the same owner.
     deployment_shape: str = ""
     packet_policy: PacketPolicy = PacketPolicy()
+    #: 195-US4: the same versioned requirements both dispatch paths freeze.
+    #: Absent is a legacy payload and preserves its history exactly.
+    builder_requirements: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -2524,6 +2533,12 @@ class EpicWorkflow:
                                 f"{workflow.info().run_id}:{node.id}:{persona}:"
                                 f"launch:{record.launch_ordinal}"
                             ),
+                            readiness_requirements=request.builder_requirements,
+                            owner_admission=(
+                                ("owned", "admitted")
+                                if owner is not None and owner.lease is not None
+                                else None
+                            ),
                         ),
                     )
                 finally:
@@ -2912,6 +2927,14 @@ class EpicWorkflow:
                 # Continue the loop, which increments attempt and re-dispatches.
                 # The retry is bounded above, so this cannot loop forever.
                 continue
+            except _ReadinessRefused as exc:
+                # 195-US4: a frozen execution refused after key and owner
+                # admission but before the adapter. The key closes in the
+                # normal finally, owner admission closed in `_attempt`, no
+                # AttemptRecord is appended, and no launch retry is invented.
+                action = NextAction.KILLED
+                record.terminal_reason = f"builder readiness refused: {exc}"
+                break
             except asyncio.CancelledError:
                 # SDK eviction/cancellation: the worker is reclaiming this workflow
                 # coroutine. Do not emit any further commands — `teardown_attempt`
@@ -3217,6 +3240,11 @@ class EpicWorkflow:
             result = await agent
         except ActivityError as exc:
             cause = exc.cause
+            if (
+                isinstance(cause, ApplicationError)
+                and cause.type == _READINESS_FAULT
+            ):
+                raise _ReadinessRefused(cause.message) from exc
             if (
                 isinstance(cause, ApplicationError)
                 and cause.type == AGENT_LAUNCH_FAILED

@@ -169,6 +169,7 @@ from factory.mergequeue.forge import (
     UnknownForgeError,
     resolve_forge_for_repo,
 )
+from factory.supervision.worker_readiness import freeze_builder_requirements
 from factory.mergequeue.models import LandingConfig
 from factory.mergequeue.reset import reset_node_on_forge, reset_note
 from factory.workgraph.worktree import (
@@ -1003,6 +1004,11 @@ async def _start_epic(
         # must not be reachable by omission. A caller that named nothing gets
         # today's threshold, which is what it got before the key existed.
         diff_refusal_bytes = DIFF_REFUSAL_THRESHOLD
+    builder_requirements = freeze_builder_requirements(
+        graph,
+        diff_refusal_bytes=diff_refusal_bytes,
+        registry=_preflight_registry(),
+    )
     if landing_config is None:
         # A caller that named no dials, not an operator who lowered one to
         # nothing: the model's own defaults decide, spelled in exactly one place
@@ -1057,6 +1063,7 @@ async def _start_epic(
                 # pinned from the manifest this command just read.
                 diff_refusal_bytes=diff_refusal_bytes,
                 packet_policy=packet_policy,
+                builder_requirements=builder_requirements,
             ),
             id=epic_workflow_id,
             task_queue=TASK_QUEUE,
