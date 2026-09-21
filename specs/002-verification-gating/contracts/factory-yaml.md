@@ -48,3 +48,24 @@ rule violated so the operator (or debugger persona) can fix the manifest.
   factory credentials are ever visible to gate subprocesses.
 - Exit code 0 = pass, anything else = fail; exceeding the per-gate timeout =
   TIMEOUT (SIGTERM, then SIGKILL after 10s grace).
+
+## Schema v2 additive readiness
+
+Schema v2 recognizes one optional top-level block. Omission preserves every
+existing v2 manifest exactly:
+
+```yaml
+version: 2
+runtime: bwrap
+gates:
+  test: "uv run pytest -q"
+readiness:                    # OPTIONAL — only in schema v2
+  required_tools: []          # OPTIONAL — at most 32 unique executable names
+  static_cache_ttl_s: 300     # OPTIONAL — integer 0–3600; default 300
+```
+
+`required_tools` names executables only, never shell commands or paths. Each
+name is 1–128 characters and matches `[A-Za-z0-9][A-Za-z0-9._+-]*`; duplicates
+and more than 32 names refuse. `static_cache_ttl_s` is an integer, never a
+boolean, and zero disables reuse. Unknown readiness keys, malformed names and
+values outside these bounds refuse before execution.

@@ -311,7 +311,8 @@ def test_the_interview_gains_no_question_for_a_carried_key() -> None:
     # v2-only keys, registered where `ladder` and `verify` already were, so
     # init carries them forward rather than refusing them (trap 4: they must
     # not go in `_TOP_LEVEL_KEYS`, where the interview's prompt set lives) and
-    # gains no questions for them (trap 5).
+    # gains no questions for them (trap 5). 201-US3 adds `readiness` on the
+    # same carry-not-interview seam.
     assert carried == [
         "ladder",
         "verify",
@@ -319,6 +320,7 @@ def test_the_interview_gains_no_question_for_a_carried_key() -> None:
         "artifacts",
         "packet",
         "account_execution",
+        "readiness",
     ]
     assert not set(carried) & set(init_module._PROMPTS)
 

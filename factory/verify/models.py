@@ -60,6 +60,14 @@ from factory.mergequeue.governance import AccountExecutionDeclaration
 from factory.mergequeue.models import CheckFailure
 
 
+@dataclass(frozen=True)
+class ReadinessRequirements:
+    """The common manifest's executable readiness requirements."""
+
+    required_tools: tuple[str, ...] = ()
+    static_cache_ttl_s: int = 300
+
+
 class RequirementKind(StrEnum):
     """What a parsed requirement is (D-023).
 
@@ -465,6 +473,10 @@ class FactoryConfig:
     #: `None` preserves every pre-D-057 manifest exactly; a value is a v2-only
     #: declaration, not a default.
     account_execution: AccountExecutionDeclaration | None = None
+    #: 201-US3. Optional readiness requirements. `None` preserves every
+    #: manifest that omitted the key; a declared empty block resolves to the
+    #: common defaults.
+    readiness: ReadinessRequirements | None = None
     #: 134 FR-001. The artifacts this repository's gates write, in declaration
     #: order. Empty is what every manifest that exists says, and it means
     #: today's behaviour exactly: collect nothing, and change no gate verdict.
