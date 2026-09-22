@@ -200,14 +200,41 @@ def observed_builder_host(
     manifest_fingerprint = _sha256_file(_manifest_path(target))
     if manifest_fingerprint is None:
         manifest_fingerprint = ""
-    executable_identities = {
-        tool: json.dumps(local_executable_identity(tool), sort_keys=True)
-        for tool in requirements.get("required_tools", ())
-        if local_executable_identity(tool) is not None
-    }
+    executable_identities: dict[str, str] = {}
+    for tool in requirements.get("required_tools", ()):
+        observed = local_executable_identity(tool)
+        if observed is not None:
+            executable_identities[tool] = _serialize_executable_identity(
+                tool, observed
+            )
     return ObservedBuilderHost(
         config_fingerprint=manifest_fingerprint,
         executable_identities=executable_identities,
+    )
+
+
+def _serialize_executable_identity(tool: str, observed: Any) -> str:
+    """Project one filesystem identity onto four JSON-safe primitives."""
+    if not isinstance(observed, tuple) or len(observed) != 4:
+        raise ValueError(f"unsupported executable identity for {tool}")
+    name, path, size, mtime_ns = observed
+    if (
+        not isinstance(name, str)
+        or name != tool
+        or not isinstance(path, Path)
+        or type(size) is not int
+        or type(mtime_ns) is not int
+    ):
+        raise ValueError(f"unsupported executable identity for {tool}")
+    return json.dumps(
+        {
+            "name": name,
+            "resolved_path": str(path),
+            "size": size,
+            "mtime_ns": mtime_ns,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
     )
 
 
