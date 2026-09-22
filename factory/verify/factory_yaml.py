@@ -68,6 +68,7 @@ from factory.verify.models import (
     GateStatus,
     RoadmapDials,
     ReadinessRequirements,
+    SupervisionSettings,
     VerificationConfig,
     PacketPolicy,
     gate_watchdog_basis,
@@ -159,9 +160,11 @@ _V2_TOP_LEVEL_KEYS = _TOP_LEVEL_KEYS + (
     "packet",
     "account_execution",
     "readiness",
+    "supervision",
 )
 
 _READINESS_KEYS = ("required_tools", "static_cache_ttl_s")
+_SUPERVISION_KEYS = ("reconciliation_interval_s",)
 _TOOL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*\Z")
 
 _ACCOUNT_KEYS = ("target", "route", "halt_after_pass")
@@ -261,6 +264,7 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
     artifacts = _read_artifacts(document, gates, source)
     account_execution = _read_account_execution(document, source)
     readiness = _read_readiness(document, source)
+    supervision = _read_supervision(document, source)
 
     return FactoryConfig(
         version=version,
@@ -281,6 +285,7 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
         artifacts=artifacts,
         account_execution=account_execution,
         readiness=readiness,
+        supervision=supervision,
     )
 
 
@@ -357,6 +362,46 @@ def _read_readiness(
             )
         ttl = ttl_value
     return ReadinessRequirements(required_tools=tools, static_cache_ttl_s=ttl)
+
+
+def _read_supervision(
+    document: Mapping[Any, Any], source: str
+) -> SupervisionSettings | None:
+    """Read the v2-only shared supervision block, preserving omission exactly."""
+
+    if "supervision" not in document:
+        return None
+    value = document["supervision"]
+    if not isinstance(value, Mapping):
+        raise FactoryConfigError(
+            "supervision",
+            f"declares `supervision: {value!r}`; it must be a mapping",
+            source=source,
+        )
+    unknown = [key for key in value if key not in _SUPERVISION_KEYS]
+    if unknown:
+        raise FactoryConfigError(
+            "supervision_key",
+            f"declares {_names(unknown)} in `supervision`; it knows only "
+            f"{_names(_SUPERVISION_KEYS)}",
+            source=source,
+        )
+    interval = 30
+    if "reconciliation_interval_s" in value:
+        interval_value = value["reconciliation_interval_s"]
+        if (
+            isinstance(interval_value, bool)
+            or not isinstance(interval_value, int)
+            or not 5 <= interval_value <= 300
+        ):
+            raise FactoryConfigError(
+                "reconciliation_interval_s",
+                f"declares `reconciliation_interval_s: {interval_value!r}`; it must be "
+                "an integer of 5–300 seconds",
+                source=source,
+            )
+        interval = interval_value
+    return SupervisionSettings(reconciliation_interval_s=interval)
 
 
 def _load_mapping(text: str, source: str) -> Mapping[Any, Any]:
