@@ -14,6 +14,7 @@ acceptance strength, required tests and preserved runtime boundaries.
 | US4 | 195-US4 | The builder checks its actual execution environment |
 | US5 | 195-US5 | Scoring checks its own contract and reports unavailability honestly |
 | US6 | Corrective split of unlanded 195-US5, approved 2026-09-22 | Receipt readback preserves exact provenance without mutation |
+| US7 | Corrective follow-up to landed 195-US4, approved 2026-09-22 | Builder receipts bind the real Temporal activity execution |
 
 Required landed packages:
 
@@ -28,7 +29,7 @@ names the retained integration ordering and producer/consumer boundaries.
 
 ## Source and architecture: Approach and standards
 
-Six slices preserve existing mechanisms: pure binding inspection, receipt
+Seven slices preserve existing mechanisms: pure binding inspection, receipt
 identity/storage, static capability checks, real builder integration, scorer
 integration, and operator readback. Use the standard library, existing SQLite, PyYAML and
 Temporal dependencies. No dependency, credential, model or live service is added
@@ -46,6 +47,7 @@ policies still authorize effects. A cached check never authorizes a later action
 | US4 | `_run_preflight`, `_start_epic` in `factory/cli/nouns/build.py`; `preflight_spec` in `factory/activities/roadmap_activities.py`; `run_agent_attempt` in `factory/activities/agent_activities.py`; `EpicInput`/`EpicWorkflow` in `factory/workgraph/workflow.py`; `AttemptContext` in `factory/workgraph/models.py`; `_worker_revision` in `factory/worker.py` | those caller/payload sources; shared `factory/workgraph/preflight.py`; new `factory/supervision/worker_readiness.py` for boot facts and adapters; relevant existing caller assertions | `tests/test_195_us4_builder_boundary.py`; `artifacts/us4-builder.md` |
 | US5 | `RunJudgeInput`/`run_judge` in `factory/activities/verify_activities.py`; scoring caller in `factory/workgraph/workflow.py`; `record_scoring_evaluation` in the attestation journal; worker-local readiness providers introduced by landed US4 | scoring activity/caller, frozen judge binding, judge-scope receipt write and typed unavailability only | `tests/test_195_us5_scorer_boundary.py`; `artifacts/us5-scorer.md` |
 | US6 | `show_subject` in `factory/attestation/archive.py`; `_show_command` in `factory/cli/nouns/attestation.py`; receipt projection/rendering in `factory/supervision/readiness_receipt.py`; landed US5 judge receipts | read-only archive/journal projection, exact receipt selection, existing attestation show verb and its documentation | `tests/test_195_us6_receipt_readback.py`; `artifacts/us6-receipt-readback.md` |
+| US7 | `run_agent_attempt` in `factory/activities/agent_activities.py`; Temporal SDK 1.31 `activity.Info.workflow_run_id`; `ExecutionIdentity` in `factory/supervision/readiness_receipt.py`; landed US4 activity tests | the execution-identity adapter seam only; preserve receipt schema, routing, key ownership and retry classification | `tests/test_195_us4_builder_boundary.py` or one corrective US7 test file; `artifacts/us7-activity-execution.md` |
 
 ## US4: actual builder binding and prospective activation
 
@@ -123,6 +125,23 @@ add an explicit `--format text` rendering option on the same `show` verb; do not
 claim a preexisting text renderer. US6 owns the archive-service change and may
 rely only on US5 code already present in its merge-gated base.
 
+## US7: actual Temporal activity execution identity
+
+Correct landed US4 at its one broken boundary: `run_agent_attempt` currently
+reads `activity.info().run_id`, but Temporal Python SDK 1.31 exposes the workflow
+execution as `workflow_run_id` and has no `run_id` alias. Bind the readiness
+receipt to the supported field. If a real activity cannot provide a workflow run
+id, refuse before the adapter rather than inventing provenance from the agent's
+session id. Preserve the deliberate non-activity fallback used by pure unit
+tests, but make the activity-path proof construct the concrete SDK shape (or a
+strict fixture derived from its signature) so a fictional alias cannot pass.
+
+Keep this correction narrower than scorer/readback work: no receipt schema,
+routing, credential, retry, worker-versioning or service changes. Exercise both
+the satisfied path and the existing mismatch/cancellation/redelivery cleanup
+through the actual caller seam. US7 is merge-gated on immutable landed US4 and
+is the only story authorized on the temporary bootstrap worker.
+
 ## Preserved checks: Traps
 
 1. **Inspection can create a directory.** The existing root resolver mkdirs when
@@ -157,13 +176,24 @@ rely only on US5 code already present in its merge-gated base.
     `d145c549` measured 66,259 bytes against the unchanged 65,536-byte refusal
     bound while its focused and full suites were green. Preserve every scenario
     and negative control across US5/US6; do not compress proof to make one node fit.
+16. **A friendly fake can certify an impossible API.** US4's activity tests run
+    outside Temporal, so `activity.info()` is absent and the fallback hides a
+    nonexistent field. Use the concrete SDK 1.31 contract.
+17. **A session id is not a workflow run id.** The non-activity fallback exists
+    for pure tests; it is not honest provenance when a real activity reports no
+    workflow run id.
+18. **A bootstrap worker is not an activation exception.** Exact `6d93f381`
+    may author only US7. Do not dispatch release stories or repeat historical
+    `builder_requirements: null` after readiness became accepted behavior.
 
 ## Preserved checks: Size, verification and rollout
 
-Measured corrective split: landed US4 is unchanged; US5 owns scorer execution,
+Measured corrective split: landed US4's behavior remains the contract and US7
+owns only its execution-identity defect; US5 owns scorer execution,
 workflow, receipt writes and cleanup, while US6 owns receipt readback, formatting,
 CLI and documentation. Target US5 at 35–50 KiB and US6 at 15–25 KiB, each including
-its meaningful proof. Recheck the actual candidate size before every handoff;
+its meaningful proof; target US7 at 8–20 KiB including strict regression proof.
+Recheck the actual candidate size before every handoff;
 do not compress tests or skip negative controls.
 
 Use focused temporary-tree, journal, manifest/cache and actual caller tests,
@@ -195,3 +225,9 @@ separate from implementation landing. Rerun affected checks after relevant
 edits; complete handoff gates, independent review and merge-group checks remain
 required. Recheck implementation plus tests/evidence against the64KiB refusal
 bound before dispatch; do not shrink required assertions to fit.
+
+The approved bootstrap deploy of exact `6d93f381` exists only to let a factory
+implementer author US7 after current readiness code wedged all supported direct
+launches. Land and prove US7 normally, then obtain a separate approval before
+deploying its exact landing. Do not resume 195-US5/US6 or 205-US3 until that
+corrected worker is current.

@@ -29,6 +29,13 @@ No live deployment or external account/service changes are authorized by tests.
 - [ ] T014 [US6-S1] Extend `show_subject` in `factory/attestation/archive.py`, the receipt projection/renderer in `factory/supervision/readiness_receipt.py`, the noun in `factory/cli/nouns/attestation.py` and `docs/attestation-packets.md`; preserve default JSON and read-only exact-target selection, adding explicit text formatting to the same show verb.
 - [ ] T015 [US6-S1] Run focused archive/CLI/readback tests plus complete handoff gates; capture exact output, negative controls and candidate size in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us6-receipt-readback.md`.
 
+## Phase 4: User Story 7 - Builder receipts bind the real Temporal activity execution
+
+- [ ] T016 [US7-S1] [US7-S2] Reproduce the builder refusal with Temporal Python SDK 1.31's concrete `activity.Info` contract, including `workflow_run_id`, absent `run_id`, and missing real workflow-run provenance; prove the adapter does not start on missing provenance.
+- [ ] T017 [US7-S3] [US7-S4] Add satisfied, mismatch, cancellation and redelivery caller regressions that fail on the nonexistent alias, record exact execution/delivery identity, preserve teardown/no-retry behavior and retain the explicit non-activity fallback.
+- [ ] T018 [US7-S1] [US7-S2] Correct only the execution-identity seam in `factory/activities/agent_activities.py`; preserve receipt schema, routing, key ownership, retry classification and every landed US4 boundary.
+- [ ] T019 [US7-S1] [US7-S2] [US7-S3] [US7-S4] Run focused readiness/workflow tests and complete declared handoff gates; capture concrete SDK shape, exact receipt identity, negative controls and candidate size in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us7-activity-execution.md`.
+
 ## Dependency and integration review
 
 Use this spec's graph and exact declared prerequisite packages. Each task

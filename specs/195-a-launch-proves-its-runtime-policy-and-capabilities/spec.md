@@ -92,12 +92,41 @@ external provider or live operator store is touched.
    target, role, delivery and policy differences remain visible, absent receipts
    remain unavailable and reads do not mutate stores.
 
+### User Story 7 - Builder receipts bind the real Temporal activity execution (Priority: P1)
+
+As an operator, I can trust a builder-readiness receipt to name the exact
+Temporal workflow execution that reached the actual adapter boundary.
+
+**Independent Test**: Activity-boundary fixtures use Temporal Python SDK 1.31's
+concrete `activity.Info` field contract, not a permissive stand-in. Satisfied,
+missing-provenance, mismatch and redelivery cases replace external effects with
+fakes and prove the adapter count, receipt identity and teardown behavior.
+
+**Acceptance Scenarios**:
+
+1. **Given** a real Temporal activity info shape with `workflow_run_id` and no
+   `run_id` alias, **When** a builder with frozen requirements reaches the
+   readiness boundary, **Then** its receipt records the exact workflow id,
+   workflow run id, node/activity id and delivery id, and a satisfied check
+   reaches the selected adapter exactly once.
+2. **Given** an actual activity cannot supply its workflow run id, **When**
+   readiness builds execution provenance, **Then** it refuses before the adapter
+   instead of substituting an unrelated agent session id; the explicit
+   non-activity unit-test seam retains its deterministic fallback.
+3. **Given** readiness mismatch, cancellation or redelivery, **When** the
+   corrected identity path runs, **Then** existing teardown, attribution,
+   no-retry and delivery-specific receipt behavior remains unchanged.
+4. **Given** a regression test for the activity boundary, **When** production
+   reads a nonexistent `run_id` alias or a fixture invents one, **Then** the test
+   fails before it can claim that valid builder readiness reaches the adapter.
+
 ## Functional Requirements
 
 - **FR-007**: Both dispatch paths MUST preserve existing checks and freeze the same requirements.
 - **FR-008**: The actual builder MUST refuse known mismatch before execution, preserving cleanup, attribution and legacy replay.
 - **FR-009**: The scorer MUST bind candidate/role/route and distinguish readiness unavailability from independent approval.
 - **FR-010**: Receipt reads MUST expose target/delivery provenance without mutating stores or treating cached evidence as authority.
+- **FR-011**: An actual builder-readiness receipt MUST bind the Temporal activity's exact workflow execution identity through the SDK's supported field contract; unavailable execution provenance MUST refuse before the adapter and MUST NOT be replaced by an unrelated session identifier.
 
 ## Work Graph
 
@@ -119,6 +148,12 @@ US6:
   - US5
   implements:
   - FR-010
+US7:
+  depends_on: []
+  depends_on_merged:
+  - US4
+  implements:
+  - FR-011
 ```
 
 ## Boundaries and qualification
