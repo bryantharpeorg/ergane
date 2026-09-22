@@ -75,7 +75,19 @@ and subscription providers, cancellation and replay controls.
    **When** readiness or cleanup fails, **Then** existing ownership rules prevent
    overlapping scorers, outcomes/usage stay attributable, and legacy histories
    preserve their original behavior.
-4. **Given** receipts with colliding local ids across targets, **When** operator
+
+### User Story 6 - Receipt readback preserves exact provenance without mutation (Priority: P1)
+
+As an operator, I can inspect scorer-readiness evidence without creating state
+or confusing receipts that reuse local identifiers across targets.
+
+**Independent Test**: Archive-service and CLI fixtures use temporary stores,
+colliding target-local identifiers, missing tables and malformed receipts; no
+external provider or live operator store is touched.
+
+**Acceptance Scenarios**:
+
+1. **Given** receipts with colliding local ids across targets, **When** operator
    text/JSON reads retrieve them through the existing evidence path, **Then**
    target, role, delivery and policy differences remain visible, absent receipts
    remain unavailable and reads do not mutate stores.
@@ -101,6 +113,11 @@ US5:
   - US4
   implements:
   - FR-009
+US6:
+  depends_on: []
+  depends_on_merged:
+  - US5
+  implements:
   - FR-010
 ```
 

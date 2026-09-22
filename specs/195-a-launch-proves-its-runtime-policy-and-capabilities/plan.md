@@ -1,6 +1,6 @@
 # Implementation Plan: Actual builder and scorer readiness
 
-**Checked source**: `7cfa628139718fe79b13624b1f157d01c166c994`
+**Checked source**: `51e2ce547506843133b79b604d0e67a103f38f42`
 **Spec**: [spec.md](spec.md) · **Tasks**: [tasks.md](tasks.md)
 
 ## Assignment and prerequisite contracts
@@ -13,6 +13,7 @@ acceptance strength, required tests and preserved runtime boundaries.
 | --- | --- | --- |
 | US4 | 195-US4 | The builder checks its actual execution environment |
 | US5 | 195-US5 | Scoring checks its own contract and reports unavailability honestly |
+| US6 | Corrective split of unlanded 195-US5, approved 2026-09-22 | Receipt readback preserves exact provenance without mutation |
 
 Required landed packages:
 
@@ -27,9 +28,9 @@ names the retained integration ordering and producer/consumer boundaries.
 
 ## Source and architecture: Approach and standards
 
-Five slices preserve existing mechanisms: pure binding inspection, receipt
-identity/storage, static capability checks, real builder integration, and scorer
-integration/readback. Use the standard library, existing SQLite, PyYAML and
+Six slices preserve existing mechanisms: pure binding inspection, receipt
+identity/storage, static capability checks, real builder integration, scorer
+integration, and operator readback. Use the standard library, existing SQLite, PyYAML and
 Temporal dependencies. No dependency, credential, model or live service is added
 by refinement or required by fixture tests. Target standards, test-first work,
 salvage and independent verification remain binding.
@@ -43,7 +44,8 @@ policies still authorize effects. A cached check never authorizes a later action
 | Story | Existing source/symbols | Owned implementation writes | Owned proof |
 | --- | --- | --- | --- |
 | US4 | `_run_preflight`, `_start_epic` in `factory/cli/nouns/build.py`; `preflight_spec` in `factory/activities/roadmap_activities.py`; `run_agent_attempt` in `factory/activities/agent_activities.py`; `EpicInput`/`EpicWorkflow` in `factory/workgraph/workflow.py`; `AttemptContext` in `factory/workgraph/models.py`; `_worker_revision` in `factory/worker.py` | those caller/payload sources; shared `factory/workgraph/preflight.py`; new `factory/supervision/worker_readiness.py` for boot facts and adapters; relevant existing caller assertions | `tests/test_195_us4_builder_boundary.py`; `artifacts/us4-builder.md` |
-| US5 | `RunJudgeInput`/`run_judge` in `factory/activities/verify_activities.py`; scoring caller in `factory/workgraph/workflow.py`; `record_scoring_evaluation` in the attestation journal; existing launch-evidence CLI rendering | scoring activity/caller; shared read-only receipt renderer in `factory/supervision/readiness_receipt.py`; existing attestation noun and its documentation | `tests/test_195_us5_scorer_boundary.py`; `artifacts/us5-scorer.md` |
+| US5 | `RunJudgeInput`/`run_judge` in `factory/activities/verify_activities.py`; scoring caller in `factory/workgraph/workflow.py`; `record_scoring_evaluation` in the attestation journal; worker-local readiness providers introduced by landed US4 | scoring activity/caller, frozen judge binding, judge-scope receipt write and typed unavailability only | `tests/test_195_us5_scorer_boundary.py`; `artifacts/us5-scorer.md` |
+| US6 | `show_subject` in `factory/attestation/archive.py`; `_show_command` in `factory/cli/nouns/attestation.py`; receipt projection/rendering in `factory/supervision/readiness_receipt.py`; landed US5 judge receipts | read-only archive/journal projection, exact receipt selection, existing attestation show verb and its documentation | `tests/test_195_us6_receipt_readback.py`; `artifacts/us6-receipt-readback.md` |
 
 ## US4: actual builder binding and prospective activation
 
@@ -80,7 +82,7 @@ payloads, not fabricated backfills. Capture old/new serialization and replay
 fixtures plus duplicate delivery on a different worker. A new effect requires
 new delivery evidence while the original invocation identity remains frozen.
 
-## US5: scorer integration and operator readback
+## US5: scorer integration
 
 Extend the scoring request with the minimum frozen target/policy and candidate/
 criteria binding absent from today's `RunJudgeInput`; defaults identify legacy
@@ -101,6 +103,13 @@ inactive legacy path and active guard via an explicit fake consumer, then requir
 legacy composer that might turn unavailability into PASS. Ineligible capability
 combinations refuse activation rather than silently weakening review.
 
+US5 stops at the durable judge-scope receipt and typed scoring outcome. It does
+not add operator formatting, archive readback, CLI flags or documentation. Those
+changes are merge-gated into US6 so the factory judges each bounded slice against
+only its own scenarios.
+
+## US6: operator receipt readback
+
 Extend existing attestation text/JSON reads to include receipts using read-only
 journal access and exact target/invocation selection. Unknown/old fields remain
 unavailable. Read commands must not initialize a missing receipt table. Include
@@ -111,7 +120,8 @@ Its `_show_command` currently prints JSON from `show_subject` in
 `factory/attestation/archive.py`. Add receipt selection to that existing service,
 preserving its subject/revision launch filtering. Keep JSON as the default and
 add an explicit `--format text` rendering option on the same `show` verb; do not
-claim a preexisting text renderer. US5 owns the archive-service change as well.
+claim a preexisting text renderer. US6 owns the archive-service change and may
+rely only on US5 code already present in its merge-gated base.
 
 ## Preserved checks: Traps
 
@@ -143,13 +153,18 @@ claim a preexisting text renderer. US5 owns the archive-service change as well.
     receipt completeness proves actual execution.
 14. **Cross-epic shared files need real ordering.** Coordinate parser, workflow,
     preflight, attestation and caller ownership in the final DAG.
+15. **A nearly fitting story is still oversized.** Archived attempt-6 candidate
+    `d145c549` measured 66,259 bytes against the unchanged 65,536-byte refusal
+    bound while its focused and full suites were green. Preserve every scenario
+    and negative control across US5/US6; do not compress proof to make one node fit.
 
 ## Preserved checks: Size, verification and rollout
 
-Estimated total implementation plus compact proof: 201-US1 20–35 KiB; 201-US2 25–40 KiB;
-201-US3 30–45 KiB; US4 40–55 KiB; US5 30–50 KiB. These are estimates, not measured
-diffs. Split before dispatch if the resolved bound cannot accommodate the real
-source and meaningful evidence; do not compress tests or skip negative controls.
+Measured corrective split: landed US4 is unchanged; US5 owns scorer execution,
+workflow, receipt writes and cleanup, while US6 owns receipt readback, formatting,
+CLI and documentation. Target US5 at 35–50 KiB and US6 at 15–25 KiB, each including
+its meaningful proof. Recheck the actual candidate size before every handoff;
+do not compress tests or skip negative controls.
 
 Use focused temporary-tree, journal, manifest/cache and actual caller tests,
 then complete declared handoff gates. Independent verification and merge-group
