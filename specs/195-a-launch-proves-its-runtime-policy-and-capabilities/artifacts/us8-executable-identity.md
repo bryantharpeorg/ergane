@@ -5,13 +5,18 @@
 - Source revision: `08a3e1b7105212ec69858dec6e8646a9fd1e6758`.
 - Command: `uv run pytest tests/test_195_us8_executable_identity.py -q`.
 - Focused result: `8 passed in 0.22s`.
+- Command:
+  `env -i HOME=/tmp/us8-empty-home PATH=/usr/bin:/bin
+  "$PWD/.venv/bin/python" -m pytest
+  tests/test_195_us8_executable_identity.py -q`.
+- Isolated-HOME result: `8 passed in 0.22s`.
 - Command: `uv run pytest tests/test_195_us8_executable_identity.py
   tests/test_195_us4_builder_boundary.py
   tests/test_195_us7_activity_execution.py -q`.
-- Combined US4/US7/US8 result: `25 passed in 1.03s`.
+- Combined US4/US7/US8 result: `25 passed in 1.60s`.
 - Command: `uv run pytest -q`.
-- Full gate result: `7416 passed, 58 skipped, 22 warnings in 850.46s
-  (0:14:10)`. The logged Temporal client retries after the suite are teardown
+- Full gate result: `7416 passed, 58 skipped, 21 warnings in 844.73s
+  (0:14:04)`. The logged Temporal client retries after the suite are teardown
   noise from test-owned servers; no deterministic test failed.
 
 ## Observation and projection
@@ -22,10 +27,13 @@ into exactly `name`, `resolved_path`, `size`, and `mtime_ns`. The projection
 requires a concrete `Path`, matching tool name, and primitive integer size and
 mtime; it emits a string containing only those four JSON-safe fields.
 
-The fixture creates a real temporary executable and observes the installed
-`codex` executable through the same local identity function. It proves exactly
-one probe for each tool and validates all four projected values against the
-temporary file's actual resolved path, size, and nanosecond modification time.
+The fixture creates a real temporary `tool-under-test` executable and a real
+controlled `codex` executable in the same temporary directory. The observed
+consumer calls the shared local identity once per tool; the same test also runs
+with `PATH` reduced to `/usr/bin:/bin` and a fresh empty `HOME`. It proves
+exactly one probe for each tool and validates all four projected values against
+the temporary file's actual resolved path, size, and nanosecond modification
+time.
 
 ## Activity boundary
 
@@ -51,8 +59,6 @@ call.
 
 ## Candidate size
 
-`git add -N tests/test_195_us8_executable_identity.py
-specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us8-executable-identity.md
-&& git diff --no-ext-diff | wc -c` reported `15581` bytes, including the
+`git diff 08a3e1b --no-ext-diff | wc -c` reported `16231` bytes, including the
 implementation, tests, and this artifact. It is below the 65,536-byte refusal
 bound.

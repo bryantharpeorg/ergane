@@ -32,8 +32,12 @@ from tests.test_195_us7_activity_execution import (
 IDENTITY_FIELDS = {"name", "resolved_path", "size", "mtime_ns"}
 
 
-def _write_tool(directory: Path, content: bytes = b"#!/bin/sh\n") -> Path:
-    tool = directory / "tool-under-test"
+def _write_tool(
+    directory: Path,
+    content: bytes = b"#!/bin/sh\n",
+    name: str = "tool-under-test",
+) -> Path:
+    tool = directory / name
     tool.write_bytes(content)
     tool.chmod(0o700)
     return tool
@@ -100,14 +104,16 @@ def test_observed_builder_host_projects_concrete_path_exactly_once(
 
 
 def test_observed_builder_host_probes_the_installed_codex_tool(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _write_tool(tmp_path, name="codex")
     requirements = _requirements(("codex",))
     probes: list[str] = []
 
     def observe(tool: str, *, path: str | None = None):
         probes.append(tool)
-        return local_executable_identity(tool, path=path)
+        return local_executable_identity(tool, path=str(tmp_path))
 
     monkeypatch.setattr(worker_readiness, "local_executable_identity", observe)
     observed = worker_readiness.observed_builder_host(
@@ -241,6 +247,7 @@ def test_activity_crosses_concrete_identity_to_adapter_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_tool(tmp_path)
+    _write_tool(tmp_path, name="codex")
     requirements, target = _frozen_requirements(tmp_path)
     requirements["required_tools"] = (
         "tool-under-test",
@@ -251,6 +258,13 @@ def test_activity_crosses_concrete_identity_to_adapter_once(
     provider_calls: list[Any] = []
     _patch_activity(monkeypatch, tmp_path, adapter, receipts)
     _observe_path(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        worker_readiness,
+        "local_executable_identity",
+        lambda tool, *, path=None: local_executable_identity(
+            tool, path=str(tmp_path)
+        ),
+    )
 
     def refuse_usage_client(*args: Any, **kwargs: Any):
         provider_calls.append((args, kwargs))
@@ -278,13 +292,16 @@ def test_raw_path_encoding_fails_before_the_adapter(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     requirements, target = _frozen_requirements(tmp_path)
+    _write_tool(tmp_path, name="codex")
     adapter = _RecordingAdapter()
     receipts: list[Any] = []
     _patch_activity(monkeypatch, tmp_path, adapter, receipts)
     monkeypatch.setattr(
         worker_readiness,
         "local_executable_identity",
-        lambda _tool, *, path=None: local_executable_identity("codex", path=path),
+        lambda _tool, *, path=None: local_executable_identity(
+            "codex", path=str(tmp_path)
+        ),
     )
     monkeypatch.setattr(
         worker_readiness,
