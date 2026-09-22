@@ -62,6 +62,7 @@ from pathlib import Path
 from typing import Any
 
 from temporalio.client import Client
+from temporalio.common import WorkerDeploymentVersion
 from temporalio.worker import Interceptor, Worker, WorkerDeploymentConfig
 from temporalio.worker._interceptor import (
     ExecuteWorkflowInput,
@@ -262,14 +263,30 @@ def _worker_revision() -> str | None:
 #: into the query answer is what lets the CLI compare it against its own revision.
 _WORKER_REVISION = _worker_revision()
 
+# 195-US9: the SDK's typed version is retained for registration, while receipt
+# provenance is projected once to its bounded canonical scalar form.
+_WORKER_DEPLOYMENT_VERSION = versioning.resolve_deployment_version(
+    revision=_WORKER_REVISION, requested=versioning.ENGAGED_BUILD_ID
+)
+
+
+def _worker_deployment_identity(
+    version: WorkerDeploymentVersion | None,
+) -> str | None:
+    """Project one supported SDK version to its exact canonical identity."""
+    if version is None:
+        return None
+    if not isinstance(version, WorkerDeploymentVersion):
+        raise ValueError("unsupported deployment identity for builder readiness")
+    if not version.deployment_name or not version.build_id:
+        raise ValueError("malformed deployment identity for builder readiness")
+    return version.to_canonical_string()
+
 # 195-US4: captured once with the existing boot revision, not re-read at use.
 _WORKER_BOOT_IDENTITY = WorkerBootIdentity(
     observed_host_id=os.uname().nodename or "unknown-host",
     boot_identity=_WORKER_REVISION,
-    deployment_identity=versioning.resolve_deployment_version(
-        revision=_WORKER_REVISION,
-        requested=versioning.ENGAGED_BUILD_ID,
-    ),
+    deployment_identity=_worker_deployment_identity(_WORKER_DEPLOYMENT_VERSION),
 )
 set_worker_boot_provider(lambda: _WORKER_BOOT_IDENTITY)
 
@@ -287,9 +304,17 @@ def _deployment_registration() -> dict[str, WorkerDeploymentConfig]:
     without one, the versioned worker refuses to construct at deploy time
     instead of quietly serving it under a default nobody chose.
     """
-    version = versioning.resolve_deployment_version(
-        revision=_WORKER_REVISION, requested=versioning.ENGAGED_BUILD_ID
-    )
+    version = _WORKER_DEPLOYMENT_VERSION
+    if version is None and versioning.ENGAGED_BUILD_ID is not None:
+        version = versioning.resolve_deployment_version(
+            revision=_WORKER_REVISION, requested=versioning.ENGAGED_BUILD_ID
+        )
+    if version is not None and version.build_id != _WORKER_REVISION:
+        raise versioning.VersioningRefused(
+            f"{versioning.WORKER_BUILD_ID_ENV}={version.build_id} names a build id "
+            f"this worker is not running: the tree it imported `factory/` from is "
+            f"at {_WORKER_REVISION}."
+        )
     if version is None:
         return {}
     return {
