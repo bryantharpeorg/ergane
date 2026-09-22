@@ -13,6 +13,7 @@ acceptance strength, required tests and preserved runtime boundaries.
 | --- | --- | --- |
 | US1 | 192-US1 | Scoped context and visible history remain retrievable |
 | US2 | 192-US2 | Hindsight retains and recalls context with honest scope and outcomes |
+| US3 | Corrective 205-US3 approved 2026-09-22 | Scoped context and Hindsight boundaries are enforced |
 
 Required landed packages:
 
@@ -44,6 +45,7 @@ across providers;197 later starts a fresh provider-local session from the brief.
 | --- | --- | --- |
 | US1 |195 runtime binding; attestation immutable-identity patterns; D34 context contract | New `factory/operator/__init__.py`, `context_models.py`, `context_store.py`, `brief.py`; unique storage tests |
 | US2 | `ControlPlaneConfig.Memory` and `_read_memory` in `factory/controlplane/config.py`; `MemoryProbe.gather` in `factory/controlplane/verify.py` proves only health; fetched Hindsight OpenAPI0.10.0 | New `factory/operator/memory.py`, `memory_sync.py`; additive operator scope config in `factory/controlplane/config.py` and existing serializer/resolver; unique memory tests |
+| US3 | Physically landed US1/US2 trees plus independent nine-control regression baseline | Correct the existing US1/US2 paths and add `tests/test_205_us3_boundaries.py` plus compact correction proof; no unrelated writer |
 
 ## US1: local records, history and compact brief
 
@@ -152,6 +154,44 @@ has pending status with a bounded completion deadline, not false failure/success
 Record actual retain usage where exposed; auto memory retention is not a zero-
 cost claim. No remote call can block process heartbeat or terminal forwarding.
 
+## US3: forward-only boundary correction
+
+US1 and US2 are physically present on the landing branch but independent
+exact-head controls prove nine acceptance failures. Landed story identities are
+immutable, so US3 corrects those failures without rewriting or prematurely
+accepting either story. The fresh delta after this trio lands must contain US3
+only, merge-gated on both US1 and US2.
+
+Use the exact independent controls described in the spec. The complete
+candidate and its landing tree must both pass all nine controls, the original
+US1/US2 modules, affected configuration/verification tests and the full declared
+gate. The release-private baseline and harness are operator qualification
+evidence; implement the public behavior and equivalent repository tests without
+copying host-specific paths or private checkpoint material into the repository.
+
+Named corrective traps:
+
+- **Character count called byte bound**: measure encoded UTF-8 bytes; multibyte
+  chunks may not exceed 16 KiB.
+- **Default called maximum**: caller-supplied page, token and byte values cannot
+  exceed contract caps.
+- **Payload subsection called whole brief**: measure the serialized envelope,
+  including conflicts and pointers, while reserving mandatory headers.
+- **Logical key called scope**: every revision, head and conflict query includes
+  explicit operator/project scope.
+- **Source id called conversation identity**: deletion uses a stable scoped
+  conversation relation and never a global queue update or wildcard JSON match.
+- **OpenAPI dialect called service version**: qualify `openapi` compatibility
+  independently from Hindsight `info.version=0.10.0`.
+- **Tags called provenance proof**: validate returned operator, project, bank
+  and scope fields even when strict tags were requested.
+- **First pending response called polling**: pending is neither success nor
+  failure; poll with a monotonic deadline and real bounded backoff.
+- **Boolean called cursor**: persist the actual frozen window/cursor and advance
+  only after every page validates; an explicit partial flag always survives.
+- **Test fake defines the contract**: fake responses mirror the fetched schema
+  rather than changing schema fields to fit implementation assumptions.
+
 ## Preserved checks: Traps, checks, size and rollout
 
 - **Terminal closure owns the task**: owner must keep draining native output;
@@ -170,6 +210,9 @@ cost claim. No remote call can block process heartbeat or terminal forwarding.
   immutable revisions, tombstones and in-doubt reconciliation.
 - **Memory becomes a permission source**: actual current authority is checked
   outside prose. Conflicting or unavailable context cannot broaden scope.
+- **A green local suite overrides a concrete counterexample**: the nine exact
+  corrective controls remain release-blocking until candidate and landing trees
+  both pass them; factory gate and judge results do not waive a reproduction.
 - **Helper writes production while parent pauses**: real isolation and parent
   hold propagation, not a role label.
 - **Unrelated user files lost in cleanup**: compare owned before/after identities,
@@ -182,7 +225,8 @@ tests; both real-client/host matrices and the D39 pilot are later authorized
 release qualification. No provider/account or memory mutation is performed by
 this planning task.
 
-Implementation+proof estimates: US1 30–45KiB; US2 35–50KiB; 206-US1 40–55KiB;
+Implementation+proof estimates: US1 30–45KiB; US2 35–50KiB; corrective US3
+45–60KiB; 206-US1 40–55KiB;
 192-US4/192-US5 each30–45KiB; 192-US6 30–45KiB; 192-US7 35–50KiB; 192-US8 30–45KiB. Check actual
 diffs against the configured64KiB refusal bound and split by ownership if needed;
 do not merge the two provider stories or discard isolation evidence to fit.
