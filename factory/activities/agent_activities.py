@@ -523,6 +523,31 @@ def derive_session_id(issued_id: str, attempt: int) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{issued_id}:{attempt}"))
 
 
+def _activity_execution_identity(
+    info: Any, context: AttemptContext, execution_attempt: int
+) -> worker_readiness.ExecutionIdentity:
+    """Bind activity provenance from the SDK 1.31 supported field contract."""
+    if info is None:
+        return worker_readiness.ExecutionIdentity(
+            invocation_id=str(context.invocation_id),
+            workflow_id="activity",
+            run_id=str(context.session_id),
+            node_id=str(context.node_id),
+            activity_delivery_id=str(execution_attempt),
+        )
+    if info.workflow_run_id is None:
+        raise ValueError("activity workflow run id is unavailable")
+    if info.workflow_id is None:
+        raise ValueError("activity workflow id is unavailable")
+    return worker_readiness.ExecutionIdentity(
+        invocation_id=str(context.invocation_id),
+        workflow_id=str(info.workflow_id),
+        run_id=str(info.workflow_run_id),
+        node_id=str(info.activity_id or context.node_id),
+        activity_delivery_id=str(execution_attempt),
+    )
+
+
 @activity.defn
 async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
     """Run one agent attempt to its end, whatever that end is (D-018, FR-005).
@@ -567,12 +592,8 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
                     context,
                     owner_state=context.owner_admission,
                     delivery_id=str(execution_attempt),
-                    execution=worker_readiness.ExecutionIdentity(
-                        invocation_id=context.invocation_id,
-                        workflow_id=info.workflow_id if info else "activity",
-                        run_id=info.run_id if info else context.session_id,
-                        node_id=(info.activity_id or context.node_id) if info else context.node_id,
-                        activity_delivery_id=str(execution_attempt),
+                    execution=_activity_execution_identity(
+                        info, context, execution_attempt
                     ),
                 )
             except Exception as exc:
