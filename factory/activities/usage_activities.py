@@ -168,6 +168,9 @@ class IssueKeyInput:
     ladder: tuple[RungSelection, ...] = ()
     transition_reason: str = ""
     scoring_job_id: str | None = None
+    #: 195-US5: the delivery identity bound to this scoring launch. Absent
+    #: preserves every older payload's use of the invocation id.
+    delivery_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -361,7 +364,7 @@ async def issue_attempt_key(request: IssueKeyInput) -> KeyLease:
                 form="launch",
                 scoring_job_id=request.scoring_job_id,
                 scoring_call_ordinal=None,
-                delivery_id=request.invocation_id,
+                delivery_id=request.delivery_id or request.invocation_id,
                 key_alias=alias,
                 usage_id=None,
                 actual_rung=actual,

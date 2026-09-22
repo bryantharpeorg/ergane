@@ -103,6 +103,7 @@ it (SC-001), and what makes `pause` durable without a line of persistence code
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import sys
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
@@ -190,6 +191,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from factory.activities.verify_activities import (
         JUDGE_UNAVAILABLE,
+        SCORER_READINESS_UNAVAILABLE,
         CheckOutputInput,
         DetectQuestionInput,
         RecordExternalCompletionInput,
@@ -208,6 +210,7 @@ with workflow.unsafe.imports_passed_through():
         snapshot_criteria,
     )
     from factory.attestation.models import GitFileChange, RungSelection
+    from factory.supervision import scorer_readiness
     from factory.activities.attestation_activities import (CollectPacketEvidenceInput, FinalizeAttemptPacketInput,
         FinalizeEpicPacketInput, PacketNode, collect_packet_evidence, finalize_attempt_packet, finalize_epic_packet)
     from factory.activities.observability_activities import (
@@ -721,6 +724,9 @@ class EpicInput:
     #: 195-US4: the same versioned requirements both dispatch paths freeze.
     #: Absent is a legacy payload and preserves its history exactly.
     builder_requirements: dict[str, Any] | None = None
+    #: 195-US5: the versioned scoring activation contract. Absent is legacy;
+    #: strict activation requires the frozen pending-review policy version.
+    scoring_readiness: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -1241,6 +1247,12 @@ class EpicWorkflow:
         # cached (spec § US3 IT).
         profile = await self._onboard_target(graph)
         resolved = await self._resolve(graph, request.config)
+        # 195-US5: validate the scoring activation before any judge key is minted.
+        self._scoring_requirements = (
+            dict(scorer_readiness.normalize_requirements(request.scoring_readiness))
+            if request.scoring_readiness is not None
+            else None
+        )
         # US4 FR-010: a stable lookup from node id to persona name so the
         # scheduler can count in-flight subscription-routed nodes without recomputing
         # it on every dispatch decision.
@@ -3895,6 +3907,13 @@ class EpicWorkflow:
                 "reasoning_effort": judge.reasoning_effort,
                 "timeout_s": judge.timeout_s,
             } if self._subscription_judging else {}),
+            epic_id=lease.epic_id,
+            node_id=lease.node_id,
+            target_repo=request.graph.target_repo,
+            delivery_id=lease.scoring_job_id,
+            candidate_fingerprint=hashlib.sha256(diff_text.encode("utf-8")).hexdigest(),
+            criteria_fingerprint=criteria.source_sha256,
+            scoring_requirements=self._scoring_requirements,
         )
         try:
             if not self._subscription_judging:
@@ -3931,7 +3950,8 @@ class EpicWorkflow:
         except ActivityError as exc:
             outage = exc.cause
             if not (
-                isinstance(outage, ApplicationError) and outage.type == JUDGE_UNAVAILABLE
+                isinstance(outage, ApplicationError)
+                and outage.type in {JUDGE_UNAVAILABLE, SCORER_READINESS_UNAVAILABLE}
             ):
                 raise
             return JudgeVerdict(

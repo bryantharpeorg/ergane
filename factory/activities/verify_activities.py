@@ -72,7 +72,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from factory.verify import diffcheck, gates, judge, store
-from factory.attestation.models import AttemptGitEvidence
+from factory.attestation.models import AttemptGitEvidence, JudgeEvaluationRecord
 from factory.attestation.journal import (
     journal_path as default_journal_path,
     record_attempt_evidence,
@@ -81,6 +81,7 @@ from factory.attestation.journal import (
 from factory.verify.criteria import CriteriaParseError, load_criteria
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.verify.judge import DEFAULT_MAX_JUDGE_RETRIES
+from factory.supervision import scorer_readiness
 from factory.workgraph.worktree import resolve_factory_root
 from factory.verify.gates import publish_artifact_capture
 from factory.verify.git_evidence import capture_attempt_evidence as capture_git_evidence
@@ -121,6 +122,7 @@ WORKTREE_MISSING = "WORKTREE_MISSING"
 #: HTTP retries. Retryable, unlike every other error here: a backend that is down
 #: now may be up in a minute.
 JUDGE_UNAVAILABLE = "JUDGE_UNAVAILABLE"
+SCORER_READINESS_UNAVAILABLE = "SCORER_READINESS_UNAVAILABLE"
 
 #: The activity error type for a verification result no rollup could account for.
 ATTRIBUTION_INCOMPLETE = "ATTRIBUTION_INCOMPLETE"
@@ -491,6 +493,17 @@ class RunJudgeInput:
     backend: str = "litellm-chat-completions"
     reasoning_effort: str | None = None
     timeout_s: float = judge.DEFAULT_TIMEOUT_S
+    #: 195-US5: the exact scoring invocation and candidate, frozen by the caller.
+    #: Absent fields and an absent requirements payload are legacy behavior; no
+    #: value is inferred from the working directory or process environment.
+    epic_id: str = ""
+    node_id: str = ""
+    target_repo: str = ""
+    delivery_id: str = ""
+    candidate_fingerprint: str = ""
+    criteria_fingerprint: str = ""
+    owner_admission: tuple[str, str] | None = None
+    scoring_requirements: dict[str, Any] | None = None
 
 
 @activity.defn
@@ -508,6 +521,44 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
     after the workflow's retry budget is spent, not this activity's.
     """
     heartbeat_task: asyncio.Task[None] | None = None
+    if request.scoring_requirements is not None and (
+        request.scoring_requirements.get("activation") == "strict"
+    ):
+        info = activity.info() if activity.in_activity() else None
+        try:
+            receipt = scorer_readiness.check_scorer_requirements(
+                request.scoring_requirements,
+                request,
+                delivery_id=request.delivery_id,
+                execution=scorer_readiness.ExecutionIdentity(
+                    invocation_id=request.invocation_id,
+                    workflow_id=info.workflow_id if info else "activity",
+                    run_id=getattr(info, "run_id", request.invocation_id) if info else request.invocation_id,
+                    node_id=(info.activity_id or request.node_id) if info else request.node_id,
+                    activity_delivery_id=request.delivery_id,
+                ),
+                owner_state=request.owner_admission,
+            )
+            scorer_readiness.record_receipt(default_journal_path(), receipt)
+            refusal = scorer_readiness.readiness_refusal(receipt)
+            if refusal is not None:
+                record_scoring_evaluation(
+                    default_journal_path(),
+                    _readiness_evaluation(request, refusal),
+                )
+                raise ApplicationError(
+                    refusal,
+                    type=SCORER_READINESS_UNAVAILABLE,
+                    non_retryable=True,
+                )
+        except ApplicationError:
+            raise
+        except Exception as exc:
+            raise ApplicationError(
+                f"scorer readiness unavailable: {exc}",
+                type=SCORER_READINESS_UNAVAILABLE,
+                non_retryable=True,
+            ) from exc
     if request.backend == "codex-subscription":
         async def heartbeat_subscription_scorer() -> None:
             while True:
@@ -546,6 +597,29 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
         if heartbeat_task is not None:
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
+
+
+def _readiness_evaluation(
+    request: RunJudgeInput,
+    refusal: str,
+) -> JudgeEvaluationRecord:
+    return JudgeEvaluationRecord(
+        evaluation_id=f"{request.scoring_job_id}:readiness:{request.judge_attempt}",
+        scoring_job_id=request.scoring_job_id,
+        scoring_call_ordinal=request.judge_attempt,
+        invocation_id=request.invocation_id,
+        key_alias=request.key_alias,
+        criteria_fingerprint=(
+            request.criteria_fingerprint or request.criteria.source_sha256
+        ),
+        tested_revision=request.tested_revision,
+        status="unavailable",
+        model_alias=request.model_alias,
+        route=request.route,
+        backend=request.backend,
+        feedback=refusal,
+        reasoning_effort=request.reasoning_effort,
+    )
 
 
 # --- recording --------------------------------------------------------------
