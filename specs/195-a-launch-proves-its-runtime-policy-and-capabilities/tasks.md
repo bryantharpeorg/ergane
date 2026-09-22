@@ -20,10 +20,14 @@ No live deployment or external account/service changes are authorized by tests.
 - [ ] T008 [US5-S1] Add actual gateway/subscription scoring boundary cases in `tests/test_195_us5_scorer_boundary.py`, with exact job/candidate/delivery checks and fake providers.
 - [ ] T009 [US5-S2] Cover inactive legacy behavior, typed readiness unavailability and refusal to activate without pending-review handling; use an explicit fake consumer for the future 194 contract.
 - [ ] T010 [US5-S3] Cover cancellation/cleanup, owner fences, duplicate delivery and legacy replay through the real caller seams.
-- [ ] T011 [US5-S4] Add text/JSON readback, missing table, redaction and cross-target selection fixtures using temporary stores; prove no writes during reads.
-- [ ] T012 [US5-S1] [US5-S2] [US5-S3] Extend `RunJudgeInput` and guard both backends in `factory/activities/verify_activities.py`; propagate the exact binding and versioned activation gate through `factory/workgraph/workflow.py` without adding retries or provider fallback.
-- [ ] T013 [US5-S4] Extend `show_subject` in `factory/attestation/archive.py`, the receipt renderer in `factory/supervision/readiness_receipt.py`, the noun in `factory/cli/nouns/attestation.py` and `docs/attestation-packets.md`; preserve default JSON and read-only exact-target selection, adding explicit text formatting to the same show verb.
-- [ ] T014 [US5-S1] [US5-S2] [US5-S3] [US5-S4] Run focused scorer, receipt readback, credential cleanup and replay tests plus complete handoff gates; capture exact output and the remaining 194 activation prerequisite in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us5-scorer.md`.
+- [ ] T011 [US5-S1] [US5-S2] [US5-S3] Extend `RunJudgeInput` and guard both backends in `factory/activities/verify_activities.py`; propagate the exact binding and versioned activation gate through `factory/workgraph/workflow.py` without adding retries or provider fallback.
+- [ ] T012 [US5-S1] [US5-S2] [US5-S3] Run focused scorer, credential cleanup and replay tests plus complete handoff gates; capture exact output, candidate size and the remaining 194 activation prerequisite in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us5-scorer.md`.
+
+## Phase 3: User Story 6 - Receipt readback preserves exact provenance without mutation
+
+- [ ] T013 [US6-S1] Add text/JSON readback, missing table, redaction, malformed receipt and cross-target selection fixtures in `tests/test_195_us6_receipt_readback.py` using temporary stores; prove no writes during reads.
+- [ ] T014 [US6-S1] Extend `show_subject` in `factory/attestation/archive.py`, the receipt projection/renderer in `factory/supervision/readiness_receipt.py`, the noun in `factory/cli/nouns/attestation.py` and `docs/attestation-packets.md`; preserve default JSON and read-only exact-target selection, adding explicit text formatting to the same show verb.
+- [ ] T015 [US6-S1] Run focused archive/CLI/readback tests plus complete handoff gates; capture exact output, negative controls and candidate size in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us6-receipt-readback.md`.
 
 ## Dependency and integration review
 
