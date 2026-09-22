@@ -1,6 +1,6 @@
 # Implementation Plan: Actual builder and scorer readiness
 
-**Checked source**: `63b2166541e693674faba0dbac76f9da43370e4e`
+**Checked source**: `275c3fd12aedafc8ad69f1bc677062203fd6322c`
 **Spec**: [spec.md](spec.md) · **Tasks**: [tasks.md](tasks.md)
 
 ## Assignment and prerequisite contracts
@@ -16,6 +16,7 @@ acceptance strength, required tests and preserved runtime boundaries.
 | US6 | Corrective split of unlanded 195-US5, approved 2026-09-22 | Receipt readback preserves exact provenance without mutation |
 | US7 | Corrective follow-up to landed 195-US4, approved 2026-09-22 | Builder receipts bind the real Temporal activity execution |
 | US8 | Corrective follow-up to landed 195-US4/US7, approved 2026-09-22 | Builder tool identities cross the JSON boundary without losing provenance |
+| US9 | Corrective follow-up to landed 195-US4/US7/US8, approved 2026-09-22 | A versioned builder records a scalar deployment identity |
 
 Required landed packages:
 
@@ -30,7 +31,7 @@ names the retained integration ordering and producer/consumer boundaries.
 
 ## Source and architecture: Approach and standards
 
-Five slices preserve existing mechanisms: pure binding inspection, receipt
+These slices preserve existing mechanisms: pure binding inspection, receipt
 identity/storage, static capability checks, real builder integration, scorer
 integration, and operator readback. Use the standard library, existing SQLite, PyYAML and
 Temporal dependencies. No dependency, credential, model or live service is added
@@ -50,6 +51,7 @@ policies still authorize effects. A cached check never authorizes a later action
 | US6 | `show_subject` in `factory/attestation/archive.py`; `_show_command` in `factory/cli/nouns/attestation.py`; receipt projection/rendering in `factory/supervision/readiness_receipt.py`; landed US5 judge receipts | read-only archive/journal projection, exact receipt selection, existing attestation show verb and its documentation | `tests/test_195_us6_receipt_readback.py`; `artifacts/us6-receipt-readback.md` |
 | US7 | `run_agent_attempt` in `factory/activities/agent_activities.py`; Temporal SDK 1.31 `activity.Info.workflow_run_id`; `ExecutionIdentity` in `factory/supervision/readiness_receipt.py`; landed US4 activity tests | the execution-identity adapter seam only; preserve receipt schema, routing, key ownership and retry classification | `tests/test_195_us4_builder_boundary.py` or one corrective US7 test file; `artifacts/us7-activity-execution.md` |
 | US8 | `observed_builder_host` in `factory/supervision/worker_readiness.py`; `local_executable_identity` in `factory/supervision/readiness_checks.py`; the landed US4/US7 activity boundary | only the executable-observation projection in `factory/supervision/worker_readiness.py`; preserve the shared observer API and all receipt, routing, ownership and retry contracts | `tests/test_195_us8_executable_identity.py` plus the actual activity caller regression where necessary; `artifacts/us8-executable-identity.md` |
+| US9 | `_WORKER_BOOT_IDENTITY` in `factory/worker.py`; `resolve_deployment_version` in `factory/versioning.py`; `_validate_value` in `factory/supervision/readiness_receipt.py`; `check_builder_requirements` in `factory/supervision/worker_readiness.py` | the frozen worker boot/projection seam in `factory/worker.py` and the narrow readiness caller only where necessary; preserve typed SDK registration and receipt schema | `tests/test_195_us9_deployment_identity.py` plus an actual activity caller regression; `artifacts/us9-deployment-identity.md` |
 
 ## US4: actual builder binding and prospective activation
 
@@ -170,6 +172,39 @@ credential ownership, routing, retry, scorer, readback, service or
 manifest-policy changes. US8 is merge-gated on immutable landed US7 and is the
 only story authorized on the temporary bootstrap worker.
 
+## US9: versioned deployment identity crosses the receipt boundary
+
+The exact accepted `275c3fd1` worker captures
+`versioning.resolve_deployment_version(...)` in
+`factory/worker.py:_WORKER_BOOT_IDENTITY`. On a versioned worker that returns a
+real `WorkerDeploymentVersion`, while `WorkerBootIdentity.deployment_identity`
+declares `str | None` and `readiness_receipt._validate_value` accepts only
+scalar receipt values. A fresh 195-US5 run refused before adapter/model launch
+with `deployment identity has an unsupported value type`; its archive tree
+equals the base, and US6 did not launch. The same boundary would block 205-US3.
+
+Project the exact worker deployment/build version to its supported
+`to_canonical_string()` at boot capture, keeping the SDK's typed version for
+registration. Resolve once where practical so the receipt and registration
+cannot describe different versions. Keep the unversioned case explicitly
+unavailable, and reject malformed or unsupported values without `str()`,
+`json.dumps(default=str)` or relaxed `ReceiptValue` validation.
+
+The decisive test uses the concrete versioned return type and the actual
+`run_agent_attempt` readiness path with non-null frozen requirements, a real
+executable observation and a fake adapter. It must persist a valid receipt and
+reach that adapter once. A mutation passing the raw version object to the
+receipt must fail before launch. Keep existing US4/US7/US8 mismatch,
+cancellation, redelivery, owner-fence, provenance and no-retry controls green.
+This is a boot/receipt boundary repair; it does not activate scorer policy,
+change routes, provision a service or alter the receipt schema.
+
+US9 is merge-gated on immutable landed US8. US5 must be freshly derived only
+after US9 has landed and an exact accepted worker refresh is safe. US6 stays
+merge-gated on US5. The one approved older-worker bootstrap may dispatch only
+US9 after its spec/scope PR lands and a fresh empty-floor/no-escalation check;
+it does not reopen US5, US6, 205-US3 or the unrestricted roadmap.
+
 ## Preserved checks: Traps
 
 1. **Inspection can create a directory.** The existing root resolver mkdirs when
@@ -223,8 +258,18 @@ only story authorized on the temporary bootstrap worker.
     permitted primitive fields instead of blessing every unsupported type.
 22. **A helper-only green test proves too little.** The actual activity caller
     with non-null requirements must reach a fake adapter exactly once.
-23. **A bootstrap worker has one narrow job.** Exact `6d93f381` may author only
-    US8 after this scope lands; it does not reopen US5, US6, US3 or the roadmap.
+23. **A bootstrap worker has one narrow job.** The prior US8 bootstrap is
+    complete. The newly approved exact `6d93f381` route may author only US9
+    after its scope lands and a fresh safe-boundary check; it does not reopen
+    US5, US6, US3 or the roadmap.
+24. **A typed SDK version is not a receipt scalar.** Worker registration needs
+    `WorkerDeploymentVersion`; receipt provenance needs its exact canonical
+    string. Exercise the real type at the boundary rather than a friendly fake.
+25. **A string fallback can hide a broken contract.** Do not relax receipt
+    validation or stringify arbitrary objects; unsupported identity must refuse.
+26. **A green helper test can miss the worker.** Prove the actual frozen boot and
+    activity caller reach the adapter with non-null requirements, and make the
+    raw-object mutation fail.
 
 ## Preserved checks: Size, verification and rollout
 
@@ -232,7 +277,7 @@ Measured corrective split: landed US4's behavior remains the contract and US7
 owns only its execution-identity defect; US5 owns scorer execution,
 workflow, receipt writes and cleanup, while US6 owns receipt readback, formatting,
 CLI and documentation. Target US5 at 35–50 KiB and US6 at 15–25 KiB, each including
-its meaningful proof; target US7 and US8 at 8–20 KiB each including strict
+its meaningful proof; target US7, US8 and US9 at 8–20 KiB each including strict
 regression proof.
 Recheck the actual candidate size before every handoff;
 do not compress tests or skip negative controls.
@@ -267,8 +312,9 @@ edits; complete handoff gates, independent review and merge-group checks remain
 required. Recheck implementation plus tests/evidence against the64KiB refusal
 bound before dispatch; do not shrink required assertions to fit.
 
-The approved bootstrap deploy of exact `6d93f381` exists only to let a factory
-implementer author US8 after current readiness code wedged all supported direct
-launches. Land and prove US8 normally, then obtain a separate approval before
-deploying its exact landing. Do not resume 195-US5/US6 or 205-US3 until that
-corrected worker is current.
+The prior approved `6d93f381` bootstrap authored US8 and is complete. The
+separately approved US9 bootstrap may use that exact previously accepted
+revision only after the US9 scope PR lands and a fresh empty-floor/no-escalation
+check. Land and prove US9 normally, then use the standing safe-boundary approval
+to deploy its exact accepted landing. Do not resume 195-US5/US6 or 205-US3
+until that corrected worker is current and both trios are freshly rederived.
