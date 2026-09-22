@@ -43,6 +43,13 @@ No live deployment or external account/service changes are authorized by tests.
 - [ ] T022 [US8-S1] [US8-S2] [US8-S3] [US8-S4] Implement the narrow single-observation projection in `factory/supervision/worker_readiness.py`; preserve all US4/US7 mismatch, cleanup, redelivery and legacy behavior.
 - [ ] T023 [US8-S1] [US8-S2] [US8-S3] [US8-S4] Run focused and full gates, record exact candidate size and negative-control evidence in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us8-executable-identity.md`, and prove no provider/model call is made by the regression.
 
+## Phase 6: User Story 9 - A versioned builder records a scalar deployment identity
+
+- [ ] T024 [US9-S1] [US9-S2] Reproduce the exact versioned `WorkerDeploymentVersion` receipt refusal and test its supported canonical string, unversioned unavailability and malformed/unsupported-value refusals without a generic conversion fallback.
+- [ ] T025 [US9-S1] [US9-S3] Exercise `run_agent_attempt` with non-null frozen requirements, concrete versioned boot and executable identity, actual receipt validation, fake external effects and a fake adapter; prove one persisted valid receipt and exactly one adapter call. Mutate the projection to pass the raw typed object and require this regression to fail before success.
+- [ ] T026 [US9-S1] [US9-S2] [US9-S3] [US9-S4] Correct the frozen boot/projection seam in `factory/worker.py` and the narrow caller only if needed. Preserve typed SDK registration, receipt schema, US4/US7/US8 mismatch/provenance/cleanup, owner fences, redelivery and no-retry behavior.
+- [ ] T027 [US9-S1] [US9-S2] [US9-S3] [US9-S4] Run focused versioning/readiness/activity controls and full handoff gates; record exact candidate size, canonical identity, failing mutation, absence of provider/model calls and the remaining US5/US6/205-US3 boundary in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us9-deployment-identity.md`.
+
 ## Dependency and integration review
 
 Use this spec's graph and exact declared prerequisite packages. Each task

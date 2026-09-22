@@ -153,6 +153,39 @@ external effects replaced by fakes.
    landed US4/US7 refusal, cleanup, execution-identity, attribution, and
    no-retry behavior remains unchanged.
 
+### User Story 9 - A versioned builder records a scalar deployment identity (Priority: P1)
+
+As an operator, I can launch a builder on the actual versioned worker and trust
+its readiness receipt to name the exact deployment without admitting an object
+that the receipt schema cannot encode.
+
+**Independent Test**: Use the real `WorkerDeploymentVersion` return type and a
+versioned worker boot, then exercise the actual `run_agent_attempt` boundary
+with non-null requirements, a concrete executable observation and fake external
+effects. Include a negative mutation that passes the raw typed object through
+the receipt.
+
+**Acceptance Scenarios**:
+
+1. **Given** an actual versioned worker boot carrying a
+   `WorkerDeploymentVersion`, **When** builder readiness constructs its
+   execution receipt, **Then** it records the exact canonical deployment and
+   build identity as a scalar string, validates the receipt, and reaches the
+   selected adapter once on a satisfied worker.
+2. **Given** an unversioned worker, malformed deployment identity or
+   unsupported object, **When** builder readiness observes it, **Then**
+   unavailability or invalidity is explicit and the adapter is refused; no
+   generic stringification, schema relaxation or false satisfied check occurs.
+3. **Given** non-null frozen requirements and a real executable observation,
+   **When** `run_agent_attempt` uses a versioned boot and the actual receipt
+   validator, **Then** it persists a valid delivery-specific receipt before
+   reaching a fake adapter exactly once; restoring the raw typed object makes
+   this regression fail before success can be claimed.
+4. **Given** landed US4/US7/US8 behavior, **When** the corrected versioned
+   worker path handles a host mismatch, cancellation, redelivery or legacy
+   payload, **Then** the existing tool identity, execution provenance,
+   ownership, teardown, attribution and no-retry boundaries remain intact.
+
 ## Functional Requirements
 
 - **FR-007**: Both dispatch paths MUST preserve existing checks and freeze the same requirements.
@@ -161,6 +194,7 @@ external effects replaced by fakes.
 - **FR-010**: Receipt reads MUST expose target/delivery provenance without mutating stores or treating cached evidence as authority.
 - **FR-011**: An actual builder-readiness receipt MUST bind the Temporal activity's exact workflow execution identity through the SDK's supported field contract; unavailable execution provenance MUST refuse before the adapter and MUST NOT be replaced by an unrelated session identifier.
 - **FR-012**: The actual builder MUST capture each required executable identity exactly once per delivery and project it through an explicit, versioned, JSON-safe primitive representation that preserves name, resolved path, size, and modification time. A concrete filesystem `Path` or any unsupported value MUST NOT reach a generic encoder fallback, and existing missing-tool refusal semantics MUST remain intact.
+- **FR-013**: The versioned worker MUST project its concrete deployment version to the exact canonical scalar identity before placing it in a builder-readiness receipt. The receipt MUST retain the actual deployment/build provenance, refuse unavailable or unsupported values before adapter launch, and preserve the existing receipt schema and all landed builder boundaries.
 
 ## Work Graph
 
@@ -182,10 +216,16 @@ US8:
   - US7
   implements:
   - FR-012
-US5:
+US9:
   depends_on: []
   depends_on_merged:
   - US8
+  implements:
+  - FR-013
+US5:
+  depends_on: []
+  depends_on_merged:
+  - US9
   implements:
   - FR-009
 US6:
