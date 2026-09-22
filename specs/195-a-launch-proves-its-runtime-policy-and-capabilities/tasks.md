@@ -36,6 +36,13 @@ No live deployment or external account/service changes are authorized by tests.
 - [ ] T018 [US7-S1] [US7-S2] Correct only the execution-identity seam in `factory/activities/agent_activities.py`; preserve receipt schema, routing, key ownership, retry classification and every landed US4 boundary.
 - [ ] T019 [US7-S1] [US7-S2] [US7-S3] [US7-S4] Run focused readiness/workflow tests and complete declared handoff gates; capture concrete SDK shape, exact receipt identity, negative controls and candidate size in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us7-activity-execution.md`.
 
+## Phase 5: User Story 8 - Builder tool identities cross the JSON boundary without losing provenance
+
+- [ ] T020 [US8-S1] [US8-S2] Add real `Path`, exact primitive projection, single-probe, missing/replaced/disappearing tool, and unsupported-type negative controls in `tests/test_195_us8_executable_identity.py`.
+- [ ] T021 [US8-S3] Add an actual `run_agent_attempt` satisfied-path regression with non-null requirements, concrete execution identity, fake adapter and mutation/control proving raw `Path` encoding fails.
+- [ ] T022 [US8-S1] [US8-S2] [US8-S3] [US8-S4] Implement the narrow single-observation projection in `factory/supervision/worker_readiness.py`; preserve all US4/US7 mismatch, cleanup, redelivery and legacy behavior.
+- [ ] T023 [US8-S1] [US8-S2] [US8-S3] [US8-S4] Run focused and full gates, record exact candidate size and negative-control evidence in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us8-executable-identity.md`, and prove no provider/model call is made by the regression.
+
 ## Dependency and integration review
 
 Use this spec's graph and exact declared prerequisite packages. Each task
