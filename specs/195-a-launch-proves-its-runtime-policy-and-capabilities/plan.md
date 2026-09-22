@@ -1,6 +1,6 @@
 # Implementation Plan: Actual builder and scorer readiness
 
-**Checked source**: `51e2ce547506843133b79b604d0e67a103f38f42`
+**Checked source**: `63b2166541e693674faba0dbac76f9da43370e4e`
 **Spec**: [spec.md](spec.md) · **Tasks**: [tasks.md](tasks.md)
 
 ## Assignment and prerequisite contracts
@@ -15,6 +15,7 @@ acceptance strength, required tests and preserved runtime boundaries.
 | US5 | 195-US5 | Scoring checks its own contract and reports unavailability honestly |
 | US6 | Corrective split of unlanded 195-US5, approved 2026-09-22 | Receipt readback preserves exact provenance without mutation |
 | US7 | Corrective follow-up to landed 195-US4, approved 2026-09-22 | Builder receipts bind the real Temporal activity execution |
+| US8 | Corrective follow-up to landed 195-US4/US7, approved 2026-09-22 | Builder tool identities cross the JSON boundary without losing provenance |
 
 Required landed packages:
 
@@ -29,7 +30,7 @@ names the retained integration ordering and producer/consumer boundaries.
 
 ## Source and architecture: Approach and standards
 
-Seven slices preserve existing mechanisms: pure binding inspection, receipt
+Five slices preserve existing mechanisms: pure binding inspection, receipt
 identity/storage, static capability checks, real builder integration, scorer
 integration, and operator readback. Use the standard library, existing SQLite, PyYAML and
 Temporal dependencies. No dependency, credential, model or live service is added
@@ -48,6 +49,7 @@ policies still authorize effects. A cached check never authorizes a later action
 | US5 | `RunJudgeInput`/`run_judge` in `factory/activities/verify_activities.py`; scoring caller in `factory/workgraph/workflow.py`; `record_scoring_evaluation` in the attestation journal; worker-local readiness providers introduced by landed US4 | scoring activity/caller, frozen judge binding, judge-scope receipt write and typed unavailability only | `tests/test_195_us5_scorer_boundary.py`; `artifacts/us5-scorer.md` |
 | US6 | `show_subject` in `factory/attestation/archive.py`; `_show_command` in `factory/cli/nouns/attestation.py`; receipt projection/rendering in `factory/supervision/readiness_receipt.py`; landed US5 judge receipts | read-only archive/journal projection, exact receipt selection, existing attestation show verb and its documentation | `tests/test_195_us6_receipt_readback.py`; `artifacts/us6-receipt-readback.md` |
 | US7 | `run_agent_attempt` in `factory/activities/agent_activities.py`; Temporal SDK 1.31 `activity.Info.workflow_run_id`; `ExecutionIdentity` in `factory/supervision/readiness_receipt.py`; landed US4 activity tests | the execution-identity adapter seam only; preserve receipt schema, routing, key ownership and retry classification | `tests/test_195_us4_builder_boundary.py` or one corrective US7 test file; `artifacts/us7-activity-execution.md` |
+| US8 | `observed_builder_host` in `factory/supervision/worker_readiness.py`; `local_executable_identity` in `factory/supervision/readiness_checks.py`; the landed US4/US7 activity boundary | only the executable-observation projection in `factory/supervision/worker_readiness.py`; preserve the shared observer API and all receipt, routing, ownership and retry contracts | `tests/test_195_us8_executable_identity.py` plus the actual activity caller regression where necessary; `artifacts/us8-executable-identity.md` |
 
 ## US4: actual builder binding and prospective activation
 
@@ -140,7 +142,33 @@ Keep this correction narrower than scorer/readback work: no receipt schema,
 routing, credential, retry, worker-versioning or service changes. Exercise both
 the satisfied path and the existing mismatch/cancellation/redelivery cleanup
 through the actual caller seam. US7 is merge-gated on immutable landed US4 and
-is the only story authorized on the temporary bootstrap worker.
+was the only story authorized under its completed bootstrap routing approval.
+
+## US8: executable identity crosses the JSON boundary
+
+Correct the one reproduced launch boundary in landed US4/US7. The shared
+filesystem observer deliberately returns a concrete resolved `Path`; its
+consumer must project each successful observation to exactly four JSON-safe
+primitive fields: tool name, resolved path string, size and modification time.
+Use a named strict projection. Do not add `default=str` or another generic
+encoder fallback that could silently admit a future unsupported identity type.
+
+Observe each required tool exactly once per delivery, then branch once on that
+single result and serialize it once. Preserve the existing missing-tool
+mismatch and all configuration/owner mismatch, cancellation, redelivery,
+attribution, cleanup, execution-identity, legacy and no-retry behavior.
+
+The decisive regression must exercise the actual `run_agent_attempt` boundary
+with non-null builder requirements and the concrete local identity shape. A
+satisfied worker persists a valid receipt and reaches a fake adapter exactly
+once. Include a negative mutation or equivalent control proving that restoring
+raw `Path` encoding fails before success can be claimed. The helper alone is
+not sufficient proof.
+
+Keep this correction narrower than scorer/readback work: no receipt schema,
+credential ownership, routing, retry, scorer, readback, service or
+manifest-policy changes. US8 is merge-gated on immutable landed US7 and is the
+only story authorized on the temporary bootstrap worker.
 
 ## Preserved checks: Traps
 
@@ -182,9 +210,21 @@ is the only story authorized on the temporary bootstrap worker.
 17. **A session id is not a workflow run id.** The non-activity fallback exists
     for pure tests; it is not honest provenance when a real activity reports no
     workflow run id.
-18. **A bootstrap worker is not an activation exception.** Exact `6d93f381`
-    may author only US7. Do not dispatch release stories or repeat historical
-    `builder_requirements: null` after readiness became accepted behavior.
+18. **A bootstrap worker is not an activation exception.** The completed US7
+    bootstrap approval did not authorize release stories or repetition of
+    historical `builder_requirements: null` after readiness became accepted
+    behavior.
+19. **A concrete `Path` is not JSON.** Repair the serialization consumer rather
+    than weakening the shared filesystem observation API.
+20. **A comprehension can observe twice.** A predicate plus value expression
+    may combine different filesystem states; resolve once, branch once and
+    serialize once.
+21. **`default=str` hides schema drift.** Enumerate and validate the four
+    permitted primitive fields instead of blessing every unsupported type.
+22. **A helper-only green test proves too little.** The actual activity caller
+    with non-null requirements must reach a fake adapter exactly once.
+23. **A bootstrap worker has one narrow job.** Exact `6d93f381` may author only
+    US8 after this scope lands; it does not reopen US5, US6, US3 or the roadmap.
 
 ## Preserved checks: Size, verification and rollout
 
@@ -192,7 +232,8 @@ Measured corrective split: landed US4's behavior remains the contract and US7
 owns only its execution-identity defect; US5 owns scorer execution,
 workflow, receipt writes and cleanup, while US6 owns receipt readback, formatting,
 CLI and documentation. Target US5 at 35–50 KiB and US6 at 15–25 KiB, each including
-its meaningful proof; target US7 at 8–20 KiB including strict regression proof.
+its meaningful proof; target US7 and US8 at 8–20 KiB each including strict
+regression proof.
 Recheck the actual candidate size before every handoff;
 do not compress tests or skip negative controls.
 
@@ -227,7 +268,7 @@ required. Recheck implementation plus tests/evidence against the64KiB refusal
 bound before dispatch; do not shrink required assertions to fit.
 
 The approved bootstrap deploy of exact `6d93f381` exists only to let a factory
-implementer author US7 after current readiness code wedged all supported direct
-launches. Land and prove US7 normally, then obtain a separate approval before
+implementer author US8 after current readiness code wedged all supported direct
+launches. Land and prove US8 normally, then obtain a separate approval before
 deploying its exact landing. Do not resume 195-US5/US6 or 205-US3 until that
 corrected worker is current.

@@ -120,6 +120,39 @@ fakes and prove the adapter count, receipt identity and teardown behavior.
    reads a nonexistent `run_id` alias or a fixture invents one, **Then** the test
    fails before it can claim that valid builder readiness reaches the adapter.
 
+### User Story 8 - Builder tool identities cross the JSON boundary without losing provenance (Priority: P1)
+
+As an operator, I can trust the executing worker to serialize the actual tool
+identity it observed without losing provenance or combining multiple filesystem
+observations.
+
+**Independent Test**: Use a real temporary executable and the installed `codex`
+executable, the concrete local identity return type, an observation counter,
+disappearance/change controls, and the actual `run_agent_attempt` boundary with
+external effects replaced by fakes.
+
+**Acceptance Scenarios**:
+
+1. **Given** a required executable whose resolved identity contains a concrete
+   `pathlib.Path`, **When** the executing worker observes it, **Then** the worker
+   produces one deterministic JSON-safe identity containing exactly tool name,
+   resolved path string, size, and modification time; the path never reaches the
+   encoder as an object and no broad fallback stringifies unknown types.
+2. **Given** a required tool that is present, absent, replaced, or disappears
+   during observation, **When** one delivery checks readiness, **Then** each tool
+   is probed exactly once and that single result determines both inclusion and
+   value; absence remains the existing explicit readiness mismatch rather than
+   an exception or mixed observation.
+3. **Given** non-null builder requirements and the real local identity shape,
+   **When** the actual activity boundary runs on a satisfied worker, **Then** it
+   persists a valid receipt and reaches the selected adapter exactly once; a
+   mutation that restores raw `Path` serialization makes this regression fail
+   before any success can be claimed.
+4. **Given** configuration/owner mismatch, cancellation, redelivery, or legacy
+   payloads, **When** the corrected observation boundary runs, **Then** all
+   landed US4/US7 refusal, cleanup, execution-identity, attribution, and
+   no-retry behavior remains unchanged.
+
 ## Functional Requirements
 
 - **FR-007**: Both dispatch paths MUST preserve existing checks and freeze the same requirements.
@@ -127,6 +160,7 @@ fakes and prove the adapter count, receipt identity and teardown behavior.
 - **FR-009**: The scorer MUST bind candidate/role/route and distinguish readiness unavailability from independent approval.
 - **FR-010**: Receipt reads MUST expose target/delivery provenance without mutating stores or treating cached evidence as authority.
 - **FR-011**: An actual builder-readiness receipt MUST bind the Temporal activity's exact workflow execution identity through the SDK's supported field contract; unavailable execution provenance MUST refuse before the adapter and MUST NOT be replaced by an unrelated session identifier.
+- **FR-012**: The actual builder MUST capture each required executable identity exactly once per delivery and project it through an explicit, versioned, JSON-safe primitive representation that preserves name, resolved path, size, and modification time. A concrete filesystem `Path` or any unsupported value MUST NOT reach a generic encoder fallback, and existing missing-tool refusal semantics MUST remain intact.
 
 ## Work Graph
 
@@ -136,10 +170,22 @@ US4:
   implements:
   - FR-007
   - FR-008
-US5:
+US7:
   depends_on: []
   depends_on_merged:
   - US4
+  implements:
+  - FR-011
+US8:
+  depends_on: []
+  depends_on_merged:
+  - US7
+  implements:
+  - FR-012
+US5:
+  depends_on: []
+  depends_on_merged:
+  - US8
   implements:
   - FR-009
 US6:
@@ -148,12 +194,6 @@ US6:
   - US5
   implements:
   - FR-010
-US7:
-  depends_on: []
-  depends_on_merged:
-  - US4
-  implements:
-  - FR-011
 ```
 
 ## Boundaries and qualification
