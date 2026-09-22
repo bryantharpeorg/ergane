@@ -161,6 +161,10 @@ class ControlPlaneConfig:
         url: str | None = None
         api_key_env: str | None = None
         timeout_s: int = 5
+        operator_id: str | None = None
+        project_id: str | None = None
+        personal_bank: str | None = None
+        project_bank: str | None = None
 
     @dataclasses.dataclass(frozen=True)
     class Temporal:
@@ -444,6 +448,10 @@ def _read_memory(
 
     url = _optional_string(block.get("url"))
     api_key_env = _optional_secret_ref(block.get("api_key_env"), "memory.api_key_env", source)
+    operator_id = _optional_string(block.get("operator_id"))
+    project_id = _optional_string(block.get("project_id"))
+    personal_bank = _optional_string(block.get("personal_bank"))
+    project_bank = _optional_string(block.get("project_bank"))
     timeout_s = block.get("timeout_s", 5)
     _expect_int(timeout_s, "memory.timeout_s", source)
     return ControlPlaneConfig.Memory(
@@ -451,6 +459,10 @@ def _read_memory(
         url=url,
         api_key_env=api_key_env,
         timeout_s=int(timeout_s),
+        operator_id=operator_id,
+        project_id=project_id,
+        personal_bank=personal_bank,
+        project_bank=project_bank,
     )
 
 
@@ -660,7 +672,19 @@ def _read_codex(
 #: emitted for `direct`.
 _RENDER_ORDER: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("llm", ("mode", "gateway_mode", "base_url", "master_key_env", "api_key_env", "timeout_s")),
-    ("memory", ("backend", "url", "api_key_env", "timeout_s")),
+    (
+        "memory",
+        (
+            "backend",
+            "url",
+            "api_key_env",
+            "operator_id",
+            "project_id",
+            "personal_bank",
+            "project_bank",
+            "timeout_s",
+        ),
+    ),
     (
         "temporal",
         ("mode", "address", "namespace", "api_key_env", "tls_enabled", "timeout_s"),
@@ -703,6 +727,10 @@ def controlplane_document(config: ControlPlaneConfig) -> dict[str, Any]:
     memory: dict[str, Any] = {"backend": config.memory.backend}
     _set_if(memory, "url", config.memory.url)
     _set_if(memory, "api_key_env", config.memory.api_key_env)
+    _set_if(memory, "operator_id", config.memory.operator_id)
+    _set_if(memory, "project_id", config.memory.project_id)
+    _set_if(memory, "personal_bank", config.memory.personal_bank)
+    _set_if(memory, "project_bank", config.memory.project_bank)
     if config.memory.timeout_s != 5:
         memory["timeout_s"] = config.memory.timeout_s
 
