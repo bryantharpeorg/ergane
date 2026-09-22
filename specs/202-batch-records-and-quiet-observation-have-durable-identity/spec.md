@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
 - 201-runtime-bindings-and-readiness-evidence-are-reusable
 ---
