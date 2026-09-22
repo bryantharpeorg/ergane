@@ -1,0 +1,2 @@
+"""Operator-local context storage."""
+
