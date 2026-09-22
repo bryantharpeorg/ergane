@@ -66,6 +66,7 @@ from contextlib import closing
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import httpx
 from temporalio import activity
@@ -73,8 +74,10 @@ from temporalio.exceptions import ApplicationError
 
 from factory.verify import diffcheck, gates, judge, store
 from factory.attestation.models import AttemptGitEvidence
+from factory.attestation.models import JudgeDelivery, JudgeEvaluationRecord
 from factory.attestation.journal import (
     journal_path as default_journal_path,
+    record_readiness_receipt,
     record_attempt_evidence,
     record_scoring_evaluation,
 )
@@ -84,6 +87,7 @@ from factory.verify.judge import DEFAULT_MAX_JUDGE_RETRIES
 from factory.workgraph.worktree import resolve_factory_root
 from factory.verify.gates import publish_artifact_capture
 from factory.verify.git_evidence import capture_attempt_evidence as capture_git_evidence
+from factory.supervision import worker_readiness
 from factory.verify.models import (
     ArtifactType,
     CriteriaSet,
@@ -121,6 +125,8 @@ WORKTREE_MISSING = "WORKTREE_MISSING"
 #: HTTP retries. Retryable, unlike every other error here: a backend that is down
 #: now may be up in a minute.
 JUDGE_UNAVAILABLE = "JUDGE_UNAVAILABLE"
+
+SCORER_READINESS_UNAVAILABLE = "SCORER_READINESS_UNAVAILABLE"
 
 #: The activity error type for a verification result no rollup could account for.
 ATTRIBUTION_INCOMPLETE = "ATTRIBUTION_INCOMPLETE"
@@ -491,6 +497,11 @@ class RunJudgeInput:
     backend: str = "litellm-chat-completions"
     reasoning_effort: str | None = None
     timeout_s: float = judge.DEFAULT_TIMEOUT_S
+    scoring_requirements: dict[str, Any] | None = None
+    target_repo: str = ""
+    delivery_id: str = ""
+    candidate_fingerprint: str = ""
+    pending_review_policy: dict[str, Any] | None = None
 
 
 @activity.defn
@@ -515,6 +526,69 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
                 await asyncio.sleep(1)
 
         heartbeat_task = asyncio.create_task(heartbeat_subscription_scorer())
+
+    info = activity.info() if activity.in_activity() else None
+    activity_attempt = info.attempt if info is not None else 1
+    delivery_id = request.delivery_id or (
+        f"{info.activity_id}:{activity_attempt}" if info is not None else "1"
+    )
+    execution = worker_readiness.ExecutionIdentity(
+        invocation_id=request.invocation_id,
+        workflow_id=info.workflow_id if info is not None else "activity",
+        run_id=info.workflow_run_id if info is not None else "",
+        node_id=info.activity_id if info is not None else request.scoring_job_id,
+        activity_delivery_id=delivery_id,
+    )
+    if request.scoring_requirements is not None:
+        try:
+            receipt = worker_readiness.check_scorer_requirements(
+                request.scoring_requirements,
+                replace(
+                    request,
+                    delivery_id=delivery_id,
+                    target_repo=request.target_repo,
+                ),
+                execution=execution,
+            )
+            record_readiness_receipt(default_journal_path(), receipt)
+        except worker_readiness.ScorerReadinessUnavailable as error:
+            reason = str(error)
+            receipt = error.receipt
+            record_scoring_evaluation(
+                default_journal_path(),
+                JudgeEvaluationRecord(
+                    evaluation_id=(
+                        f"{request.scoring_job_id}:readiness:"
+                        f"{delivery_id}:{activity_attempt}"
+                    ),
+                    scoring_job_id=request.scoring_job_id,
+                    scoring_call_ordinal=request.judge_attempt,
+                    invocation_id=request.invocation_id,
+                    key_alias=request.key_alias,
+                    criteria_fingerprint=request.criteria.source_sha256,
+                    tested_revision=request.tested_revision,
+                    status="unavailable",
+                    model_alias=request.model_alias,
+                    route=request.route,
+                    backend=request.backend,
+                    scenario_results=(),
+                    feedback=f"scorer readiness unavailable: {reason}",
+                    deliveries=(
+                        JudgeDelivery(
+                            1, "readiness_refused", error=reason,
+                        ),
+                    ),
+                    usage_status="unknown",
+                    truncated_input=False,
+                    gates_shown=False,
+                    reasoning_effort=request.reasoning_effort,
+                ),
+            )
+            raise ApplicationError(
+                reason,
+                type=SCORER_READINESS_UNAVAILABLE,
+                non_retryable=True,
+            ) from error
     try:
         return await judge.run_judge(
             request.criteria,

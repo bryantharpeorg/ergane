@@ -11,7 +11,7 @@ import yaml
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from factory.supervision.readiness_checks import (
     local_executable_identity,
@@ -21,10 +21,13 @@ from factory.supervision.readiness_receipt import (
     CheckRecord,
     ExecutionIdentity,
     HostIdentity,
+    JudgeIdentity,
     PolicyProvenance,
     Receipt,
     ReceiptValue,
     ReceiptValidationError,
+    RECEIPT_SCHEMA_VERSION,
+    RECEIPT_SIZE_LIMIT,
     RunnerIdentity,
     TargetIdentity,
     normalized_receipt,
@@ -39,6 +42,9 @@ from factory.workgraph.models import WorkGraph
 
 BUILDER_REQUIREMENTS_VERSION = 1
 BOOT_PROVIDER_VERSION = 1
+SCORER_REQUIREMENTS_VERSION = 1
+SCORER_ACTIVATION_VERSION = 1
+PENDING_REVIEW_POLICY_VERSION = 1
 MANIFEST_FINGERPRINT = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 
@@ -61,6 +67,15 @@ class ObservedBuilderHost:
 
 worker_boot_provider: Callable[[], WorkerBootIdentity] | None = None
 builder_owner_provider: Callable[[], tuple[str, str] | None] | None = None
+
+
+class ScorerReadinessUnavailable(ValueError):
+    """A scorer cannot be called; it is not an independent model verdict."""
+
+    def __init__(self, reason: str, receipt: Receipt | None = None) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.receipt = receipt
 
 
 def set_worker_boot_provider(provider: Callable[[], WorkerBootIdentity]) -> None:
@@ -430,3 +445,295 @@ def persist_builder_receipt(root: Path | str, receipt: Any) -> Path:
     temporary.write_text(json.dumps(payload, sort_keys=True, separators=(",", ":")), encoding="utf-8")
     temporary.replace(path)
     return path
+
+
+def _as_scorer_requirements(requirements_payload: Any) -> dict[str, Any]:
+    if not isinstance(requirements_payload, Mapping):
+        raise ScorerReadinessUnavailable("scorer requirements are not an object")
+    required = {
+        "schema_version", "target", "config_fingerprint", "standards_fingerprint",
+        "policy_version", "role", "runner", "backend", "model", "route",
+        "reasoning_effort", "required_tools",
+    }
+    missing = sorted(required - set(requirements_payload))
+    if missing:
+        raise ScorerReadinessUnavailable(
+            f"scorer requirements are missing {missing[0]}"
+        )
+    if requirements_payload["schema_version"] != SCORER_REQUIREMENTS_VERSION:
+        raise ScorerReadinessUnavailable(
+            f"unsupported scorer requirements {requirements_payload['schema_version']}"
+        )
+    if requirements_payload["role"] != "judge":
+        raise ScorerReadinessUnavailable("scorer requirements name another role")
+    return dict(requirements_payload)
+
+
+def scorer_activation_refusal(
+    requirements_payload: Any,
+    *,
+    pending_review_policy: Any,
+) -> str | None:
+    """Refuse a strict activation whose pending-review consumer is absent."""
+    try:
+        requirements = _as_scorer_requirements(requirements_payload)
+    except ScorerReadinessUnavailable as error:
+        return str(error)
+    if not isinstance(pending_review_policy, Mapping):
+        return "scorer activation requires the 194 pending-review policy"
+    if pending_review_policy.get("version") != PENDING_REVIEW_POLICY_VERSION:
+        return "scorer activation requires pending-review policy version 1"
+    if pending_review_policy.get("consume_unavailable") is not True:
+        return "pending-review policy must consume scorer unavailability"
+    return None
+
+
+def pending_review_consumes_unavailable(
+    verdict: Any,
+    pending_review_policy: Any,
+) -> bool:
+    """The explicit 194 consumer seam: unavailable readiness, nothing else."""
+    if (
+        not isinstance(pending_review_policy, Mapping)
+        or pending_review_policy.get("version") != PENDING_REVIEW_POLICY_VERSION
+        or pending_review_policy.get("consume_unavailable") is not True
+    ):
+        return False
+    return bool(
+        getattr(verdict, "readiness_unavailable", False)
+        and getattr(verdict, "outcome", None) is not None
+        and getattr(verdict.outcome, "value", str(verdict.outcome)) == "UNAVAILABLE"
+    )
+
+
+def freeze_scorer_requirements(
+    builder_requirements: Mapping[str, Any] | None,
+    *,
+    target_repo: str,
+    model_alias: str,
+    route: str,
+    backend: str,
+    reasoning_effort: str | None,
+    required_tools: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Create the dispatch-frozen scorer policy from declared builder facts."""
+    source = dict(builder_requirements or {})
+    return {
+        "schema_version": SCORER_REQUIREMENTS_VERSION,
+        "target": str(Path(target_repo).resolve(strict=False)),
+        "config_fingerprint": source.get("config_fingerprint", ""),
+        "standards_fingerprint": source.get("standards_fingerprint", ""),
+        "policy_version": source.get("policy_version", str(SCORER_REQUIREMENTS_VERSION)),
+        "role": "judge",
+        "runner": "codex" if backend == "codex-subscription" else "gateway",
+        "backend": backend,
+        "model": model_alias,
+        "route": route,
+        "reasoning_effort": reasoning_effort,
+        "required_tools": required_tools,
+    }
+
+
+def _scorer_tool_identity(requirements: Mapping[str, Any]) -> str | None:
+    tools = requirements.get("required_tools", ())
+    if isinstance(tools, str) or not isinstance(tools, Sequence):
+        return None
+    if not tools:
+        return "no-tool-required"
+    for tool in tools:
+        identity = local_executable_identity(str(tool))
+        if identity is None:
+            return None
+    return identity[1].resolve().as_posix()
+
+
+def make_scorer_receipt(
+    requirements_payload: Any,
+    request: Any,
+    *,
+    execution: ExecutionIdentity | None = None,
+    boot: WorkerBootIdentity | None = None,
+    tool_identity: str | None = None,
+    receipt_id: str | None = None,
+) -> Receipt:
+    """Build a judge-scope receipt from one delivery's observed facts."""
+    requirements = _as_scorer_requirements(requirements_payload)
+    boot = boot or current_worker_boot_identity()
+    if tool_identity is None:
+        tool_identity = _scorer_tool_identity(requirements)
+    invocation_id = str(getattr(request, "invocation_id", ""))
+    scoring_job_id = str(getattr(request, "scoring_job_id", ""))
+    candidate = _sha256_bytes(str(getattr(request, "diff_text", "")).encode("utf-8"))
+    expected_candidate = str(
+        getattr(request, "candidate_fingerprint", "") or candidate
+    )
+    criteria = getattr(request, "criteria", None)
+    criteria_fingerprint = str(getattr(criteria, "source_sha256", ""))
+    frozen_target = Path(str(requirements["target"]))
+    request_target = str(
+        Path(str(getattr(request, "target_repo", ""))).resolve(strict=False)
+    )
+    requirements_target = str(frozen_target.resolve(strict=False))
+    execution = execution or ExecutionIdentity(
+        invocation_id=invocation_id,
+        workflow_id=str(getattr(request, "workflow_id", "activity")),
+        run_id=str(getattr(request, "workflow_run_id", "")),
+        node_id=str(getattr(request, "activity_id", scoring_job_id)),
+        activity_delivery_id=str(getattr(request, "delivery_id", invocation_id)),
+    )
+    checks = (
+        CheckRecord(
+            check_id="binding",
+            status="satisfied" if invocation_id == execution.invocation_id else "mismatch",
+            reason="invocation and delivery identity were observed",
+        ),
+        CheckRecord(
+            check_id="target",
+            status="satisfied" if request_target == requirements_target else "mismatch",
+            reason="target matched the dispatch-frozen target",
+        ),
+        CheckRecord(
+            check_id="candidate",
+            status="satisfied" if candidate == expected_candidate else "mismatch",
+            reason=(
+                "candidate fingerprint matched the diff read for this ask"
+                if candidate == expected_candidate
+                else "candidate fingerprint mismatch"
+            ),
+        ),
+        CheckRecord(
+            check_id="runner-identity",
+            status=(
+                "satisfied"
+                if (
+                    str(getattr(request, "backend", "")) == str(requirements["backend"])
+                    and str(getattr(request, "route", "")) == str(requirements["route"])
+                    and str(getattr(request, "model_alias", "")) == str(requirements["model"])
+                    and getattr(request, "reasoning_effort", None)
+                    == requirements["reasoning_effort"]
+                )
+                else "mismatch"
+            ),
+            reason="route, backend, model and effort matched frozen scoring policy",
+        ),
+        CheckRecord(
+            check_id="criteria",
+            status="satisfied" if criteria_fingerprint else "mismatch",
+            reason="criteria fingerprint was supplied by the frozen snapshot",
+        ),
+        CheckRecord(
+            check_id="host",
+            status=(
+                "satisfied"
+                if boot.boot_identity is not None and boot.deployment_identity is not None
+                else "unavailable"
+            ),
+            reason="observed worker boot and deployment identities were bound",
+        ),
+        CheckRecord(
+            check_id="required-tools",
+            status="satisfied" if tool_identity is not None else "unavailable",
+            reason=(
+                "required scorer executable was observed"
+                if tool_identity is not None
+                else "required scorer executable is unavailable"
+            ),
+        ),
+    )
+    host = HostIdentity(
+        observed_host_id=boot.observed_host_id,
+        boot_identity=known_value(boot.boot_identity, "observed worker")
+        if boot.boot_identity is not None
+        else unavailable("worker boot identity is unavailable"),
+        deployment_identity=known_value(boot.deployment_identity, "observed worker")
+        if boot.deployment_identity is not None
+        else unavailable("deployment identity is unavailable"),
+    )
+    receipt = Receipt(
+        receipt_id=receipt_id
+        or _sha256_bytes(
+            ":".join(
+                (
+                    requirements["policy_version"],
+                    invocation_id,
+                    execution.workflow_id,
+                    execution.run_id,
+                    execution.activity_delivery_id,
+                    scoring_job_id,
+                    host.observed_host_id,
+                )
+            ).encode("utf-8")
+        ),
+        schema_version=RECEIPT_SCHEMA_VERSION,
+        observation_time=datetime.now(timezone.utc).isoformat(),
+        scope="execution",
+        host=host,
+        target=TargetIdentity(
+            target=requirements_target,
+            base_revision=known_value("", "dispatch"),
+            spec_revision=known_value(criteria_fingerprint, "frozen criteria"),
+        ),
+        runner=RunnerIdentity(
+            role="judge",
+            runner=str(requirements["runner"]),
+            backend=str(requirements["backend"]),
+            model=str(requirements["model"]),
+            route=str(requirements["route"]),
+            reasoning_effort=requirements["reasoning_effort"],
+        ),
+        execution=execution,
+        judge=JudgeIdentity(
+            scoring_job_id=scoring_job_id,
+            candidate_fingerprint=candidate,
+            criteria_fingerprint=criteria_fingerprint,
+        ),
+        bindings=(),
+        policy=PolicyProvenance(
+            policy_version=known_value(requirements["policy_version"], "frozen dispatch"),
+            manifest_fingerprint=known_value(requirements["config_fingerprint"], "frozen manifest"),
+            standards_fingerprint=known_value(requirements["standards_fingerprint"], "frozen standards"),
+            resolved_values=(),
+            common_uncertainty=unavailable("common policy uncertainty was not resolved"),
+        ),
+        checks=checks,
+        diff_bound=known_value(RECEIPT_SIZE_LIMIT, "receipt contract"),
+        refinement_estimate=None,
+    )
+    return normalized_receipt(receipt)
+
+
+def check_scorer_requirements(
+    requirements_payload: Any,
+    request: Any,
+    *,
+    execution: ExecutionIdentity | None = None,
+    boot: WorkerBootIdentity | None = None,
+    tool_identity: str | None = None,
+) -> Receipt:
+    """Refuse before a provider call, recording the judge-scope observation."""
+    receipt = make_scorer_receipt(
+        requirements_payload,
+        request,
+        execution=execution,
+        boot=boot,
+        tool_identity=tool_identity,
+    )
+    if receipt.execution is not None and receipt.execution.activity_delivery_id != getattr(request, "delivery_id", ""):
+        raise ScorerReadinessUnavailable(
+            "delivery identity mismatch", receipt
+        )
+    blocking = tuple(
+        check for check in receipt.checks if check.status != "satisfied"
+    )
+    if blocking:
+        reason = "; ".join(
+            f"{check.check_id}={check.reason}" for check in blocking
+        )
+        if any(check.status == "unavailable" for check in blocking):
+            raise ScorerReadinessUnavailable(
+                f"scorer readiness evidence unavailable: {reason}", receipt
+            )
+        raise ScorerReadinessUnavailable(
+            f"scorer readiness mismatch: {reason}", receipt
+        )
+    return receipt

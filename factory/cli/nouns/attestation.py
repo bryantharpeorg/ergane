@@ -31,6 +31,7 @@ from factory.attestation.archive import (
 from factory.attestation.attachments import attach_attachment
 from factory.cli.errors import EXIT_OK, OperatorError
 from factory.cli.nouns import Noun
+from factory.supervision.readiness_receipt import render_receipt_readback_text
 from factory.verify.factory_yaml import parse_factory_config
 
 
@@ -46,6 +47,8 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     show.add_argument("--root", type=Path, required=True)
     show.add_argument("--subject", required=True)
     show.add_argument("--revision")
+    show.add_argument("--receipt-role", default="judge")
+    show.add_argument("--format", choices=("json", "text"), default="json")
     show.set_defaults(run=_show_command)
 
     attach = verbs.add_parser("attach", help="attach local report bytes to a subject revision")
@@ -103,9 +106,17 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
 
 def _show_command(args: argparse.Namespace) -> int:
     try:
-        document = show_subject(args.root, args.subject, args.revision)
+        document = show_subject(
+            args.root,
+            args.subject,
+            args.revision,
+            receipt_role=args.receipt_role,
+        )
     except PacketError as error:
         raise OperatorError(str(error)) from error
+    if args.format == "text":
+        print(render_receipt_readback_text(document["readiness_receipts"]))
+        return EXIT_OK
     print(json.dumps(document, indent=2, sort_keys=True))
     return EXIT_OK
 

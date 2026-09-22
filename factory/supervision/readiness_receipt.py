@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 RECEIPT_SCHEMA_VERSION = 1
 RECEIPT_SIZE_LIMIT = 128 * 1024
@@ -586,3 +586,49 @@ def receipt_from_json(payload: str | bytes) -> Receipt:
     except (TypeError, json.JSONDecodeError) as error:
         raise ReceiptValidationError(f"invalid receipt JSON: {error}") from error
     return deserialize_receipt(data)
+
+
+def _receipt_value_text(value: ReceiptValue) -> str:
+    if value.value is not None:
+        return f"{value.value} (source={value.source})"
+    return f"unavailable ({value.reason})"
+
+
+def render_receipt_text(receipt: Receipt | Mapping[str, Any]) -> str:
+    """One compact operator-facing line set for one receipt."""
+    if isinstance(receipt, Mapping):
+        receipt = receipt_from_json(json.dumps(receipt))
+    checks = ", ".join(
+        f"{check.check_id}={check.status}" for check in receipt.checks
+    )
+    delivery = (
+        f"{receipt.execution.invocation_id}/{receipt.execution.activity_delivery_id}"
+        if receipt.execution is not None
+        else "unavailable"
+    )
+    return (
+        f"receipt={receipt.receipt_id} role={receipt.runner.role} "
+        f"route={receipt.runner.route} backend={receipt.runner.backend or 'unavailable'} "
+        f"target={receipt.target.target} delivery={delivery} "
+        f"host={receipt.host.observed_host_id} policy="
+        f"{_receipt_value_text(receipt.policy.policy_version)} checks={checks}"
+    )
+
+
+def render_receipt_readback_text(readout: object) -> str:
+    """Render the existing JSON read result without creating another tree."""
+    if not isinstance(readout, (dict, Mapping)) and not hasattr(readout, "available"):
+        raise TypeError("readback is not a bounded receipt read result")
+    if isinstance(readout, (dict, Mapping)):
+        available = bool(readout.get("available"))
+        reason = readout.get("unavailable_reason")
+        receipts = readout.get("receipts", ())
+    else:
+        available = bool(readout.available)
+        reason = getattr(readout, "unavailable_reason", None)
+        receipts = getattr(readout, "receipts", ())
+    if not available:
+        return f"receipts=unavailable reason={reason or 'unavailable'}"
+    if not receipts:
+        return "receipts=unavailable reason=no matching receipt"
+    return "\n".join(render_receipt_text(receipt) for receipt in receipts)

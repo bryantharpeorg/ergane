@@ -211,7 +211,7 @@ def record_launch(path: str | Path, record: LaunchRecord) -> LaunchRecord:
     """Insert one invocation or refuse an identity conflict across retries."""
     if not record.invocation_id:
         raise ValueError("launch identity is absent")
-    with connect(path) as connection:
+    with closing(connect(path)) as connection:
         connection.row_factory = sqlite3.Row
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
@@ -376,6 +376,7 @@ def record_readiness_receipt(path: str | Path, record: Receipt) -> Receipt:
             if existing["payload"] != payload:
                 raise ValueError(f"receipt content conflict for {record.receipt_id}")
             connection.commit()
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             return deserialize_receipt(json.loads(existing["payload"]))
         launch = connection.execute(
             "SELECT target, delivery_id FROM launches WHERE invocation_id = ?",
@@ -391,7 +392,10 @@ def record_readiness_receipt(path: str | Path, record: Receipt) -> Receipt:
                 f"launch target conflict for {record.receipt_id}: "
                 f"{launch['target']} is already linked"
             )
-        if launch["delivery_id"] != record.execution.activity_delivery_id:
+        if (
+            record.runner.role != "judge"
+            and launch["delivery_id"] != record.execution.activity_delivery_id
+        ):
             raise ValueError(
                 f"launch delivery conflict for {record.receipt_id}: "
                 f"{launch['delivery_id']} is already linked"
@@ -412,6 +416,7 @@ def record_readiness_receipt(path: str | Path, record: Receipt) -> Receipt:
             ),
         )
         connection.commit()
+        connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     return record
 
 

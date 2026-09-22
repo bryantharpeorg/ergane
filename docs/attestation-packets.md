@@ -96,7 +96,29 @@ downloadable file; it does not choose a public default.
 ## Story and spec rollup
 
 `attestation show` selects an explicit subject and optional revision; ambiguity
-is refused. `attestation export` writes one story packet. A spec rollup is
+is refused. Story JSON now includes judge readiness receipts under
+`readiness_receipts`. Each receipt names the target, scoring invocation,
+delivery, role, host, route/backend/model, policy and check outcomes. Reads use
+the journal's existing read-only path and exact selectors; an absent
+`readiness_receipts` table is unavailable and is never created. The default
+output remains JSON:
+
+```bash
+ergane attestation show --root /secure/evidence --subject team/repo:195/US5
+```
+
+Use `--format text` on the same show verb when an operator wants compact lines,
+and `--receipt-role judge` to select the judge role explicitly:
+
+```bash
+ergane attestation show \
+  --root /secure/evidence \
+  --subject team/repo:195/US5 \
+  --receipt-role judge \
+  --format text
+```
+
+`attestation export` writes one story packet. A spec rollup is
 built from explicit execution rows with pinned target, spec name, revision, and
 fingerprint:
 

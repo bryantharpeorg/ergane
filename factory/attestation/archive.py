@@ -20,7 +20,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
 
-from factory.attestation.journal import connect_readonly, read_launches, read_scoring_evaluations
+from factory.attestation.journal import (
+    connect_readonly,
+    read_launches,
+    read_receipt_store,
+    read_scoring_evaluations,
+)
 from factory.attestation.attachments import read_attachment_content, read_attachment_events
 from factory.attestation.usage import read_usage_evidence
 from factory.verify.models import ArtifactType, GateArtifact, VerificationResult
@@ -169,7 +174,13 @@ def _selected_evaluations(
     return tuple(evaluation for evaluation in evaluations if evaluation.invocation_id in invocation_ids)
 
 
-def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[str, object]:
+def show_subject(
+    root: Path,
+    subject: str,
+    revision: str | None = None,
+    *,
+    receipt_role: str = "judge",
+) -> dict[str, object]:
     parsed = parse_subject(subject)
     if not root.is_dir():
         raise PacketError(f"missing evidence root: {root}")
@@ -199,7 +210,33 @@ def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[
             raise PacketError(f"revision {revision} not found")
     matched_launches = selected if revision is not None else selected_launches
     launch_dicts = [dataclasses.asdict(launch) for launch in matched_launches]
-    return {"subject": subject, "launches": launch_dicts, "latest_launch": launch_dicts[-1], "revision": revision}
+    receipts = []
+    unavailable_reasons: list[str] = []
+    for launch in matched_launches:
+        readout = read_receipt_store(
+            journal,
+            target=launch.target,
+            invocation_id=launch.invocation_id,
+            delivery_id=launch.delivery_id,
+            role=receipt_role,
+        )
+        if readout.available:
+            receipts.extend(readout.receipts)
+        elif readout.unavailable_reason is not None:
+            unavailable_reasons.append(readout.unavailable_reason)
+    unique_reasons = tuple(dict.fromkeys(unavailable_reasons))
+    return {
+        "subject": subject,
+        "launches": launch_dicts,
+        "latest_launch": launch_dicts[-1],
+        "revision": revision,
+        "readiness_receipts": {
+            "available": bool(receipts),
+            "unavailable_reason": "; ".join(unique_reasons) or None,
+            "receipts": [dataclasses.asdict(receipt) for receipt in receipts],
+            "role": receipt_role,
+        },
+    }
 
 
 def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -> tuple[GateArtifact, ...]:

@@ -103,6 +103,7 @@ it (SC-001), and what makes `pause` durable without a line of persistence code
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import sys
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
@@ -190,6 +191,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from factory.activities.verify_activities import (
         JUDGE_UNAVAILABLE,
+        SCORER_READINESS_UNAVAILABLE,
         CheckOutputInput,
         DetectQuestionInput,
         RecordExternalCompletionInput,
@@ -220,6 +222,10 @@ with workflow.unsafe.imports_passed_through():
         BundleNode,
         redact_bundle_input,
     )
+    from factory.supervision.worker_readiness import (
+        pending_review_consumes_unavailable,
+        scorer_activation_refusal,
+    )
     from factory.mergequeue.classify import classify
     from factory.mergequeue.models import (
         CheckFailure,
@@ -235,6 +241,7 @@ with workflow.unsafe.imports_passed_through():
     from factory.notify.messages import render_history, render_landing_history
     from factory.usage.models import KeyLease, Termination, UsageSnapshot
     from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
+    from factory.verify.judge import DEFAULT_TIMEOUT_S
     from factory.verify.ladder import (
         DEBUGGER_PERSONA,
         PROMOTION_PERSONA,
@@ -721,6 +728,11 @@ class EpicInput:
     #: 195-US4: the same versioned requirements both dispatch paths freeze.
     #: Absent is a legacy payload and preserves its history exactly.
     builder_requirements: dict[str, Any] | None = None
+    #: 195-US5: the versioned scorer policy frozen at dispatch. Absent preserves
+    #: legacy histories exactly; present requires the pending-review consumer.
+    scorer_requirements: dict[str, Any] | None = None
+    #: 195-US5: the future 194 contract that consumes scorer unavailability.
+    pending_review_policy: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -1196,6 +1208,19 @@ class EpicWorkflow:
         # from them.
         self._ladder_config = request.config
         self._codex_owner = request.codex_owner
+        if request.scorer_requirements is not None:
+            activation_refusal = scorer_activation_refusal(
+                request.scorer_requirements,
+                pending_review_policy=request.pending_review_policy,
+            )
+            if activation_refusal is not None:
+                raise ApplicationError(
+                    activation_refusal,
+                    type=GRAPH_INVALID,
+                    non_retryable=True,
+                )
+        self._scorer_requirements = request.scorer_requirements
+        self._pending_review_policy = request.pending_review_policy
         # 109-US3 (FR-012): record the halting mode alongside the other dispatch
         # flags so every status/query answer carries it.
         self._halt_after_pass = request.halt_after_pass
@@ -3885,6 +3910,9 @@ class EpicWorkflow:
             invocation_id=lease.invocation_id,
             tested_revision=tested_revision,
             key_alias=lease.key_alias,
+            candidate_fingerprint=hashlib.sha256(
+                diff_text.encode("utf-8")
+            ).hexdigest(),
             route=(
                 effective_route(judge.route, judge.agent)
                 if workflow.patched("judge-scoring-boundary")
@@ -3894,7 +3922,22 @@ class EpicWorkflow:
                 "backend": "codex-subscription",
                 "reasoning_effort": judge.reasoning_effort,
                 "timeout_s": judge.timeout_s,
-            } if self._subscription_judging else {}),
+                "scoring_requirements": self._scorer_requirements,
+                "pending_review_policy": self._pending_review_policy,
+            } if self._subscription_judging else {
+                "backend": "gateway" if self._scorer_requirements is not None else (
+                    JUDGE_SCORING_BACKEND
+                    if workflow.patched("judge-scoring-boundary") else ""
+                ),
+                "timeout_s": (
+                    judge.timeout_s
+                    if judge.timeout_s is not None
+                    else DEFAULT_TIMEOUT_S
+                ),
+                "scoring_requirements": self._scorer_requirements,
+                "pending_review_policy": self._pending_review_policy,
+            }),
+            target_repo=request.graph.target_repo,
         )
         try:
             if not self._subscription_judging:
@@ -3930,8 +3973,27 @@ class EpicWorkflow:
             return await scorer
         except ActivityError as exc:
             outage = exc.cause
+            if (
+                isinstance(outage, ApplicationError)
+                and outage.type == SCORER_READINESS_UNAVAILABLE
+                and self._scorer_requirements is not None
+            ):
+                unavailability = JudgeVerdict(
+                    outcome=JudgeOutcome.UNAVAILABLE,
+                    findings=[],
+                    feedback=outage.message,
+                    judge_attempt=judge_attempt,
+                    truncated_input=False,
+                    model_alias=judge.model_alias,
+                    readiness_unavailable=True,
+                )
+                if pending_review_consumes_unavailable(
+                    unavailability, self._pending_review_policy
+                ):
+                    return unavailability
             if not (
-                isinstance(outage, ApplicationError) and outage.type == JUDGE_UNAVAILABLE
+                isinstance(outage, ApplicationError)
+                and outage.type == JUDGE_UNAVAILABLE
             ):
                 raise
             return JudgeVerdict(

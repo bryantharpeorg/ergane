@@ -735,6 +735,7 @@ class JudgeVerdict:
     truncated_input: bool
     model_alias: str
     gates_shown: bool = False
+    readiness_unavailable: bool = False
 
 
 # Gate contradictions (116-US2) ----------------------------------------------
