@@ -246,10 +246,20 @@ async def test_write_to_target_repo_working_tree_fails_and_leaves_tree_unchanged
     # be recorded as pre-existing content and excluded from the finding —
     # correct behavior (US1-S3, as overridden), but noise for the "nothing
     # happened" assertion this test makes below.
-    subprocess.run(["git", "-C", str(repo), "add", "invasion.txt"], check=True)
+    from tests.target_repo import git_env
+
     subprocess.run(
-        ["git", "-C", str(repo), "commit", "--quiet", "-m", "operator file the agent must not touch"],
+        ["git", "-C", str(repo), "add", "invasion.txt"],
         check=True,
+        env=git_env(),
+    )
+    subprocess.run(
+        [
+            "git", "-C", str(repo), "commit", "--quiet", "-m",
+            "operator file the agent must not touch",
+        ],
+        check=True,
+        env=git_env(),
     )
     original = target_file.read_text(encoding="utf-8")
 

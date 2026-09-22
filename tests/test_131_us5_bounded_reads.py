@@ -354,17 +354,17 @@ async def test_a_landed_amended_spec_still_renders_amended(
         hold_specs={"epic-002-held"},
         interceptors=[_ActivityRecordingInterceptor(activity_calls)],
     ) as handle:
-        for _ in range(100):
-            if any(
-                name == "drift_for_spec" and account == "001-amended"
-                for name, account in activity_calls
-            ):
+        amended = None
+        for _ in range(1000):
+            status = await handle.query("roadmap_status", result_type=RoadmapStatus)
+            amended = next(
+                (spec for spec in status.specs if spec.spec_dir == "001-amended"),
+                None,
+            )
+            if amended is not None and amended.drifted is True:
                 break
             await asyncio.sleep(0.01)
-        candidate = await handle.query("roadmap_status", result_type=RoadmapStatus)
-        queried = candidate
-        assert queried is not None
-        amended = next(spec for spec in queried.specs if spec.spec_dir == "001-amended")
+        assert amended is not None
         assert amended.drifted is True
         assert amended.rendered_state == "amended"
         assert any(

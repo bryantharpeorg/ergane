@@ -10,14 +10,29 @@
   "$PWD/.venv/bin/python" -m pytest
   tests/test_195_us8_executable_identity.py -q`.
 - Isolated-HOME result: `8 passed in 0.22s`.
+- Command:
+  `fresh_home=$(mktemp -d /tmp/us8-fresh-home-XXXXXX) &&
+  env HOME="$fresh_home" PATH="$PATH" uv run pytest
+  tests/test_195_us8_executable_identity.py -q`.
+- Fresh-HOME focused result: `8 passed in 0.21s`.
 - Command: `uv run pytest tests/test_195_us8_executable_identity.py
   tests/test_195_us4_builder_boundary.py
   tests/test_195_us7_activity_execution.py -q`.
-- Combined US4/US7/US8 result: `25 passed in 1.60s`.
+- Combined US4/US7/US8 result: `25 passed in 0.76s`.
 - Command: `uv run pytest -q`.
 - Full gate result: `7416 passed, 58 skipped, 21 warnings in 844.73s
   (0:14:04)`. The logged Temporal client retries after the suite are teardown
   noise from test-owned servers; no deterministic test failed.
+- Command:
+  `fresh_home=$(mktemp -d /tmp/us8-fresh-home-XXXXXX) &&
+  env HOME="$fresh_home" PATH="$PATH" uv run pytest -q`.
+- Fresh-HOME full gate result: `7416 passed, 58 skipped, 21 warnings in
+  841.41s (0:14:01)`. Before this result, the same fresh-HOME reproduction
+  exposed two pre-existing gate failures outside US8: one target-repo fixture
+  consulted ambient git identity, and one roadmap test asserted immediately
+  after a fixed 1-second activity race. The fixture now uses the shared
+  isolated git environment, and the amended-spec test polls its workflow status
+  for the completed drift observation; both focused files then pass together.
 
 ## Observation and projection
 
@@ -59,6 +74,6 @@ call.
 
 ## Candidate size
 
-`git diff 08a3e1b --no-ext-diff | wc -c` reported `16231` bytes, including the
-implementation, tests, and this artifact. It is below the 65,536-byte refusal
-bound.
+`git diff 08a3e1b --no-ext-diff | wc -c` reported `19650` bytes, including the
+implementation, tests, gate repairs, and this artifact. It is below the
+65,536-byte refusal bound.
