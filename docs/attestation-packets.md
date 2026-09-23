@@ -96,7 +96,15 @@ downloadable file; it does not choose a public default.
 ## Story and spec rollup
 
 `attestation show` selects an explicit subject and optional revision; ambiguity
-is refused. `attestation export` writes one story packet. A spec rollup is
+is refused. JSON is the default rendering. Pass `--format text` on the same
+`show` verb for plain-text readback. Readiness receipts are selected through the
+same launch revision, canonical target, invocation, and delivery identity; an
+absent receipt table or launch delivery identity is reported as unavailable and
+is never initialized by a read. A malformed stored receipt refuses the read.
+Readback is evidence, not authorization, and cached receipts do not authorize a
+new action.
+
+`attestation export` writes one story packet. A spec rollup is
 built from explicit execution rows with pinned target, spec name, revision, and
 fingerprint:
 
