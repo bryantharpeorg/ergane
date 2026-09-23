@@ -28,6 +28,7 @@ from factory.attestation.archive import (
     verify_packet,
     verify_spec_rollup,
 )
+from factory.supervision.readiness_receipt import render_receipt_text
 from factory.attestation.attachments import attach_attachment
 from factory.cli.errors import EXIT_OK, OperatorError
 from factory.cli.nouns import Noun
@@ -46,6 +47,7 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     show.add_argument("--root", type=Path, required=True)
     show.add_argument("--subject", required=True)
     show.add_argument("--revision")
+    show.add_argument("--format", choices=("json", "text"), default="json")
     show.set_defaults(run=_show_command)
 
     attach = verbs.add_parser("attach", help="attach local report bytes to a subject revision")
@@ -106,7 +108,16 @@ def _show_command(args: argparse.Namespace) -> int:
         document = show_subject(args.root, args.subject, args.revision)
     except PacketError as error:
         raise OperatorError(str(error)) from error
-    print(json.dumps(document, indent=2, sort_keys=True))
+    if args.format == "text":
+        receipts = document["readiness_receipts"]["receipts"]
+        if document["readiness_receipts"]["available"] is False:
+            reason = document["readiness_receipts"]["unavailable_reason"]
+            print(f"readiness receipts unavailable: {reason}")
+        else:
+            rendered = "\n".join(render_receipt_text(receipt) for receipt in receipts)
+            print(rendered, end="")
+    else:
+        print(json.dumps(document, indent=2, sort_keys=True))
     return EXIT_OK
 
 

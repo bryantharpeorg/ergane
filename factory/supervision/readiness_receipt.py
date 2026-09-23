@@ -6,7 +6,7 @@ import json
 import re
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 RECEIPT_SCHEMA_VERSION = 1
 RECEIPT_SIZE_LIMIT = 128 * 1024
@@ -145,10 +145,106 @@ def redact_reason(reason: str) -> str:
     return _PROMPT_RE.sub("[REDACTED PROMPT]", reason)
 
 
+def _project_value(name: str, value: ReceiptValue) -> dict[str, object]:
+    projected: dict[str, object] = {
+        "value": value.value,
+        "source": value.source,
+        "reason": None,
+    }
+    if value.value is None:
+        reason = redact_reason(value.reason or "")
+        projected["reason"] = reason if reason else "unavailable"
+    return projected
+
+
 def _require_text(name: str, value: object) -> str:
     if not isinstance(value, str) or not value:
         raise ReceiptValidationError(f"{name} is absent")
     return value
+
+
+def project_receipt(receipt: Receipt) -> dict[str, object]:
+    """Project a receipt to JSON-safe provenance without adding evidence."""
+
+    projected = asdict(receipt)
+    projected["host"]["boot_identity"] = _project_value(
+        "boot identity", receipt.host.boot_identity
+    )
+    projected["host"]["deployment_identity"] = _project_value(
+        "deployment identity", receipt.host.deployment_identity
+    )
+    projected["target"]["base_revision"] = _project_value(
+        "base revision", receipt.target.base_revision
+    )
+    projected["target"]["spec_revision"] = _project_value(
+        "spec revision", receipt.target.spec_revision
+    )
+    projected["policy"]["policy_version"] = _project_value(
+        "policy version", receipt.policy.policy_version
+    )
+    projected["policy"]["manifest_fingerprint"] = _project_value(
+        "manifest fingerprint", receipt.policy.manifest_fingerprint
+    )
+    projected["policy"]["standards_fingerprint"] = _project_value(
+        "standards fingerprint", receipt.policy.standards_fingerprint
+    )
+    projected["policy"]["common_uncertainty"] = _project_value(
+        "common uncertainty", receipt.policy.common_uncertainty
+    )
+    projected["checks"] = [
+        {**check, "reason": redact_reason(check["reason"])}
+        for check in projected["checks"]
+    ]
+    return projected
+
+
+def render_receipt_text(receipt: Receipt | Mapping[str, object]) -> str:
+    """Render one projected receipt as bounded plain text."""
+
+    projected = project_receipt(receipt) if isinstance(receipt, Receipt) else receipt
+    lines = [
+        f"receipt {projected['receipt_id']}",
+        f"schema_version: {projected['schema_version']}",
+        f"observation_time: {projected['observation_time']}",
+        f"scope: {projected['scope']}",
+        f"target: {projected['target']['target']}",
+        f"role: {projected['runner']['role']}",
+        f"runner: {projected['runner']['runner']}",
+        f"route: {projected['runner']['route']}",
+    ]
+    host = projected["host"]
+    lines.append(_render_value("boot_identity", host["boot_identity"]))
+    lines.append(_render_value("deployment_identity", host["deployment_identity"]))
+    execution = projected["execution"]
+    if execution is not None:
+        lines.extend(
+            [
+                f"invocation_id: {execution['invocation_id']}",
+                f"delivery_id: {execution['activity_delivery_id']}",
+            ]
+        )
+    judge = projected["judge"]
+    if judge is not None:
+        lines.append(f"scoring_job_id: {judge['scoring_job_id']}")
+    policy = projected["policy"]
+    lines.append(_render_value("policy_version", policy["policy_version"]))
+    lines.append(_render_value("manifest_fingerprint", policy["manifest_fingerprint"]))
+    lines.append(_render_value("standards_fingerprint", policy["standards_fingerprint"]))
+    for value in policy["resolved_values"]:
+        rendered = f"{value['name']}: {value['value']} (source: {value['source']})"
+        lines.append(rendered)
+    lines.append(_render_value("common_uncertainty", policy["common_uncertainty"]))
+    for check in projected["checks"]:
+        lines.append(f"check {check['check_id']}: {check['status']} ({check['reason']})")
+    lines.append(_render_value("diff_bound", projected["diff_bound"]))
+    return "\n".join(lines) + "\n"
+
+
+def _render_value(name: str, value: dict[str, object]) -> str:
+    if value["value"] is None:
+        return f"{name}: unavailable ({value['reason']})"
+    source = value["source"]
+    return f"{name}: {value['value']} (source: {source})"
 
 
 def _reject_secret_text(name: str, value: str) -> str:

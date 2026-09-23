@@ -20,9 +20,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping, NamedTuple, Sequence
 
-from factory.attestation.journal import connect_readonly, read_launches, read_scoring_evaluations
+from factory.attestation.journal import (
+    connect_readonly,
+    read_launches,
+    read_receipt_store,
+    read_scoring_evaluations,
+)
 from factory.attestation.attachments import read_attachment_content, read_attachment_events
 from factory.attestation.usage import read_usage_evidence
+from factory.supervision.readiness_receipt import (
+    ReceiptValidationError,
+    project_receipt,
+    render_receipt_text,
+)
 from factory.verify.models import ArtifactType, GateArtifact, VerificationResult
 from factory.verify.store import connect_readonly, node_history
 from factory.attestation.rollup import SpecRollup, RollupError
@@ -169,6 +179,34 @@ def _selected_evaluations(
     return tuple(evaluation for evaluation in evaluations if evaluation.invocation_id in invocation_ids)
 
 
+def _selected_receipts(journal: Path, launches: Sequence[LaunchRecord]) -> dict[str, object]:
+    receipts: list[dict[str, object]] = []
+    for launch in launches:
+        if launch.delivery_id is None:
+            return {
+                "available": False,
+                "unavailable_reason": "launch has no delivery identity",
+                "receipts": (),
+            }
+        try:
+            readout = read_receipt_store(
+                journal,
+                target=launch.target,
+                invocation_id=launch.invocation_id,
+                delivery_id=launch.delivery_id,
+            )
+        except ReceiptValidationError as error:
+            raise PacketError(f"malformed readiness receipt: {error}") from error
+        if not readout.available:
+            return {
+                "available": False,
+                "unavailable_reason": readout.unavailable_reason,
+                "receipts": (),
+            }
+        receipts.extend(project_receipt(receipt) for receipt in readout.receipts)
+    return {"available": True, "unavailable_reason": None, "receipts": tuple(receipts)}
+
+
 def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[str, object]:
     parsed = parse_subject(subject)
     if not root.is_dir():
@@ -199,7 +237,14 @@ def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[
             raise PacketError(f"revision {revision} not found")
     matched_launches = selected if revision is not None else selected_launches
     launch_dicts = [dataclasses.asdict(launch) for launch in matched_launches]
-    return {"subject": subject, "launches": launch_dicts, "latest_launch": launch_dicts[-1], "revision": revision}
+    readiness_receipts = _selected_receipts(journal, matched_launches)
+    return {
+        "subject": subject,
+        "launches": launch_dicts,
+        "latest_launch": launch_dicts[-1],
+        "revision": revision,
+        "readiness_receipts": readiness_receipts,
+    }
 
 
 def _find_artifacts(results: Sequence[VerificationResult], identity: Identity) -> tuple[GateArtifact, ...]:
