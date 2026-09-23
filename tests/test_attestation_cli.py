@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import shutil
 import io
+import sqlite3
 from pathlib import Path
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 
 import pytest
 
@@ -92,20 +93,24 @@ def test_show_and_verify_do_not_change_the_evidence_root(tmp_path: Path) -> None
     code, _, _ = _run(*_export_args(root, archive, _selector(2)))
     assert code == 0
 
+    # Settle fixture writes before measuring read commands. SQLite can defer
+    # a WAL checkpoint until an earlier writer connection is released.
+    for database in sorted(root.glob("*.db")):
+        with closing(sqlite3.connect(database)) as connection:
+            busy, _, _ = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            assert busy == 0
+
     def state() -> list[tuple[Path, tuple[int, bytes | None]]]:
         return sorted(
             (
                 path,
                 (
                     path.stat().st_mode,
-                    None
-                    if not path.is_file()
-                    or path.name.endswith((".db-shm", ".db-wal"))
-                    else path.read_bytes(),
+                    None if not path.is_file() else path.read_bytes(),
                 ),
             )
             for path in root.rglob("*")
-            if path != archive
+            if path != archive and not path.name.endswith((".db-shm", ".db-wal"))
         )
 
     before = state()
