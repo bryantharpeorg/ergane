@@ -270,6 +270,16 @@ it does not reopen US5, US6, 205-US3 or the unrestricted roadmap.
 26. **A green helper test can miss the worker.** Prove the actual frozen boot and
     activity caller reach the adapter with non-null requirements, and make the
     raw-object mutation fail.
+27. **An unbounded cancellation fixture consumes the whole gate.** Two US5
+    attempts timed out after 1,800 seconds at
+    `test_cancellation_retains_owner_fence_and_reaps_scorer`. Its
+    `while not calls: await asyncio.sleep(...)` wait has no deadline: if the
+    scorer refuses before the patched provider is called, the test never
+    reports that refusal. Bound the wait for the actual scorer activity and
+    the workflow result, report the observed state when the bound expires,
+    and retain the cancellation, owner-fence, teardown and receipt assertions.
+    Make a pre-provider refusal fail this focused test promptly; do not skip
+    the test, weaken the assertion, or enlarge the 1,800-second gate deadline.
 
 ## Preserved checks: Size, verification and rollout
 

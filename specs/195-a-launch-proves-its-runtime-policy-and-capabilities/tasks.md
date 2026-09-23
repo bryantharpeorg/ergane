@@ -19,9 +19,9 @@ No live deployment or external account/service changes are authorized by tests.
 
 - [ ] T008 [US5-S1] Add actual gateway/subscription scoring boundary cases in `tests/test_195_us5_scorer_boundary.py`, with exact job/candidate/delivery checks and fake providers.
 - [ ] T009 [US5-S2] Cover inactive legacy behavior, typed readiness unavailability and refusal to activate without pending-review handling; use an explicit fake consumer for the future 194 contract.
-- [ ] T010 [US5-S3] Cover cancellation/cleanup, owner fences, duplicate delivery and legacy replay through the real caller seams.
+- [ ] T010 [US5-S3] Cover cancellation/cleanup, owner fences, duplicate delivery and legacy replay through the real caller seams. Bound every wait in the cancellation fixture so a pre-provider refusal fails promptly with observed workflow state while retaining teardown and receipt assertions.
 - [ ] T011 [US5-S1] [US5-S2] [US5-S3] Extend `RunJudgeInput` and guard both backends in `factory/activities/verify_activities.py`; propagate the exact binding and versioned activation gate through `factory/workgraph/workflow.py` without adding retries or provider fallback.
-- [ ] T012 [US5-S1] [US5-S2] [US5-S3] Run focused scorer, credential cleanup and replay tests plus complete handoff gates; capture exact output, candidate size and the remaining 194 activation prerequisite in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us5-scorer.md`.
+- [ ] T012 [US5-S1] [US5-S2] [US5-S3] Run the bounded cancellation fixture first, including a negative pre-provider refusal control, then focused scorer, credential cleanup and replay tests plus complete handoff gates; capture exact output, candidate size and the remaining 194 activation prerequisite in `specs/195-a-launch-proves-its-runtime-policy-and-capabilities/artifacts/us5-scorer.md`.
 
 ## Phase 3: User Story 6 - Receipt readback preserves exact provenance without mutation
 
