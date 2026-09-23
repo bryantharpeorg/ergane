@@ -44,7 +44,7 @@ def memory_config(**overrides: Any) -> ControlPlaneConfig.Memory:
     return ControlPlaneConfig.Memory(**values)
 
 
-def contract(openapi_version: str = "0.10.0", missing: set[str] | None = None) -> dict[str, Any]:
+def contract(info_version: str = "0.10.0", missing: set[str] | None = None) -> dict[str, Any]:
     required_paths = {
         "/v1/default/banks/{bank_id}/memories/recall",
         "/v1/default/banks/{bank_id}/memories",
@@ -53,9 +53,21 @@ def contract(openapi_version: str = "0.10.0", missing: set[str] | None = None) -
         "/v1/default/banks/{bank_id}/documents",
     }
     return {
-        "openapi": openapi_version,
+        "openapi": "3.1.0",
+        "info": {"version": info_version},
         "paths": {
-            path: {"post": {}, "get": {}, "delete": {}}
+            path: (
+                {
+                    "get": {
+                        "parameters": [
+                            {"name": name, "in": "query"}
+                            for name in ("q", "tags", "time_field", "window", "page_size", "cursor")
+                        ]
+                    }
+                }
+                if path == "/v1/default/banks/{bank_id}/documents"
+                else {"post": {}, "get": {}, "delete": {}}
+            )
             for path in required_paths
             if path not in (missing or set())
         },

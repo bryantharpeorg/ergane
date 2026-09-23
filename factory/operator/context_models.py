@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 
 
@@ -51,6 +51,7 @@ class ProjectIdentity:
     project_id: str
     target_reference: str
     runtime_reference: str
+    operator_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +113,8 @@ class ContextRevision:
     verification_label: str
     source_identity: str
     is_authority: bool
+    operator_id: str = ""
+    project_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,3 +174,6 @@ class WorkingBrief:
     truncated_sections: list[str]
     omitted_sections: list[str]
     bytes_used: int
+    scope_headers: dict[str, str]
+    correction_headers: dict[str, object]
+    authority_headers: dict[str, object]

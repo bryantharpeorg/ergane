@@ -13,6 +13,7 @@ import httpx
 from factory.controlplane.config import ControlPlaneConfig
 
 
+OPENAPI_DIALECT = "3.1.0"
 API_VERSION = "0.10.0"
 DEFAULT_RECALL_TOKENS = 2_048
 MAX_RECALL_BYTES = 256 * 1024
@@ -48,6 +49,7 @@ class MemoryRetainConflict(MemoryFailure):
 
 @dataclass(frozen=True, slots=True)
 class MemoryContract:
+    openapi_dialect: str
     api_version: str
     paths: frozenset[str]
 
@@ -103,16 +105,6 @@ class MemoryDocument:
     bank: str
 
 
-@dataclass(frozen=True, slots=True)
-class MemoryDocument:
-    document_id: str
-    revision_id: str
-    logical_key: str
-    text: str
-    metadata: dict[str, Any]
-    bank: str
-
-
 def required_paths() -> tuple[str, ...]:
     return (
         "/v1/default/banks/{bank_id}/memories/recall",
@@ -121,6 +113,20 @@ def required_paths() -> tuple[str, ...]:
         "/v1/default/banks/{bank_id}/documents/{document_id}",
         "/v1/default/banks/{bank_id}/documents",
     )
+
+
+def required_methods() -> dict[str, set[str]]:
+    return {
+        "/v1/default/banks/{bank_id}/memories/recall": {"POST"},
+        "/v1/default/banks/{bank_id}/memories": {"POST"},
+        "/v1/default/banks/{bank_id}/operations/{operation_id}": {"GET"},
+        "/v1/default/banks/{bank_id}/documents/{document_id}": {"GET", "DELETE"},
+        "/v1/default/banks/{bank_id}/documents": {"GET"},
+    }
+
+
+def required_document_filters() -> frozenset[str]:
+    return frozenset({"q", "tags", "time_field", "window", "page_size", "cursor"})
 
 
 def request_digest(payload: Mapping[str, Any]) -> str:
@@ -184,6 +190,7 @@ class HindsightMemoryAdapter:
         path: str,
         *,
         json_body: Mapping[str, Any] | None = None,
+        params: Mapping[str, Any] | None = None,
     ) -> httpx.Response:
         if self._contract is None and path != "/openapi.json":
             raise MemoryFailure("schema", "memory service is not qualified")
@@ -199,6 +206,7 @@ class HindsightMemoryAdapter:
                     method,
                     path,
                     json=json_body,
+                    params=params,
                     headers=headers,
                     timeout=self.config.timeout_s,
                 )
@@ -221,20 +229,53 @@ class HindsightMemoryAdapter:
             data = response.json()
         except ValueError as error:
             raise _failure("schema", f"OpenAPI is not JSON: {error}") from None
-        version = data.get("openapi")
+        dialect = data.get("openapi")
+        if dialect != OPENAPI_DIALECT:
+            raise MemoryFailure(
+                "schema",
+                f"OpenAPI dialect {dialect!r} is unsupported; required dialect is {OPENAPI_DIALECT!r}",
+                api_version=str(data.get("info", {}).get("version"))
+                if isinstance(data.get("info"), Mapping)
+                else None,
+            )
+        info = data.get("info")
+        version = info.get("version") if isinstance(info, Mapping) else None
         if version != API_VERSION:
             raise MemoryFailure(
                 "schema",
-                f"Hindsight API {version!r} is unsupported; required API is {API_VERSION!r}",
+                f"Hindsight version {version!r} is unsupported; required version is {API_VERSION!r}",
                 api_version=version if isinstance(version, str) else None,
             )
         paths = data.get("paths")
         if not isinstance(paths, Mapping):
             raise _failure("schema", "OpenAPI declares no paths")
-        missing = sorted(self.required_paths - set(paths))
-        if missing:
-            raise _failure("schema", "OpenAPI is missing required operations: " + ", ".join(missing))
-        self._contract = MemoryContract(API_VERSION, self.required_paths)
+        missing_paths = sorted(self.required_paths - set(paths))
+        if missing_paths:
+            raise _failure("schema", "OpenAPI is missing required operations: " + ", ".join(missing_paths))
+        missing_methods: list[str] = []
+        for path, methods in required_methods().items():
+            operation = paths.get(path)
+            if not isinstance(operation, Mapping):
+                missing_methods.append(f"{path}")
+                continue
+            for method in methods:
+                if method.lower() not in operation:
+                    missing_methods.append(f"{method} {path}")
+        if missing_methods:
+            raise _failure("schema", "OpenAPI is missing required methods: " + ", ".join(missing_methods))
+        document_path = "/v1/default/banks/{bank_id}/documents"
+        declared_filters = {
+            parameter.get("name")
+            for parameter in paths.get(document_path, {}).get("get", {}).get("parameters", [])
+            if isinstance(parameter, Mapping) and parameter.get("in") == "query"
+        }
+        missing_filters = sorted(required_document_filters() - declared_filters)
+        if missing_filters:
+            raise _failure(
+                "schema", "document listing is missing filter/pagination parameters: "
+                + ", ".join(missing_filters)
+            )
+        self._contract = MemoryContract(OPENAPI_DIALECT, API_VERSION, self.required_paths)
         return self._contract
 
     def _bank_path(self, bank: str, suffix: str) -> str:
@@ -252,6 +293,7 @@ class HindsightMemoryAdapter:
         max_tokens: int = DEFAULT_RECALL_TOKENS,
     ) -> MemoryRecallResult:
         await self._ensure_contract()
+        max_tokens = min(max_tokens, DEFAULT_RECALL_TOKENS)
         payload: dict[str, Any] = {"tag_mode": "all", "max_tokens": max_tokens}
         payload["entries"] = entries
         payload["expand"] = []
@@ -292,7 +334,21 @@ class HindsightMemoryAdapter:
             raise _failure("scope", "recall result has no metadata mapping")
         if metadata.get("bank") != bank or response.get("metadata", {}).get("bank") != bank:
             raise _failure("scope", f"recall evidence names bank {metadata.get('bank')!r}, not {bank!r}")
-        for field_name in ("operator_id", "project_id", "scope", "revision_id"):
+        expected_scope = "personal" if bank == self.config.personal_bank else "project"
+        identity_fields = {
+            "operator_id": self.config.operator_id,
+            "project_id": self.config.project_id,
+            "scope": expected_scope,
+            "bank": bank,
+        }
+        for field_name, expected in identity_fields.items():
+            if metadata.get(field_name) != expected:
+                raise _failure(
+                    "scope",
+                    f"recall result {field_name} is {metadata.get(field_name)!r}, "
+                    f"not declared {expected!r}",
+                )
+        for field_name in ("revision_id",):
             if not metadata.get(field_name):
                 raise _failure("scope", f"recall result is missing {field_name}")
         if not raw.get("document_id"):
@@ -359,7 +415,9 @@ class HindsightMemoryAdapter:
             raise MemoryRetainConflict(str(body["operation_id"]))
         status = str(data.get("status") or "pending")
         if wait_for_completion and status not in {"completed", "failed", "cancelled", "not_found"}:
-            completed = await self.poll_operation(returned, bank=bank)
+            completed = await self.poll_operation(
+                returned, bank=bank, deadline_s=MAX_OPERATION_SECONDS
+            )
             status = completed.status
         return RetainOutcome(
             returned, str(body["document_id"]), digest, status, data.get("usage") or {}
@@ -415,7 +473,9 @@ class HindsightMemoryAdapter:
         status = str(data.get("status") or "pending")
         if status not in {"completed", "failed", "cancelled", "not_found"}:
             completed = await self.poll_operation(
-                status and returned, bank=str(payload["metadata"]["bank"])
+                returned,
+                bank=str(payload["metadata"]["bank"]),
+                deadline_s=MAX_OPERATION_SECONDS,
             )
             status = completed.status
         return RetainOutcome(
@@ -437,41 +497,66 @@ class HindsightMemoryAdapter:
             raise _failure("auth", "document deletion was not authorized")
         raise _failure("service", f"document deletion returned HTTP {response.status_code}")
 
-    async def poll_operation(self, operation_id: str, *, bank: str | None = None) -> OperationStatus:
+    async def poll_operation(
+        self,
+        operation_id: str,
+        *,
+        bank: str | None = None,
+        deadline_s: float | None = None,
+    ) -> OperationStatus:
         await self._ensure_contract()
         scoped_bank = bank or self.config.personal_bank
-        deadline = 30.0
-        waited = 0.0
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + (
+            MAX_OPERATION_SECONDS if deadline_s is None else deadline_s
+        )
+        delay = 0.01
         while True:
             response = await self._request(
                 "GET", self._bank_path(scoped_bank, f"operations/{operation_id}")
             )
+            if response.status_code != 200:
+                if response.status_code in {401, 403}:
+                    raise _failure("auth", "operation status was not authorized")
+                raise _failure("service", f"operation status returned HTTP {response.status_code}")
             data = response.json()
             status = str(data.get("status") or "")
             if status:
                 return OperationStatus(operation_id, status, data.get("document_id"))
-            waited += MAX_POLL_SECONDS
-            if waited >= deadline:
+            if loop.time() >= deadline:
                 raise MemoryFailure("timeout", "retain completion deadline expired")
-            await asyncio.sleep(0.01)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, MAX_POLL_SECONDS)
 
-    async def list_documents(self, bank: str, *, max_pages: int = 20) -> list[dict[str, Any]]:
+    async def list_documents(
+        self,
+        bank: str,
+        *,
+        max_pages: int = 20,
+        time_field: str | None = None,
+        window: Mapping[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         await self._ensure_contract()
         results: list[dict[str, Any]] = []
         cursor: str | None = None
         for _ in range(max_pages):
             path = self._bank_path(bank, "documents")
+            params: dict[str, Any] = {"page_size": 100}
             if cursor:
-                path += f"?page_size=100&cursor={cursor}"
-            else:
-                path += "?page_size=100"
-            response = await self._request("GET", path)
+                params["cursor"] = cursor
+            if time_field is not None:
+                params["time_field"] = time_field
+            if window is not None:
+                params["window"] = json.dumps(window, sort_keys=True, separators=(",", ":"))
+            response = await self._request("GET", path, params=params)
             if response.status_code != 200:
                 if response.status_code in {401, 403}:
                     raise _failure("auth", "document list was not authorized")
                 raise _failure("service", f"document list returned HTTP {response.status_code}")
             page = response.json()
             results.extend(page.get("results", []))
+            if len(results) > 2_000:
+                raise _failure("service", "document pagination exceeds 2000 entries")
             cursor = (page.get("page") or {}).get("next")
             if not cursor:
                 return results

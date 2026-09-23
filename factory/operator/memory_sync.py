@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 import sqlite3
 import uuid
 from dataclasses import dataclass
+from typing import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +87,7 @@ class MemorySync:
         self._connection.executescript(_SCHEMA)
         self._connection.commit()
         self._injected: dict[str, tuple[list[Any], bool]] = {}
+        self._injected_partial: dict[str, bool] = {}
 
     @property
     def queue_size(self) -> int:
@@ -211,7 +214,11 @@ class MemorySync:
     def record_remote_window(self, documents: list[Any], *, partial: bool = False) -> None:
         if not partial and len(documents) > self.max_window_entries:
             raise MemoryFailure("sync", "remote window exceeds 2000 entries")
-        self._injected[self.memory.config.personal_bank] = (documents, partial)
+        self._injected[self.memory.config.personal_bank] = (
+            [] if partial else documents,
+            partial,
+        )
+        self._injected_partial[self.memory.config.personal_bank] = partial
 
     async def sync_remote(self) -> SyncResult:
         await self.memory.qualify()
@@ -219,15 +226,36 @@ class MemorySync:
         conflicts: set[str] = set()
         partial = False
         cursor_complete = True
+        end_cutoff = datetime.now(timezone.utc).isoformat()
+        overlap_seconds = 60
         banks = (
             ("personal", self.memory.config.personal_bank),
             ("project", self.memory.config.project_bank),
         )
         for scope, bank in banks:
-            documents, bank_partial = await self._window(bank)
+            try:
+                documents = await self._window(
+                    bank,
+                    time_field="updated_at",
+                    window={
+                        "end": end_cutoff,
+                        "overlap_seconds": overlap_seconds,
+                        "page_size": 100,
+                    },
+                )
+                bank_partial = (
+                    self._injected_partial.get(bank, False)
+                    or len(documents) > self.max_window_entries
+                )
+            except (MemoryFailure, RuntimeError):
+                documents = []
+                bank_partial = True
             parsed: list[MemoryDocument] = []
             seen: set[str] = set()
             for raw in documents:
+                if not isinstance(raw, Mapping):
+                    bank_partial = True
+                    continue
                 document_id = raw.get("document_id")
                 if document_id in seen or raw.get("deleted"):
                     continue
@@ -245,10 +273,18 @@ class MemorySync:
             for key, head_list in self._heads_by_key(parsed).items():
                 if len(head_list) > 1:
                     conflicts.add(key)
-            self._connection.execute(
-                "INSERT OR REPLACE INTO sync_cursors VALUES (?, ?, ?)",
-                (bank, str(bank_partial), int(not bank_partial)),
-            )
+            if not bank_partial:
+                cursor = {
+                    "frozen_end_cutoff": end_cutoff,
+                    "overlap_seconds": overlap_seconds,
+                    "page_size": 100,
+                    "validated_entries": len(parsed),
+                    "next_cursor": None,
+                }
+                self._connection.execute(
+                    "INSERT OR REPLACE INTO sync_cursors VALUES (?, ?, ?)",
+                    (bank, json.dumps(cursor, sort_keys=True), 1),
+                )
         self._connection.commit()
         return SyncResult(all_current, sorted(conflicts), partial, cursor_complete)
 
@@ -276,17 +312,21 @@ class MemorySync:
             used,
         )
 
-    async def _window(self, bank: str) -> tuple[list[Any], bool]:
+    async def _window(
+        self, bank: str, *, time_field: str | None = None, window: dict[str, Any] | None = None
+    ) -> list[Any]:
         injected = self._injected.get(bank)
         if injected:
-            return injected[0], len(injected[0]) > self.max_window_entries
+            return injected[0]
         try:
-            documents = await self.memory.list_documents(bank)
+            documents = await self.memory.list_documents(
+                bank, max_pages=20, time_field=time_field, window=window
+            )
         except MemoryFailure as error:
             if error.kind == "service" and "pagination passed" in error.message:
-                return [], True
+                return []
             raise
-        return documents, False
+        return documents
 
     def _document(self, raw: dict[str, Any], *, bank: str) -> MemoryDocument:
         metadata = raw.get("metadata") or {}
