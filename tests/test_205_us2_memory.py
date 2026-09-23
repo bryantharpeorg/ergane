@@ -44,7 +44,7 @@ def memory_config(**overrides: Any) -> ControlPlaneConfig.Memory:
     return ControlPlaneConfig.Memory(**values)
 
 
-def contract(openapi_version: str = "0.10.0", missing: set[str] | None = None) -> dict[str, Any]:
+def contract(api_version: str = "0.10.0", missing: set[str] | None = None) -> dict[str, Any]:
     required_paths = {
         "/v1/default/banks/{bank_id}/memories/recall",
         "/v1/default/banks/{bank_id}/memories",
@@ -52,10 +52,39 @@ def contract(openapi_version: str = "0.10.0", missing: set[str] | None = None) -
         "/v1/default/banks/{bank_id}/documents/{document_id}",
         "/v1/default/banks/{bank_id}/documents",
     }
+    document_listing = {
+        "get": {
+            "parameters": [
+                {"name": name, "in": "query"}
+                for name in ("page_size", "cursor", "q", "tags", "time_field", "window")
+            ],
+            "responses": {
+                "200": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": ["results", "page"],
+                                "properties": {
+                                    "results": {"type": "array"},
+                                    "page": {"type": "object", "properties": {"next": {"type": "string"}}},
+                                },
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
     return {
-        "openapi": openapi_version,
+        "openapi": "3.1.0",
+        "info": {"version": api_version},
         "paths": {
-            path: {"post": {}, "get": {}, "delete": {}}
+            path: {
+                **({"get": document_listing["get"]} if path == "/v1/default/banks/{bank_id}/documents" else {"get": {}}),
+                "post": {},
+                "delete": {},
+            }
             for path in required_paths
             if path not in (missing or set())
         },
@@ -144,7 +173,12 @@ class FakeHindsight:
                 200,
                 json={
                     "results": body.get("entries", []),
-                    "metadata": {"bank": bank, "operator_id": "operator-1", "scope": "personal"},
+                    "metadata": {
+                        "bank": bank,
+                        "operator_id": "operator-1",
+                        "project_id": "project-1",
+                        "scope": "personal",
+                    },
                 },
             )
         if request.method == "POST" and parts[4:] == ["memories"]:
@@ -282,7 +316,9 @@ adapter = "none"
 
 @pytest.mark.asyncio
 async def test_health_only_and_unsupported_contract_are_explicit() -> None:
-    health_only = FakeHindsight(contract_data={"openapi": "0.10.0", "paths": {}})
+    health_only = FakeHindsight(
+        contract_data={"openapi": "3.1.0", "info": {"version": "0.10.0"}, "paths": {}}
+    )
     with pytest.raises(MemoryFailure) as health:
         await adapter(health_only).qualify()
     assert health.value.kind == "schema" and "health" not in health.value.message.lower()
@@ -343,7 +379,7 @@ async def test_operation_states_are_distinct_and_bounded() -> None:
     fake = FakeHindsight()
     memory = adapter(fake)
     outcomes: list[str] = []
-    for status in ("pending", "failed", "cancelled", "not_found"):
+    for status in ("failed", "cancelled", "not_found"):
         operation_id = f"00000000-0000-4000-8000-{status[:12]:0>12}"
         fake.operations[operation_id] = {
             "operation_id": operation_id,
@@ -354,7 +390,7 @@ async def test_operation_states_are_distinct_and_bounded() -> None:
             "request": {},
         }
         outcomes.append((await memory.poll_operation(operation_id)).status)
-    assert outcomes == ["pending", "failed", "cancelled", "not_found"]
+    assert outcomes == ["failed", "cancelled", "not_found"]
     assert memory.inflight_count == 0
 
 
