@@ -103,6 +103,7 @@ it (SC-001), and what makes `pause` durable without a line of persistence code
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import sys
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
@@ -721,6 +722,10 @@ class EpicInput:
     #: 195-US4: the same versioned requirements both dispatch paths freeze.
     #: Absent is a legacy payload and preserves its history exactly.
     builder_requirements: dict[str, Any] | None = None
+    #: 195-US5: the frozen scorer policy for new executions. Absent is a legacy
+    #: payload; a non-null payload is enriched with the exact candidate, job,
+    #: invocation and routing at each scoring command boundary.
+    scoring_requirements: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -1013,6 +1018,7 @@ class EpicWorkflow:
         #: non-landing account-execution cell. False is every other target.
         self._account_execution_allowed: bool = False
         self._subscription_judging = False
+        self._scoring_requirements: dict[str, Any] | None = None
         #: 118-US2 (FR-007): the target repository this epic builds against, so
         #: the status reader can resolve the landing branch's *current* head
         #: against the declared repo rather than against whatever directory the
@@ -1270,6 +1276,11 @@ class EpicWorkflow:
         self._subscription_judging = (
             workflow.patched("subscription-backed-judge")
             and effective_route(judge.route, judge.agent) == ROUTE_SUBSCRIPTION
+        )
+        self._scoring_requirements = (
+            request.scoring_requirements
+            if workflow.patched("scorer-readiness-v1")
+            else None
         )
         if self._subscription_judging and profile.visibility.lower() != "private":
             raise ApplicationError(
@@ -3896,6 +3907,36 @@ class EpicWorkflow:
                 "timeout_s": judge.timeout_s,
             } if self._subscription_judging else {}),
         )
+        if self._scoring_requirements is not None:
+            route = (
+                effective_route(judge.route, judge.agent)
+                if workflow.patched("judge-scoring-boundary")
+                else "gateway"
+            )
+            backend = (
+                "codex-subscription"
+                if self._subscription_judging
+                else (JUDGE_SCORING_BACKEND if workflow.patched("judge-scoring-boundary") else "")
+            )
+            scoring_input = replace(
+                scoring_input,
+                target=request.graph.target_repo,
+                candidate_fingerprint=hashlib.sha256(diff_text.encode("utf-8")).hexdigest(),
+                scoring_requirements={
+                    **self._scoring_requirements,
+                    "candidate_fingerprint": hashlib.sha256(
+                        diff_text.encode("utf-8")
+                    ).hexdigest(),
+                    "criteria_fingerprint": criteria.source_sha256,
+                    "scoring_job_id": scoring_input.scoring_job_id,
+                    "invocation_id": scoring_input.invocation_id,
+                    "route": route,
+                    "backend": backend,
+                    "model_alias": judge.model_alias,
+                    "reasoning_effort": judge.reasoning_effort,
+                    "diff_bound": request.diff_refusal_bytes,
+                },
+            )
         try:
             if not self._subscription_judging:
                 return await workflow.execute_activity(
