@@ -8,6 +8,7 @@ import uuid
 from dataclasses import asdict
 from pathlib import Path
 from typing import Callable
+from factory.operator.context_models import encode_utf8_chunks
 
 from factory.operator.context_models import (
     CaptureConflictError,
@@ -40,7 +41,12 @@ CREATE TABLE IF NOT EXISTS messages (
   role TEXT NOT NULL, chunks TEXT NOT NULL, provenance TEXT NOT NULL,
   status TEXT NOT NULL, source_complete INTEGER NOT NULL
 );
-CREATE UNIQUE INDEX IF NOT EXISTS messages_identity ON messages(source_id, json_extract(provenance, '$.session_uuid'));
+CREATE UNIQUE INDEX IF NOT EXISTS messages_identity ON messages(
+  source_id, sequence, json_extract(provenance, '$.operator_id'),
+  json_extract(provenance, '$.project_id'), json_extract(provenance, '$.host_id'),
+  json_extract(provenance, '$.session_uuid'), json_extract(provenance, '$.provider'),
+  json_extract(provenance, '$.native_session_id'), json_extract(provenance, '$.generation')
+);
 CREATE TABLE IF NOT EXISTS revisions (
   revision_id TEXT PRIMARY KEY, logical_key TEXT NOT NULL, parents TEXT NOT NULL,
   scope TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL, evidence TEXT NOT NULL,
@@ -49,14 +55,26 @@ CREATE TABLE IF NOT EXISTS revisions (
 );
 CREATE TABLE IF NOT EXISTS tombstones (
   operator_id TEXT NOT NULL, project_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
-  deletion_generation INTEGER NOT NULL, content TEXT NOT NULL, PRIMARY KEY (operator_id, project_id, conversation_id)
+  deletion_generation INTEGER NOT NULL, content TEXT NOT NULL,
+  PRIMARY KEY (operator_id, project_id, conversation_id, deletion_generation)
 );
 CREATE TABLE IF NOT EXISTS retain_queue (
   operation_id TEXT PRIMARY KEY, revision_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS retain_queue_conversations (
+  operation_id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, project_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tombstone_acknowledgements (
   managed_store TEXT NOT NULL, operator_id TEXT NOT NULL, project_id TEXT NOT NULL,
-  conversation_id TEXT NOT NULL, PRIMARY KEY (managed_store, operator_id, project_id, conversation_id)
+  conversation_id TEXT NOT NULL, deletion_generation INTEGER NOT NULL,
+  PRIMARY KEY (
+    managed_store, operator_id, project_id, conversation_id, deletion_generation
+  )
+);
+CREATE TABLE IF NOT EXISTS revision_conversations (
+  revision_id TEXT PRIMARY KEY, operator_id TEXT NOT NULL, project_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL
 );
 """
 
@@ -134,13 +152,12 @@ class ContextStore:
             capture_status,
         )
         self._remember_identities(session, project)
-        chunks = tuple(
-            MessageChunk(index, content[offset : offset + 16_384])
-            for index, offset in enumerate(range(0, len(content), 16_384))
-        )
+        chunks = encode_utf8_chunks(content)
         payload = json.dumps([chunk.text for chunk in chunks], separators=(",", ":"))
         message_id = hashlib.sha256(
-            f"{session.session_uuid}\0{session.provider}\0{session.native_session_id}\0{source_id}\0{sequence}".encode()
+            f"{session.operator_id}\0{session.project_id}\0{session.host_id}\0{session.boot_id}\0"
+            f"{session.session_uuid}\0{session.provider}\0{session.native_session_id}\0"
+            f"{session.generation}\0{source_id}\0{sequence}".encode()
         ).hexdigest()
         row = (
             message_id,
@@ -186,8 +203,25 @@ class ContextStore:
                     self._record_unsaved(row)
                 except (OSError, sqlite3.OperationalError):
                     pass
-                return CaptureOutcome(False, CaptureStatus.UNSAVED, message_id, self.get_visible(session.project_id, session.host_id, source_id))
-        message = self.get_visible(session.project_id, session.host_id, source_id)
+                message = self.get_visible(
+                    session.project_id,
+                    session.host_id,
+                    source_id,
+                    operator_id=session.operator_id,
+                    session_uuid=session.session_uuid,
+                    provider=session.provider,
+                    native_session_id=session.native_session_id,
+                )
+                return CaptureOutcome(False, CaptureStatus.UNSAVED, message_id, message)
+        message = self.get_visible(
+            session.project_id,
+            session.host_id,
+            source_id,
+            operator_id=session.operator_id,
+            session_uuid=session.session_uuid,
+            provider=session.provider,
+            native_session_id=session.native_session_id,
+        )
         return CaptureOutcome(True, capture_status, message_id, message)
 
     @staticmethod
@@ -209,16 +243,32 @@ class ContextStore:
                 (session.session_uuid, json.dumps(asdict(session))),
             )
 
-    def acknowledge_tombstone(self, managed_store: str, conversation_id: str) -> bool:
+    def acknowledge_tombstone(
+        self,
+        managed_store: str,
+        conversation_id: str,
+        *,
+        operator_id: str,
+        project_id: str,
+        deletion_generation: int,
+    ) -> bool:
         row = self._connection.execute(
-            "SELECT * FROM tombstones WHERE conversation_id=?", (conversation_id,)
+            "SELECT * FROM tombstones WHERE conversation_id=? AND operator_id=? "
+            "AND project_id=? AND deletion_generation=?",
+            (conversation_id, operator_id, project_id, deletion_generation),
         ).fetchone()
         if not row:
             return False
         with self._connection:
             cursor = self._connection.execute(
-                "INSERT OR IGNORE INTO tombstone_acknowledgements VALUES (?, ?, ?, ?)",
-                (managed_store, row["operator_id"], row["project_id"], conversation_id),
+                "INSERT OR IGNORE INTO tombstone_acknowledgements VALUES (?, ?, ?, ?, ?)",
+                (
+                    managed_store,
+                    row["operator_id"],
+                    row["project_id"],
+                    conversation_id,
+                    deletion_generation,
+                ),
             )
         return cursor.rowcount == 1
 
@@ -273,11 +323,38 @@ class ContextStore:
                 return tombstone
         return None
 
-    def get_visible(self, project_id: str, host_id: str, source_id: str) -> VisibleMessage:
+    def get_visible(
+        self,
+        project_id: str,
+        host_id: str,
+        source_id: str,
+        *,
+        operator_id: str,
+        session_uuid: str | None = None,
+        provider: str | None = None,
+        native_session_id: str | None = None,
+    ) -> VisibleMessage:
         rows = self._connection.execute(
             "SELECT * FROM messages WHERE source_id=? AND json_extract(provenance, '$.project_id')=? "
-            "AND json_extract(provenance, '$.host_id')=? ORDER BY sequence DESC",
-            (source_id, project_id, host_id),
+            "AND json_extract(provenance, '$.host_id')=? "
+            "AND (? IS NULL OR json_extract(provenance, '$.operator_id')=?) "
+            "AND (? IS NULL OR json_extract(provenance, '$.session_uuid')=?) "
+            "AND (? IS NULL OR json_extract(provenance, '$.provider')=?) "
+            "AND (? IS NULL OR json_extract(provenance, '$.native_session_id')=?) "
+            "ORDER BY sequence DESC",
+            (
+                source_id,
+                project_id,
+                host_id,
+                operator_id,
+                operator_id,
+                session_uuid,
+                session_uuid,
+                provider,
+                provider,
+                native_session_id,
+                native_session_id,
+            ),
         ).fetchall()
         if not rows:
             raise KeyError((project_id, host_id, source_id))
@@ -286,10 +363,12 @@ class ContextStore:
     def page_visible(
         self,
         *,
-        project_id: str | None = None,
+        project_id: str,
         host_id: str | None = None,
         session_uuid: str | None = None,
         provider: str | None = None,
+        operator_id: str,
+        native_session_id: str | None = None,
         older_than: int | None = None,
         limit: int = 100,
         max_bytes: int = 256 * 1024,
@@ -301,6 +380,8 @@ class ContextStore:
             ("$.host_id", host_id),
             ("$.session_uuid", session_uuid),
             ("$.provider", provider),
+            ("$.operator_id", operator_id),
+            ("$.native_session_id", native_session_id),
         ):
             if expression is not None:
                 clauses.append(f"json_extract(provenance, '{column}')=?")
@@ -309,6 +390,8 @@ class ContextStore:
             clauses.append("sequence < ?")
             values.append(older_than)
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        limit = max(0, min(limit, 100))
+        max_bytes = max(0, min(max_bytes, 256 * 1024))
         rows = self._connection.execute(
             f"SELECT * FROM messages {where} ORDER BY sequence DESC LIMIT ?",
             [*values, min(limit + 1, 101)],
@@ -330,7 +413,7 @@ class ContextStore:
                 break
             messages.append(message)
             used += size
-        return VisiblePage(messages, used, len(messages) < len(rows) or len(rows) == 200)
+        return VisiblePage(messages, used, len(messages) < len(rows))
 
     def _message(self, row: sqlite3.Row) -> VisibleMessage:
         provenance_data = json.loads(row["provenance"])
@@ -363,22 +446,50 @@ class ContextStore:
         verification_label: str = "unverified",
         is_authority: bool = False,
         revision_id: str | None = None,
+        operator_id: str | None = None,
+        conversation_id: str | None = None,
     ) -> ContextRevision:
         if scope is ContextScope.PERSONAL and not isinstance(identity, OperatorIdentity):
             raise ValueError("personal context requires operator identity")
         if scope is ContextScope.PROJECT and not isinstance(identity, ProjectIdentity):
             raise ValueError("project context requires project identity")
+        resolved_operator_id = (
+            identity.operator_id if isinstance(identity, OperatorIdentity) else operator_id
+        )
+        project_id = identity.project_id if isinstance(identity, ProjectIdentity) else ""
+        if scope is ContextScope.PROJECT and not resolved_operator_id:
+            raise ValueError("project context requires an explicit operator identity")
         parents = tuple(parent_revisions or [])
         for parent in parents:
-            if not self._connection.execute(
-                "SELECT 1 FROM revisions WHERE revision_id=?", (parent,)
-            ).fetchone():
+            existing = self._connection.execute(
+                "SELECT scope, operator_id, project_id FROM revisions WHERE revision_id=?",
+                (parent,),
+            ).fetchone()
+            if not existing:
                 raise ValueError(f"unknown parent revision: {parent}")
-        operator_id = identity.operator_id if isinstance(identity, OperatorIdentity) else ""
-        project_id = identity.project_id if isinstance(identity, ProjectIdentity) else ""
-        revision_id = revision_id or hashlib.sha256(
-            f"{logical_key}\0{scope.value}\0{text}\0{''.join(parents)}\0{revision_id}".encode()
-        ).hexdigest()
+            if (
+                existing["scope"] != scope.value
+                or existing["operator_id"] != resolved_operator_id
+                or existing["project_id"] != project_id
+            ):
+                raise ValueError("parent revision belongs to a different scope")
+        if revision_id is None:
+            revision_identity = {
+                "evidence_references": evidence_references,
+                "is_authority": is_authority,
+                "kind": kind.value,
+                "logical_key": logical_key,
+                "operator_id": resolved_operator_id,
+                "parents": list(parents),
+                "project_id": project_id,
+                "scope": scope.value,
+                "source_identity": source_identity,
+                "text": text,
+                "verification_label": verification_label,
+            }
+            revision_id = hashlib.sha256(
+                json.dumps(revision_identity, separators=(",", ":"), sort_keys=True).encode()
+            ).hexdigest()
         revision = ContextRevision(
             revision_id,
             logical_key,
@@ -405,31 +516,86 @@ class ContextStore:
                     verification_label,
                     source_identity,
                     int(is_authority),
-                    operator_id,
+                    resolved_operator_id,
                     project_id,
                 ),
             )
+            if conversation_id is not None:
+                self._connection.execute(
+                    "INSERT OR IGNORE INTO revision_conversations VALUES (?, ?, ?, ?)",
+                    (
+                        revision.revision_id,
+                        resolved_operator_id or "",
+                        project_id,
+                        conversation_id,
+                    ),
+                )
         return revision
 
-    def _heads(self, logical_key: str) -> list[ContextRevision]:
+    def _heads(
+        self,
+        logical_key: str,
+        *,
+        operator_id: str | None = None,
+        project_id: str | None = None,
+    ) -> list[ContextRevision]:
         rows = self._connection.execute(
-            "SELECT * FROM revisions WHERE logical_key=? ORDER BY revision_id", (logical_key,)
+            "SELECT * FROM revisions WHERE logical_key=? AND "
+            "((scope='personal' AND operator_id=?) OR "
+            "(scope='project' AND project_id=? AND (? IS NULL OR operator_id=?))) "
+            "ORDER BY revision_id",
+            (logical_key, operator_id, project_id, operator_id, operator_id),
         ).fetchall()
         revisions = [self._revision(row) for row in rows]
         child_ids = {parent for revision in revisions for parent in revision.parents}
         return [revision for revision in revisions if revision.revision_id not in child_ids]
 
-    def _all_revisions(self) -> list[ContextRevision]:
-        return [self._revision(row) for row in self._connection.execute("SELECT * FROM revisions").fetchall()]
+    def _all_revisions(
+        self,
+        *,
+        operator_id: str | None = None,
+        project_id: str | None = None,
+    ) -> list[ContextRevision]:
+        if operator_id is None and project_id is None:
+            rows = self._connection.execute("SELECT * FROM revisions ORDER BY logical_key, revision_id")
+        else:
+            rows = self._connection.execute(
+                "SELECT * FROM revisions WHERE "
+                "(scope='personal' AND operator_id=?) OR "
+                "(scope='project' AND project_id=? AND (? IS NULL OR operator_id=?)) "
+                "ORDER BY logical_key, revision_id",
+                (operator_id, project_id, operator_id, operator_id),
+            )
+        return [self._revision(row) for row in rows]
 
-    def _revisions_for_brief(self, limit: int) -> list[ContextRevision]:
+    def _revisions_for_brief(
+        self,
+        limit: int,
+        *,
+        operator_id: str | None = None,
+        project_id: str | None = None,
+    ) -> list[ContextRevision]:
         selected: list[ContextRevision] = []
         seen: set[str] = set()
+        if operator_id is None and project_id is None:
+            scope_where = "1=1"
+            values: tuple[object, ...] = ()
+        else:
+            scope_where = (
+                "(scope='personal' AND operator_id=?) OR "
+                "(scope='project' AND project_id=? AND (? IS NULL OR operator_id=?))"
+            )
+            values = (operator_id, project_id, operator_id, operator_id)
         for row in self._connection.execute(
-            "SELECT * FROM revisions ORDER BY logical_key, revision_id"
+            f"SELECT * FROM revisions WHERE {scope_where} ORDER BY logical_key, revision_id",
+            values,
         ).fetchall():
             revision = self._revision(row)
-            heads = self._heads(revision.logical_key)
+            heads = self._heads(
+                revision.logical_key,
+                operator_id=operator_id,
+                project_id=project_id,
+            )
             if len(heads) == 1:
                 if heads[0].revision_id not in seen:
                     selected.append(heads[0])
@@ -452,12 +618,24 @@ class ContextStore:
             bool(row["is_authority"]),
         )
 
-    def queue_retain(self, revision_id: str) -> QueuedRetain:
+    def queue_retain(
+        self,
+        revision_id: str,
+        *,
+        operator_id: str | None = None,
+        project_id: str | None = None,
+        conversation_id: str | None = None,
+    ) -> QueuedRetain:
         operation_id = str(uuid.uuid4())
         with self._connection:
             self._connection.execute(
                 "INSERT INTO retain_queue VALUES (?, ?, 'queued')", (operation_id, revision_id)
             )
+            if operator_id is not None and project_id is not None and conversation_id is not None:
+                self._connection.execute(
+                    "INSERT INTO retain_queue_conversations VALUES (?, ?, ?, ?)",
+                    (operation_id, operator_id, project_id, conversation_id),
+                )
         return QueuedRetain(operation_id, revision_id, "queued")
 
     def pending_retains(self) -> list[QueuedRetain]:
@@ -483,27 +661,56 @@ class ContextStore:
         )
         with self._connection:
             self._connection.execute(
-                "INSERT INTO tombstones VALUES (?, ?, ?, ?, '')",
+                "INSERT OR IGNORE INTO tombstones VALUES (?, ?, ?, ?, '')",
                 (operator_id, project_id, conversation_id, deletion_generation),
             )
-            evidence_marker = f"{host_id}:{session_uuid}:{conversation_id}"
             rows = self._connection.execute(
-                "SELECT revision_id FROM revisions WHERE evidence LIKE ?",
-                (f"%{evidence_marker}%",),
+                "SELECT revision_id FROM revision_conversations "
+                "WHERE operator_id=? AND project_id=? AND conversation_id=?",
+                (operator_id, project_id, conversation_id),
             ).fetchall()
-            for row in rows:
+            cancelled: list[str] = []
+            queued_rows = self._connection.execute(
+                "SELECT operation_id FROM retain_queue_conversations "
+                "WHERE operator_id=? AND project_id=? AND conversation_id=?",
+                (operator_id, project_id, conversation_id),
+            ).fetchall()
+            for row in queued_rows:
+                operation_id = row["operation_id"]
+                queued = self._connection.execute(
+                    "SELECT revision_id FROM retain_queue WHERE operation_id=? AND status='queued'",
+                    (operation_id,),
+                ).fetchone()
+                if queued:
+                    cancelled.append(operation_id)
                 self._connection.execute(
-                    "DELETE FROM retain_queue WHERE revision_id=?", (row["revision_id"],)
+                    "UPDATE retain_queue SET status='cancelled' WHERE operation_id=?",
+                    (operation_id,),
                 )
-                self._connection.execute("DELETE FROM revisions WHERE revision_id=?", (row["revision_id"],))
-            self._connection.execute("UPDATE retain_queue SET status='cancelled' WHERE status='queued'")
-            cancelled = [row[0] for row in self._connection.execute(
-                "SELECT operation_id FROM retain_queue WHERE status='cancelled'"
-            ).fetchall()]
+            for row in rows:
+                queued = self._connection.execute(
+                    "SELECT operation_id FROM retain_queue WHERE revision_id=? "
+                    "AND status='queued'",
+                    (row["revision_id"],),
+                ).fetchone()
+                if queued:
+                    cancelled.append(queued["operation_id"])
+                self._connection.execute(
+                    "UPDATE retain_queue SET status='cancelled' "
+                    "WHERE revision_id=? AND status='queued'",
+                    (row["revision_id"],),
+                )
+                self._connection.execute(
+                    "DELETE FROM revision_conversations WHERE revision_id=?",
+                    (row["revision_id"],),
+                )
+                self._connection.execute(
+                    "DELETE FROM revisions WHERE revision_id=?", (row["revision_id"],)
+                )
             self._connection.execute(
-                "DELETE FROM messages WHERE source_id=? AND json_extract(provenance, '$.session_uuid')=? "
+                "DELETE FROM messages WHERE source_id=? AND json_extract(provenance, '$.operator_id')=? "
                 "AND json_extract(provenance, '$.project_id')=?",
-                (conversation_id, session_uuid, project_id),
+                (conversation_id, operator_id, project_id),
             )
         return DeletionStatus(
             True,

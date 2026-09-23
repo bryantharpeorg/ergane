@@ -4,6 +4,24 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 
+def encode_utf8_chunks(content: str) -> tuple["MessageChunk", ...]:
+    """Split UTF-8 text without splitting or losing a complete character."""
+    chunks: list[MessageChunk] = []
+    current: list[str] = []
+    current_bytes = 0
+    for character in content:
+        character_bytes = len(character.encode("utf-8"))
+        if current and current_bytes + character_bytes > 16_384:
+            chunks.append(MessageChunk(len(chunks), "".join(current)))
+            current = []
+            current_bytes = 0
+        current.append(character)
+        current_bytes += character_bytes
+    if current:
+        chunks.append(MessageChunk(len(chunks), "".join(current)))
+    return tuple(chunks)
+
+
 class CaptureStatus(str, Enum):
     RETAINED = "retained"
     PARTIAL = "partial"
@@ -171,3 +189,6 @@ class WorkingBrief:
     truncated_sections: list[str]
     omitted_sections: list[str]
     bytes_used: int
+    scope_headers: tuple[str, ...] = ()
+    correction_headers: tuple[str, ...] = ()
+    authority_mode: str = "reference_only"
