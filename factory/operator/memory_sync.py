@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -84,7 +85,9 @@ class MemorySync:
         self._connection.row_factory = sqlite3.Row
         self._connection.executescript(_SCHEMA)
         self._connection.commit()
-        self._injected: dict[str, tuple[list[Any], bool]] = {}
+        self._injected: dict[
+            str, tuple[list[Any], bool, float | None, float | None]
+        ] = {}
 
     @property
     def queue_size(self) -> int:
@@ -208,13 +211,35 @@ class MemorySync:
             remote_deleted = False
         return MemoryDeletion(document_id, revision_id, True, remote_deleted, "deleted" if remote_deleted else "incomplete")
 
-    def record_remote_window(self, documents: list[Any], *, partial: bool = False) -> None:
+    def record_remote_window(
+        self,
+        documents: list[Any],
+        *,
+        partial: bool = False,
+        bank: str | None = None,
+        start_cutoff: float | None = None,
+        end_cutoff: float | None = None,
+    ) -> None:
         if not partial and len(documents) > self.max_window_entries:
             raise MemoryFailure("sync", "remote window exceeds 2000 entries")
-        self._injected[self.memory.config.personal_bank] = (documents, partial)
+        self._injected[bank or self.memory.config.personal_bank] = (
+            documents,
+            partial,
+            start_cutoff,
+            end_cutoff,
+        )
 
-    async def sync_remote(self) -> SyncResult:
+    async def sync_remote(
+        self,
+        *,
+        start_cutoff: float | None = None,
+        end_cutoff: float | None = None,
+        overlap_s: float = 1.0,
+    ) -> SyncResult:
         await self.memory.qualify()
+        if overlap_s <= 0:
+            raise MemoryFailure("declaration", "sync overlap must be positive")
+        frozen_end = end_cutoff if end_cutoff is not None else time.time() / 1_000_000_000
         all_current: list[str] = []
         conflicts: set[str] = set()
         partial = False
@@ -224,7 +249,25 @@ class MemorySync:
             ("project", self.memory.config.project_bank),
         )
         for scope, bank in banks:
-            documents, bank_partial = await self._window(bank)
+            prior_cursor = self._cursor(bank)
+            injected = self._injected.get(bank)
+            injected_start = injected[2] if injected is not None else None
+            injected_end = injected[3] if injected is not None else None
+            if start_cutoff is not None:
+                overlap_start = start_cutoff
+            elif injected_start is not None:
+                overlap_start = injected_start
+            elif prior_cursor.get("complete") and prior_cursor.get("end_cutoff"):
+                overlap_start = max(0.0, float(prior_cursor["end_cutoff"]) - overlap_s)
+            else:
+                overlap_start = 0.0
+            if injected is not None:
+                documents, bank_partial = injected[0], injected[1]
+            else:
+                documents, bank_partial = await self._window(
+                    bank,
+                    window={"gte": overlap_start, "lt": frozen_end},
+                )
             parsed: list[MemoryDocument] = []
             seen: set[str] = set()
             for raw in documents:
@@ -245,12 +288,58 @@ class MemorySync:
             for key, head_list in self._heads_by_key(parsed).items():
                 if len(head_list) > 1:
                     conflicts.add(key)
-            self._connection.execute(
-                "INSERT OR REPLACE INTO sync_cursors VALUES (?, ?, ?)",
-                (bank, str(bank_partial), int(not bank_partial)),
-            )
+            if bank_partial:
+                if prior_cursor:
+                    self._store_cursor(
+                        bank,
+                        {
+                            **prior_cursor,
+                            "complete": False,
+                            "partial": True,
+                        },
+                    )
+                else:
+                    self._store_cursor(
+                        bank,
+                        {
+                            "start": "",
+                            "overlap_start": "",
+                            "end_cutoff": "",
+                            "complete": False,
+                            "partial": True,
+                        },
+                    )
+            else:
+                self._store_cursor(
+                    bank,
+                    {
+                        "start": overlap_start,
+                        "overlap_start": overlap_start,
+                    "end_cutoff": injected_end if injected_end is not None else frozen_end,
+                        "complete": True,
+                        "partial": False,
+                    },
+                )
         self._connection.commit()
         return SyncResult(all_current, sorted(conflicts), partial, cursor_complete)
+
+    def _cursor(self, bank: str) -> dict[str, Any]:
+        row = self._connection.execute(
+            "SELECT cursor FROM sync_cursors WHERE bank=?", (bank,)
+        ).fetchone()
+        if row is None:
+            return {}
+        try:
+            value = json.loads(row["cursor"])
+            return value if isinstance(value, dict) else {}
+        except (TypeError, ValueError):
+            return {}
+
+    def _store_cursor(self, bank: str, cursor: dict[str, Any]) -> None:
+        self._connection.execute(
+            "INSERT OR REPLACE INTO sync_cursors VALUES (?, ?, ?)",
+            (bank, json.dumps(cursor, sort_keys=True), int(cursor["complete"])),
+        )
 
     async def recall(self) -> Any:
         from factory.operator.memory import MemoryRecallResult
@@ -276,17 +365,48 @@ class MemorySync:
             used,
         )
 
-    async def _window(self, bank: str) -> tuple[list[Any], bool]:
-        injected = self._injected.get(bank)
-        if injected:
-            return injected[0], len(injected[0]) > self.max_window_entries
+    async def _window(
+        self,
+        bank: str,
+        *,
+        window: dict[str, Any],
+    ) -> tuple[list[Any], bool]:
+        if bank in self._injected:
+            documents, partial, _, _ = self._injected[bank]
+            if not partial and len(documents) > self.max_window_entries:
+                raise MemoryFailure("sync", "remote window exceeds 2000 entries")
+            return documents, partial
+        tags = ["scope:personal", f"operator:{self.memory.config.operator_id}"]
+        if bank == self.memory.config.project_bank:
+            tags = [
+                "scope:project",
+                f"operator:{self.memory.config.operator_id}",
+                f"project:{self.memory.config.project_id}",
+            ]
+        documents: list[dict[str, Any]] = []
+        cursor: str | None = None
         try:
-            documents = await self.memory.list_documents(bank)
+            for _ in range(20):
+                page, cursor = await self.memory.list_document_page(
+                    bank,
+                    page_size=100,
+                    cursor=cursor,
+                    tags=tags,
+                    time_field="metadata.updated_at",
+                    window=window,
+                )
+                documents.extend(page)
+                if cursor is None:
+                    return documents, False
         except MemoryFailure as error:
-            if error.kind == "service" and "pagination passed" in error.message:
-                return [], True
-            raise
-        return documents, False
+            if error.kind == "declaration":
+                raise
+            if error.kind in {"timeout", "auth", "schema"} or (
+                error.kind == "service" and "pagination passed" not in error.message
+            ):
+                raise
+            return [], True
+        return [], True
 
     def _document(self, raw: dict[str, Any], *, bank: str) -> MemoryDocument:
         metadata = raw.get("metadata") or {}

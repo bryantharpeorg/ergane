@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Mapping
@@ -14,10 +15,12 @@ from factory.controlplane.config import ControlPlaneConfig
 
 
 API_VERSION = "0.10.0"
+OPENAPI_VERSION = "3.1.0"
 DEFAULT_RECALL_TOKENS = 2_048
 MAX_RECALL_BYTES = 256 * 1024
 MAX_OPERATION_SECONDS = 30.0
 MAX_POLL_SECONDS = 2.0
+TERMINAL_OPERATION_STATUSES = frozenset({"completed", "failed", "cancelled", "not_found"})
 
 
 class MemoryFailure(RuntimeError):
@@ -48,8 +51,9 @@ class MemoryRetainConflict(MemoryFailure):
 
 @dataclass(frozen=True, slots=True)
 class MemoryContract:
+    openapi_version: str
     api_version: str
-    paths: frozenset[str]
+    paths: Mapping[str, frozenset[str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,16 +107,6 @@ class MemoryDocument:
     bank: str
 
 
-@dataclass(frozen=True, slots=True)
-class MemoryDocument:
-    document_id: str
-    revision_id: str
-    logical_key: str
-    text: str
-    metadata: dict[str, Any]
-    bank: str
-
-
 def required_paths() -> tuple[str, ...]:
     return (
         "/v1/default/banks/{bank_id}/memories/recall",
@@ -144,6 +138,9 @@ class HindsightMemoryAdapter:
         *,
         client: httpx.AsyncClient | None = None,
         environ: Mapping[str, str] | None = None,
+        poll_deadline_s: float = MAX_OPERATION_SECONDS,
+        poll_backoff_s: float = MAX_POLL_SECONDS,
+        poll_max_backoff_s: float = MAX_POLL_SECONDS,
     ) -> None:
         missing = [
             name
@@ -164,6 +161,9 @@ class HindsightMemoryAdapter:
         self._lock = asyncio.Lock()
         self._inflight = 0
         self._contract: MemoryContract | None = None
+        self._poll_deadline_s = poll_deadline_s
+        self._poll_backoff_s = poll_backoff_s
+        self._poll_max_backoff_s = poll_max_backoff_s
 
     @property
     def inflight_count(self) -> int:
@@ -184,6 +184,7 @@ class HindsightMemoryAdapter:
         path: str,
         *,
         json_body: Mapping[str, Any] | None = None,
+        params: Mapping[str, str] | None = None,
     ) -> httpx.Response:
         if self._contract is None and path != "/openapi.json":
             raise MemoryFailure("schema", "memory service is not qualified")
@@ -199,6 +200,7 @@ class HindsightMemoryAdapter:
                     method,
                     path,
                     json=json_body,
+                    params=params,
                     headers=headers,
                     timeout=self.config.timeout_s,
                 )
@@ -221,7 +223,16 @@ class HindsightMemoryAdapter:
             data = response.json()
         except ValueError as error:
             raise _failure("schema", f"OpenAPI is not JSON: {error}") from None
-        version = data.get("openapi")
+        openapi_version = data.get("openapi")
+        if openapi_version != OPENAPI_VERSION:
+            raise MemoryFailure(
+                "schema",
+                f"OpenAPI dialect {openapi_version!r} is unsupported; required dialect is {OPENAPI_VERSION!r}",
+            )
+        info = data.get("info")
+        if not isinstance(info, Mapping):
+            raise _failure("schema", "OpenAPI declares no info block")
+        version = info.get("version")
         if version != API_VERSION:
             raise MemoryFailure(
                 "schema",
@@ -234,8 +245,47 @@ class HindsightMemoryAdapter:
         missing = sorted(self.required_paths - set(paths))
         if missing:
             raise _failure("schema", "OpenAPI is missing required operations: " + ", ".join(missing))
-        self._contract = MemoryContract(API_VERSION, self.required_paths)
+        required_methods = {
+            "/v1/default/banks/{bank_id}/memories/recall": {"post"},
+            "/v1/default/banks/{bank_id}/memories": {"post"},
+            "/v1/default/banks/{bank_id}/operations/{operation_id}": {"get"},
+            "/v1/default/banks/{bank_id}/documents/{document_id}": {"get", "delete"},
+            "/v1/default/banks/{bank_id}/documents": {"get"},
+        }
+        contract_paths: dict[str, frozenset[str]] = {}
+        documents_path = "/v1/default/banks/{bank_id}/documents"
+        for path in self.required_paths:
+            path_item = paths[path]
+            if not isinstance(path_item, Mapping):
+                raise _failure("schema", f"OpenAPI path is not an operation map: {path}")
+            present = frozenset(str(method).lower() for method in path_item)
+            if not required_methods[path] <= present:
+                raise _failure(
+                    "schema",
+                    f"OpenAPI is missing required operations for {path}: "
+                    + ", ".join(sorted(required_methods[path] - present)),
+                )
+            contract_paths[path] = frozenset(required_methods[path])
+        self._validate_document_listing(paths[documents_path]["get"])
+        self._contract = MemoryContract(OPENAPI_VERSION, API_VERSION, contract_paths)
         return self._contract
+
+    def _validate_document_listing(self, operation: Mapping[str, Any]) -> None:
+        parameter_names = {
+            str(parameter.get("name"))
+            for parameter in operation.get("parameters", [])
+            if isinstance(parameter, Mapping)
+        }
+        if not {"page_size", "cursor", "q", "tags", "time_field", "window"} <= parameter_names:
+            raise _failure("schema", "OpenAPI documents listing lacks filter/pagination semantics")
+        responses = operation.get("responses")
+        schema = responses.get("200", {}).get("content", {}).get("application/json", {}).get("schema", {})
+        if (
+            not isinstance(schema, Mapping)
+            or not {"results", "page"} <= set(schema.get("required", []))
+            or "next" not in schema.get("properties", {}).get("page", {}).get("properties", {})
+        ):
+            raise _failure("schema", "OpenAPI documents listing lacks bounded page semantics")
 
     def _bank_path(self, bank: str, suffix: str) -> str:
         return f"/v1/default/banks/{bank}/{suffix}"
@@ -269,9 +319,14 @@ class HindsightMemoryAdapter:
                 raise _failure("auth", "recall was not authorized")
             raise _failure("service", f"recall returned HTTP {response.status_code}")
         data = response.json()
+        if not isinstance(data, Mapping):
+            raise _failure("provenance", "recall response is not an object")
         raw_entries = data.get("results", [])
+        if not isinstance(raw_entries, list):
+            raise _failure("provenance", "recall response has no results array")
         if response.content and len(response.content) > MAX_RECALL_BYTES:
             raise _failure("service", "recall response exceeds the 256 KiB bound")
+        self._validate_recall_provenance(data.get("metadata"), bank=bank)
         validated = [
             self._entry(entry, bank=bank, response=data)
             for entry in raw_entries
@@ -290,9 +345,8 @@ class HindsightMemoryAdapter:
         metadata = raw.get("metadata") or {}
         if not isinstance(metadata, Mapping):
             raise _failure("scope", "recall result has no metadata mapping")
-        if metadata.get("bank") != bank or response.get("metadata", {}).get("bank") != bank:
-            raise _failure("scope", f"recall evidence names bank {metadata.get('bank')!r}, not {bank!r}")
-        for field_name in ("operator_id", "project_id", "scope", "revision_id"):
+        self._validate_recall_provenance(metadata, bank=bank, origin="recall result")
+        for field_name in ("revision_id",):
             if not metadata.get(field_name):
                 raise _failure("scope", f"recall result is missing {field_name}")
         if not raw.get("document_id"):
@@ -306,6 +360,30 @@ class HindsightMemoryAdapter:
             "untrusted",
         )
 
+    def _validate_recall_provenance(
+        self,
+        metadata: Any,
+        *,
+        bank: str,
+        origin: str = "recall response",
+    ) -> None:
+        if not isinstance(metadata, Mapping):
+            raise _failure("scope", f"{origin} has no metadata mapping")
+        if bank not in {self.config.personal_bank, self.config.project_bank}:
+            raise _failure("scope", f"recall requested an undeclared bank: {bank}")
+        expected = {
+            "bank": bank,
+            "operator_id": self.config.operator_id,
+            "project_id": self.config.project_id,
+            "scope": "personal" if bank == self.config.personal_bank else "project",
+        }
+        for field_name, expected_value in expected.items():
+            if metadata.get(field_name) != expected_value:
+                raise _failure(
+                    "scope",
+                    f"{origin} names {field_name} {metadata.get(field_name)!r}, not {expected_value!r}",
+                )
+
     async def retain(
         self,
         revision: Any,
@@ -316,6 +394,8 @@ class HindsightMemoryAdapter:
         source_identity: str = "",
         evidence_references: list[str] | None = None,
         wait_for_completion: bool = True,
+        poll_deadline_s: float | None = None,
+        poll_backoff_s: float | None = None,
     ) -> RetainOutcome:
         await self._ensure_contract()
         operation_id = operation_id or str(uuid.uuid4())
@@ -359,8 +439,19 @@ class HindsightMemoryAdapter:
             raise MemoryRetainConflict(str(body["operation_id"]))
         status = str(data.get("status") or "pending")
         if wait_for_completion and status not in {"completed", "failed", "cancelled", "not_found"}:
-            completed = await self.poll_operation(returned, bank=bank)
-            status = completed.status
+            try:
+                completed = await self.poll_operation(
+                    returned,
+                    bank=bank,
+                    deadline_s=poll_deadline_s,
+                    backoff_s=poll_backoff_s,
+                )
+            except MemoryFailure as error:
+                if error.kind != "timeout":
+                    raise
+                status = "pending"
+            else:
+                status = completed.status
         return RetainOutcome(
             returned, str(body["document_id"]), digest, status, data.get("usage") or {}
         )
@@ -413,11 +504,18 @@ class HindsightMemoryAdapter:
         if returned != payload["operation_id"]:
             raise MemoryRetainConflict(str(payload["operation_id"]))
         status = str(data.get("status") or "pending")
-        if status not in {"completed", "failed", "cancelled", "not_found"}:
-            completed = await self.poll_operation(
-                status and returned, bank=str(payload["metadata"]["bank"])
-            )
-            status = completed.status
+        if status not in TERMINAL_OPERATION_STATUSES:
+            try:
+                completed = await self.poll_operation(
+                    returned,
+                    bank=str(payload["metadata"]["bank"]),
+                )
+            except MemoryFailure as error:
+                if error.kind != "timeout":
+                    raise
+                status = "pending"
+            else:
+                status = completed.status
         return RetainOutcome(
             returned,
             str(payload["document_id"]),
@@ -437,42 +535,135 @@ class HindsightMemoryAdapter:
             raise _failure("auth", "document deletion was not authorized")
         raise _failure("service", f"document deletion returned HTTP {response.status_code}")
 
-    async def poll_operation(self, operation_id: str, *, bank: str | None = None) -> OperationStatus:
+    async def poll_operation(
+        self,
+        operation_id: str,
+        *,
+        bank: str | None = None,
+        deadline_s: float | None = None,
+        backoff_s: float | None = None,
+    ) -> OperationStatus:
         await self._ensure_contract()
         scoped_bank = bank or self.config.personal_bank
-        deadline = 30.0
-        waited = 0.0
+        deadline = deadline_s if deadline_s is not None else self._poll_deadline_s
+        if deadline <= 0 or self._poll_backoff_s <= 0 or self._poll_max_backoff_s <= 0:
+            raise _failure("schema", "polling bounds must be positive")
+        started = time.monotonic()
+        initial_backoff = backoff_s if backoff_s is not None else self._poll_backoff_s
+        if initial_backoff <= 0:
+            raise _failure("schema", "polling bounds must be positive")
+        delay = initial_backoff
         while True:
             response = await self._request(
                 "GET", self._bank_path(scoped_bank, f"operations/{operation_id}")
             )
-            data = response.json()
-            status = str(data.get("status") or "")
-            if status:
-                return OperationStatus(operation_id, status, data.get("document_id"))
-            waited += MAX_POLL_SECONDS
-            if waited >= deadline:
-                raise MemoryFailure("timeout", "retain completion deadline expired")
-            await asyncio.sleep(0.01)
-
-    async def list_documents(self, bank: str, *, max_pages: int = 20) -> list[dict[str, Any]]:
-        await self._ensure_contract()
-        results: list[dict[str, Any]] = []
-        cursor: str | None = None
-        for _ in range(max_pages):
-            path = self._bank_path(bank, "documents")
-            if cursor:
-                path += f"?page_size=100&cursor={cursor}"
-            else:
-                path += "?page_size=100"
-            response = await self._request("GET", path)
+            if response.status_code == 404:
+                return OperationStatus(operation_id, "not_found")
             if response.status_code != 200:
                 if response.status_code in {401, 403}:
-                    raise _failure("auth", "document list was not authorized")
-                raise _failure("service", f"document list returned HTTP {response.status_code}")
-            page = response.json()
-            results.extend(page.get("results", []))
-            cursor = (page.get("page") or {}).get("next")
+                    raise _failure("auth", "operation status was not authorized")
+                raise _failure("service", f"operation status returned HTTP {response.status_code}")
+            try:
+                data = response.json()
+            except ValueError as error:
+                raise _failure("provenance", f"operation status is not JSON: {error}") from None
+            if not isinstance(data, Mapping):
+                raise _failure("provenance", "operation status is not an object")
+            returned = data.get("operation_id", operation_id)
+            if returned != operation_id:
+                raise MemoryRetainConflict(operation_id)
+            status = str(data.get("status") or "")
+            if status in TERMINAL_OPERATION_STATUSES:
+                return OperationStatus(operation_id, status, data.get("document_id"))
+            if status != "pending":
+                raise _failure("provenance", f"operation status is not pending or terminal: {status!r}")
+            if time.monotonic() - started + delay >= deadline:
+                raise MemoryFailure(
+                    "timeout",
+                    f"retain completion deadline expired after {deadline:.3f}s",
+                )
+            await asyncio.sleep(delay)
+            delay = min(self._poll_max_backoff_s, delay * 2)
+
+    async def list_documents(
+        self,
+        bank: str,
+        *,
+        max_pages: int = 20,
+        page_size: int = 100,
+        query: str | None = None,
+        tags: list[str] | None = None,
+        time_field: str | None = None,
+        window: Mapping[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        await self._ensure_contract()
+        results: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        cursor: str | None = None
+        if max_pages <= 0 or max_pages > 20:
+            raise _failure("declaration", "document max_pages must be between 1 and 20")
+        if page_size <= 0 or page_size > 100:
+            raise _failure("declaration", "document page_size must be between 1 and 100")
+        if bank not in {self.config.personal_bank, self.config.project_bank}:
+            raise _failure("scope", f"document listing requested an undeclared bank: {bank}")
+        for _ in range(max_pages):
+            page, next_cursor = await self.list_document_page(
+                bank,
+                page_size=page_size,
+                cursor=cursor,
+                query=query,
+                tags=tags,
+                time_field=time_field,
+                window=window,
+            )
+            for raw in page:
+                document_id = raw.get("document_id") if isinstance(raw, Mapping) else None
+                if document_id in seen or raw.get("deleted"):
+                    continue
+                seen.add(str(document_id))
+                results.append(raw)
+            cursor = next_cursor
             if not cursor:
                 return results
         raise _failure("service", "document pagination passed 20 pages")
+
+    async def list_document_page(
+        self,
+        bank: str,
+        *,
+        page_size: int = 100,
+        cursor: str | None = None,
+        query: str | None = None,
+        tags: list[str] | None = None,
+        time_field: str | None = None,
+        window: Mapping[str, Any] | None = None,
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        await self._ensure_contract()
+        if page_size <= 0 or page_size > 100:
+            raise _failure("declaration", "document page_size must be between 1 and 100")
+        if bank not in {self.config.personal_bank, self.config.project_bank}:
+            raise _failure("scope", f"document listing requested an undeclared bank: {bank}")
+        params: dict[str, str] = {"page_size": str(page_size)}
+        if cursor:
+            params["cursor"] = cursor
+        if query is not None:
+            params["q"] = query
+        if tags is not None:
+            params["tags"] = ",".join(tags)
+        if time_field is not None:
+            params["time_field"] = time_field
+        if window is not None:
+            params["window"] = json.dumps(window, separators=(",", ":"), sort_keys=True)
+        response = await self._request("GET", self._bank_path(bank, "documents"), params=params)
+        if response.status_code != 200:
+            if response.status_code in {401, 403}:
+                raise _failure("auth", "document list was not authorized")
+            raise _failure("service", f"document list returned HTTP {response.status_code}")
+        try:
+            page = response.json()
+        except ValueError as error:
+            raise _failure("provenance", f"document list is not JSON: {error}") from None
+        if not isinstance(page, Mapping) or not isinstance(page.get("results"), list):
+            raise _failure("provenance", "document list has no results array")
+        next_cursor = (page.get("page") or {}).get("next") if isinstance(page.get("page"), Mapping) else None
+        return page["results"], None if next_cursor in (None, "") else str(next_cursor)
