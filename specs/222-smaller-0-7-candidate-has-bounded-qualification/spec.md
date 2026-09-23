@@ -18,7 +18,7 @@ depends_on_landed:
 approved release graph and dispatch remain separate Operator decisions.
 Read [the shared contracts](../../docs/ci-q07-refinement-2026-09-22/contracts.md)
 and the story's plan before implementation. The existing smaller release remains
-5 specs / 19 stories until an explicit graph revision is approved.
+5 specs / 20 stories until an explicit graph revision is approved.
 
 Implementer acceptance is demonstrated by committed code/tests and bounded artifacts.
 Future PR, native merge-group, landed-tree and release evidence is collected by the
