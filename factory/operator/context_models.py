@@ -40,6 +40,26 @@ class MissingStoreError(StorageError):
     pass
 
 
+def chunk_utf8(content: str) -> list[str]:
+    """Split text at UTF-8 byte boundaries without splitting a character."""
+    encoded = content.encode("utf-8")
+    chunks: list[str] = []
+    offset = 0
+    while offset < len(encoded):
+        end = min(offset + 16_384, len(encoded))
+        while end > offset:
+            try:
+                chunks.append(encoded[offset:end].decode("utf-8"))
+            except UnicodeDecodeError:
+                end -= 1
+                continue
+            break
+        else:
+            raise StorageError("multibyte character cannot fit in a 16 KiB chunk")
+        offset = end
+    return chunks
+
+
 @dataclass(frozen=True, slots=True)
 class OperatorIdentity:
     operator_id: str
@@ -112,6 +132,8 @@ class ContextRevision:
     verification_label: str
     source_identity: str
     is_authority: bool
+    operator_id: str = ""
+    project_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,3 +193,5 @@ class WorkingBrief:
     truncated_sections: list[str]
     omitted_sections: list[str]
     bytes_used: int
+    scope_headers: tuple[str, ...] = ()
+    correction_headers: tuple[str, ...] = ()
