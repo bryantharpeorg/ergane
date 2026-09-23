@@ -62,26 +62,44 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import httpx
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from factory.verify import diffcheck, gates, judge, store
-from factory.attestation.models import AttemptGitEvidence
+from factory.attestation.models import AttemptGitEvidence, JudgeEvaluationRecord
 from factory.attestation.journal import (
     journal_path as default_journal_path,
     record_attempt_evidence,
     record_scoring_evaluation,
+    record_readiness_receipt,
 )
 from factory.verify.criteria import CriteriaParseError, load_criteria
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.verify.judge import DEFAULT_MAX_JUDGE_RETRIES
 from factory.workgraph.worktree import resolve_factory_root
+from factory.supervision import worker_readiness
+from factory.supervision.readiness_receipt import (
+    CheckRecord,
+    ExecutionIdentity,
+    HostIdentity,
+    JudgeIdentity,
+    PolicyProvenance,
+    PolicyValue,
+    Receipt,
+    ReceiptValidationError,
+    RunnerIdentity,
+    TargetIdentity,
+    normalized_receipt,
+    unavailable,
+)
 from factory.verify.gates import publish_artifact_capture
 from factory.verify.git_evidence import capture_attempt_evidence as capture_git_evidence
 from factory.verify.models import (
@@ -121,6 +139,8 @@ WORKTREE_MISSING = "WORKTREE_MISSING"
 #: HTTP retries. Retryable, unlike every other error here: a backend that is down
 #: now may be up in a minute.
 JUDGE_UNAVAILABLE = "JUDGE_UNAVAILABLE"
+SCORING_REQUIREMENTS_VERSION = 1
+SCORING_POLICY_VERSION = "scorer-readiness-v1"
 
 #: The activity error type for a verification result no rollup could account for.
 ATTRIBUTION_INCOMPLETE = "ATTRIBUTION_INCOMPLETE"
@@ -491,6 +511,12 @@ class RunJudgeInput:
     backend: str = "litellm-chat-completions"
     reasoning_effort: str | None = None
     timeout_s: float = judge.DEFAULT_TIMEOUT_S
+    #: 195-US5: the exact candidate is frozen with the scoring invocation.
+    #: Empty identifies a legacy payload; a new execution cannot invent a target
+    #: from the executing process's working directory.
+    target: str = "legacy"
+    candidate_fingerprint: str = ""
+    scoring_requirements: dict[str, Any] | None = None
 
 
 @activity.defn
@@ -507,6 +533,18 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
     falling back to a gates-only verdict is `compose_result`'s decision to make
     after the workflow's retry budget is spent, not this activity's.
     """
+    if request.scoring_requirements is not None:
+        receipt = _check_scoring_requirements(request)
+        _record_scoring_receipt(receipt)
+        refusal = _scoring_readiness_refusal(receipt)
+        if refusal is not None:
+            _record_unavailable_scoring_evaluation(request, refusal)
+            raise ApplicationError(
+                refusal,
+                type=JUDGE_UNAVAILABLE,
+                non_retryable=True,
+            )
+
     heartbeat_task: asyncio.Task[None] | None = None
     if request.backend == "codex-subscription":
         async def heartbeat_subscription_scorer() -> None:
@@ -546,6 +584,434 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
         if heartbeat_task is not None:
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
+
+
+def _scoring_requirements(request: RunJudgeInput) -> Mapping[str, Any]:
+    payload = request.scoring_requirements
+    if not isinstance(payload, Mapping) or payload.get("schema_version") != (
+        SCORING_REQUIREMENTS_VERSION
+    ):
+        raise ValueError("scorer readiness requirements are absent or unsupported")
+    required = (
+        "policy_version",
+        "target",
+        "manifest_fingerprint",
+        "standards_fingerprint",
+        "candidate_fingerprint",
+        "criteria_fingerprint",
+        "scoring_job_id",
+        "invocation_id",
+        "route",
+        "backend",
+        "model_alias",
+        "reasoning_effort",
+        "strict_review",
+        "pending_review_capability",
+        "diff_bound",
+    )
+    for name in required:
+        if name not in payload:
+            raise ValueError(f"scorer readiness requirements omit {name}")
+    if payload["policy_version"] != SCORING_POLICY_VERSION:
+        raise ValueError("scorer readiness policy is unsupported")
+    target = payload["target"]
+    if not isinstance(target, str) or not target or not Path(target).is_absolute():
+        raise ValueError("scorer target is not an absolute declared path")
+    for name in ("candidate_fingerprint", "criteria_fingerprint", "manifest_fingerprint", "standards_fingerprint"):
+        value = payload[name]
+        if (
+            not isinstance(value, str)
+            or len(value) != 64
+            or any(character not in "0123456789abcdefABCDEF" for character in value)
+        ):
+            raise ValueError(f"scorer {name.replace('_fingerprint', '')} is not a SHA-256 digest")
+    for name in ("scoring_job_id", "invocation_id", "route", "backend", "model_alias"):
+        if not isinstance(payload[name], str) or not payload[name]:
+            raise ValueError(f"scorer {name} is absent")
+    if payload["reasoning_effort"] is not None and not isinstance(payload["reasoning_effort"], str):
+        raise ValueError("scorer reasoning effort is unsupported")
+    if type(payload["strict_review"]) is not bool or type(payload["pending_review_capability"]) is not bool:
+        raise ValueError("scorer activation capabilities are unsupported")
+    if type(payload["diff_bound"]) is not int or payload["diff_bound"] <= 0:
+        raise ValueError("scorer diff bound is unsupported")
+    if payload["route"] == "gateway" and payload["backend"] != "litellm-chat-completions":
+        raise ValueError("scorer route/backend combination is ineligible")
+    if payload["route"] == "subscription" and payload["backend"] != "codex-subscription":
+        raise ValueError("scorer route/backend combination is ineligible")
+    if payload["candidate_fingerprint"] != request.candidate_fingerprint:
+        raise ValueError("scorer candidate binding changed after dispatch")
+    if payload["criteria_fingerprint"] != request.criteria.source_sha256:
+        raise ValueError("scorer criteria binding changed after dispatch")
+    return payload
+
+
+def _check(
+    check_id: str,
+    status: str,
+    reason: str,
+    observation_time: datetime,
+) -> CheckRecord:
+    return CheckRecord(
+        check_id=check_id,
+        status=status,
+        reason=reason,
+        observation_time=observation_time.isoformat(),
+        expiry_time=None,
+    )
+
+
+def _scoring_execution_identity(
+    request: RunJudgeInput,
+) -> tuple[ExecutionIdentity, datetime, bool]:
+    if not activity.in_activity():
+        raise ValueError("scorer execution identity is unavailable outside an activity")
+    info = activity.info()
+    if info.workflow_id is None or info.workflow_run_id is None:
+        raise ValueError("scorer workflow execution identity is unavailable")
+    return (
+        ExecutionIdentity(
+            invocation_id=str(request.invocation_id),
+            workflow_id=str(info.workflow_id),
+            run_id=str(info.workflow_run_id),
+            node_id=str(info.activity_id or "scorer"),
+            activity_delivery_id=str(request.invocation_id),
+        ),
+        info.started_time,
+        True,
+    )
+
+
+def _check_scoring_requirements(request: RunJudgeInput) -> Receipt:
+    """Bind one frozen scoring invocation to one delivery's actual host."""
+    try:
+        requirements = _scoring_requirements(request)
+        execution, started_at, delivery_observed = _scoring_execution_identity(request)
+        boot = worker_readiness.current_worker_boot_identity()
+    except ValueError as exc:
+        _record_unavailable_scoring_evaluation(request, str(exc))
+        raise ApplicationError(
+            f"scorer readiness evidence unavailable: {exc}",
+            type=JUDGE_UNAVAILABLE,
+            non_retryable=True,
+        ) from exc
+
+    observation_time = started_at
+    checks = [
+        _check(
+            "delivery",
+            "satisfied" if delivery_observed else "unavailable",
+            "scoring delivery identity was observed"
+            if delivery_observed
+            else "scoring delivery identity is unavailable",
+            observation_time,
+        ),
+        _check(
+            "host-boot",
+            "satisfied" if boot.boot_identity is not None else "unavailable",
+            "worker boot identity was observed"
+            if boot.boot_identity is not None
+            else "worker boot identity is unavailable",
+            observation_time,
+        ),
+        _check(
+            "host-deployment",
+            "satisfied" if boot.deployment_identity is not None else "unavailable",
+            "worker deployment identity was observed"
+            if boot.deployment_identity is not None
+            else "worker deployment identity is unavailable",
+            observation_time,
+        ),
+        _check(
+            "target",
+            "satisfied" if requirements["target"] == request.target else "mismatch",
+            "frozen target matched the delivered target"
+            if requirements["target"] == request.target
+            else "frozen target changed after dispatch",
+            observation_time,
+        ),
+        _check(
+            "candidate",
+            "satisfied"
+            if requirements["candidate_fingerprint"]
+            == request.candidate_fingerprint
+            else "mismatch",
+            "frozen candidate matched the delivered diff"
+            if requirements["candidate_fingerprint"]
+            == request.candidate_fingerprint
+            else "frozen candidate changed after dispatch",
+            observation_time,
+        ),
+        _check(
+            "criteria",
+            "satisfied"
+            if requirements["criteria_fingerprint"]
+            == request.criteria.source_sha256
+            else "mismatch",
+            "frozen criteria matched the delivered criteria"
+            if requirements["criteria_fingerprint"]
+            == request.criteria.source_sha256
+            else "frozen criteria changed after dispatch",
+            observation_time,
+        ),
+        _check(
+            "scoring-job",
+            "satisfied"
+            if requirements["scoring_job_id"] == request.scoring_job_id
+            else "mismatch",
+            "frozen scoring job matched the delivered job"
+            if requirements["scoring_job_id"] == request.scoring_job_id
+            else "frozen scoring job changed after dispatch",
+            observation_time,
+        ),
+        _check(
+            "invocation",
+            "satisfied"
+            if requirements["invocation_id"] == request.invocation_id
+            else "mismatch",
+            "frozen invocation matched the delivered invocation"
+            if requirements["invocation_id"] == request.invocation_id
+            else "frozen invocation changed after dispatch",
+            observation_time,
+        ),
+        _check(
+            "runner",
+            "satisfied"
+            if all(
+                requirements[name] == getattr(request, name)
+                for name in ("route", "backend", "model_alias", "reasoning_effort")
+            )
+            else "mismatch",
+            "frozen scorer routing matched the delivery"
+            if all(
+                requirements[name] == getattr(request, name)
+                for name in ("route", "backend", "model_alias", "reasoning_effort")
+            )
+            else "frozen scorer routing changed after dispatch",
+            observation_time,
+        ),
+        _check(
+            "strict-scoring",
+            "satisfied" if requirements["strict_review"] else "mismatch",
+            "strict independent scoring was frozen"
+            if requirements["strict_review"]
+            else "strict independent scoring was not frozen",
+            observation_time,
+        ),
+        _check(
+            "pending-review-capability",
+            "satisfied" if requirements["pending_review_capability"] else "mismatch",
+            "pending-review handling was available"
+            if requirements["pending_review_capability"]
+            else "pending-review handling was unavailable",
+            observation_time,
+        ),
+    ]
+    if requirements["route"] == "subscription":
+        owner_state = None
+        provider = worker_readiness.builder_owner_provider
+        if provider is not None:
+            owner_state = provider()
+        if owner_state is None:
+            checks.append(
+                _check(
+                    "owner-admission",
+                    "unavailable",
+                    "current credential owner is unavailable",
+                    observation_time,
+                )
+            )
+        elif owner_state == ("free", "admitted"):
+            checks.append(
+                _check(
+                    "owner-admission",
+                    "satisfied",
+                    "free/admitted",
+                    observation_time,
+                )
+            )
+        else:
+            checks.append(
+                _check(
+                    "owner-admission",
+                    "mismatch",
+                    f"{owner_state[0]}/{owner_state[1]}",
+                    observation_time,
+                )
+            )
+    else:
+        checks.append(
+            _check(
+                "owner-admission",
+                "not_applicable",
+                "gateway route has no durable owner",
+                observation_time,
+            )
+        )
+
+    host = HostIdentity(
+        observed_host_id=boot.observed_host_id,
+        boot_identity=(
+            worker_readiness.known_value(boot.boot_identity, "observed worker")
+            if boot.boot_identity is not None
+            else unavailable("worker boot identity is unavailable")
+        ),
+        deployment_identity=(
+            worker_readiness.known_value(
+                boot.deployment_identity, "observed worker"
+            )
+            if boot.deployment_identity is not None
+            else unavailable("deployment identity is unavailable")
+        ),
+    )
+    receipt = Receipt(
+        receipt_id=_scoring_receipt_id(
+            request, requirements, execution, host.observed_host_id
+        ),
+        schema_version=1,
+        observation_time=started_at.isoformat(),
+        scope="execution",
+        host=host,
+        target=TargetIdentity(
+            target=str(requirements["target"]),
+            base_revision=worker_readiness.known_value(
+                request.tested_revision, "frozen candidate"
+            ),
+            spec_revision=worker_readiness.known_value(
+                request.criteria.source_sha256, "frozen criteria"
+            ),
+        ),
+        runner=RunnerIdentity(
+            role="judge",
+            runner=str(request.backend),
+            backend=request.backend,
+            model=request.model_alias,
+            route=request.route,
+            reasoning_effort=request.reasoning_effort,
+        ),
+        execution=execution,
+        judge=JudgeIdentity(
+            scoring_job_id=request.scoring_job_id,
+            candidate_fingerprint=request.candidate_fingerprint,
+            criteria_fingerprint=request.criteria.source_sha256,
+        ),
+        bindings=(),
+        policy=PolicyProvenance(
+            policy_version=worker_readiness.known_value(
+                requirements["policy_version"], "frozen dispatch"
+            ),
+            manifest_fingerprint=worker_readiness.known_value(
+                requirements["manifest_fingerprint"], "frozen target"
+            ),
+            standards_fingerprint=worker_readiness.known_value(
+                requirements["standards_fingerprint"], "frozen standards"
+            ),
+            resolved_values=(
+                PolicyValue(
+                    name="strict_review",
+                    value=requirements["strict_review"],
+                    source="frozen dispatch",
+                ),
+                PolicyValue(
+                    name="pending_review_capability",
+                    value=requirements["pending_review_capability"],
+                    source="frozen dispatch",
+                ),
+            ),
+            common_uncertainty=unavailable(
+                "common policy uncertainty was not resolved"
+            ),
+        ),
+        checks=tuple(checks),
+        diff_bound=worker_readiness.known_value(
+            requirements["diff_bound"], "frozen dispatch"
+        ),
+        refinement_estimate=None,
+    )
+    try:
+        return normalized_receipt(receipt)
+    except ReceiptValidationError as error:
+        _record_unavailable_scoring_evaluation(request, str(error))
+        raise ApplicationError(
+            f"scorer readiness receipt is invalid: {error}",
+            type=JUDGE_UNAVAILABLE,
+            non_retryable=True,
+        ) from error
+
+
+def _scoring_receipt_id(
+    request: RunJudgeInput,
+    requirements: Mapping[str, Any],
+    execution: ExecutionIdentity,
+    host_id: str,
+) -> str:
+    identity = (
+        f"{requirements['target']}:{request.scoring_job_id}:"
+        f"{requirements['invocation_id']}:{execution.activity_delivery_id}:"
+        f"{host_id}:judge"
+    )
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
+def _scoring_readiness_refusal(receipt: Receipt) -> str | None:
+    blocking = tuple(
+        check for check in receipt.checks if check.status in {"mismatch", "unavailable"}
+    )
+    if not blocking:
+        return None
+    reasons = ", ".join(
+        f"{check.check_id}={check.reason}" for check in blocking
+    )
+    if any(check.status == "mismatch" for check in blocking):
+        return f"scorer readiness mismatch: {reasons}"
+    return f"scorer readiness evidence unavailable: {reasons}"
+
+
+def _record_scoring_receipt(receipt: Receipt) -> None:
+    try:
+        record_readiness_receipt(default_journal_path(), receipt)
+    except (OSError, ValueError) as error:
+        raise ApplicationError(
+            f"scorer readiness receipt could not be recorded: {error}",
+            type=JUDGE_UNAVAILABLE,
+            non_retryable=True,
+        ) from error
+
+
+def _record_unavailable_scoring_evaluation(
+    request: RunJudgeInput,
+    reason: str,
+) -> None:
+    record_scoring_evaluation(
+        default_journal_path(),
+        _unavailable_scoring_evaluation(request, reason),
+    )
+
+
+def _unavailable_scoring_evaluation(
+    request: RunJudgeInput,
+    reason: str,
+) -> Any:
+    return JudgeEvaluationRecord(
+        evaluation_id=f"{request.scoring_job_id}:readiness_unavailable:{request.judge_attempt}",
+        scoring_job_id=request.scoring_job_id,
+        scoring_call_ordinal=request.judge_attempt,
+        invocation_id=request.invocation_id,
+        key_alias=request.key_alias,
+        criteria_fingerprint=request.criteria.source_sha256,
+        tested_revision=request.tested_revision,
+        status="readiness_unavailable",
+        model_alias=request.model_alias,
+        route=request.route,
+        backend=request.backend,
+        reasoning_effort=request.reasoning_effort,
+        feedback=reason,
+        prompt_tokens=None,
+        completion_tokens=None,
+        cached_input_tokens=None,
+        usage_status="unknown",
+        truncated_input=False,
+        gates_shown=False,
+    )
 
 
 # --- recording --------------------------------------------------------------
