@@ -74,18 +74,15 @@ isolation; no live memory mutation is needed.
    actions, honest emptiness stays distinct from failure and failure reaches the
    durable pause path rather than silently falling back.
 
-### User Story 3 - Scoped context and Hindsight boundaries are enforced (Priority: P1)
+### User Story 3 - Scoped context and local history boundaries are enforced (Priority: P1)
 
-As an operator, I can trust that local context and remote memory remain inside
-their declared identities and hard bounds, so a green test or healthy endpoint
-cannot leak another project's facts, overstate retention, or claim an
-incomplete sync is current.
+As an operator, I can trust that local context and visible history remain
+inside their declared identities and hard bounds, so a green test cannot
+leak another project's facts or overstate retention.
 
-**Independent Test**: Exact controls against the physically landed US1/US2
-implementation, using two operators/projects on one host, multibyte text,
-oversized history/conflict sets, unrelated queued retains, an OpenAPI 3.1
-document whose `info.version` is Hindsight 0.10.0, wrong-scope recall records,
-multi-step async operations, and explicitly partial sync windows.
+**Independent Test**: Exact local-store controls against the physically landed
+US1/US2 implementation, using two operators/projects on one host, multibyte
+text, oversized history/conflict sets and unrelated queued retains.
 
 **Acceptance Scenarios**:
 
@@ -109,14 +106,33 @@ multi-step async operations, and explicitly partial sync windows.
    conversation/generation, acknowledgements resolve the exact tombstone, late
    writes cannot resurrect content, and unrelated work remains byte-for-byte
    and state-for-state unchanged.
-4. **Given** the fetched Hindsight OpenAPI contract, wrong-scope records,
-   pending/terminal async operations, unstable windows or an explicitly partial
-   sync, **When** qualification, recall, retain, deletion or synchronization
-   runs, **Then** OpenAPI dialect is distinct from `info.version=0.10.0`, required
-   methods and filter/pagination semantics are qualified, operator/project/bank/
-   scope provenance is exact, pending is polled with bounded real backoff until
-   terminal or an honest deadline, and no cursor advances until a frozen,
-   overlapped, deduplicated window is completely validated.
+### User Story 4 - Hindsight polling and sync boundaries are enforced (Priority: P1)
+
+As an operator, I can trust that remote memory is qualified against its real
+contract, rejects foreign records, waits for terminal operations and never
+claims an incomplete sync is current.
+
+**Independent Test**: Exact HTTP and sync controls against the landed US3
+context boundary, using an OpenAPI 3.1 document whose `info.version` is
+Hindsight 0.10.0, wrong-scope recall records, multi-step async operations and
+explicitly partial sync windows.
+
+**Acceptance Scenarios**:
+
+1. **Given** the fetched Hindsight OpenAPI contract, **When** qualification
+   runs, **Then** the OpenAPI dialect is checked independently from
+   `info.version=0.10.0`, and required methods and filter/pagination semantics
+   must be present before the adapter claims support.
+2. **Given** a recall response with a wrong operator, project, bank or scope,
+   **When** strict tags were requested, **Then** returned provenance is still
+   checked and foreign content is rejected.
+3. **Given** pending and terminal async operations, **When** retain or status
+   polling runs, **Then** pending is neither success nor failure: bounded real
+   backoff continues until a terminal status or an honest deadline.
+4. **Given** unstable, duplicate or explicitly partial remote windows,
+   **When** synchronization runs, **Then** the end cutoff is frozen, pages are
+   bounded and deduplicated, partial state survives, and no cursor advances
+   until the complete window is validated.
 
 ## Functional Requirements
 
@@ -143,6 +159,11 @@ US3:
   - US2
   implements:
   - FR-001
+US4:
+  depends_on: []
+  depends_on_merged:
+  - US3
+  implements:
   - FR-002
 ```
 
@@ -155,7 +176,8 @@ may report a downstream feature active. Production changes are factory tasks,
 not authority for the refinement session to modify live services.
 
 US1 and US2 are physically landed but remain unaccepted because independent
-controls contradict their acceptance. US3 is the forward-only correction; it
-does not rewrite those immutable story identities. Accept the three-story spec
-only after US3 lands and the combined original suites plus all nine corrective
-controls pass on both the exact candidate and the resulting landing tree.
+controls contradict their acceptance. US3 corrects local context/history and
+US4 corrects Hindsight polling/sync in forward-only stories; neither rewrites
+the immutable landed identities. Accept the four-story spec only after both
+corrections land and the combined original suites plus all nine independent
+controls pass on the exact final candidate and resulting landing tree.
