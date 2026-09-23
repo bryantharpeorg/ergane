@@ -188,7 +188,15 @@ production files or drops a control to fit the refusal bound.
 - **Default called maximum**: caller-supplied page, token and byte values cannot
   exceed contract caps.
 - **Payload subsection called whole brief**: measure the serialized envelope,
-  including conflicts and pointers, while reserving mandatory headers.
+  including conflicts, pointers and the final `bytes_used` value, while
+  reserving mandatory headers. The rejected 2026-09-23 US3 candidate measured
+  a draft with `bytes_used=0` and then inserted its multi-digit size without
+  remeasuring. A brief with 100 three-revision conflict keys, where the last
+  key has 1,221 extra ASCII characters, reported 32,765 bytes but its native
+  serializer emitted 32,769 bytes against a 32,768-byte cap. Reproduce this
+  one-byte overflow before fixing it. Test the final serialized object, not
+  only its pre-replacement draft; keep `bytes_used` truthful or conservative
+  and preserve explicit conflict truncation and mandatory headers.
 - **Logical key called scope**: every revision, head and conflict query includes
   explicit operator/project scope.
 - **Source id called conversation identity**: deletion uses a stable scoped
