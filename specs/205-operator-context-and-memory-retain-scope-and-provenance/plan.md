@@ -179,12 +179,21 @@ checkpoint material into the repository.
 
 Named corrective traps:
 
-The first five apply to US3's local store/brief ownership. The remaining five
+The first six apply to US3's local store/brief ownership. The remaining five
 apply to US4's remote adapter/sync ownership. Neither story edits the other's
 production files or drops a control to fit the refusal bound.
 
 - **Character count called byte bound**: measure encoded UTF-8 bytes; multibyte
   chunks may not exceed 16 KiB.
+- **Boundary trim called progress**: a 16,384-byte UTF-8 slice can end on a
+  complete character while its final byte has continuation bits. The rejected
+  2026-09-23 US3 candidate trimmed both continuation and leading bytes for
+  `U+1F600` repeated 4,097 times (16,388 bytes): its first slice became empty,
+  consumed zero bytes, and looped forever. Reproduce this with a bounded
+  subprocess so a failure cannot consume the full gate timeout. Every iteration
+  must consume at least one complete character; assert nonempty chunks, exact
+  byte-for-byte reassembly, the 16 KiB byte cap, and termination for inputs
+  ending exactly on and crossing a multibyte boundary.
 - **Default called maximum**: caller-supplied page, token and byte values cannot
   exceed contract caps.
 - **Payload subsection called whole brief**: measure the serialized envelope,
