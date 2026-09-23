@@ -13,7 +13,8 @@ acceptance strength, required tests and preserved runtime boundaries.
 | --- | --- | --- |
 | US1 | 192-US1 | Scoped context and visible history remain retrievable |
 | US2 | 192-US2 | Hindsight retains and recalls context with honest scope and outcomes |
-| US3 | Corrective 205-US3 approved 2026-09-22 | Scoped context and Hindsight boundaries are enforced |
+| US3 | Corrective 205-US3 approved 2026-09-22; split approved 2026-09-23 | Scoped context and local history boundaries are enforced |
+| US4 | Corrective 205-US4 split approved 2026-09-23 | Hindsight polling and sync boundaries are enforced |
 
 Required landed packages:
 
@@ -45,7 +46,8 @@ across providers;197 later starts a fresh provider-local session from the brief.
 | --- | --- | --- |
 | US1 |195 runtime binding; attestation immutable-identity patterns; D34 context contract | New `factory/operator/__init__.py`, `context_models.py`, `context_store.py`, `brief.py`; unique storage tests |
 | US2 | `ControlPlaneConfig.Memory` and `_read_memory` in `factory/controlplane/config.py`; `MemoryProbe.gather` in `factory/controlplane/verify.py` proves only health; fetched Hindsight OpenAPI0.10.0 | New `factory/operator/memory.py`, `memory_sync.py`; additive operator scope config in `factory/controlplane/config.py` and existing serializer/resolver; unique memory tests |
-| US3 | Physically landed US1/US2 trees plus independent nine-control regression baseline | Correct the existing US1/US2 paths and add `tests/test_205_us3_boundaries.py` plus compact correction proof; no unrelated writer |
+| US3 | Physically landed US1/US2 trees and the five local independent controls | Correct `context_models.py`, `context_store.py`, `brief.py` and focused context tests; add `tests/test_205_us3_boundaries.py` plus compact proof |
+| US4 | Landed US3 local boundary and four remote independent controls | Correct `memory.py`, `memory_sync.py` and focused memory tests; add `tests/test_205_us4_memory_boundaries.py` plus compact proof |
 
 ## US1: local records, history and compact brief
 
@@ -154,22 +156,32 @@ has pending status with a bounded completion deadline, not false failure/success
 Record actual retain usage where exposed; auto memory retention is not a zero-
 cost claim. No remote call can block process heartbeat or terminal forwarding.
 
-## US3: forward-only boundary correction
+## US3 and US4: forward-only boundary corrections
 
 US1 and US2 are physically present on the landing branch but independent
 exact-head controls prove nine acceptance failures. Landed story identities are
-immutable, so US3 corrects those failures without rewriting or prematurely
-accepting either story. The fresh delta after this trio lands must contain US3
-only, merge-gated on both US1 and US2.
+immutable. The original corrective US3 attempt was stopped before PR after its
+working diff exceeded the 64 KiB limit and its real pending-operation polling
+failed. The operator approved splitting the unlanded correction on 2026-09-23:
+US3 owns local context/history and US4 owns Hindsight polling/sync. US4 is
+merge-gated on US3 so its identity and context contracts come from an accepted
+base. Derive only US3 and US4 after this revised trio lands; preserve US1/US2.
 
-Use the exact independent controls described in the spec. The complete
-candidate and its landing tree must both pass all nine controls, the original
-US1/US2 modules, affected configuration/verification tests and the full declared
-gate. The release-private baseline and harness are operator qualification
-evidence; implement the public behavior and equivalent repository tests without
-copying host-specific paths or private checkpoint material into the repository.
+US3's exact candidate and landing tree must pass all five local independent
+controls, its own focused tests, the original US1/US2 modules, affected checks
+and the full declared gate. US4's exact candidate and landing tree must pass
+all nine independent controls, both original modules, affected configuration/
+verification tests and the full declared gate. Factory gate and judge results
+do not waive either independent check. The release-private baseline and harness
+are operator qualification evidence; implement the public behavior and
+equivalent repository tests without copying host-specific paths or private
+checkpoint material into the repository.
 
 Named corrective traps:
+
+The first five apply to US3's local store/brief ownership. The remaining five
+apply to US4's remote adapter/sync ownership. Neither story edits the other's
+production files or drops a control to fit the refusal bound.
 
 - **Character count called byte bound**: measure encoded UTF-8 bytes; multibyte
   chunks may not exceed 16 KiB.
@@ -225,8 +237,8 @@ tests; both real-client/host matrices and the D39 pilot are later authorized
 release qualification. No provider/account or memory mutation is performed by
 this planning task.
 
-Implementation+proof estimates: US1 30–45KiB; US2 35–50KiB; corrective US3
-45–60KiB; 206-US1 40–55KiB;
+Implementation+proof estimates: US1 30–45KiB; US2 35–50KiB; local corrective
+US3 30–45KiB; remote corrective US4 25–40KiB; 206-US1 40–55KiB;
 192-US4/192-US5 each30–45KiB; 192-US6 30–45KiB; 192-US7 35–50KiB; 192-US8 30–45KiB. Check actual
 diffs against the configured64KiB refusal bound and split by ownership if needed;
 do not merge the two provider stories or discard isolation evidence to fit.
