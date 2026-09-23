@@ -112,6 +112,10 @@ class ContextRevision:
     verification_label: str
     source_identity: str
     is_authority: bool
+    operator_id: str = ""
+    project_id: str = ""
+    conversation_id: str = ""
+    conversation_project_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +162,9 @@ class BoundedPointer:
 
 @dataclass(frozen=True, slots=True)
 class WorkingBrief:
+    scope: str
+    correction: str
+    authority: str
     task_reference: str | None
     source_pointers: tuple[str, ...]
     context_revisions: tuple[ContextRevision, ...]

@@ -104,7 +104,12 @@ def test_scope_provenance_survives_colliding_local_names(tmp_path: Path) -> None
 
     alpha_page = store.page_visible(project_id="target-alpha", host_id="alpha-host", limit=10)
     bravo_page = store.page_visible(project_id="target-alpha", host_id="bravo-host", limit=10)
-    brief_alpha = build_brief(store, project_id="target-alpha", host_id="alpha-host")
+    brief_alpha = build_brief(
+        store,
+        operator_id="operator-1",
+        project_id="target-alpha",
+        host_id="alpha-host",
+    )
 
     assert [record.message_id for record in alpha_page.messages] == [alpha_message.message_id]
     assert [record.message_id for record in bravo_page.messages] == [bravo_message.message_id]
@@ -150,6 +155,7 @@ def test_large_capture_stays_chunked_bounded_and_old_history_is_retrievable(
     )
     brief = build_brief(
         store,
+        operator_id="operator-1",
         project_id="target-alpha",
         host_id="host-alpha",
         max_context_revisions=32,
@@ -202,6 +208,18 @@ def test_corrections_heads_and_explicit_deletion_have_reviewable_status(tmp_path
         parent_revisions=[first.revision_id],
     )
     queued = store.queue_retain(correction.revision_id)
+    related = store.retain_context(
+        operator,
+        logical_key="related-delete",
+        scope=ContextScope.PERSONAL,
+        kind=ContextKind.PREFERENCE,
+        text="Derived from the deleted conversation.",
+        source_identity="operator-1",
+        evidence_references=[],
+        conversation_id="delete-me",
+        conversation_project_id="target-alpha",
+    )
+    related_queued = store.queue_retain(related.revision_id)
     store.capture_visible(session, source_id="delete-me", sequence=1, role="user", content="Remove this.")
     deletion = store.delete_conversation(
         operator_id="operator-1",
@@ -218,17 +236,33 @@ def test_corrections_heads_and_explicit_deletion_have_reviewable_status(tmp_path
         content="Attempt to resurrect.",
         tombstones=deletion.tombstones,
     )
-    brief = build_brief(store, project_id="target-alpha", host_id="host-alpha")
+    brief = build_brief(
+        store,
+        operator_id="operator-1",
+        project_id="target-alpha",
+        host_id="host-alpha",
+    )
 
     assert correction.parents == (first.revision_id,)
     assert brief.conflict_keys == ["deploy-preference"]
-    assert queued.status == "queued" and deletion.cancelled_retains == [queued.operation_id]
+    assert queued.status == "queued"
+    assert deletion.cancelled_retains == [related_queued.operation_id]
+    assert queued.operation_id in {retain.operation_id for retain in store.pending_retains()}
     assert deletion.local_deleted is True
     assert deletion.provider_managed_status == "not-owned"
     assert deletion.factory_evidence_status == "not-owned"
     assert deletion.tombstones and all(tombstone.content == "" for tombstone in deletion.tombstones)
     assert deletion.acknowledgements == ()
-    assert store.acknowledge_tombstone("derived-context", "delete-me") is True
+    assert (
+        store.acknowledge_tombstone(
+            "derived-context",
+            "delete-me",
+            operator_id="operator-1",
+            project_id="target-alpha",
+            deletion_generation=1,
+        )
+        is True
+    )
     assert resurrection.status == CaptureStatus.CONFLICT
     assert resurrection.message is None
     assert store.page_visible(project_id="target-alpha", host_id="host-alpha").messages == []
