@@ -1,6 +1,58 @@
 {
   "release": "0.7",
+  "selection_status": "approved",
+  "approved_at": "2026-09-23T20:56:00Z",
   "feature_areas": 10,
+  "stories": 36,
+  "accepted_stories": 20,
+  "remaining_stories": 16,
+  "scope_history": [
+    {
+      "specs": 27,
+      "stories": 58,
+      "reason": "original approved goal text"
+    },
+    {
+      "specs": 27,
+      "stories": 59,
+      "reason": "explicitly approved corrective 201-US4"
+    },
+    {
+      "specs": 27,
+      "stories": 60,
+      "reason": "explicitly approved corrective 195-US6 split of unlanded oversized US5"
+    },
+    {
+      "specs": 27,
+      "stories": 61,
+      "reason": "explicitly approved corrective 205-US3 for nine reproduced US1/US2 acceptance failures"
+    },
+    {
+      "specs": 27,
+      "stories": 62,
+      "reason": "explicitly approved corrective 195-US7 for the reproduced Temporal ActivityInfo execution-identity defect"
+    },
+    {
+      "specs": 27,
+      "stories": 63,
+      "reason": "explicitly approved corrective 195-US8 for the reproduced executable-identity JSON-boundary defect"
+    },
+    {
+      "specs": 27,
+      "stories": 64,
+      "reason": "explicitly approved corrective 195-US9 for the reproduced versioned-deployment identity receipt defect"
+    },
+    {
+      "specs": 27,
+      "stories": 65,
+      "reason": "operator-approved split of corrective 205-US3 into local US3 and Hindsight US4"
+    },
+    {
+      "specs": 10,
+      "stories": 36,
+      "reason": "operator-approved smaller 0.7 selection: retain the completed five-spec core, admit 218-222, and preserve 22 specs/45 stories for 0.8"
+    }
+  ],
   "packages": [
     {
       "id": "198",
@@ -28,114 +80,151 @@
       "label": "Context storage and Hindsight"
     },
     {
-      "id": "209",
-      "directory": "209-review-candidates-and-transports-have-exact-identity",
-      "label": "Review candidate and delivery foundations"
+      "id": "218",
+      "directory": "218-ci-evidence-measures-complete-delivery",
+      "label": "CI-A \u2014 Complete delivery and profiling evidence"
     },
     {
-      "id": "217",
-      "directory": "217-qualification-inputs-and-accounting-freeze-their-evidence",
-      "label": "Qualification evidence and accounting"
+      "id": "219",
+      "directory": "219-validator-optimization-preserves-fresh-evidence",
+      "label": "CI-B \u2014 Measured validator optimization"
     },
     {
-      "id": "162",
-      "directory": "162-away-mode-has-one-owner-and-an-explicit-policy",
-      "label": "Host ownership and batch lifecycle"
+      "id": "220",
+      "directory": "220-hosted-partitions-prove-complete-execution",
+      "label": "CI-C \u2014 Hosted correctness qualification"
     },
     {
-      "id": "204",
-      "directory": "204-bounded-native-events-have-one-journal",
-      "label": "Event journal and native capture"
+      "id": "221",
+      "directory": "221-protected-ci-pilot-measures-real-landing",
+      "label": "CI-D \u2014 Protected pilot and activation preparation"
     },
     {
-      "id": "203",
-      "directory": "203-batch-controls-use-one-service-in-cli-and-lan",
-      "label": "CLI and LAN batch controls"
-    },
-    {
-      "id": "124",
-      "directory": "124-the-factory-emits-what-it-just-did",
-      "label": "Workflow events and isolated webhooks"
-    },
-    {
-      "id": "207",
-      "directory": "207-progress-evidence-distinguishes-loops-from-legitimate-waits",
-      "label": "Progress rules and uncertainty clock"
-    },
-    {
-      "id": "206",
-      "directory": "206-native-session-ownership-consumes-terminal-results-once",
-      "label": "Native owner and terminal results"
-    },
-    {
-      "id": "208",
-      "directory": "208-recovery-policy-and-shared-holds-preserve-authority",
-      "label": "Recovery policy and shared holds"
-    },
-    {
-      "id": "192",
-      "directory": "192-one-launch-restores-the-operators-working-context",
-      "label": "Native bindings, memory pause and delegation"
-    },
-    {
-      "id": "210",
-      "directory": "210-factory-recovery-preserves-the-original-coding-contract",
-      "label": "Preserved factory-agent recovery"
-    },
-    {
-      "id": "211",
-      "directory": "211-all-decision-channels-settle-the-same-guarded-hold",
-      "label": "Guarded decisions across channels"
-    },
-    {
-      "id": "193",
-      "directory": "193-a-live-attempt-proves-progress-or-names-its-wait",
-      "label": "Live progress consumers"
-    },
-    {
-      "id": "212",
-      "directory": "212-operator-provider-eligibility-is-qualified-and-read-only",
-      "label": "Qualified operator provider eligibility"
-    },
-    {
-      "id": "197",
-      "directory": "197-an-operator-session-survives-a-subscription-outage-without-paid-fallback",
-      "label": "Provider switching and outage continuity"
-    },
-    {
-      "id": "213",
-      "directory": "213-bounded-interpretation-produces-evidence-without-authority",
-      "label": "Bounded evidence interpretation"
-    },
-    {
-      "id": "214",
-      "directory": "214-guidance-and-factual-answers-use-current-evidence",
-      "label": "Guidance grants and factual answers"
-    },
-    {
-      "id": "215",
-      "directory": "215-operator-agent-recovery-preserves-native-owner-fences",
-      "label": "Preserved Operator-agent recovery"
-    },
-    {
-      "id": "196",
-      "directory": "196-delegated-recovery-stops-at-its-authority-and-reports-the-outcome",
-      "label": "Recovery integration and activation"
-    },
-    {
-      "id": "194",
-      "directory": "194-independent-review-stays-pending-until-it-actually-approves",
-      "label": "Pending review in all factory callers"
-    },
-    {
-      "id": "216",
-      "directory": "216-review-controls-and-activation-preserve-retained-holds",
-      "label": "Review controls and final activation"
-    },
-    {
-      "id": "199",
-      "directory": "199-the-operator-release-proves-less-waste-with-the-same-quality",
-      "label": "Combined qualification and pilot evaluation"
+      "id": "222",
+      "directory": "222-smaller-0-7-candidate-has-bounded-qualification",
+      "label": "Q-0.7 \u2014 Bounded smaller-release qualification"
     }
+  ],
+  "deferred_to_0_8": {
+    "specs": 22,
+    "stories": 45,
+    "packages": [
+      {
+        "id": "209",
+        "directory": "209-review-candidates-and-transports-have-exact-identity",
+        "label": "Review candidate and delivery foundations"
+      },
+      {
+        "id": "217",
+        "directory": "217-qualification-inputs-and-accounting-freeze-their-evidence",
+        "label": "Qualification evidence and accounting"
+      },
+      {
+        "id": "162",
+        "directory": "162-away-mode-has-one-owner-and-an-explicit-policy",
+        "label": "Host ownership and batch lifecycle"
+      },
+      {
+        "id": "204",
+        "directory": "204-bounded-native-events-have-one-journal",
+        "label": "Event journal and native capture"
+      },
+      {
+        "id": "203",
+        "directory": "203-batch-controls-use-one-service-in-cli-and-lan",
+        "label": "CLI and LAN batch controls"
+      },
+      {
+        "id": "124",
+        "directory": "124-the-factory-emits-what-it-just-did",
+        "label": "Workflow events and isolated webhooks"
+      },
+      {
+        "id": "207",
+        "directory": "207-progress-evidence-distinguishes-loops-from-legitimate-waits",
+        "label": "Progress rules and uncertainty clock"
+      },
+      {
+        "id": "206",
+        "directory": "206-native-session-ownership-consumes-terminal-results-once",
+        "label": "Native owner and terminal results"
+      },
+      {
+        "id": "208",
+        "directory": "208-recovery-policy-and-shared-holds-preserve-authority",
+        "label": "Recovery policy and shared holds"
+      },
+      {
+        "id": "192",
+        "directory": "192-one-launch-restores-the-operators-working-context",
+        "label": "Native bindings, memory pause and delegation"
+      },
+      {
+        "id": "210",
+        "directory": "210-factory-recovery-preserves-the-original-coding-contract",
+        "label": "Preserved factory-agent recovery"
+      },
+      {
+        "id": "211",
+        "directory": "211-all-decision-channels-settle-the-same-guarded-hold",
+        "label": "Guarded decisions across channels"
+      },
+      {
+        "id": "193",
+        "directory": "193-a-live-attempt-proves-progress-or-names-its-wait",
+        "label": "Live progress consumers"
+      },
+      {
+        "id": "212",
+        "directory": "212-operator-provider-eligibility-is-qualified-and-read-only",
+        "label": "Qualified operator provider eligibility"
+      },
+      {
+        "id": "197",
+        "directory": "197-an-operator-session-survives-a-subscription-outage-without-paid-fallback",
+        "label": "Provider switching and outage continuity"
+      },
+      {
+        "id": "213",
+        "directory": "213-bounded-interpretation-produces-evidence-without-authority",
+        "label": "Bounded evidence interpretation"
+      },
+      {
+        "id": "214",
+        "directory": "214-guidance-and-factual-answers-use-current-evidence",
+        "label": "Guidance grants and factual answers"
+      },
+      {
+        "id": "215",
+        "directory": "215-operator-agent-recovery-preserves-native-owner-fences",
+        "label": "Preserved Operator-agent recovery"
+      },
+      {
+        "id": "196",
+        "directory": "196-delegated-recovery-stops-at-its-authority-and-reports-the-outcome",
+        "label": "Recovery integration and activation"
+      },
+      {
+        "id": "194",
+        "directory": "194-independent-review-stays-pending-until-it-actually-approves",
+        "label": "Pending review in all factory callers"
+      },
+      {
+        "id": "216",
+        "directory": "216-review-controls-and-activation-preserve-retained-holds",
+        "label": "Review controls and final activation"
+      },
+      {
+        "id": "199",
+        "directory": "199-the-operator-release-proves-less-waste-with-the-same-quality",
+        "label": "Combined qualification and pilot evaluation"
+      }
+    ]
+  },
+  "authorization_boundaries": [
+    "Dispatch begins with 218 only; each later epic waits for its declared landed prerequisite and evidence hold.",
+    "Hosted shadow execution remains separately approval-gated.",
+    "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
+    "Release identity, promotion, tagging, and publication remain separately approval-gated."
   ]
 }
