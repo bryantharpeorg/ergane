@@ -1,0 +1,90 @@
+{
+  "kind": "bounded refinement hotspot probe; not CI-A acceptance or a CI baseline",
+  "base": "6f6ce13150e91f921eff953bc37226275b829e0e",
+  "python": "3.13.12 (main, Mar 24 2026, 22:47:18) [Clang 22.1.1 ]",
+  "operations": 5,
+  "corpus_spec_count": 201,
+  "corpus_digest": "757bad364e11c0a44569e6bf49e174cf160fa6d0df248e3e6d7b4d7064b903cd",
+  "operation_seconds": [
+    0.7134465139824897,
+    0.6939350741449744,
+    0.6940978257916868,
+    0.6959226799663156,
+    0.6945259720087051
+  ],
+  "rows": [
+    {
+      "file": "/home/admin/code/ergane-refine-ci-q07-20260922/factory/spec/layers.py",
+      "line": 121,
+      "symbol": "_check_frontmatter",
+      "primitive_calls": 5,
+      "total_calls": 5,
+      "self_s": 0.000315248,
+      "cumulative_s": 3.491733426
+    },
+    {
+      "file": "/home/admin/code/ergane-refine-ci-q07-20260922/factory/roadmap/models.py",
+      "line": 412,
+      "symbol": "read_roadmap",
+      "primitive_calls": 5,
+      "total_calls": 5,
+      "self_s": 0.005262877,
+      "cumulative_s": 3.491357921
+    },
+    {
+      "file": "/home/admin/code/ergane-refine-ci-q07-20260922/factory/roadmap/models.py",
+      "line": 261,
+      "symbol": "_parse_frontmatter",
+      "primitive_calls": 1005,
+      "total_calls": 1005,
+      "self_s": 0.00048032200000000004,
+      "cumulative_s": 3.382000385
+    },
+    {
+      "file": "/home/admin/code/ergane-refine-ci-q07-20260922/.venv/lib/python3.13/site-packages/yaml/__init__.py",
+      "line": 117,
+      "symbol": "safe_load",
+      "primitive_calls": 1005,
+      "total_calls": 1005,
+      "self_s": 0.000510017,
+      "cumulative_s": 3.381452479
+    },
+    {
+      "file": "/home/admin/.local/share/uv/python/cpython-3.13.12-linux-aarch64-gnu/lib/python3.13/pathlib/_local.py",
+      "line": 539,
+      "symbol": "read_text",
+      "primitive_calls": 1005,
+      "total_calls": 1005,
+      "self_s": 0.000681491,
+      "cumulative_s": 0.01616723
+    },
+    {
+      "file": "/home/admin/.local/share/uv/python/cpython-3.13.12-linux-aarch64-gnu/lib/python3.13/pathlib/_abc.py",
+      "line": 628,
+      "symbol": "read_text",
+      "primitive_calls": 1005,
+      "total_calls": 1005,
+      "self_s": 0.000803394,
+      "cumulative_s": 0.015379338000000001
+    },
+    {
+      "file": "/home/admin/code/ergane-refine-ci-q07-20260922/factory/roadmap/models.py",
+      "line": 297,
+      "symbol": "_shape_entry",
+      "primitive_calls": 1005,
+      "total_calls": 1005,
+      "self_s": 0.0027696110000000004,
+      "cumulative_s": 0.006033186
+    },
+    {
+      "file": "/home/admin/code/ergane-refine-ci-q07-20260922/factory/roadmap/models.py",
+      "line": 375,
+      "symbol": "_cross_validate",
+      "primitive_calls": 5,
+      "total_calls": 5,
+      "self_s": 0.0005964340000000001,
+      "cumulative_s": 0.002249575
+    }
+  ],
+  "behavior": "five complete fresh frontmatter corpus validations; no suite, pilot, live store or production modification"
+}

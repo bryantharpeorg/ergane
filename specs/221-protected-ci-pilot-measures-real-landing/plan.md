@@ -1,0 +1,237 @@
+# Plan: CI-D — Protected pilot and activation preparation
+
+## Source and architecture
+
+Rechecked cited source and line anchors on accepted `ergane-buildout` at
+`283464e0c2154205146857f261a7cbe452ee312d`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+symbol names govern and line numbers remain checked hints. Existing sources:
+
+- `factory/roadmap/models.py:585` — `compute_readiness`. Reuse only its inspected responsibility.
+
+The current workflow is `.github/workflows/test.yml`; the manifest retains
+`uv run pytest -q` and its 1800-second local boundary. New paths below are
+planned outputs, not claimed existing APIs. Standard library and existing pytest/
+PyYAML suffice; no new dependency is implicitly approved.
+
+## US1: approach, ownership and checks
+
+Match same workload, prerequisites, standard runner class/image and timing boundary. Same tree for serial-versus-partition correctness; optimization comparisons explicitly record differing revisions and exact source/lock differences. Use implementation return only when its authoritative event is captured; otherwise verification-start proxy on BOTH sides. Finish at GitHub merged_at, not workflow completion or factory polling. Missing matched successes cannot be removed to reach five; report the frozen cohort and every failure. Cost uses the full baseline/candidate cohorts and all job attempts through their push cutoff. Five pairs is a rollout screen, not a tail-latency claim.
+
+**Writes**: `scripts/ci_evidence/evaluate_pilot.py`, `tests/test_221_pilot_decision.py`, `specs/221-protected-ci-pilot-measures-real-landing/artifacts/us1-evidence.md`.
+
+**Excluded**: No online activation, statistical guarantee or dependency on full-release 199/217.
+
+**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
+
+**Development checks**: `uv run pytest -q tests/test_221_pilot_decision.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
+
+## US2: approach, ownership and checks
+
+The future activation workflow uses serial push test; PR/merge-group path uses collect -> workers (<=4) -> test aggregate, with event guards and explicit always() result checks. Job test may contain guarded serial/aggregate steps or an equivalent single-context structure, but tests must prove exactly one unambiguous required context on each event. Make shadow and active worker paths mutually exclusive even if the old opt-in variable remains enabled. Keep collector outside the worker envelope and include its setup in the 60-minute native-queue response bound. Do not modify .github/workflows/test.yml in this story: write only an inert template and patch generator plus tests against disposable copies. Generate an accompanying policy patch replacing the shadow-stage assertion with the accepted active-stage complete-execution assertion; preserve deadline/trigger/failure negative controls. Output exact hashes and a reversible normal protected rollback; no bypass command or automatic application.
+
+**Writes**: `scripts/ci_evidence/prepare_activation.py`, `docs/ci/activation-template.yml`, `docs/ci/activation-policy.md`, `tests/test_221_activation_patch.py`, `specs/221-protected-ci-pilot-measures-real-landing/artifacts/us2-evidence.md`.
+
+**Excluded**: No live workflow edit, ruleset write, dispatch, secret or new required check.
+
+**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
+
+**Development checks**: `uv run pytest -q tests/test_221_activation_patch.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
+
+## US3: approach, ownership and checks
+
+The default target is the manifest-declared ergane-buildout during an explicitly coordinated Operator window. An equivalent separate protected target is an alternative requiring its own setup authorization, never an unprotected branch. Before execution bind five preselected baseline/candidate pairs (ten successful observations minimum), plus a finite max-attempt count and UTC expiry chosen in the concrete approval packet; failures consume that bound and cannot create an endless pilot. Capture actual native merge-group runs and merge timestamps after return. Fixture rehearsal demonstrates checks only. On safety failure the Operator stops new pilot work and submits the prepared rollback; if check failure prevents rollback landing, hold the queue and seek a separately approved repair through protection, never bypass. Success recommends retain; silence is not approval. D-044 stays binding.
+
+**Writes**: `docs/ci/pilot-runbook.md`, `scripts/ci_evidence/pilot_preflight.py`, `tests/test_221_pilot_protocol.py`, `specs/221-protected-ci-pilot-measures-real-landing/artifacts/us3-evidence.md`.
+
+**Excluded**: No real pilot in the implementation acceptance criteria; no automatic authority renewal, release action or escalation answer.
+
+**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
+
+**Development checks**: `uv run pytest -q tests/test_221_pilot_protocol.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
+
+## Named traps and independent review
+
+- **Timeout masks failure** (memory 4c38d1c7-47ec-497b-9ca9-a1d9189154b0): retain earlier FAILED/ERROR evidence and require a complete terminal summary; timeout is never speed-only proof.
+- **Shared-host residue** (memory 3157c0b3-9356-4999-ae27-ff968c118f87): isolate temporary stores and compare before/after path identities; never clean unrelated operator data to make a test pass.
+- **Candidate is not landing** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): a green shipped suite has missed reserved controls; require independently failing counterexamples and requalification of the exact final tree.
+- **Speculative merge is its own revision**: PR source head, synthetic PR checkout, merge-group SHA and landed SHA differ. Each phase checks actual checkout and event identity; no artifact reuse across revisions/attempts.
+- **Same computation is not independent evidence**: compare independent frozen inputs and intentionally corrupted results, not two readers of one cached verdict.
+- **Local and hosted deadlines are different**: preserve the 1800-second local pin, 60-minute hosted job policy and separately evaluate the queue's end-to-end 60-minute response allowance.
+- **Planning readiness is not admission**: branch-local ready frontmatter does not authorize the shared roadmap, pilot, worker refresh or release action.
+- **Future observations cannot be pre-PR criteria**: commit bounded local tests/evidence now; the Operator collects genuine hosted/landing proof after return.
+- **Four workers can accidentally become five**: the user clarified four per workflow run; collection, serial control and aggregate phases must not overlap the four-worker phase. Multiple runs are not a repository-wide quota claim.
+
+## Verification and checkpoints
+
+Test first at the owning boundary; keep useful incremental checkpoints before risky
+or long work. A focused development check is not the full handoff gate. Rerun relevant
+checks after changes/failures, then complete the declared gate and independent pipeline.
+Retain selected exact output in story artifacts, full raw evidence outside the diff.
+The validator checks record structure, not semantics; this refinement's adversarial
+review and post-return Operator checks remain distinct. No model/provider or shared
+service is required for deterministic fixtures. Rollback preserves evidence and uses
+normal protected changes; a failed gate never authorizes bypass.
+
+## Refinement Record
+
+```yaml
+version: 1
+reviewed_revision: 283464e0c2154205146857f261a7cbe452ee312d
+stories:
+  US1:
+    tests:
+    - path: tests/test_221_pilot_decision.py
+      status: new
+      disposition: add
+      assertion: Evaluate frozen baseline/candidate cohort fixtures at threshold boundaries, missing-data
+        cases, overlapping rebuilds and zero completions using the 218 accounting output.
+      decision: specs/221-protected-ci-pilot-measures-real-landing/spec.md US1
+    - path: tests/test_184_declared_release_headroom.py
+      status: existing
+      disposition: preserve
+      assertion: The real manifest keeps uv run pytest -q, the 1800-second dispatch pin and 1860-second
+        workflow heartbeat grace; an existing 900-second input remains immutable after the manifest changes.
+      decision: Existing landed contract; no behavior change authorized
+    - path: tests/test_185_required_ci_headroom.py
+      status: existing
+      disposition: preserve
+      assertion: The effective current CI policy retains required test identity, locked setup, PR/native
+        merge-group/buildout-main push coverage, 60-minute deadline and 30-minute/missing-deadline negative
+        controls; stage-specific approved structural replacements remain explicit.
+      decision: Existing landed contract; no behavior change authorized
+    - path: tests/test_release_path.py
+      status: existing
+      disposition: preserve
+      assertion: Release artifact validation refuses wrong version/tag and missing wheel payload; ordinary
+        branch/PR/merge-group workflows cannot reach publication, which remains behind its existing manual/tag
+        boundaries.
+      decision: Existing landed contract; no behavior change authorized
+    - path: tests/test_gates.py
+      status: existing
+      disposition: preserve
+      assertion: Declared command/order/worktree remain exact; nonzero exits, hangs and termination failures
+        preserve gate statuses and bounded output, and one failed gate does not hide later gates.
+      decision: Existing gate contract; no weakening authorized.
+    preserved_behavior:
+    - Local serial test and its 1800-second declaration remain unchanged.
+    - Required test context, native merge-group checks and pre-CI judge remain authoritative.
+    - No accepted evidence, landed story identity, deferred activation or publication authority is altered.
+    checks:
+      development:
+      - uv run pytest -q tests/test_221_pilot_decision.py
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - Sole Operator collects exact candidate, native merge-group and landed evidence under docs/ci-q07-refinement-2026-09-22/contracts.md.
+    writes:
+    - scripts/ci_evidence/evaluate_pilot.py
+    - tests/test_221_pilot_decision.py
+    - specs/221-protected-ci-pilot-measures-real-landing/artifacts/us1-evidence.md
+    shared_writes: []
+    open_questions: []
+  US2:
+    tests:
+    - path: tests/test_221_activation_patch.py
+      status: new
+      disposition: add
+      assertion: Generate inert activation/rollback patches from pinned workflow bytes; apply only in
+        disposable test copies and inspect required-context behavior for all event types.
+      decision: specs/221-protected-ci-pilot-measures-real-landing/spec.md US2
+    - path: tests/test_184_declared_release_headroom.py
+      status: existing
+      disposition: preserve
+      assertion: The real manifest keeps uv run pytest -q, the 1800-second dispatch pin and 1860-second
+        workflow heartbeat grace; an existing 900-second input remains immutable after the manifest changes.
+      decision: Existing landed contract; no behavior change authorized
+    - path: tests/test_185_required_ci_headroom.py
+      status: existing
+      disposition: preserve
+      assertion: The effective current CI policy retains required test identity, locked setup, PR/native
+        merge-group/buildout-main push coverage, 60-minute deadline and 30-minute/missing-deadline negative
+        controls; stage-specific approved structural replacements remain explicit.
+      decision: Existing landed contract; no behavior change authorized
+    - path: tests/test_release_path.py
+      status: existing
+      disposition: preserve
+      assertion: Release artifact validation refuses wrong version/tag and missing wheel payload; ordinary
+        branch/PR/merge-group workflows cannot reach publication, which remains behind its existing manual/tag
+        boundaries.
+      decision: Existing landed contract; no behavior change authorized
+    - path: tests/test_gates.py
+      status: existing
+      disposition: preserve
+      assertion: Declared command/order/worktree remain exact; nonzero exits, hangs and termination failures
+        preserve gate statuses and bounded output, and one failed gate does not hide later gates.
+      decision: Existing gate contract; no weakening authorized.
+    preserved_behavior:
+    - Local serial test and its 1800-second declaration remain unchanged.
+    - Required test context, native merge-group checks and pre-CI judge remain authoritative.
+    - No accepted evidence, landed story identity, deferred activation or publication authority is altered.
+    checks:
+      development:
+      - uv run pytest -q tests/test_221_activation_patch.py
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - Sole Operator collects exact candidate, native merge-group and landed evidence under docs/ci-q07-refinement-2026-09-22/contracts.md.
+    writes:
+    - scripts/ci_evidence/prepare_activation.py
+    - docs/ci/activation-template.yml
+    - docs/ci/activation-policy.md
+    - tests/test_221_activation_patch.py
+    - specs/221-protected-ci-pilot-measures-real-landing/artifacts/us2-evidence.md
+    shared_writes: []
+    open_questions: []
+  US3:
+    tests:
+    - path: tests/test_221_pilot_protocol.py
+      status: new
+      disposition: add
+      assertion: Rehearse the runbook and evidence transitions with an offline paired-change repository
+        fixture and packet validator, including all refusal and rollback branches.
+      decision: specs/221-protected-ci-pilot-measures-real-landing/spec.md US3
+    - path: tests/test_184_declared_release_headroom.py
+      status: existing
+      disposition: preserve
+      assertion: The real manifest keeps uv run pytest -q, the 1800-second dispatch pin and 1860-second
+        workflow heartbeat grace; an existing 900-second input remains immutable after the manifest changes.
+      decision: Existing landed contract; no behavior change authorized
+    - path: tests/test_185_required_ci_headroom.py
+      status: existing
+      disposition: preserve
+      assertion: The effective current CI policy retains required test identity, locked setup, PR/native
+        merge-group/buildout-main push coverage, 60-minute deadline and 30-minute/missing-deadline negative
+        controls; stage-specific approved structural replacements remain explicit.
+      decision: Existing landed contract; no behavior change authorized
+    - path: tests/test_release_path.py
+      status: existing
+      disposition: preserve
+      assertion: Release artifact validation refuses wrong version/tag and missing wheel payload; ordinary
+        branch/PR/merge-group workflows cannot reach publication, which remains behind its existing manual/tag
+        boundaries.
+      decision: Existing landed contract; no behavior change authorized
+    - path: tests/test_gates.py
+      status: existing
+      disposition: preserve
+      assertion: Declared command/order/worktree remain exact; nonzero exits, hangs and termination failures
+        preserve gate statuses and bounded output, and one failed gate does not hide later gates.
+      decision: Existing gate contract; no weakening authorized.
+    preserved_behavior:
+    - Local serial test and its 1800-second declaration remain unchanged.
+    - Required test context, native merge-group checks and pre-CI judge remain authoritative.
+    - No accepted evidence, landed story identity, deferred activation or publication authority is altered.
+    checks:
+      development:
+      - uv run pytest -q tests/test_221_pilot_protocol.py
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - Sole Operator collects exact candidate, native merge-group and landed evidence under docs/ci-q07-refinement-2026-09-22/contracts.md.
+    writes:
+    - docs/ci/pilot-runbook.md
+    - scripts/ci_evidence/pilot_preflight.py
+    - tests/test_221_pilot_protocol.py
+    - specs/221-protected-ci-pilot-measures-real-landing/artifacts/us3-evidence.md
+    shared_writes: []
+    open_questions: []
+```
