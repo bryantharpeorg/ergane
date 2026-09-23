@@ -170,6 +170,7 @@ from factory.mergequeue.forge import (
     resolve_forge_for_repo,
 )
 from factory.supervision.worker_readiness import freeze_builder_requirements
+from factory.supervision.scorer_readiness import freeze_scoring_requirements
 from factory.mergequeue.models import LandingConfig
 from factory.mergequeue.reset import reset_node_on_forge, reset_note
 from factory.workgraph.worktree import (
@@ -1064,6 +1065,11 @@ async def _start_epic(
                 diff_refusal_bytes=diff_refusal_bytes,
                 packet_policy=packet_policy,
                 builder_requirements=builder_requirements,
+                scoring_requirements=freeze_scoring_requirements(
+                    graph,
+                    diff_refusal_bytes=diff_refusal_bytes,
+                    strict_scoring=False,
+                ),
             ),
             id=epic_workflow_id,
             task_queue=TASK_QUEUE,

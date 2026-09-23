@@ -441,6 +441,7 @@ def test_epic_input_is_byte_identical_under_the_overrides(
         proxy_url=OVERRIDE_BASE_URL,
         max_concurrent_nodes=1,
         builder_requirements=built.builder_requirements,
+        scoring_requirements=built.scoring_requirements,
     )
 
     assert built == expected

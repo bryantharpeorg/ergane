@@ -56,6 +56,7 @@ from factory.config import Persona, load_personas
 from factory.mergequeue.models import TargetRepoProfile
 from factory.roadmap.models import LandedKind, LandedStatus
 from factory.supervision.worker_readiness import freeze_builder_requirements
+from factory.supervision.scorer_readiness import freeze_scoring_requirements
 from factory.usage.litellm_client import LiteLLMClient
 from factory.workgraph.derive import DerivationError
 from factory.workgraph.models import WorkGraph
@@ -899,6 +900,8 @@ class ReadLoopConfigResult:
     #: 195-US4: the versioned builder requirements pinned from the same
     #: manifest read. Optional for old histories and scripted results.
     builder_requirements: dict[str, Any] | None = None
+    #: 195-US5: the scorer policy pinned on the same manifest read.
+    scoring_requirements: dict[str, Any] | None = None
 
 
 #: Test seam for `read_loop_config`: production reads the clone's manifest;
@@ -939,6 +942,15 @@ async def read_loop_config(request: ReadLoopConfigInput) -> ReadLoopConfigResult
                 request.graph,
                 diff_refusal_bytes=diff_refusal_bytes,
                 registry=load_personas(),
+            )
+            if request.graph is not None
+            else None
+        ),
+        scoring_requirements=(
+            freeze_scoring_requirements(
+                request.graph,
+                diff_refusal_bytes=diff_refusal_bytes,
+                strict_scoring=False,
             )
             if request.graph is not None
             else None

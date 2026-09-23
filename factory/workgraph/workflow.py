@@ -721,6 +721,9 @@ class EpicInput:
     #: 195-US4: the same versioned requirements both dispatch paths freeze.
     #: Absent is a legacy payload and preserves its history exactly.
     builder_requirements: dict[str, Any] | None = None
+    #: 195-US5: the versioned scorer policy frozen by the dispatch caller.
+    #: Absence is a legacy payload and leaves every old scoring history intact.
+    scoring_requirements: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -3729,6 +3732,7 @@ class EpicWorkflow:
                     prior_feedback,
                     gate_results,
                     tested_revision,
+                    node.id,
                 )
                 if not judge_should_be_reasked(verdict, gate_results):
                     break
@@ -3861,6 +3865,7 @@ class EpicWorkflow:
         prior_feedback: str | None,
         gate_results: Sequence[GateResult],
         tested_revision: str,
+        node_id: str,
     ) -> JudgeVerdict:
         """One judge completion, with an outage answered rather than raised.
 
@@ -3884,6 +3889,11 @@ class EpicWorkflow:
             or f"{lease.epic_id}:{lease.node_id}:{lease.attempt}:score",
             invocation_id=lease.invocation_id,
             tested_revision=tested_revision,
+            **({
+                "node_id": node_id,
+                "scoring_requirements": request.scoring_requirements,
+            } if workflow.patched("scorer-readiness-boundary")
+            and request.scoring_requirements is not None else {}),
             key_alias=lease.key_alias,
             route=(
                 effective_route(judge.route, judge.agent)

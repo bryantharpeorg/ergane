@@ -745,6 +745,10 @@ class JudgeVerdict:
     truncated_input: bool
     model_alias: str
     gates_shown: bool = False
+    #: 195-US5: readiness unavailability is distinct from a provider answer.
+    #: Legacy payloads and legacy histories leave this absent, and no consumer
+    #: may read absence as approval.
+    readiness_unavailable: bool = False
 
 
 # Gate contradictions (116-US2) ----------------------------------------------

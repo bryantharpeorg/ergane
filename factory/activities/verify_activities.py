@@ -66,6 +66,7 @@ from contextlib import closing
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import httpx
 from temporalio import activity
@@ -73,6 +74,7 @@ from temporalio.exceptions import ApplicationError
 
 from factory.verify import diffcheck, gates, judge, store
 from factory.attestation.models import AttemptGitEvidence
+from factory.attestation.models import JudgeEvaluationRecord
 from factory.attestation.journal import (
     journal_path as default_journal_path,
     record_attempt_evidence,
@@ -89,6 +91,7 @@ from factory.verify.models import (
     CriteriaSet,
     GateArtifact,
     GateResult,
+    JudgeOutcome,
     JudgeVerdict,
     OutputCheck,
     VerificationResult,
@@ -104,6 +107,13 @@ from factory.verify.question import (
     TranscriptReadError,
     detect_operator_question,
 )
+from factory.supervision.scorer_readiness import (
+    ScorerReadinessContractError,
+    ScorerReadinessUnavailable,
+    check_scorer_requirements,
+    persist_scorer_receipt,
+)
+from factory.supervision.scorer_readiness import scorer_readiness_refusal
 
 #: The activity error type for a spec the grammar refuses (spec US1). The
 #: message is the parser's, naming the one requirement at fault.
@@ -124,6 +134,13 @@ JUDGE_UNAVAILABLE = "JUDGE_UNAVAILABLE"
 
 #: The activity error type for a verification result no rollup could account for.
 ATTRIBUTION_INCOMPLETE = "ATTRIBUTION_INCOMPLETE"
+
+#: A new-policy payload does not satisfy the frozen scorer contract. This is a
+#: wiring refusal, not an outage: changing the model or route cannot repair it.
+SCORER_READINESS_CONTRACT = "SCORER_READINESS_CONTRACT"
+
+#: A readiness check made the scorer unavailable before the provider was called.
+SCORER_READINESS_UNAVAILABLE = "SCORER_READINESS_UNAVAILABLE"
 
 #: The activity error type for a transcript the marker detector could not read
 #: (008-US1). Infrastructure, not a verdict: a vanished or unreadable archive must
@@ -491,6 +508,12 @@ class RunJudgeInput:
     backend: str = "litellm-chat-completions"
     reasoning_effort: str | None = None
     timeout_s: float = judge.DEFAULT_TIMEOUT_S
+    #: 195-US5: the frozen policy and target carried by a new-history caller.
+    #: Absence is a legacy payload and keeps its original behavior exactly.
+    scoring_requirements: dict[str, Any] | None = None
+    #: The node whose attempt is being scored. New payloads carry it; old ones
+    #: omit it and the judge identity remains the invocation's own key.
+    node_id: str = ""
 
 
 @activity.defn
@@ -507,6 +530,27 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
     falling back to a gates-only verdict is `compose_result`'s decision to make
     after the workflow's retry budget is spent, not this activity's.
     """
+    if request.scoring_requirements is not None:
+        try:
+            receipt = check_scorer_requirements(
+                request,
+                delivery_id=getattr(activity.info(), "attempt", 1)
+                if activity.in_activity()
+                else 1,
+            )
+            persist_scorer_receipt(resolve_factory_root()[0], receipt)
+        except ScorerReadinessUnavailable as exc:
+            return _readiness_unavailable_verdict(request, exc.reasons)
+        except ScorerReadinessContractError as exc:
+            raise ApplicationError(
+                str(exc),
+                type=SCORER_READINESS_CONTRACT,
+                non_retryable=True,
+            ) from exc
+        blocking = scorer_readiness_refusal(receipt)
+        if blocking:
+            return _readiness_unavailable_verdict(request, blocking)
+
     heartbeat_task: asyncio.Task[None] | None = None
     if request.backend == "codex-subscription":
         async def heartbeat_subscription_scorer() -> None:
@@ -546,6 +590,38 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
         if heartbeat_task is not None:
             heartbeat_task.cancel()
             await asyncio.gather(heartbeat_task, return_exceptions=True)
+
+
+def _readiness_unavailable_verdict(
+    request: RunJudgeInput, reasons: tuple[str, ...]
+) -> JudgeVerdict:
+    """Return readiness as data, without inventing a provider verdict."""
+    feedback = "scorer readiness unavailable: " + "; ".join(reasons)
+    record = JudgeEvaluationRecord(
+        evaluation_id=f"{request.scoring_job_id}:readiness_unavailable:{request.judge_attempt}",
+        scoring_job_id=request.scoring_job_id,
+        scoring_call_ordinal=request.judge_attempt,
+        invocation_id=request.invocation_id,
+        key_alias=request.key_alias,
+        criteria_fingerprint=request.criteria.source_sha256,
+        tested_revision=request.tested_revision,
+        status="readiness_unavailable",
+        model_alias=request.model_alias,
+        route=request.route,
+        backend=request.backend,
+        feedback=feedback,
+        reasoning_effort=request.reasoning_effort,
+    )
+    record_scoring_evaluation(default_journal_path(), record)
+    return JudgeVerdict(
+        outcome=JudgeOutcome.UNAVAILABLE,
+        findings=[],
+        feedback=feedback,
+        judge_attempt=request.judge_attempt,
+        truncated_input=False,
+        model_alias=request.model_alias,
+        readiness_unavailable=True,
+    )
 
 
 # --- recording --------------------------------------------------------------
