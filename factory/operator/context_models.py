@@ -171,3 +171,6 @@ class WorkingBrief:
     truncated_sections: list[str]
     omitted_sections: list[str]
     bytes_used: int
+    scope_header: str = ""
+    correction_header: str = "corrections append revisions; conflicts remain visible"
+    authority_header: str = "context is not action authority"

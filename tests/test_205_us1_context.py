@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -93,6 +92,7 @@ def test_scope_provenance_survives_colliding_local_names(tmp_path: Path) -> None
     )
     authority = store.retain_context(
         identities()[1],
+        operator_id=identities()[0].operator_id,
         logical_key="authority",
         scope=ContextScope.PROJECT,
         kind=ContextKind.EXPLICIT_DECISION,
@@ -102,9 +102,18 @@ def test_scope_provenance_survives_colliding_local_names(tmp_path: Path) -> None
         is_authority=True,
     )
 
-    alpha_page = store.page_visible(project_id="target-alpha", host_id="alpha-host", limit=10)
-    bravo_page = store.page_visible(project_id="target-alpha", host_id="bravo-host", limit=10)
-    brief_alpha = build_brief(store, project_id="target-alpha", host_id="alpha-host")
+    alpha_page = store.page_visible(
+        operator_id="operator-1", project_id="target-alpha", host_id="alpha-host", limit=10
+    )
+    bravo_page = store.page_visible(
+        operator_id="operator-1", project_id="target-alpha", host_id="bravo-host", limit=10
+    )
+    brief_alpha = build_brief(
+        store,
+        operator_id="operator-1",
+        project_id="target-alpha",
+        host_id="alpha-host",
+    )
 
     assert [record.message_id for record in alpha_page.messages] == [alpha_message.message_id]
     assert [record.message_id for record in bravo_page.messages] == [bravo_message.message_id]
@@ -141,8 +150,11 @@ def test_large_capture_stays_chunked_bounded_and_old_history_is_retrievable(
             content=large if sequence == 1 else f"visible-{sequence}",
         )
 
-    newest = store.page_visible(project_id="target-alpha", host_id="host-alpha", limit=2)
+    newest = store.page_visible(
+        operator_id="operator-1", project_id="target-alpha", host_id="host-alpha", limit=2
+    )
     older = store.page_visible(
+        operator_id="operator-1",
         project_id="target-alpha",
         host_id="host-alpha",
         older_than=newest.messages[-1].sequence,
@@ -150,6 +162,7 @@ def test_large_capture_stays_chunked_bounded_and_old_history_is_retrievable(
     )
     brief = build_brief(
         store,
+        operator_id="operator-1",
         project_id="target-alpha",
         host_id="host-alpha",
         max_context_revisions=32,
@@ -158,8 +171,10 @@ def test_large_capture_stays_chunked_bounded_and_old_history_is_retrievable(
 
     assert len(newest.messages) == 2 and len(older.messages) == 2
     assert all(len(chunk.text) <= 16_384 for record in newest.messages for chunk in record.chunks)
-    assert len(store.get_visible("target-alpha", "host-alpha", "source-1").chunks) == 3
-    oldest = store.get_visible("target-alpha", "host-alpha", "source-1")
+    assert len(
+        store.get_visible("operator-1", "target-alpha", "host-alpha", "source-1").chunks
+    ) == 3
+    oldest = store.get_visible("operator-1", "target-alpha", "host-alpha", "source-1")
     assert "".join(chunk.text for chunk in oldest.chunks) == large
     assert newest.bytes_used <= 256 * 1024
     assert brief.bytes_used <= 32_768
@@ -218,7 +233,12 @@ def test_corrections_heads_and_explicit_deletion_have_reviewable_status(tmp_path
         content="Attempt to resurrect.",
         tombstones=deletion.tombstones,
     )
-    brief = build_brief(store, project_id="target-alpha", host_id="host-alpha")
+    brief = build_brief(
+        store,
+        operator_id="operator-1",
+        project_id="target-alpha",
+        host_id="host-alpha",
+    )
 
     assert correction.parents == (first.revision_id,)
     assert brief.conflict_keys == ["deploy-preference"]
@@ -228,10 +248,26 @@ def test_corrections_heads_and_explicit_deletion_have_reviewable_status(tmp_path
     assert deletion.factory_evidence_status == "not-owned"
     assert deletion.tombstones and all(tombstone.content == "" for tombstone in deletion.tombstones)
     assert deletion.acknowledgements == ()
-    assert store.acknowledge_tombstone("derived-context", "delete-me") is True
+    assert (
+        store.acknowledge_tombstone(
+            "derived-context",
+            operator_id="operator-1",
+            project_id="target-alpha",
+            conversation_id="delete-me",
+            deletion_generation=deletion.tombstones[0].deletion_generation,
+        )
+        is True
+    )
     assert resurrection.status == CaptureStatus.CONFLICT
     assert resurrection.message is None
-    assert store.page_visible(project_id="target-alpha", host_id="host-alpha").messages == []
+    assert (
+        store.page_visible(
+            operator_id="operator-1",
+            project_id="target-alpha",
+            host_id="host-alpha",
+        ).messages
+        == []
+    )
 
 
 def test_protected_content_disk_failure_conflict_and_unsaved_status(tmp_path: Path) -> None:
@@ -295,10 +331,13 @@ def test_protected_content_disk_failure_conflict_and_unsaved_status(tmp_path: Pa
         notify_owner=notifications.append,
     )
 
-    assert store.get_visible("target-alpha", "host-alpha", "disk-full").status == CaptureStatus.UNSAVED
+    assert (
+        store.get_visible("operator-1", "target-alpha", "host-alpha", "disk-full").status
+        == CaptureStatus.UNSAVED
+    )
     assert unsaved.retained is False and unsaved.status == CaptureStatus.UNSAVED
     assert notifications == ["context store is full; operator-agent work is held"]
-    interrupted = store.get_visible("target-alpha", "host-alpha", "interrupted")
+    interrupted = store.get_visible("operator-1", "target-alpha", "host-alpha", "interrupted")
     assert interrupted.status == CaptureStatus.PARTIAL and interrupted.source_complete is False
     assert interrupted.provenance.capture_status == CaptureStatus.PARTIAL
     assert store.operator_work_held is True
