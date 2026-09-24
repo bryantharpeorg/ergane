@@ -57,3 +57,34 @@ prerequisite, not permission to omit CI-A because this small probe exists.
 No product choice is unresolved. If actual prerequisites invalidate the seam or
 show no useful benefit, hold dispatch and re-refine the unstarted work; never
 change an already-compiled epic or widen the repair to unrelated layers.
+
+## Accepted CI-A binding — 2026-09-24
+
+The Operator accepted CI-A at exact attested buildout
+`b9f0438194d86842f4477c1a6a326b62b24d0e34`; 218-US3 landed as
+`576caee00dc32d4092f06de3105379cddf532126`. Its committed evidence artifact
+has SHA-256 `6393667eecde51b3da01efe0628be014ea4002582cff324f3e652237784beee6`.
+Three sequential full-corpus profiles at that exact buildout used the same
+206-member corpus digest
+`14ba00d47368c91287240b9a7252bc6e6dd8c724ef47418367273280bb377e3d`.
+
+| Profile SHA-256 | Raw reads | YAML parses | Raw-read seconds | YAML-parse seconds | Elapsed seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `86a0fc7347a5ef20c44919d134158f6e706954e10294d73663d986cfece5662c` | 48,247 | 43,633 | 0.924 | 152.910 | 177.889 |
+| `e4865090496e420c02414a461fa6c4749d529a342885599ddc4f3e0bd54ad296` | 48,247 | 43,633 | 0.948 | 149.602 | 174.506 |
+| `ada8169712a33fd2f8343c4860fca13d366ae6841c61e4dbac2796bf01853cb5` | 48,247 | 43,633 | 0.922 | 150.596 | 175.594 |
+
+Every run observed 206 `read_roadmap` calls and 206 `_check_frontmatter` calls.
+YAML-parse time ranged 149.602–152.910 seconds (median 150.596); total elapsed
+ranged 174.506–177.889 seconds (median 175.594). Source hashes remained the
+landed 218 values: measurement protocol `71eacd999dea78f4ff73d30d9205e90ccfb4e16738e03b30b3aba404e0ebbdfd`,
+profiler `b36f1ebb3c3f703ae77e448bdac843380c636e2ae474fc37eccd099b24303ca5`,
+and profiler tests `2f0894ef65121634dcdd87c79110b13300d86073f1d7be1c6b2f4d3ea0fd5649`.
+
+This confirms the already-selected bounded pure-frontmatter parse seam: parsing
+is the stable dominant measured cost while fresh entire-file reads remain a
+small, mandatory boundary. It does not authorize a verdict cache, stale corpus,
+changed diagnostics, or a wider repair. These are attributable Operator-local
+selection profiles, not hosted delivery observations; they make no candidate
+savings, pilot-threshold, or release-qualification claim. The private packet
+manifest is `/home/admin/ergane-ops/0.7/219-evidence-selection-20260924/selection-evidence.json`.
