@@ -43,8 +43,12 @@ spelling that round-trips is the one to start with.
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import threading
 from dataclasses import dataclass, field
 from enum import StrEnum
+from collections import OrderedDict
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
@@ -121,6 +125,92 @@ _KNOWN_KEYS = ("state", "depends_on_landed", "fixes")
 #: rejection can name the offender without a runtime enum walk producing
 #: member names an operator never typed.
 _STATE_VALUES = frozenset(member.value for member in SpecState)
+
+
+#: A private parser-result bound. This is not a validation-verdict cache: only
+#: successfully shaped-compatible plain frontmatter mappings are reused, after
+#: the caller has freshly enumerated and read the current file.
+_FRONTMATTER_CACHE_LIMIT = 1_024
+_FRONTMATTER_CACHE_BYTES = 8 * 1_024 * 1_024
+_FRONTMATTER_BLOCK_LIMIT = 64 * 1_024
+_FRONTMATTER_SEMANTICS = 1
+_FrontmatterCacheKey = tuple[object, ...]
+
+_frontmatter_cache: OrderedDict[_FrontmatterCacheKey, dict] = OrderedDict()
+_frontmatter_cache_lock = threading.Lock()
+_frontmatter_cache_bytes = 0
+
+
+def _frontmatter_payload_size(block: dict) -> int:
+    """Count retained UTF-8 key/value text in a cacheable plain mapping."""
+    size = 0
+    for key, value in block.items():
+        size += len(key.encode("utf-8"))
+        if isinstance(value, str):
+            size += len(value.encode("utf-8"))
+        elif isinstance(value, list):
+            size += sum(len(item.encode("utf-8")) for item in value)
+        elif value is not None:
+            size += len(str(value).encode("utf-8"))
+    return size
+
+
+def _cacheable_frontmatter(loaded: object) -> dict | None:
+    """Return a private copy only when the existing frontmatter grammar accepts it."""
+    if not isinstance(loaded, dict):
+        return None
+    if any(key not in _KNOWN_KEYS for key in loaded):
+        return None
+    for key in ("state", "depends_on_landed", "fixes"):
+        if key not in loaded:
+            continue
+        value = loaded[key]
+        if key == "state":
+            if not isinstance(value, str) or value not in _STATE_VALUES:
+                return None
+        else:
+            if value is None:
+                continue
+            if not isinstance(value, list) or not all(
+                isinstance(item, str) for item in value
+            ):
+                return None
+    return copy.deepcopy(loaded)
+
+
+def _frontmatter_semantics() -> tuple[object, ...]:
+    """Identify the callable seams that decide how this block is parsed."""
+    return (
+        _FRONTMATTER_SEMANTICS,
+        id(yaml.safe_load),
+        getattr(yaml.safe_load, "__module__", ""),
+        getattr(yaml.safe_load, "__qualname__", ""),
+        str(yaml.safe_load),
+        id(_split_frontmatter),
+        getattr(_split_frontmatter, "__module__", ""),
+        getattr(_split_frontmatter, "__qualname__", ""),
+    )
+
+
+def _frontmatter_cache_key(
+    text: str, spec_dir: str, namespace: str | None
+) -> _FrontmatterCacheKey:
+    payload = text.encode("utf-8")
+    return (
+        namespace,
+        spec_dir,
+        len(payload),
+        hashlib.sha256(payload).hexdigest(),
+        _frontmatter_semantics(),
+    )
+
+
+def _clear_frontmatter_cache() -> None:
+    """Discard every reusable parser intermediate (test and teardown seam)."""
+    global _frontmatter_cache_bytes
+    with _frontmatter_cache_lock:
+        _frontmatter_cache.clear()
+        _frontmatter_cache_bytes = 0
 
 
 @dataclass(frozen=True)
@@ -259,7 +349,11 @@ def _split_frontmatter(text: str) -> tuple[str | None, str]:
 
 
 def _parse_frontmatter(
-    text: str, spec_dir: str, findings: _Findings
+    text: str,
+    spec_dir: str,
+    findings: _Findings,
+    *,
+    cache_namespace: str | None = None,
 ) -> dict | None:
     """Load one frontmatter block as a mapping, or record why it is not one.
 
@@ -268,6 +362,13 @@ def _parse_frontmatter(
     non-mapping values are rejected naming the file — the audience is an
     author who has to go edit one block of one spec.
     """
+    key = _frontmatter_cache_key(text, spec_dir, cache_namespace)
+    with _frontmatter_cache_lock:
+        cached = _frontmatter_cache.get(key)
+        if cached is not None:
+            _frontmatter_cache.move_to_end(key)
+            return copy.deepcopy(cached)
+
     try:
         loaded = yaml.safe_load(text)
     except yaml.YAMLError as error:
@@ -282,8 +383,8 @@ def _parse_frontmatter(
         # An empty frontmatter block (`---\n---`) is a mapping with no keys —
         # treated as no declaration, which reads `draft` (FR-002). An author
         # who wrote the fences but nothing inside meant nothing by it.
-        return {}
-    if not isinstance(loaded, dict):
+        block: dict = {}
+    elif not isinstance(loaded, dict):
         findings.add(
             "non_mapping",
             spec_dir,
@@ -291,7 +392,28 @@ def _parse_frontmatter(
             f"got {type(loaded).__name__}",
         )
         return None
-    return loaded
+    else:
+        block = loaded
+
+    cacheable = _cacheable_frontmatter(block)
+    if cacheable is not None and len(text.encode("utf-8")) <= _FRONTMATTER_BLOCK_LIMIT:
+        payload_size = _frontmatter_payload_size(cacheable)
+        global _frontmatter_cache_bytes
+        if payload_size <= _FRONTMATTER_CACHE_BYTES:
+            with _frontmatter_cache_lock:
+                if key not in _frontmatter_cache:
+                    _frontmatter_cache[key] = cacheable
+                    _frontmatter_cache_bytes += payload_size
+                    while (
+                        len(_frontmatter_cache) > _FRONTMATTER_CACHE_LIMIT
+                        or _frontmatter_cache_bytes > _FRONTMATTER_CACHE_BYTES
+                    ):
+                        _, evicted = _frontmatter_cache.popitem(last=False)
+                        _frontmatter_cache_bytes -= _frontmatter_payload_size(evicted)
+
+    if loaded is None:
+        return {}
+    return block
 
 
 def _shape_entry(
@@ -459,7 +581,12 @@ def read_roadmap(specs_root: str | Path) -> Roadmap:
             )
             continue
 
-        block = _parse_frontmatter(block_text, spec_dir, findings)
+        block = _parse_frontmatter(
+            block_text,
+            spec_dir,
+            findings,
+            cache_namespace=str(root),
+        )
         if block is None:
             continue
         entry = _shape_entry(block, spec_dir, findings)
