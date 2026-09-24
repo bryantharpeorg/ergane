@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
 - 195-a-launch-proves-its-runtime-policy-and-capabilities
 - 205-operator-context-and-memory-retain-scope-and-provenance
