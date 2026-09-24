@@ -107,3 +107,12 @@ skipped, 21 warnings in 668.95s (0:11:08)**. The live tier summary reported
 its normal environment-only skips; the Temporal retry warnings were from those
 same tests connecting to unavailable local endpoints. Full raw gate logs remain
 outside this diff.
+
+Post-rejection review: the merge-group log tail available to this node ended
+without a terminal summary, so it was not treated as proof of the failing
+assertion. On the exact candidate tree above, a fresh complete `uv run pytest
+-q` rerun exited `0` with **7468 passed, 58 skipped, 21 warnings in 672.20s
+(0:11:12)**. The same `test_roadmap_prompt_assembly.py` plus
+`test_roadmap_scheduler.py` controls that previously exposed an unrelated
+ephemeral-port flake passed 48/48. This rerun is failure review, not a
+substitute for the independent pipeline.
