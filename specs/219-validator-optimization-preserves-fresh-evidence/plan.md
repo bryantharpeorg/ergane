@@ -6,9 +6,9 @@ Rechecked cited source and line anchors on accepted `ergane-buildout` at
 `283464e0c2154205146857f261a7cbe452ee312d`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
-- `factory/roadmap/models.py:261` — `_parse_frontmatter`. Reuse only its inspected responsibility.
-- `factory/roadmap/models.py:297` — `_shape_entry`. Reuse only its inspected responsibility.
-- `factory/roadmap/models.py:375` — `_cross_validate`. Reuse only its inspected responsibility.
+- `factory/roadmap/models.py:351` — `_parse_frontmatter`. Reuse only its inspected responsibility.
+- `factory/roadmap/models.py:419` — `_shape_entry`. Reuse only its inspected responsibility.
+- `factory/roadmap/models.py:497` — `_cross_validate`. Reuse only its inspected responsibility.
 - `factory/spec/composition.py:65` — `validate_spec`. Reuse only its inspected responsibility.
 
 The current workflow is `.github/workflows/test.yml`; the manifest retains
@@ -47,6 +47,7 @@ Reuse 218 profiling and add a separate comparison driver; execute reference and 
 - **Candidate is not landing** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): a green shipped suite has missed reserved controls; require independently failing counterexamples and requalification of the exact final tree.
 - **Speculative merge is its own revision**: PR source head, synthetic PR checkout, merge-group SHA and landed SHA differ. Each phase checks actual checkout and event identity; no artifact reuse across revisions/attempts.
 - **Same computation is not independent evidence**: compare independent frozen inputs and intentionally corrupted results, not two readers of one cached verdict.
+- **A frozen baseline is an input, not ambient checkout history**: pin accepted pre-US1 revision `787ba8503855dca30a5b67c39feca463d0663666` and expected `factory/roadmap/models.py` SHA-256 `1f292162c04b200420dd0ff2ce0524d7f50f6ce9cc3b75ce3a233701e910003e`; probe that exact commit object before creating the reference worktree and, when a shallow checkout lacks it, fetch only that revision from the declared origin, then refuse unless the detached worktree has the pinned HEAD and source hash. Add a regression that exercises this missing-object path from a one-commit shallow clone. Never infer the baseline with `HEAD^` or `git log`, widen generic checkout history, copy baseline source/corpus into the story, or weaken the independent process/tree/store checks.
 - **Local and hosted deadlines are different**: preserve the 1800-second local pin, 60-minute hosted job policy and separately evaluate the queue's end-to-end 60-minute response allowance.
 - **Planning readiness is not admission**: branch-local ready frontmatter does not authorize the shared roadmap, pilot, worker refresh or release action.
 - **Future observations cannot be pre-PR criteria**: commit bounded local tests/evidence now; the Operator collects genuine hosted/landing proof after return.
