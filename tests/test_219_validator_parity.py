@@ -25,8 +25,15 @@ def baseline_worktree(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Create a separate checkout at the revision immediately before US1."""
     import subprocess
 
+    us1_revision = subprocess.run(
+        ["git", "log", "-n", "1", "--format=%H", "--", "factory/roadmap/models.py"],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
     revision = subprocess.run(
-        ["git", "rev-parse", "HEAD^"],
+        ["git", "rev-parse", f"{us1_revision}^"],
         cwd=REPO_ROOT,
         check=True,
         capture_output=True,
