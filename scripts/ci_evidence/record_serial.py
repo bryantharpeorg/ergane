@@ -39,6 +39,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import re
 import signal
 import subprocess
@@ -46,6 +47,8 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+import pytest
 
 SCHEMA = "ergane.ci-evidence.serial/1"
 IDENTITY_SCHEMA = "ergane.ci-evidence.identity/1"
@@ -119,7 +122,6 @@ def _parse_args(argv=None):
     parser.add_argument("--job-id", required=True)
     parser.add_argument("--runner", required=True)
     parser.add_argument("--dependency-lock", required=True)
-    parser.add_argument("--tool-versions", required=True, metavar="KEY=VALUE,...")
     parser.add_argument("--run-input", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--identity-store")
     parser.add_argument("--redact", action="append", default=[])
@@ -187,7 +189,10 @@ def _declared_identity(args) -> dict:
             "path": str(lock_path.resolve()),
             "sha256": _sha256_file(lock_path),
         },
-        "tool_versions": _parse_pairs(args.tool_versions.split(","), "--tool-versions"),
+        "tool_versions": {
+            "pytest": pytest.__version__,
+            "python": platform.python_version(),
+        },
         "run_inputs": {"pytest_args": list(args.pytest_args)}
         | _parse_pairs(args.run_input, "--run-input"),
     }

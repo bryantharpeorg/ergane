@@ -1,6 +1,6 @@
 # US1 evidence — a serial run retains every phase and its actual identity
 
-revision: `ddbac1f16202568aebfd6d665b64cdf456c1f107`
+revision: `df248fe98b8bc18e3dcdef7248d6ff362df5772d`
 branch: `factory/218-ci-evidence-measures-complete-delivery/us1`
 tools: CPython 3.12.3, pytest 9.1.1 (uv-managed `.venv`)
 
@@ -8,16 +8,14 @@ tools: CPython 3.12.3, pytest 9.1.1 (uv-managed `.venv`)
 
 | command | exit | verbatim summary line (bounded) |
 | --- | --- | --- |
-| `uv run pytest -q tests/test_218_serial_evidence.py` | 0 | `6 passed in 4.29s` |
-| same command, rerun after the last edit | 0 | `6 passed in 4.22s` |
-| `uv run pytest -q` (declared handoff gate, `ergane.yaml`) | 0 | `7455 passed, 58 skipped, 22 warnings in 870.14s (0:14:30)` |
-| `uv run pytest -q tests/test_133_us4_corpus_parity.py tests/test_089_validate_checks_fixes.py "tests/test_102_unprovable_criteria.py::test_the_real_corpus_verdict_is_unchanged"` — rerun on the exact final tree, after this artifact was written | 0 | `11 passed, 9 warnings in 280.76s (0:04:40)` |
+| `uv run pytest -q tests/test_218_serial_evidence.py` | 0 | `6 passed in 4.71s` |
+| `uv run pytest -q` (declared handoff gate, `ergane.yaml`) | 0 | `7455 passed, 58 skipped, 21 warnings in 856.86s (0:14:16)` |
 
-Gate wall clock 870.14 s, inside the preserved 1800 s local boundary; the
+Final-gate wall clock 856.86 s, inside the preserved 1800 s local boundary; the
 gate command is byte-identical to `ergane.yaml:34`.  The preserved
 corpus-parity control ran unchanged in the same gate process:
 `tests/test_133_us4_corpus_parity.py::test_both_faces_agree_over_every_corpus_spec PASSED`
-(110.30 s call, listed in the gate's own slowest-20 summary).  Full gate log
+(109.17 s call, listed in the gate's own slowest-20 summary).  Full gate log
 stays outside this diff; the two lines above are the complete retained
 summary.
 
@@ -26,8 +24,8 @@ summary.
 | path | bytes | sha256 |
 | --- | --- | --- |
 | `scripts/ci_evidence/pytest_record.py` | 4182 | `5bcfbc38f64ca1f6dc1183d9739840e4d9af1d5ebd3b27ad7a0ac10503ce393c` |
-| `scripts/ci_evidence/record_serial.py` | 22639 | `6d888525b4f8dec1ceb20ea276241e0b3c15541c981967439abdef3b4b9b5544` |
-| `tests/test_218_serial_evidence.py` | 14920 | `0c2a374965899ee892bdb5d55d2cddee45f291458a865c3b162998c33634fed4` |
+| `scripts/ci_evidence/record_serial.py` | 22627 | `d2545cdae4fd8e7a6b1634efd64ecbb715c60224db080078a7f78b7d3d53f34e` |
+| `tests/test_218_serial_evidence.py` | 14868 | `d61798f2fcd6316e1fa83f483a5d1a06b76d5b75de12da88a0bd4cda47b1b59e` |
 
 ## Scenario controls exercised by the committed tests
 
@@ -51,7 +49,7 @@ summary.
   exit status (2) propagated unchanged.
 - **S3** identity binds repository, checkout SHA, source head, event SHA,
   workflow, run/attempt/job identity, runner, dependency-lock digest and
-  tool versions as separate fields, and refuses a second binding of the same
+  actual pytest/Python tool versions as separate fields, and refuses a second binding of the same
   workflow/run/attempt/job with any differing field (exit 2, no packet, no
   events, prior binding preserved); a non-hex checkout SHA is refused
   (exit 2).
@@ -75,14 +73,15 @@ summary.
 ## Exclusions verified
 
 `.github/workflows/test.yml` and `ergane.yaml` are byte-identical; `git
-status` names exactly the four planned new paths and nothing else.  No
-workflow, gate, test policy, installed CLI or dependency change; no new
-dependency was added — the recorder uses only the standard library plus the
-already-approved `pytest` plugin surface it drives.
+diff adds only the four planned US1 source/evidence paths; the plan hash and
+refinement-record edits are the prepared story metadata.  No workflow, gate,
+test policy, installed CLI or dependency change; no new dependency was added —
+the recorder uses only the standard library plus the already-approved `pytest`
+plugin surface it drives.
 
 ## Diff accounting
 
-New bytes: 4182 + 22639 + 14920 = 41741, plus this artifact (5.3 KiB) —
+New bytes: 4182 + 22627 + 14868 = 41677, plus this artifact (5.4 KiB) —
 the story diff stays under the 64 KiB `DIFF_INPUT_LIMIT` bound
 (`factory/verify/diffbounds.py:47`, 65536 bytes) with headroom; no control
 was dropped to fit.

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import platform
 import subprocess
 import sys
 import time
@@ -152,8 +153,6 @@ def _run_recorder(
         "ubuntu-latest",
         "--dependency-lock",
         str(REPO_ROOT / "uv.lock"),
-        "--tool-versions",
-        "pytest=8.2.0,python=3.11.0",
         *extra,
         *pytest_args,
         str(suite),
@@ -321,7 +320,10 @@ def test_scenario_3_identity_binds_separately_and_refuses_conflict(tmp_path):
     assert identity["dependency_lock"]["sha256"] == _sha256_file(
         REPO_ROOT / "uv.lock"
     )
-    assert identity["tool_versions"] == {"pytest": "8.2.0", "python": "3.11.0"}
+    assert identity["tool_versions"] == {
+        "pytest": pytest.__version__,
+        "python": platform.python_version(),
+    }
     assert identity["run_inputs"]["pytest_args"] == ["-q", str(suite)]
 
     store = tmp_path / "identity-store.json"
@@ -404,9 +406,7 @@ def test_scenario_4_interrupted_output_and_secret_diagnostics(tmp_path):
         "ubuntu-latest",
         "--dependency-lock",
         str(REPO_ROOT / "uv.lock"),
-        "--tool-versions",
-        "pytest=8.2.0,python=3.11.0",
-        "--redact",
+            "--redact",
         "s3cr3t-token-value",
         "--ready-file",
         str(ready),
@@ -427,7 +427,7 @@ def test_scenario_4_interrupted_output_and_secret_diagnostics(tmp_path):
         assert time.monotonic() < deadline, "recorder never observed a passing call"
         assert proc.poll() is None, proc.communicate()
         time.sleep(0.02)
-    proc.wait(timeout=120)
+    proc.communicate(timeout=120)
 
     packet = _packet(record_dir)
     packet_text = json.dumps(packet)
