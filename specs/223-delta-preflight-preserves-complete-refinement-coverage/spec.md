@@ -1,7 +1,6 @@
 ---
 state: ready
 depends_on_landed:
-- 016-delta-derivation
 - 198-refinement-reconciles-instructions-tests-and-shared-ownership
 ---
 
