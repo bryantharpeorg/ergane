@@ -3,8 +3,9 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`283464e0c2154205146857f261a7cbe452ee312d`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
-symbol names govern and line numbers remain checked hints. Existing sources:
+`f15cad77acfe091ab693ce2a5d18601b4b1d084e`. The original refinement review used
+`6f6ce13150e91f921eff953bc37226275b829e0e`; symbol names govern and line
+numbers remain checked hints. Existing sources:
 
 - `factory/spec/layers.py:121` — `_check_frontmatter`. Reuse only its inspected responsibility.
 - `factory/roadmap/models.py:412` — `read_roadmap`. Reuse only its inspected responsibility.
@@ -18,6 +19,14 @@ PyYAML suffice; no new dependency is implicitly approved.
 ## US1: approach, ownership and checks
 
 Use pytest hook reports and a standard-library subprocess wrapper. The wrapper owns the real process exit and final seal; the hook cannot certify its own process succeeded. Keep the default workflow and ergane.yaml byte-identical. Raw node ids and report phases are authoritative; durations are monotonic per process, UTC only for cross-system event boundaries. A missing setup/call because setup failed is failure, not a missing-test success. Preserve expected strict/non-strict xfail semantics and their markers in the inventory.
+
+The interruption acceptance fixture must establish readiness from durable event
+evidence, not from elapsed time since process launch: observe at least one passing
+call-phase report, then trigger a real timeout or cancellation while later work is
+incomplete. Any synchronization seam added solely for the fixture must be explicit
+and inert in ordinary recorder use. Do not replace this boundary with a wider
+startup sleep, weaken the required passing-call assertion, or change production
+timeout/cancellation semantics.
 
 **Writes**: `scripts/ci_evidence/pytest_record.py`, `scripts/ci_evidence/record_serial.py`, `tests/test_218_serial_evidence.py`, `specs/218-ci-evidence-measures-complete-delivery/artifacts/us1-evidence.md`.
 
@@ -54,6 +63,7 @@ Read real source at the pinned revision. Profile repeated _check_frontmatter/rea
 ## Named traps and independent review
 
 - **Timeout masks failure** (memory 4c38d1c7-47ec-497b-9ca9-a1d9189154b0): retain earlier FAILED/ERROR evidence and require a complete terminal summary; timeout is never speed-only proof.
+- **Process launch is not recorder readiness**: the first US1 candidate armed a 0.2-second interruption at process launch, so a hosted runner could stop during Python/pytest startup before the intentionally passing call emitted its report. Synchronize on the persisted passing phase event before interruption, and retain both the pass and the incomplete terminal proof.
 - **Shared-host residue** (memory 3157c0b3-9356-4999-ae27-ff968c118f87): isolate temporary stores and compare before/after path identities; never clean unrelated operator data to make a test pass.
 - **Candidate is not landing** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): a green shipped suite has missed reserved controls; require independently failing counterexamples and requalification of the exact final tree.
 - **Speculative merge is its own revision**: PR source head, synthetic PR checkout, merge-group SHA and landed SHA differ. Each phase checks actual checkout and event identity; no artifact reuse across revisions/attempts.
@@ -78,7 +88,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 283464e0c2154205146857f261a7cbe452ee312d
+reviewed_revision: f15cad77acfe091ab693ce2a5d18601b4b1d084e
 stories:
   US1:
     tests:
