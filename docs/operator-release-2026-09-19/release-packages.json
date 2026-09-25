@@ -1,10 +1,10 @@
 {
   "release": "0.7",
   "selection_status": "approved",
-  "approved_at": "2026-09-24T23:07:00Z",
-  "feature_areas": 11,
-  "stories": 37,
-  "accepted_stories": 24,
+  "approved_at": "2026-09-25T11:44:05Z",
+  "feature_areas": 12,
+  "stories": 38,
+  "accepted_stories": 25,
   "remaining_stories": 13,
   "scope_history": [
     {
@@ -56,6 +56,11 @@
       "specs": 11,
       "stories": 37,
       "reason": "operator-approved corrective 223 for the reproduced delta/refinement preflight conflict blocking 219-US2"
+    },
+    {
+      "specs": 12,
+      "stories": 38,
+      "reason": "operator-approved corrective 224 for reproduced implementation-return, verification-proxy and completed-push accounting defects"
     }
   ],
   "packages": [
@@ -98,6 +103,11 @@
       "id": "219",
       "directory": "219-validator-optimization-preserves-fresh-evidence",
       "label": "CI-B \u2014 Measured validator optimization"
+    },
+    {
+      "id": "224",
+      "directory": "224-delivery-accounting-preserves-timing-and-cost",
+      "label": "Corrective \u2014 Delivery accounting preserves timing and cost"
     },
     {
       "id": "220",
@@ -232,7 +242,8 @@
     ]
   },
   "authorization_boundaries": [
-    "Dispatch corrective 223 only; 219-US2 waits for its proven landing, an exact safe-boundary worker refresh and a fresh delta exposing only US2.",
+    "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
+    "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
     "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
     "Hosted shadow execution remains separately approval-gated.",
     "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
