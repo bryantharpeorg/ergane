@@ -864,8 +864,8 @@
       "tasks": 24,
       "trio_sha256": {
         "spec.md": "9ec2fadb60089e5a0b354f111b0901e94aa7e2fd3616ab92459b2cea5e311ea4",
-        "plan.md": "5da05af3c547d40fa77d37caa0bef75e91e7343ce019116aa6a21adfa2fff32d",
-        "tasks.md": "0b2ff4331ca6ab3b2fb39855918f64416b28ec034f64ce936825c527371461b7"
+        "plan.md": "3c6c482cead895e676574c77db361d3a8786dded617a29826b9b6abddbef6a18",
+        "tasks.md": "fefd87fa3d314d201ed2dd639e2a02ea37fd442ac406d872a2d8c4a5ef6c2aab"
       },
       "schedules": {
         "1": [

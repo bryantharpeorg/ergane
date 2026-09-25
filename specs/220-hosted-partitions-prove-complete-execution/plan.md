@@ -3,10 +3,13 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`283464e0c2154205146857f261a7cbe452ee312d`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`466a8e66db0e844e91711988807c448aeae7a3ad`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `tests/test_185_required_ci_headroom.py:54` — `_protected_workflow_surface`. Reuse only its inspected responsibility.
+- `scripts/ci_evidence/record_serial.py:109` — `_parse_args` is the landed recorder CLI; `_declared_identity` at line 162 constructs its existing identity schema.
+- `scripts/ci_evidence/record_serial.py:501` — `_finalize` seals a summary and binds the raw event artifact; its per-node phase map overwrites repeated phases.
+- `scripts/ci_evidence/pytest_record.py:88` — `pytest_collection` records collected node IDs and duration, not a complete marker/deselection policy inventory.
 
 The current workflow is `.github/workflows/test.yml`; the manifest retains
 `uv run pytest -q` and its 1800-second local boundary. New paths below are
@@ -16,6 +19,11 @@ PyYAML suffice; no new dependency is implicitly approved.
 ## US1: approach, ownership and checks
 
 Use deterministic longest-measured-group-first balancing with stable lexical tie breaks; preserve collected order within each worker. Default grouping is a whole test module. Explicitly group modules that share session/process/order state after inspecting conftest and fixtures; if coupling cannot be bounded, retain the coupled suite in one group. Collection must occur in the same locked environment as execution and include deselection/marker policy. Reject duplicate node ids instead of set-deduplicating them. A collection-only success is not test success.
+
+Own the fresh collection-policy inventory in this story's declared paths. The
+218 recorder's collection event contains node IDs and duration; it cannot prove
+markers or deselections that it did not record. Exercise the real collector
+with changed marker/selection policy and bind those facts to the manifest.
 
 **Writes**: `scripts/ci_evidence/partition.py`, `scripts/ci_evidence/groups.json`, `tests/test_220_partition_inventory.py`, `specs/220-hosted-partitions-prove-complete-execution/artifacts/us1-evidence.md`.
 
@@ -29,6 +37,26 @@ Use deterministic longest-measured-group-first balancing with stable lexical tie
 
 Build on 218 record_serial/pytest_record without rewriting their schemas. Invoke the selected node ids in the assigned collection order and prove the resulting collection equals assignment. Session duplication is an explicit qualification risk; compare with the full serial control. Make upload transport unable to synthesize a completion seal. Use the parent subprocess status as evidence independent of the pytest plugin. Keep per-partition results distinct from the GitHub job conclusion.
 
+Adapt the worker's declared inputs to the landed recorder, not the shared
+planning table's proposed `--identity/--output` sketch. Its actual CLI requires
+`--record-dir`, `--repo`, `--checkout-sha`, `--source-head`, `--event-sha`,
+`--workflow`, `--run-id`, `--attempt`, `--job-id`, `--runner` and
+`--dependency-lock`; arguments after `--` are pytest arguments. It prints the
+packet path and returns process status. Reuse its identity/schema construction
+and binding; there is no existing `scripts/ci_evidence/schema.py`. Keep the new
+worker's documented interface while testing the real recorder subprocess,
+actual collection, phase artifacts and exit status. Independently verify the
+actual checkout and declared policy before accepting the recorder's identity.
+
+Validate the hash-bound raw phase stream before claiming unique execution.
+For one assigned node, the existing finalizer maps both three phase rows
+(setup/call/teardown once) and six rows (the same phases twice) into one sealed
+summarized pass. Commit that negative control with strictly increasing event
+timestamps and otherwise valid identity, collection, process and job inputs;
+refuse the duplicate execution for that cause rather than relying on a second
+accidental mismatch. Preserve the single-execution positive control. Do not
+alter the predecessor recorder to make these new consumer checks pass.
+
 **Writes**: `scripts/ci_evidence/run_partition.py`, `tests/test_220_partition_execution.py`, `specs/220-hosted-partitions-prove-complete-execution/artifacts/us2-evidence.md`.
 
 **Excluded**: No retry loop, no continue-on-error success conversion, no changed local gate.
@@ -40,6 +68,14 @@ Build on 218 record_serial/pytest_record without rewriting their schemas. Invoke
 ## US3: approach, ownership and checks
 
 Expected identity is derived from the trusted current event and collection job, not from worker payloads. Validate exact schema before joining. GitHub job conclusions/needs results and process exit are independent requirements. The collector starts after ALL partition jobs are terminal; use always() with explicit failure checking so a dependency failure produces a failed aggregate. A collector that never starts has no successful required check. Empty inventories refuse. Do not retrieve artifacts by name from another run or accept prior-attempt artifacts on a rerun.
+
+Independently check the raw events and their hashes as well as the summarized
+packet. Repeat the duplicate-phase control above through aggregation: a valid
+summary, seal and successful job cannot hide a repeated execution. Malformed
+or truncated event rows remain refusals under the existing bounded-input
+contract; ignoring a row cannot yield complete evidence. Reuse the worker's
+validated representations after US2 lands, without assuming its prior PASS
+protects the aggregate from a substituted input artifact.
 
 **Writes**: `scripts/ci_evidence/aggregate.py`, `tests/test_220_aggregate_evidence.py`, `specs/220-hosted-partitions-prove-complete-execution/artifacts/us3-evidence.md`.
 
@@ -68,6 +104,9 @@ US4 is the only CI-C workflow and immutable-log integration writer. Shadow phase
 - **Candidate is not landing** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): a green shipped suite has missed reserved controls; require independently failing counterexamples and requalification of the exact final tree.
 - **Speculative merge is its own revision**: PR source head, synthetic PR checkout, merge-group SHA and landed SHA differ. Each phase checks actual checkout and event identity; no artifact reuse across revisions/attempts.
 - **Same computation is not independent evidence**: compare independent frozen inputs and intentionally corrupted results, not two readers of one cached verdict.
+- **A planning sketch is not a landed interface**: exercise the actual recorder arguments, schema and subprocess result before building a consumer; do not invent a predecessor module or replace its contract.
+- **A summary loses repeated phases**: a sealed one-pass summary can represent duplicate raw execution; validate the bounded hash-bound event stream at both worker and aggregate boundaries.
+- **Node IDs do not prove selection policy**: collect marker/deselection facts independently and bind them to the manifest rather than attributing unrecorded facts to the recorder.
 - **Local and hosted deadlines are different**: preserve the 1800-second local pin, 60-minute hosted job policy and separately evaluate the queue's end-to-end 60-minute response allowance.
 - **Planning readiness is not admission**: branch-local ready frontmatter does not authorize the shared roadmap, pilot, worker refresh or release action.
 - **Future observations cannot be pre-PR criteria**: commit bounded local tests/evidence now; the Operator collects genuine hosted/landing proof after return.
@@ -88,15 +127,15 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 283464e0c2154205146857f261a7cbe452ee312d
+reviewed_revision: 466a8e66db0e844e91711988807c448aeae7a3ad
 stories:
   US1:
     tests:
     - path: tests/test_220_partition_inventory.py
       status: new
       disposition: add
-      assertion: Collect a fixture suite and the real repository inventory using existing pytest; partition
-        with timing and semantic-group fixtures and mutate inventory/membership.
+      assertion: Collect a fixture suite and the real repository inventory using existing pytest; bind fresh
+        marker/deselection policy, partition with timing and semantic-group fixtures and mutate inventory/membership.
       decision: specs/220-hosted-partitions-prove-complete-execution/spec.md US1
     - path: tests/test_184_declared_release_headroom.py
       status: existing
@@ -140,8 +179,9 @@ stories:
     - path: tests/test_220_partition_execution.py
       status: new
       disposition: add
-      assertion: Execute partition fixtures with the 218 recorder under process kill, setup/teardown errors
-        and changed collection; compare serial and partition outcome signatures.
+      assertion: Execute partition fixtures through the real landed 218 recorder subprocess under process kill,
+        setup/teardown errors and changed collection; compare serial/partition signatures and reject duplicate
+        raw execution even when the summary and seal look complete.
       decision: specs/220-hosted-partitions-prove-complete-execution/spec.md US2
     - path: tests/test_184_declared_release_headroom.py
       status: existing
@@ -184,8 +224,8 @@ stories:
     - path: tests/test_220_aggregate_evidence.py
       status: new
       disposition: add
-      assertion: Drive the aggregator with exhaustive malformed/missing/stale/duplicate phase and identity
-        fixtures plus independently supplied job conclusions.
+      assertion: Drive the aggregator with exhaustive malformed/missing/stale/duplicate raw phase and identity
+        fixtures plus independent job conclusions; a valid one-pass summary and seal cannot hide repeated execution.
       decision: specs/220-hosted-partitions-prove-complete-execution/spec.md US3
     - path: tests/test_184_declared_release_headroom.py
       status: existing
