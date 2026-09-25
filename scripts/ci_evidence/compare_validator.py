@@ -572,6 +572,7 @@ def run_profiles(
         {
             "profile_script": str(profile_script),
             "target_repo": str(Path(target_repo).resolve()),
+            "specs_root": str(Path(corpus_root).resolve()),
             "revisions": [revision] * observations,
             "command": ["compare_validator.py", "profile"],
             "repository": "bryantharpeorg/ergane",
@@ -832,7 +833,7 @@ def _parse_args(argv=None):
     parser.add_argument("--baseline-revision", default=BASELINE_REVISION)
     parser.add_argument("--timeout-seconds", type=float, default=900.0)
     parser.add_argument("--observations", type=int, default=MIN_PROFILE_OBSERVATIONS)
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--mode", choices=("parity", "profile"), default="parity")
     return parser.parse_args(argv)
 
