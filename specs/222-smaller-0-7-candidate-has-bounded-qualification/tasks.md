@@ -2,7 +2,7 @@
 
 ## Phase 1: User Story 1 - The smaller candidate has exact included and deferred evidence
 
-- [ ] T001 [US1-S1] Add a failing test in `tests/test_222_candidate_scope.py` for scenario 1: the five existing specs and their 17 current story identities are pinned, every required acceptance is checked and CI configuration has exact revision/policy provenance.
+- [ ] T001 [US1-S1] Add a failing test in `tests/test_222_candidate_scope.py` for scenario 1: the five existing specs and their 20 current story identities are pinned, every required acceptance is checked and CI configuration has exact revision/policy provenance.
 - [ ] T002 [US1-S2] Add a failing test in `tests/test_222_candidate_scope.py` for scenario 2: the candidate retains compatible inactive behavior and cannot advertise the deferred end-to-end operator release.
 - [ ] T003 [US1-S3] Add a failing test in `tests/test_222_candidate_scope.py` for scenario 3: qualification holds until all nine controls pass on both exact trees and original accepted evidence remains unmodified.
 - [ ] T004 [US1-S4] Add a failing test in `tests/test_222_candidate_scope.py` for scenario 4: it is refused as scope widening; already-present bytes are inventoried honestly rather than claimed removed by a release label.
