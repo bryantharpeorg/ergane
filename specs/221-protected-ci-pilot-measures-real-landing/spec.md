@@ -2,6 +2,7 @@
 state: ready
 depends_on_landed:
 - 220-hosted-partitions-prove-complete-execution
+- 224-delivery-accounting-preserves-timing-and-cost
 ---
 
 # CI-D — Protected pilot and activation preparation
