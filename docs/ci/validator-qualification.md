@@ -1,0 +1,76 @@
+# Validator qualification
+
+The US2 driver is `scripts/ci_evidence/compare_validator.py`. It never reuses a
+cached verdict: every run stages fresh trees and reads a fresh, dynamically
+enumerated corpus. The baseline is the exact pinned revision below.
+
+```text
+baseline: 787ba8503855dca30a5b67c39feca463d0663666
+models:   1f292162c04b200420dd0ff2ce0524d7f50f6ce9cc3b75ce3a233701e910003e
+```
+
+The driver probes the commit object. If a shallow candidate clone lacks it, it
+fetches only that object from the declared `--baseline-repository`; it never
+uses `HEAD^`, history search, or generic history widening. It refuses unless
+the detached baseline has the pinned HEAD and the expected source hash.
+
+## Parity
+
+```bash
+uv run python scripts/ci_evidence/compare_validator.py parity \
+  --target "$TARGET" \
+  --baseline-revision 787ba8503855dca30a5b67c39feca463d0663666 \
+  --baseline-repository "$ORIGIN" \
+  --work-dir "$TARGET/.us2-work" \
+  --output "$TARGET/.us2-work/parity.json"
+```
+
+The driver stages the candidate and pinned baseline separately beneath the
+nested work directory. Each side gets the same target context under
+`anchor-context` and its own SQLite findings store; the old parser implementation
+remains in the reference execution tree. The library and CLI validate that
+target context, so implementation-only source movement does not masquerade as a
+report change. Only the declared tree prefixes are normalized; ordering and
+every semantic report field are compared byte-for-byte. Omitting `--members`
+uses every directory under the specs root containing `spec.md`.
+
+A repeat invocation may be issued with a new `--output`. The stage ignores the
+declared work directory, so it neither copies prior output back into inputs nor
+mutates source/unrelated paths. `audit` revalidates immutable comparison
+output; `--corrupt severity|missing-layer|invented-finding|removed-member`
+must produce an explicit mismatch.
+
+## Profiles
+
+```bash
+uv run python scripts/ci_evidence/compare_validator.py profiles \
+  --target "$TARGET" \
+  --baseline-revision 787ba8503855dca30a5b67c39feca463d0663666 \
+  --baseline-repository "$ORIGIN" \
+  --work-dir "$TARGET/.us2-work" \
+  --output "$TARGET/.us2-work/profiles.json" \
+  --observations 3
+```
+
+Each side runs `scripts/ci_evidence/profile_validator.py` in its own process
+and tree. The pair document validates schema, complete corpus membership and
+source digest, revision and source identity, side, dependency lock, and
+completion of every observation before computing a reduction. It reports every
+observation, elapsed and selected-symbol time distributions, and variance. It
+does not claim the later 30 percent delivery target. `audit-profiles --corrupt
+corpus` must fail when a later observation on either side is changed.
+
+## Serial qualification
+
+`serial` delegates to the existing 218 recorder. `qualification` reads its
+packet files and writes a bounded JSON summary. It holds the optimization on
+every call, setup, or teardown assertion failure and on every incomplete or
+timed-out run. The timeout must be armed by readiness after those reds are
+recorded; it never substitutes a startup deadline for a complete run. Only a
+complete passing control releases the hold. Earlier failed tests, phases and
+assertions remain in the summary beside the timeout.
+
+The full serial gate remains `uv run pytest -q` with the unchanged 1800-second
+local declaration and the separately evaluated 60-minute hosted/queue policy.
+Focused timing is not a substitute for it. Legacy corpus tests and generic
+runtime configuration are not modified by this story.
