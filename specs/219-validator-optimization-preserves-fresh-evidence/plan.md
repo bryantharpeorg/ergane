@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`283464e0c2154205146857f261a7cbe452ee312d`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`6e534b144b2b2a58b262f83679c5a21b0d1655fd`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/roadmap/models.py:351` — `_parse_frontmatter`. Reuse only its inspected responsibility.
@@ -40,6 +40,21 @@ and omitted setup/teardown assertions before timeout. The US2 traps below make
 those existing acceptance boundaries explicit. US1, the four US2 scenarios and
 the four owned output paths remain unchanged; no new story or gate waiver is implied.
 
+The next returned source on accepted
+`a6b0aa28ded9e431ed4791f49a822b79e0fcab7f`, frozen as driver SHA-256
+`4aceec4c1d5abba353f979abf8e7dde2077f83256d2bc73325cd18475a2cecc8`,
+resolved nested staging but reproduced four remaining failures. A complete passing
+packet plus a genuine collection-error packet still released optimization. Changing
+only the second profile observation's Python version was accepted on both sides.
+Fresh call/setup/teardown failures followed by a later readiness-armed hang retained
+only `F`, `E` or `.E`, not the assertion message. The four owned files occupied
+67,253 patch bytes, above the 65,536-byte ceiling, although their source files totaled
+64,620 bytes. Preserve the working parity and shallow-baseline controls from
+factory-owned recovery commit `cb8537cefb857fea3f386cde725751e09ea474fa`
+(`archive/factory/219-validator-optimization-preserves-fresh-evidence/us2/cb8537cefb85`);
+repair these failures without dropping controls or changing story scope, owned paths,
+limit, gate, model or service configuration.
+
 **Writes**: `scripts/ci_evidence/compare_validator.py`, `docs/ci/validator-qualification.md`, `tests/test_219_validator_parity.py`, `specs/219-validator-optimization-preserves-fresh-evidence/artifacts/us2-evidence.md`.
 
 **Excluded**: No modifications to legacy corpus tests or generic runtime configuration.
@@ -56,8 +71,10 @@ the four owned output paths remain unchanged; no new story or gate waiver is imp
 - **Speculative merge is its own revision**: PR source head, synthetic PR checkout, merge-group SHA and landed SHA differ. Each phase checks actual checkout and event identity; no artifact reuse across revisions/attempts.
 - **Same computation is not independent evidence**: compare independent frozen inputs and intentionally corrupted results, not two readers of one cached verdict.
 - **US2 output is not an input**: execute the documented parity and profile commands on a disposable target with the documented work directory nested beneath that target. Staging must finish without copying its own output recursively or reintroducing artifacts from a previous invocation. Prove equivalent complete corpus inputs, separate reference/candidate trees and stores, unchanged source sentinels and preserved unrelated paths. A helper-only test with a work directory outside the target does not exercise the documented invocation. Keep temporary output excluded from input staging without dropping legitimate corpus or source members; never solve this by deleting someone else's data.
-- **Every US2 profile observation must match**: validate the schema, corpus identity and membership, locked environment, dependency lock and declared side/revision identity of every observation on both sides before supporting a reduction. Keep one valid multi-observation positive control; independently corrupt only a later reference or candidate observation and require an explicit mismatch and no supported reduction. Checking the first row, an aggregate or a precomputed matched flag does not prove the remaining rows share its inputs. Preserve all observations in the timing distribution and variance.
-- **US2 failures have phases** (extends memory 4c38d1c7-47ec-497b-9ca9-a1d9189154b0): use genuine 218 recorder packets for an earlier assertion failure in each of call, setup and teardown, followed by an intentionally incomplete timed-out run. Preserve each failed test, phase and assertion evidence in the qualification summary as well as the raw packet, while holding optimization in all cases. Arm the timeout only after the earlier failure is recorded; a startup deadline that sometimes prevents collection is not this control. Keep a complete passing serial control so an evaluator that always holds cannot pass.
+- **Every input packet must close cleanly**: qualification releases only when every supplied packet independently proves a complete passing serial run. Combine the genuine complete passing packet with the genuine exit-2 collection-error packet and require HOLD with that packet's `failed` state and `collection-error:test_control.py` reason. A recognized-reason whitelist cannot turn an unknown failed or incomplete terminal reason into success, and one passing packet cannot erase another packet's failure. Keep the passing-only release control so an evaluator that always holds cannot pass.
+- **Every US2 profile observation must match**: retain and compare the full locked environment alongside schema, corpus identity and membership, dependency lock and declared side/revision identity for every observation on both sides before supporting a reduction. Use the genuine three-observation exports for a matched positive. Independently change only `environment.python_version` in the second reference observation and then the second candidate observation; each must produce an explicit environment mismatch and no supported reduction. A projection that drops the environment, a first-row check, aggregate or precomputed matched flag cannot prove the remaining rows share its inputs. Preserve all observations in the timing distribution and variance.
+- **US2 failures have phases** (extends memory 4c38d1c7-47ec-497b-9ca9-a1d9189154b0): for each of call, setup and teardown, run one genuine recorder invocation whose earlier test raises a distinctive assertion and whose later test creates the readiness marker before hanging. Prove the earlier phase event precedes that later test, the process times out, and the exact distinctive message survives in both hash-bound raw child output and the qualification summary. `F`, `E`, `.E`, a nonempty field, or a test/phase label alone is insufficient assertion evidence. Hold optimization in every case. Keep the complete passing serial control and never replace the required same-run ordering with separate completed-failure and timeout packets.
+- **Source bytes are not patch bytes**: prove the final four-path base-to-worktree patch with the same scratch-index semantics the factory judge reads. Include diff headers and added-line prefixes and require the actual patch to be at most 65,536 bytes before the full handoff. `wc -c` over source files does not establish this limit. Preserve all required controls while removing duplication; do not stage or remove unrelated ignored/tracked paths to manipulate the result. If the four owned paths cannot fit, stop for the already-required slicing decision rather than widening the ceiling.
 - **US2 evidence reports the run it measured**: derive corpus membership/count and source identities from retained raw results. The rejected summary claimed 206 members while its six profile observations recorded 207; do not hardcode either count or copy that summary into the retry. Record actual execution revisions, source hashes and commands; if sandbox and returned Git identities differ, explain their mapping and recheck the final returned source. Local profile or test success does not claim factory, hosted or landed qualification.
 - **A frozen baseline is an input, not ambient checkout history**: pin accepted pre-US1 revision `787ba8503855dca30a5b67c39feca463d0663666` and expected `factory/roadmap/models.py` SHA-256 `1f292162c04b200420dd0ff2ce0524d7f50f6ce9cc3b75ce3a233701e910003e`; probe that exact commit object before creating the reference worktree and, when a shallow checkout lacks it, fetch only that revision from the declared origin, then refuse unless the detached worktree has the pinned HEAD and source hash. Add a regression that exercises this missing-object path from a one-commit shallow clone. Never infer the baseline with `HEAD^` or `git log`, widen generic checkout history, copy baseline source/corpus into the story, or weaken the independent process/tree/store checks.
 - **Local and hosted deadlines are different**: preserve the 1800-second local pin, 60-minute hosted job policy and separately evaluate the queue's end-to-end 60-minute response allowance.
@@ -80,7 +97,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 283464e0c2154205146857f261a7cbe452ee312d
+reviewed_revision: 6e534b144b2b2a58b262f83679c5a21b0d1655fd
 stories:
   US1:
     tests:
@@ -140,9 +157,10 @@ stories:
       assertion: Exercise the real library and CLI over every corpus member, compare all report channels
         to a separate baseline checkout and deliberately corrupt a result; run before/after profiles on
         matched inputs. Exercise documented nested staging without recursive output or input loss;
-        reject mismatches in any later observation on either side; retain call, setup and teardown
-        assertion evidence before an armed timeout, alongside matched-profile and complete-serial
-        positive controls.
+        reject environment and every other mismatch in any later observation on either side; require
+        every supplied serial packet to close cleanly; retain distinctive call, setup and teardown
+        assertions in raw and summary evidence before a later readiness-armed timeout; and measure the
+        actual four-path patch below 65,536 bytes, alongside matched-profile and complete-serial positives.
       decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md US2
     - path: tests/test_089_validate_checks_fixes.py
       status: existing
