@@ -1,6 +1,6 @@
 {
   "release": "0.7",
-  "checked_revision": "29c7ed600e0d1595bfba74461696b0e3111a628d",
+  "checked_revision": "d7d6ccb382c782324bf48caacee7e4d4e6631b5d",
   "planning_status": "admitted",
   "admission": {
     "approved_at": "2026-09-25T11:44:05Z",
@@ -772,8 +772,8 @@
       "tasks": 12,
       "trio_sha256": {
         "spec.md": "63f06f81be7dd152e64bbc610ea908ccb0847e31ce891d577864fea17ff675cb",
-        "plan.md": "f9e355a84ebec08a7d385d88446820e3970f6cf003012273cce5fae0829fa64a",
-        "tasks.md": "c15bffcbda615e288d81c92c61ef4047e88dd845fe37c83af8dd3fc82b944254"
+        "plan.md": "55d68a8a65bf164217035c114026105f1906f987c4853134c648d02f242704cc",
+        "tasks.md": "3510972e9982830c253e9b8030280a7a189d6970cde9005183b1df93691d97ef"
       },
       "schedules": {
         "1": [
