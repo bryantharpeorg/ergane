@@ -148,6 +148,7 @@ from factory.workgraph.models import (
     WorkGraphError,
     WorkNode,
     validate_workgraph,
+    validate_satisfied_stories,
 )
 from factory.workgraph.preflight import (
     PreflightFinding,
@@ -311,17 +312,33 @@ def load_workgraph(path: str | Path) -> WorkGraph:
             )
 
     try:
-        return WorkGraph(
+        graph = WorkGraph(
             epic_id=document["epic_id"],
             feature=document["feature"],
             specs_root=document["specs_root"],
             target_repo=document["target_repo"],
             nodes=[WorkNode(**node) for node in document["nodes"]],
+            satisfied_stories=_satisfied_stories(document, location),
         )
+        validate_satisfied_stories(graph)
+        return graph
     except (KeyError, TypeError) as error:
         raise WorkGraphError(
             f"{location} is not a compiled workgraph: {error}"
         ) from error
+
+
+def _satisfied_stories(document: Mapping[str, Any], location: Path) -> dict[str, str]:
+    """Load the additive satisfied account without inventing omitted provenance."""
+    account = document.get("satisfied_stories", {})
+    if account is None:
+        account = {}
+    if not isinstance(account, dict):
+        raise WorkGraphError(
+            f"{location} is not a compiled workgraph: satisfied_stories must be "
+            "a mapping from story key to landing revision"
+        )
+    return dict(account)
 
 
 def _persona_registry(graph: WorkGraph) -> Mapping[str, Persona]:

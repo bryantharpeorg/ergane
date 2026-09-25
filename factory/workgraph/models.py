@@ -45,6 +45,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+import re
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from factory.config import Persona
@@ -269,6 +270,13 @@ class WorkGraph:
     #: (069-US2). Additive and empty by default: a graph derived without a
     #: `tasks.md` — and every artifact compiled before this landed — has none.
     inferred_edges: list[InferredEdge] = field(default_factory=list)
+    #: A closed account of unchanged landed stories subtracted by delta
+    #: derivation: story key -> exact landing revision. Empty for a full graph
+    #: and for a legacy remainder, which remains unexplained rather than
+    #: dispatch-compatible. It is evidence only; it never makes a node.
+    # `compare=False` keeps every banked pre-223 remainder graph equal to its
+    # re-derived graph: the new account is additive provenance, not identity.
+    satisfied_stories: dict[str, str] = field(default_factory=dict, compare=False)
 
 
 @dataclass(frozen=True)
@@ -667,6 +675,8 @@ def validate_workgraph(graph: WorkGraph, personas: Mapping[str, Persona]) -> Non
             )
         declared.add(node.id)
 
+    _validate_satisfied_stories(graph, fail)
+
     for node in graph.nodes:
         for dependency in node.depends_on:
             if dependency not in declared:
@@ -720,6 +730,38 @@ def validate_workgraph(graph: WorkGraph, personas: Mapping[str, Persona]) -> Non
                 "and the node declares no timeout override — an attempt cannot be "
                 "bounded (FR-010)"
             )
+
+
+def validate_satisfied_stories(graph: WorkGraph) -> None:
+    """Reject malformed provenance and runnable/satisfied overlap."""
+
+    def fail(message: str) -> WorkGraphError:
+        return WorkGraphError(f"workgraph '{graph.epic_id}': {message}")
+
+    _validate_satisfied_stories(graph, fail)
+
+
+def _validate_satisfied_stories(graph: WorkGraph, fail) -> None:
+    for story_key, revision in graph.satisfied_stories.items():
+        if not isinstance(story_key, str) or not story_key.strip():
+            raise fail(
+                "satisfied_stories: every story key must be a non-blank string"
+            )
+        if not isinstance(revision, str) or not re.fullmatch(
+            r"[0-9a-f]{7,64}", revision
+        ):
+            raise fail(
+                f"satisfied story '{story_key}': landing revision {revision!r} is "
+                "malformed; the exact git revision must be hexadecimal and at "
+                "least seven characters"
+            )
+    runnable = {node.story_key for node in graph.nodes}
+    overlap = sorted(runnable & set(graph.satisfied_stories))
+    if overlap:
+        raise fail(
+            f"satisfied story {', '.join(overlap)} is also runnable; a story "
+            "cannot enter dispatch after its landing revision is recorded"
+        )
 
 
 def find_cycle(adjacency: Mapping[str, Sequence[str]]) -> list[str] | None:
