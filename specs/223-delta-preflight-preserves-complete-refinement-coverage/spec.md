@@ -1,5 +1,6 @@
 ---
-state: ready
+state: landed
+# Attested landed 2026-09-25: US1 5f1eb33dcca72c5c2cb147fda0284d5384576ff9 (#671).
 depends_on_landed:
 - 198-refinement-reconciles-instructions-tests-and-shared-ownership
 ---

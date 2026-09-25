@@ -42,7 +42,7 @@ Redundant transitive arrows are omitted only from the drawing. Every declared de
 | [202: Batch records and quiet observation](../../specs/202-batch-records-and-quiet-observation-have-durable-identity/spec.md) | landed | 3 | 2 | 201 |
 | [205: Context storage and Hindsight](../../specs/205-operator-context-and-memory-retain-scope-and-provenance/spec.md) | landed | 4 | 4 | 201 |
 | [218: CI-A — Complete delivery and profiling evidence](../../specs/218-ci-evidence-measures-complete-delivery/spec.md) | landed | 3 | 3 | 195, 205 |
-| [223: Corrective — Delta preflight preserves complete refinement coverage](../../specs/223-delta-preflight-preserves-complete-refinement-coverage/spec.md) | ready | 1 | 1 | 198 |
+| [223: Corrective — Delta preflight preserves complete refinement coverage](../../specs/223-delta-preflight-preserves-complete-refinement-coverage/spec.md) | landed | 1 | 1 | 198 |
 | [219: CI-B — Measured validator optimization](../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md) | ready | 2 | 2 | 218, 223 |
 | [220: CI-C — Hosted correctness qualification](../../specs/220-hosted-partitions-prove-complete-execution/spec.md) | ready | 4 | 4 | 219 |
 | [221: CI-D — Protected pilot and activation preparation](../../specs/221-protected-ci-pilot-measures-real-landing/spec.md) | ready | 3 | 3 | 220 |

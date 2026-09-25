@@ -683,7 +683,7 @@
       "id": "223",
       "label": "Corrective \u2014 Delta preflight preserves complete refinement coverage",
       "directory": "223-delta-preflight-preserves-complete-refinement-coverage",
-      "state": "ready",
+      "state": "landed",
       "depends_on_landed": [
         "198-refinement-reconciles-instructions-tests-and-shared-ownership"
       ],
@@ -703,7 +703,7 @@
       "scenarios": 4,
       "tasks": 8,
       "trio_sha256": {
-        "spec.md": "93296247a8142a535e015fa5872f0243bd7ff5b4390b73abfb6164a009f66621",
+        "spec.md": "a76b6265b7f4d3a57382a3348e7d6f077a10a303c33a5513019e7d9b6bacfb80",
         "plan.md": "feca98877b3f4719d5209edfb6b95a4034a8bc8d7665d8db7c5cabdbd8324449",
         "tasks.md": "6c8719a14227a570c5fc16db6388e0e4432b405216f3f44fa57a52151abfa939"
       },
