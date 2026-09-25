@@ -3,10 +3,10 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`283464e0c2154205146857f261a7cbe452ee312d`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`170642f0e6ff70753489605f41dcbabf788a4577`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
-- `factory/roadmap/models.py:585` — `compute_readiness`. Reuse only its inspected responsibility.
+- `factory/roadmap/models.py:712` — `compute_readiness`. Reuse only its inspected responsibility.
 
 The current workflow is `.github/workflows/test.yml`; the manifest retains
 `uv run pytest -q` and its 1800-second local boundary. New paths below are

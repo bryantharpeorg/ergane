@@ -3,12 +3,12 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`f15cad77acfe091ab693ce2a5d18601b4b1d084e`. The original refinement review used
+`170642f0e6ff70753489605f41dcbabf788a4577`. The original refinement review used
 `6f6ce13150e91f921eff953bc37226275b829e0e`; symbol names govern and line
 numbers remain checked hints. Existing sources:
 
 - `factory/spec/layers.py:121` — `_check_frontmatter`. Reuse only its inspected responsibility.
-- `factory/roadmap/models.py:412` — `read_roadmap`. Reuse only its inspected responsibility.
+- `factory/roadmap/models.py:534` — `read_roadmap`. Reuse only its inspected responsibility.
 - `factory/spec/composition.py:65` — `validate_spec`. Reuse only its inspected responsibility.
 
 The current workflow is `.github/workflows/test.yml`; the manifest retains
