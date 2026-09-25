@@ -2,7 +2,7 @@
 
 ## Phase 1: User Story 1 - Every collected test has one deterministic hosted owner
 
-- [ ] T001 [US1-S1] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 1: every node id belongs to exactly one of at most four nonempty partitions, deterministic ties preserve stable ordering and the inventory/configuration digests are recorded.
+- [ ] T001 [US1-S1] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 1: every node id belongs to exactly one of at most four nonempty partitions, deterministic ties preserve stable ordering and the inventory/configuration digests bind fresh marker/deselection facts from the real collector rather than the recorder's node-ID-only event.
 - [ ] T002 [US1-S2] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 2: new work is assigned conservatively or refused explicitly, unknown duration is never exclusion, and duplicate or missing membership prevents a valid plan.
 - [ ] T003 [US1-S3] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 3: declared groups stay together and within-group collection order is preserved; unsplittable work may remain serial with an honest benefit estimate.
 - [ ] T004 [US1-S4] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 4: the plan is refused rather than applied to a different execution.
@@ -11,17 +11,17 @@
 
 ## Phase 2: User Story 2 - A worker proves its assigned phases and real termination
 
-- [ ] T007 [US2-S1] Add a failing test in `tests/test_220_partition_execution.py` for scenario 1: checkout identity and assigned inventory are checked before execution, collected order is preserved and setup/call/teardown plus final process status are sealed under the exact partition identity.
+- [ ] T007 [US2-S1] Add a failing test in `tests/test_220_partition_execution.py` for scenario 1: invoke the real landed recorder subprocess with its actual CLI/schema, check checkout identity and assigned inventory before execution, preserve collection order and retain setup/call/teardown plus final process status under exact partition identity.
 - [ ] T008 [US2-S2] Add a failing test in `tests/test_220_partition_execution.py` for scenario 2: failure or absent seal survives and cannot be replaced by passing call counts.
 - [ ] T009 [US2-S3] Add a failing test in `tests/test_220_partition_execution.py` for scenario 3: expected policy remains explicit, drift is refused and the complete outcome multiset is compared.
-- [ ] T010 [US2-S4] Add a failing test in `tests/test_220_partition_execution.py` for scenario 4: the mismatch is rejected with a bounded attributable reason.
+- [ ] T010 [US2-S4] Add a failing test in `tests/test_220_partition_execution.py` for scenario 4: the mismatch is rejected with a bounded attributable reason; include the plan's three-versus-six raw-phase control with increasing timestamps and an otherwise valid sealed one-pass summary, refusing specifically the duplicated execution.
 - [ ] T011 [US2-S1] Implement the bounded US2 contract in `scripts/ci_evidence/run_partition.py`; follow the plan ownership and authority exclusions.
 - [ ] T012 [US2-S4] Run focused controls and the complete declared handoff gate, review failures and diff size, and write exact bounded evidence to `specs/220-hosted-partitions-prove-complete-execution/artifacts/us2-evidence.md`; future Operator qualification remains post-return.
 
 ## Phase 3: User Story 3 - Aggregation fails closed on every incomplete or foreign result
 
 - [ ] T013 [US3-S1] Add a failing test in `tests/test_220_aggregate_evidence.py` for scenario 1: the union equals the independent complete inventory, partitions are disjoint, all phases and process/job conclusions satisfy policy, and one attributable result is produced.
-- [ ] T014 [US3-S2] Add a failing test in `tests/test_220_aggregate_evidence.py` for scenario 2: each case fails even if artifact filenames and passing counts look correct.
+- [ ] T014 [US3-S2] Add a failing test in `tests/test_220_aggregate_evidence.py` for scenario 2: each case fails even if artifact filenames and passing counts look correct; inspect hash-bound raw events and repeat the duplicate-execution control despite a valid summary/seal and successful independent job.
 - [ ] T015 [US3-S3] Add a failing test in `tests/test_220_aggregate_evidence.py` for scenario 3: the aggregate fails and names the failing partition/phase instead of treating skipped jobs or absent data as success.
 - [ ] T016 [US3-S4] Add a failing test in `tests/test_220_aggregate_evidence.py` for scenario 4: parsing is bounded and fails closed; neither a forged artifact nor successful uploader overrides an independently failed job.
 - [ ] T017 [US3-S1] Implement the bounded US3 contract in `scripts/ci_evidence/aggregate.py`; follow the plan ownership and authority exclusions.
