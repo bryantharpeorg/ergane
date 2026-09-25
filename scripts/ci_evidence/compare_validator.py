@@ -1,0 +1,939 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import statistics
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.ci_evidence.profile_validator import _corpus_source_hashes  # noqa: E402
+from scripts.ci_evidence.record_serial import main as record_serial_main  # E402
+
+PARITY_SCHEMA = "ergane.ci-evidence.validator-parity/1"
+PROFILE_PAIR_SCHEMA = "ergane.ci-evidence.validator-profile-pair/1"
+QUALIFICATION_SCHEMA = "ergane.ci-evidence.validator-qualification/1"
+PROFILE_EXPORT_SCHEMA = "ergane.ci-evidence.validator-profile/1"
+BASELINE_REVISION = "787ba8503855dca30a5b67c39feca463d0663666"
+BASELINE_MODELS_SHA = "1f292162c04b200420dd0ff2ce0524d7f50f6ce9cc3b75ce3a233701e910003e"
+MODELS_SOURCE = "factory/roadmap/models.py"
+LAYERS_SOURCE = "factory/spec/layers.py"
+REFUSAL_EXIT = 2
+MISMATCH_EXIT = 1
+STAGE_EXCLUSIONS = {".git", ".us2-work", ".venv", ".cache", ".pytest_cache", "__pycache__"}
+
+
+class Refusal(Exception):
+    pass
+
+
+class ComparisonMismatch(Exception):
+    pass
+
+
+@dataclass
+class _Stage:
+    side: str
+    revision: str
+    tree: Path
+    store: Path
+    corpus: Path
+    anchor: Path
+    process_id: int
+    source_sha256: str
+
+
+def _sha256_bytes(payload: bytes) -> str:
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _canonical(document: Any) -> str:
+    return json.dumps(document, sort_keys=True, separators=(",", ":"))
+
+
+def _write_atomic(path: Path, document: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(document, sort_keys=True, indent=2) + "\n")
+    temporary.replace(path)
+
+
+def _git(repo: Path, *args: str, check: bool = True) -> str:
+    process = subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True
+    )
+    if check and process.returncode:
+        raise Refusal(f"git {' '.join(args)} failed: {process.stderr.strip()}")
+    return process.stdout.strip()
+
+
+def _remove(path: Path) -> None:
+    if path.exists() or path.is_symlink():
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _source_hash_at(repo: Path, revision: str, relative: str) -> str:
+    process = subprocess.run(
+        ["git", "-C", str(repo), "show", f"{revision}:{relative}"],
+        capture_output=True,
+    )
+    if process.returncode or not process.stdout:
+        raise Refusal(f"cannot read {relative} at revision {revision}")
+    return _sha256_bytes(process.stdout)
+
+
+def _probe_baseline(target: Path, revision: str, repository: Path | None) -> None:
+    if not revision:
+        raise Refusal("--baseline-revision is required")
+    object_type = _git(target, "cat-file", "-t", revision, check=False)
+    if object_type != "commit":
+        if repository is None:
+            raise Refusal(f"baseline revision {revision} is absent; pass --baseline-repository")
+        fetch = subprocess.run(
+            ["git", "-C", str(target), "fetch", "--no-tags", str(repository), revision],
+            capture_output=True,
+            text=True,
+        )
+        if fetch.returncode:
+            raise Refusal(f"could not fetch only baseline {revision}: {fetch.stderr}")
+    if _git(target, "cat-file", "-t", revision, check=False) != "commit":
+        raise Refusal(f"baseline revision {revision} is not a commit object")
+    observed = _source_hash_at(target, revision, MODELS_SOURCE)
+    if observed != BASELINE_MODELS_SHA:
+        raise Refusal(
+            f"baseline source hash mismatch: {MODELS_SOURCE} observed {observed}, "
+            f"expected {BASELINE_MODELS_SHA}"
+        )
+
+
+def _make_store(tree: Path, store: Path) -> None:
+    store.mkdir(parents=True, exist_ok=True)
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; sys.path.insert(0, sys.argv[1]); "
+        "from factory.doctor.store import connect; connect(sys.argv[2])",
+        str(tree),
+        str(store / "doctor.db"),
+    ]
+    process = subprocess.run(command, capture_output=True, text=True)
+    if process.returncode:
+        raise Refusal(f"could not initialize isolated {store} store: {process.stderr}")
+
+
+def _stage_copy(source: Path, destination: Path, work_dir: Path) -> None:
+    work_path = work_dir.resolve()
+
+    def excluded(current: str, names: list[str]) -> set[str]:
+        current_path = Path(current)
+        skip = set(STAGE_EXCLUSIONS)
+        for name in names:
+            path = current_path / name
+            if path == work_path or work_path.is_relative_to(path):
+                skip.add(name)
+        return skip
+
+    destination.mkdir(parents=True, exist_ok=True)
+    for child in source.iterdir():
+        if child.name in STAGE_EXCLUSIONS or child == work_path or work_path.is_relative_to(child):
+            continue
+        if child.is_dir():
+            shutil.copytree(child, destination / child.name, ignore=excluded)
+        else:
+            shutil.copy2(child, destination / child.name)
+    if (destination / ".us2-work").exists():
+        raise Refusal(f"recursive output copied into {destination}")
+
+
+def _stage(
+    side: str,
+    revision: str,
+    source: Path,
+    work_dir: Path,
+    run_dir: Path,
+    specs_root: Path,
+    members: list[str],
+) -> _Stage:
+    if side == "reference":
+        checkout = run_dir / "baseline-checkout"
+        _git(source, "worktree", "add", "--detach", str(checkout), revision)
+        try:
+            tree = run_dir / side
+            _stage_copy(checkout, tree, work_dir)
+        finally:
+            _git(source, "worktree", "remove", "--force", str(checkout), check=False)
+            _git(source, "worktree", "prune")
+    else:
+        tree = run_dir / side
+        _stage_copy(source, tree, work_dir)
+    anchor = tree / "anchor-context"
+    _stage_copy(source, anchor, work_dir)
+    corpus = tree / "inputs" / "specs"
+    corpus.mkdir(parents=True)
+    for member in members:
+        shutil.copytree(specs_root / member, corpus / member)
+    store = tree / "findings-store"
+    _make_store(tree, store)
+    source_sha = _sha256_file(tree / MODELS_SOURCE)
+    return _Stage(
+        side=side,
+        revision=revision,
+        tree=tree,
+        store=store,
+        corpus=corpus,
+        anchor=anchor,
+        process_id=0,
+        source_sha256=source_sha,
+    )
+
+
+def _stage_pair(
+    *,
+    target: Path,
+    work_dir: Path,
+    run_dir: Path,
+    specs_root: Path,
+    members: list[str],
+    baseline_revision: str,
+    candidate_revision: str,
+) -> tuple[_Stage, _Stage]:
+    if target.joinpath(".git").exists():
+        candidate_revision = _git(target, "rev-parse", "HEAD")
+    return (
+        _stage("reference", baseline_revision, target, work_dir, run_dir, specs_root, members),
+        _stage("candidate", candidate_revision, target, work_dir, run_dir, specs_root, members),
+    )
+
+
+def _corpus(specs_root: Path, requested: list[str]) -> list[str]:
+    if not specs_root.is_dir():
+        raise Refusal(f"specs root {specs_root} is not a directory")
+    available = sorted(
+        path.name
+        for path in specs_root.iterdir()
+        if path.is_dir() and (path / "spec.md").is_file()
+    )
+    if not requested:
+        if not available:
+            raise Refusal(f"specs root {specs_root} enumerates no corpus members")
+        return available
+    unknown = sorted(set(requested) - set(available))
+    if unknown:
+        raise Refusal(f"unknown corpus members: {', '.join(unknown)}")
+    return [name for name in available if name in set(requested)]
+
+
+def _factory_context_sha256(stage: _Stage) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(path for path in stage.anchor.rglob("*") if path.is_file()):
+        relative = path.relative_to(stage.anchor).as_posix()
+        if "__pycache__" in relative.split("/"):
+            continue
+        digest.update(_canonical([relative, _sha256_file(path)]).encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _input_manifest(stage: _Stage, original_specs: Path, members: list[str]) -> dict:
+    hashes = {member: _sha256_file(original_specs / member / "spec.md") for member in members}
+    return {
+        "schema": "ergane.ci-evidence.validator-inputs/1",
+        "side": stage.side,
+        "members": members,
+        "spec_sha256": hashes,
+        "models_sha256": stage.source_sha256,
+        "layers_sha256": _sha256_file(stage.tree / LAYERS_SOURCE),
+        "anchor_sha256": _factory_context_sha256(stage),
+        "tree": str(stage.tree.resolve()),
+        "anchor": str(stage.anchor.resolve()),
+        "store": str(stage.store.resolve()),
+    }
+
+
+def _side_identity(stage: _Stage, target: Path) -> dict:
+    return {
+        "side": stage.side,
+        "revision": stage.revision,
+        "tree": str(stage.tree.resolve()),
+        "anchor": str(stage.anchor.resolve()),
+        "store": str(stage.store.resolve()),
+        "process_id": stage.process_id,
+        "source_sha256": stage.source_sha256,
+        "target": str(target.resolve()),
+    }
+
+
+def _message(item: Any) -> dict:
+    return {"layer": item.layer, "message": item.message}
+
+
+def _message_with_severity(item: Any) -> dict:
+    return {**_message(item), "severity": item.severity}
+
+
+def _report_document(report: Any) -> dict:
+    from factory.spec.evidence import _JudgeEvidenceReport
+
+    evidence = report.judge_evidence
+    if isinstance(evidence, _JudgeEvidenceReport):
+        evidence = evidence.as_dict()
+    return {
+        "refusals": [_message_with_severity(item) for item in report.refusals],
+        "advisories": [_message_with_severity(item) for item in report.advisories],
+        "information": [_message(item) for item in report.information],
+        "skipped": list(report.skipped),
+        "checked": list(report.checked),
+        "findings": [_message_with_severity(item) for item in report.findings],
+        "judge_evidence": evidence,
+        "verdict": report.verdict,
+    }
+
+
+def _environment(stage: _Stage) -> dict[str, str]:
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = str(stage.tree)
+    environment["ERGANE_ROOT"] = str(stage.store)
+    environment.pop("FACTORY_ROOT", None)
+    return environment
+
+
+def _normalize(value: Any, side: str, tree: Path) -> Any:
+    if isinstance(value, str):
+        return value.replace(str(tree), "<declared-tree>")
+    if isinstance(value, list):
+        return [_normalize(item, side, tree) for item in value]
+    if isinstance(value, dict):
+        return {key: _normalize(item, side, tree) for key, item in value.items()}
+    return value
+
+
+def _library_report(stage: _Stage, member: str) -> tuple[str, int]:
+    command = [
+        sys.executable, str(REPO_ROOT / "scripts" / "ci_evidence" / "compare_validator.py"),
+        "library-report", "--tree", str(stage.tree), "--spec", str(stage.corpus / member),
+        "--specs-root", str(stage.corpus), "--target", str(stage.anchor),
+    ]
+    environment = _environment(stage)
+    process = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=environment,
+        cwd=stage.tree,
+    )
+    stdout, stderr = process.communicate()
+    if process.returncode or len(stdout.splitlines()) != 1:
+        raise Refusal(f"library runner failed for {stage.side}/{member}: {stderr}")
+    stage.process_id = process.pid
+    return stdout.strip(), process.returncode
+
+
+def _cli_validation(stage: _Stage, member: str) -> tuple[bytes, bytes, int]:
+    command = [
+        sys.executable, "-m", "factory.cli.main", "spec", "validate", str(stage.corpus / member),
+        "--target-repo", str(stage.anchor), "--specs-root", str(stage.corpus),
+    ]
+    environment = _environment(stage)
+    process = subprocess.run(command, capture_output=True, cwd=stage.tree, env=environment)
+    return process.stdout, process.stderr, process.returncode
+
+
+def _compare_execution(reference: dict, candidate: dict) -> tuple[bool, list[str]]:
+    problems = []
+    if reference["report"] != candidate["report"]:
+        problems.append("library-report")
+    streams = reference["streams"]
+    candidate_streams = candidate["streams"]
+    if streams["stdout_sha256"] != candidate_streams["stdout_sha256"]:
+        problems.append("stdout")
+    if reference["streams"]["stderr_sha256"] != candidate_streams["stderr_sha256"]:
+        problems.append("stderr")
+    if reference["streams"]["exit_code"] != candidate["streams"]["exit_code"]:
+        problems.append("exit-code")
+    return not problems, problems
+
+
+def _run_parity(args: argparse.Namespace) -> tuple[dict, Path]:
+    target = Path(args.target).resolve()
+    work_dir = Path(args.work_dir).resolve()
+    specs_root = (target / "specs" if args.specs_root is None else Path(args.specs_root)).resolve()
+    output = Path(args.output).resolve()
+    if output.parent != work_dir:
+        raise Refusal("--output must live directly beneath the nested work directory")
+    _probe_baseline(target, args.baseline_revision, None if args.baseline_repository is None else Path(args.baseline_repository))
+    members = _corpus(specs_root, args.members)
+    run_dir = work_dir / "run-parity"
+    _remove(run_dir)
+    reference, candidate = _stage_pair(
+        target=target,
+        work_dir=work_dir,
+        run_dir=run_dir,
+        specs_root=specs_root,
+        members=members,
+        baseline_revision=args.baseline_revision,
+        candidate_revision=args.candidate_revision,
+    )
+    if reference.source_sha256 != BASELINE_MODELS_SHA:
+        raise Refusal(f"reference source hash mismatch: {reference.source_sha256}")
+    reference_inputs = _input_manifest(reference, specs_root, members)
+    candidate_inputs = _input_manifest(candidate, specs_root, members)
+    if reference_inputs["spec_sha256"] != candidate_inputs["spec_sha256"]:
+        raise Refusal("staged corpus inputs are not equivalent")
+    if _factory_context_sha256(reference) != _factory_context_sha256(candidate):
+        raise Refusal("staged validator contexts are not equivalent except the pinned baseline model")
+    input_manifest = {
+        "schema": "ergane.ci-evidence.validator-inputs/1",
+        "reference": reference_inputs,
+        "candidate": candidate_inputs,
+    }
+    _write_atomic(work_dir / "input-manifest.json", input_manifest)
+    executions = []
+    for member in members:
+        execution = {"member": member}
+        for side, stage in (("reference", reference), ("candidate", candidate)):
+            library_text, _ = _library_report(stage, member)
+            stdout, stderr, exit_code = _cli_validation(stage, member)
+            prefix = str(stage.tree).encode()
+            report = _normalize(json.loads(library_text), side, stage.tree)
+            execution[side] = {
+                "tree": str(stage.tree),
+                "process_id": stage.process_id,
+                "report": report,
+                "streams": {
+                    "stdout_sha256": _sha256_bytes(stdout.replace(prefix, b"<declared-tree>")),
+                    "stderr_sha256": _sha256_bytes(stderr.replace(prefix, b"<declared-tree>")),
+                    "exit_code": exit_code,
+                },
+            }
+        agreement, problems = _compare_execution(execution["reference"], execution["candidate"])
+        execution.update({"agreement": agreement, "mismatches": problems})
+        executions.append(execution)
+    if not all(row["agreement"] for row in executions):
+        mismatch = [
+            f"{row['member']}: {', '.join(row['mismatches'])}"
+            for row in executions
+            if not row["agreement"]
+        ]
+        raise ComparisonMismatch("validator parity mismatch: " + "; ".join(mismatch))
+    exit_codes = {
+        row[side]["streams"]["exit_code"]
+        for row in executions
+        for side in ("reference", "candidate")
+    }
+    document = {
+        "schema": PARITY_SCHEMA,
+        "corpus": {
+            "members": members,
+            "member_count": len(members),
+            "source_digest": _corpus_source_hashes(
+                [specs_root / member for member in members]
+            ),
+        },
+        "reference": _side_identity(reference, target),
+        "candidate": _side_identity(candidate, target),
+        "input_manifest_sha256": _sha256_bytes(
+            _canonical(input_manifest).encode("utf-8")
+        ),
+        "executions": executions,
+        "streams": {
+            "exit_code": "agree",
+            "exit_codes": sorted(str(value) for value in exit_codes),
+        },
+        "agreement": all(row["agreement"] for row in executions),
+    }
+    _write_atomic(output, document)
+    return document, output
+
+
+def _audit_parity(args: argparse.Namespace) -> dict:
+    path = Path(args.comparison)
+    document = json.loads(path.read_text(encoding="utf-8"))
+    corruption = args.corrupt
+    if corruption:
+        if not document["executions"]:
+            raise ComparisonMismatch(f"{corruption}: no execution to corrupt")
+        row = document["executions"][0]
+        if corruption == "severity":
+            findings = row["candidate"]["report"]["findings"]
+            if not findings:
+                raise ComparisonMismatch("severity: no finding to flip")
+            old = findings[0]["severity"]
+            findings[0]["severity"] = "advisory" if old == "refusal" else "refusal"
+        elif corruption == "missing-layer":
+            row["candidate"]["report"]["checked"].pop(0)
+        elif corruption == "invented-finding":
+            row["candidate"]["report"]["findings"].append(
+                {"layer": "audit", "message": "invented", "severity": "advisory"}
+            )
+        elif corruption == "removed-member":
+            removed = document["executions"].pop(0)
+            document["corpus"]["members"].remove(removed["member"])
+        else:
+            raise Refusal(f"unknown corruption {corruption!r}")
+    mismatches = []
+    for row in document["executions"]:
+        agreement, problems = _compare_execution(row["reference"], row["candidate"])
+        if not agreement:
+            mismatches.append(f"{row['member']}: {', '.join(problems)}")
+    if mismatches:
+        raise ComparisonMismatch(
+            f"{corruption}: independent reports disagree — {'; '.join(mismatches)}"
+        )
+    expected_count = document["corpus"]["member_count"]
+    if expected_count != len(document["executions"]):
+        raise ComparisonMismatch(
+            f"{corruption}: corpus count {expected_count} does not match "
+            f"{len(document['executions'])} compared executions"
+        )
+    return document
+
+
+def _selected_symbols(report: dict) -> dict[str, dict]:
+    symbols = {
+        entry["function"]: entry
+        for entry in report["profile"]["symbols"]
+        if entry["function"] in {"_check_frontmatter", "read_roadmap"}
+    }
+    missing = {"_check_frontmatter", "read_roadmap"} - set(symbols)
+    if missing:
+        raise Refusal(f"profile lacks selected symbols: {', '.join(sorted(missing))}")
+    return symbols
+
+
+def _profile_row(stage: _Stage, observation: int, lock_sha: str) -> dict:
+    output_dir = stage.tree.parent / f"profile-{stage.side}-{observation}"
+    out_path = output_dir / "profile.json"
+    environment = _environment(stage)
+    command = [
+        sys.executable, str(stage.tree / "scripts" / "ci_evidence" / "profile_validator.py"),
+        "--target", str(stage.anchor), "--specs-root", str(stage.corpus), "--revision",
+        stage.revision, "--output", str(output_dir),
+    ]
+    process = subprocess.run(command, capture_output=True, text=True, cwd=stage.tree, env=environment)
+    if process.returncode:
+        raise Refusal(f"profile subprocess failed for {stage.side}/{observation}: {process.stderr}")
+    report = json.loads(out_path.read_text(encoding="utf-8"))
+    if report["schema"] != PROFILE_EXPORT_SCHEMA:
+        raise Refusal(f"unexpected profile schema {report['schema']!r}")
+    symbols = _selected_symbols(report)
+    selected_seconds = [symbols[name]["cumulative_seconds"] for name in sorted(symbols)]
+    return {
+        "schema": PROFILE_EXPORT_SCHEMA,
+        "identity": report["identity"],
+        "corpus": report["corpus"],
+        "environment": report["environment"],
+        "counters": report["counters"],
+        "costs": report["costs"],
+        "profile_sha256": report["profile_sha256"],
+        "source_sha256": stage.source_sha256,
+        "dependency_lock_sha256": lock_sha,
+        "process": report["process"],
+        "profile": report["profile"],
+        "time_distribution": {
+            "elapsed_seconds": report["process"]["monotonic_elapsed_seconds"],
+            "selected_symbols_seconds": selected_seconds,
+            "variance_seconds": statistics.pstdev(selected_seconds) if len(selected_seconds) > 1 else 0.0,
+        },
+        "side": stage.side,
+    }
+
+
+def _validate_profile_row(
+    row: dict,
+    *,
+    side: str,
+    revision: str,
+    source_sha: str,
+    members: list[str],
+    corpus_digest: str,
+    dependency_lock_sha: str,
+    expected: dict | None = None,
+) -> None:
+    if row.get("schema") != PROFILE_EXPORT_SCHEMA:
+        raise ComparisonMismatch(f"later {side} observation has wrong schema")
+    if row.get("side") != side or row["identity"].get("checkout_sha") != revision:
+        raise ComparisonMismatch(f"later {side} observation has wrong side/revision identity")
+    if row.get("environment") is None:
+        raise ComparisonMismatch(f"later {side} observation lacks full environment")
+    if row.get("source_sha256") != source_sha:
+        raise ComparisonMismatch(f"later {side} observation has wrong source identity")
+    if row.get("corpus", {}).get("members") != members or row["corpus"].get("source_digest") != corpus_digest:
+        raise ComparisonMismatch(f"later {side} observation has corpus identity mismatch")
+    if row.get("dependency_lock_sha256") != dependency_lock_sha:
+        raise ComparisonMismatch(f"later {side} observation has wrong dependency lock")
+    if row["process"].get("monotonic_elapsed_seconds") is None or row["process"].get("utc_finished") is None:
+        raise ComparisonMismatch(f"later {side} observation is incomplete")
+    if expected is not None:
+        if row["identity"] != expected.get("identity"):
+            raise ComparisonMismatch(f"later {side} observation has identity mismatch")
+        if row["environment"] != expected.get("environment"):
+            raise ComparisonMismatch(f"later {side} observation has environment mismatch")
+    _selected_symbols(row)
+
+
+def _distribution(rows: list[dict], key: str) -> list[float]:
+    values: list[float] = []
+    for row in rows:
+        value = row["time_distribution"][key]
+        values.extend(value if isinstance(value, list) else [value])
+    return values
+
+
+def _distribution_summary(rows: list[dict], key: str) -> dict:
+    values = _distribution(rows, key)
+    return {
+        "values": values,
+        "median_seconds": round(statistics.median(values), 9),
+        "mean_seconds": round(statistics.mean(values), 9),
+        "variance_seconds": round(statistics.pvariance(values), 12),
+        "minimum_seconds": round(min(values), 9),
+        "maximum_seconds": round(max(values), 9),
+    }
+
+
+def _profile_pair(args: argparse.Namespace) -> tuple[dict, Path]:
+    target = Path(args.target).resolve()
+    work_dir = Path(args.work_dir).resolve()
+    output = Path(args.output).resolve()
+    if output.parent != work_dir:
+        raise Refusal("--output must live directly beneath the nested work directory")
+    specs_root = (target / "specs" if args.specs_root is None else Path(args.specs_root)).resolve()
+    _probe_baseline(target, args.baseline_revision, None if args.baseline_repository is None else Path(args.baseline_repository))
+    members = _corpus(specs_root, args.members)
+    corpus_digest = _corpus_source_hashes([specs_root / member for member in members])
+    run_dir = work_dir / "run-profiles"
+    _remove(run_dir)
+    reference, candidate = _stage_pair(
+        target=target,
+        work_dir=work_dir,
+        run_dir=run_dir,
+        specs_root=specs_root,
+        members=members,
+        baseline_revision=args.baseline_revision,
+        candidate_revision="declared-candidate",
+    )
+    lock_sha = _sha256_file(target / "uv.lock")
+    stages = {"reference": reference, "candidate": candidate}
+    observations = {
+        side: [_profile_row(stage, index + 1, lock_sha) for index in range(args.observations)]
+        for side, stage in stages.items()
+    }
+    for side, rows in observations.items():
+        stage = stages[side]
+        for row in rows:
+            _validate_profile_row(
+                row,
+                side=side,
+                revision=stage.revision,
+                source_sha=stage.source_sha256,
+                members=members,
+                corpus_digest=corpus_digest,
+                dependency_lock_sha=lock_sha,
+                expected=rows[0],
+            )
+    reduction = {
+        "yaml_parses": max(row["counters"]["yaml_parses"] for row in observations["candidate"])
+        < max(row["counters"]["yaml_parses"] for row in observations["reference"]),
+        "yaml_parse_seconds": statistics.mean(_distribution(observations["candidate"], "selected_symbols_seconds"))
+        < statistics.mean(_distribution(observations["reference"], "selected_symbols_seconds")),
+        "time_variance": statistics.pstdev(_distribution(observations["candidate"], "selected_symbols_seconds"))
+        < statistics.pstdev(_distribution(observations["reference"], "selected_symbols_seconds")),
+        "raw_file_reads": False,
+    }
+    document = {
+        "schema": PROFILE_PAIR_SCHEMA,
+        "identity": {
+            "reference_revision": args.baseline_revision,
+            "candidate_revision": candidate.revision,
+            "reference_source_sha256": reference.source_sha256,
+            "candidate_source_sha256": candidate.source_sha256,
+            "dependency_lock_sha256": _sha256_file(target / "uv.lock"),
+        },
+        "corpus": {
+            "members": members,
+            "member_count": len(members),
+            "source_digest": corpus_digest,
+        },
+        **{
+            f"{side}_observations": rows
+            for side, rows in observations.items()
+        },
+        "distributions": {
+            side: {
+                key: _distribution_summary(rows, f"{key}_seconds" if key == "elapsed" else "selected_symbols_seconds")
+                for key in ("elapsed", "yaml_parse")
+            }
+            for side, rows in observations.items()
+        },
+        "reduction": reduction,
+        "target_claim": "later delivery target remains unclaimed",
+    }
+    _write_atomic(output, document)
+    return document, output
+
+
+def _audit_profiles(args: argparse.Namespace) -> dict:
+    document = json.loads(Path(args.profiles).read_text(encoding="utf-8"))
+    corruption = args.corrupt
+    if corruption == "corpus":
+        rows = document[f"{args.corrupt_side}_observations"]
+        index = args.corrupt_observation
+        rows[index]["corpus"]["members"] = rows[index]["corpus"]["members"][:-1]
+        rows[index]["corpus"]["source_digest"] += "-corrupted"
+    elif corruption is not None:
+        raise Refusal(f"unknown corruption {corruption!r}")
+    identity = document["identity"]
+    corpus = document["corpus"]
+    for side in ("reference", "candidate"):
+        rows = document[f"{side}_observations"]
+        for row in rows:
+            try:
+                _validate_profile_row(
+                    row,
+                    side=side,
+                    revision=identity[f"{side}_revision"],
+                    source_sha=identity[f"{side}_source_sha256"],
+                    members=corpus["members"],
+                    corpus_digest=corpus["source_digest"],
+                    dependency_lock_sha=identity["dependency_lock_sha256"],
+                    expected=rows[0],
+                )
+            except ComparisonMismatch as error:
+                raise ComparisonMismatch(
+                    f"{error}; not two views of one cached object"
+                ) from error
+    return document
+
+
+def _assertion_excerpt(packet: dict, packet_path: Path, nodeid: str) -> str:
+    excerpt = packet.get("artifacts", {}).get("child_output", {}).get("excerpt", "")
+    output_path = packet_path.parent / packet.get("artifacts", {}).get(
+        "child_output", {}
+    ).get("path", "")
+    if output_path.is_file():
+        full_output = output_path.read_text(encoding="utf-8", errors="replace")
+        lines = [
+            line
+            for line in full_output.splitlines()
+            if nodeid in line or "AssertionError:" in line or "RuntimeError:" in line
+        ]
+        if lines:
+            return "\n".join(lines[-3:])
+    lines = [
+        line
+        for line in excerpt.splitlines()
+        if nodeid in line or "AssertionError:" in line or "RuntimeError:" in line
+    ]
+    return "\n".join(lines[-3:]) if lines else excerpt[-256:]
+
+
+def _qualification(args: argparse.Namespace) -> tuple[dict, Path]:
+    output = Path(args.output).resolve()
+    failures = []
+    passing = 0
+    def failure(**fields: Any) -> dict:
+        return {
+            "packet": str(packet_path),
+            "packet_sha256": packet_sha256,
+            "child_output_sha256": child_output_sha,
+            **fields,
+        }
+
+    for value in args.packets:
+        packet = json.loads(Path(value).read_text(encoding="utf-8"))
+        terminal = packet.get("terminal", {})
+        state = terminal.get("state")
+        if packet.get("schema") != "ergane.ci-evidence.serial/1":
+            raise Refusal(f"packet {value} has wrong schema")
+        child_output_sha = packet.get("artifacts", {}).get("child_output", {}).get("sha256")
+        packet_path = Path(value).resolve()
+        packet_sha256 = _sha256_file(packet_path)
+        if state == "complete":
+            seal = packet.get("seal", {})
+            unsigned = {key: value for key, value in packet.items() if key != "seal"}
+            sealed_payload = json.dumps(unsigned, sort_keys=True, indent=2) + "\n"
+            if (
+                seal.get("kind") != "complete"
+                or seal.get("packet_sha256")
+                != _sha256_bytes(sealed_payload.encode("utf-8"))
+                or packet.get("process", {}).get("exit_code") != 0
+            ):
+                raise Refusal(f"packet {value} claims complete without a valid seal")
+            passing += 1
+            continue
+        for reason in terminal.get("reasons", []):
+            if reason == "process-timeout":
+                failures.append(
+                    failure(
+                        test="run",
+                        phase="process",
+                        assertion="readiness-armed timeout retained an incomplete run",
+                        reason="process-timeout",
+                        timeout=True,
+                    )
+                )
+                continue
+            for marker in (
+                "call-failed:",
+                "setup-failed:",
+                "teardown-failed:",
+                "collection-error:",
+            ):
+                if reason.startswith(marker):
+                    phase, nodeid = marker.replace("-error:", "").replace("-failed:", ""), reason[len(marker):]
+                    failures.append(
+                        failure(
+                            test=nodeid,
+                            phase=phase,
+                            assertion=_assertion_excerpt(packet, packet_path, nodeid),
+                            reason=reason,
+                            timeout=False,
+                        )
+                    )
+        else:
+            reason = terminal.get("reasons", [state])[:1] if terminal.get("reasons") else f"unknown-{state}"
+            failures.append(
+                failure(
+                    test="run",
+                    phase="terminal",
+                    assertion=_assertion_excerpt(packet, packet_path, "") or state,
+                    reason=reason,
+                    timeout=False,
+                )
+            )
+    optimization_released = not failures and passing > 0
+    document = {
+        "schema": QUALIFICATION_SCHEMA,
+        "packets": [str(Path(value).resolve()) for value in args.packets],
+        "complete_passing_control": passing > 0,
+        "optimization_released": optimization_released,
+        "failures": failures,
+    }
+    _write_atomic(output, document)
+    return document, output
+
+
+def _library_report_main(args: argparse.Namespace) -> int:
+    sys.path.insert(0, str(args.tree))
+    from factory.spec import validate_spec
+
+    report = validate_spec(
+        Path(args.spec),
+        target_repo=str(args.target),
+        specs_root=str(args.specs_root),
+    )
+    print(_canonical(_report_document(report)))
+    return 0
+
+
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="compare_validator.py")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def shared(command: argparse.ArgumentParser, *, candidate: bool = False) -> None:
+        command.add_argument("--target", required=True)
+        command.add_argument("--baseline-revision", required=True)
+        command.add_argument("--baseline-repository")
+        command.add_argument("--specs-root")
+        command.add_argument("--work-dir", required=True)
+        command.add_argument("--output", required=True)
+        command.add_argument("--members", nargs="*")
+        if candidate:
+            command.add_argument("--candidate-revision", default="declared-candidate")
+
+    parity = commands.add_parser("parity")
+    shared(parity, candidate=True)
+    audit = commands.add_parser("audit")
+    audit.add_argument("--comparison", required=True)
+    audit.add_argument("--corrupt")
+    profiles = commands.add_parser("profiles")
+    shared(profiles)
+    profiles.add_argument("--observations", type=int, default=2)
+    audit_profiles = commands.add_parser("audit-profiles")
+    audit_profiles.add_argument("--profiles", required=True)
+    audit_profiles.add_argument("--corrupt-side", choices=("reference", "candidate"))
+    audit_profiles.add_argument("--corrupt-observation", type=int, default=1)
+    audit_profiles.add_argument("--corrupt")
+    serial = commands.add_parser("serial")
+    serial.add_argument("--record-dir", required=True)
+    serial.add_argument("--suite", required=True)
+    qualification = commands.add_parser("qualification")
+    qualification.add_argument("--packets", nargs="+", required=True)
+    qualification.add_argument("--output", required=True)
+    runner = commands.add_parser("library-report")
+    runner.add_argument("--tree", required=True)
+    runner.add_argument("--spec", required=True)
+    runner.add_argument("--specs-root", required=True)
+    runner.add_argument("--target", required=True)
+    argv = argv if argv is not None else sys.argv[1:]
+    source = list(argv)
+    if source is not None and "--" in source:
+        separator = source.index("--")
+        passthrough = source[separator + 1 :]
+        source = source[:separator]
+    else:
+        passthrough = []
+    args, unknown = parser.parse_known_args(source)
+    args.unknown = unknown
+    args.passthrough = passthrough
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    try:
+        if args.command == "parity":
+            document, output = _run_parity(args)
+        elif args.command == "audit":
+            document = _audit_parity(args)
+            return 0
+        elif args.command == "profiles":
+            document, output = _profile_pair(args)
+        elif args.command == "audit-profiles":
+            document = _audit_profiles(args)
+            return 0
+        elif args.command == "serial":
+            return 0 if record_serial_main(
+                [
+                    "--record-dir",
+                    str(args.record_dir),
+                    *args.passthrough,
+                    str(args.suite),
+                ]
+            ) is not None or (Path(args.record_dir) / "packet.json").exists() else REFUSAL_EXIT
+        elif args.command == "qualification":
+            document, output = _qualification(args)
+            return 0 if document["optimization_released"] else MISMATCH_EXIT
+        elif args.command == "library-report":
+            return _library_report_main(args)
+        else:
+            raise Refusal(f"unknown command {args.command!r}")
+    except (Refusal, json.JSONDecodeError, OSError) as error:
+        print(f"refusal: {error}", file=sys.stderr)
+        return REFUSAL_EXIT
+    except ComparisonMismatch as error:
+        print(f"comparison mismatch: {error}", file=sys.stderr)
+        return MISMATCH_EXIT
+    print(output)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
