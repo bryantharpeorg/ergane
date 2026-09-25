@@ -1,32 +1,33 @@
 {
   "release": "0.7",
-  "checked_revision": "16f7b86679d849e4f40bbe809edaa891e56fd66e",
+  "checked_revision": "04713e9be6c9499249c9982b11dee6b535bc4f30",
   "planning_status": "admitted",
   "admission": {
-    "approved_at": "2026-09-23T20:56:00Z",
-    "selected_specs": 10,
-    "selected_stories": 36,
-    "accepted_specs": 5,
-    "accepted_stories": 20,
+    "approved_at": "2026-09-24T23:07:00Z",
+    "selected_specs": 11,
+    "selected_stories": 37,
+    "accepted_specs": 6,
+    "accepted_stories": 24,
     "remaining_specs": 5,
-    "remaining_stories": 16,
+    "remaining_stories": 13,
     "deferred_to_0_8": {
       "specs": 22,
       "stories": 45
     },
     "boundaries": [
-      "Dispatch begins with 218 only; each later epic waits for its declared landed prerequisite and evidence hold.",
+      "Dispatch corrective 223 only; 219-US2 waits for its proven landing, an exact safe-boundary worker refresh and a fresh delta exposing only US2.",
+      "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
       "Hosted shadow execution remains separately approval-gated.",
       "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
       "Release identity, promotion, tagging, and publication remain separately approval-gated."
     ]
   },
   "pending_questions": [],
-  "feature_areas": 10,
-  "core_epics": 10,
-  "stories": 36,
-  "scenarios": 138,
-  "tasks": 204,
+  "feature_areas": 11,
+  "core_epics": 11,
+  "stories": 37,
+  "scenarios": 142,
+  "tasks": 212,
   "epic_stages": 7,
   "dependency_rounds": 24,
   "epics": [
@@ -36,6 +37,7 @@
       "directory": "198-refinement-reconciles-instructions-tests-and-shared-ownership",
       "state": "landed",
       "depends_on_landed": [],
+      "operational_dependencies": [],
       "dependencies": [],
       "spec_url": "../../specs/198-refinement-reconciles-instructions-tests-and-shared-ownership/spec.md",
       "nodes": [
@@ -117,6 +119,7 @@
       "directory": "201-runtime-bindings-and-readiness-evidence-are-reusable",
       "state": "landed",
       "depends_on_landed": [],
+      "operational_dependencies": [],
       "dependencies": [],
       "spec_url": "../../specs/201-runtime-bindings-and-readiness-evidence-are-reusable/spec.md",
       "nodes": [
@@ -221,6 +224,7 @@
         "198-refinement-reconciles-instructions-tests-and-shared-ownership",
         "201-runtime-bindings-and-readiness-evidence-are-reusable"
       ],
+      "operational_dependencies": [],
       "dependencies": [
         "198",
         "201"
@@ -378,6 +382,7 @@
       "depends_on_landed": [
         "201-runtime-bindings-and-readiness-evidence-are-reusable"
       ],
+      "operational_dependencies": [],
       "dependencies": [
         "201"
       ],
@@ -465,6 +470,7 @@
       "depends_on_landed": [
         "201-runtime-bindings-and-readiness-evidence-are-reusable"
       ],
+      "operational_dependencies": [],
       "dependencies": [
         "201"
       ],
@@ -577,11 +583,12 @@
       "id": "218",
       "label": "CI-A \u2014 Complete delivery and profiling evidence",
       "directory": "218-ci-evidence-measures-complete-delivery",
-      "state": "ready",
+      "state": "landed",
       "depends_on_landed": [
         "195-a-launch-proves-its-runtime-policy-and-capabilities",
         "205-operator-context-and-memory-retain-scope-and-provenance"
       ],
+      "operational_dependencies": [],
       "dependencies": [
         "195",
         "205"
@@ -615,8 +622,8 @@
       "scenarios": 12,
       "tasks": 18,
       "trio_sha256": {
-        "spec.md": "db0a57baf6b13c180d151953ece038e3b25d5664d5bd4a3244553bd3caae6089",
-        "plan.md": "54b39796ffea698b7b9cf841788590aa936dace3f102ba9510d4501a77e1706f",
+        "spec.md": "cd7a45bde996cc0876234d28763471f96ef164346c144d8455604157aeea826a",
+        "plan.md": "bfb28d7bcba53ece49d14a7a6d750bc60f9c5235d5a5120b85dfcb5341d9647d",
         "tasks.md": "43f61670f4887a0271f02c66d852a74a44fe508cc27a702fee561e3c72ae9a18"
       },
       "schedules": {
@@ -673,6 +680,62 @@
       "rank": 3
     },
     {
+      "id": "223",
+      "label": "Corrective \u2014 Delta preflight preserves complete refinement coverage",
+      "directory": "223-delta-preflight-preserves-complete-refinement-coverage",
+      "state": "ready",
+      "depends_on_landed": [
+        "198-refinement-reconciles-instructions-tests-and-shared-ownership"
+      ],
+      "operational_dependencies": [],
+      "dependencies": [
+        "198"
+      ],
+      "spec_url": "../../specs/223-delta-preflight-preserves-complete-refinement-coverage/spec.md",
+      "nodes": [
+        {
+          "id": "us1",
+          "depends_on": [],
+          "depends_on_merged": [],
+          "title": "A reconciled remainder carries every declared story to dispatch"
+        }
+      ],
+      "scenarios": 4,
+      "tasks": 8,
+      "trio_sha256": {
+        "spec.md": "93296247a8142a535e015fa5872f0243bd7ff5b4390b73abfb6164a009f66621",
+        "plan.md": "b6c26cc5b695f29fe165c770fbd0279fa3b10eebfded92b282def31312a438a6",
+        "tasks.md": "3edc83643145b772b0614a5310027c6bb491212d261e9eff678de5b81c1a9386"
+      },
+      "schedules": {
+        "1": [
+          [
+            "us1"
+          ]
+        ],
+        "2": [
+          [
+            "us1"
+          ]
+        ],
+        "3": [
+          [
+            "us1"
+          ]
+        ],
+        "4": [
+          [
+            "us1"
+          ]
+        ]
+      },
+      "dependency_rounds": 1,
+      "display_dependencies": [
+        "198"
+      ],
+      "rank": 2
+    },
+    {
       "id": "219",
       "label": "CI-B \u2014 Measured validator optimization",
       "directory": "219-validator-optimization-preserves-fresh-evidence",
@@ -680,8 +743,12 @@
       "depends_on_landed": [
         "218-ci-evidence-measures-complete-delivery"
       ],
+      "operational_dependencies": [
+        "223"
+      ],
       "dependencies": [
-        "218"
+        "218",
+        "223"
       ],
       "spec_url": "../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md",
       "nodes": [
@@ -704,7 +771,7 @@
       "tasks": 12,
       "trio_sha256": {
         "spec.md": "63f06f81be7dd152e64bbc610ea908ccb0847e31ce891d577864fea17ff675cb",
-        "plan.md": "79eaee7455cc788864adfdd30effe87c5b948572fc69e282893a4da6f834a381",
+        "plan.md": "f28a6025af5ac4d83d47cfe0d2677aa7eb1bd6dd3882c8639573f8ecd51a0fa1",
         "tasks.md": "d177e794146cfaf1cd4edcfad9e99a246da491b5af2ee58fac85ac3f1345f8e7"
       },
       "schedules": {
@@ -743,7 +810,8 @@
       },
       "dependency_rounds": 2,
       "display_dependencies": [
-        "218"
+        "218",
+        "223"
       ],
       "rank": 4
     },
@@ -755,6 +823,7 @@
       "depends_on_landed": [
         "219-validator-optimization-preserves-fresh-evidence"
       ],
+      "operational_dependencies": [],
       "dependencies": [
         "219"
       ],
@@ -870,6 +939,7 @@
       "depends_on_landed": [
         "220-hosted-partitions-prove-complete-execution"
       ],
+      "operational_dependencies": [],
       "dependencies": [
         "220"
       ],
@@ -902,7 +972,7 @@
       "tasks": 18,
       "trio_sha256": {
         "spec.md": "62029676eebeb10fb807a07b9222b5bf2d99546c60372511e9debb582c5053c4",
-        "plan.md": "8032881b557b040f582e9541fea6139e6b487cbcc07d6493026200200e4064cb",
+        "plan.md": "301ca0ccc75075370396cc617657e3ee7fdaaeb88b17b9a604a69260073bf83e",
         "tasks.md": "766589c2768352b09e576520a54aaaed1b291648d9bfb89ebc1f27365aad1423"
       },
       "schedules": {
@@ -971,6 +1041,7 @@
         "221-protected-ci-pilot-measures-real-landing",
         "220-hosted-partitions-prove-complete-execution"
       ],
+      "operational_dependencies": [],
       "dependencies": [
         "198",
         "201",
@@ -1141,6 +1212,12 @@
             "epic": "201",
             "stories": [
               "201-US3"
+            ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
             ]
           }
         ]
@@ -1475,6 +1552,12 @@
             "stories": [
               "201-US3"
             ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
+            ]
           }
         ]
       },
@@ -1793,6 +1876,12 @@
             "stories": [
               "201-US3"
             ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
+            ]
           }
         ]
       },
@@ -2110,6 +2199,12 @@
             "epic": "201",
             "stories": [
               "201-US3"
+            ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
             ]
           }
         ]
@@ -2611,9 +2706,9 @@
         "round": 21,
         "groups": [
           {
-            "epic": "219",
+            "epic": "223",
             "stories": [
-              "219-US1"
+              "223-US1"
             ]
           }
         ]
@@ -2624,7 +2719,7 @@
           {
             "epic": "219",
             "stories": [
-              "219-US2"
+              "219-US1"
             ]
           }
         ]
@@ -2633,9 +2728,9 @@
         "round": 23,
         "groups": [
           {
-            "epic": "220",
+            "epic": "219",
             "stories": [
-              "220-US1"
+              "219-US2"
             ]
           }
         ]
@@ -2646,7 +2741,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US2"
+              "220-US1"
             ]
           }
         ]
@@ -2657,7 +2752,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US3"
+              "220-US2"
             ]
           }
         ]
@@ -2668,7 +2763,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US4"
+              "220-US3"
             ]
           }
         ]
@@ -2677,9 +2772,9 @@
         "round": 27,
         "groups": [
           {
-            "epic": "221",
+            "epic": "220",
             "stories": [
-              "221-US1"
+              "220-US4"
             ]
           }
         ]
@@ -2690,7 +2785,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -2701,7 +2796,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
@@ -2710,9 +2805,9 @@
         "round": 30,
         "groups": [
           {
-            "epic": "202",
+            "epic": "221",
             "stories": [
-              "202-US2"
+              "221-US3"
             ]
           }
         ]
@@ -2723,7 +2818,7 @@
           {
             "epic": "202",
             "stories": [
-              "202-US1"
+              "202-US2"
             ]
           }
         ]
@@ -2734,7 +2829,7 @@
           {
             "epic": "202",
             "stories": [
-              "202-US3"
+              "202-US1"
             ]
           }
         ]
@@ -2743,9 +2838,9 @@
         "round": 33,
         "groups": [
           {
-            "epic": "222",
+            "epic": "202",
             "stories": [
-              "222-US1"
+              "202-US3"
             ]
           }
         ]
@@ -2756,7 +2851,7 @@
           {
             "epic": "222",
             "stories": [
-              "222-US2"
+              "222-US1"
             ]
           }
         ]
@@ -2767,13 +2862,24 @@
           {
             "epic": "222",
             "stories": [
-              "222-US3"
+              "222-US2"
             ]
           }
         ]
       },
       {
         "round": 36,
+        "groups": [
+          {
+            "epic": "222",
+            "stories": [
+              "222-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 37,
         "groups": [
           {
             "epic": "222",
@@ -2989,9 +3095,9 @@
         "round": 19,
         "groups": [
           {
-            "epic": "219",
+            "epic": "223",
             "stories": [
-              "219-US1"
+              "223-US1"
             ]
           }
         ]
@@ -3002,7 +3108,7 @@
           {
             "epic": "219",
             "stories": [
-              "219-US2"
+              "219-US1"
             ]
           }
         ]
@@ -3011,9 +3117,9 @@
         "round": 21,
         "groups": [
           {
-            "epic": "220",
+            "epic": "219",
             "stories": [
-              "220-US1"
+              "219-US2"
             ]
           }
         ]
@@ -3024,7 +3130,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US2"
+              "220-US1"
             ]
           }
         ]
@@ -3035,7 +3141,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US3"
+              "220-US2"
             ]
           }
         ]
@@ -3046,7 +3152,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US4"
+              "220-US3"
             ]
           }
         ]
@@ -3055,9 +3161,9 @@
         "round": 25,
         "groups": [
           {
-            "epic": "221",
+            "epic": "220",
             "stories": [
-              "221-US1"
+              "220-US4"
             ]
           }
         ]
@@ -3068,7 +3174,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -3079,13 +3185,24 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
       },
       {
         "round": 28,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 29,
         "groups": [
           {
             "epic": "202",
@@ -3097,7 +3214,7 @@
         ]
       },
       {
-        "round": 29,
+        "round": 30,
         "groups": [
           {
             "epic": "202",
@@ -3108,7 +3225,7 @@
         ]
       },
       {
-        "round": 30,
+        "round": 31,
         "groups": [
           {
             "epic": "222",
@@ -3119,7 +3236,7 @@
         ]
       },
       {
-        "round": 31,
+        "round": 32,
         "groups": [
           {
             "epic": "222",
@@ -3131,7 +3248,7 @@
         ]
       },
       {
-        "round": 32,
+        "round": 33,
         "groups": [
           {
             "epic": "222",
@@ -3347,9 +3464,9 @@
         "round": 19,
         "groups": [
           {
-            "epic": "219",
+            "epic": "223",
             "stories": [
-              "219-US1"
+              "223-US1"
             ]
           }
         ]
@@ -3360,7 +3477,7 @@
           {
             "epic": "219",
             "stories": [
-              "219-US2"
+              "219-US1"
             ]
           }
         ]
@@ -3369,9 +3486,9 @@
         "round": 21,
         "groups": [
           {
-            "epic": "220",
+            "epic": "219",
             "stories": [
-              "220-US1"
+              "219-US2"
             ]
           }
         ]
@@ -3382,7 +3499,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US2"
+              "220-US1"
             ]
           }
         ]
@@ -3393,7 +3510,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US3"
+              "220-US2"
             ]
           }
         ]
@@ -3404,7 +3521,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US4"
+              "220-US3"
             ]
           }
         ]
@@ -3413,9 +3530,9 @@
         "round": 25,
         "groups": [
           {
-            "epic": "221",
+            "epic": "220",
             "stories": [
-              "221-US1"
+              "220-US4"
             ]
           }
         ]
@@ -3426,7 +3543,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -3437,13 +3554,24 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
       },
       {
         "round": 28,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 29,
         "groups": [
           {
             "epic": "202",
@@ -3455,7 +3583,7 @@
         ]
       },
       {
-        "round": 29,
+        "round": 30,
         "groups": [
           {
             "epic": "202",
@@ -3466,7 +3594,7 @@
         ]
       },
       {
-        "round": 30,
+        "round": 31,
         "groups": [
           {
             "epic": "222",
@@ -3477,7 +3605,7 @@
         ]
       },
       {
-        "round": 31,
+        "round": 32,
         "groups": [
           {
             "epic": "222",
@@ -3489,7 +3617,7 @@
         ]
       },
       {
-        "round": 32,
+        "round": 33,
         "groups": [
           {
             "epic": "222",
@@ -3705,9 +3833,9 @@
         "round": 19,
         "groups": [
           {
-            "epic": "219",
+            "epic": "223",
             "stories": [
-              "219-US1"
+              "223-US1"
             ]
           }
         ]
@@ -3718,7 +3846,7 @@
           {
             "epic": "219",
             "stories": [
-              "219-US2"
+              "219-US1"
             ]
           }
         ]
@@ -3727,9 +3855,9 @@
         "round": 21,
         "groups": [
           {
-            "epic": "220",
+            "epic": "219",
             "stories": [
-              "220-US1"
+              "219-US2"
             ]
           }
         ]
@@ -3740,7 +3868,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US2"
+              "220-US1"
             ]
           }
         ]
@@ -3751,7 +3879,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US3"
+              "220-US2"
             ]
           }
         ]
@@ -3762,7 +3890,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US4"
+              "220-US3"
             ]
           }
         ]
@@ -3771,9 +3899,9 @@
         "round": 25,
         "groups": [
           {
-            "epic": "221",
+            "epic": "220",
             "stories": [
-              "221-US1"
+              "220-US4"
             ]
           }
         ]
@@ -3784,7 +3912,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -3795,13 +3923,24 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
       },
       {
         "round": 28,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 29,
         "groups": [
           {
             "epic": "202",
@@ -3813,7 +3952,7 @@
         ]
       },
       {
-        "round": 29,
+        "round": 30,
         "groups": [
           {
             "epic": "202",
@@ -3824,7 +3963,7 @@
         ]
       },
       {
-        "round": 30,
+        "round": 31,
         "groups": [
           {
             "epic": "222",
@@ -3835,7 +3974,7 @@
         ]
       },
       {
-        "round": 31,
+        "round": 32,
         "groups": [
           {
             "epic": "222",
@@ -3847,7 +3986,7 @@
         ]
       },
       {
-        "round": 32,
+        "round": 33,
         "groups": [
           {
             "epic": "222",
@@ -3917,6 +4056,12 @@
             "epic": "201",
             "stories": [
               "201-US3"
+            ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
             ]
           }
         ]
@@ -4251,6 +4396,12 @@
             "stories": [
               "201-US3"
             ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
+            ]
           }
         ]
       },
@@ -4569,6 +4720,12 @@
             "stories": [
               "201-US3"
             ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
+            ]
           }
         ]
       },
@@ -4886,6 +5043,12 @@
             "epic": "201",
             "stories": [
               "201-US3"
+            ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
             ]
           }
         ]
@@ -5220,6 +5383,12 @@
             "stories": [
               "201-US3"
             ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
+            ]
           }
         ]
       },
@@ -5553,6 +5722,12 @@
             "stories": [
               "201-US3"
             ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
+            ]
           }
         ]
       },
@@ -5871,6 +6046,12 @@
             "stories": [
               "201-US3"
             ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
+            ]
           }
         ]
       },
@@ -6188,6 +6369,12 @@
             "epic": "201",
             "stories": [
               "201-US3"
+            ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
             ]
           }
         ]
@@ -6522,6 +6709,12 @@
             "stories": [
               "201-US3"
             ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
+            ]
           }
         ]
       },
@@ -6855,6 +7048,12 @@
             "stories": [
               "201-US3"
             ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
+            ]
           }
         ]
       },
@@ -7172,6 +7371,12 @@
             "epic": "201",
             "stories": [
               "201-US3"
+            ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
             ]
           }
         ]
@@ -7491,6 +7696,12 @@
             "stories": [
               "201-US3"
             ]
+          },
+          {
+            "epic": "223",
+            "stories": [
+              "223-US1"
+            ]
           }
         ]
       },
@@ -7771,48 +7982,15 @@
         "round": 1,
         "groups": [
           {
-            "epic": "218",
+            "epic": "223",
             "stories": [
-              "218-US1"
+              "223-US1"
             ]
           }
         ]
       },
       {
         "round": 2,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
         "groups": [
           {
             "epic": "219",
@@ -7823,7 +8001,7 @@
         ]
       },
       {
-        "round": 6,
+        "round": 3,
         "groups": [
           {
             "epic": "220",
@@ -7834,7 +8012,7 @@
         ]
       },
       {
-        "round": 7,
+        "round": 4,
         "groups": [
           {
             "epic": "220",
@@ -7845,7 +8023,7 @@
         ]
       },
       {
-        "round": 8,
+        "round": 5,
         "groups": [
           {
             "epic": "220",
@@ -7856,7 +8034,7 @@
         ]
       },
       {
-        "round": 9,
+        "round": 6,
         "groups": [
           {
             "epic": "220",
@@ -7867,7 +8045,7 @@
         ]
       },
       {
-        "round": 10,
+        "round": 7,
         "groups": [
           {
             "epic": "221",
@@ -7878,7 +8056,7 @@
         ]
       },
       {
-        "round": 11,
+        "round": 8,
         "groups": [
           {
             "epic": "221",
@@ -7889,7 +8067,7 @@
         ]
       },
       {
-        "round": 12,
+        "round": 9,
         "groups": [
           {
             "epic": "221",
@@ -7900,7 +8078,7 @@
         ]
       },
       {
-        "round": 13,
+        "round": 10,
         "groups": [
           {
             "epic": "222",
@@ -7911,7 +8089,7 @@
         ]
       },
       {
-        "round": 14,
+        "round": 11,
         "groups": [
           {
             "epic": "222",
@@ -7922,7 +8100,7 @@
         ]
       },
       {
-        "round": 15,
+        "round": 12,
         "groups": [
           {
             "epic": "222",
@@ -7933,7 +8111,7 @@
         ]
       },
       {
-        "round": 16,
+        "round": 13,
         "groups": [
           {
             "epic": "222",
@@ -7949,48 +8127,15 @@
         "round": 1,
         "groups": [
           {
-            "epic": "218",
+            "epic": "223",
             "stories": [
-              "218-US1"
+              "223-US1"
             ]
           }
         ]
       },
       {
         "round": 2,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
         "groups": [
           {
             "epic": "219",
@@ -8001,7 +8146,7 @@
         ]
       },
       {
-        "round": 6,
+        "round": 3,
         "groups": [
           {
             "epic": "220",
@@ -8012,7 +8157,7 @@
         ]
       },
       {
-        "round": 7,
+        "round": 4,
         "groups": [
           {
             "epic": "220",
@@ -8023,7 +8168,7 @@
         ]
       },
       {
-        "round": 8,
+        "round": 5,
         "groups": [
           {
             "epic": "220",
@@ -8034,7 +8179,7 @@
         ]
       },
       {
-        "round": 9,
+        "round": 6,
         "groups": [
           {
             "epic": "220",
@@ -8045,7 +8190,7 @@
         ]
       },
       {
-        "round": 10,
+        "round": 7,
         "groups": [
           {
             "epic": "221",
@@ -8056,7 +8201,7 @@
         ]
       },
       {
-        "round": 11,
+        "round": 8,
         "groups": [
           {
             "epic": "221",
@@ -8067,7 +8212,7 @@
         ]
       },
       {
-        "round": 12,
+        "round": 9,
         "groups": [
           {
             "epic": "221",
@@ -8078,7 +8223,7 @@
         ]
       },
       {
-        "round": 13,
+        "round": 10,
         "groups": [
           {
             "epic": "222",
@@ -8089,7 +8234,7 @@
         ]
       },
       {
-        "round": 14,
+        "round": 11,
         "groups": [
           {
             "epic": "222",
@@ -8101,7 +8246,7 @@
         ]
       },
       {
-        "round": 15,
+        "round": 12,
         "groups": [
           {
             "epic": "222",
@@ -8117,48 +8262,15 @@
         "round": 1,
         "groups": [
           {
-            "epic": "218",
+            "epic": "223",
             "stories": [
-              "218-US1"
+              "223-US1"
             ]
           }
         ]
       },
       {
         "round": 2,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
         "groups": [
           {
             "epic": "219",
@@ -8169,7 +8281,7 @@
         ]
       },
       {
-        "round": 6,
+        "round": 3,
         "groups": [
           {
             "epic": "220",
@@ -8180,7 +8292,7 @@
         ]
       },
       {
-        "round": 7,
+        "round": 4,
         "groups": [
           {
             "epic": "220",
@@ -8191,7 +8303,7 @@
         ]
       },
       {
-        "round": 8,
+        "round": 5,
         "groups": [
           {
             "epic": "220",
@@ -8202,7 +8314,7 @@
         ]
       },
       {
-        "round": 9,
+        "round": 6,
         "groups": [
           {
             "epic": "220",
@@ -8213,7 +8325,7 @@
         ]
       },
       {
-        "round": 10,
+        "round": 7,
         "groups": [
           {
             "epic": "221",
@@ -8224,7 +8336,7 @@
         ]
       },
       {
-        "round": 11,
+        "round": 8,
         "groups": [
           {
             "epic": "221",
@@ -8235,7 +8347,7 @@
         ]
       },
       {
-        "round": 12,
+        "round": 9,
         "groups": [
           {
             "epic": "221",
@@ -8246,7 +8358,7 @@
         ]
       },
       {
-        "round": 13,
+        "round": 10,
         "groups": [
           {
             "epic": "222",
@@ -8257,7 +8369,7 @@
         ]
       },
       {
-        "round": 14,
+        "round": 11,
         "groups": [
           {
             "epic": "222",
@@ -8268,7 +8380,7 @@
         ]
       },
       {
-        "round": 15,
+        "round": 12,
         "groups": [
           {
             "epic": "222",
@@ -8279,7 +8391,7 @@
         ]
       },
       {
-        "round": 16,
+        "round": 13,
         "groups": [
           {
             "epic": "222",
@@ -8295,48 +8407,15 @@
         "round": 1,
         "groups": [
           {
-            "epic": "218",
+            "epic": "223",
             "stories": [
-              "218-US1"
+              "223-US1"
             ]
           }
         ]
       },
       {
         "round": 2,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
         "groups": [
           {
             "epic": "219",
@@ -8347,7 +8426,7 @@
         ]
       },
       {
-        "round": 6,
+        "round": 3,
         "groups": [
           {
             "epic": "220",
@@ -8358,7 +8437,7 @@
         ]
       },
       {
-        "round": 7,
+        "round": 4,
         "groups": [
           {
             "epic": "220",
@@ -8369,7 +8448,7 @@
         ]
       },
       {
-        "round": 8,
+        "round": 5,
         "groups": [
           {
             "epic": "220",
@@ -8380,7 +8459,7 @@
         ]
       },
       {
-        "round": 9,
+        "round": 6,
         "groups": [
           {
             "epic": "220",
@@ -8391,7 +8470,7 @@
         ]
       },
       {
-        "round": 10,
+        "round": 7,
         "groups": [
           {
             "epic": "221",
@@ -8402,7 +8481,7 @@
         ]
       },
       {
-        "round": 11,
+        "round": 8,
         "groups": [
           {
             "epic": "221",
@@ -8413,7 +8492,7 @@
         ]
       },
       {
-        "round": 12,
+        "round": 9,
         "groups": [
           {
             "epic": "221",
@@ -8424,7 +8503,7 @@
         ]
       },
       {
-        "round": 13,
+        "round": 10,
         "groups": [
           {
             "epic": "222",
@@ -8435,7 +8514,7 @@
         ]
       },
       {
-        "round": 14,
+        "round": 11,
         "groups": [
           {
             "epic": "222",
@@ -8447,7 +8526,7 @@
         ]
       },
       {
-        "round": 15,
+        "round": 12,
         "groups": [
           {
             "epic": "222",
@@ -8468,16 +8547,17 @@
     "planned_rounds": 24,
     "round_reduction_pct": 25.0,
     "rounds_by_builder_count": {
-      "1": 15,
-      "2": 7,
+      "1": 14,
+      "2": 8,
       "3": 1,
       "4": 1
     },
-    "multi_epic_rounds": 8
+    "multi_epic_rounds": 9
   },
   "runtime_holds": [
-    "218 dispatch follows this graph landing and a fresh safe-boundary worker refresh.",
-    "219 waits for accepted 218 profiling and confirmation of its exact repair seam before compilation.",
+    "Corrective 223 dispatch follows this graph landing and a fresh safe-boundary worker refresh.",
+    "219-US1 is accepted; only US2 may be freshly derived after 223 lands and the exact worker refresh is proven.",
+    "Specs 220-222 remain held until 219 recovery completes and is attested.",
     "220 implementation does not authorize an authentic hosted shadow-correctness window.",
     "221 implementation lands inert preparation only; a real protected pilot is separately approved.",
     "222 qualification does not set release identity or authorize promotion, tagging, or publication."
@@ -8576,6 +8656,21 @@
         "inferred_edges": 0
       },
       {
+        "id": "223",
+        "findings": 0,
+        "information": 0,
+        "skipped": [
+          {
+            "layer": "refinement_record",
+            "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+          }
+        ],
+        "warnings": [],
+        "all_provable": true,
+        "nodes": 1,
+        "inferred_edges": 0
+      },
+      {
         "id": "219",
         "findings": 0,
         "information": 0,
@@ -8647,9 +8742,9 @@
     ]
   },
   "assumptions": [
-    "Whole-epic prerequisites come from current spec frontmatter; story edges come from the actual task-aware deriver.",
-    "The first five epics and their 20 stories are accepted historical work and are not redispatched.",
-    "The remaining five epics are dependency-serial; the standing ceiling remains two active epics and two stories per epic.",
+    "Whole-epic prerequisites come from current spec frontmatter plus the explicitly approved 223-to-219 recovery edge; story edges come from the actual task-aware deriver.",
+    "The six completed specs contribute 23 accepted stories; accepted 219-US1 brings the historical total to 24. These stories are not redispatched.",
+    "The remaining five specs contribute 13 stories under the standing ceiling of two active epics and two stories per epic.",
     "Schedules are deterministic equal-duration planning models, not elapsed-time forecasts.",
     "The original 27-spec/65-story corrective history is preserved; 22 specs/45 stories are assigned to 0.8 rather than erased."
   ]
