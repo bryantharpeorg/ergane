@@ -72,6 +72,27 @@ Use the existing roadmap test harness and declare these controls in the one
 owned test file. Also exercise actual Temporal `DataConverter` encode/decode;
 JSON/dataclass conversion alone is not a transport regression test.
 
+**T003 requires a committed caller matrix**: the next returned candidate,
+`919e407a964f90b1fae0cb9fce6c0c9e24708f4b` (PR #668), repaired the runtime
+behavior but its missing/invented-record test still called only
+`check_refinement_record` and `prompt_assembly_preflight`. That does not finish
+T003, even when private Operator checks prove the behavior. The factory-authored
+candidate is preserved at `archive/factory/223-delta-preflight-preserves-complete-refinement-coverage/us1/919e407a964f`
+as a reference; retain and reverify the working correction while completing the
+required tests. In the one owned committed test file, exercise a valid complete
+US1+US2 record, missing runnable US2, missing satisfied US1, and an invented
+record story against a serialized/reloaded US2-only delta with exact satisfied
+US1 provenance. Call both `build._run_preflight` and
+`roadmap_activities.preflight_spec` and compare the complete stable coverage
+findings. Exercise shipped `build.start_command` with a recording start boundary:
+the valid case starts exactly once with only US2 runnable; each corrupted record
+returns a nonzero exit, names the same coverage cause and starts nothing. Record
+refusal uses the CLI's nonzero return and stderr contract, not the earlier
+malformed-graph exception contract. Keep a valid target manifest and deterministic
+unrelated transport seams; do not stub graph/refinement checks. Retain the
+production-roadmap child controls and every previously passing case. Two shared
+helper calls or an external proof artifact do not replace this committed matrix.
+
 **Writes**: `factory/workgraph/models.py`, `factory/workgraph/delta.py`,
 `factory/workgraph/cli.py`, `factory/cli/nouns/build.py`,
 `factory/spec/refinement.py`, `factory/workgraph/preflight.py`,
