@@ -61,6 +61,11 @@
       "specs": 12,
       "stories": 38,
       "reason": "operator-approved corrective 224 for reproduced implementation-return, verification-proxy and completed-push accounting defects"
+    },
+    {
+      "specs": 12,
+      "stories": 38,
+      "reason": "operator assigned new one-story spec 225 directly to 0.8; the approved 0.7 selection remains unchanged while the deferred ledger becomes 23 specs/46 stories"
     }
   ],
   "packages": [
@@ -126,8 +131,8 @@
     }
   ],
   "deferred_to_0_8": {
-    "specs": 22,
-    "stories": 45,
+    "specs": 23,
+    "stories": 46,
     "packages": [
       {
         "id": "209",
@@ -238,6 +243,11 @@
         "id": "199",
         "directory": "199-the-operator-release-proves-less-waste-with-the-same-quality",
         "label": "Combined qualification and pilot evaluation"
+      },
+      {
+        "id": "225",
+        "directory": "225-independent-diff-and-judge-budgets",
+        "label": "Independent diff admission and judge evidence budgets"
       }
     ]
   },
@@ -247,6 +257,7 @@
     "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
     "Hosted shadow execution remains separately approval-gated.",
     "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
-    "Release identity, promotion, tagging, and publication remain separately approval-gated."
+    "Release identity, promotion, tagging, and publication remain separately approval-gated.",
+    "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
   ]
 }

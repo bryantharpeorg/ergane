@@ -11,8 +11,8 @@
     "remaining_specs": 5,
     "remaining_stories": 13,
     "deferred_to_0_8": {
-      "specs": 22,
-      "stories": 45
+      "specs": 23,
+      "stories": 46
     },
     "boundaries": [
       "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
@@ -20,7 +20,8 @@
       "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
       "Hosted shadow execution remains separately approval-gated.",
       "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
-      "Release identity, promotion, tagging, and publication remain separately approval-gated."
+      "Release identity, promotion, tagging, and publication remain separately approval-gated.",
+      "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
     ]
   },
   "pending_questions": [],
@@ -8997,6 +8998,6 @@
     "The seven completed specs contribute 24 accepted stories; accepted 219-US1 brings the historical total to 25. These stories are not redispatched.",
     "The remaining five specs contribute 13 stories under the standing ceiling of two active epics and two stories per epic.",
     "Schedules are deterministic equal-duration planning models, not elapsed-time forecasts.",
-    "The original 27-spec/65-story corrective history is preserved; 22 specs/45 stories are assigned to 0.8 rather than erased."
+    "The original 27-spec/65-story corrective history is preserved; new one-story spec 225 is assigned directly to 0.8, so the deferred ledger is 23 specs/46 stories without expanding 0.7."
   ]
 }

@@ -1,6 +1,6 @@
 # Ergane 0.7 selected release DAG
 
-Status: **admitted**. The approved smaller 0.7 selection contains 12 specs / 38 stories / 146 scenarios / 220 tasks. Seven completed specs contribute 24 accepted stories, and accepted 219-US1 brings the total to 25; corrective 224 plus the unlanded parts of 219–222 contribute 13 remaining stories. The original corrective 27-spec/65-story history is preserved, with 22 specs/45 stories assigned to 0.8.
+Status: **admitted**. The approved smaller 0.7 selection remains 12 specs / 38 stories / 146 scenarios / 220 tasks. Seven completed specs contribute 24 accepted stories, and accepted 219-US1 brings the total to 25; corrective 224 plus the unlanded parts of 219–222 contribute 13 remaining stories. The original corrective 27-spec/65-story history is preserved, and new planning spec 225 is assigned directly to 0.8, bringing that deferred ledger to 23 specs/46 stories without expanding 0.7.
 
 Default capacity remains two active epics and two stories per epic. The complete selected graph has 24 equal-duration planning rounds and a dependency-only lower bound of 24. Accepted stories are shown for provenance and are not redispatched.
 
