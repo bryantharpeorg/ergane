@@ -265,10 +265,14 @@ supervisor/client control, which remains deferred.
 195: actual builder/scorer boundary and activity execution identity with wrong
 host/revision, duplicate delivery and unavailable scorer controls. Preserve
 legacy replay and compatible inactive scorer activation while 194 is deferred.
-Require US4–US7 evidence, including US7 then US5/US6 correction order, as recorded
-by the sole Operator; this planning task does not supply those future results.
+Require all six selected identities US4/US5/US6/US7/US8/US9 and preserve the
+accepted merge order US4 -> US7 -> US8 -> US9 -> US5 -> US6. The US8 executable
+identity and US9 versioned-deployment receipt controls are part of the actual
+activity boundary. Consume exact accepted evidence; do not infer it from
+frontmatter, a count or physical ancestry alone.
 
-205: preserve original suites and require these nine independent controls on
+205: preserve original US1/US2 suites and both corrective identities, US3 for
+local context and US4 for Hindsight. Require these nine independent controls on
 both exact corrective candidate and landing trees:
 
 1. Project/operator context isolation with colliding identifiers.

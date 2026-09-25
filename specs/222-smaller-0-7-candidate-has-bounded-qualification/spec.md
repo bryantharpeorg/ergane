@@ -17,8 +17,10 @@ depends_on_landed:
 `state: ready` records planning readiness for this trio. Selection in the
 approved release graph and dispatch remain separate Operator decisions.
 Read [the shared contracts](../../docs/ci-q07-refinement-2026-09-22/contracts.md)
-and the story's plan before implementation. The existing smaller release remains
-5 specs / 20 stories until an explicit graph revision is approved.
+and the story's plan before implementation. The approved selection and deferred ledger are recorded in
+`docs/operator-release-2026-09-19/release-packages.json`; its five accepted core
+specs contain 20 immutable story identities, separate from the admitted CI and
+qualification stories. Use the current approved graph without inferring further admission.
 
 Implementer acceptance is demonstrated by committed code/tests and bounded artifacts.
 Future PR, native merge-group, landed-tree and release evidence is collected by the
@@ -37,7 +39,7 @@ As an Operator, I can see precisely which accepted work the smaller 0.7 candidat
 
 **Acceptance Scenarios**:
 
-1. **Given** accepted evidence for 198, 201, 202, 195 and 205 plus an exact candidate and retained CI packet, **When** the committed candidate-manifest tests run, **Then** the five existing specs and their 17 current story identities are pinned, every required acceptance is checked and CI configuration has exact revision/policy provenance.
+1. **Given** accepted evidence for 198, 201, 202, 195 and 205 plus an exact candidate and retained CI packet, **When** the committed candidate-manifest tests run, **Then** the five existing specs and their 20 current story identities are pinned, every required acceptance is checked and CI configuration has exact revision/policy provenance.
 2. **Given** 195 scorer activation requires deferred 194 or 202 foundations have incomplete consumers, **When** capability fixtures are evaluated, **Then** the candidate retains compatible inactive behavior and cannot advertise the deferred end-to-end operator release.
 3. **Given** 205 original stories are physically landed but corrective proof is missing, or candidate and landing evidence differ, **When** the acceptance fixtures run, **Then** qualification holds until all nine controls pass on both exact trees and original accepted evidence remains unmodified.
 4. **Given** 216, 217, 199, 200 or other deferred work is supplied as a required dependency, **When** the bounded-scope tests run, **Then** it is refused as scope widening; already-present bytes are inventoried honestly rather than claimed removed by a release label.

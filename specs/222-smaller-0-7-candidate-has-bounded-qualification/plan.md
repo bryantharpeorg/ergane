@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`283464e0c2154205146857f261a7cbe452ee312d`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`91213ff31f055e04372cbd5d7c43786312b3637a`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/cli/skills.py:1293` — `validate_release`. Reuse only its inspected responsibility.
@@ -17,7 +17,7 @@ PyYAML suffice; no new dependency is implicitly approved.
 
 ## US1: approach, ownership and checks
 
-The narrow evidence schema belongs to 222 and consumes exported existing records; do not import future 217 or duplicate its general accounting framework. Require target repository, candidate commit/tree, lock/workflow digests, acceptance source hashes, original story ids and a complete included/deferred ledger. 195 owns US4/US5/US6/US7, not renumbered US1-4. Require preserved 205-US1/US2 and correction US3. Retained CI is either optimized serial with no active shadow work or qualified active partitions; the packet states which and why. CI-C/D development need not force activating sharding to ship a safe serial configuration. Any alternative excluding unaccepted 205 needs a separately reviewed composition, not a flag that weakens this schema.
+The narrow evidence schema belongs to 222 and consumes exported existing records; do not import future 217 or duplicate its general accounting framework. Require target repository, candidate commit/tree, lock/workflow digests, acceptance source hashes, original story ids and a complete included/deferred ledger. The five core sets are 198-US1/US2/US3, 201-US1/US2/US3/US4, 202-US1/US2/US3, 195-US4/US5/US6/US7/US8/US9 and 205-US1/US2/US3/US4: 20 identities. Preserve the actual 195 merge order US4 -> US7 -> US8 -> US9 -> US5 -> US6 and the 205 US3 local / US4 Hindsight correction split. Require both corrective 205 stories before accepting original US1/US2; never renumber or infer acceptance from counts or ancestry alone. Retained CI is either optimized serial with no active shadow work or qualified active partitions; the packet states which and why. CI-C/D development need not force activating sharding to ship a safe serial configuration. Any alternative excluding unaccepted 205 needs a separately reviewed composition, not a flag that weakens this schema.
 
 **Writes**: `scripts/release_07/candidate.py`, `docs/releases/0.7-scope-schema.json`, `tests/test_222_candidate_scope.py`, `specs/222-smaller-0-7-candidate-has-bounded-qualification/artifacts/us1-evidence.md`.
 
@@ -29,7 +29,7 @@ The narrow evidence schema belongs to 222 and consumes exported existing records
 
 ## US2: approach, ownership and checks
 
-Use the fixed case catalogue in the shared contract. Resolve exact landed 195/205 corrective caller/test names after their prerequisites land; missing proof refuses rather than skips. Reuse existing actual producer tests and add integration controls only for uncovered seams. Never run the live Operator harness or edit accepted stores. Output one exact case/owner/revision/expected/outcome/negative-control record per required case, with observed fixture evidence distinct from Operator accepted landing evidence. This slice owns source qualification only; portable builds have their own slice.
+Use the fixed case catalogue in the shared contract. The accepted prerequisite tree supplies `tests/test_195_us7_activity_execution.py`, `tests/test_195_us8_executable_identity.py`, `tests/test_195_us9_deployment_identity.py`, `tests/test_205_us3_boundaries.py` and `tests/test_205_us4_memory_boundaries.py`. Recheck their actual callers against the final target; missing proof refuses rather than skips. The 195 controls reach `factory.activities.agent_activities.run_agent_attempt` with disposable adapters and observed executable/deployment identities; the 205 controls reach local context owners and `HindsightMemoryAdapter` / `MemorySync` with disposable stores and a fake transport. The nine 205 controls span both US3 and US4; neither test count nor a shared-helper-only call proves the owning boundary. Reuse existing actual producer tests and add integration controls only for uncovered seams. Never run the live Operator harness or edit accepted stores. Output one exact case/owner/revision/expected/outcome/negative-control record per required case, with observed fixture evidence distinct from Operator accepted landing evidence. This slice owns source qualification only; portable builds have their own slice.
 
 **Writes**: `scripts/release_07/qualify.py`, `docs/releases/0.7-qualification-cases.json`, `tests/test_222_source_boundaries.py`, `specs/222-smaller-0-7-candidate-has-bounded-qualification/artifacts/us2-evidence.md`.
 
@@ -63,6 +63,12 @@ Final candidate is pinned after Q implementation lands; prior-node candidate PAS
 
 **Development checks**: `uv run pytest -q tests/test_222_release_packet.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
+## Current prerequisite and packaging traps
+
+- **A stale count can omit accepted corrections**: the current approved five-spec core has 20 identities, including 195-US8/US9 and 205-US4. Read the selected/deferred ledger and require exact accepted evidence for every identity. A fixture that removes any of those corrections must hold; do not change scope or accepted records to fit the old 17-story prose.
+- **A packaging validator does not leave a rebuilt wheel to install**: `factory.cli.skills.validate_release(repo_root, dist_dir)` validates source, wheel, sdist and rebuilt-wheel inventories but returns only `(wheel, sdist)` and deletes its temporary rebuilt wheel. US3 must retain its own disposable sdist rebuild long enough to install and exercise that rebuilt wheel outside source, then clean only paths it created. Reuse the inspected inventory checks without claiming they prove installed behavior. Preserve exact before/after path identities (memory 3157c0b3-9356-4999-ae27-ff968c118f87).
+- **Green producer tests do not replace final source proof**: reuse landed caller tests as inspected leads, preserve their positive and negative cases, and bind qualification outcomes to the exact final candidate and accepted landing evidence. The existing candidate-versus-landing trap still applies (memory c42042d6-409a-4d08-b244-de4b52a6ee80).
+
 ## Named traps and independent review
 
 - **Timeout masks failure** (memory 4c38d1c7-47ec-497b-9ca9-a1d9189154b0): retain earlier FAILED/ERROR evidence and require a complete terminal summary; timeout is never speed-only proof.
@@ -90,7 +96,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 283464e0c2154205146857f261a7cbe452ee312d
+reviewed_revision: 91213ff31f055e04372cbd5d7c43786312b3637a
 stories:
   US1:
     tests:
@@ -207,6 +213,31 @@ stories:
       assertion: Memory adapter scope/capability, retain identity, correction/deletion and honest failure
         contracts remain tested; the nine corrective controls supplement rather than hide original assertions.
       decision: Existing landed contract; no behavior change authorized
+    - path: tests/test_195_us7_activity_execution.py
+      status: existing
+      disposition: preserve
+      assertion: Actual SDK activity identity, missing or mismatched workflow run provenance, duplicate delivery and cancellation retain the original adapter and receipt boundaries.
+      decision: Existing accepted corrective contract; no behavior change authorized
+    - path: tests/test_195_us8_executable_identity.py
+      status: existing
+      disposition: preserve
+      assertion: Observed concrete executable identities reach the real activity once; malformed JSON-boundary identity refuses before adapter use.
+      decision: Existing accepted corrective contract; no behavior change authorized
+    - path: tests/test_195_us9_deployment_identity.py
+      status: existing
+      disposition: preserve
+      assertion: Versioned worker identity is canonical at boot and receipt readback; raw or malformed deployment objects refuse before adapter use.
+      decision: Existing accepted corrective contract; no behavior change authorized
+    - path: tests/test_205_us3_boundaries.py
+      status: existing
+      disposition: preserve
+      assertion: Local context scope, UTF-8 chunk and page bounds, whole-brief limits and targeted deletion preserve all five local corrective controls.
+      decision: Existing accepted corrective contract; no behavior change authorized
+    - path: tests/test_205_us4_memory_boundaries.py
+      status: existing
+      disposition: preserve
+      assertion: Hindsight API identity, returned recall provenance, bounded polling and honest partial sync preserve the remaining corrective controls through actual adapter and sync callers.
+      decision: Existing accepted corrective contract; no behavior change authorized
     preserved_behavior:
     - Local serial test and its 1800-second declaration remain unchanged.
     - Required test context, native merge-group checks and pre-CI judge remain authoritative.
