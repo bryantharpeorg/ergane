@@ -1,6 +1,6 @@
 # Ergane 0.7 selected release DAG
 
-Status: **admitted**. The approved smaller 0.7 selection contains 10 specs / 36 stories / 138 scenarios / 204 tasks. The first five specs and 20 stories are accepted; specs 218–222 contribute the 16 remaining stories. The original corrective 27-spec/65-story history is preserved, with 22 specs/45 stories assigned to 0.8.
+Status: **admitted**. The approved smaller 0.7 selection contains 11 specs / 37 stories / 142 scenarios / 212 tasks. Six completed specs contribute 23 accepted stories, and accepted 219-US1 brings the total to 24; corrective 223 plus the unlanded parts of 219–222 contribute 13 remaining stories. The original corrective 27-spec/65-story history is preserved, with 22 specs/45 stories assigned to 0.8.
 
 Default capacity remains two active epics and two stories per epic. The complete selected graph has 24 equal-duration planning rounds and a dependency-only lower bound of 24. Accepted stories are shown for provenance and are not redispatched.
 
@@ -12,6 +12,7 @@ flowchart TD
   E202["202: Batch records and quiet observation<br/>3 stories"]
   E205["205: Context storage and Hindsight<br/>4 stories"]
   E218["218: CI-A — Complete delivery and profiling evidence<br/>3 stories"]
+  E223["223: Corrective — Delta preflight preserves complete refinement coverage<br/>1 stories"]
   E219["219: CI-B — Measured validator optimization<br/>2 stories"]
   E220["220: CI-C — Hosted correctness qualification<br/>4 stories"]
   E221["221: CI-D — Protected pilot and activation preparation<br/>3 stories"]
@@ -22,7 +23,9 @@ flowchart TD
   E201 --> E205
   E195 --> E218
   E205 --> E218
+  E198 --> E223
   E218 --> E219
+  E223 --> E219
   E219 --> E220
   E220 --> E221
   E202 --> E222
@@ -38,16 +41,18 @@ Redundant transitive arrows are omitted only from the drawing. Every declared de
 | [195: Actual builder and scorer readiness](../../specs/195-a-launch-proves-its-runtime-policy-and-capabilities/spec.md) | landed | 6 | 6 | 198, 201 |
 | [202: Batch records and quiet observation](../../specs/202-batch-records-and-quiet-observation-have-durable-identity/spec.md) | landed | 3 | 2 | 201 |
 | [205: Context storage and Hindsight](../../specs/205-operator-context-and-memory-retain-scope-and-provenance/spec.md) | landed | 4 | 4 | 201 |
-| [218: CI-A — Complete delivery and profiling evidence](../../specs/218-ci-evidence-measures-complete-delivery/spec.md) | ready | 3 | 3 | 195, 205 |
-| [219: CI-B — Measured validator optimization](../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md) | ready | 2 | 2 | 218 |
+| [218: CI-A — Complete delivery and profiling evidence](../../specs/218-ci-evidence-measures-complete-delivery/spec.md) | landed | 3 | 3 | 195, 205 |
+| [223: Corrective — Delta preflight preserves complete refinement coverage](../../specs/223-delta-preflight-preserves-complete-refinement-coverage/spec.md) | ready | 1 | 1 | 198 |
+| [219: CI-B — Measured validator optimization](../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md) | ready | 2 | 2 | 218, 223 |
 | [220: CI-C — Hosted correctness qualification](../../specs/220-hosted-partitions-prove-complete-execution/spec.md) | ready | 4 | 4 | 219 |
 | [221: CI-D — Protected pilot and activation preparation](../../specs/221-protected-ci-pilot-measures-real-landing/spec.md) | ready | 3 | 3 | 220 |
 | [222: Q-0.7 — Bounded smaller-release qualification](../../specs/222-smaller-0-7-candidate-has-bounded-qualification/spec.md) | ready | 4 | 3 | 202, 221 |
 
 ## Dispatch and approval holds
 
-- 218 dispatch follows this graph landing and a fresh safe-boundary worker refresh.
-- 219 waits for accepted 218 profiling and confirmation of its exact repair seam before compilation.
+- Corrective 223 dispatch follows this graph landing and a fresh safe-boundary worker refresh.
+- 219-US1 is accepted; only US2 may be freshly derived after 223 lands and the exact worker refresh is proven.
+- Specs 220-222 remain held until 219 recovery completes and is attested.
 - 220 implementation does not authorize an authentic hosted shadow-correctness window.
 - 221 implementation lands inert preparation only; a real protected pilot is separately approved.
 - 222 qualification does not set release identity or authorize promotion, tagging, or publication.

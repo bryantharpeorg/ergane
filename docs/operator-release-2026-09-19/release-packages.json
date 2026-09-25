@@ -1,11 +1,11 @@
 {
   "release": "0.7",
   "selection_status": "approved",
-  "approved_at": "2026-09-23T20:56:00Z",
-  "feature_areas": 10,
-  "stories": 36,
-  "accepted_stories": 20,
-  "remaining_stories": 16,
+  "approved_at": "2026-09-24T23:07:00Z",
+  "feature_areas": 11,
+  "stories": 37,
+  "accepted_stories": 24,
+  "remaining_stories": 13,
   "scope_history": [
     {
       "specs": 27,
@@ -51,6 +51,11 @@
       "specs": 10,
       "stories": 36,
       "reason": "operator-approved smaller 0.7 selection: retain the completed five-spec core, admit 218-222, and preserve 22 specs/45 stories for 0.8"
+    },
+    {
+      "specs": 11,
+      "stories": 37,
+      "reason": "operator-approved corrective 223 for the reproduced delta/refinement preflight conflict blocking 219-US2"
     }
   ],
   "packages": [
@@ -83,6 +88,11 @@
       "id": "218",
       "directory": "218-ci-evidence-measures-complete-delivery",
       "label": "CI-A \u2014 Complete delivery and profiling evidence"
+    },
+    {
+      "id": "223",
+      "directory": "223-delta-preflight-preserves-complete-refinement-coverage",
+      "label": "Corrective \u2014 Delta preflight preserves complete refinement coverage"
     },
     {
       "id": "219",
@@ -222,7 +232,8 @@
     ]
   },
   "authorization_boundaries": [
-    "Dispatch begins with 218 only; each later epic waits for its declared landed prerequisite and evidence hold.",
+    "Dispatch corrective 223 only; 219-US2 waits for its proven landing, an exact safe-boundary worker refresh and a fresh delta exposing only US2.",
+    "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
     "Hosted shadow execution remains separately approval-gated.",
     "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
     "Release identity, promotion, tagging, and publication remain separately approval-gated."
