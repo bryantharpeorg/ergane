@@ -317,6 +317,7 @@ def load_workgraph(path: str | Path) -> WorkGraph:
             specs_root=document["specs_root"],
             target_repo=document["target_repo"],
             nodes=[WorkNode(**node) for node in document["nodes"]],
+            satisfied_stories=document.get("satisfied_stories", {}),
         )
     except (KeyError, TypeError) as error:
         raise WorkGraphError(

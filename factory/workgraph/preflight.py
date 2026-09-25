@@ -93,7 +93,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 from factory.activities.usage_activities import key_alias_for
-from factory.config import Persona
+from factory.config import Persona, WriteScope
 from factory.registry import resolve_state_home
 from factory.supervision.engine_identity import cli_version, engine_skew, read_identity
 from factory.usage.litellm_client import LiteLLMClient, LiteLLMError
@@ -109,7 +109,11 @@ from factory.workgraph.credential_status import (
     credential_status,
     render_preflight_credential_status,
 )
-from factory.workgraph.models import WorkGraph
+from factory.workgraph.models import (
+    WorkGraph,
+    WorkGraphError,
+    validate_workgraph,
+)
 from factory.workgraph.prompt import (
     PLAN_DOCUMENT,
     SPEC_DOCUMENT,
@@ -294,6 +298,7 @@ def check_prompt_assembly(
 #: an operator acts on — the assembler's own refusal — is identical in both.
 PROMPT_ASSEMBLY_CHECK = "prompt-assembly"
 REFINEMENT_RECORD_CHECK = "refinement-record"
+WORKGRAPH_SHAPE_CHECK = "workgraph-shape"
 
 
 def prompt_assembly_preflight(
@@ -318,6 +323,32 @@ def prompt_assembly_preflight(
     already reports that as a finding naming the path.
     """
     from factory.spec.refinement import check_refinement_record
+
+    try:
+        validate_workgraph(
+            graph,
+            {
+                node.persona: Persona(
+                    name=node.persona,
+                    agent="none",
+                    model=None,
+                    fallback=None,
+                    skills=(),
+                    write_scope=WriteScope.WORKTREE,
+                    needs_worktree=True,
+                    timeout_s=3600,
+                )
+                for node in graph.nodes
+            },
+        )
+    except WorkGraphError as error:
+        return [
+            PreflightFinding(
+                check=WORKGRAPH_SHAPE_CHECK,
+                passed=False,
+                detail=f"{error}. Nothing was dispatched.",
+            )
+        ]
 
     record = check_refinement_record(
         Path(feature_dir),
