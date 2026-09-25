@@ -52,6 +52,26 @@ runnable/satisfied overlap, missing record stories and invented record stories.
 Assert no workflow/model seam is reached on refusal and no satisfied story is
 present in the runnable node list.
 
+The rejected first candidate, `4fc523ef601e77582b6eb1a576c4cd8c0d21218c`
+(PR #665), passed its full gate and judge but failed the actual roadmap
+child-start boundary. A delta with `satisfied_stories={US1: not-a-commit}`,
+or with US2 present in both runnable and satisfied sets, was rejected by
+`validate_workgraph` yet accepted by `roadmap_activities.preflight_spec`.
+An isolated Temporal run of the production `RoadmapWorkflow` started a child
+for each invalid graph; the valid control also started exactly one child.
+This is the recovery counterexample for the existing FR-004, not new scope.
+
+Commit controls that invoke the shipped `build.start_command` with a recording
+workflow-start boundary and the production roadmap/preflight activity with a
+child-start interceptor and scripted child. Keep unrelated host, alias and
+transport seams deterministic; do not stub graph/refinement validation or the
+roadmap's decision to start a child. The valid derived/reloaded US2-only graph
+must start once with its satisfied account intact, while malformed revision,
+runnable/satisfied overlap and unexplained omission must start zero children.
+Use the existing roadmap test harness and declare these controls in the one
+owned test file. Also exercise actual Temporal `DataConverter` encode/decode;
+JSON/dataclass conversion alone is not a transport regression test.
+
 **Writes**: `factory/workgraph/models.py`, `factory/workgraph/delta.py`,
 `factory/workgraph/cli.py`, `factory/cli/nouns/build.py`,
 `factory/spec/refinement.py`, `factory/workgraph/preflight.py`,
@@ -84,6 +104,12 @@ judged diff.
   must retain the account.
 - **One loader fixed is still broken**: cover both the shipped noun loader and
   legacy workgraph loader, plus the roadmap's in-memory graph path.
+- **A validation helper is not the dispatch boundary**: a standalone
+  `validate_workgraph` refusal does not protect a caller that never runs it.
+  Apply the satisfied-account refusal through the real shared preflight before
+  the roadmap can start a child. Calling `check_refinement_record` a direct
+  caller and `prompt_assembly_preflight` a roadmap caller does not exercise
+  either actual caller; assert start counts in the real caller controls above.
 - **Backward compatibility is full-graph compatibility**: additive defaults
   keep existing complete artifacts valid; they do not bless unexplained old
   remainders.
@@ -95,6 +121,10 @@ judged diff.
 - **Future observations are post-return**: commit deterministic regressions now;
   exact-head, merge-group, landed-tree, refresh and 219 recovery evidence remain
   Operator work.
+- **Scratch work stays outside the candidate**: put temporary measurement and
+  reproduction scripts outside every worktree. Inspect both the final diff and
+  all untracked files before return; `.cache/us1_evidence.py` or another scratch
+  helper is not an additional approved write path.
 
 ## Verification and checkpoints
 
@@ -116,7 +146,9 @@ stories:
       status: new
       disposition: add
       assertion: Derive, serialize, load and preflight a two-story remainder with US1 landed and US2 runnable;
-        prove full record coverage passes, corruptions refuse, and US1 cannot dispatch.
+        round-trip the real Temporal converter; invoke shipped start_command and the production roadmap
+        with child-start interception; prove the valid remainder starts once, malformed revision,
+        runnable/satisfied overlap and unexplained omission start zero children, and US1 cannot dispatch.
       decision: specs/223-delta-preflight-preserves-complete-refinement-coverage/spec.md US1
     - path: tests/test_delta.py
       status: existing
