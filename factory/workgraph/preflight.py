@@ -294,6 +294,7 @@ def check_prompt_assembly(
 #: an operator acts on — the assembler's own refusal — is identical in both.
 PROMPT_ASSEMBLY_CHECK = "prompt-assembly"
 REFINEMENT_RECORD_CHECK = "refinement-record"
+SATISFIED_STORIES_CHECK = "satisfied-stories"
 
 
 def prompt_assembly_preflight(
@@ -318,6 +319,21 @@ def prompt_assembly_preflight(
     already reports that as a finding naming the path.
     """
     from factory.spec.refinement import check_refinement_record
+    from factory.workgraph.models import (
+        WorkGraphError,
+        validate_satisfied_stories,
+    )
+
+    try:
+        validate_satisfied_stories(graph)
+    except WorkGraphError as error:
+        return [
+            PreflightFinding(
+                check=SATISFIED_STORIES_CHECK,
+                passed=False,
+                detail=f"{error}. Nothing was dispatched.",
+            )
+        ]
 
     record = check_refinement_record(
         Path(feature_dir),

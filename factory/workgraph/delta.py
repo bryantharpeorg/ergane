@@ -189,12 +189,14 @@ def derive_delta(
     provenance: dict[str, dict[str, Any]] = {}
     subtracted: set[str] = set()
     commit_by_id: dict[str, str] = {}
+    satisfied_stories: dict[str, str] = {}
     for story_key, fact in baseline.items():
         node = derived_by_key[story_key]
         if current_fps[story_key].digest == fact["fingerprint"].digest:
             subtracted.add(node.id)
             provenance[node.id] = {"satisfied_by": fact["commit"]}
             commit_by_id[node.id] = fact["commit"]
+            satisfied_stories[story_key] = fact["commit"]
 
     # Build the remaining graph: drop subtracted nodes and remove edges to them.
     kept_nodes: list[WorkNode] = []
@@ -260,6 +262,7 @@ def derive_delta(
                 if edge.node_id not in subtracted
                 and edge.depends_on_merged not in subtracted
             ],
+            satisfied_stories=satisfied_stories,
         ),
         provenance=provenance,
     )
