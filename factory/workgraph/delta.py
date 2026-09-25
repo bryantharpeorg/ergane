@@ -260,6 +260,11 @@ def derive_delta(
                 if edge.node_id not in subtracted
                 and edge.depends_on_merged not in subtracted
             ],
+            satisfied_stories={
+                derived_by_key[story_key].story_key: fact["commit"]
+                for story_key, fact in baseline.items()
+                if current_fps[story_key].digest == fact["fingerprint"].digest
+            },
         ),
         provenance=provenance,
     )

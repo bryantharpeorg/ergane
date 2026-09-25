@@ -424,7 +424,8 @@ def check_refinement_record(
         stories = {}
     if graph is not None:
         checked.append("coverage")
-        expected = {node.story_key for node in graph.nodes}
+        satisfied = graph.satisfied_stories if isinstance(graph.satisfied_stories, Mapping) else {}
+        expected = {node.story_key for node in graph.nodes} | set(satisfied)
         extra, missing = sorted(set(stories) - expected), sorted(expected - set(stories))
         if extra or missing:
             where = "record.stories: keys must be exactly the declared stories"

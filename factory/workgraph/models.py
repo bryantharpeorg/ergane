@@ -45,6 +45,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+import re
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from factory.config import Persona
@@ -269,6 +270,12 @@ class WorkGraph:
     #: (069-US2). Additive and empty by default: a graph derived without a
     #: `tasks.md` — and every artifact compiled before this landed — has none.
     inferred_edges: list[InferredEdge] = field(default_factory=list)
+    #: 223-US1: the closed landed account for a delta. Each key is a story that
+    #: was fingerprint-identical to its accepted landing and therefore
+    #: subtracted; each value is that story's exact landing revision. Additive
+    #: and empty for every full graph and legacy artifact, so ordinary graphs
+    #: remain unchanged while an unexplained remainder cannot claim a landing.
+    satisfied_stories: dict[str, str] = field(default_factory=dict, compare=False)
 
 
 @dataclass(frozen=True)
@@ -658,6 +665,29 @@ def validate_workgraph(graph: WorkGraph, personas: Mapping[str, Persona]) -> Non
         if not isinstance(value, str) or not value.strip():
             raise fail(f"field '{field_name}' must be a non-blank string, got {value!r}")
 
+    if not isinstance(graph.satisfied_stories, dict):
+        raise fail(
+            "satisfied_stories must be a mapping of story key to landing revision, "
+            f"got {graph.satisfied_stories!r}"
+        )
+    for story_key, revision in graph.satisfied_stories.items():
+        if not isinstance(story_key, str) or not story_key.strip():
+            raise fail(
+                f"satisfied story key must be a nonempty string, got {story_key!r}"
+            )
+        if story_key != story_key.strip():
+            raise fail(
+                f"satisfied story key must not have surrounding whitespace, "
+                f"got {story_key!r}"
+            )
+        if not isinstance(revision, str) or not re.fullmatch(
+            r"[0-9a-f]{40}", revision
+        ):
+            raise fail(
+                f"satisfied story '{story_key}' landing revision must be a full "
+                f"40-character commit SHA, got {revision!r}"
+            )
+
     declared: set[str] = set()
     for node in graph.nodes:
         if node.id in declared:
@@ -695,6 +725,15 @@ def validate_workgraph(graph: WorkGraph, personas: Mapping[str, Persona]) -> Non
     )
     if cycle is not None:
         raise fail(f"dependency cycle: {' -> '.join(cycle)}")
+
+    runnable_keys = {node.story_key for node in graph.nodes}
+    satisfied_keys = set(graph.satisfied_stories)
+    overlap = satisfied_keys & runnable_keys
+    if overlap:
+        raise fail(
+            f"satisfied stories {sorted(overlap)} overlap runnable nodes — "
+            "satisfied work is accounted for and cannot dispatch"
+        )
 
     for node in graph.nodes:
         persona = personas.get(node.persona)
