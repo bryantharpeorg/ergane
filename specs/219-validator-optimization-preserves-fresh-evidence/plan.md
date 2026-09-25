@@ -32,6 +32,14 @@ The selected repair and exact seams are pinned in `evidence-selection.md`, suppo
 
 Reuse 218 profiling and add a separate comparison driver; execute reference and candidate in separate processes/trees with isolated findings stores and the same input corpus overlay. Normalize only declared root prefixes, never ordering or semantic fields. Existing 133 library-versus-CLI parity is retained but is not itself old-versus-new proof. Do not rewrite goldens to the optimized output without a explained, authorized behavioral change; this spec permits none. Preserve the original source and summary hashes, not a huge copied corpus in the story diff.
 
+The US2 return review on accepted `ffcea5c89ca1457a95e3abf07bc9a173388f6365`
+reproduced three failures in returned candidate
+`3c4aed177b5c70e46a4b2d6447853e06ea27fcd6`: recursive staging with the
+documented nested work directory, accepted mismatches in later profile observations,
+and omitted setup/teardown assertions before timeout. The US2 traps below make
+those existing acceptance boundaries explicit. US1, the four US2 scenarios and
+the four owned output paths remain unchanged; no new story or gate waiver is implied.
+
 **Writes**: `scripts/ci_evidence/compare_validator.py`, `docs/ci/validator-qualification.md`, `tests/test_219_validator_parity.py`, `specs/219-validator-optimization-preserves-fresh-evidence/artifacts/us2-evidence.md`.
 
 **Excluded**: No modifications to legacy corpus tests or generic runtime configuration.
@@ -47,6 +55,10 @@ Reuse 218 profiling and add a separate comparison driver; execute reference and 
 - **Candidate is not landing** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): a green shipped suite has missed reserved controls; require independently failing counterexamples and requalification of the exact final tree.
 - **Speculative merge is its own revision**: PR source head, synthetic PR checkout, merge-group SHA and landed SHA differ. Each phase checks actual checkout and event identity; no artifact reuse across revisions/attempts.
 - **Same computation is not independent evidence**: compare independent frozen inputs and intentionally corrupted results, not two readers of one cached verdict.
+- **US2 output is not an input**: execute the documented parity and profile commands on a disposable target with the documented work directory nested beneath that target. Staging must finish without copying its own output recursively or reintroducing artifacts from a previous invocation. Prove equivalent complete corpus inputs, separate reference/candidate trees and stores, unchanged source sentinels and preserved unrelated paths. A helper-only test with a work directory outside the target does not exercise the documented invocation. Keep temporary output excluded from input staging without dropping legitimate corpus or source members; never solve this by deleting someone else's data.
+- **Every US2 profile observation must match**: validate the schema, corpus identity and membership, locked environment, dependency lock and declared side/revision identity of every observation on both sides before supporting a reduction. Keep one valid multi-observation positive control; independently corrupt only a later reference or candidate observation and require an explicit mismatch and no supported reduction. Checking the first row, an aggregate or a precomputed matched flag does not prove the remaining rows share its inputs. Preserve all observations in the timing distribution and variance.
+- **US2 failures have phases** (extends memory 4c38d1c7-47ec-497b-9ca9-a1d9189154b0): use genuine 218 recorder packets for an earlier assertion failure in each of call, setup and teardown, followed by an intentionally incomplete timed-out run. Preserve each failed test, phase and assertion evidence in the qualification summary as well as the raw packet, while holding optimization in all cases. Arm the timeout only after the earlier failure is recorded; a startup deadline that sometimes prevents collection is not this control. Keep a complete passing serial control so an evaluator that always holds cannot pass.
+- **US2 evidence reports the run it measured**: derive corpus membership/count and source identities from retained raw results. The rejected summary claimed 206 members while its six profile observations recorded 207; do not hardcode either count or copy that summary into the retry. Record actual execution revisions, source hashes and commands; if sandbox and returned Git identities differ, explain their mapping and recheck the final returned source. Local profile or test success does not claim factory, hosted or landed qualification.
 - **A frozen baseline is an input, not ambient checkout history**: pin accepted pre-US1 revision `787ba8503855dca30a5b67c39feca463d0663666` and expected `factory/roadmap/models.py` SHA-256 `1f292162c04b200420dd0ff2ce0524d7f50f6ce9cc3b75ce3a233701e910003e`; probe that exact commit object before creating the reference worktree and, when a shallow checkout lacks it, fetch only that revision from the declared origin, then refuse unless the detached worktree has the pinned HEAD and source hash. Add a regression that exercises this missing-object path from a one-commit shallow clone. Never infer the baseline with `HEAD^` or `git log`, widen generic checkout history, copy baseline source/corpus into the story, or weaken the independent process/tree/store checks.
 - **Local and hosted deadlines are different**: preserve the 1800-second local pin, 60-minute hosted job policy and separately evaluate the queue's end-to-end 60-minute response allowance.
 - **Planning readiness is not admission**: branch-local ready frontmatter does not authorize the shared roadmap, pilot, worker refresh or release action.
@@ -127,7 +139,10 @@ stories:
       disposition: add
       assertion: Exercise the real library and CLI over every corpus member, compare all report channels
         to a separate baseline checkout and deliberately corrupt a result; run before/after profiles on
-        matched inputs.
+        matched inputs. Exercise documented nested staging without recursive output or input loss;
+        reject mismatches in any later observation on either side; retain call, setup and teardown
+        assertion evidence before an armed timeout, alongside matched-profile and complete-serial
+        positive controls.
       decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md US2
     - path: tests/test_089_validate_checks_fixes.py
       status: existing
