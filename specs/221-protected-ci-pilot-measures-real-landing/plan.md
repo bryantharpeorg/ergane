@@ -15,6 +15,14 @@ PyYAML suffice; no new dependency is implicitly approved.
 
 ## US1: approach, ownership and checks
 
+The Operator-approved corrective 224 is an explicit landing prerequisite. Its
+accepted importer must prove authoritative return-to-merge of 125 minutes,
+verification-start-to-merge of 120 minutes and completed-push recurring cost of 19 minutes
+for the declared literal controls before this story consumes accounting exports.
+The prior 218 importer reported 90/30/9; do not repair those outputs locally or
+use them as pilot evidence. Reinspect the actual landed 224 interface and its
+independent proof at dispatch, preserving unknown evidence and the report shape.
+
 Match same workload, prerequisites, standard runner class/image and timing boundary. Same tree for serial-versus-partition correctness; optimization comparisons explicitly record differing revisions and exact source/lock differences. Use implementation return only when its authoritative event is captured; otherwise verification-start proxy on BOTH sides. Finish at GitHub merged_at, not workflow completion or factory polling. Missing matched successes cannot be removed to reach five; report the frozen cohort and every failure. Cost uses the full baseline/candidate cohorts and all job attempts through their push cutoff. Five pairs is a rollout screen, not a tail-latency claim.
 
 **Writes**: `scripts/ci_evidence/evaluate_pilot.py`, `tests/test_221_pilot_decision.py`, `specs/221-protected-ci-pilot-measures-real-landing/artifacts/us1-evidence.md`.
