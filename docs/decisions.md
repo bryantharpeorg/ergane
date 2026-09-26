@@ -1552,3 +1552,23 @@ declared effort and supported token counts. Missing account usage and cost stay
 unknown. No raw stderr, reasoning transcript or credential file is recorded.
 Only synthetic tests enter the public Ergane repository. Live account-backed
 scoring stays on the trusted operator host for private work, outside CI.
+
+## D-060 · The 0.7 diff refusal and judge input rise together to 96 KiB (decided)
+
+**2026-09-25.** The operator approved an immediate bounded stopgap after epic 219
+repeatedly spent green gates while its implementation and committed evidence sat
+against the coupled 64 KiB refusal and judge-input boundary. Ergane now explicitly
+declares `diff_refusal_bytes: 98304`, and the current judge input budget is the same
+98,304 bytes. No model, route, persona, retry count or acceptance rule changes.
+
+This supersedes D-050 only as to the active byte amount. Principle VIII still charges
+code and committed evidence to one bounded diff and still requires the spec author to
+size that combined work before dispatch. The judge continues to disclose any actual
+abridgement, and the deterministic refusal remains authoritative above the declared
+ceiling.
+
+This is deliberately coupled and temporary. Planned spec 225 must supersede it with
+separate preferred, hard-refusal and complete-evidence budgets, including its early
+refusal and no-abridged-PASS controls. That later implementation requires its own
+constitution version and immutable decision entry; this decision does not pre-approve
+its activation, a model change or a route change.

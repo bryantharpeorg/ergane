@@ -44,6 +44,11 @@ timeouts:
 # test-first, no unapproved dependencies, no credentials in code or logs.
 standards: .specify/memory/constitution.md
 
+# Temporary 0.7 stopgap approved 2026-09-25: keep Ergane's hard refusal at the
+# same 96 KiB bound the current judge can receive. Spec 225 will replace this
+# coupled policy with independent preferred, hard and complete-evidence budgets.
+diff_refusal_bytes: 98304
+
 # The branch the factory lands on, declared rather than guessed (020-US1). Three
 # parts of the tree used to disagree about this — `capture_base_ref` read the
 # clone's checked-out branch, `derive --delta` hardcoded "main", and the CLI's

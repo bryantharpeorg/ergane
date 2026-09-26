@@ -247,7 +247,7 @@ async def test_the_declared_threshold_reaches_the_output_check(
 
 
 def test_every_manifest_in_the_corpus_loads_exactly_as_it_does_today() -> None:
-    """T010, US2-S2, plan trap 8. The population that omits the key.
+    """T010, US2-S2, plan trap 8. Defaults plus Ergane's explicit stopgap.
 
     Not one hand-built manifest: every manifest this repository commits, the
     valid ones and the three written to be refused. The valid ones must parse
@@ -255,9 +255,9 @@ def test_every_manifest_in_the_corpus_loads_exactly_as_it_does_today() -> None:
     the rule they failed for before — a key that made `malformed.yaml` parse
     would be as much a regression as one that broke `ergane.yaml`.
 
-    The absence of the key from the corpus is asserted rather than assumed. If a
-    fixture ever declares it, this test is measuring something other than the
-    undeclared case and should say so out loud rather than pass quietly.
+    Ergane alone declares the key as the temporary 0.7 stopgap. Every fixture
+    remains an undeclared-default control, and both paths resolve to today's
+    threshold rather than silently splitting the corpus.
 
     Mutation: give `_read_diff_refusal_bytes` a default of its own — any number
     that is not `DIFF_REFUSAL_THRESHOLD` — and every valid manifest in the
@@ -267,12 +267,16 @@ def test_every_manifest_in_the_corpus_loads_exactly_as_it_does_today() -> None:
     assert REPO_ROOT / MANIFEST_NAME in CORPUS, "this repository's own manifest"
     assert REPO_ROOT / LEGACY_MANIFEST_NAME in CORPUS, "the legacy name, still honoured"
 
+    declaring = [
+        path for path in CORPUS
+        if THRESHOLD_KEY in path.read_text(encoding="utf-8")
+    ]
+    assert declaring == [REPO_ROOT / MANIFEST_NAME]
+
     resolved: dict[str, int] = {}
     refused: dict[str, str] = {}
     for path in CORPUS:
         text = path.read_text(encoding="utf-8")
-
-        assert THRESHOLD_KEY not in text, f"{path} declares the key this test omits"
 
         try:
             config = parse_factory_config(text, source=path.name)

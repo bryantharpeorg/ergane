@@ -61,7 +61,7 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
     assert "no landing eligibility" in decisions
     assert "D-007/D-049" in decisions
 
-    assert "**Version**: 2.10.0 |" in constitution
+    assert "**Version**: 2.11.0 |" in constitution
     assert "### XI. Runner and route are separate; private execution does not land" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution

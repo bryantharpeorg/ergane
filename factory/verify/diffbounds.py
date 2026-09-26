@@ -38,13 +38,14 @@ from typing import Sequence
 
 from factory.verify.models import DiffAbridgement, DiffFileSize, DiffSizeRefusal
 
-#: Diff bytes the judge may be shown (R6). ~16k tokens: comfortable beside the
+#: Diff bytes the judge may be shown (R6). ~24k tokens: comfortable beside the
 #: criteria and instructions in any cheap-tier model's context. Raised from
-#: 60 KiB on 2026-08-17 at the operator's direction — the original value was
+#: 60 KiB on 2026-08-17 and from 64 KiB to 96 KiB on 2026-09-25 at the
+#: operator's direction — the original values were
 #: a comfort margin, not a measurement, and its first false positive was a
 #: fully-green story refused four times at 61,725 bytes (035/us1). Still an
 #: attention budget, not a context limit: raise it only deliberately.
-DIFF_INPUT_LIMIT = 64 * 1024
+DIFF_INPUT_LIMIT = 96 * 1024
 
 #: Diff bytes above which a story is refused unjudged (092 FR-001) — the second
 #: question the constant above was answering on its own, and the reason that
@@ -55,7 +56,7 @@ DIFF_INPUT_LIMIT = 64 * 1024
 #: — measured as a story no attempt could pass at 74,465 bytes, four gates green
 #: and the judge never reached.
 #:
-#: Defined *as* the attention budget rather than as a second `64 * 1024`, and
+#: Defined *as* the attention budget rather than as a second `96 * 1024`, and
 #: both halves of that matter. One definition of each value, so tuning the
 #: threshold cannot be undone by a copy somewhere else (092 trap 2). And a
 #: default equal to the budget rather than pinned to today's bytes, because a
