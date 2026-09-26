@@ -1,8 +1,9 @@
 # Validator qualification evidence
 
 `scripts/ci_evidence/compare_validator.py` writes bounded evidence only in a
-work directory nested beneath a disposable git target. Candidate staging
-overlays the target validator implementation on the pinned baseline context.
+work directory nested beneath a disposable git target. Candidate staging applies
+the target US1 implementation files (`factory/roadmap/models.py` and
+`factory/spec/layers.py`) to the pinned baseline context.
 
 - `parity` enumerates the corpus and stages both sides with separate stores;
   it compares every report channel and the CLI stdout, stderr and exit status.

@@ -1,17 +1,4 @@
-"""Bounded independent validator parity, profile and qualification evidence.
-
-The parity command stages a candidate and the pinned baseline revision into
-separate trees, overlays the same freshly enumerated corpus onto both, gives
-each side its own findings store, and runs the real library and CLI in separate
-processes.  Profile mode keeps immutable validator exports side by side and
-refuses a reduction unless every observation has the same complete identity.
-Qualification mode reads genuine recorder packets and holds the optimization on
-any failure or incomplete run until a complete passing control exists.
-
-Only standard library and the repository's existing evidence tools are used.
-The driver reads its inputs and writes only the explicitly named output plus
-fresh evidence under its declared nested work directory.
-"""
+"""Independent validator parity, profile and qualification evidence."""
 
 from __future__ import annotations
 
@@ -23,6 +10,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor as Pool
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -200,9 +188,8 @@ def _stage(
     checkout_revision: str | None = None,
     model_source: Path | None = None,
 ) -> _Stage:
-    checkout_revision = checkout_revision or revision
     checkout = run_dir / "baseline-checkout"
-    _git(source, "worktree", "add", "--detach", str(checkout), checkout_revision)
+    _git(source, "worktree", "add", "--detach", str(checkout), checkout_revision or revision)
     try:
         tree = run_dir / side
         _stage_copy(checkout, tree, work_dir)
@@ -250,6 +237,7 @@ def _stage_pair(
         side="reference", revision=baseline_revision, source=target,
         work_dir=work_dir, run_dir=run_dir, specs_root=specs_root, members=members,
     )
+    shutil.copy2(target / LAYERS_SOURCE, candidate.tree / LAYERS_SOURCE)
     return candidate, reference
 
 
@@ -272,7 +260,7 @@ def _corpus(specs_root: Path, requested: list[str]) -> list[str]:
 
 
 def _factory_context_sha256(stage: _Stage) -> str:
-    """Hash the target context; implementation files are not comparison inputs."""
+    """Hash only target context, excluding implementation files."""
     digest = hashlib.sha256()
     for path in sorted(path for path in stage.anchor.rglob("*") if path.is_file()):
         relative = path.relative_to(stage.anchor).as_posix()
@@ -351,8 +339,11 @@ def _stage_environment(stage: _Stage) -> dict[str, str]:
 
 
 def _execution(stage: _Stage, member: str) -> dict:
-    library_text, _ = _library_report(stage, member)
-    stdout, stderr, exit_code = _cli_validation(stage, member)
+    with Pool(max_workers=2) as pool:
+        (library_text, _), (stdout, stderr, exit_code) = pool.map(
+            lambda call: call(stage, member),
+            (_library_report, _cli_validation),
+        )
     return {
         "tree": str(stage.tree),
         "process_id": stage.process_id,
@@ -463,20 +454,22 @@ def _run_parity(args: argparse.Namespace) -> tuple[dict, Path]:
         "candidate": candidate_inputs,
     }
     _write_atomic(work_dir / "input-manifest.json", input_manifest)
-    executions = []
-    for member in members:
-        reference_run = _execution(reference, member)
-        candidate_run = _execution(candidate, member)
+    def execution_pair(member: str) -> dict:
+        with Pool(max_workers=2) as pool:
+            reference_run, candidate_run = pool.map(
+                lambda stage: _execution(stage, member), (reference, candidate)
+            )
         agreement, problems = _compare_execution(reference_run, candidate_run)
-        executions.append(
-            {
-                "member": member,
-                "reference": reference_run,
-                "candidate": candidate_run,
-                "agreement": agreement,
-                "mismatches": problems,
-            }
-        )
+        return {
+            "member": member,
+            "reference": reference_run,
+            "candidate": candidate_run,
+            "agreement": agreement,
+            "mismatches": problems,
+        }
+
+    with Pool(max_workers=4) as pool:
+        executions = list(pool.map(execution_pair, members))
     if not all(row["agreement"] for row in executions):
         mismatch = [
             f"{row['member']}: {', '.join(row['mismatches'])}"
