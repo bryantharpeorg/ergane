@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`170642f0e6ff70753489605f41dcbabf788a4577`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`b1081f20b832cfbc5a46824c31aba7fd53330846`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/roadmap/models.py:712` — `compute_readiness`. Reuse only its inspected responsibility.
@@ -12,6 +12,24 @@ The current workflow is `.github/workflows/test.yml`; the manifest retains
 `uv run pytest -q` and its 1800-second local boundary. New paths below are
 planned outputs, not claimed existing APIs. Standard library and existing pytest/
 PyYAML suffice; no new dependency is implicitly approved.
+
+## September 26 speed requirement and independent preparation
+
+The user approved refinement to make faster concurrent landings a release condition.
+Freeze and evaluate all three thresholds on the same predeclared cohort: median
+candidate PR created_at to merged_at <=900 seconds; candidate/baseline median full
+delivery <=0.70; candidate/baseline all-work runner-minutes per merged PR <=1.20.
+PR creation is a separate authoritative boundary, never a renamed verification-start
+proxy. Missing PR timestamps hold. Preserve the existing return/proxy matching rules.
+Commit independent arithmetic tests at 899/900/901 seconds and both ratio boundaries,
+including a cohort that improves 30 percent yet misses 900 seconds and its inverse.
+Actual deployment evidence remains post-return; pytest tests frozen arithmetic only.
+
+US1 and US2 have disjoint writes and can run together: the patch builder imports no
+unlanded evaluator. US3 merge-depends on both and exercises their actual accepted
+interfaces before preparing the concrete pilot packet. The whole epic joins accepted
+219, 220 and corrected 224. Source/inventory/workflow changes invalidate affected
+pilot proof; the final release cannot turn a serial rollback into speed completion.
 
 ## US1: approach, ownership and checks
 
@@ -59,6 +77,9 @@ The default target is the manifest-declared ergane-buildout during an explicitly
 
 ## Named traps and independent review
 
+- **A truthful fallback still misses the release goal**: serial rollback preserves protection but leaves performance qualification HOLD; completed scaffolding is not active concurrent verification.
+- **Different clocks can fake an improvement**: keep PR-open-to-merge distinct from authoritative return-to-merge or matched verification-start proxy; all three thresholds apply independently.
+
 - **Timeout masks failure** (memory 4c38d1c7-47ec-497b-9ca9-a1d9189154b0): retain earlier FAILED/ERROR evidence and require a complete terminal summary; timeout is never speed-only proof.
 - **Shared-host residue** (memory 3157c0b3-9356-4999-ae27-ff968c118f87): isolate temporary stores and compare before/after path identities; never clean unrelated operator data to make a test pass.
 - **Candidate is not landing** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): a green shipped suite has missed reserved controls; require independently failing counterexamples and requalification of the exact final tree.
@@ -84,15 +105,17 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 283464e0c2154205146857f261a7cbe452ee312d
+reviewed_revision: b1081f20b832cfbc5a46824c31aba7fd53330846
 stories:
   US1:
     tests:
     - path: tests/test_221_pilot_decision.py
       status: new
       disposition: add
-      assertion: Evaluate frozen baseline/candidate cohort fixtures at threshold boundaries, missing-data
-        cases, overlapping rebuilds and zero completions using the 218 accounting output.
+      assertion: 'Evaluate at least five frozen matched successful pairs plus all failed/cancelled work:
+        median PR-open-to-merge <=900 seconds, complete-delivery median ratio <=0.70, runner-minute cost
+        ratio <=1.20. Test equality, each exceeded bound, independent-clock disagreement, missing PR timestamps,
+        overlapping rebuilds and zero completions through the accepted 224 output.'
       decision: specs/221-protected-ci-pilot-measures-real-landing/spec.md US1
     - path: tests/test_184_declared_release_headroom.py
       status: existing

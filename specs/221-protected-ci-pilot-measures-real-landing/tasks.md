@@ -2,7 +2,7 @@
 
 ## Phase 1: User Story 1 - A pilot decision uses matched complete delivery and cost evidence
 
-- [ ] T001 [US1-S1] Add a failing test in `tests/test_221_pilot_decision.py` for scenario 1: median candidate elapsed is at most 0.70 times baseline and runner-minutes per merged PR is at most 1.20 times baseline; equality passes and either exceeded threshold holds.
+- [ ] T001 [US1-S1] Add a failing test in `tests/test_221_pilot_decision.py` for scenario 1: median candidate PR-open-to-merged_at is at most 900 seconds, complete-delivery median ratio is at most 0.70 and all-work runner-minute ratio is at most 1.20; test 899/900/901 seconds, ratio boundaries, and either one passing while another fails; unavailable evidence holds.
 - [ ] T002 [US1-S2] Add a failing test in `tests/test_221_pilot_decision.py` for scenario 2: all cohort work is charged once, unsuccessful work is retained, one-time qualification is separate and incomplete push cost prevents a completed decision.
 - [ ] T003 [US1-S3] Add a failing test in `tests/test_221_pilot_decision.py` for scenario 3: the result is HOLD with exact coverage reasons and no invented ratio.
 - [ ] T004 [US1-S4] Add a failing test in `tests/test_221_pilot_decision.py` for scenario 4: shadow evidence permits only correctness/plausibility assessment and cannot prove actual landing improvement or waive a failed threshold.

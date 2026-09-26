@@ -4,7 +4,7 @@
 
 - [ ] T001 [US1-S1] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 1: every node id belongs to exactly one of at most four nonempty partitions, deterministic ties preserve stable ordering and the inventory/configuration digests bind fresh marker/deselection facts from the real collector rather than the recorder's node-ID-only event.
 - [ ] T002 [US1-S2] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 2: new work is assigned conservatively or refused explicitly, unknown duration is never exclusion, and duplicate or missing membership prevents a valid plan.
-- [ ] T003 [US1-S3] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 3: declared groups stay together and within-group collection order is preserved; unsplittable work may remain serial with an honest benefit estimate.
+- [ ] T003 [US1-S3] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 3: coupled groups stay together; only independently proved parametrized corpus-member cases split across groups; collection order stays stable and longest-group/worker imbalance is reported with missing/unsafe grouping controls.
 - [ ] T004 [US1-S4] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 4: the plan is refused rather than applied to a different execution.
 - [ ] T005 [US1-S1] Implement the bounded US1 contract in `scripts/ci_evidence/partition.py`, `scripts/ci_evidence/groups.json`; follow the plan ownership and authority exclusions.
 - [ ] T006 [US1-S4] Run focused controls and the complete declared handoff gate, review failures and diff size, and write exact bounded evidence to `specs/220-hosted-partitions-prove-complete-execution/artifacts/us1-evidence.md`; future Operator qualification remains post-return.
@@ -30,7 +30,7 @@
 ## Phase 4: User Story 4 - Hosted shadow qualification preserves the serial required gate
 
 - [ ] T019 [US4-S1] Add a failing test in `tests/test_220_shadow_workflow.py` for scenario 1: required test remains the full serial ubuntu-latest 60-minute job on pull_request, merge_group and buildout/main pushes with unchanged locked setup and suite command.
-- [ ] T020 [US4-S2] Add a failing test in `tests/test_220_shadow_workflow.py` for scenario 2: collection runs before at most four simultaneous workers per workflow run, collection does not overlap them, and aggregation runs only after all workers terminate.
+- [ ] T020 [US4-S2] Add a failing test in `tests/test_220_shadow_workflow.py` for scenario 2: collection runs before at most four simultaneous workers per workflow run, collection does not overlap them, and aggregation runs only after all workers terminate; each hosted partition has one internal parity worker and cannot create nested four-by-four fanout.
 - [ ] T021 [US4-S3] Add a failing test in `tests/test_220_shadow_workflow.py` for scenario 3: the replacement behavioral policy refuses every regression while permitting only the explicitly declared shadow jobs.
 - [ ] T022 [US4-S4] Add a failing test in `tests/test_220_shadow_workflow.py` for scenario 4: a new appended decision explicitly supersedes the exact single-job assertion for shadow qualification, preserves landed history byte-for-byte and states that shadow timing cannot establish faster real landing.
 - [ ] T023 [US4-S1] Implement the bounded US4 contract in `.github/workflows/test.yml`, `tests/test_185_required_ci_headroom.py`, `docs/decisions.md`, `docs/ci/hosted-qualification.md`; follow the plan ownership and authority exclusions.

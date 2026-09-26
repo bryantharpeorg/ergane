@@ -14,8 +14,13 @@ Its source hash is recorded in this package's provenance evidence.
 220 owns partitioning, worker/aggregate correctness and opt-in shadow workflow.
 221 owns pilot evaluation, inert activation/rollback preparation and containment.
 222 owns the smaller-candidate manifest, bounded qualification and final report.
-All these are proposed source outputs. Reuse requires a landed predecessor;
-frontmatter landing prerequisites and story merge edges encode that requirement.
+Reuse requires a landed producer; frontmatter landing prerequisites and story merge
+edges encode actual consumption. The September 26 refinement lets 220 consume
+accepted 218 independently of 219. Its generic inventory, recorder and aggregate
+need no unfinished 219 API. 221 joins accepted 219, 220 and corrected 224. Within
+221, US1 (evaluation) and US2 (inert patch preparation) run independently; US3 joins
+both. Shared workflow/decision-log writes remain serialized through 220-US4 and
+222-US3. These are candidate future dependencies, not changes to a live graph.
 
 A ready declaration records planning readiness; it does not admit the trio
 to the approved release DAG. The sole Operator accepts prerequisites,
@@ -31,9 +36,12 @@ it is not a hold-before-merge mechanism. A workflow activation patch is therefor
 an artifact, not a change to the active workflow in 221. Only separately approved
 pilot application changes active gating. Keep-active authority must be explicit: the pilot approval may conditionally
 authorize retention if all thresholds pass, or a later decision may grant it.
-Either way, actual passing measurements precede retained activation. 222 may qualify retained optimized serial CI if the Operator
-retains it; sharding is not a prerequisite for a truthful safe release claim.
-222 depends on 221's delivered evaluation/preparation tools, not an active pilot.
+Either way, actual passing measurements precede retained activation. The user's
+September 26 direction supersedes the serial-release fallback: 222 requires active
+concurrent PR/native merge-group verification, the actual accepted 221 pilot meeting
+all three speed/cost thresholds, and explicit retention authority. Serial rollback
+remains a protected recovery but leaves performance/release qualification HOLD.
+Landing evaluation/preparation tools or a shadow result cannot complete that goal.
 
 ## Proposed local interfaces
 
@@ -107,8 +115,12 @@ checkout, lock and schema. It contains 1–4 nonempty ordered assignments. Their
 union equals the full inventory and intersections are empty. No duplicate control
 execution is assumed; if later required it needs a separately explicit policy
 with correct inventory/cost treatment. Unknown timing gets a conservative
-estimated weight, never removal. New tests are enumerated each run and inherit
-their module group unless explicitly refused for unresolved coupling.
+estimated weight, never removal. New tests are enumerated each run and inherit their module group unless explicitly
+refused for unresolved coupling. An explicit reviewed rule may split dynamically
+parametrized corpus-member cases only with proved temporary-root/store/state isolation;
+complete inventory and coupled controls remain mandatory. Report the largest group,
+planned/observed partition imbalance and startup/collection/aggregate costs. A large
+indivisible case is a named performance blocker, never a reason to omit coverage.
 
 Use bounded streaming inputs: up to 100,000 inventory ids, 16 KiB UTF-8 per id,
 64 MiB decoded JSON per file, 256 MiB total packet inputs, 1,000,000 phase rows,
@@ -137,7 +149,9 @@ Its correctness path is `test -> serial-control -> collect -> partition[1..4] ->
 The extra serial-control uses 218 instrumentation; it avoids changing required
 test's exact command/steps to obtain phase evidence. This duplicate control is
 one-time qualification cost. Collection and aggregator do not overlap the four
-workers. A failed serial/control/collection refuses the shadow result; never
+workers. Each hosted partition selects one internal parity execution worker; no
+nested four-by-four pool is permitted. Standalone parity comparison may explicitly
+select one to four workers, with one as its unchanged serial default. A failed serial/control/collection refuses the shadow result; never
 skip the failed prerequisite into a green shadow verdict. The non-required
 shadow may finish after PR landing; the Operator cannot accept correctness
 until it finishes and all exact identities agree.
@@ -218,7 +232,17 @@ local gate/judge/output checks, PR creation, queue entry, run/attempt/job bounda
 merge and factory recognition separately. Never infer last edit from commit time
 or sum overlapping phases as elapsed.
 
-Median(candidate comparable successful elapsed) / median(baseline) <= 0.70.
+All three conditions are necessary on the same predeclared cohort:
+
+- Median(candidate GitHub PR created_at to merged_at) <= 900 seconds.
+- Median(candidate comparable complete delivery elapsed) / median(baseline) <= 0.70.
+- Hosted runner-minute cost ratio <= 1.20, as defined below.
+
+PR creation is independently sourced and cannot be replaced by gate completion,
+verification start, queue entry or the time a successful rerun began. Equality
+passes; any exceeded or missing threshold holds. Tests exercise frozen arithmetic
+(899/900/901 seconds and both ratio boundaries), never wall-clock performance on
+arbitrary unit-test hosts. Five matched actual successful pairs remain the minimum.
 Cost side = all actual hosted job-attempt seconds / 60 / merged PR count for
 that frozen cohort, with ratio candidate / baseline <= 1.20. Include startup,
 collection, workers, aggregator, retries, merge-group rebuilds and resulting
@@ -306,10 +330,28 @@ lock and workflow policy. Relabeling a spec 0.8 does not remove its bytes. Requi
 an explanation of every unaccepted candidate change; never attest it here.
 Final PASS requires exact final source/package/PR/native merge-group/full-push
 proof plus accepted retained CI. New candidate changes invalidate affected proof.
-For active hosted retention require the measured pilot and explicit keep-active
-approval. For optimized serial retention record the approved choice and avoid
-unearned active-sharding claims. Either route keeps local serial verification.
+Require the exact active hosted workflow/policy, measured pilot with all three
+thresholds and explicit keep-active authority. Optimized serial, shadow-only,
+inert preparation, rollback or unavailable performance proof yields HOLD even
+when safety evidence passes. Local serial verification remains mandatory. A
+changed final candidate, corpus/grouping, lock, runner or workflow requires the
+Operator to reconcile and refresh affected proof before final qualification.
 
 D39 and the full 199/216/217 qualification move with the deferred integrated
 features to 0.8 through a new immutable assignment decision. This does not waive
 that behavior, nor make the CI pilot its substitute. Spec 200 stays deferred.
+
+## September 26 future-dispatch adoption boundary
+
+This refinement was requested after read-only diagnosis at accepted buildout
+`b1081f20b832cfbc5a46824c31aba7fd53330846`. The user then clarified that the next
+agent should do only the performance amendment. It is therefore fresh 219-US3,
+merge-dependent on US2, not an expanded US2 contract. Preserve current verification
+and all US1/US2 criteria, requirement mappings and task slices. Freshly reconcile
+actual landings before deriving a US3-only delta; no checklist completion or raw
+ancestry substitutes for the existing landing/fingerprint contract. The proposed
+selection becomes 12 specs / 39 stories while the previous 38-story admission is
+preserved as history; this local package does not update the live Operator ledger.
+US3 measures its implementation/evidence delta from US2 rather than expanding the
+near-limit US2 diff. Refresh the actual predecessor test/API references before its
+dispatch. No live shadow/pilot, worker refresh or release is approved here.

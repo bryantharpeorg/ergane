@@ -1,6 +1,7 @@
 ---
 state: ready
 depends_on_landed:
+- 219-validator-optimization-preserves-fresh-evidence
 - 220-hosted-partitions-prove-complete-execution
 - 224-delivery-accounting-preserves-timing-and-cost
 ---
@@ -12,8 +13,8 @@ depends_on_landed:
 `state: ready` records planning readiness for this trio. Selection in the
 approved release graph and dispatch remain separate Operator decisions.
 Read [the shared contracts](../../docs/ci-q07-refinement-2026-09-22/contracts.md)
-and the story's plan before implementation. The existing smaller release remains
-5 specs / 20 stories until an explicit graph revision is approved.
+and the story's plan before implementation. The selected and deferred scope is recorded in the release manifest; this
+branch is a refinement candidate, not a live admission or dispatch.
 
 Implementer acceptance is demonstrated by committed code/tests and bounded artifacts.
 Future PR, native merge-group, landed-tree and release evidence is collected by the
@@ -24,7 +25,7 @@ scenario. Historical accepted evidence and landed identities are immutable.
 
 ### User Story 1 - A pilot decision uses matched complete delivery and cost evidence (Priority: P1)
 
-As an Operator, I receive a hold unless the actual landing cohort meets both rollout thresholds.
+As an Operator, I receive a hold unless the actual landing cohort meets all three rollout thresholds.
 
 **Independent Test**: Evaluate frozen baseline/candidate cohort fixtures at threshold boundaries, missing-data cases, overlapping rebuilds and zero completions using the 218 accounting output.
 
@@ -32,7 +33,7 @@ As an Operator, I receive a hold unless the actual landing cohort meets both rol
 
 **Acceptance Scenarios**:
 
-1. **Given** at least five pre-matched baseline/candidate successful observations with like-for-like boundaries, **When** the committed evaluator tests calculate rollout, **Then** median candidate elapsed is at most 0.70 times baseline and runner-minutes per merged PR is at most 1.20 times baseline; equality passes and either exceeded threshold holds.
+1. **Given** at least five pre-matched baseline/candidate successful observations with like-for-like boundaries, **When** the committed evaluator tests calculate rollout, **Then** median candidate PR-open-to-merged_at is at most 900 seconds, median complete delivery elapsed is at most 0.70 times baseline, and runner-minutes per merged PR is at most 1.20 times baseline; equality passes and any exceeded or unavailable threshold holds.
 2. **Given** retries, failures, rebuilds, push work or shared merge groups in the predeclared cohort, **When** cost evaluation runs, **Then** all cohort work is charged once, unsuccessful work is retained, one-time qualification is separate and incomplete push cost prevents a completed decision.
 3. **Given** fewer than five valid matched pairs, mixed timing boundaries, stale revisions, zero merges or omitted failed work, **When** the evaluator fixtures run, **Then** the result is HOLD with exact coverage reasons and no invented ratio.
 4. **Given** shadow timings or a claimed 30–40 minute estimate, **When** the evidence-kind tests evaluate them, **Then** shadow evidence permits only correctness/plausibility assessment and cannot prove actual landing improvement or waive a failed threshold.
@@ -69,7 +70,7 @@ As an Operator, I can run a separately approved real protected trial and know wh
 
 ## Functional Requirements
 
-- **FR-001**: The implementation MUST require at least five matched actual landing observations and both 30 percent median delivery improvement and at most 1.20 times runner-minute cost per merged PR.
+- **FR-001**: The implementation MUST require at least five matched actual landing observations and all three thresholds: median PR-open-to-merged_at at most 900 seconds, at least 30 percent median complete-delivery improvement, and at most 1.20 times runner-minute cost per merged PR.
 - **FR-002**: Freeze cohort/matching rules before measurement, preserve all outcomes and count retry/rebuild/push work; qualification-only work MUST be separate.
 - **FR-003**: Deliver inert reviewable activation and rollback patches tied to exact workflow/policy hashes; landing this story MUST NOT start the pilot or activate hosted gating.
 - **FR-004**: The implementation MUST keep test the sole required context, retain serial buildout/main pushes and local serial gates, preserve native speculative merge verification and fail closed under all dependency failures.
@@ -89,16 +90,23 @@ US2:
   implements:
   - FR-003
   - FR-004
-  depends_on_merged:
-  - US1
 US3:
   depends_on: []
   implements:
   - FR-005
   - FR-006
   depends_on_merged:
+  - US1
   - US2
 ```
+
+## Performance completion requirement
+
+A completed 0.7 speed improvement requires qualified concurrent PR and native
+merge-group verification retained under explicit authority, with all three measured
+thresholds above satisfied. Optimized serial, shadow-only, inert preparation and
+fixture PASS are HOLD for that completion claim. The 900-second threshold is an
+actual-pilot median, not an individual test timeout or a promise about every PR.
 
 ## Post-return qualification and dispatch holds
 

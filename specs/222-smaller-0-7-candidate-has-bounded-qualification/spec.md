@@ -86,12 +86,12 @@ As an Operator, I receive a reviewable PASS or HOLD for the exact smaller candid
 
 1. **Given** complete candidate, package, actual boundary and retained-CI evidence, **When** the committed report fixtures evaluate it, **Then** matching accepted evidence yields qualification PASS with exact identities, source hashes, case coverage and limitations; no effectful release action is invoked.
 2. **Given** a different landing tree, stale acceptance, failed required check, missing negative control or incomplete artifact, **When** report evaluation runs, **Then** it yields HOLD with the exact reason and cannot substitute nearby candidate evidence or test counts.
-3. **Given** retained optimized serial or qualified active hosted configuration, **When** the CI-retention tests evaluate it, **Then** serial retention is identified honestly without an unearned four-way latency claim, and active retention requires 221 actual-pilot acceptance and keep-active approval.
+3. **Given** serial fallback, shadow-only, inert preparation or qualified active hosted configuration, **When** the CI-retention tests evaluate it, **Then** only active concurrent PR and merge-group verification with exact 221 actual-pilot proof of all three thresholds and keep-active authority can qualify, and every other configuration yields HOLD while preserving its safety evidence.
 4. **Given** existing output, changed evidence, interrupted write or malicious report text, **When** the committed output tests run, **Then** identical content is idempotent, conflicting overwrite refuses, incomplete output cannot appear complete and rendering executes nothing; PASS grants no promotion/tag/publication authority.
 
 ## Functional Requirements
 
-- **FR-001**: The implementation MUST require accepted 198, 201, 202, 195 and 205 evidence and an exact retained CI configuration, without depending on 216, 217, 199 or 200.
+- **FR-001**: The implementation MUST require accepted 198, 201, 202, 195 and 205 evidence and an exact active concurrent PR/merge-group CI configuration with accepted 221 speed/cost evidence and retention authority, without depending on 216, 217, 199 or 200.
 - **FR-002**: The implementation MUST preserve every story identity and accepted evidence, distinguish physical ancestry from acceptance, and expose dark/deferred capabilities and all unexplained candidate changes.
 - **FR-003**: The implementation MUST qualify every required bounded source behavior through actual owning callers and independent negative controls, retaining exact case and revision provenance.
 - **FR-004**: Require all nine 205 controls on candidate and landing plus original suites; missing or failed source proof MUST hold qualification without changing accepted history.

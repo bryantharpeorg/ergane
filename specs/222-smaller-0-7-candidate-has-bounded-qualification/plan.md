@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`91213ff31f055e04372cbd5d7c43786312b3637a`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`b1081f20b832cfbc5a46824c31aba7fd53330846`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/cli/skills.py:1293` — `validate_release`. Reuse only its inspected responsibility.
@@ -17,7 +17,7 @@ PyYAML suffice; no new dependency is implicitly approved.
 
 ## US1: approach, ownership and checks
 
-The narrow evidence schema belongs to 222 and consumes exported existing records; do not import future 217 or duplicate its general accounting framework. Require target repository, candidate commit/tree, lock/workflow digests, acceptance source hashes, original story ids and a complete included/deferred ledger. The five core sets are 198-US1/US2/US3, 201-US1/US2/US3/US4, 202-US1/US2/US3, 195-US4/US5/US6/US7/US8/US9 and 205-US1/US2/US3/US4: 20 identities. Preserve the actual 195 merge order US4 -> US7 -> US8 -> US9 -> US5 -> US6 and the 205 US3 local / US4 Hindsight correction split. Require both corrective 205 stories before accepting original US1/US2; never renumber or infer acceptance from counts or ancestry alone. Retained CI is either optimized serial with no active shadow work or qualified active partitions; the packet states which and why. CI-C/D development need not force activating sharding to ship a safe serial configuration. Any alternative excluding unaccepted 205 needs a separately reviewed composition, not a flag that weakens this schema.
+The narrow evidence schema belongs to 222 and consumes exported existing records; do not import future 217 or duplicate its general accounting framework. Require target repository, candidate commit/tree, lock/workflow digests, acceptance source hashes, original story ids and a complete included/deferred ledger. The five core sets are 198-US1/US2/US3, 201-US1/US2/US3/US4, 202-US1/US2/US3, 195-US4/US5/US6/US7/US8/US9 and 205-US1/US2/US3/US4: 20 identities. Preserve the actual 195 merge order US4 -> US7 -> US8 -> US9 -> US5 -> US6 and the 205 US3 local / US4 Hindsight correction split. Require both corrective 205 stories before accepting original US1/US2; never renumber or infer acceptance from counts or ancestry alone. Retained CI must be qualified active partitions for PR and native merge-group events with exact 221 proof of median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70 and all-work cost ratio <=1.20, plus explicit keep-active authority. Optimized serial, shadow-only and inert preparation retain their factual safety evidence but yield release HOLD; they do not fulfill this release speed requirement. Any alternative excluding unaccepted 205 needs a separately reviewed composition, not a flag that weakens this schema.
 
 **Writes**: `scripts/release_07/candidate.py`, `docs/releases/0.7-scope-schema.json`, `tests/test_222_candidate_scope.py`, `specs/222-smaller-0-7-candidate-has-bounded-qualification/artifacts/us1-evidence.md`.
 
@@ -50,6 +50,18 @@ Use existing release artifact and skill validation plus temporary installation c
 **Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
 
 **Development checks**: `uv run pytest -q tests/test_222_package_boundaries.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
+
+## Release speed boundary
+
+The September 26 refinement makes deployed concurrency and measured benefit necessary
+for 0.7 qualification. Candidate input must bind the accepted pilot cohort/results,
+actual active workflow/policy hashes, four-worker envelope and retention authority.
+US1 validates those required fields; US4 independently rejects missing/tampered/stale
+proof, a failed threshold or a serial rollback. A safety PASS remains visible even
+when performance HOLD prevents final qualification. Changes to code, corpus, grouping,
+lock, runner or verification policy require the Operator to reconcile and refresh
+affected final proof; a pre-qualification pilot cannot certify a different final tree.
+No release report starts a pilot, changes a workflow or publishes a release.
 
 ## US4: approach, ownership and checks
 
@@ -96,7 +108,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 91213ff31f055e04372cbd5d7c43786312b3637a
+reviewed_revision: b1081f20b832cfbc5a46824c31aba7fd53330846
 stories:
   US1:
     tests:
@@ -105,7 +117,8 @@ stories:
       disposition: add
       assertion: Validate candidate manifests with exact commit ancestry and accepted-evidence fixtures,
         including physically landed but unaccepted work, deferred capabilities and differing CI retention
-        choices.
+        choices. Require exact active concurrent CI, all three measured 221 thresholds and retention authority;
+        serial/shadow/inert configurations hold.
       decision: specs/222-smaller-0-7-candidate-has-bounded-qualification/spec.md US1
     - path: tests/test_release_identity.py
       status: existing
@@ -216,27 +229,32 @@ stories:
     - path: tests/test_195_us7_activity_execution.py
       status: existing
       disposition: preserve
-      assertion: Actual SDK activity identity, missing or mismatched workflow run provenance, duplicate delivery and cancellation retain the original adapter and receipt boundaries.
+      assertion: Actual SDK activity identity, missing or mismatched workflow run provenance, duplicate
+        delivery and cancellation retain the original adapter and receipt boundaries.
       decision: Existing accepted corrective contract; no behavior change authorized
     - path: tests/test_195_us8_executable_identity.py
       status: existing
       disposition: preserve
-      assertion: Observed concrete executable identities reach the real activity once; malformed JSON-boundary identity refuses before adapter use.
+      assertion: Observed concrete executable identities reach the real activity once; malformed JSON-boundary
+        identity refuses before adapter use.
       decision: Existing accepted corrective contract; no behavior change authorized
     - path: tests/test_195_us9_deployment_identity.py
       status: existing
       disposition: preserve
-      assertion: Versioned worker identity is canonical at boot and receipt readback; raw or malformed deployment objects refuse before adapter use.
+      assertion: Versioned worker identity is canonical at boot and receipt readback; raw or malformed
+        deployment objects refuse before adapter use.
       decision: Existing accepted corrective contract; no behavior change authorized
     - path: tests/test_205_us3_boundaries.py
       status: existing
       disposition: preserve
-      assertion: Local context scope, UTF-8 chunk and page bounds, whole-brief limits and targeted deletion preserve all five local corrective controls.
+      assertion: Local context scope, UTF-8 chunk and page bounds, whole-brief limits and targeted deletion
+        preserve all five local corrective controls.
       decision: Existing accepted corrective contract; no behavior change authorized
     - path: tests/test_205_us4_memory_boundaries.py
       status: existing
       disposition: preserve
-      assertion: Hindsight API identity, returned recall provenance, bounded polling and honest partial sync preserve the remaining corrective controls through actual adapter and sync callers.
+      assertion: Hindsight API identity, returned recall provenance, bounded polling and honest partial
+        sync preserve the remaining corrective controls through actual adapter and sync callers.
       decision: Existing accepted corrective contract; no behavior change authorized
     preserved_behavior:
     - Local serial test and its 1800-second declaration remain unchanged.
@@ -335,7 +353,9 @@ stories:
       status: new
       disposition: add
       assertion: Run a pure report command over complete, tampered, stale, partial and conflicting candidate/package/CI
-        packets and compare immutable JSON/Markdown results.
+        packets and compare immutable JSON/Markdown results. Independently reject serial fallback, inactive
+        partitions, stale workflow/pilot hashes, missing authority and each failed or missing 900-second/0.70/1.20
+        threshold.
       decision: specs/222-smaller-0-7-candidate-has-bounded-qualification/spec.md US4
     - path: tests/test_release_identity.py
       status: existing

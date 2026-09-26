@@ -3,10 +3,10 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`466a8e66db0e844e91711988807c448aeae7a3ad`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`b1081f20b832cfbc5a46824c31aba7fd53330846`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
-- `tests/test_185_required_ci_headroom.py:54` — `_protected_workflow_surface`. Reuse only its inspected responsibility.
+- `tests/test_185_required_ci_headroom.py:49` — `_protected_workflow_surface`. Reuse only its inspected responsibility.
 - `scripts/ci_evidence/record_serial.py:109` — `_parse_args` is the landed recorder CLI; `_declared_identity` at line 162 constructs its existing identity schema.
 - `scripts/ci_evidence/record_serial.py:501` — `_finalize` seals a summary and binds the raw event artifact; its per-node phase map overwrites repeated phases.
 - `scripts/ci_evidence/pytest_record.py:88` — `pytest_collection` records collected node IDs and duration, not a complete marker/deselection policy inventory.
@@ -16,9 +16,24 @@ The current workflow is `.github/workflows/test.yml`; the manifest retains
 planned outputs, not claimed existing APIs. Standard library and existing pytest/
 PyYAML suffice; no new dependency is implicitly approved.
 
+## Dependency and performance refinement
+
+Build against accepted 218 independently of 219 qualification. No task imports or
+writes the 219 driver/tests. US1 identifies any newly collected member cases through
+pytest inventory and a declared grouping rule; a missing rule leaves the module whole.
+Post-return correctness uses the actual candidate including the final 219 corpus
+layout. 221 consumes all accepted inputs before activation. Two active epics and two
+stories per epic remain the factory limit; this refinement changes no live dispatch.
+
+Report per-group weights, planned worker sums, observed startup/collection/execution/
+aggregation time and the longest indivisible group. A four-runner label alone is not
+benefit evidence. Keep local handoff serial and restrict each hosted worker's parity
+subprocess fanout to one; the four workers are the single parallelism owner. Pin the
+partition grouping policy in artifacts and test changed/unsafe grouping as a refusal.
+
 ## US1: approach, ownership and checks
 
-Use deterministic longest-measured-group-first balancing with stable lexical tie breaks; preserve collected order within each worker. Default grouping is a whole test module. Explicitly group modules that share session/process/order state after inspecting conftest and fixtures; if coupling cannot be bounded, retain the coupled suite in one group. Collection must occur in the same locked environment as execution and include deselection/marker policy. Reject duplicate node ids instead of set-deduplicating them. A collection-only success is not test success.
+Use deterministic longest-measured-group-first balancing with stable lexical tie breaks; preserve collected order within each worker. Default grouping is a whole test module. An explicit reviewed group rule may split dynamically parametrized corpus-member cases only after proving separate temporary roots, stores and mutable state; keep the completeness and coupled controls intact. Explicitly group modules that share session/process/order state after inspecting conftest and fixtures; if coupling cannot be bounded, retain the coupled suite in one group. Collection must occur in the same locked environment as execution and include deselection/marker policy. Reject duplicate node ids instead of set-deduplicating them. A collection-only success is not test success.
 
 Own the fresh collection-policy inventory in this story's declared paths. The
 218 recorder's collection event contains node IDs and duration; it cannot prove
@@ -99,6 +114,10 @@ US4 is the only CI-C workflow and immutable-log integration writer. Shadow phase
 
 ## Named traps and independent review
 
+- **Capacity is not usable concurrency** (memory 259eac7c-fe6f-4298-9494-106013ae3c0d): independent nodes need disjoint writes and explicit content edges; keep the shared workflow/log with US4 and preserve cross-spec ordering to 222.
+- **A giant group fixes the runtime floor**: report the longest indivisible group and only split corpus-member cases whose isolation is proved; a successful plan is not proof that the pilot speed target can pass.
+- **Nested parallelism oversubscribes the host**: four hosted partitions each use one internal parity worker; test the effective command/configuration, not only max-parallel in YAML.
+
 - **Timeout masks failure** (memory 4c38d1c7-47ec-497b-9ca9-a1d9189154b0): retain earlier FAILED/ERROR evidence and require a complete terminal summary; timeout is never speed-only proof.
 - **Shared-host residue** (memory 3157c0b3-9356-4999-ae27-ff968c118f87): isolate temporary stores and compare before/after path identities; never clean unrelated operator data to make a test pass.
 - **Candidate is not landing** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): a green shipped suite has missed reserved controls; require independently failing counterexamples and requalification of the exact final tree.
@@ -127,15 +146,17 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 466a8e66db0e844e91711988807c448aeae7a3ad
+reviewed_revision: b1081f20b832cfbc5a46824c31aba7fd53330846
 stories:
   US1:
     tests:
     - path: tests/test_220_partition_inventory.py
       status: new
       disposition: add
-      assertion: Collect a fixture suite and the real repository inventory using existing pytest; bind fresh
-        marker/deselection policy, partition with timing and semantic-group fixtures and mutate inventory/membership.
+      assertion: Collect a fixture suite and the real repository inventory using existing pytest; bind
+        fresh marker/deselection policy, partition with timing and semantic-group fixtures and mutate
+        inventory/membership. Prove isolated parametrized-member grouping, keep coupled cases together
+        and report longest-group/worker imbalance.
       decision: specs/220-hosted-partitions-prove-complete-execution/spec.md US1
     - path: tests/test_184_declared_release_headroom.py
       status: existing
@@ -179,9 +200,9 @@ stories:
     - path: tests/test_220_partition_execution.py
       status: new
       disposition: add
-      assertion: Execute partition fixtures through the real landed 218 recorder subprocess under process kill,
-        setup/teardown errors and changed collection; compare serial/partition signatures and reject duplicate
-        raw execution even when the summary and seal look complete.
+      assertion: Execute partition fixtures through the real landed 218 recorder subprocess under process
+        kill, setup/teardown errors and changed collection; compare serial/partition signatures and reject
+        duplicate raw execution even when the summary and seal look complete.
       decision: specs/220-hosted-partitions-prove-complete-execution/spec.md US2
     - path: tests/test_184_declared_release_headroom.py
       status: existing
@@ -224,8 +245,9 @@ stories:
     - path: tests/test_220_aggregate_evidence.py
       status: new
       disposition: add
-      assertion: Drive the aggregator with exhaustive malformed/missing/stale/duplicate raw phase and identity
-        fixtures plus independent job conclusions; a valid one-pass summary and seal cannot hide repeated execution.
+      assertion: Drive the aggregator with exhaustive malformed/missing/stale/duplicate raw phase and
+        identity fixtures plus independent job conclusions; a valid one-pass summary and seal cannot hide
+        repeated execution.
       decision: specs/220-hosted-partitions-prove-complete-execution/spec.md US3
     - path: tests/test_184_declared_release_headroom.py
       status: existing
@@ -269,7 +291,8 @@ stories:
       status: new
       disposition: add
       assertion: Parse the real workflow and exercise controlled copies plus offline job-DAG/evidence
-        fixtures; preserve serial policy negative controls and prepare post-return hosted checks.
+        fixtures; preserve serial policy negative controls and prepare post-return hosted checks. Refuse
+        nested parity fanout beyond the single four-worker envelope.
       decision: specs/220-hosted-partitions-prove-complete-execution/spec.md US4
     - path: tests/test_184_declared_release_headroom.py
       status: existing

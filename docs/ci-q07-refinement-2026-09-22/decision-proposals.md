@@ -49,7 +49,8 @@ context, merge-queue rule, local gate, judge or publication boundary changes.
 
 Pilot preflight requires accepted correctness, plausible benefit and exact approval
 identity. Completed rollout requires at least five matched actual observations,
-median comparable delivery elapsed <=0.70 times baseline and all-work hosted
+median candidate PR created_at-to-merged_at <=900 seconds, median comparable
+complete-delivery elapsed <=0.70 times baseline and all-work hosted
 runner-minutes per merged PR <=1.20 times baseline, including retries, rebuilds
 and push work. Report one-time qualification separately. The 30–40 minute target
 is never guaranteed. Any safety failure stops new pilot work; unmet/unknown
@@ -62,12 +63,25 @@ Owner: 222-US3 appends after 220-US4; explicit landing prerequisites serialize
 the shared log. The supplied smaller-release direction supersedes only the
 release assignment of the full integrated operator qualification.
 
-The smaller existing set is 198, 201, 202, 195 and 205: 5 specs / 17 stories.
-The five new specs and their story counts enter only an explicitly approved
-future graph revision. Q-0.7 qualifies this smaller candidate and retained CI,
+The smaller existing core is 198, 201, 202, 195 and 205: 5 specs / 20 stories.
+The current selected/deferred identities are read from the release manifest; this
+refinement adds only 219-US3, no new spec, and preserves original scope history. Q-0.7 qualifies this smaller candidate and retained CI,
 with exact candidate/landing/package evidence and truthful inactive-capability
-claims. It does not require 216, 217 or 199. The complete combined-feature
+claims. The September 26 user direction additionally requires qualified active
+concurrent PR/merge-group verification with all three measured thresholds and
+retention authority. Optimized serial remains a recovery state, not completion
+of this release's speed objective; this supersedes the earlier serial fallback. It does not require 216, 217 or 199. The complete combined-feature
 qualification and D39's 6–10-story operator-intervention pilot remain intact with
 199/216/217 in 0.8. This CI latency pilot is a different contract. D01–D47 history
 and behavior remain settled; 200 remains deferred. No existing accepted evidence
 is rewritten. Promotion, tag and publication remain separate human decisions.
+
+## September 26 dependency refinement
+
+The proposed graph lets 220 build against accepted 218 without waiting for 219.
+221 joins accepted 219/220/224, and its disjoint US1 evaluator and US2 patch builder
+run together before US3 integration. No native queue setting, runtime capacity,
+immutable decision entry or active workflow changes here. Only the sole Operator's
+future adoption applies this candidate graph; existing compiled work finishes under
+its own contract. 219-US3 owns the new execution requirement and waits for US2 landing;
+US1/US2 acceptance and current compiled work remain unchanged.

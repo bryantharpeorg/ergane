@@ -1,7 +1,7 @@
 ---
 state: ready
 depends_on_landed:
-- 219-validator-optimization-preserves-fresh-evidence
+- 218-ci-evidence-measures-complete-delivery
 ---
 
 # CI-C — Hosted correctness qualification
@@ -11,8 +11,8 @@ depends_on_landed:
 `state: ready` records planning readiness for this trio. Selection in the
 approved release graph and dispatch remain separate Operator decisions.
 Read [the shared contracts](../../docs/ci-q07-refinement-2026-09-22/contracts.md)
-and the story's plan before implementation. The existing smaller release remains
-5 specs / 20 stories until an explicit graph revision is approved.
+and the story's plan before implementation. The selected and deferred scope is recorded in the release manifest; this
+branch is a refinement candidate, not a live admission or dispatch.
 
 Implementer acceptance is demonstrated by committed code/tests and bounded artifacts.
 Future PR, native merge-group, landed-tree and release evidence is collected by the
@@ -33,7 +33,7 @@ As an Operator, I can inspect a complete partition plan and know that a new test
 
 1. **Given** an ordered collected inventory and timing records, **When** the committed planner tests distribute work, **Then** every node id belongs to exactly one of at most four nonempty partitions, deterministic ties preserve stable ordering and the inventory/configuration digests are recorded.
 2. **Given** new tests, unknown durations, stale timing or duplicate identifiers, **When** the planner tests run, **Then** new work is assigned conservatively or refused explicitly, unknown duration is never exclusion, and duplicate or missing membership prevents a valid plan.
-3. **Given** session-, fixture-, module- or order-sensitive groups, **When** partitioning runs, **Then** declared groups stay together and within-group collection order is preserved; unsplittable work may remain serial with an honest benefit estimate.
+3. **Given** session-, fixture-, module- or order-sensitive groups, **When** partitioning runs, **Then** declared coupled groups stay together, independently proved parametrized corpus-member cases may form separate groups, within-group collection order is preserved, and longest-group/worker imbalance is reported so an indivisible bottleneck cannot masquerade as four-way speedup.
 4. **Given** a changed checkout, lock, collector configuration or group declaration, **When** a prior plan is supplied to the committed validator, **Then** the plan is refused rather than applied to a different execution.
 
 ### User Story 2 - A worker proves its assigned phases and real termination (Priority: P1)
@@ -62,7 +62,7 @@ As an Operator, I can trust an aggregate only when all expected work succeeded o
 **Acceptance Scenarios**:
 
 1. **Given** one current manifest and successful jobs for every declared partition, **When** the committed aggregate tests run, **Then** the union equals the independent complete inventory, partitions are disjoint, all phases and process/job conclusions satisfy policy, and one attributable result is produced.
-2. **Given** missing, duplicate, unexpected, stale, wrong-revision or wrong-run-attempt artifacts, **When** aggregation runs in committed tests, **Then** each case fails even if artifact filenames and passing counts look correct.
+2. **Given** missing, duplicate, unexpected, stale, wrong-revision or wrong-run-attempt artifacts, **When** aggregation runs in committed tests, **Then** each case fails even when filenames and passing totals match their expected values.
 3. **Given** incomplete collection, cancellation, timeout, setup failure, teardown failure or missing final seal, **When** aggregation runs in committed tests, **Then** the aggregate fails and names the failing partition/phase instead of treating skipped jobs or absent data as success.
 4. **Given** malformed or oversized JSON, unsafe paths, an altered plan or an absent expected job, **When** the committed negative tests exercise input handling, **Then** parsing is bounded and fails closed; neither a forged artifact nor successful uploader overrides an independently failed job.
 
@@ -77,7 +77,7 @@ As an Operator, I can qualify partition correctness without changing what curren
 **Acceptance Scenarios**:
 
 1. **Given** the committed shadow workflow change and policy tests, **When** the workflow is inspected, **Then** required test remains the full serial ubuntu-latest 60-minute job on pull_request, merge_group and buildout/main pushes with unchanged locked setup and suite command.
-2. **Given** the serial control completes and shadow collection/worker/collector phases run, **When** committed DAG tests evaluate dependencies, **Then** collection runs before at most four simultaneous workers per workflow run, collection does not overlap them, and aggregation runs only after all workers terminate.
+2. **Given** the serial control completes and shadow collection/worker/collector phases run, **When** committed DAG tests evaluate dependencies, **Then** collection runs before at most four simultaneous workers per workflow run, collection does not overlap them, aggregation runs only after all workers terminate, and a partition cannot multiply that envelope through nested parity fanout.
 3. **Given** a controlled deadline/trigger/selection/phase-order regression or five-worker copy, **When** policy tests evaluate it, **Then** the replacement behavioral policy refuses every regression while permitting only the explicitly declared shadow jobs.
 4. **Given** historical spec 185 and existing immutable decisions, **When** the new policy is committed, **Then** a new appended decision explicitly supersedes the exact single-job assertion for shadow qualification, preserves landed history byte-for-byte and states that shadow timing cannot establish faster real landing.
 
@@ -122,6 +122,15 @@ US4:
   depends_on_merged:
   - US3
 ```
+
+## Implementation independence
+
+218 supplies all production interfaces required by this spec. No 219 module or
+unfinished criterion is an implementation prerequisite. The generic planner and
+worker consume current pytest node IDs; corpus-case grouping is enabled only after
+actual independence is proved on the accepted candidate. 221 joins accepted 219,
+220 and 224 before the protected pilot. This dependency amendment is a planning
+candidate; the sole Operator adopts it at a safe boundary, without altering PR688.
 
 ## Post-return qualification and dispatch holds
 

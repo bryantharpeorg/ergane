@@ -1,37 +1,38 @@
 {
   "release": "0.7",
-  "checked_revision": "d7d6ccb382c782324bf48caacee7e4d4e6631b5d",
-  "planning_status": "admitted",
+  "checked_revision": "b1081f20b832cfbc5a46824c31aba7fd53330846",
+  "planning_status": "refinement_candidate",
   "admission": {
-    "approved_at": "2026-09-25T11:44:05Z",
+    "approved_at": null,
     "selected_specs": 12,
-    "selected_stories": 38,
+    "selected_stories": 39,
     "accepted_specs": 7,
     "accepted_stories": 25,
     "remaining_specs": 5,
-    "remaining_stories": 13,
+    "remaining_stories": 14,
     "deferred_to_0_8": {
       "specs": 23,
       "stories": 46
     },
     "boundaries": [
-      "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
-      "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
-      "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
-      "Hosted shadow execution remains separately approval-gated.",
-      "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
-      "Release identity, promotion, tagging, and publication remain separately approval-gated.",
-      "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
-    ]
+      "Refinement candidate only: no compiled attempt, active verification, runtime capacity or operational authority changes.",
+      "219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.",
+      "After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.",
+      "224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.",
+      "Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.",
+      "Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.",
+      "Release identity, promotion, tagging, publication and deferred 225 remain unchanged."
+    ],
+    "status": "refinement_candidate_not_adopted"
   },
   "pending_questions": [],
   "feature_areas": 12,
   "core_epics": 12,
-  "stories": 38,
-  "scenarios": 146,
-  "tasks": 220,
+  "stories": 39,
+  "scenarios": 150,
+  "tasks": 226,
   "epic_stages": 7,
-  "dependency_rounds": 24,
+  "dependency_rounds": 21,
   "epics": [
     {
       "id": "198",
@@ -767,14 +768,22 @@
             "us1"
           ],
           "title": "The complete validator corpus proves semantic parity and actual benefit"
+        },
+        {
+          "id": "us3",
+          "depends_on": [],
+          "depends_on_merged": [
+            "us2"
+          ],
+          "title": "Complete corpus proof can be distributed without repeating qualification work"
         }
       ],
-      "scenarios": 8,
-      "tasks": 12,
+      "scenarios": 12,
+      "tasks": 18,
       "trio_sha256": {
-        "spec.md": "63f06f81be7dd152e64bbc610ea908ccb0847e31ce891d577864fea17ff675cb",
-        "plan.md": "316c3b776315123055844a9ef9521ad438cf618902346e84343804184c4b4fc3",
-        "tasks.md": "40ac14a6e6cd8018c77c9c7a010bd18a39592290d2ef3f1965160b5b835c5891"
+        "spec.md": "de3c298507ae0cc450d5f873100b496cce0a3493c2f667fa98f55c4f2a6fdb08",
+        "plan.md": "068b4f3eecd8f213bf2246bfb30fa20b49c8633e2b1fc42795679e89a41c652d",
+        "tasks.md": "d424f55168de9ddae3f74b1e7c1904adb39318fb0c8ae6734a9b17ee638fae34"
       },
       "schedules": {
         "1": [
@@ -783,6 +792,9 @@
           ],
           [
             "us2"
+          ],
+          [
+            "us3"
           ]
         ],
         "2": [
@@ -791,6 +803,9 @@
           ],
           [
             "us2"
+          ],
+          [
+            "us3"
           ]
         ],
         "3": [
@@ -799,6 +814,9 @@
           ],
           [
             "us2"
+          ],
+          [
+            "us3"
           ]
         ],
         "4": [
@@ -807,10 +825,13 @@
           ],
           [
             "us2"
+          ],
+          [
+            "us3"
           ]
         ]
       },
-      "dependency_rounds": 2,
+      "dependency_rounds": 3,
       "display_dependencies": [
         "218",
         "223"
@@ -881,11 +902,11 @@
       "directory": "220-hosted-partitions-prove-complete-execution",
       "state": "ready",
       "depends_on_landed": [
-        "219-validator-optimization-preserves-fresh-evidence"
+        "218-ci-evidence-measures-complete-delivery"
       ],
       "operational_dependencies": [],
       "dependencies": [
-        "219"
+        "218"
       ],
       "spec_url": "../../specs/220-hosted-partitions-prove-complete-execution/spec.md",
       "nodes": [
@@ -923,9 +944,9 @@
       "scenarios": 16,
       "tasks": 24,
       "trio_sha256": {
-        "spec.md": "9ec2fadb60089e5a0b354f111b0901e94aa7e2fd3616ab92459b2cea5e311ea4",
-        "plan.md": "3c6c482cead895e676574c77db361d3a8786dded617a29826b9b6abddbef6a18",
-        "tasks.md": "fefd87fa3d314d201ed2dd639e2a02ea37fd442ac406d872a2d8c4a5ef6c2aab"
+        "spec.md": "dc42e4b3eb839234f7ec36c031fe29f2a069f4ba0767b4d7a5ff3f29a1d9c423",
+        "plan.md": "f9b2aaa8f331083cfaa48ab6ccee5482db11d80cdb4cdf53caf1312893282c9c",
+        "tasks.md": "0c2c526d3ddb3978f0c2490a4c28ba3950e53e4a6704f409403f684d09f97e9d"
       },
       "schedules": {
         "1": [
@@ -987,9 +1008,9 @@
       },
       "dependency_rounds": 4,
       "display_dependencies": [
-        "219"
+        "218"
       ],
-      "rank": 5
+      "rank": 4
     },
     {
       "id": "221",
@@ -997,11 +1018,13 @@
       "directory": "221-protected-ci-pilot-measures-real-landing",
       "state": "ready",
       "depends_on_landed": [
+        "219-validator-optimization-preserves-fresh-evidence",
         "220-hosted-partitions-prove-complete-execution",
         "224-delivery-accounting-preserves-timing-and-cost"
       ],
       "operational_dependencies": [],
       "dependencies": [
+        "219",
         "220",
         "224"
       ],
@@ -1016,15 +1039,14 @@
         {
           "id": "us2",
           "depends_on": [],
-          "depends_on_merged": [
-            "us1"
-          ],
+          "depends_on_merged": [],
           "title": "A protected activation and rollback change can be reviewed without executing it"
         },
         {
           "id": "us3",
           "depends_on": [],
           "depends_on_merged": [
+            "us1",
             "us2"
           ],
           "title": "The pilot has bounded authority and a failure containment procedure"
@@ -1033,9 +1055,9 @@
       "scenarios": 12,
       "tasks": 18,
       "trio_sha256": {
-        "spec.md": "094ceb8c57f503594e05f1513b895a38b06224545fb5b39e07389a4ae16c0176",
-        "plan.md": "505c9702b5a9eb101479d21d3a81ab51ffecc977f92680b148d0b888349dbddc",
-        "tasks.md": "766589c2768352b09e576520a54aaaed1b291648d9bfb89ebc1f27365aad1423"
+        "spec.md": "2f2f4a737a4e60acd17077f84279b421b5bde066178a45807b0b23e08dbda81c",
+        "plan.md": "db6a571e62538330923efee0e9a0da38c24236ee34d5ead7a1e6af0fe5799490",
+        "tasks.md": "87fc7bb32b7e27239f519b192467f4245e2193ca7c93dbfa01c255dd96805675"
       },
       "schedules": {
         "1": [
@@ -1051,9 +1073,7 @@
         ],
         "2": [
           [
-            "us1"
-          ],
-          [
+            "us1",
             "us2"
           ],
           [
@@ -1062,9 +1082,7 @@
         ],
         "3": [
           [
-            "us1"
-          ],
-          [
+            "us1",
             "us2"
           ],
           [
@@ -1073,9 +1091,7 @@
         ],
         "4": [
           [
-            "us1"
-          ],
-          [
+            "us1",
             "us2"
           ],
           [
@@ -1083,7 +1099,7 @@
           ]
         ]
       },
-      "dependency_rounds": 3,
+      "dependency_rounds": 2,
       "display_dependencies": [
         "220",
         "224"
@@ -1151,9 +1167,9 @@
       "scenarios": 16,
       "tasks": 24,
       "trio_sha256": {
-        "spec.md": "8804d1157c7848d7701249c2a96e2f907740e6171639bdaf507e40d3b34d1b80",
-        "plan.md": "6305e0403ad5fc7dcd17bec16961d454b07764bdb3e2cbae9ea1e7fefd84de0a",
-        "tasks.md": "f2533db097c73c8a74710132daf7688919b3734a15881f2fc9ac33af944f9b5a"
+        "spec.md": "40f68a75b15c76fc470f932a36bb7bb2513794c893a82086d2ce6a0782bafe0e",
+        "plan.md": "c470af0195c3299f318bf1dee862992a64891ffd6a8092a10c08c4a845a0ef45",
+        "tasks.md": "545de48b037e82c87cab59d68ae7013edbe1daba83359a6e33a7f81bce27a6e4"
       },
       "schedules": {
         "1": [
@@ -1434,6 +1450,12 @@
             "stories": [
               "219-US1"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US1"
+            ]
           }
         ]
       },
@@ -1445,6 +1467,12 @@
             "stories": [
               "219-US2"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US2"
+            ]
           }
         ]
       },
@@ -1452,9 +1480,26 @@
         "round": 16,
         "groups": [
           {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          },
+          {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 17,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
             ]
           },
           {
@@ -1466,40 +1511,7 @@
         ]
       },
       {
-        "round": 17,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
         "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
         "groups": [
           {
             "epic": "221",
@@ -1510,7 +1522,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 19,
         "groups": [
           {
             "epic": "221",
@@ -1521,7 +1533,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 20,
         "groups": [
           {
             "epic": "221",
@@ -1532,7 +1544,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -1543,7 +1555,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 22,
         "groups": [
           {
             "epic": "222",
@@ -1554,7 +1566,7 @@
         ]
       },
       {
-        "round": 25,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -1565,7 +1577,7 @@
         ]
       },
       {
-        "round": 26,
+        "round": 24,
         "groups": [
           {
             "epic": "222",
@@ -1774,6 +1786,12 @@
             "stories": [
               "219-US1"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US1"
+            ]
           }
         ]
       },
@@ -1785,6 +1803,12 @@
             "stories": [
               "219-US2"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US2"
+            ]
           }
         ]
       },
@@ -1792,9 +1816,26 @@
         "round": 15,
         "groups": [
           {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          },
+          {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 16,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
             ]
           },
           {
@@ -1806,62 +1847,19 @@
         ]
       },
       {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
         "round": 17,
         "groups": [
           {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
             "epic": "221",
             "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
+              "221-US1",
               "221-US2"
             ]
           }
         ]
       },
       {
-        "round": 21,
+        "round": 18,
         "groups": [
           {
             "epic": "221",
@@ -1872,7 +1870,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 19,
         "groups": [
           {
             "epic": "222",
@@ -1883,7 +1881,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 20,
         "groups": [
           {
             "epic": "222",
@@ -1895,7 +1893,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -2104,6 +2102,12 @@
             "stories": [
               "219-US1"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US1"
+            ]
           }
         ]
       },
@@ -2115,6 +2119,12 @@
             "stories": [
               "219-US2"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US2"
+            ]
           }
         ]
       },
@@ -2122,9 +2132,26 @@
         "round": 15,
         "groups": [
           {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          },
+          {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 16,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
             ]
           },
           {
@@ -2136,62 +2163,19 @@
         ]
       },
       {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
         "round": 17,
         "groups": [
           {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
             "epic": "221",
             "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
+              "221-US1",
               "221-US2"
             ]
           }
         ]
       },
       {
-        "round": 21,
+        "round": 18,
         "groups": [
           {
             "epic": "221",
@@ -2202,7 +2186,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 19,
         "groups": [
           {
             "epic": "222",
@@ -2213,7 +2197,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 20,
         "groups": [
           {
             "epic": "222",
@@ -2225,7 +2209,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -2434,6 +2418,12 @@
             "stories": [
               "219-US1"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US1"
+            ]
           }
         ]
       },
@@ -2445,6 +2435,12 @@
             "stories": [
               "219-US2"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US2"
+            ]
           }
         ]
       },
@@ -2452,9 +2448,26 @@
         "round": 15,
         "groups": [
           {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          },
+          {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 16,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
             ]
           },
           {
@@ -2466,62 +2479,19 @@
         ]
       },
       {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
         "round": 17,
         "groups": [
           {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
             "epic": "221",
             "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
+              "221-US1",
               "221-US2"
             ]
           }
         ]
       },
       {
-        "round": 21,
+        "round": 18,
         "groups": [
           {
             "epic": "221",
@@ -2532,7 +2502,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 19,
         "groups": [
           {
             "epic": "222",
@@ -2543,7 +2513,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 20,
         "groups": [
           {
             "epic": "222",
@@ -2555,7 +2525,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -2826,9 +2796,9 @@
         "round": 24,
         "groups": [
           {
-            "epic": "220",
+            "epic": "219",
             "stories": [
-              "220-US1"
+              "219-US3"
             ]
           }
         ]
@@ -2839,7 +2809,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US2"
+              "220-US1"
             ]
           }
         ]
@@ -2850,7 +2820,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US3"
+              "220-US2"
             ]
           }
         ]
@@ -2861,13 +2831,24 @@
           {
             "epic": "220",
             "stories": [
-              "220-US4"
+              "220-US3"
             ]
           }
         ]
       },
       {
         "round": 28,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 29,
         "groups": [
           {
             "epic": "224",
@@ -2878,40 +2859,7 @@
         ]
       },
       {
-        "round": 29,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
         "round": 30,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 31,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 32,
         "groups": [
           {
             "epic": "202",
@@ -2922,7 +2870,7 @@
         ]
       },
       {
-        "round": 33,
+        "round": 31,
         "groups": [
           {
             "epic": "202",
@@ -2933,7 +2881,7 @@
         ]
       },
       {
-        "round": 34,
+        "round": 32,
         "groups": [
           {
             "epic": "202",
@@ -2944,12 +2892,34 @@
         ]
       },
       {
+        "round": 33,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 34,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US2"
+            ]
+          }
+        ]
+      },
+      {
         "round": 35,
         "groups": [
           {
-            "epic": "222",
+            "epic": "221",
             "stories": [
-              "222-US1"
+              "221-US3"
             ]
           }
         ]
@@ -2960,7 +2930,7 @@
           {
             "epic": "222",
             "stories": [
-              "222-US2"
+              "222-US1"
             ]
           }
         ]
@@ -2971,13 +2941,24 @@
           {
             "epic": "222",
             "stories": [
-              "222-US3"
+              "222-US2"
             ]
           }
         ]
       },
       {
         "round": 38,
+        "groups": [
+          {
+            "epic": "222",
+            "stories": [
+              "222-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 39,
         "groups": [
           {
             "epic": "222",
@@ -3226,9 +3207,9 @@
         "round": 22,
         "groups": [
           {
-            "epic": "220",
+            "epic": "219",
             "stories": [
-              "220-US1"
+              "219-US3"
             ]
           }
         ]
@@ -3239,7 +3220,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US2"
+              "220-US1"
             ]
           }
         ]
@@ -3250,7 +3231,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US3"
+              "220-US2"
             ]
           }
         ]
@@ -3261,13 +3242,24 @@
           {
             "epic": "220",
             "stories": [
-              "220-US4"
+              "220-US3"
             ]
           }
         ]
       },
       {
         "round": 26,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 27,
         "groups": [
           {
             "epic": "224",
@@ -3278,40 +3270,7 @@
         ]
       },
       {
-        "round": 27,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
         "round": 28,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 29,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 30,
         "groups": [
           {
             "epic": "202",
@@ -3323,12 +3282,35 @@
         ]
       },
       {
-        "round": 31,
+        "round": 29,
         "groups": [
           {
             "epic": "202",
             "stories": [
               "202-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 30,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US1",
+              "221-US2"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 31,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US3"
             ]
           }
         ]
@@ -3606,9 +3588,9 @@
         "round": 22,
         "groups": [
           {
-            "epic": "220",
+            "epic": "219",
             "stories": [
-              "220-US1"
+              "219-US3"
             ]
           }
         ]
@@ -3619,7 +3601,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US2"
+              "220-US1"
             ]
           }
         ]
@@ -3630,7 +3612,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US3"
+              "220-US2"
             ]
           }
         ]
@@ -3641,13 +3623,24 @@
           {
             "epic": "220",
             "stories": [
-              "220-US4"
+              "220-US3"
             ]
           }
         ]
       },
       {
         "round": 26,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 27,
         "groups": [
           {
             "epic": "224",
@@ -3658,40 +3651,7 @@
         ]
       },
       {
-        "round": 27,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
         "round": 28,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 29,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 30,
         "groups": [
           {
             "epic": "202",
@@ -3703,12 +3663,35 @@
         ]
       },
       {
-        "round": 31,
+        "round": 29,
         "groups": [
           {
             "epic": "202",
             "stories": [
               "202-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 30,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US1",
+              "221-US2"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 31,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US3"
             ]
           }
         ]
@@ -3986,9 +3969,9 @@
         "round": 22,
         "groups": [
           {
-            "epic": "220",
+            "epic": "219",
             "stories": [
-              "220-US1"
+              "219-US3"
             ]
           }
         ]
@@ -3999,7 +3982,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US2"
+              "220-US1"
             ]
           }
         ]
@@ -4010,7 +3993,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US3"
+              "220-US2"
             ]
           }
         ]
@@ -4021,13 +4004,24 @@
           {
             "epic": "220",
             "stories": [
-              "220-US4"
+              "220-US3"
             ]
           }
         ]
       },
       {
         "round": 26,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 27,
         "groups": [
           {
             "epic": "224",
@@ -4038,40 +4032,7 @@
         ]
       },
       {
-        "round": 27,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
         "round": 28,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 29,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 30,
         "groups": [
           {
             "epic": "202",
@@ -4083,12 +4044,35 @@
         ]
       },
       {
-        "round": 31,
+        "round": 29,
         "groups": [
           {
             "epic": "202",
             "stories": [
               "202-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 30,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US1",
+              "221-US2"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 31,
+        "groups": [
+          {
+            "epic": "221",
+            "stories": [
+              "221-US3"
             ]
           }
         ]
@@ -4346,6 +4330,12 @@
             "stories": [
               "219-US1"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US1"
+            ]
           }
         ]
       },
@@ -4357,6 +4347,12 @@
             "stories": [
               "219-US2"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US2"
+            ]
           }
         ]
       },
@@ -4364,9 +4360,26 @@
         "round": 16,
         "groups": [
           {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          },
+          {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 17,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
             ]
           },
           {
@@ -4378,40 +4391,7 @@
         ]
       },
       {
-        "round": 17,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
         "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
         "groups": [
           {
             "epic": "221",
@@ -4422,7 +4402,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 19,
         "groups": [
           {
             "epic": "221",
@@ -4433,7 +4413,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 20,
         "groups": [
           {
             "epic": "221",
@@ -4444,7 +4424,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -4455,7 +4435,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 22,
         "groups": [
           {
             "epic": "222",
@@ -4466,7 +4446,7 @@
         ]
       },
       {
-        "round": 25,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -4477,7 +4457,7 @@
         ]
       },
       {
-        "round": 26,
+        "round": 24,
         "groups": [
           {
             "epic": "222",
@@ -4686,6 +4666,12 @@
             "stories": [
               "219-US1"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US1"
+            ]
           }
         ]
       },
@@ -4697,6 +4683,12 @@
             "stories": [
               "219-US2"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US2"
+            ]
           }
         ]
       },
@@ -4704,9 +4696,26 @@
         "round": 15,
         "groups": [
           {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          },
+          {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 16,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
             ]
           },
           {
@@ -4718,62 +4727,19 @@
         ]
       },
       {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
         "round": 17,
         "groups": [
           {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
             "epic": "221",
             "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
+              "221-US1",
               "221-US2"
             ]
           }
         ]
       },
       {
-        "round": 21,
+        "round": 18,
         "groups": [
           {
             "epic": "221",
@@ -4784,7 +4750,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 19,
         "groups": [
           {
             "epic": "222",
@@ -4795,7 +4761,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 20,
         "groups": [
           {
             "epic": "222",
@@ -4807,7 +4773,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -5016,6 +4982,12 @@
             "stories": [
               "219-US1"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US1"
+            ]
           }
         ]
       },
@@ -5027,6 +4999,12 @@
             "stories": [
               "219-US2"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US2"
+            ]
           }
         ]
       },
@@ -5034,9 +5012,26 @@
         "round": 15,
         "groups": [
           {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          },
+          {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 16,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
             ]
           },
           {
@@ -5048,62 +5043,19 @@
         ]
       },
       {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
         "round": 17,
         "groups": [
           {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
             "epic": "221",
             "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
+              "221-US1",
               "221-US2"
             ]
           }
         ]
       },
       {
-        "round": 21,
+        "round": 18,
         "groups": [
           {
             "epic": "221",
@@ -5114,7 +5066,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 19,
         "groups": [
           {
             "epic": "222",
@@ -5125,7 +5077,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 20,
         "groups": [
           {
             "epic": "222",
@@ -5137,7 +5089,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -5346,6 +5298,12 @@
             "stories": [
               "219-US1"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US1"
+            ]
           }
         ]
       },
@@ -5357,6 +5315,12 @@
             "stories": [
               "219-US2"
             ]
+          },
+          {
+            "epic": "220",
+            "stories": [
+              "220-US2"
+            ]
           }
         ]
       },
@@ -5364,9 +5328,26 @@
         "round": 15,
         "groups": [
           {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          },
+          {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 16,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US4"
             ]
           },
           {
@@ -5378,62 +5359,19 @@
         ]
       },
       {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
         "round": 17,
         "groups": [
           {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
             "epic": "221",
             "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
+              "221-US1",
               "221-US2"
             ]
           }
         ]
       },
       {
-        "round": 21,
+        "round": 18,
         "groups": [
           {
             "epic": "221",
@@ -5444,7 +5382,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 19,
         "groups": [
           {
             "epic": "222",
@@ -5455,7 +5393,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 20,
         "groups": [
           {
             "epic": "222",
@@ -5467,2707 +5405,7 @@
         ]
       },
       {
-        "round": 24,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US4"
-            ]
-          }
-        ]
-      }
-    ],
-    "3x1": [
-      {
-        "round": 1,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US2"
-            ]
-          },
-          {
-            "epic": "198",
-            "stories": [
-              "198-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 2,
-        "groups": [
-          {
-            "epic": "198",
-            "stories": [
-              "198-US1"
-            ]
-          },
-          {
-            "epic": "201",
-            "stories": [
-              "201-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "198",
-            "stories": [
-              "198-US3"
-            ]
-          },
-          {
-            "epic": "201",
-            "stories": [
-              "201-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US3"
-            ]
-          },
-          {
-            "epic": "223",
-            "stories": [
-              "223-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US4"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US1"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 6,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US7"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US1"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 7,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US8"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US3"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 8,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US9"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 9,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US5"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 10,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US6"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 11,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 12,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 13,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 14,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 15,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US1"
-            ]
-          },
-          {
-            "epic": "224",
-            "stories": [
-              "224-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 17,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
         "round": 21,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 22,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 23,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 24,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 25,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 26,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US4"
-            ]
-          }
-        ]
-      }
-    ],
-    "3x2": [
-      {
-        "round": 1,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US2",
-              "201-US1"
-            ]
-          },
-          {
-            "epic": "198",
-            "stories": [
-              "198-US2",
-              "198-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 2,
-        "groups": [
-          {
-            "epic": "198",
-            "stories": [
-              "198-US3"
-            ]
-          },
-          {
-            "epic": "201",
-            "stories": [
-              "201-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US3"
-            ]
-          },
-          {
-            "epic": "223",
-            "stories": [
-              "223-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US4"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US1"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US2",
-              "202-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US7"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US3"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 6,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US8"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 7,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US9"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 8,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US5"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 9,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US6"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 10,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 11,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 12,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 13,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 14,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 15,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US1"
-            ]
-          },
-          {
-            "epic": "224",
-            "stories": [
-              "224-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 17,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 21,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 22,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 23,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US2",
-              "222-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 24,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US4"
-            ]
-          }
-        ]
-      }
-    ],
-    "3x3": [
-      {
-        "round": 1,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US2",
-              "201-US1"
-            ]
-          },
-          {
-            "epic": "198",
-            "stories": [
-              "198-US2",
-              "198-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 2,
-        "groups": [
-          {
-            "epic": "198",
-            "stories": [
-              "198-US3"
-            ]
-          },
-          {
-            "epic": "201",
-            "stories": [
-              "201-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US3"
-            ]
-          },
-          {
-            "epic": "223",
-            "stories": [
-              "223-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US4"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US1"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US2",
-              "202-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US7"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US3"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 6,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US8"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 7,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US9"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 8,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US5"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 9,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US6"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 10,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 11,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 12,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 13,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 14,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 15,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US1"
-            ]
-          },
-          {
-            "epic": "224",
-            "stories": [
-              "224-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 17,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 21,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 22,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 23,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US2",
-              "222-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 24,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US4"
-            ]
-          }
-        ]
-      }
-    ],
-    "3x4": [
-      {
-        "round": 1,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US2",
-              "201-US1"
-            ]
-          },
-          {
-            "epic": "198",
-            "stories": [
-              "198-US2",
-              "198-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 2,
-        "groups": [
-          {
-            "epic": "198",
-            "stories": [
-              "198-US3"
-            ]
-          },
-          {
-            "epic": "201",
-            "stories": [
-              "201-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US3"
-            ]
-          },
-          {
-            "epic": "223",
-            "stories": [
-              "223-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US4"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US1"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US2",
-              "202-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US7"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US3"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 6,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US8"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 7,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US9"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 8,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US5"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 9,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US6"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 10,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 11,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 12,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 13,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 14,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 15,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US1"
-            ]
-          },
-          {
-            "epic": "224",
-            "stories": [
-              "224-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 17,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 21,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 22,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 23,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US2",
-              "222-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 24,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US4"
-            ]
-          }
-        ]
-      }
-    ],
-    "4x1": [
-      {
-        "round": 1,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US2"
-            ]
-          },
-          {
-            "epic": "198",
-            "stories": [
-              "198-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 2,
-        "groups": [
-          {
-            "epic": "198",
-            "stories": [
-              "198-US1"
-            ]
-          },
-          {
-            "epic": "201",
-            "stories": [
-              "201-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "198",
-            "stories": [
-              "198-US3"
-            ]
-          },
-          {
-            "epic": "201",
-            "stories": [
-              "201-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US3"
-            ]
-          },
-          {
-            "epic": "223",
-            "stories": [
-              "223-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US4"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US1"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 6,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US7"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US1"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 7,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US8"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US3"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 8,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US9"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 9,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US5"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 10,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US6"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 11,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 12,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 13,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 14,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 15,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US1"
-            ]
-          },
-          {
-            "epic": "224",
-            "stories": [
-              "224-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 17,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 21,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 22,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 23,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 24,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 25,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 26,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US4"
-            ]
-          }
-        ]
-      }
-    ],
-    "4x2": [
-      {
-        "round": 1,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US2",
-              "201-US1"
-            ]
-          },
-          {
-            "epic": "198",
-            "stories": [
-              "198-US2",
-              "198-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 2,
-        "groups": [
-          {
-            "epic": "198",
-            "stories": [
-              "198-US3"
-            ]
-          },
-          {
-            "epic": "201",
-            "stories": [
-              "201-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US3"
-            ]
-          },
-          {
-            "epic": "223",
-            "stories": [
-              "223-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US4"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US1"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US2",
-              "202-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US7"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US3"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 6,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US8"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 7,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US9"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 8,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US5"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 9,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US6"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 10,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 11,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 12,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 13,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 14,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 15,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US1"
-            ]
-          },
-          {
-            "epic": "224",
-            "stories": [
-              "224-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 17,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 21,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 22,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 23,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US2",
-              "222-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 24,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US4"
-            ]
-          }
-        ]
-      }
-    ],
-    "4x3": [
-      {
-        "round": 1,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US2",
-              "201-US1"
-            ]
-          },
-          {
-            "epic": "198",
-            "stories": [
-              "198-US2",
-              "198-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 2,
-        "groups": [
-          {
-            "epic": "198",
-            "stories": [
-              "198-US3"
-            ]
-          },
-          {
-            "epic": "201",
-            "stories": [
-              "201-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US3"
-            ]
-          },
-          {
-            "epic": "223",
-            "stories": [
-              "223-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US4"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US1"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US2",
-              "202-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US7"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US3"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 6,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US8"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 7,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US9"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 8,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US5"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 9,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US6"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 10,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 11,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 12,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 13,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 14,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 15,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US1"
-            ]
-          },
-          {
-            "epic": "224",
-            "stories": [
-              "224-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 17,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 21,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 22,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 23,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US2",
-              "222-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 24,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US4"
-            ]
-          }
-        ]
-      }
-    ],
-    "4x4": [
-      {
-        "round": 1,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US2",
-              "201-US1"
-            ]
-          },
-          {
-            "epic": "198",
-            "stories": [
-              "198-US2",
-              "198-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 2,
-        "groups": [
-          {
-            "epic": "198",
-            "stories": [
-              "198-US3"
-            ]
-          },
-          {
-            "epic": "201",
-            "stories": [
-              "201-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "201",
-            "stories": [
-              "201-US3"
-            ]
-          },
-          {
-            "epic": "223",
-            "stories": [
-              "223-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 4,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US4"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US1"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US2",
-              "202-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US7"
-            ]
-          },
-          {
-            "epic": "202",
-            "stories": [
-              "202-US3"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 6,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US8"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 7,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US9"
-            ]
-          },
-          {
-            "epic": "205",
-            "stories": [
-              "205-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 8,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US5"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 9,
-        "groups": [
-          {
-            "epic": "195",
-            "stories": [
-              "195-US6"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 10,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 11,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 12,
-        "groups": [
-          {
-            "epic": "218",
-            "stories": [
-              "218-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 13,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 14,
-        "groups": [
-          {
-            "epic": "219",
-            "stories": [
-              "219-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 15,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US1"
-            ]
-          },
-          {
-            "epic": "224",
-            "stories": [
-              "224-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 16,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 17,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 18,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US4"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 19,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 20,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US2"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 21,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 22,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 23,
-        "groups": [
-          {
-            "epic": "222",
-            "stories": [
-              "222-US2",
-              "222-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 24,
         "groups": [
           {
             "epic": "222",
@@ -8185,9 +5423,9 @@
         "round": 1,
         "groups": [
           {
-            "epic": "219",
+            "epic": "220",
             "stories": [
-              "219-US2"
+              "220-US1"
             ]
           }
         ]
@@ -8198,7 +5436,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US2"
             ]
           }
         ]
@@ -8209,7 +5447,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US2"
+              "220-US3"
             ]
           }
         ]
@@ -8220,7 +5458,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US3"
+              "220-US4"
             ]
           }
         ]
@@ -8229,15 +5467,26 @@
         "round": 5,
         "groups": [
           {
-            "epic": "220",
+            "epic": "219",
             "stories": [
-              "220-US4"
+              "219-US2"
             ]
           }
         ]
       },
       {
         "round": 6,
+        "groups": [
+          {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 7,
         "groups": [
           {
             "epic": "224",
@@ -8248,7 +5497,7 @@
         ]
       },
       {
-        "round": 7,
+        "round": 8,
         "groups": [
           {
             "epic": "221",
@@ -8259,7 +5508,7 @@
         ]
       },
       {
-        "round": 8,
+        "round": 9,
         "groups": [
           {
             "epic": "221",
@@ -8270,7 +5519,7 @@
         ]
       },
       {
-        "round": 9,
+        "round": 10,
         "groups": [
           {
             "epic": "221",
@@ -8281,7 +5530,7 @@
         ]
       },
       {
-        "round": 10,
+        "round": 11,
         "groups": [
           {
             "epic": "222",
@@ -8292,7 +5541,7 @@
         ]
       },
       {
-        "round": 11,
+        "round": 12,
         "groups": [
           {
             "epic": "222",
@@ -8303,7 +5552,7 @@
         ]
       },
       {
-        "round": 12,
+        "round": 13,
         "groups": [
           {
             "epic": "222",
@@ -8314,7 +5563,7 @@
         ]
       },
       {
-        "round": 13,
+        "round": 14,
         "groups": [
           {
             "epic": "222",
@@ -8330,9 +5579,9 @@
         "round": 1,
         "groups": [
           {
-            "epic": "219",
+            "epic": "220",
             "stories": [
-              "219-US2"
+              "220-US1"
             ]
           }
         ]
@@ -8343,7 +5592,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US2"
             ]
           }
         ]
@@ -8354,7 +5603,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US2"
+              "220-US3"
             ]
           }
         ]
@@ -8365,7 +5614,7 @@
           {
             "epic": "220",
             "stories": [
-              "220-US3"
+              "220-US4"
             ]
           }
         ]
@@ -8374,15 +5623,26 @@
         "round": 5,
         "groups": [
           {
-            "epic": "220",
+            "epic": "219",
             "stories": [
-              "220-US4"
+              "219-US2"
             ]
           }
         ]
       },
       {
         "round": 6,
+        "groups": [
+          {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 7,
         "groups": [
           {
             "epic": "224",
@@ -8393,22 +5653,12 @@
         ]
       },
       {
-        "round": 7,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
         "round": 8,
         "groups": [
           {
             "epic": "221",
             "stories": [
+              "221-US1",
               "221-US2"
             ]
           }
@@ -8465,6 +5715,12 @@
         "round": 1,
         "groups": [
           {
+            "epic": "220",
+            "stories": [
+              "220-US1"
+            ]
+          },
+          {
             "epic": "219",
             "stories": [
               "219-US2"
@@ -8476,9 +5732,26 @@
         "round": 2,
         "groups": [
           {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          },
+          {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US2"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 3,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US3"
             ]
           },
           {
@@ -8490,29 +5763,7 @@
         ]
       },
       {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
         "round": 4,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
         "groups": [
           {
             "epic": "220",
@@ -8523,7 +5774,7 @@
         ]
       },
       {
-        "round": 6,
+        "round": 5,
         "groups": [
           {
             "epic": "221",
@@ -8534,7 +5785,7 @@
         ]
       },
       {
-        "round": 7,
+        "round": 6,
         "groups": [
           {
             "epic": "221",
@@ -8545,7 +5796,7 @@
         ]
       },
       {
-        "round": 8,
+        "round": 7,
         "groups": [
           {
             "epic": "221",
@@ -8556,7 +5807,7 @@
         ]
       },
       {
-        "round": 9,
+        "round": 8,
         "groups": [
           {
             "epic": "222",
@@ -8567,7 +5818,7 @@
         ]
       },
       {
-        "round": 10,
+        "round": 9,
         "groups": [
           {
             "epic": "222",
@@ -8578,7 +5829,7 @@
         ]
       },
       {
-        "round": 11,
+        "round": 10,
         "groups": [
           {
             "epic": "222",
@@ -8589,7 +5840,7 @@
         ]
       },
       {
-        "round": 12,
+        "round": 11,
         "groups": [
           {
             "epic": "222",
@@ -8605,6 +5856,12 @@
         "round": 1,
         "groups": [
           {
+            "epic": "220",
+            "stories": [
+              "220-US1"
+            ]
+          },
+          {
             "epic": "219",
             "stories": [
               "219-US2"
@@ -8616,9 +5873,26 @@
         "round": 2,
         "groups": [
           {
+            "epic": "219",
+            "stories": [
+              "219-US3"
+            ]
+          },
+          {
             "epic": "220",
             "stories": [
-              "220-US1"
+              "220-US2"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 3,
+        "groups": [
+          {
+            "epic": "220",
+            "stories": [
+              "220-US3"
             ]
           },
           {
@@ -8630,29 +5904,7 @@
         ]
       },
       {
-        "round": 3,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US2"
-            ]
-          }
-        ]
-      },
-      {
         "round": 4,
-        "groups": [
-          {
-            "epic": "220",
-            "stories": [
-              "220-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 5,
         "groups": [
           {
             "epic": "220",
@@ -8663,29 +5915,19 @@
         ]
       },
       {
-        "round": 6,
+        "round": 5,
         "groups": [
           {
             "epic": "221",
             "stories": [
-              "221-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 7,
-        "groups": [
-          {
-            "epic": "221",
-            "stories": [
+              "221-US1",
               "221-US2"
             ]
           }
         ]
       },
       {
-        "round": 8,
+        "round": 6,
         "groups": [
           {
             "epic": "221",
@@ -8696,7 +5938,7 @@
         ]
       },
       {
-        "round": 9,
+        "round": 7,
         "groups": [
           {
             "epic": "222",
@@ -8707,7 +5949,7 @@
         ]
       },
       {
-        "round": 10,
+        "round": 8,
         "groups": [
           {
             "epic": "222",
@@ -8719,7 +5961,7 @@
         ]
       },
       {
-        "round": 11,
+        "round": 9,
         "groups": [
           {
             "epic": "222",
@@ -8736,268 +5978,805 @@
     "stories_per_epic": 2
   },
   "comparison": {
-    "previous_rounds": 32,
-    "planned_rounds": 24,
-    "round_reduction_pct": 25.0,
+    "previous_rounds": 24,
+    "planned_rounds": 21,
+    "round_reduction_pct": 12.5,
     "rounds_by_builder_count": {
-      "1": 13,
-      "2": 9,
+      "1": 6,
+      "2": 13,
       "3": 1,
       "4": 1
     },
-    "multi_epic_rounds": 10
+    "multi_epic_rounds": 13
   },
   "runtime_holds": [
-    "Corrective 223 is complete and attested; its historical release-order edge to 219 remains recorded.",
-    "219-US1 is accepted; only US2 remains in the approved recovery.",
-    "Specs 220-222 and corrective 224 remain held until 219 recovery completes and is attested.",
-    "Corrective 224 must land and be attested before 221 consumes timing or cost evidence; 220 may proceed under existing limits.",
-    "220 implementation does not authorize an authentic hosted shadow-correctness window.",
-    "221 implementation lands inert preparation only; a real protected pilot is separately approved.",
-    "222 qualification does not set release identity or authorize promotion, tagging, or publication."
+    "Refinement candidate only: no compiled attempt, active verification, runtime capacity or operational authority changes.",
+    "219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.",
+    "After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.",
+    "224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.",
+    "Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.",
+    "Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.",
+    "Release identity, promotion, tagging, publication and deferred 225 remain unchanged."
   ],
   "validation": {
-    "command": "ergane spec validate/derive against checked_revision",
+    "command": "Real spec validate and task-aware spec derive via factory.cli.main, explicit target/specs roots, exact source at checked_revision plus trio hashes",
+    "evidence_directory": ".cache/ci-concurrency-refinement-20260926",
     "specs": [
       {
         "id": "198",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "legacy absence: refinement record not checked"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 3,
-        "inferred_edges": 0
+        "trio_sha256": {
+          "spec.md": "a807ccd26412bc4d519774f0e89700992539f8e08e41324d33ad5b6f0737713e",
+          "plan.md": "dfbf21828cc4d0e378faf9b5abbe33b5920386656d3fad6e6956678ee44601ce",
+          "tasks.md": "5efdfb8d6210ebe1588980bf14ddb5ab2947af259a80e344e0f36757d486b532"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/198-refinement-reconciles-instructions-tests-and-shared-ownership",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "ba16312e6468e5f5db02fe53b9e4e722091812c73ba5a848c477ae6adfafddb7",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "legacy absence: refinement record not checked"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/198-refinement-reconciles-instructions-tests-and-shared-ownership",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "7146bdffc8e4be724232549ee2cc09d6ff5ea9a687edb009cb4d5b8420bce63e",
+          "nodes": 3,
+          "inferred_edges": []
+        }
       },
       {
         "id": "201",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "legacy absence: refinement record not checked"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 4,
-        "inferred_edges": 0
+        "trio_sha256": {
+          "spec.md": "80a4bcb3d7daa0a4acb2299436cec2cb940971015c3bee323a1b474a63e1748e",
+          "plan.md": "1a200163239f01250c2898890a1f1c3d0f87dc1e5d1bf9690e50f27104b87ad5",
+          "tasks.md": "bbd31337a3a72df1ebb22e2510a953cf596ff6bc4eff4622c695ea02e25a8c23"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/201-runtime-bindings-and-readiness-evidence-are-reusable",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "2f8a665127c7dc38afe5a61b8d9dac3f0bc162e8d45438bdafcef683562c9dfd",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "legacy absence: refinement record not checked"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/201-runtime-bindings-and-readiness-evidence-are-reusable",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "27aebd0d551948f21d1937053b1ba78e2cf2f20c5f9d0fe427cb278f97e45d2c",
+          "nodes": 4,
+          "inferred_edges": []
+        }
       },
       {
         "id": "195",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "legacy absence: refinement record not checked"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 6,
-        "inferred_edges": 0
+        "trio_sha256": {
+          "spec.md": "6e2a7bd1aec9b375795c6e438cecb21fbe1913c85921abcb8e8694ec908eb5c2",
+          "plan.md": "dae16980282ee25d65451aa6375bf5665abe727630a1463875ff408cc48b398c",
+          "tasks.md": "74191b2c737946d3ffc183eb7e1e3489f079232ac2c94d525c7bd8933c18136c"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/195-a-launch-proves-its-runtime-policy-and-capabilities",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "53cf8b99d60f8906d336b44469ecb50b68a2bb2c82255c4c46eb266f14f5e543",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "legacy absence: refinement record not checked"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/195-a-launch-proves-its-runtime-policy-and-capabilities",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "00752f46190f7ac2d7fae7658628b529f9d403594f07f90c2a5dedb9c3c7c85c",
+          "nodes": 6,
+          "inferred_edges": []
+        }
       },
       {
         "id": "202",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "legacy absence: refinement record not checked"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 3,
-        "inferred_edges": 0
+        "trio_sha256": {
+          "spec.md": "78df020876ceedc80c513e22b7d03cd141c7c8b64738672a9c51acbfb14e26f7",
+          "plan.md": "b1659d1235f34f13dc95c61c30edd389974cb1bc8aca8ab1f8ddb548836d14da",
+          "tasks.md": "04675e9d19a015ded46987489d7578d2191e4b590f6a4b6d62605250a23fdd86"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/202-batch-records-and-quiet-observation-have-durable-identity",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "47336da7bd8d0a2ce5663311526d2c118fdc0cd639d04fca9cbdd226034643fc",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "legacy absence: refinement record not checked"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/202-batch-records-and-quiet-observation-have-durable-identity",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "807613c5ad59574f514c8bf62a46400a9b8dc234d9a687b01a8597ad639a6e85",
+          "nodes": 3,
+          "inferred_edges": []
+        }
       },
       {
         "id": "205",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "legacy absence: refinement record not checked"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 4,
-        "inferred_edges": 0
+        "trio_sha256": {
+          "spec.md": "3e9b5b1ee7c89dd4f3441e7aff533cd60f013fd73619c68b6224f27340ca0aa5",
+          "plan.md": "dc8b89013ff9133ef52e3afb8d8c8450442e90f8471a2e3142fafae2bb4d9d31",
+          "tasks.md": "95f577962ca0ffb3a6878fe1073d674d3165b76fbf8b0317200d8c5b7dd4a89c"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/205-operator-context-and-memory-retain-scope-and-provenance",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "6d21adeb32d87c537d345e82d81608eac16cae793cb30ec9cd3f44b3467a8f0c",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "legacy absence: refinement record not checked"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/205-operator-context-and-memory-retain-scope-and-provenance",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "b49758b5837310db2a1667ab3fb9991f9d16b2f014b7d2cda9adcff4d6af19ff",
+          "nodes": 4,
+          "inferred_edges": []
+        }
       },
       {
         "id": "218",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 3,
-        "inferred_edges": 0
+        "trio_sha256": {
+          "spec.md": "cd7a45bde996cc0876234d28763471f96ef164346c144d8455604157aeea826a",
+          "plan.md": "bfb28d7bcba53ece49d14a7a6d750bc60f9c5235d5a5120b85dfcb5341d9647d",
+          "tasks.md": "43f61670f4887a0271f02c66d852a74a44fe508cc27a702fee561e3c72ae9a18"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/218-ci-evidence-measures-complete-delivery",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "23d47b5174f1bf4bb41f8618ee6f681dbd85327910b772e018d89b31b4956e3f",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/218-ci-evidence-measures-complete-delivery",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "df3b1a5f7b8e95022af06858bb8c04fda6e7f593c5d2f482f82f98610df02e8a",
+          "nodes": 3,
+          "inferred_edges": []
+        }
       },
       {
         "id": "223",
-        "findings": 6,
-        "finding_details": [
-          {
-            "layer": "anchor_resolution",
-            "message": "plan.md:16: `factory/workgraph/cli.py:299` line 299 is blank in `factory/workgraph/cli.py`",
-            "severity": "advisory"
-          },
-          {
-            "layer": "anchor_resolution",
-            "message": "plan.md:18: `factory/workgraph/cli.py:715` line 715 is blank in `factory/workgraph/cli.py`",
-            "severity": "advisory"
-          },
-          {
-            "layer": "anchor_resolution",
-            "message": "plan.md:20: `factory/cli/nouns/build.py:280` line 280 is blank in `factory/cli/nouns/build.py`",
-            "severity": "advisory"
-          },
-          {
-            "layer": "anchor_resolution",
-            "message": "plan.md:25: `factory/workgraph/preflight.py:299` line 299 is blank in `factory/workgraph/preflight.py`",
-            "severity": "advisory"
-          },
-          {
-            "layer": "symbol_anchors",
-            "message": "plan.md:9: factory/workgraph/models.py:253 cites `WorkGraph` which actually occupies lines 254-279",
-            "severity": "advisory"
-          },
-          {
-            "layer": "symbol_anchors",
-            "message": "plan.md:11: factory/workgraph/models.py:638 cites `validate_workgraph` which actually occupies lines 646-732",
-            "severity": "advisory"
-          }
-        ],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 1,
-        "inferred_edges": 0
-      },
-      {
-        "id": "219",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 2,
-        "inferred_edges": 0
+        "trio_sha256": {
+          "spec.md": "a76b6265b7f4d3a57382a3348e7d6f077a10a303c33a5513019e7d9b6bacfb80",
+          "plan.md": "feca98877b3f4719d5209edfb6b95a4034a8bc8d7665d8db7c5cabdbd8324449",
+          "tasks.md": "6c8719a14227a570c5fc16db6388e0e4432b405216f3f44fa57a52151abfa939"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/223-delta-preflight-preserves-complete-refinement-coverage",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "84140e560f8f83452baa333d2311d3efcdf25c54233486d3c9513f90b4a8dc43",
+          "findings": [
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:16: `factory/workgraph/cli.py:299` line 299 is blank in `factory/workgraph/cli.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:18: `factory/workgraph/cli.py:715` line 715 is blank in `factory/workgraph/cli.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:20: `factory/cli/nouns/build.py:280` line 280 is blank in `factory/cli/nouns/build.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:25: `factory/workgraph/preflight.py:299` line 299 is blank in `factory/workgraph/preflight.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:9: factory/workgraph/models.py:253 cites `WorkGraph` which actually occupies lines 254-279",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:11: factory/workgraph/models.py:638 cites `validate_workgraph` which actually occupies lines 646-732",
+              "severity": "advisory"
+            }
+          ],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/223-delta-preflight-preserves-complete-refinement-coverage",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "1897d851a5b7e22a077129e8ef2385e7632b190b6bef1d9fce163c23a46c55ca",
+          "nodes": 1,
+          "inferred_edges": []
+        }
       },
       {
         "id": "224",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 1,
-        "inferred_edges": 0
-      },
-      {
-        "id": "220",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-          }
-        ],
-        "warnings": [
-          {
-            "scenario_id": "US3-S2",
-            "clause": "each case fails even if artifact filenames and passing counts look correct.",
-            "phrases": [
-              "looks correct"
-            ],
-            "message": "US3-S2: \"each case fails even if artifact filenames and passing counts look correct.\" asserts an outcome only a running system shows (\"looks correct\"), and no gate this repository declares (test) measures it. It is not refused \u2014 its scenario names evidence the diff will carry \u2014 but the judge will score it on that evidence and on nothing else, so the committed test has to assert what the clause claims."
-          }
-        ],
-        "all_provable": false,
-        "nodes": 4,
-        "inferred_edges": 0
-      },
-      {
-        "id": "221",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 3,
-        "inferred_edges": 0
+        "trio_sha256": {
+          "spec.md": "4deb42f8e2a7cd9829994c4797b2f5d5cbf47bedab1ff1c5eca53469011a215e",
+          "plan.md": "55f347d6735d0884b1acd853d95c3311329b0fa853c62c845c38df98fe32ac7d",
+          "tasks.md": "ae9ee5d263f578a50cfc29f0753e0a9b38a369a1aadd91205d4f9b4e9e4ec0e5"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/224-delivery-accounting-preserves-timing-and-cost",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "4171d5fe5bb50354db42401c2d999079ca5602ac2393bea4fbe288b9154d5c20",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/224-delivery-accounting-preserves-timing-and-cost",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "28645c3075f15b66ac5180577efbe8cb44d9f52548cb695f02a6c6273d0a08cc",
+          "nodes": 1,
+          "inferred_edges": []
+        }
       },
       {
         "id": "222",
-        "findings": 0,
-        "finding_details": [],
-        "information": 0,
-        "skipped": [
-          {
-            "layer": "refinement_record",
-            "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-          }
-        ],
-        "warnings": [],
-        "all_provable": true,
-        "nodes": 4,
-        "inferred_edges": 0
+        "trio_sha256": {
+          "spec.md": "40f68a75b15c76fc470f932a36bb7bb2513794c893a82086d2ce6a0782bafe0e",
+          "plan.md": "c470af0195c3299f318bf1dee862992a64891ffd6a8092a10c08c4a845a0ef45",
+          "tasks.md": "545de48b037e82c87cab59d68ae7013edbe1daba83359a6e33a7f81bce27a6e4"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/222-smaller-0-7-candidate-has-bounded-qualification",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "9481d7591ef72d59409e17b239a40a21317719c6ec96f9a3136d0527a0e757e4",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/222-smaller-0-7-candidate-has-bounded-qualification",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "0d635db1e6e4873a39a03c54acf3b5ff0db5320c09dd1a2d925e16526fc1aa68",
+          "nodes": 4,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "219",
+        "trio_sha256": {
+          "spec.md": "de3c298507ae0cc450d5f873100b496cce0a3493c2f667fa98f55c4f2a6fdb08",
+          "plan.md": "068b4f3eecd8f213bf2246bfb30fa20b49c8633e2b1fc42795679e89a41c652d",
+          "tasks.md": "d424f55168de9ddae3f74b1e7c1904adb39318fb0c8ae6734a9b17ee638fae34"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/219-validator-optimization-preserves-fresh-evidence",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "77aa955fefe76056b479362cdf2a01e3fd224aa5794fdeb36e7592b8af73576a",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/219-validator-optimization-preserves-fresh-evidence",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "6bde09e42917fa88713041f6af43f1f907d748b607b671ac13e105a85757a091",
+          "nodes": 3,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "220",
+        "trio_sha256": {
+          "spec.md": "dc42e4b3eb839234f7ec36c031fe29f2a069f4ba0767b4d7a5ff3f29a1d9c423",
+          "plan.md": "f9b2aaa8f331083cfaa48ab6ccee5482db11d80cdb4cdf53caf1312893282c9c",
+          "tasks.md": "0c2c526d3ddb3978f0c2490a4c28ba3950e53e4a6704f409403f684d09f97e9d"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/220-hosted-partitions-prove-complete-execution",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "e12018dff4f17688d94eef3d95fc03e53119015ef2bec136bd8e7e6a88c7d1e8",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/220-hosted-partitions-prove-complete-execution",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "09fbcb3c736fbf2868ad8c4bf6fcd4cf2a50d1d6091db1de73288e3841dbd949",
+          "nodes": 4,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "221",
+        "trio_sha256": {
+          "spec.md": "2f2f4a737a4e60acd17077f84279b421b5bde066178a45807b0b23e08dbda81c",
+          "plan.md": "db6a571e62538330923efee0e9a0da38c24236ee34d5ead7a1e6af0fe5799490",
+          "tasks.md": "87fc7bb32b7e27239f519b192467f4245e2193ca7c93dbfa01c255dd96805675"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/221-protected-ci-pilot-measures-real-landing",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "f03c280db1ac94e0e980e5e151d441ac6ad513f0f2afaa839fc647ce83fb2b5c",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "derive": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "derive",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs/221-protected-ci-pilot-measures-real-landing",
+            "--target-repo",
+            "/home/admin/.codex/worktrees/a60e/ergane",
+            "--specs-root",
+            "/home/admin/.codex/worktrees/a60e/ergane/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report_sha256": "7524b7b574f376947b501a91913f99d5c17a02b9526007550ea610a89fddf282",
+          "nodes": 3,
+          "inferred_edges": []
+        }
       }
-    ]
+    ],
+    "semantic_review": "human-readable refinement README; validator explicitly skips semantic correctness"
   },
   "assumptions": [
-    "Whole-epic prerequisites come from current spec frontmatter plus the explicitly approved 223-to-219 recovery edge; story edges come from the actual task-aware deriver.",
-    "The seven completed specs contribute 24 accepted stories; accepted 219-US1 brings the historical total to 25. These stories are not redispatched.",
-    "The remaining five specs contribute 13 stories under the standing ceiling of two active epics and two stories per epic.",
-    "Schedules are deterministic equal-duration planning models, not elapsed-time forecasts.",
-    "The original 27-spec/65-story corrective history is preserved; new one-story spec 225 is assigned directly to 0.8, so the deferred ledger is 23 specs/46 stories without expanding 0.7."
-  ]
+    "Whole-epic prerequisites come from current candidate frontmatter plus the preserved 223-to-219 recovery edge; story edges come from real task-aware derivation.",
+    "Accepted progress remains the dated 25-story snapshot; the candidate adds only US3 for a total of 39 stories. No story is attested here; reconcile actual 219 landings before adoption.",
+    "Default capacity remains two active epics and two stories per epic; no limit was raised.",
+    "Schedules use equal-duration rounds and do not forecast elapsed time or promise optimal scheduling.",
+    "Historical scope and 23-spec/46-story deferred ledger are preserved. Local planning evidence is not proof of dispatch, activation or runtime improvement."
+  ],
+  "source_kind": "uncommitted planning trios with exact file hashes",
+  "prior_admission": {
+    "approved_at": "2026-09-25T11:44:05Z",
+    "selected_specs": 12,
+    "selected_stories": 38,
+    "accepted_specs": 7,
+    "accepted_stories": 25,
+    "remaining_specs": 5,
+    "remaining_stories": 13,
+    "deferred_to_0_8": {
+      "specs": 23,
+      "stories": 46
+    },
+    "boundaries": [
+      "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
+      "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
+      "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
+      "Hosted shadow execution remains separately approval-gated.",
+      "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
+      "Release identity, promotion, tagging, and publication remain separately approval-gated.",
+      "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
+    ]
+  },
+  "refinement": {
+    "authorized_scope": "User requested coordinated refinement on 2026-09-26; no runtime adoption/dispatch or activation performed",
+    "previous_checked_revision": "d7d6ccb382c782324bf48caacee7e4d4e6631b5d",
+    "previous_admission_boundaries": [
+      "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
+      "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
+      "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
+      "Hosted shadow execution remains separately approval-gated.",
+      "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
+      "Release identity, promotion, tagging, and publication remain separately approval-gated.",
+      "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
+    ],
+    "previous_total_rounds_2x2": 24,
+    "previous_remaining_rounds_2x2": 11,
+    "prior_story_count": 38,
+    "performance_acceptance": {
+      "median_pr_to_merge_seconds_max": 900,
+      "median_delivery_ratio_max": 0.7,
+      "runner_minutes_ratio_max": 1.2,
+      "minimum_matched_successful_pairs": 5,
+      "active_concurrent_ci_required": true
+    },
+    "cross_spec_write_audit": [
+      {
+        "path": "scripts/ci_evidence/delivery.py",
+        "writers": [
+          "218-US2",
+          "224-US1"
+        ],
+        "ordered": true
+      },
+      {
+        "path": "docs/decisions.md",
+        "writers": [
+          "220-US4",
+          "222-US3"
+        ],
+        "ordered": true
+      }
+    ]
+  }
 }
