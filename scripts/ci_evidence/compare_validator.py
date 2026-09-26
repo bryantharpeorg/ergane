@@ -25,10 +25,10 @@ import shutil
 import statistics
 import subprocess
 import sys
-import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -92,7 +92,7 @@ class _LibraryProcess:
     def store(self) -> Path:
         return self.stage.tree / f"findings-store-worker-{self.worker}"
 
-    def request(self, member: str) -> tuple[str, int]:
+    def request(self, member: str, store: Path | None = None) -> tuple[str, int]:
         assert self.process.stdin is not None
         response_path = self.stage.tree / (
             f"library-worker-{self.worker}-{uuid.uuid4().hex}.response"
@@ -108,6 +108,7 @@ class _LibraryProcess:
             "spec": str(self.stage.corpus / member),
             "specs_root": str(self.stage.corpus),
             "target": str(self.stage.anchor),
+            "store": str(store if store is not None else self.stage.store),
             "response": str(response_path),
         }
         self.process.stdin.write(_canonical(payload) + "\n")
@@ -123,6 +124,9 @@ class _LibraryProcess:
         document = json.loads(response_path.read_text(encoding="utf-8"))
         if "library_error" in document:
             raise Refusal(f"library worker failed for {self.stage.side}/{member}: {document['library_error']}")
+        if (document.get("models_file") != str(self.stage.tree / MODELS_SOURCE)
+                or document.get("models_sha256") != self.stage.source_sha256):
+            raise Refusal(f"library worker imported foreign source for {self.stage.side}/{member}")
         return document["report_b64"], document["exit_code"]
 
     def close(self) -> None:
@@ -523,8 +527,9 @@ def _stage(
             _stage_copy(source / "factory", tree / "factory", work_dir)
             shutil.copy2(checkout / MODELS_SOURCE, tree / MODELS_SOURCE)
         finally:
-            _git(source, "worktree", "remove", "--force", str(checkout), check=False)
-            _git(source, "worktree", "prune")
+            # A sandbox may share Git metadata while hiding sibling paths.
+            # Remove only our checkout; global pruning can destroy live siblings.
+            _git(source, "worktree", "remove", "--force", str(checkout))
     else:
         tree = run_dir / side
         _stage_copy(source, tree, work_dir)
@@ -561,6 +566,8 @@ def _corpus(specs_root: Path, requested: list[str]) -> list[str]:
         if not available:
             raise Refusal(f"specs root {specs_root} enumerates no corpus members")
         return available
+    if len(set(requested)) != len(requested):
+        raise Refusal("duplicate requested corpus member")
     unknown = sorted(set(requested) - set(available))
     if unknown:
         raise Refusal(f"unknown corpus members: {', '.join(unknown)}")
@@ -579,7 +586,7 @@ def _factory_context_sha256(stage: _Stage) -> str:
 
 
 def _input_manifest(stage: _Stage, original_specs: Path, members: list[str]) -> dict:
-    hashes = {member: _sha256_file(original_specs / member / "spec.md") for member in members}
+    hashes = {member: _sha256_file(stage.corpus / member / "spec.md") for member in members}
     return {
         "schema": "ergane.ci-evidence.validator-inputs/1",
         "side": stage.side,
@@ -637,13 +644,23 @@ def _report_document(report: Any) -> dict:
     }
 
 
-def _normalize(value: Any, side: str, tree: Path) -> Any:
-    if isinstance(value, str):
+def _normalize(value: Any, side: str, tree: Path, store: Path | None = None) -> Any:
+    if isinstance(value, (str, bytes)):
+        # Preserve the predecessor's logical store root, not a diagnostic filter.
+        # The trailing separator leaves foreign roots and all filenames intact.
+        if store is not None:
+            source, logical = str(store) + "/", str(tree / "findings-store") + "/"
+            value = value.replace(
+                source.encode() if isinstance(value, bytes) else source,
+                logical.encode() if isinstance(value, bytes) else logical,
+            )
+        if isinstance(value, bytes):
+            return value.replace(str(tree).encode(), b"<declared-tree>")
         return value.replace(str(tree), "<declared-tree>")
     if isinstance(value, list):
-        return [_normalize(item, side, tree) for item in value]
+        return [_normalize(item, side, tree, store) for item in value]
     if isinstance(value, dict):
-        return {key: _normalize(item, side, tree) for key, item in value.items()}
+        return {key: _normalize(item, side, tree, store) for key, item in value.items()}
     return value
 
 
@@ -673,9 +690,9 @@ def _library_report(stage: _Stage, member: str) -> tuple[str, int]:
 
 
 def _library_report_persistent(
-    stage: _Stage, member: str, library: _LibraryProcess
+    stage: _Stage, member: str, library: _LibraryProcess, store: Path | None = None
 ) -> tuple[str, int]:
-    text, exit_code = library.request(member)
+    text, exit_code = library.request(member, store)
     try:
         base64.b64decode(text, validate=True)
     except (ValueError, TypeError) as error:
@@ -684,7 +701,6 @@ def _library_report_persistent(
         ) from error
     text = base64.b64decode(text).decode("utf-8")
     json.loads(text)
-    stage.process_id = library.process.pid
     return text, exit_code
 
 
@@ -719,271 +735,182 @@ def _compare_execution(reference: dict, candidate: dict) -> tuple[bool, list[str
     return not problems, problems
 
 
-def _run_parity(args: argparse.Namespace) -> tuple[dict, Path]:
+@dataclass
+class _ParityRun:
+    """Immutable side setup with isolated member work, never stored verdicts."""
+
+    target: Path
+    members: list[str]
+    reference: _Stage
+    candidate: _Stage
+    libraries: list[tuple[_LibraryProcess, _LibraryProcess]]
+    inputs: dict
+    transport: dict
+    startup_seconds: float
+
+    def compare(self, member: str, worker: int = 0) -> dict:
+        if member not in self.members or not 0 <= worker < len(self.libraries):
+            raise Refusal(f"foreign corpus member/worker: {member}/{worker}")
+        started = time.perf_counter()
+        row: dict = {"member": member, "worker": worker}
+        for index, stage in enumerate((self.reference, self.candidate)):
+            side_started = time.perf_counter()
+            # No store or returned mutable object belongs to two members.
+            state = stage.tree / "member-state" / member
+            state.mkdir(parents=True, exist_ok=False)
+            for face in ("library", "cli"):
+                shutil.copytree(stage.store, state / face)
+            library = self.libraries[worker][index]
+            library_text, library_exit = _library_report_persistent(
+                stage, member, library, store=state / "library"
+            )
+            if library_exit:
+                raise Refusal(f"library failed for {stage.side}/{member}")
+            stdout, stderr, exit_code = _cli_validation(stage, member, state / "cli")
+            row[stage.side] = {
+                "tree": str(stage.tree),
+                "store": str(state),
+                "library_store": str(state / "library"),
+                "cli_store": str(state / "cli"),
+                "process_id": library.process.pid,
+                "report": _normalize(json.loads(library_text), stage.side, stage.tree, state / "library"),
+                "streams": {
+                    "stdout_sha256": _sha256_bytes(_normalize(stdout, stage.side, stage.tree, state / "cli")),
+                    "stderr_sha256": _sha256_bytes(_normalize(stderr, stage.side, stage.tree, state / "cli")),
+                    "exit_code": exit_code,
+                },
+                "seconds": time.perf_counter() - side_started,
+            }
+        row["agreement"], row["mismatches"] = _compare_execution(row["reference"], row["candidate"])
+        row["member_seconds"] = time.perf_counter() - started
+        if not row["agreement"]:
+            raise ComparisonMismatch(f"{member}: {', '.join(row['mismatches'])}")
+        return row
+
+    def document(self, rows: list[dict], expected: list[str], batches: list[dict], elapsed: float) -> dict:
+        merge_started = time.perf_counter()
+        members = sorted(expected)
+        observed = [row["member"] for row in rows]
+        if (not members or len(set(members)) != len(members)
+                or sorted(observed) != members or not set(members) <= set(self.members)):
+            raise Refusal("missing, duplicate or foreign corpus member results")
+        rows = sorted(rows, key=lambda row: row["member"])
+        if any(row["agreement"] is not True or row["mismatches"]
+               or not _compare_execution(row["reference"], row["candidate"])[0] for row in rows):
+            raise Refusal("failed corpus member result")
+        processes = [
+            {"side": stage.side, "worker": worker, "process_id": pair[index].process.pid}
+            for index, stage in enumerate((self.reference, self.candidate))
+            for worker, pair in enumerate(self.libraries)
+        ]
+        exit_codes = {row[side]["streams"]["exit_code"] for row in rows for side in ("reference", "candidate")}
+        return {
+            "schema": PARITY_SCHEMA,
+            "corpus": {
+                "members": members, "member_count": len(members),
+                "source_digest": _sha256_bytes(_canonical([
+                    [member, self.inputs["reference"]["spec_sha256"][member]] for member in members
+                ]).encode()),
+            },
+            "reference": _side_identity(self.reference, self.target),
+            "candidate": _side_identity(self.candidate, self.target),
+            "baseline_transport": self.transport,
+            "input_manifest_sha256": _sha(self.inputs),
+            "context_sha256": self.inputs["reference"]["anchor_sha256"],
+            "execution": {
+                "workers": len(self.libraries),
+                "worker_batches": batches,
+                "library_launches": {side: sum(p["side"] == side for p in processes) for side in ("reference", "candidate")},
+                "cli_launches": {side: len(rows) for side in ("reference", "candidate")},
+                "processes": processes,
+                "phases": {
+                    "startup_seconds": self.startup_seconds,
+                    "members_seconds": elapsed,
+                    "merge_seconds": time.perf_counter() - merge_started,
+                    "longest_batch_seconds": max((batch["seconds"] for batch in batches), default=0.0),
+                },
+            },
+            "executions": rows,
+            "streams": {"exit_code": "agree" if len(exit_codes) == 1 else "mismatch",
+                        "exit_codes": sorted(str(value) for value in exit_codes)},
+            "agreement": True,
+        }
+
+
+@contextmanager
+def parity_session(args: argparse.Namespace):
+    """One source snapshot and library pair per worker, even for selected pytest cases."""
+    started = time.perf_counter()
     target = Path(args.target).resolve()
     work_dir = Path(args.work_dir).resolve()
     specs_root = (target / "specs" if args.specs_root is None else Path(args.specs_root)).resolve()
     output = Path(args.output).resolve()
     if output.parent != work_dir:
         raise Refusal("--output must live directly beneath the nested work directory")
+    if type(args.workers) is not int or args.workers not in range(1, 5):
+        raise Refusal("--workers must be an explicit integer in 1..4")
+    workers = 1 if args.hosted else args.workers
     transport = _probe_baseline(
-        target,
-        args.baseline_revision,
+        target, args.baseline_revision,
         None if args.baseline_repository is None else Path(args.baseline_repository),
     )
     members = _corpus(specs_root, args.members)
     run_dir = work_dir / f"run-parity-{os.getpid()}-{uuid.uuid4().hex}"
-    candidate = _stage(
-        side="candidate",
-        revision=_git(target, "rev-parse", "HEAD") if target.joinpath(".git").exists() else args.candidate_revision,
-        source=target,
-        work_dir=work_dir,
-        run_dir=run_dir,
-        specs_root=specs_root,
-        members=members,
-        source_sha=_sha256_file(target / MODELS_SOURCE),
-    )
-    reference = _stage(
-        side="reference",
-        revision=args.baseline_revision,
-        source=target,
-        work_dir=work_dir,
-        run_dir=run_dir,
-        specs_root=specs_root,
-        members=members,
-        source_sha=BASELINE_MODELS_SHA,
-    )
-    if reference.source_sha256 != BASELINE_MODELS_SHA:
-        raise Refusal(f"reference source hash mismatch: {reference.source_sha256}")
-    reference_inputs = _input_manifest(reference, specs_root, members)
-    candidate_inputs = _input_manifest(candidate, specs_root, members)
-    if reference_inputs["spec_sha256"] != candidate_inputs["spec_sha256"]:
-        raise Refusal("staged corpus inputs are not equivalent")
-    if _factory_context_sha256(reference) != _factory_context_sha256(candidate):
-        raise Refusal("staged validator contexts are not equivalent except the pinned baseline model")
-    input_manifest = {
-        "schema": "ergane.ci-evidence.validator-inputs/1",
-        "reference": reference_inputs,
-        "candidate": candidate_inputs,
-    }
-    input_manifest_path = work_dir / f"input-manifest-{output.stem}.json"
-    _write_atomic(input_manifest_path, input_manifest)
-    startup_started = time.perf_counter()
-    workers = 1 if args.hosted else max(1, min(4, args.workers))
-    libraries: list[tuple[_LibraryProcess, _LibraryProcess]] = []
-    worker_stores: list[tuple[Path, Path]] = []
-    for worker in range(workers):
-        reference_store = reference.tree / f"findings-store-worker-{worker}"
-        candidate_store = candidate.tree / f"findings-store-worker-{worker}"
-        _make_store(reference.tree, reference_store)
-        _make_store(candidate.tree, candidate_store)
-        worker_stores.append((reference_store, candidate_store))
-        libraries.append((
-            _LibraryProcess(reference, worker),
-            _LibraryProcess(candidate, worker),
-        ))
-    reference.process_id = libraries[0][0].process.pid
-    candidate.process_id = libraries[0][1].process.pid
-    processes = [
-        {
-            "side": "reference",
-            "worker": worker,
-            "process_id": reference_library.process.pid,
-        }
-        for worker, (reference_library, _) in enumerate(libraries)
-    ] + [
-        {
-            "side": "candidate",
-            "worker": worker,
-            "process_id": candidate_library.process.pid,
-        }
-        for worker, (_, candidate_library) in enumerate(libraries)
-    ]
-    worker_members = [
-        members[worker::workers] for worker in range(workers)
-    ]
-    executions: list[dict] = []
-    raw_executions: dict[str, dict[str, dict]] = {}
+    with ExitStack() as cleanup:
+        cleanup.callback(_remove, run_dir)
+        stages = {}
+        for side in ("candidate", "reference"):
+            revision = (args.baseline_revision if side == "reference" else
+                        _git(target, "rev-parse", "HEAD") if target.joinpath(".git").exists()
+                        else args.candidate_revision)
+            stages[side] = _stage(
+                side=side, revision=revision, source=target, work_dir=work_dir,
+                run_dir=run_dir, specs_root=specs_root, members=members,
+                source_sha=BASELINE_MODELS_SHA if side == "reference" else _sha256_file(target / MODELS_SOURCE),
+            )
+        reference, candidate = stages["reference"], stages["candidate"]
+        if reference.source_sha256 != BASELINE_MODELS_SHA:
+            raise Refusal(f"reference source hash mismatch: {reference.source_sha256}")
+        inputs = {side: _input_manifest(stage, specs_root, members) for side, stage in stages.items()}
+        for key in ("spec_sha256", "anchor_sha256"):
+            if inputs["reference"][key] != inputs["candidate"][key]:
+                raise Refusal(f"staged inputs are not equivalent: {key}")
+        inputs["schema"] = "ergane.ci-evidence.validator-inputs/1"
+        _write_atomic(work_dir / f"input-manifest-{output.stem}.json", inputs)
+        libraries = []
+        for worker in range(workers):
+            pair = []
+            for stage in (reference, candidate):
+                library = _LibraryProcess(stage, worker)
+                cleanup.callback(library.close)
+                pair.append(library)
+            libraries.append(tuple(pair))
+        reference.process_id, candidate.process_id = (library.process.pid for library in libraries[0])
+        yield _ParityRun(target, members, reference, candidate, libraries, inputs, transport, time.perf_counter() - started)
 
-    def _execute_side(
-        side: str,
-        stage: _Stage,
-        member: str,
-        worker: int,
-        library: _LibraryProcess,
-    ) -> dict:
-        member_started = time.perf_counter()
-        library_text, _library_exit = _library_report_persistent(
-            stage, member, library
-        )
-        stdout, stderr, exit_code = _cli_validation(
-            stage,
-            member,
-            worker_stores[worker][0 if side == "reference" else 1],
-        )
-        return {
-            "side": side,
-            "member": member,
-            "worker": worker,
-            "library": library_text,
-            "stdout": stdout,
-            "stderr": stderr,
-            "exit_code": exit_code,
-            "member_seconds": time.perf_counter() - member_started,
-        }
 
-    def _execute_member(member: str, worker: int) -> tuple[str, dict[str, dict], float]:
-        batch_started = time.perf_counter()
-        reference_result = _execute_side(
-            "reference", reference, member, worker, libraries[worker][0]
-        )
-        candidate_result = _execute_side(
-            "candidate", candidate, member, worker, libraries[worker][1]
-        )
-        return member, {
-            "reference": reference_result,
-            "candidate": candidate_result,
-        }, time.perf_counter() - batch_started
+def _run_parity(args: argparse.Namespace) -> tuple[dict, Path]:
+    with parity_session(args) as run:
+        workers = len(run.libraries)
+        started = time.perf_counter()
 
-    members_started = time.perf_counter()
-    batch_seconds: list[float] = []
-    try:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = [
-                pool.submit(_execute_member, member, worker)
-                for worker in range(workers)
-                for member in worker_members[worker]
-            ]
-            for future in futures:
-                member, results, batch_elapsed = future.result()
-                batch_seconds.append(batch_elapsed)
-                raw_executions[member] = results
-    finally:
-        for reference_library, candidate_library in libraries:
-            reference_library.close()
-            candidate_library.close()
-    members_elapsed = time.perf_counter() - members_started
-    merge_started = time.perf_counter()
-    for member in members:
-        results = raw_executions[member]
-        reference_result = results["reference"]
-        candidate_result = results["candidate"]
-        stdout = reference_result["stdout"].replace(
-            str(reference.tree).encode(), b"<declared-tree>"
-        )
-        stderr = reference_result["stderr"].replace(
-            str(reference.tree).encode(), b"<declared-tree>"
-        )
-        candidate_stdout = candidate_result["stdout"].replace(
-            str(candidate.tree).encode(), b"<declared-tree>"
-        )
-        candidate_stderr = candidate_result["stderr"].replace(
-            str(candidate.tree).encode(), b"<declared-tree>"
-        )
-        streams = {
-            "stdout_sha256": _sha256_bytes(stdout),
-            "stderr_sha256": _sha256_bytes(stderr),
-            "exit_code": reference_result["exit_code"],
-        }
-        candidate_streams = {
-            "stdout_sha256": _sha256_bytes(candidate_stdout),
-            "stderr_sha256": _sha256_bytes(candidate_stderr),
-            "exit_code": candidate_result["exit_code"],
-        }
-        reference_report = _normalize(
-            json.loads(reference_result["library"]), "reference", reference.tree
-        )
-        candidate_report = _normalize(
-            json.loads(candidate_result["library"]), "candidate", candidate.tree
-        )
-        agreement, problems = _compare_execution(
-            {"report": reference_report, "streams": streams},
-            {"report": candidate_report, "streams": candidate_streams},
-        )
-        executions.append(
-            {
-                "member": member,
-                "worker": reference_result["worker"],
-                "reference": {
-                    "tree": str(reference.tree),
-                    "process_id": reference.process_id,
-                    "report": reference_report,
-                    "streams": streams,
-                },
-                "candidate": {
-                    "tree": str(candidate.tree),
-                    "process_id": candidate.process_id,
-                    "report": candidate_report,
-                    "streams": candidate_streams,
-                },
-                "agreement": agreement,
-                "mismatches": problems,
-                "member_seconds": reference_result["member_seconds"],
-            }
-        )
-    merge_elapsed = time.perf_counter() - merge_started
-    if not all(row["agreement"] for row in executions):
-        mismatch = [
-            f"{row['member']}: {', '.join(row['mismatches'])}"
-            for row in executions
-            if not row["agreement"]
-        ]
-        raise ComparisonMismatch("validator parity mismatch: " + "; ".join(mismatch))
-    exit_codes = {
-        row[side]["streams"]["exit_code"]
-        for row in executions
-        for side in ("reference", "candidate")
-    }
-    document = {
-        "schema": PARITY_SCHEMA,
-        "corpus": {
-            "members": members,
-            "member_count": len(members),
-            "source_digest": _sha256_bytes(
-                _canonical(
-                    [
-                        [member, _sha256_file(specs_root / member / "spec.md")]
-                        for member in members
-                    ]
-                ).encode("utf-8")
-            ),
-        },
-        "reference": _side_identity(reference, target),
-        "candidate": _side_identity(candidate, target),
-        "baseline_transport": transport,
-        "input_manifest_sha256": _sha(input_manifest),
-        "execution": {
-            "workers": workers,
-            "worker_batches": [
-                {"worker": worker, "members": batch}
-                for worker, batch in enumerate(worker_members)
-            ],
-            "library_launches": {
-                "reference": workers,
-                "candidate": workers,
-            },
-            "cli_launches": {
-                "reference": len(members),
-                "candidate": len(members),
-            },
-            "processes": processes,
-            "phases": {
-                "startup_seconds": members_started - startup_started,
-                "members_seconds": members_elapsed,
-                "merge_seconds": merge_elapsed,
-                "longest_batch_seconds": max(batch_seconds, default=0.0),
-            },
-        },
-        "executions": executions,
-        "streams": {
-            "exit_code": "agree" if len(exit_codes) == 1 else "mismatch",
-            "exit_codes": sorted(str(value) for value in exit_codes),
-        },
-        "agreement": all(row["agreement"] for row in executions),
-    }
-    _write_atomic(output, document)
-    _remove(run_dir)
-    return document, output
+        def batch(worker: int) -> tuple[list[dict], dict]:
+            batch_started = time.perf_counter()
+            members = run.members[worker::workers]
+            rows = [run.compare(member, worker) for member in members]
+            return rows, {"worker": worker, "members": members, "seconds": time.perf_counter() - batch_started}
+
+        if workers == 1:
+            results = [batch(0)]  # Hosted pytest has no nested pool.
+        else:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                # One task per worker, serial within it: never race one pipe/store.
+                results = list(pool.map(batch, range(workers)))
+        rows = [row for batch_rows, _ in results for row in batch_rows]
+        document = run.document(rows, run.members, [item for _, item in results], time.perf_counter() - started)
+        output = Path(args.output).resolve()
+        _write_atomic(output, document)
+        return document, output
 
 
 def _audit_parity(args: argparse.Namespace) -> dict:
@@ -1462,24 +1389,68 @@ def _corpus_cases(args: argparse.Namespace) -> dict:
     }
 
 
-def _merge_cases(args: argparse.Namespace) -> tuple[dict, Path]:
+def _case_row(document: dict) -> dict:
+    """Validate full evidence; a supplied success bit is never the comparator."""
+    def require(condition: bool) -> None:
+        if not condition:
+            raise ValueError("incomplete or disagreeing case")
+
+    try:
+        require(document["schema"] == PARITY_SCHEMA)
+        require(document["agreement"] is True and len(document["executions"]) == 1)
+        row = document["executions"][0]
+        require(row["agreement"] is True and row["mismatches"] == [])
+        require(document["corpus"]["members"] == [row["member"]])
+        require(document["corpus"]["member_count"] == 1)
+        require(isinstance(document["context_sha256"], str) and len(document["context_sha256"]) == 64)
+        for side in ("reference", "candidate"):
+            report = row[side]["report"]
+            for channel in ("refusals", "advisories", "information", "skipped", "checked", "findings"):
+                require(isinstance(report[channel], list))
+            require("judge_evidence" in report and isinstance(report["verdict"], str))
+            streams = row[side]["streams"]
+            for channel in ("stdout_sha256", "stderr_sha256"):
+                value = streams[channel]
+                require(isinstance(value, str) and len(value) == 64)
+                require(all(c in "0123456789abcdef" for c in value))
+            require(type(streams["exit_code"]) is int and streams["exit_code"] >= 0)
+            require(type(row[side]["process_id"]) is int and row[side]["process_id"] > 0)
+            require(row[side]["tree"] == document[side]["tree"])
+            require(all(isinstance(document[side][key], str) and document[side][key]
+                        for key in ("revision", "source_sha256", "target")))
+        require(row["reference"]["tree"] != row["candidate"]["tree"])
+        require(row["reference"]["process_id"] != row["candidate"]["process_id"])
+        require(_compare_execution(row["reference"], row["candidate"])[0])
+        return row
+    except (ValueError, KeyError, TypeError, IndexError) as error:
+        raise Refusal("failed corpus member result: incomplete or disagreeing evidence") from error
+
+
+def _merge_cases(args: argparse.Namespace) -> dict:
     documents = [Path(path) for path in args.case_documents]
     paths = [str(path.resolve()) for path in documents]
     duplicates = sorted({path for path in paths if paths.count(path) > 1})
     if duplicates:
         raise Refusal(f"duplicate corpus member result: {duplicates[0]}")
     expected = list(args.expected or [])
+    if not expected or len(set(expected)) != len(expected):
+        raise Refusal("expected corpus must declare unique nonempty members")
+    expected = sorted(expected)
     executions: list[dict] = []
     members: list[str] = []
+    identity = None
     for path in documents:
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
             raise Refusal(f"failed corpus member result: {path}: {error}") from error
-        rows = document.get("executions", [])
-        if not isinstance(rows, list) or len(rows) != 1 or not document.get("agreement"):
-            raise Refusal(f"failed corpus member result: {path}")
-        row = rows[0]
+        row = _case_row(document)
+        binding = [[document[side][key] for key in ("revision", "source_sha256", "target")]
+                   for side in ("reference", "candidate")]
+        binding.append([document["context_sha256"]])
+        if identity is not None and binding != identity:
+            raise Refusal(f"foreign corpus member result: different comparison identity: {path}")
+        identity = binding
         member = row.get("member")
         if not isinstance(member, str):
             raise Refusal(f"foreign corpus member result: {path}")
@@ -1488,7 +1459,7 @@ def _merge_cases(args: argparse.Namespace) -> tuple[dict, Path]:
         if expected and member not in expected:
             raise Refusal(f"foreign corpus member result: {path}: {member}")
         members.append(member)
-        executions.extend(rows)
+        executions.append(row)
     if expected:
         missing = sorted(set(expected) - set(members))
         if missing:
@@ -1498,8 +1469,9 @@ def _merge_cases(args: argparse.Namespace) -> tuple[dict, Path]:
             raise Refusal(f"foreign corpus member results: {', '.join(foreign)}")
     document = {
         "schema": "ergane.ci-evidence.validator-parity/1",
-        "corpus": {"members": members, "member_count": len(members)},
-        "executions": executions,
+        "corpus": {"members": expected, "member_count": len(expected)},
+        "comparison_identity": identity,
+        "executions": sorted(executions, key=lambda row: row["member"]),
         "agreement": all(row["agreement"] for row in executions),
     }
     _write_atomic(Path(args.output), document)
@@ -1514,8 +1486,11 @@ def _library_report_main(args: argparse.Namespace) -> int:
                 return 0
             try:
                 request = json.loads(payload)
-                sys.path.insert(0, str(request["tree"]))
+                tree = str(request["tree"])
+                sys.path[:] = [tree, *(entry for entry in sys.path if entry != tree)]
+                os.environ["ERGANE_ROOT"] = request["store"]
                 from factory.spec import validate_spec
+                from factory.roadmap import models
 
                 report = validate_spec(
                     Path(request["spec"]),
@@ -1527,6 +1502,8 @@ def _library_report_main(args: argparse.Namespace) -> int:
                         _canonical(_report_document(report)).encode("utf-8")
                     ).decode("ascii"),
                     "exit_code": 0,
+                    "models_file": str(Path(models.__file__).resolve()),
+                    "models_sha256": _sha256_file(Path(models.__file__)),
                 }
             except Exception as error:
                 result = {"library_error": f"{type(error).__name__}: {error}"}
@@ -1567,7 +1544,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     cases.add_argument("--specs-root", required=True)
     merge_cases = commands.add_parser("merge-cases")
     merge_cases.add_argument("--case-documents", nargs="+", required=True)
-    merge_cases.add_argument("--expected", nargs="+")
+    merge_cases.add_argument("--expected", nargs="+", required=True)
     merge_cases.add_argument("--output", required=True)
     audit = commands.add_parser("audit")
     audit.add_argument("--comparison", required=True)
