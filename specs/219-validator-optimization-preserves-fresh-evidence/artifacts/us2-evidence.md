@@ -31,8 +31,8 @@ final documentation/evidence edits.
 | `uv run pytest -q tests/test_089_validate_checks_fixes.py tests/test_102_unprovable_criteria.py tests/test_133_us3_validate_spec_composition.py tests/test_133_us4_corpus_parity.py` | 0 | `31 passed, 9 warnings in 64.45s (0:01:04)` |
 | full `... compare_validator.py parity ...` | 0 | 209 agreements, output SHA-256 `280958e9ebbd6c3bbea3d874823c1be651b50798184dacacc04ecac42da337eb` |
 | full `... compare_validator.py profiles ... --observations 3` | 0 | output SHA-256 `840a8ee591c4bac123ac2ccda311ed6d13d00eafd38373cbf717cae140d57786` |
-| `uv run pytest -q` | 0 | `7481 passed, 58 skipped, 22 warnings in 1266.42s (0:21:06)` |
-| `judge_input` + `assembled` on final tree | 0 | `97880` bytes, admitted at `98304` |
+| `uv run pytest -q` | 0 | `7481 passed, 58 skipped, 21 warnings in 1262.32s (0:21:02)` |
+| `judge_input` + `assembled` against base `9ba17da19b565dea58f2b7d29ac9260d6bc75121` on the final tree | 0 | `97940` bytes, admitted at `98304` |
 
 The focused parity suite repeated parity on the first three members, exercised
 the nested `.us2-work` directory, proved equivalent input manifests and absence
