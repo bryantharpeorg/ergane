@@ -10,7 +10,8 @@ not a UUID and not a workflow run id.
 ergane build ship                        <spec-dir> --target-repo PATH [dials] [--yes]
 ergane build start                       <graph> [dials]
 ergane build status                      <epic-id> [--json]
-ergane build attempts                    <epic-id>
+ergane build attempts                    <epic-id> [--json]
+ergane build why                         <epic-id> [<node-id>]
 ergane build answer                      <epic-id> [<question-id> <text>]
 ergane build resolve                     <epic-id> [<escalation-id> <choice>]
 ergane build pause                       <epic-id>
@@ -44,6 +45,12 @@ artifact.
 | `--yes` | | skip the interactive confirmation |
 
 Plus every dial listed under `start` below.
+
+`ship` writes the compiled artifact, including with `--json`, and performs live
+preflight before dispatch. `--json` changes presentation; it does not make this
+an observation command. A failed validation or declined confirmation prevents
+dispatch. `start` runs live preflight and dispatches without an interactive
+confirmation. Both report a workflow id on success.
 
 ### `ergane build start`
 
@@ -94,7 +101,7 @@ missing provenance is unknown, not a value to invent.
 The workflow start payload also owns a roadmap-dispatched epic's actual graph;
 an on-disk `workgraph.json` is not rewritten by the roadmap and can disagree.
 
-### `ergane build attempts <epic-id>`
+### `ergane build attempts <epic-id> [--json]`
 
 Read-only, and needs no Temporal server. It reports stored verifications by node,
 attempt and dispatch, including the verdict and the diff check's recorded size
@@ -110,6 +117,19 @@ If the verification store does not exist, the current command prints a human
 absence message even with `--json`. An existing empty store produces an empty
 JSON attempt list. Consumers must distinguish those cases; neither establishes
 a completed or fully observed attempt.
+
+### `ergane build why <epic-id> [<node-id>]`
+
+Read the causal chain for one node, or every terminal node when the node id is
+omitted: last verdict, bounded failing-gate output, judge feedback, queue
+outcomes, latest transcript directory and terminal reason. It combines local
+verification records with the workflow query; it does not read transcript
+contents or retry work. Output is human-readable only.
+
+The verification history can outlive Temporal retention. The command
+distinguishes an aged-out execution from absent local history; unavailable
+ending evidence is not proof that no ending was recorded. See
+[evidence lifetimes](../data-and-evidence.md).
 
 ### `ergane build salvage <graph>`
 
@@ -139,9 +159,8 @@ a credential value or contact the provider.
 With no question id, list the epic's pending questions. With one, answer it; the
 text is carried into the next attempt verbatim.
 
-Questions from agents are yours to answer — that is the whole point of the
-operator channel, and an unanswered question dead-waits its window and then
-pages you anyway.
+Questions from agents are the operator's to answer. Expiry consumes a failed
+attempt and resumes the ladder; it is not a promise of another notification.
 
 For a question that arrived over some other transport and quoted a correlation
 id, use [`ergane answer`](answer.md) instead.
@@ -163,18 +182,27 @@ and why silence is a legitimate answer.
 | --- | --- |
 | `pause <epic-id>` | stop dispatching new nodes; nodes in flight finish |
 | `resume <epic-id>` | resume dispatch |
-| `kill <epic-id>` | terminate the epic; `--yes` skips the confirmation |
-| `reset <epic-id>` | re-dispatch from the compiled graph |
+| `kill <epic-id>` | send `kill_epic`; `--yes` skips the confirmation |
+| `reset <epic-id>` | archive local survivors and clear old forge state so a later dispatch can reuse the node names |
 
-**A kill skips the sweep.** Node branches, worktrees and sidecar state outlive
-the workflow, and a later relaunch will collide with them unless they are cleared
-by hand. `build salvage` is how you find what survived.
+`kill` requests workflow-managed cancellation and salvage. A successfully sent
+signal is not proof that cleanup has finished; inspect status and salvage.
+It differs from forcibly terminating a workflow through Temporal, which bypasses
+workflow cleanup. Retained branches, worktrees and sidecars can need `reset`
+before another dispatch. See the [recovery procedure](../operations.md).
 
 `reset` is keyed by the epic id like every other verb that acts on a started
 epic, and resolves the graph from `<specs-root>/<epic-id>/workgraph.json` rather
 than reading it off the workflow — it cannot be read off the workflow, because
 `describe()` exposes no input and start sets no memo. A path to a compiled graph
 is still accepted.
+
+`reset` checks Temporal before acting, archives local work before forge cleanup,
+closes the node's open pull request and retires its remote head where possible.
+It reports unavailable cleanup rather than treating it as complete. It refuses
+active work, but can reset a run whose unfinished nodes are all waiting on the
+operator. That run remains alive: the output names `build kill` as a separate
+operator decision. Reset neither kills it nor dispatches a replacement.
 
 ---
 

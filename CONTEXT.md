@@ -20,8 +20,8 @@ _Avoid_: feature, story set, ticket, epic
 
 **Epic**:
 One spec's worth of work, driven end to end by a single `EpicWorkflow` execution. A spec
-and its epic share an id and are not the same object: the spec is the text, the epic is
-the run.
+and its epic can share a logical id; workflow/run identity distinguishes repeated
+executions. The spec is the text, the epic is the run.
 _Avoid_: feature, project, sprint, spec
 
 **Roadmap**:
@@ -35,7 +35,10 @@ One user story's unit of dispatch within an epic — the thing an agent is given
 _Avoid_: task, job, ticket
 
 **Attempt**:
-One agent run at one node, bracketed by a virtual key and closed by a teardown.
+One semantic execution of work at a node, with recorded routing, outcome and
+teardown. Gateway execution uses a virtual key; approved subscription execution
+is keyless. A Temporal activity redelivery can cause another launch without
+spending another semantic ladder position.
 _Avoid_: try, retry, run
 
 **Ladder**:
@@ -43,10 +46,29 @@ The bounded sequence of attempts a node may spend before it is terminal.
 _Avoid_: retry policy, budget
 
 **Persona**:
-A named role — implementer, judge, architect, debugger — that selects a model, a write
-scope, and a timeout. A persona is not a model; swapping the model behind a persona
-leaves the persona intact.
+A named role — implementer, judge, architect, debugger — that selects a runner,
+credential route, model, write scope and timeout. A persona is not a model;
+swapping its model leaves the persona intact.
 _Avoid_: agent type, model tier, seat
+
+**Launch**:
+One recorded invocation of a runner or scorer, distinguished by invocation identity
+and launch ordinal. A launch is not necessarily another semantic attempt.
+_Avoid_: retry, when the kind of retry is unknown
+
+**Runner**:
+The executable integration selected by a persona's `agent`, such as Claude Code or Codex.
+_Avoid_: route, model
+
+**Credential route**:
+How an invocation authenticates and how its usage is attributed. A declared route
+is distinct from permission to execute against a particular target.
+_Avoid_: runner, model provider
+
+**Execution backend**:
+The process-launch and confinement mechanism selected by the target runtime, such
+as host execution or bwrap. Distinct from the engine's deployment tier.
+_Avoid_: persona, container, when the actual backend is unknown
 
 ### Operator release vocabulary
 
@@ -77,8 +99,8 @@ _Avoid_: client window, second scheduler, operator agent
 ### Dependencies and landing
 
 **Pass-edge** (`depends_on`):
-An ordering-only dependency: the predecessor must reach a verdict, and nothing about its
-code is guaranteed to be present.
+An ordering dependency released by successful predecessor verification (or its
+later landing). It guarantees no predecessor code in the dependent worktree.
 _Avoid_: dependency, blocker
 
 **Merge-edge** (`depends_on_merged`):
@@ -87,8 +109,9 @@ worktree is created, so the dependent's base contains that code.
 _Avoid_: hard dependency, strict edge
 
 **Base pin**:
-The commit a node's worktree was created from — the fetched head of the remote's default
-branch, captured once at first dispatch and reused across that node's attempts.
+The commit a node's worktree was created from on the declared landing branch,
+captured at first dispatch and reused until an explicit recovery synchronization
+updates the base used for verification.
 _Avoid_: base, HEAD, checkout
 
 **Landing**:
@@ -108,7 +131,7 @@ _Avoid_: release, merge to main
 ### Verification
 
 **Gate**:
-A deterministic command declared in `factory.yaml` whose exit status decides green. Gates
+A deterministic command declared in `ergane.yaml` whose exit status decides green. Gates
 are the only thing a merge queue's required checks may run.
 _Avoid_: test, check, CI
 
@@ -118,7 +141,9 @@ the inner loop, pre-CI, and never inside CI.
 _Avoid_: reviewer, critic, evaluator
 
 **Verdict**:
-The judge's outcome for one attempt — PASS, RETRY, or FAIL.
+The recorded verification outcome for an attempt. Distinguish the composed
+PASS/FAIL from the judge's PASS, RETRY, FAIL or UNAVAILABLE outcome; the configured
+verification policy decides how they combine.
 _Avoid_: result, score
 
 **Review candidate**:
@@ -150,6 +175,11 @@ A story known to be landed because a commit reachable from the default branch ca
 attribution in the subject.
 _Avoid_: real, actual
 
+**Historical landing**:
+A story attributed through the supported pre-queue Git merge-subject grammar.
+It is a distinct provenance from a frontmatter attestation or queue-attributed landing.
+_Avoid_: guessed landing
+
 **Fingerprint**:
 A story's judgeable content — scenarios, implemented FR bodies, work-graph declaration —
 pinned at a revision.
@@ -163,6 +193,29 @@ _Avoid_: diff, backlog
 **Remainder**:
 The delta of a spec whose epic closed with some stories landed and some not.
 _Avoid_: leftovers, rest
+
+### Evidence
+
+**Invocation identity**:
+The durable identifier joining one launch to its usage, scoring and readiness
+evidence. An attempt number alone does not identify a launch across executions.
+_Avoid_: timestamp, session name, when used as a guessed join key
+
+**Usage completeness**:
+Whether the selected source establishes complete, partial, unknown or legacy
+accounting. Measured subtotals can exist without a complete total.
+_Avoid_: zero usage, when counters are missing
+
+**Attestation packet**:
+An immutable revision of retained execution evidence, metadata and digests. It can
+contain attachments whose status and producer are claims. It is distinct from an
+attested landing and does not certify the software.
+_Avoid_: approval, certificate
+
+**Observability bundle**:
+A versioned terminal-epic projection joining lifecycle events and recorded evidence
+for offline investigation. It does not own verdicts or landing truth.
+_Avoid_: workflow history, authoritative landing store
 
 ### Attention
 
@@ -206,7 +259,7 @@ as a failure.
 _Avoid_: warning, note, gotcha
 
 **Standards document**:
-The one committed file `factory.yaml` names, whose path prompt assembly tells every
+The one committed file `ergane.yaml` names, whose path prompt assembly tells every
 attempt to read and obey. Ergane's is its constitution.
 _Avoid_: style guide, docs
 
@@ -233,14 +286,16 @@ _Avoid_: error message, when referring to the underlying cause
   approved work.
 - An **Epic** contains one or more **Nodes**; a **Node** spends one or more **Attempts**
   up to its **Ladder**'s bound
-- A **Node** runs under exactly one **Persona**; a **Persona** may serve many nodes
-- An **Attempt** produces a **Verdict** only after its **Gates** pass — a red gate is
-  never judged
+- A **Node** names a **Persona**; its **Ladder** can select another persona for
+  repair, and each launch records the actual selection
+- Red **Gates** can produce a failed verification **Verdict** without calling the
+  **Judge**; a judge outcome is separate evidence
 - **Pending review** belongs to an exact **Review candidate**; a passed **Gate**
   alone is not a judge's PASS **Verdict**.
 - A **Work hold** can suspend a review candidate's continuation without ending
   its **Epic** or widening its **Mandate**.
-- A PASS **Verdict** begins a **Landing**; every terminal attempt is **Salvaged** first
+- A PASS **Verdict** can begin a **Landing** when the execution permits landing;
+  `halt_after_pass` stops before that phase
 - A **Merge-edge** guarantees the dependent's **Base pin** contains the predecessor's
   merge; a **Pass-edge** guarantees nothing about content
 - **Attested** and **Observed landings** are both landings; a spec may carry a mix, and
@@ -256,10 +311,10 @@ _Avoid_: error message, when referring to the underlying cause
 
 ## Example dialogue
 
-> **Operator:** "The tests passed; is the story approved?"
+> **Operator:** "The tests passed; did the judge approve the story?"
 >
-> **Factory:** "Its **Review candidate** is still in **Pending review** because
-> the judge is unavailable; a passed **Gate** is not independent approval."
+> **Factory:** "Read the recorded judge outcome and configured policy. A passed
+> **Gate** alone does not establish an affirmative judge decision."
 
 > **Operator:** "Is the batch another name for an epic?"
 >
@@ -273,14 +328,23 @@ _Avoid_: error message, when referring to the underlying cause
 > need a **Merge-edge** between them — otherwise the second one's **Base pin** won't
 > contain the first one's code and the **Landing** collides in the queue."
 >
-> **Operator:** "Fine. And 006's stories are landed, so the **Delta** gives me just those
-> two?"
+> **Operator:** "The spec is attested landed. Does that prove every story has an
+> attributed landing commit?"
 >
-> **Factory:** "No. 006's stories are **Attested** at best — they merged before the queue
-> existed, so no commit carries their attribution and there is no **Observed landing** to
-> subtract. The **Remainder** would re-emit all five."
+> **Factory:** "No. **Attested landing** and **Observed landing** are different
+> provenance. Read the per-story evidence and fingerprint on the intended branch."
 
 ## Flagged ambiguities
+
+- **"runner", "route", "runtime"** — executable, authentication and process
+  confinement are separate axes; choosing one does not establish the other two.
+- **"attempt" vs "launch"** — semantic ladder use, activity redelivery, judge
+  re-asks and repeated spec executions are different counters. Use recorded
+  invocation and execution identity rather than grouping on an ordinal alone.
+- **"attestation"** — frontmatter landing attestation and an attestation packet
+  are different objects. Neither a packet nor its digest grants approval.
+- **"manifest"** — new text uses `ergane.yaml`. The resolver retains
+  `factory.yaml` compatibility; historical records keep their original name.
 
 - **"batch" vs "epic"** — resolved during 0.7 planning: the approved selection and an
   individual spec execution are different objects; this vocabulary does not claim

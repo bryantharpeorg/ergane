@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 780" role="img" aria-labelledby="title desc">
+<title id="title">Bounded repair and human escalation</title><desc id="desc">Ordinary implementation attempts run with verification and failure feedback. The ordinary attempt budget is configurable; the inspected configuration uses two attempts. If configured, the closer persona is the next coding rung. Verification still applies. The debugger diagnoses and repairs, followed by verification. Unresolved work escalates for an operator decision, such as retry, park or stop where offered. Passing changes leave the ladder for landing. Infrastructure retries are separate from this semantic ladder.</desc>
+<defs>
+<marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber,#d6aa6d)"/></marker>
+<marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--green,#8ab59e)"/></marker>
+<marker id="red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--red,#e39986)"/></marker>
+<marker id="muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted,#9ba7a8)"/></marker>
+</defs>
+<style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:var(--text,#eeeae1)}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace} .edge{fill:none;stroke-width:1.8;stroke-linejoin:round}</style>
+<rect width="1100" height="780" rx="8" fill="var(--bg,#131718)"/>
+<text x="30" y="35" font-size="22" style="fill:var(--text,#eeeae1)" text-anchor="start">Bounded repair and human escalation</text>
+<text x="30" y="71" font-size="12" style="fill:var(--muted,#9ba7a8)" text-anchor="start" class="mono">SEMANTIC REPAIR / FEEDBACK CHANGES THE NEXT ATTEMPT</text>
+<rect x="45" y="105" width="560" height="100" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="62" y="134" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Ordinary implementation attempts</text>
+<text x="62" y="158" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Implement → verify → failure feedback → next attempt</text>
+<text x="62" y="178" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Bounded budget; current configuration: 2 ordinary attempts</text>
+<rect x="45" y="265" width="560" height="100" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="62" y="294" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Optional closer persona</text>
+<text x="62" y="318" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Another configured coding rung after ordinary attempts</text>
+<text x="62" y="338" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Still subject to verification; this rung can be absent</text>
+<rect x="45" y="425" width="560" height="100" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="62" y="454" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Debugger</text>
+<text x="62" y="478" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Diagnose the failure, attempt repair, then verify</text>
+<text x="62" y="498" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Carry the recorded failure evidence into the repair</text>
+<rect x="45" y="585" width="560" height="100" rx="6" fill="var(--panel,#1b2021)" stroke="var(--red,#e39986)"/>
+<text x="62" y="614" font-size="18" style="fill:var(--red,#e39986)" text-anchor="start">Human escalation</text>
+<text x="62" y="638" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Present the evidence and the available decision choices</text>
+<text x="62" y="658" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Retry, park, or stop where that escalation offers them</text>
+<path d="M 325 205 V 265" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)"/>
+<text x="337" y="240" font-size="13" style="fill:var(--amber,#d6aa6d)" text-anchor="start">budget exhausted</text>
+<path d="M 325 365 V 425" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)"/>
+<text x="337" y="400" font-size="13" style="fill:var(--amber,#d6aa6d)" text-anchor="start">unresolved / closer absent</text>
+<path d="M 325 525 V 585" class="edge" stroke="var(--red,#e39986)" marker-end="url(#red)"/>
+<text x="337" y="560" font-size="13" style="fill:var(--red,#e39986)" text-anchor="start">unresolved</text>
+<rect x="785" y="250" width="275" height="115" rx="6" fill="var(--panel,#1b2021)" stroke="var(--green,#8ab59e)"/>
+<text x="802" y="279" font-size="18" style="fill:var(--green,#8ab59e)" text-anchor="start">Landing path</text>
+<text x="802" y="303" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Passing changes proceed</text>
+<text x="802" y="323" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">to integration checks</text>
+<text x="802" y="343" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">and landing.</text>
+<path d="M 605 155 H 690 V 307 H 785" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#green)"/>
+<path d="M 605 315 H 690" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#green)"/>
+<path d="M 605 475 H 690 V 307" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#green)"/>
+<text x="704" y="218" font-size="13" style="fill:var(--green,#8ab59e)" text-anchor="start">verification</text>
+<text x="704" y="238" font-size="13" style="fill:var(--green,#8ab59e)" text-anchor="start">passes</text>
+<rect x="735" y="455" width="325" height="205" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="752" y="484" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Separate: infrastructure retry</text>
+<text x="752" y="508" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Recover an interrupted activity</text>
+<text x="752" y="528" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">according to retry policy.</text>
+<text x="752" y="548" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start"></text>
+<text x="752" y="568" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">This is not a stronger model,</text>
+<text x="752" y="588" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">a new persona, or another rung.</text>
+<text x="752" y="608" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Semantic repair is a workflow</text>
+<text x="752" y="628" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">decision about failed work.</text>
+<text x="30" y="739" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Landing has its own failure and recovery handling. A verification pass is evidence, not a production guarantee.</text>
+</svg>

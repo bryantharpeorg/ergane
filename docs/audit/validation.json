@@ -1,0 +1,95 @@
+{
+  "source_revision": "91213ff31f055e04372cbd5d7c43786312b3637a",
+  "review_date": "2026-09-26",
+  "status": "complete",
+  "branch": "codex/documentation-refresh-20260926",
+  "publication": "Validation recorded before commit and push; subsequent Git history records publication status",
+  "checks": [
+    {
+      "name": "Selected documentation, onboarding, release, instruction, skill-payload and related operational-reference tests",
+      "result": "passed",
+      "passed": 477,
+      "failed": 0,
+      "duration_seconds": 13.94,
+      "summary": "477 passed in 13.94s",
+      "files": [
+        "tests/test_documentation_reference.py",
+        "tests/test_readme.py",
+        "tests/test_operator_instructions.py",
+        "tests/test_claude_md.py",
+        "tests/test_page_holds_true.py",
+        "tests/test_onboarding_operational_docs.py",
+        "tests/test_onramp_exercise.py",
+        "tests/test_onramp_html.py",
+        "tests/test_codex_gateway_setup_docs.py",
+        "tests/test_agent_workflow_docs.py",
+        "tests/test_release_notes.py",
+        "tests/test_release_skill_payload.py",
+        "tests/test_158_us1_operator_read_skills.py",
+        "tests/test_198_us3_refinement_delivery.py",
+        "tests/test_087_us2_skills_install.py",
+        "tests/test_087_us3_skills_status.py",
+        "tests/test_087_us4_skills_teardown.py",
+        "tests/test_container_supervisor.py",
+        "tests/test_a_starved_schedule_is_not_running.py",
+        "tests/test_killed_node_leaves_a_resettable_epic.py"
+      ],
+      "command": "python -m pytest -q -o addopts= <the files listed above>"
+    },
+    {
+      "name": "Deterministic inventory/history, current-guide links and fenced command syntax",
+      "result": "passed",
+      "command": "python scripts/docs_audit.py",
+      "documents": 1049,
+      "source_surfaces": 248,
+      "structured_assets_and_aliases": 169,
+      "current_guides": 52,
+      "fenced_cli_examples": 59,
+      "errors": 0
+    },
+    {
+      "name": "Complete CLI parser reference parity",
+      "result": "passed",
+      "command": "python scripts/docs_cli_reference.py --check",
+      "leaf_commands": 61
+    },
+    {
+      "name": "Overview generation parity and source hashes",
+      "result": "passed",
+      "command": "python3 docs/engineering-overview/render.py --check",
+      "input_files": 12,
+      "generated_figures": 5,
+      "html_bytes": 122333
+    },
+    {
+      "name": "Pinned engineering-overview source references",
+      "result": "passed",
+      "method": "Resolve pinned repository paths and line endpoints locally at the declared source revision; no remote request",
+      "source_links": 51,
+      "errors": 0
+    },
+    {
+      "name": "Whitespace check",
+      "result": "passed",
+      "command": "git diff --check"
+    },
+    {
+      "name": "Protected source/history preservation",
+      "result": "passed",
+      "method": "git diff --name-only over factory, active instructions, standards, skills, specs, decisions, fixtures, runtime manifests, workflows, package metadata and lockfile returned empty"
+    },
+    {
+      "name": "Original checkout preservation",
+      "result": "passed",
+      "method": "Original checkout tracked dirty-file list matches the pre-implementation reading; work was written only in the isolated documentation worktree"
+    }
+  ],
+  "not_exercised": [
+    "Full runtime suite; this run selected documentation and relevant contract guards",
+    "Live dispatch, provider, Telegram, forge, capacity and on-ramp tiers",
+    "Deployment, upgrade, backup/restore and publication procedures",
+    "External URL availability and browser interaction tests"
+  ],
+  "instruction_amendments": "Proposals only; active instructions and constitution unchanged",
+  "scope_note": "Inventory is exhaustive structural coverage. Current guides received source-based semantic review; historical experiments were not rerun."
+}

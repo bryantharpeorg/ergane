@@ -12,6 +12,8 @@ ergane completion {bash|zsh}
 
 Prints the script to stdout. It installs nothing and writes to no rc file —
 where the script goes is your decision.
+The redirection examples below do write files; create their parent directories
+if absent and review any existing completion before replacing it.
 
 ## bash
 

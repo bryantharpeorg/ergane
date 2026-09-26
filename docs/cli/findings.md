@@ -13,13 +13,23 @@ ergane findings report  [--db PATH] --batch FILE
 ergane findings resolve [--db PATH] --key KEY --reason TEXT
 ergane findings promote [--db PATH] --slug DIR --specs-root DIR --target-repo PATH [--keys KEY...]
 ergane findings triage  [--db PATH] [--specs-root DIR] [--cold-days N] [--json] [--apply]
+ergane findings ingest --batch FILE [--rehearsal-db FILE]
+ergane findings ingest --batch FILE --db PATH --apply
 ```
 
-`--db` defaults to the resolved runtime root's `doctor.db` on every verb.
+`--db` normally defaults to the resolved runtime root's `doctor.db`. Historical
+ingest application requires an explicit `--db`.
 
 ---
 
 ## `ergane findings list`
+
+**Current side effect:** this verb opens a writable store and resolves promoted
+findings whose specs are declared landed before listing. It can create a missing
+store and update existing rows. Treat it as an action when operating under a
+read-only brief; the command name does not make it a pure observation.
+
+The following table is an illustrative historical output, not a live reading.
 
 ```
 KEY                                           SEV      STATUS         # AGE
@@ -47,9 +57,8 @@ large factor; treating "has a resolution" as resolved understates it, because
 came back, which is a stronger signal than a new `open` — the remedy was tried
 and did not hold.
 
-**A rising count during hard running is healthy.** Findings come from running
-things, not from reading them. A flat ledger through a heavy week means nobody
-was looking.
+Occurrence counts describe recorded observations, not an automatic reliability
+score. Avoid reporting the same observation again merely to refresh a summary.
 
 ---
 
@@ -122,6 +131,26 @@ declared fixed, folds the fragmented classes, and annotates the rest.
 Note also that a spec *naming* a finding in its `fixes:` is a declaration, not
 proof the defect is gone — triage takes the declaration at face value, so a
 sweep can close findings whose mechanism is still live.
+
+## `ergane findings ingest`
+
+Import historical observations with stable identity, separately from `report`,
+which records a current occurrence. `--batch FILE` is required. Without
+`--apply`, the command sanitizes the input and writes an analysis-only SQLite
+rehearsal, printing its path. `--rehearsal-db FILE` selects a new destination;
+an existing file is refused. Omitted, a temporary file is created and retained.
+Rehearsal leaves the operational findings store untouched, but it is a local
+file-writing operation.
+
+`--apply --db PATH` records historical observations in that explicit store.
+Repeating the same observation identity is idempotent; it does not manufacture
+recurrence. Review the rehearsal before separately authorizing application.
+See [historical evidence](../data-and-evidence.md) and the packaged
+`findings-ingest` skill for batch preparation and identity rules.
+
+`report`, `resolve` and `promote` also use the writable-store wrapper that settles
+promoted findings before their requested action. Triage's preview uses its own
+read-only connection; its `--apply` acts only on the classification it reports.
 
 ## See also
 

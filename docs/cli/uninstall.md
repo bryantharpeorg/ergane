@@ -41,9 +41,11 @@ is no reason not to.
 discarding your gateway credentials, and conflating the two would make
 reinstalling an interview instead of a no-op.
 
-**Repository files are kept.** `ergane.yaml`, the `.gitignore` line and
-`.ergane/` are committed content in someone's repository; removing them is git
-work, done deliberately. See [`ergane repo forget`](repo.md).
+**Repository scaffolding is kept.** `ergane.yaml`, the `.gitignore` line and
+repository runtime directories are not removed merely by forgetting their
+registration. Runtime stores are local evidence, not generally committed
+content. Inspect the preview's selected state scope and see
+[`ergane repo forget`](repo.md) before any cleanup.
 
 **Git refs are counted and named, not removed**, unless `--scrub-refs`. Node
 branches and `refs/salvage/` refs are where unlanded work survives an epic that
@@ -62,8 +64,7 @@ skill entries were kept.
 ## Export before you forget
 
 If any repository's engine-side history matters — findings, usage, escalations —
-export it first. Those records are engine-side, not repository-side, and
-teardown discards them:
+export it before teardown can remove their selected state directories:
 
 ```bash
 ergane repo forget <slug> --export /path/outside/the/runtime/root

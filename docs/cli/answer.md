@@ -38,8 +38,9 @@ reformatted or interpreted on the way. Write it as an instruction to the agent
 that will read it, including whatever context the agent lacks — it can see its
 own worktree and its brief, and not your terminal.
 
-An unanswered question dead-waits its window and then pages you anyway, so
-answering is cheaper than ignoring.
+Answering sends a workflow signal and changes the pending question's state.
+An unanswered question expires according to the workflow's timer; expiry can
+consume an attempt and resume the ladder. It does not guarantee another page.
 
 ## See also
 

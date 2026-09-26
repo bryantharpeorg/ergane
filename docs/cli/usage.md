@@ -11,12 +11,15 @@ ergane usage --by DIMENSION [--db PATH] [--epic EPIC] [--since DAY] [--json]
 | flag | default | meaning |
 | --- | --- | --- |
 | `--by` | **required** | rollup dimension: `persona`, `epic`, `spec-ref`, `attempt`, `node` |
-| `--db` | `$ERGANE_LEDGER_PATH`, else `.factory/ledger.db` | ledger file |
+| `--db` | `$ERGANE_LEDGER_PATH`, legacy `$FACTORY_LEDGER_PATH`, else `.factory/ledger.db` | ledger file; pass the actual worker store path when its resolved root differs |
 | `--epic` | all | restrict to one epic |
 | `--since` | all | only attempts torn down on or after this day (UTC) |
 | `--json` | | emit the machine-readable document instead of the table |
 
 ## The table
+
+The following historical figures illustrate the format; they are not current
+usage, prices, or proof of a cash bill.
 
 ```
 by epic | epic: all | since: all
@@ -58,10 +61,14 @@ others, which attempt was it".
 **Tokens are the effort signal; dollars are downstream of a price sheet.** A
 route change moves `SPEND_USD` without any work changing, so a spend comparison
 across a period that spans a model or route change compares two different
-things. Token columns compare cleanly.
+things. Compare measured tokens alongside model, tokenizer, task mix and coverage;
+they are not a model-independent measure of equivalent work.
 
 **Subscription usage comes from structured runner telemetry.** Claude and Codex
-attempts record measured tokens after their sessions are archived. `SPEND_USD`
+attempts record measured tokens from their own retained evidence. Claude uses
+archived session telemetry; Codex reads the current attempt's JSONL archive,
+not a scan for a nearby rollout. See [data and evidence](../data-and-evidence.md)
+for the identity and source contracts. `SPEND_USD`
 is unknown (`-`), not zero: the factory does not allocate monthly subscription
 charges to individual attempts. Claude input totals include reported cache-read
 and cache-write tokens; Codex input totals already include cached input. Codex
@@ -89,6 +96,10 @@ continues to report proxy cost only, explicitly labelled as an estimate.
 Historical recovery is separate: `python -m factory.usage.reconcile` creates a
 read-only preview from a reviewed export of daily gateway totals. It never
 updates the ledger. Do not estimate missing tokens by dividing dollars by rates.
+
+A missing/unreadable ledger exits 3 without creating one. In declared direct
+mode the command reports attribution unavailable (a JSON `error` member with
+`--json`) and exits 0. Neither result is a zero-cost measurement.
 
 ## See also
 

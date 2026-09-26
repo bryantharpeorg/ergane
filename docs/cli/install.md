@@ -6,6 +6,12 @@ Interview the operator for the five control-plane subsystems, write
 `~/.config/ergane/config.toml`, and verify what was written. Re-running loads
 the existing file as defaults, so it is safe to run again to change one answer.
 
+The [configuration reference](../configuration.md) covers the schema, precedence
+and when changes take effect. An interview can rewrite comments and formatting;
+it can also change persona choices, install supervision or reconcile a container
+project when those steps are selected. Read each reported step. Configuration
+success alone does not establish a working engine.
+
 ```
 ergane install [--engine WHERE] [--target-repo PATH] [--lock-timeout SECONDS]
 ergane install --verify
@@ -18,7 +24,7 @@ ergane install --non-interactive
 | flag | default | meaning |
 | --- | --- | --- |
 | `--verify` | | skip the interview: probe the declared subsystems and report one finding per check |
-| `--engine` | asked | where the engine runs: `container`, `systemd` or `none` |
+| `--engine` | asked | parser choices `container`, `systemd`, `none`; supported deployment uses native `systemd`, while `container` is experimental |
 | `--requirements` | | print the model aliases and key-management endpoints the gateway must serve |
 | `--scan` | | read-only discovery: list reachable LLM endpoints and their capabilities |
 | `--address` | loopback candidates | probe this address instead of the defaults |
@@ -31,9 +37,11 @@ ergane install --non-interactive
 
 **Interview** (no flags) — asks, writes, verifies.
 
-**`--verify`** — probes what is already declared and reports one finding per
-check. This is the command for "is my control plane actually up", and it is the
-one to run after changing anything upstream of Ergane.
+**`--verify`** — probes what is declared and reports findings. These are live
+checks and can exercise configured services, including gateway key lifecycle;
+this is not an offline dry run. Use after an authorized configuration change.
+The verification noun returns 1 when its probe battery fails, including a
+failed service probe; its detailed findings explain which dependency failed.
 
 **`--requirements`** — prints what the gateway must serve: the model aliases and
 the key-management endpoints. Read this *before* configuring a gateway rather

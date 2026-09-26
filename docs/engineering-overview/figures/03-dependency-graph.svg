@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 570" role="img" aria-labelledby="title desc">
+<title id="title">Dependencies determine what can run together</title><desc id="desc">Illustrative four-node work graph. Story A supplies shared code and must merge before either B or C starts. B and C may run in parallel subject to available capacity. Story D requires C to be merged and B to have passed verification. Solid edges mean merge prerequisites and dashed edges mean verification prerequisites; a verification edge does not provide source code.</desc>
+<defs>
+<marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber,#d6aa6d)"/></marker>
+<marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--green,#8ab59e)"/></marker>
+<marker id="red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--red,#e39986)"/></marker>
+<marker id="muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted,#9ba7a8)"/></marker>
+</defs>
+<style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:var(--text,#eeeae1)}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace} .edge{fill:none;stroke-width:1.8;stroke-linejoin:round}</style>
+<rect width="1100" height="570" rx="8" fill="var(--bg,#131718)"/>
+<text x="30" y="35" font-size="22" style="fill:var(--text,#eeeae1)" text-anchor="start">Dependencies determine what can run together</text>
+<text x="30" y="69" font-size="12" style="fill:var(--muted,#9ba7a8)" text-anchor="start" class="mono">ILLUSTRATIVE GRAPH / NO PROJECT OR RECORDED RUN</text>
+<rect x="40" y="220" width="220" height="110" rx="6" fill="var(--panel,#1b2021)" stroke="var(--green,#8ab59e)"/>
+<text x="57" y="249" font-size="18" style="fill:var(--green,#8ab59e)" text-anchor="start">A · shared contract</text>
+<text x="57" y="273" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Define a reusable interface</text>
+<text x="57" y="293" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Land the common code</text>
+<rect x="415" y="120" width="245" height="110" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="432" y="149" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">B · independent check</text>
+<text x="432" y="173" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Validate behavior</text>
+<text x="432" y="193" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Can run alongside C</text>
+<rect x="415" y="325" width="245" height="110" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="432" y="354" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">C · implementation</text>
+<text x="432" y="378" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Use the shared contract</text>
+<text x="432" y="398" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Can run alongside B</text>
+<rect x="825" y="220" width="235" height="110" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="842" y="249" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">D · integrate</text>
+<text x="842" y="273" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Needs C’s landed code</text>
+<text x="842" y="293" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">and B’s passing result</text>
+<path d="M 260 252 H 335 V 175 H 415" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#green)"/>
+<path d="M 260 297 H 335 V 380 H 415" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#green)"/>
+<path d="M 660 175 H 750 V 252 H 825" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)" stroke-dasharray="7 5"/>
+<path d="M 660 380 H 750 V 298 H 825" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#green)"/>
+<text x="280" y="205" font-size="12" style="fill:var(--green,#8ab59e)" text-anchor="start" class="mono">merged</text>
+<text x="280" y="353" font-size="12" style="fill:var(--green,#8ab59e)" text-anchor="start" class="mono">merged</text>
+<text x="716" y="153" font-size="12" style="fill:var(--amber,#d6aa6d)" text-anchor="start" class="mono">verified</text>
+<text x="716" y="414" font-size="12" style="fill:var(--green,#8ab59e)" text-anchor="start" class="mono">merged</text>
+<path d="M 40 477 H 105" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#green)"/>
+<text x="118" y="482" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Merge dependency</text>
+<path d="M 360 477 H 425" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)" stroke-dasharray="7 5"/>
+<text x="438" y="482" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Verification dependency</text>
+<text x="30" y="527" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Eligible work still needs a free execution slot. A passing dependency does not supply its unmerged code.</text>
+</svg>

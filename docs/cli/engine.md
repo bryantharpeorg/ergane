@@ -2,9 +2,11 @@
 
 > manage the engine container
 
-Commands for the container-tier engine — the alternative to the systemd units
-[`ergane worker`](worker.md) installs. Which tier a host runs is chosen at
-[`ergane install`](install.md) time via `--engine`.
+Commands retained for the experimental container engine. The current supported
+deployment is the native systemd worker from a source checkout; a package-only
+install does not provide a supported engine deployment. Parser availability of
+`--engine container` does not qualify this path for a release. See
+[release support](../release-process.md) and the [container guide](../container.md).
 
 ```
 ergane engine upgrade [--force]

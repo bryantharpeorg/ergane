@@ -22,6 +22,10 @@ so a new probe runs the moment it exists and there is no list to update.
 
 ## Reading the result
 
+Exit 3 means a service-dependent probe could not run. Exit 1 means an unexpected
+probe error or a newly recorded critical finding. Other recorded findings can
+coexist with exit 0; the exit code alone is not a clean-health certificate.
+
 The findings a run produces are the answer, and they are read with
 [`ergane findings list`](findings.md) rather than from `doctor`'s own output.
 The two commands share a store: `doctor` writes, `findings` reads and manages.
@@ -30,6 +34,10 @@ A probe that fires on something already in the ledger records a **recurrence**
 against the same key rather than a new finding. That count is what later makes
 "this has happened repeatedly" a fact, so running `doctor` regularly is what
 gives the ledger its resolution.
+
+The store-opening path also resolves promoted findings whose specs declare
+landed state. Running doctor therefore requires mutation intent even if every
+probe happens to pass.
 
 ## When to run it
 

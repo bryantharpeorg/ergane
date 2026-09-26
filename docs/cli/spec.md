@@ -96,6 +96,12 @@ dispatch from.
 | `--delta` | | derive only the work that remains against the landed baseline |
 | `--json` | | print the compiled graph as JSON instead of the artifact path |
 
+With `--json` alone, derive prints a document with a `graph` member and writes
+no artifact. Adding `-o FILE` explicitly requests a write and adds `artifact`
+to the JSON. Without `--json`, derive writes the default or selected file and
+prints its path. Delta output also carries provenance. These rules differ from
+`build ship --json`, which still writes the graph and can dispatch it.
+
 `--delta` is what you want for a partially-landed spec: it reads the landing
 baseline and emits only the stories still outstanding.
 
@@ -163,3 +169,4 @@ claim; this command reads the branch, which is the fact.
   then pauses for confirmation before dispatching
 - [`ergane status`](status.md) — the corpus plus everything running
 - [`ergane roadmap`](roadmap.md) — dispatches ready specs without a `build start`
+- [Spec authoring](../spec-authoring.md) — frontmatter, story/task slices, work graphs and refinement records

@@ -26,7 +26,10 @@ ergane worker migrate
 runs at unit start and its output becomes the unit's environment, so nothing
 secret is written into a file systemd will happily print.
 
-Uninstall removes exactly what install wrote.
+Install generates the versioned worker template and supporting units; it does
+not by itself deploy a worker revision. In managed Temporal mode it also
+declares the local server unit. The report names written/kept artifacts and
+refusals. Uninstall uses recorded ownership to decide what it may remove.
 
 The slice matters more than it looks: bounding memory and tasks, and taking the
 whole process tree down together, is what stops a runaway agent or an orphaned
@@ -36,7 +39,9 @@ test server from taking the host with it.
 
 ## `ergane worker uninstall`
 
-Remove exactly what `install` wrote. Nothing else.
+Remove unchanged artifacts owned by installation. Modified or unclaimed paths
+are preserved and reported. Read the complete report; exit 0 alone does not
+mean every path was removed.
 
 ---
 
@@ -59,7 +64,8 @@ version separately.
 revision deploys that committed snapshot, not local uncommitted changes. Preserve
 unrelated work; do not clean a checkout merely to make deployment succeed.
 This native deployment path requires a Git checkout; an installed wheel alone
-has no commit to freeze. Use an operator checkout or the container engine.
+has no commit to freeze. Use an operator checkout for supported deployment;
+the container engine remains experimental.
 
 ### Why the worker version matters
 

@@ -14,8 +14,9 @@ ergane roadmap promote <specs-root> --spec DIR
 ergane roadmap unpark  <specs-root> --spec DIR
 ```
 
-Every verb takes the specs root as its positional argument, because that is what
-identifies the roadmap — one roadmap per corpus.
+Every verb takes the specs root as its positional argument. Discovery resolves
+the workflow or owning schedule for that corpus; read the reported identity,
+especially when a host has more than one target.
 
 ---
 
@@ -43,6 +44,11 @@ rescanning at that interval and stays up.
 The two concurrency dials multiply. `--max-concurrent-epics 2` with
 `--max-concurrent-nodes 2` is four agents, not two.
 
+Start performs preflight and creates a workflow, printing its id. It does not
+wait for completion or ask for confirmation. A manual start is distinct from
+the recurring schedule reconciled by `init`; inspect the existing owner before
+starting another scheduler.
+
 ---
 
 ## `ergane roadmap status`
@@ -51,30 +57,41 @@ The roadmap's disposition: whether the schedule is running, which run is
 current, when the next tick fires, whether dispatch is running or paused, what
 is running, and what is parked.
 
-**A degraded surface worth knowing about:** this verb resolves the newest
-roadmap run for the corpus regardless of whether that run failed, so one failed
-run can break the answer until it ages out of the retention window. When it
-reports something implausible, check Temporal's Web UI before believing it.
+The command resolves the schedule/run that owns this corpus and queries it.
+An unqueryable or failing workflow task is a degraded reading, not an empty
+roadmap. Read its named failure and inspect the recorded run before considering
+any repair.
 
-`--json` prints the query result verbatim.
+`--json` prints the query result, without the surrounding schedule disposition;
+use `ergane status --json` for the joined view. If a schedule has not started
+a run, this command currently emits a human "no run has started yet" message
+even with `--json`.
 
 ---
 
 ## `ergane roadmap pause` / `resume`
 
-Stop and start dispatch. Paused, the schedule still ticks and the roadmap still
-observes; it just does not start anything new. Epics already running are
-unaffected.
+Stop and start dispatch at its discovered owner. For a schedule-owned roadmap,
+pause stops further scheduled runs and resume permits the next tick. For a
+workflow-owned roadmap, the command signals that workflow's dispatch loop.
+Already-running child epics are unaffected. If only an unowned run can be found,
+the command warns that a later schedule tick could start a fresh run.
 
 Whether a pause is deliberate is not something the tool can tell you. When you
 find dispatch paused and do not know why, find out before resuming — that is a
 decision someone made.
 
+Signal verbs normally return silently on success. A successful send does not
+prove a new tick or child dispatch has occurred; inspect status afterward.
+
 ---
 
 ## `ergane roadmap promote <specs-root> --spec DIR`
 
-Move one spec to the front of what the roadmap will take next.
+Signal that a draft spec should be treated as ready by this roadmap. This does
+not edit its frontmatter or bypass dependencies/preflight, and it does not grant
+queue priority over other ready specs. It can make work dispatchable, so it is
+an execution decision rather than a status annotation.
 
 ---
 

@@ -1,60 +1,57 @@
 # `ergane init`
 
-> join a git repository to Ergane
+Join a repository: write or preserve its declarations, register its path, and
+reconcile the associated roadmap schedule when prerequisites permit.
 
-Interview the operator and write the Ergane declarations into the repository:
-`ergane.yaml`, a `.gitignore` entry, and `.ergane/`.
-
-```
+```text
 ergane init [<path>] [--check] [--wire] [--non-interactive]
 ```
 
-| argument | default | meaning |
+| Argument | Default | Meaning |
 | --- | --- | --- |
-| `<path>` | `.` | path inside the repository to initialise |
-| `--check` | | judge this repository's readiness and exit; **writes nothing** |
-| `--wire` | | also wire the repository's GitHub side to match the declarations |
-| `--non-interactive` | | use documented defaults for every question; fields with no safe default cause a refusal |
+| `<path>` | `.` | path inside the repository to initialize |
+| `--check` | false | inspect readiness without writing |
+| `--wire` | false | also configure GitHub landing rules and scaffold their workflow |
+| `--non-interactive` | false | use safe defaults; refuse answers requiring explicit consent |
 
-## It commits nothing
+When implicit upward discovery finds a repository above the invocation
+directory, interactive init asks before enrolling it. Non-interactive init
+refuses that ambiguity; pass the repository root explicitly.
 
-`init` writes files into your working tree and stops. Reviewing and committing
-them is your git work — which is the point, because `ergane.yaml` is the
-repository's committed statement of how it is built, and a tool that committed
-it on your behalf would be writing that statement for you.
+## Effects and output
 
-## `--check` first
+Initialization can write `ergane.yaml`, `.gitignore`, `.ergane/`, a missing
+standards document and the specs directory. A valid existing manifest is offered
+for preservation; rewriting a manifest does not preserve its comments/layout.
+The command also records the repository in the engine registry, reconciles its
+roadmap schedule, and, where an experimental container project exists,
+regenerates its mounts and reconciles it. These are effects of ordinary init,
+not only `--wire`.
 
-Read-only. It judges readiness and exits, which is the cheapest way to find out
-what a repository is missing before anything is written.
+It prints what was kept/written, registration, schedule and wiring dispositions,
+suggested git commands, and readiness. **It commits nothing.** Registration does
+not wait for a commit, but dispatch must see the committed declarations in the
+target tree. A successful scaffold/registration can exit 0 with a failing final
+readiness report; inspect the report or run `--check` for the readiness exit code.
 
-## `--wire`
+## Check and wire
 
-Wires the GitHub side to match what the declarations say:
+`--check` reads repository and service readiness; it creates no scaffold,
+registry entry or schedule. It is read-only, but can contact services.
 
-- enables the merge queue on the declared landing branch
-- requires one check per declared gate
-- scaffolds the workflow that produces those checks
+`--wire` writes the CI workflow and configures GitHub's merge queue/protection
+for the declared landing branch. Required checks match queue-bound gates;
+manifest v2 `boundary_only_gates` are intentionally excluded from that set.
+This changes shared infrastructure. The merge-group check tests the speculative
+merge; a green pull-request check alone does not establish it.
 
-The merge queue is not a preference here. The gate that decides whether work
-lands is the **merge-group build**, which tests the speculative merge; a pull
-request's own green check tests the branch, and those are different trees. A
-repository without a merge queue has no such gate.
-
-## `--non-interactive`
-
-Answers every question with its documented default. A field with no safe default
-is a **refusal**, not a guess — which makes this usable in a script without it
-quietly inventing a landing branch.
-
-## After it
-
-The repository is not yet registered until its manifest is committed;
-[`ergane repo list`](repo.md) reports the manifest's status, and
-[`ergane repo rebuild`](repo.md) adopts it.
+`init` names partial failures instead of undoing successful earlier steps. Fix
+the reported prerequisite and re-run deliberately; registry rebuild is for
+recovering stale registry paths, not an extra registration step after every init.
 
 ## See also
 
-- [`ergane repo onboard`](repo.md) — judge a repository before joining it
-- [`ergane install`](install.md) — the control plane, which is a host concern rather than a repository one
-- [`ergane repo forget`](repo.md) — the reverse
+- [Configuration](../configuration.md) — manifests, standards, schedules and precedence
+- [`repo onboard`](repo.md) — read-only target fitness assessment
+- [`install`](install.md) — host control-plane setup
+- [`repo forget`](repo.md) — remove registration and schedule

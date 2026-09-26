@@ -20,8 +20,8 @@ no open escalations
 
 ## What an escalation is
 
-A node has exhausted its retry ladder and the workflow has stopped to ask a
-human which way to go. It offers a **fixed set of choices** — that is the
+A workflow is asking a human which way to go, for example after a verification,
+landing or infrastructure failure. It offers a **fixed set of choices** — that is the
 difference from an operator *question*, which takes free text and is answered
 with [`ergane build answer`](build.md) or [`ergane answer`](answer.md).
 
@@ -49,6 +49,17 @@ The set of choices an escalation offers is itself information — it is the
 workflow telling you what it still has budget for. A retry that is *not* offered
 is a retry the ladder cannot afford, and choosing to end a node is a different
 decision when there was a retry available than when there was not.
+
+| Choice, when offered | Effect |
+| --- | --- |
+| `RETRY` | grant the retry supported by this escalation's remaining budget |
+| `KILL` | end this node while leaving other epic work eligible |
+| `PAUSE_EPIC` | end/park the affected node and pause new epic dispatch |
+| `KILL_EPIC` | end the epic, including its other work |
+
+Only the actual offered set is valid. Expiry action and deadline belong to the
+specific request; infrastructure/authentication pages can default to pause
+rather than kill. Do not assume every page has the same timeout or outcome.
 
 Read the real clock before pressing anything with a deadline on it. An
 escalation's remaining window is measured from when it opened, not from when you

@@ -9,7 +9,7 @@ Two pieces:
 
 | | what it does | cost |
 | --- | --- | --- |
-| `scripts/gate-commit [sha]` | runs the declared gate against one commit in a scratch worktree, records the pass | ~6 min |
+| `scripts/gate-commit [sha]` | runs its selected legacy-manifest gate against one commit in a scratch worktree, records the pass | suite-dependent |
 | `scripts/hooks/pre-push` | refuses a push to a guarded branch unless that exact sha was recorded | instant |
 
 ## Install
@@ -25,7 +25,7 @@ Local to this clone, reversible with `git config --unset core.hooksPath`. It doe
 ## Use
 
 ```bash
-scripts/gate-commit          # gate HEAD, ~6 minutes
+scripts/gate-commit          # gate HEAD; review the manifest caveat below
 git push origin ergane-buildout
 ```
 
@@ -67,8 +67,15 @@ to test the commit itself, so `gate-commit` checks the sha out into a throwaway
 worktree where nothing staged, unstaged, stashed or untracked can reach the
 verdict.
 
-The gate command is read out of `factory.yaml` rather than hardcoded, so it
-cannot drift from what dispatched nodes are held to.
+**Current compatibility limitation:** this script still reads `factory.yaml`
+directly, while dispatch prefers `ergane.yaml`. Both files exist at the reviewed
+buildout revision and can disagree. The script's recorded pass is therefore
+evidence for the command it printed, not proof that it ran the active manifest's
+gate. Inspect both declarations and the printed command before relying on a
+receipt. A source change to the helper is separate work; the documentation
+refresh does not alter its execution. See [development](../../docs/development.md)
+for direct test and merge-group validation. Historical timings below describe
+the original incident, not a current gate-duration guarantee.
 
 ## Override
 

@@ -21,6 +21,8 @@ Judge a repository's fitness as a target and report a profile. `--json` emits
 the machine-readable version.
 
 Read-only. Use it before `init` to find out what a repository is missing.
+It checks target configuration and live forge facts; it does not register the
+repository, create a schedule or wire GitHub. Use `init` for enrollment.
 
 ---
 
@@ -43,8 +45,8 @@ no repos are registered; run `ergane init` inside a repository to join one
 ## `ergane repo rebuild [<repo-path>...]`
 
 Adopt the repository paths given, prune entries whose repositories are gone, and
-leave live entries untouched. Safe to run at any time — the registry is a cache,
-so rebuilding it cannot lose anything that is not recoverable from the manifests.
+leave live entries untouched. This writes the registry cache; check the paths
+before running it. It does not reconstruct workflow history or evidence stores.
 
 Each path given must carry a committed manifest.
 
@@ -64,14 +66,17 @@ registry entry.
 | `--export DIR` | **first** write this repository's engine-side records — findings, usage, escalations — into `DIR` as one JSONL file per store plus a markdown digest |
 | `--lock-timeout` | seconds to wait for the registry lock (default 30) |
 
-**The repository's own files are left exactly as they are** — the manifest, the
-`.gitignore` line and `.ergane/`. Removing those is your git work, deliberately,
-because they are committed content and this command does not write to anyone's
-history.
+The manifest and `.gitignore` remain unchanged. Without `--clean-runtime`, the
+runtime directory is also untouched. With that flag, only the runtime root
+derived from the registered repository path is emptied; a different host root
+selected by an environment override is reported and left alone. This command
+does not commit or rewrite git history.
 
-**`--export` runs first and is the reason to reach for it.** Findings, usage and
-escalations are engine-side; forgetting a repository discards its history unless
-it is exported. `DIR` must lie outside the runtime root, for the obvious reason.
+The schedule is removed before export; export precedes registry removal and any
+runtime cleaning. Without `--clean-runtime`, forgetting registration does not
+itself delete retained stores. Export evidence before cleanup or wider host
+teardown. `DIR` must lie outside the selected runtime root. A failed later step
+does not restore the schedule already removed; read the reported outcome.
 
 ---
 

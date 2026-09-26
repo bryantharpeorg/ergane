@@ -1,0 +1,19 @@
+{
+  "source_revision": "91213ff31",
+  "reviewed": "26 September 2026",
+  "inputs": {
+    "engineering-overview.md": "5b796a026c191910b43a2480e969d0b33d6bf80edea9a924bdae800ad842f337",
+    "engineering-overview/ergane-logo.svg": "6f1165d3adf7256aa8df9aead132a7577145a5d4e3d339ef847b4fd3d439fb96",
+    "engineering-overview/ergane-owl.svg": "a40e9e558ddcb9d2c8e18345e8808fe96a134e84e5dbb1fdd171bd28c0e93ed8",
+    "engineering-overview/figures/01-idea-to-production.svg": "31faa52a5e76e5614610f3fd583e13bb18442c369ad7e4bb47b22c967efc1152",
+    "engineering-overview/figures/02-temporal-topology.svg": "cf1f47fc223b1f812b396e35fb2b55670770ea0f936602cf1c5f3b136e2f52ac",
+    "engineering-overview/figures/03-dependency-graph.svg": "fbe2b95fc2632b2a5658715ed2dbb92e500b2a62e3154e8686f7e9b2f6e3f7ed",
+    "engineering-overview/figures/04-repair-ladder.svg": "47236c4f62862753eaf43108cedc12996aef313a715389a566aeca9e3e4dee4d",
+    "engineering-overview/figures/05-worker-recovery.svg": "10f355d1cbbbfbff56f232b66d97b4d25c3a33dde57fb2194ff6f118f537a015",
+    "engineering-overview/figures/render_figures.py": "6657ba73021db555df4690edfa5fff44c0f034f0120068006a74d215274fb240",
+    "engineering-overview/overview.css": "b5e838d5c64faa5a54df805d9f237c6eef06df69b85f85afc0888884970753dd",
+    "engineering-overview/overview.js": "750cb4646e02b363b01ec31fc1aba0e2900971926826dd6039528dc173a522ce",
+    "engineering-overview/render.py": "7af4573b68e5de3c8ff49a94a916465973c65a3c158183b66f49ca2543287c6b"
+  },
+  "output_sha256": "eda71990a863925b49f1cb11db5dd823b967f9fbc33549158e968f8c5c3b7866"
+}

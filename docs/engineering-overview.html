@@ -1,0 +1,904 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="description" content="How Ergane carries ideas through reviewed specifications, agent implementation, verification and integration—with a technical examination of Temporal's role.">
+<title>Ergane · From idea to production software</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0nMS4wJyBlbmNvZGluZz0ndXRmLTgnPz4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDE2IDE2IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IkVyZ2FuZSBvd2wgZm9yIHNtYWxsIHNpemVzIj4KPHRpdGxlPkVyZ2FuZSBvd2wgZm9yIHNtYWxsIHNpemVzPC90aXRsZT48cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGZpbGw9InJnYig4My45MjE1NjklLCA2Ni42NjY2NjclLCA0Mi43NDUwOTglKSIgZmlsbC1vcGFjaXR5PSIxIiBkPSJNIDIuMTAxNTYyIDQuMTAxNTYyIEMgMy4zMDA3ODEgMi4xOTkyMTkgNS4zMDA3ODEgMSA4IDEgQyAxMC42OTkyMTkgMSAxMi42OTkyMTkgMi4xOTkyMTkgMTMuODk4NDM4IDQuMTAxNTYyIEMgMTEuNSAzLjE5OTIxOSA5LjMwMDc4MSA0Ljg5ODQzOCA5IDYuNjk5MjE5IEMgMTAuMzk4NDM4IDQuNSAxMi42OTkyMTkgMy44OTg0MzggMTUgNS41IEwgMTMuNSA1LjM5ODQzOCBDIDE1LjUgNy42OTkyMTkgMTUuMzAwNzgxIDEwLjY5OTIxOSAxMy41IDEyLjUgQyAxMiAxNCA5LjY5OTIxOSAxMy44OTg0MzggOCAxNSBDIDYuMzAwNzgxIDEzLjg5ODQzOCA0IDE0IDIuNSAxMi41IEMgMC42OTkyMTkgMTAuNjk5MjE5IDAuNSA3LjY5OTIxOSAyLjUgNS4zOTg0MzggTCAxIDUuNSBDIDMuMzAwNzgxIDMuODk4NDM4IDUuNjAxNTYyIDQuNSA3IDYuNjk5MjE5IEMgNi42OTkyMTkgNC44OTg0MzggNC41IDMuMTk5MjE5IDIuMTAxNTYyIDQuMTAxNTYyIFogTSA3IDggQyA3IDYuNzg1MTU2IDYuMDE1NjI1IDUuODAwNzgxIDQuODAwNzgxIDUuODAwNzgxIEMgMy41ODU5MzggNS44MDA3ODEgMi42MDE1NjIgNi43ODUxNTYgMi42MDE1NjIgOCBDIDIuNjAxNTYyIDkuMjE0ODQ0IDMuNTg1OTM4IDEwLjE5OTIxOSA0LjgwMDc4MSAxMC4xOTkyMTkgQyA2LjAxNTYyNSAxMC4xOTkyMTkgNyA5LjIxNDg0NCA3IDggWiBNIDEzLjM5ODQzOCA4IEMgMTMuMzk4NDM4IDYuNzg1MTU2IDEyLjQxNDA2MiA1LjgwMDc4MSAxMS4xOTkyMTkgNS44MDA3ODEgQyA5Ljk4NDM3NSA1LjgwMDc4MSA5IDYuNzg1MTU2IDkgOCBDIDkgOS4yMTQ4NDQgOS45ODQzNzUgMTAuMTk5MjE5IDExLjE5OTIxOSAxMC4xOTkyMTkgQyAxMi40MTQwNjIgMTAuMTk5MjE5IDEzLjM5ODQzOCA5LjIxNDg0NCAxMy4zOTg0MzggOCBaIE0gOCA5IEwgOS4zMDA3ODEgMTAuMTAxNTYyIEwgOCAxMi42OTkyMTkgTCA2LjY5OTIxOSAxMC4xMDE1NjIgWiBNIDggOSAiIC8+CjxwYXRoIGZpbGwtcnVsZT0ibm9uemVybyIgZmlsbD0icmdiKDgzLjkyMTU2OSUsIDY2LjY2NjY2NyUsIDQyLjc0NTA5OCUpIiBmaWxsLW9wYWNpdHk9IjEiIGQ9Ik0gNS44MDA3ODEgOCBDIDUuODAwNzgxIDguNTUwNzgxIDUuMzUxNTYyIDkgNC44MDA3ODEgOSBDIDQuMjQ2MDk0IDkgMy44MDA3ODEgOC41NTA3ODEgMy44MDA3ODEgOCBDIDMuODAwNzgxIDcuNDQ5MjE5IDQuMjQ2MDk0IDcgNC44MDA3ODEgNyBDIDUuMzUxNTYyIDcgNS44MDA3ODEgNy40NDkyMTkgNS44MDA3ODEgOCBaIE0gMTIuMTk5MjE5IDggQyAxMi4xOTkyMTkgOC41NTA3ODEgMTEuNzUzOTA2IDkgMTEuMTk5MjE5IDkgQyAxMC42NDg0MzggOSAxMC4xOTkyMTkgOC41NTA3ODEgMTAuMTk5MjE5IDggQyAxMC4xOTkyMTkgNy40NDkyMTkgMTAuNjQ4NDM4IDcgMTEuMTk5MjE5IDcgQyAxMS43NTM5MDYgNyAxMi4xOTkyMTkgNy40NDkyMTkgMTIuMTk5MjE5IDggWiBNIDEyLjE5OTIxOSA4ICIgLz4KPC9zdmc+">
+<script>try{const t=localStorage.getItem('ergane-overview-theme');document.documentElement.dataset.theme=t==='light'||t==='dark'?t:matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}catch{document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'}</script>
+<style>/* Palette, typography and branding follow the Ergane operator dashboard. */
+:root {
+  color-scheme: dark;
+  --bg:#131718; --panel:#1b2021; --deep:#161b1c; --line:#303738;
+  --text:#eeeae1; --muted:#9ba7a8; --faint:#788788;
+  --amber:#d6aa6d; --green:#8ab59e; --red:#e39986;
+  --brand-owl:#d6aa6d; --brand-word:#f5efe5;
+  --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+  --sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg:#f4f1eb; --panel:#fffdf9; --deep:#ebe7de; --line:#d8d0c1;
+  --text:#252b2c; --muted:#596767; --faint:#64716e;
+  --amber:#815523; --green:#35664d; --red:#9b4939;
+  --brand-owl:#946c3d; --brand-word:#302820;
+}
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; scroll-padding-top:105px; }
+body { margin:0; background:var(--bg); color:var(--text); font:17px/1.75 var(--sans); }
+a { color:var(--amber); text-decoration-thickness:1px; text-underline-offset:3px; }
+a:hover { text-decoration-thickness:2px; }
+button,summary { -webkit-tap-highlight-color:transparent; }
+button { font:inherit; cursor:pointer; }
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible { outline:2px solid var(--amber); outline-offset:5px; }
+::selection { background:var(--amber); color:var(--bg); }
+.skip { position:fixed; left:16px; top:-80px; z-index:50; padding:9px 14px; background:var(--panel); border:1px solid var(--amber); }
+.skip:focus { top:12px; }
+.masthead { position:sticky; top:0; z-index:10; background:var(--bg); border-bottom:1px solid var(--line); }
+.masthead-inner { max-width:1450px; margin:auto; padding:12px 42px; display:flex; align-items:center; gap:25px; min-height:84px; }
+.brand { display:block; line-height:0; flex:none; }
+.brand svg { width:194px; height:auto; display:block; }
+.masthead-label { border-left:1px solid var(--line); padding-left:25px; color:var(--muted); font:11px/1.5 var(--mono); letter-spacing:.08em; text-transform:uppercase; }
+.theme-toggle { margin-left:auto; display:flex; align-items:center; gap:9px; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:7px; padding:10px 13px; font:12px/1.3 var(--mono); min-height:42px; }
+.theme-toggle:hover { border-color:var(--amber); }
+.theme-toggle svg { width:16px; height:16px; }
+.theme-toggle .moon,:root[data-theme="light"] .theme-toggle .sun { display:none; }
+:root[data-theme="light"] .theme-toggle .moon { display:block; }
+.page { max-width:1450px; padding:0 42px; margin:0 auto; display:grid; grid-template-columns:230px minmax(0,960px); gap:64px; }
+.sidebar { padding:54px 0 28px; }
+.sidebar-inner { position:sticky; top:115px; max-height:calc(100vh - 142px); overflow-y:auto; scrollbar-width:thin; }
+.eyebrow,.nav-label { font:11px/1.6 var(--mono); letter-spacing:.09em; text-transform:uppercase; color:var(--amber); }
+.nav-label { margin:0 0 20px; }
+.contents { display:flex; flex-direction:column; gap:3px; }
+.contents a { display:block; text-decoration:none; font-size:12px; line-height:1.55; padding:8px 11px; border-left:1px solid var(--line); color:var(--muted); }
+.contents a:hover,.contents a[aria-current="location"] { color:var(--text); background:var(--panel); border-left-color:var(--amber); }
+.contents a.sub { padding:5px 11px 5px 23px; font-size:11px; }
+.contents a.divider { margin-top:12px; color:var(--amber); font-family:var(--mono); font-size:11px; }
+.nav-foot { margin-top:24px; padding-left:12px; color:var(--faint); font:10px/1.9 var(--mono); }
+.mobile-nav { display:none; }
+main { min-width:0; padding-bottom:60px; }
+.hero { padding:56px 0 46px; }
+.hero .eyebrow { margin:0 0 22px; }
+h1 { font-size:clamp(38px,4.7vw,64px); line-height:1.09; letter-spacing:-.045em; font-weight:620; margin:0 0 26px; max-width:760px; text-wrap:balance; }
+.hero .lead { font-size:23px; line-height:1.6; max-width:800px; letter-spacing:-.016em; }
+.hero p:not(.eyebrow):not(.lead) { max-width:790px; color:var(--muted); font-size:16px; }
+.publication { color:var(--muted); font:11px/1.85 var(--mono); margin-top:25px; }
+.publication strong { font-weight:400; }
+.reading { background:var(--panel); border:1px solid var(--line); border-radius:7px; padding:20px 24px; margin-top:28px; }
+.reading p { margin:0 0 14px; font-size:14px!important; }
+.reader-links { display:flex; gap:24px; flex-wrap:wrap; font:12px/1.5 var(--mono); }
+.chapter { border-top:1px solid var(--line); padding:44px 0 42px; }
+.chapter h2 { font-size:29px; font-weight:580; line-height:1.3; letter-spacing:-.025em; margin:0 0 27px; max-width:800px; text-wrap:balance; }
+.chapter h3 { font-size:21px; font-weight:560; line-height:1.4; letter-spacing:-.015em; margin:38px 0 20px; text-wrap:balance; }
+p { margin:0 0 21px; }
+.chapter>p,.chapter>ul { max-width:790px; }
+strong { font-weight:630; }
+ul { padding-left:23px; margin-bottom:24px; }
+li { padding-left:3px; margin-bottom:9px; }
+code { font: .85em/1.5 var(--mono); background:var(--panel); padding:.16em .32em; border-radius:3px; overflow-wrap:anywhere; }
+.table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:7px; margin:26px 0; }
+table { width:100%; border-collapse:collapse; font-size:14px; line-height:1.65; }
+th { text-align:left; padding:13px 17px; background:var(--deep); color:var(--muted); font:11px/1.5 var(--mono); text-transform:uppercase; letter-spacing:.035em; }
+td { padding:15px 17px; vertical-align:top; border-top:1px solid var(--line); }
+td:first-child { min-width:155px; color:var(--text); }
+td:not(:first-child) { color:var(--muted); }
+figure { margin:32px 0 27px; border:1px solid var(--line); border-radius:7px; overflow:hidden; background:var(--bg); }
+.figure-scroll { overflow:auto; scrollbar-width:thin; }
+.diagram { display:block; width:100%; height:auto; }
+.figure-caption { display:flex; align-items:start; gap:18px; border-top:1px solid var(--line); padding:13px 17px; background:var(--panel); }
+figcaption { flex:1; font-size:12px; line-height:1.7; color:var(--muted); }
+.expand { flex:none; border:1px solid var(--line); border-radius:5px; background:var(--bg); color:var(--amber); padding:8px 10px; font:11px/1.4 var(--mono); }
+.expand:hover { border-color:var(--amber); }
+.deep-dive { border-top:2px solid var(--amber); margin-top:16px; }
+.deep-dive>h2 { font-size:38px; margin-top:3px; }
+.deep-label { margin:0 0 12px; }
+.deep-dive h3 { margin-top:48px; padding-top:27px; border-top:1px solid var(--line); }
+.footnote-ref { font:10px/1 var(--mono); text-decoration:none; padding:0 3px; }
+.source-notes { padding-bottom:10px; }
+.source-notes>p { color:var(--muted); font-size:14px; }
+.footnote { margin-top:32px; font-size:12px; line-height:1.8; color:var(--muted); }
+.footnote hr { display:none; }
+.footnote ol { padding-left:24px; }
+.footnote li { padding-left:7px; margin-bottom:18px; }
+.footnote p { margin:0; }
+.footnote-backref { font-size:12px; }
+footer { color:var(--faint); font:11px/1.8 var(--mono); border-top:1px solid var(--line); padding-top:25px; }
+footer a { color:var(--muted); }
+dialog { max-width:calc(100vw - 32px); width:1360px; max-height:calc(100vh - 32px); padding:0; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:7px; }
+dialog::backdrop { background:#000b; }
+.dialog-head { display:flex; align-items:center; justify-content:space-between; padding:12px 18px; background:var(--panel); border-bottom:1px solid var(--line); }
+.dialog-head span { font:11px/1.5 var(--mono); color:var(--muted); }
+.dialog-head button { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:5px; padding:8px 12px; font:12px var(--mono); }
+.dialog-body { overflow:auto; max-height:calc(100vh - 104px); padding:12px; }
+.dialog-body svg { display:block; width:100%; min-width:950px; height:auto; }
+@media(min-width:1500px) { .page { gap:80px; } }
+@media(max-width:1100px) {
+  .page { grid-template-columns:190px minmax(0,1fr); gap:32px; padding:0 28px; }
+  .masthead-inner { padding:10px 28px; }
+  .hero .lead { font-size:21px; }
+  body { font-size:16px; }
+  .diagram { min-width:800px; }
+}
+@media(max-width:800px) {
+  html { scroll-padding-top:95px; }
+  .masthead-inner { padding:10px 20px; min-height:78px; gap:15px; }
+  .brand svg { width:180px; }
+  .masthead-label { display:none; }
+  .theme-toggle { font-size:11px; padding:9px; gap:7px; }
+  .page { display:block; padding:0 22px; }
+  .sidebar { display:none; }
+  .mobile-nav { display:block; margin:22px 0 0; border:1px solid var(--line); border-radius:7px; background:var(--panel); }
+  .mobile-nav summary { cursor:pointer; font:12px/1.5 var(--mono); padding:12px 15px; color:var(--muted); }
+  .mobile-nav .contents { padding:0 15px 16px; }
+  .hero { padding:36px 0 32px; }
+  h1 { font-size:44px; }
+  .hero .lead { font-size:21px; }
+  .hero p:not(.eyebrow):not(.lead) { font-size:15px; }
+  .reading { padding:17px; }
+  .reader-links { gap:14px; font-size:11px; }
+  .chapter { padding:32px 0; }
+  .chapter h2 { font-size:26px; }
+  .chapter h3 { font-size:20px; }
+  .figure-caption { flex-direction:column; gap:12px; }
+  .expand { align-self:flex-end; }
+  th,td { padding:12px; }
+  table { font-size:13px; min-width:550px; }
+  .deep-dive>h2 { font-size:33px; }
+  .publication { font-size:10px; overflow-wrap:anywhere; }
+}
+@media(prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+@media print {
+  :root,:root[data-theme="dark"],:root[data-theme="light"] {
+    --bg:#fff; --panel:#f5f3ef; --deep:#f0ede8; --line:#ccc5bc;
+    --text:#252b2c; --muted:#4c5757; --faint:#596767;
+    --amber:#815523; --green:#35664d; --red:#9b4939;
+    --brand-owl:#946c3d; --brand-word:#302820; color-scheme:light;
+  }
+  @page { size:A4; margin:17mm; }
+  html { scroll-padding:0; }
+  body { font-size:10pt; line-height:1.6; }
+  .masthead { position:static; border:none; }
+  .masthead-inner { padding:0; min-height:0; }
+  .brand svg { width:180px; }
+  .theme-toggle,.sidebar,.mobile-nav,.skip,.expand,dialog,.reader-links,footer { display:none!important; }
+  .page { display:block; padding:0; }
+  .hero { padding:25px 0; }
+  h1 { font-size:35pt; }
+  .hero .lead { font-size:13pt; }
+  .hero p:not(.eyebrow):not(.lead) { font-size:10pt; }
+  .chapter { padding:25px 0; }
+  .chapter h2 { font-size:21pt; }
+  .chapter h3 { font-size:15pt; }
+  h2,h3 { break-after:avoid; }
+  p { orphans:3; widows:3; }
+  figure,tr,.reading { break-inside:avoid; }
+  figure { margin:20px 0; }
+  .diagram { width:100%; min-width:0; }
+  .table-wrap,.figure-scroll { overflow:visible; }
+  table { min-width:0; font-size:9pt; }
+  th,td { padding:8px; }
+  figcaption { font-size:8pt; }
+  .deep-dive { break-before:page; }
+  a { color:inherit; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#overview">Skip to overview</a>
+<header class="masthead"><div class="masthead-inner">
+<a class="brand" href="#overview" aria-label="Ergane overview"><svg xmlns="http://www.w3.org/2000/svg" width="780" height="220" viewBox="0 0 780 220" role="img" aria-label="ergane — owl logo">
+<title>ergane — owl logo</title><path fill-rule="evenodd" fill="var(--brand-owl,#d6aa6d)" fill-opacity="1" d="M 56.789062 70.230469 C 77.359375 39.980469 135.441406 39.980469 156.011719 70.230469 C 135.441406 61.761719 114.871094 73.859375 111.84375 95.035156 C 124.550781 71.441406 146.328125 65.390625 166.898438 82.328125 L 152.378906 81.121094 C 169.320312 96.851562 174.160156 121.050781 162.058594 139.199219 C 148.75 159.769531 123.339844 153.71875 106.398438 168.238281 C 89.460938 153.71875 64.050781 159.769531 50.738281 139.199219 C 38.640625 121.050781 43.480469 96.851562 60.421875 81.121094 L 45.898438 82.328125 C 66.46875 65.390625 88.25 71.441406 100.953125 95.035156 C 97.929688 73.859375 77.359375 61.761719 56.789062 70.230469 Z M 97.324219 107.738281 C 97.324219 96.046875 87.84375 86.566406 76.148438 86.566406 C 64.457031 86.566406 54.976562 96.046875 54.976562 107.738281 C 54.976562 119.433594 64.457031 128.914062 76.148438 128.914062 C 82.199219 128.914062 87.039062 126.496094 92.484375 126.496094 C 96.71875 135.570312 101.558594 144.039062 106.398438 151.300781 C 111.238281 144.039062 116.078125 135.570312 120.316406 126.496094 C 125.761719 126.496094 130.601562 128.914062 136.648438 128.914062 C 148.34375 128.914062 157.824219 119.433594 157.824219 107.738281 C 157.824219 96.046875 148.34375 86.566406 136.648438 86.566406 C 124.957031 86.566406 115.476562 96.046875 115.476562 107.738281 L 114.871094 115 L 106.398438 108.34375 L 97.929688 115 Z M 97.324219 107.738281 " />
+<path fill-rule="evenodd" fill="var(--brand-owl,#d6aa6d)" fill-opacity="1" d="M 91.273438 107.738281 C 91.273438 116.09375 84.503906 122.863281 76.148438 122.863281 C 67.796875 122.863281 61.023438 116.09375 61.023438 107.738281 C 61.023438 99.386719 67.796875 92.613281 76.148438 92.613281 C 84.503906 92.613281 91.273438 99.386719 91.273438 107.738281 Z M 86.132812 107.738281 C 86.132812 113.253906 81.664062 117.722656 76.148438 117.722656 C 70.636719 117.722656 66.167969 113.253906 66.167969 107.738281 C 66.167969 102.226562 70.636719 97.757812 76.148438 97.757812 C 81.664062 97.757812 86.132812 102.226562 86.132812 107.738281 Z M 151.773438 107.738281 C 151.773438 116.09375 145.003906 122.863281 136.648438 122.863281 C 128.296875 122.863281 121.523438 116.09375 121.523438 107.738281 C 121.523438 99.386719 128.296875 92.613281 136.648438 92.613281 C 145.003906 92.613281 151.773438 99.386719 151.773438 107.738281 Z M 146.632812 107.738281 C 146.632812 113.253906 142.164062 117.722656 136.648438 117.722656 C 131.136719 117.722656 126.667969 113.253906 126.667969 107.738281 C 126.667969 102.226562 131.136719 97.757812 136.648438 97.757812 C 142.164062 97.757812 146.632812 102.226562 146.632812 107.738281 Z M 146.632812 107.738281 " />
+<path fill-rule="nonzero" fill="var(--brand-owl,#d6aa6d)" fill-opacity="1" d="M 106.398438 114.394531 L 113.660156 120.445312 C 117.289062 124.074219 111.84375 136.78125 106.398438 144.039062 C 100.953125 136.78125 95.511719 124.074219 99.140625 120.445312 Z M 106.398438 114.394531 " />
+<path fill-rule="nonzero" fill="var(--brand-word,#f5efe5)" fill-opacity="1" d="M 298.828125 116.609375 C 299.40625 113.734375 299.546875 112 299.546875 109.125 C 299.546875 84.5 282.125 66.359375 258.375 66.359375 C 234.890625 66.359375 216.3125 84.921875 216.3125 108.40625 C 216.3125 131.734375 235.1875 149.875 259.515625 149.875 C 272.625 149.875 282.84375 145.125 291.203125 135.46875 C 294.21875 131.734375 296.234375 128.421875 297.53125 124.390625 L 276.65625 124.390625 C 271.765625 130.140625 267.015625 132.296875 259.09375 132.296875 C 247.71875 132.296875 239.359375 126.25 237.0625 116.609375 Z M 236.484375 99.765625 C 239.5 89.390625 247.28125 83.921875 258.65625 83.921875 C 270.46875 83.921875 278.234375 89.53125 280.6875 99.765625 Z M 308.941406 148 L 328.082031 148 L 328.082031 103.640625 C 327.660156 91.84375 333.707031 85.21875 345.222656 84.78125 L 345.222656 66.359375 L 343.785156 66.359375 C 335.582031 66.359375 331.550781 68.65625 326.503906 76 L 326.503906 68.21875 L 308.941406 68.21875 Z M 412.21875 68.21875 L 412.21875 78.296875 C 406.15625 70.234375 397.671875 66.359375 386.140625 66.359375 C 363.546875 66.359375 346.828125 83.921875 346.828125 107.53125 C 346.828125 132.15625 363.25 149.875 386 149.875 C 397.234375 149.875 404.71875 146.265625 412.21875 137.484375 C 411.484375 154.625 404.140625 162.96875 389.890625 162.96875 C 380.96875 162.96875 375.484375 160.671875 369.875 154.484375 L 348.125 154.484375 C 354.609375 170.46875 369.59375 179.828125 389.171875 179.828125 C 403.578125 179.828125 414.953125 174.78125 422.4375 165.28125 C 428.046875 157.9375 430.5 148.140625 430.5 132.875 L 430.5 68.21875 Z M 388.3125 83.921875 C 401.984375 83.921875 411.34375 93.71875 411.34375 108.40625 C 411.34375 122.796875 402.421875 132.296875 388.59375 132.296875 C 374.921875 132.296875 366.125 122.9375 366.125 108.40625 C 366.125 93.71875 374.921875 83.921875 388.3125 83.921875 Z M 524.125 68.21875 L 506.546875 68.21875 L 506.546875 78.875 C 499.9375 70.09375 492.015625 66.359375 480.484375 66.359375 C 456.875 66.359375 439.875 84.0625 439.875 108.40625 C 439.875 132.453125 456.734375 149.875 480.0625 149.875 C 491.296875 149.875 498.921875 146.421875 506.546875 137.625 L 506.546875 148 L 524.125 148 Z M 482.5 83.921875 C 496.1875 83.921875 505.984375 94.140625 505.984375 108.6875 C 505.984375 114.453125 503.671875 121.078125 500.21875 125.109375 C 496.328125 129.859375 490.140625 132.296875 482.796875 132.296875 C 468.828125 132.296875 459.171875 122.796875 459.171875 108.828125 C 459.171875 94.28125 468.828125 83.921875 482.5 83.921875 Z M 535.386719 148 L 554.527344 148 L 554.527344 110.421875 C 554.527344 99.765625 555.246094 95.15625 557.699219 91.265625 C 560.730469 86.515625 565.621094 83.921875 571.808594 83.921875 C 576.855469 83.921875 580.746094 85.640625 583.339844 88.953125 C 585.917969 92.421875 587.074219 98.3125 587.074219 108.96875 L 587.074219 148 L 606.230469 148 L 606.230469 105.234375 C 606.230469 90.96875 604.792969 84.0625 600.464844 77.875 C 595.292969 70.390625 586.652344 66.359375 575.558594 66.359375 C 566.339844 66.359375 560.152344 68.9375 553.089844 75.859375 L 553.089844 68.21875 L 535.386719 68.21875 Z M 697.835938 116.609375 C 698.414062 113.734375 698.554688 112 698.554688 109.125 C 698.554688 84.5 681.132812 66.359375 657.382812 66.359375 C 633.898438 66.359375 615.320312 84.921875 615.320312 108.40625 C 615.320312 131.734375 634.195312 149.875 658.523438 149.875 C 671.632812 149.875 681.851562 145.125 690.210938 135.46875 C 693.226562 131.734375 695.242188 128.421875 696.539062 124.390625 L 675.664062 124.390625 C 670.773438 130.140625 666.023438 132.296875 658.101562 132.296875 C 646.726562 132.296875 638.367188 126.25 636.070312 116.609375 Z M 635.492188 99.765625 C 638.507812 89.390625 646.289062 83.921875 657.664062 83.921875 C 669.476562 83.921875 677.242188 89.53125 679.695312 99.765625 Z M 212 41.585938 " />
+</svg></a>
+<span class="masthead-label">Engineering<br>Overview</span>
+<button class="theme-toggle" type="button" aria-label="Switch to light mode">
+<svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+<svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M20 15.3A8.5 8.5 0 0 1 8.7 4 8.5 8.5 0 1 0 20 15.3Z"/></svg>
+<span>Light mode</span></button></div></header>
+<div class="page">
+<aside class="sidebar"><div class="sidebar-inner"><p class="nav-label">Inside the factory</p><nav class="contents" aria-label="Contents"><a href="#1-develop-the-product-through-verified-increments">1. Develop the product through verified increments</a><a href="#2-prepare-review-and-authorize-the-work">2. Prepare, review, and authorize the work</a><a href="#3-execute-a-graph-verify-the-result-and-integrate-it">3. Execute a graph, verify the result, and integrate it</a><a href="#4-choose-models-by-role-and-recover-through-an-explicit-ladder">4. Choose models by role and recover through an explicit ladder</a><a href="#5-operate-from-evidence-and-measure-delivery">5. Operate from evidence and measure delivery</a><a href="#6-turn-operating-experience-into-better-assignments-and-software">6. Turn operating experience into better assignments and software</a><a href="#7-use-temporal-to-carry-work-through-time-and-failure">7. Use Temporal to carry work through time and failure</a><a href="#temporal-deep-dive" class="divider">Temporal deep dive</a><a class="sub" href="#a-scheduling-graph-interpretation-and-continuation">A. Scheduling, graph interpretation, and continuation</a><a class="sub" href="#b-determinism-policy-and-external-effects">B. Determinism, policy, and external effects</a><a class="sub" href="#c-two-layers-of-retry-with-separate-time-bounds">C. Two layers of retry, with separate time bounds</a><a class="sub" href="#d-human-decisions-cancellation-and-resource-ownership">D. Human decisions, cancellation, and resource ownership</a><a class="sub" href="#e-verification-and-landing-are-explicit-policies">E. Verification and landing are explicit policies</a><a class="sub" href="#f-change-the-factory-while-executions-are-still-alive">F. Change the factory while executions are still alive</a><a class="sub" href="#g-state-ownership-observability-and-scaling-boundaries">G. State ownership, observability, and scaling boundaries</a><a href="#evidence-and-source-notes" class="divider">Evidence and source notes</a></nav><p class="nav-foot">26 SEPTEMBER 2026<br>REVISION 91213ff31</p></div></aside>
+<main id="overview">
+<details class="mobile-nav"><summary>Explore this overview</summary><nav class="contents" aria-label="Contents"><a href="#1-develop-the-product-through-verified-increments">1. Develop the product through verified increments</a><a href="#2-prepare-review-and-authorize-the-work">2. Prepare, review, and authorize the work</a><a href="#3-execute-a-graph-verify-the-result-and-integrate-it">3. Execute a graph, verify the result, and integrate it</a><a href="#4-choose-models-by-role-and-recover-through-an-explicit-ladder">4. Choose models by role and recover through an explicit ladder</a><a href="#5-operate-from-evidence-and-measure-delivery">5. Operate from evidence and measure delivery</a><a href="#6-turn-operating-experience-into-better-assignments-and-software">6. Turn operating experience into better assignments and software</a><a href="#7-use-temporal-to-carry-work-through-time-and-failure">7. Use Temporal to carry work through time and failure</a><a href="#temporal-deep-dive" class="divider">Temporal deep dive</a><a class="sub" href="#a-scheduling-graph-interpretation-and-continuation">A. Scheduling, graph interpretation, and continuation</a><a class="sub" href="#b-determinism-policy-and-external-effects">B. Determinism, policy, and external effects</a><a class="sub" href="#c-two-layers-of-retry-with-separate-time-bounds">C. Two layers of retry, with separate time bounds</a><a class="sub" href="#d-human-decisions-cancellation-and-resource-ownership">D. Human decisions, cancellation, and resource ownership</a><a class="sub" href="#e-verification-and-landing-are-explicit-policies">E. Verification and landing are explicit policies</a><a class="sub" href="#f-change-the-factory-while-executions-are-still-alive">F. Change the factory while executions are still alive</a><a class="sub" href="#g-state-ownership-observability-and-scaling-boundaries">G. State ownership, observability, and scaling boundaries</a><a href="#evidence-and-source-notes" class="divider">Evidence and source notes</a></nav></details>
+<div class="hero"><p class="eyebrow">Ergane / Engineering overview</p><h1>From idea to production software</h1><p class="lead">Ergane accelerates the development of production software through successive, verified increments. An early working prototype is a milestone in that process. The same codebase and delivery workflow can carry it forward as functionality, acceptance criteria, and operational requirements mature.</p>
+<p>The system combines collaborative specification development, explicit human approval, coding agents, configurable models, deterministic verification, and durable execution. Temporal coordinates the work from approved specifications through implementation, repair, human decisions, and integration. People retain responsibility for product direction and for deciding what the resulting software must prove.</p>
+<p>This overview describes the pinned development source. For released support and
+operating procedures, start with the <a href="README.md">documentation index</a>. In
+particular, subscription execution requires the explicit target and role policy
+described in <a href="configuration.md">configuration</a> and the
+<a href="subscription-judge.md">subscription judge guide</a>; the availability of an adapter
+is not a general authorization to use that route.</p>
+
+<div class="reading"><p><strong>Reading paths.</strong> Sections 1–7 explain the complete engineering workflow in about twelve minutes. The optional Temporal chapter examines execution semantics, recovery, versioning, and state ownership in more detail. Source notes distinguish implemented behavior, recorded experiments, operating experience, and measurements.</p><div class="reader-links"><a href="#1-develop-the-product-through-verified-increments">Read the overview ↓</a><a href="#temporal-deep-dive">Explore Temporal ↓</a></div></div>
+<div class="publication"><p>
+Implementation reviewed: <strong>26 September 2026</strong> · Source revision: <a href="https://github.com/bryantharpeorg/ergane/tree/91213ff31f055e04372cbd5d7c43786312b3637a"><code>91213ff31</code></a></p></div></div>
+<section class="chapter" aria-labelledby="1-develop-the-product-through-verified-increments"><h2 id="1-develop-the-product-through-verified-increments">1. Develop the product through verified increments</h2>
+<p>The starting point is an idea: a problem to solve, a user to serve, or a capability to explore. The operator works with an agent to challenge assumptions, define constraints, consider architecture, and establish what a useful result would look like. That conversation produces the material from which executable specifications are developed.</p>
+<p>An early increment can make the product usable enough to evaluate. Later increments can extend the same application with stronger data integrity, authorization, performance, observability, failure handling, or deployment requirements. Ergane can implement those requirements through the same specification, verification, and integration process. The production destination is expressed in the assignments and their acceptance criteria; the workflow does not impose a separate prototype codebase.</p>
+<p>The engineering value comes from making more of the delivery process explicit and executable. Dependency graphs expose parallel work. Agents receive bounded assignments and concrete failure feedback. Verification and integration have recorded outcomes. Work can wait for infrastructure or a human decision without requiring the operator to reconstruct its context manually.</p>
+<p>This creates several opportunities to shorten delivery: keep independent work moving, reduce repeated instruction and context gathering, automate bounded repair, and preserve progress across interruptions. Their combined effect depends on the specification, model, toolchain, verification cost, and integration environment. Delivery measurements should include those factors.</p>
+<figure><div class="figure-scroll" tabindex="0" role="region" aria-label="Scrollable diagram"><svg class="diagram" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 720" role="img" aria-labelledby="01-idea-to-production-title 01-idea-to-production-desc">
+<title id="01-idea-to-production-title">From an idea to production software</title><desc id="01-idea-to-production-desc">The operator and an agent shape an idea, author the specification trio, and review and refine it. The human personally approves the reviewed specifications before they become ready. The roadmap schedules eligible work. Ergane implements, verifies, repairs, and integrates code. The operator evaluates the result and develops further specifications. A prototype is an early milestone in the same evolving codebase.</desc>
+<defs>
+<marker id="01-idea-to-production-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber,#d6aa6d)"/></marker>
+<marker id="01-idea-to-production-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--green,#8ab59e)"/></marker>
+<marker id="01-idea-to-production-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--red,#e39986)"/></marker>
+<marker id="01-idea-to-production-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted,#9ba7a8)"/></marker>
+</defs>
+<style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:var(--text,#eeeae1)}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace} .edge{fill:none;stroke-width:1.8;stroke-linejoin:round}</style>
+<rect width="1100" height="720" rx="8" fill="var(--bg,#131718)"/>
+<text x="30" y="35" font-size="22" style="fill:var(--text,#eeeae1)" text-anchor="start">From an idea to production software</text>
+<rect x="20" y="65" width="1060" height="165" rx="6" fill="var(--deep,#161b1c)" stroke="var(--line,#303738)"/>
+<text x="36" y="89" font-size="12" style="fill:var(--muted,#9ba7a8)" text-anchor="start" class="mono">DEVELOP THE INTENT AND THE SPECIFICATION</text>
+<rect x="40" y="110" width="215" height="95" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="57" y="139" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Idea</text>
+<text x="57" y="163" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Problem and constraints</text>
+<text x="57" y="183" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Human + operator agent</text>
+<rect x="305" y="110" width="215" height="95" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="322" y="139" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Scope and design</text>
+<text x="322" y="163" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Acceptance criteria</text>
+<text x="322" y="183" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Architecture, boundaries</text>
+<rect x="570" y="110" width="215" height="95" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="587" y="139" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Author the trio</text>
+<text x="587" y="163" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">spec.md · plan.md</text>
+<text x="587" y="183" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">tasks.md</text>
+<rect x="835" y="110" width="225" height="95" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="852" y="139" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Review and refine</text>
+<text x="852" y="163" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Design review + revision</text>
+<text x="852" y="183" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Mechanical validation</text>
+<path d="M 255 157 H 305" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#01-idea-to-production-amber)"/>
+<path d="M 520 157 H 570" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#01-idea-to-production-amber)"/>
+<path d="M 785 157 H 835" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#01-idea-to-production-amber)"/>
+<path d="M 947 205 V 263 H 160 V 310" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#01-idea-to-production-amber)"/>
+<text x="550" y="252" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="middle">Refine until the work is ready for a decision</text>
+<rect x="40" y="310" width="245" height="115" rx="6" fill="var(--panel,#1b2021)" stroke="var(--amber,#d6aa6d)"/>
+<text x="57" y="339" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="start">Human approval</text>
+<text x="57" y="363" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">You inspect the reviewed trio</text>
+<text x="57" y="383" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">and authorize execution.</text>
+<rect x="390" y="310" width="280" height="115" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="407" y="339" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Ready → roadmap</text>
+<text x="407" y="363" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Dependencies + capacity</text>
+<text x="407" y="383" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">determine eligible dispatch.</text>
+<rect x="775" y="310" width="285" height="115" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="792" y="339" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Build, verify, integrate</text>
+<text x="792" y="363" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Parallel agents and bounded repair</text>
+<text x="792" y="383" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Quality gates, judgment, landing</text>
+<path d="M 285 367 H 390" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#01-idea-to-production-amber)"/>
+<path d="M 670 367 H 775" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#01-idea-to-production-amber)"/>
+<text x="328" y="351" font-size="12" style="fill:var(--amber,#d6aa6d)" text-anchor="middle" class="mono">ready</text>
+<path d="M 917 425 V 505" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#01-idea-to-production-amber)"/>
+<rect x="660" y="505" width="400" height="95" rx="6" fill="var(--panel,#1b2021)" stroke="var(--green,#8ab59e)"/>
+<text x="677" y="534" font-size="18" style="fill:var(--green,#8ab59e)" text-anchor="start">An evolving product</text>
+<text x="677" y="558" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Prototype → successive increments → production</text>
+<text x="677" y="578" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Same codebase and delivery workflow</text>
+<rect x="40" y="505" width="490" height="95" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="57" y="534" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Evaluate the result and define the next increment</text>
+<text x="57" y="558" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Strengthen functionality, acceptance criteria, and operations.</text>
+<text x="57" y="578" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Return to specification development as the product matures.</text>
+<path d="M 660 552 H 530" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#01-idea-to-production-green)"/>
+<text x="30" y="650" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">The review is the authorization boundary. Helper tools can support it; the human decision is the essential step.</text>
+<text x="30" y="671" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Production readiness depends on the requirements and evidence for the product being built.</text>
+</svg>
+</div><div class="figure-caption"><figcaption>The delivery lifecycle: an idea becomes agreed scope, reviewed specification trios, personally approved ready work, durable execution, and an evaluated increment of the same product.</figcaption><button class="expand" type="button" aria-label="Expand diagram: The delivery lifecycle: an idea becomes agreed scope, reviewed specification trios, personally approved ready work, durable execution, and an evaluated increment of the same product.">Expand diagram ↗</button></div></figure>
+</section><section class="chapter" aria-labelledby="2-prepare-review-and-authorize-the-work"><h2 id="2-prepare-review-and-authorize-the-work">2. Prepare, review, and authorize the work</h2>
+<p>The transition from an agreed design to an executable assignment is a substantial engineering stage. A feature is expanded into a <strong>spec trio</strong>:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable comparison table"><table>
+<thead>
+<tr>
+<th>Document</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>spec.md</code></td>
+<td>User stories, acceptance scenarios, functional requirements, and the declared work graph.</td>
+</tr>
+<tr>
+<td><code>plan.md</code></td>
+<td>Technical approach, implementation context, interfaces, known hazards, and the reasoning needed to carry out the work.</td>
+</tr>
+<tr>
+<td><code>tasks.md</code></td>
+<td>Concrete implementation tasks organized by story, including the files and evidence the work is expected to produce.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The trio is reviewed as a set. Review checks whether the stories are appropriately sized, whether acceptance scenarios actually establish the intended behavior, whether references and reuse claims match the target repository, and whether dependencies will make required code available. It also checks that the plan contains enough context for an agent to act without repeatedly rediscovering decisions.</p>
+<p>Mechanical validation supports that review. It checks the specification's structure, graph, references, and enabled validation rules. Findings, advisories, and skipped layers remain visible. A successful validation result establishes the checks that ran; semantic correctness still requires technical review.<sup id="fnref:spec-validation"><a class="footnote-ref" href="#fn:spec-validation">1</a></sup></p>
+<p><strong>The operator personally reviews and approves the trios before they become ready.</strong> This is Ergane's current operating practice. The recorded <code>ready</code> state is the operator's declaration that the work may be dispatched. Once dependencies, capacity, and other admission conditions permit, the roadmap can start it without a separate manual launch for every story.<sup id="fnref:roadmap"><a class="footnote-ref" href="#fn:roadmap">2</a></sup></p>
+<p>The distinction between a <strong>spec</strong> and an <strong>epic</strong> is useful throughout the system. A spec is the durable authored assignment. An epic is one execution of that assignment. Its stories become <strong>nodes</strong>, and a node can require several agent <strong>attempts</strong>. Launches, infrastructure deliveries, and semantic ladder attempts carry separate identities and counters. A spec may need more than one epic over its lifetime. Existing landing evidence helps derive the work that remains.</p>
+</section><section class="chapter" aria-labelledby="3-execute-a-graph-verify-the-result-and-integrate-it"><h2 id="3-execute-a-graph-verify-the-result-and-integrate-it">3. Execute a graph, verify the result, and integrate it</h2>
+<p>The roadmap reads the spec corpus, computes eligibility, and starts child epic workflows within the configured capacity. Each epic runs a generic graph interpreter. The graph is data compiled from the specification; a new specification does not require a new workflow implementation.<sup id="fnref:graph"><a class="footnote-ref" href="#fn:graph">3</a></sup></p>
+<p>For a coding node, the factory prepares an isolated Git worktree, assembles the assignment from the trio and repository standards, resolves the persona and model route, and starts the agent. The agent can use its normal development tools within the configured runtime. Ergane supervises the process, records its identity and evidence, and evaluates the work it returns.</p>
+<p>Two dependency types express different requirements. A <strong>pass-edge</strong> releases a dependent after its predecessor verifies successfully. A <strong>merge-edge</strong> waits for the predecessor to land, so a dependent worktree can include that code. A story that needs to import a predecessor's new module needs the latter. Concurrency is bounded separately at the epic and node levels; the useful parallelism is constrained by the graph and available execution resources.<sup id="fnref:dependencies"><a class="footnote-ref" href="#fn:dependencies">4</a></sup></p>
+<figure><div class="figure-scroll" tabindex="0" role="region" aria-label="Scrollable diagram"><svg class="diagram" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 570" role="img" aria-labelledby="03-dependency-graph-title 03-dependency-graph-desc">
+<title id="03-dependency-graph-title">Dependencies determine what can run together</title><desc id="03-dependency-graph-desc">Illustrative four-node work graph. Story A supplies shared code and must merge before either B or C starts. B and C may run in parallel subject to available capacity. Story D requires C to be merged and B to have passed verification. Solid edges mean merge prerequisites and dashed edges mean verification prerequisites; a verification edge does not provide source code.</desc>
+<defs>
+<marker id="03-dependency-graph-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber,#d6aa6d)"/></marker>
+<marker id="03-dependency-graph-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--green,#8ab59e)"/></marker>
+<marker id="03-dependency-graph-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--red,#e39986)"/></marker>
+<marker id="03-dependency-graph-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted,#9ba7a8)"/></marker>
+</defs>
+<style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:var(--text,#eeeae1)}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace} .edge{fill:none;stroke-width:1.8;stroke-linejoin:round}</style>
+<rect width="1100" height="570" rx="8" fill="var(--bg,#131718)"/>
+<text x="30" y="35" font-size="22" style="fill:var(--text,#eeeae1)" text-anchor="start">Dependencies determine what can run together</text>
+<text x="30" y="69" font-size="12" style="fill:var(--muted,#9ba7a8)" text-anchor="start" class="mono">ILLUSTRATIVE GRAPH / NO PROJECT OR RECORDED RUN</text>
+<rect x="40" y="220" width="220" height="110" rx="6" fill="var(--panel,#1b2021)" stroke="var(--green,#8ab59e)"/>
+<text x="57" y="249" font-size="18" style="fill:var(--green,#8ab59e)" text-anchor="start">A · shared contract</text>
+<text x="57" y="273" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Define a reusable interface</text>
+<text x="57" y="293" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Land the common code</text>
+<rect x="415" y="120" width="245" height="110" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="432" y="149" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">B · independent check</text>
+<text x="432" y="173" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Validate behavior</text>
+<text x="432" y="193" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Can run alongside C</text>
+<rect x="415" y="325" width="245" height="110" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="432" y="354" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">C · implementation</text>
+<text x="432" y="378" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Use the shared contract</text>
+<text x="432" y="398" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Can run alongside B</text>
+<rect x="825" y="220" width="235" height="110" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="842" y="249" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">D · integrate</text>
+<text x="842" y="273" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Needs C’s landed code</text>
+<text x="842" y="293" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">and B’s passing result</text>
+<path d="M 260 252 H 335 V 175 H 415" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#03-dependency-graph-green)"/>
+<path d="M 260 297 H 335 V 380 H 415" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#03-dependency-graph-green)"/>
+<path d="M 660 175 H 750 V 252 H 825" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#03-dependency-graph-amber)" stroke-dasharray="7 5"/>
+<path d="M 660 380 H 750 V 298 H 825" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#03-dependency-graph-green)"/>
+<text x="280" y="205" font-size="12" style="fill:var(--green,#8ab59e)" text-anchor="start" class="mono">merged</text>
+<text x="280" y="353" font-size="12" style="fill:var(--green,#8ab59e)" text-anchor="start" class="mono">merged</text>
+<text x="716" y="153" font-size="12" style="fill:var(--amber,#d6aa6d)" text-anchor="start" class="mono">verified</text>
+<text x="716" y="414" font-size="12" style="fill:var(--green,#8ab59e)" text-anchor="start" class="mono">merged</text>
+<path d="M 40 477 H 105" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#03-dependency-graph-green)"/>
+<text x="118" y="482" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Merge dependency</text>
+<path d="M 360 477 H 425" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#03-dependency-graph-amber)" stroke-dasharray="7 5"/>
+<text x="438" y="482" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Verification dependency</text>
+<text x="30" y="527" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Eligible work still needs a free execution slot. A passing dependency does not supply its unmerged code.</text>
+</svg>
+</div><div class="figure-caption"><figcaption>An illustrative work graph: two independent stories can run together after their shared prerequisite lands; solid merge edges and dashed verification edges express different readiness conditions.</figcaption><button class="expand" type="button" aria-label="Expand diagram: An illustrative work graph: two independent stories can run together after their shared prerequisite lands; solid merge edges and dashed verification edges express different readiness conditions.">Expand diagram ↗</button></div></figure>
+<p>Verification combines different kinds of evidence:</p>
+<ul>
+<li><strong>Deterministic gates</strong> run repository-declared commands such as tests, linting, type checks, or a project-specific acceptance command.</li>
+<li><strong>Output checks</strong> establish that expected work exists and inspect the candidate diff and artifact hygiene.</li>
+<li><strong>LLM judgment</strong>, when included by the verification policy, evaluates the candidate against the snapshotted acceptance scenarios using the evidence supplied to it.</li>
+<li><strong>Integration checks</strong> exercise the change in the context of the branch it will join, through the configured forge and landing policy.</li>
+</ul>
+<p>An agent's own report does not decide that its work passed. Gate output, verification records, judgment, and the candidate's base revision provide the evidence for that decision. Passing work proceeds to a pull request and the configured landing mechanism. GitHub's native merge queue is the reference implementation: its required deterministic checks evaluate the proposed integration before the forge accepts the merge.<sup id="fnref:verification"><a class="footnote-ref" href="#fn:verification">5</a></sup><sup id="fnref:landing"><a class="footnote-ref" href="#fn:landing">6</a></sup></p>
+<p>A verification result reflects the configured checks and failure policy. Retained gate output, judgment, and evidence flags make that result inspectable. The technical chapter details the treatment of unavailable judges, skipped tests, and other verification boundaries.</p>
+</section><section class="chapter" aria-labelledby="4-choose-models-by-role-and-recover-through-an-explicit-ladder"><h2 id="4-choose-models-by-role-and-recover-through-an-explicit-ladder">4. Choose models by role and recover through an explicit ladder</h2>
+<p>The vast majority of Ergane was built using open models, according to its operator. The reviewed configuration uses open-model families for implementation, stronger repair, debugging, and independent judgment. Model choices remain configurable: teams can also assign supported proprietary models to those roles.<sup id="fnref:model-history"><a class="footnote-ref" href="#fn:model-history">7</a></sup></p>
+<p>The architecture separates three choices:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable comparison table"><table>
+<thead>
+<tr>
+<th>Choice</th>
+<th>What it controls</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Runner</strong></td>
+<td>The coding-agent executable and adapter, currently Claude Code or Codex.</td>
+</tr>
+<tr>
+<td><strong>Model and backend</strong></td>
+<td>The model alias and inference service used for the work, including supported local and hosted open-model backends and proprietary models.</td>
+</tr>
+<tr>
+<td><strong>Credential route</strong></td>
+<td>How the invocation authenticates and how its usage can be attributed, such as a gateway-issued key or a supported subscription route.</td>
+</tr>
+</tbody>
+</table></div>
+<p>A <strong>persona</strong> binds these choices to a role, with a scope and timeout. A Codex runner can therefore execute against a supported GLM backend. Selecting Claude Code does not require the operator to select an Anthropic model for every role. Compatibility still depends on the runner's protocol, authentication route, tool support, context requirements, and model behavior.<sup id="fnref:models"><a class="footnote-ref" href="#fn:models">8</a></sup></p>
+<p>In the reviewed registry, the implementer uses a GLM Flash alias; the closer and debugger use a full GLM alias; the judge uses Kimi; and architecture and research personas name DeepSeek. These are examples of a configuration, not mandatory assignments or a reading of the currently loaded worker. Operators can choose stronger proprietary models for ordinary implementation, review, or a recovery rung as their requirements change.</p>
+<h3 id="the-full-semantic-repair-ladder">The full semantic repair ladder</h3>
+<p>The ladder makes a deterministic decision from recorded outcomes and configured bounds. For the reviewed manifest, the ordinary sequence permits two implementation attempts, one closer cycle, and one debugger cycle before human escalation. Other repositories can configure their own bounds and promotion persona.<sup id="fnref:ladder"><a class="footnote-ref" href="#fn:ladder">9</a></sup></p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable comparison table"><table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>What changes</th>
+<th>How it progresses</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Initial implementation</td>
+<td>The node's own persona works on its assignment.</td>
+<td>A passing result proceeds to landing.</td>
+</tr>
+<tr>
+<td>Retry with evidence</td>
+<td>The agent receives recorded gate failures and judge feedback.</td>
+<td>Further ordinary attempts stay within the configured allowance; judge-driven rewrites have their own bound.</td>
+</tr>
+<tr>
+<td>Optional closer</td>
+<td>A configured promotion persona takes the work.</td>
+<td>It has a separate cycle allowance and may use another runner, route, or model.</td>
+</tr>
+<tr>
+<td>Debugger</td>
+<td>The debugger persona addresses the remaining failure.</td>
+<td>Its cycles are bounded separately from ordinary attempts.</td>
+</tr>
+<tr>
+<td>Human decision</td>
+<td>The operator receives the failure context and the choices that remain meaningful.</td>
+<td>Choices can grant another attempt, park the epic, stop the node, or stop the epic.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Each coding rung returns through the configured verification process. A model change does not grant permission to skip the checks. The configuration determines whether a closer changes model capability, method, or both; two different personas can use the same model.</p>
+<figure><div class="figure-scroll" tabindex="0" role="region" aria-label="Scrollable diagram"><svg class="diagram" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 780" role="img" aria-labelledby="04-repair-ladder-title 04-repair-ladder-desc">
+<title id="04-repair-ladder-title">Bounded repair and human escalation</title><desc id="04-repair-ladder-desc">Ordinary implementation attempts run with verification and failure feedback. The ordinary attempt budget is configurable; the inspected configuration uses two attempts. If configured, the closer persona is the next coding rung. Verification still applies. The debugger diagnoses and repairs, followed by verification. Unresolved work escalates for an operator decision, such as retry, park or stop where offered. Passing changes leave the ladder for landing. Infrastructure retries are separate from this semantic ladder.</desc>
+<defs>
+<marker id="04-repair-ladder-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber,#d6aa6d)"/></marker>
+<marker id="04-repair-ladder-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--green,#8ab59e)"/></marker>
+<marker id="04-repair-ladder-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--red,#e39986)"/></marker>
+<marker id="04-repair-ladder-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted,#9ba7a8)"/></marker>
+</defs>
+<style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:var(--text,#eeeae1)}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace} .edge{fill:none;stroke-width:1.8;stroke-linejoin:round}</style>
+<rect width="1100" height="780" rx="8" fill="var(--bg,#131718)"/>
+<text x="30" y="35" font-size="22" style="fill:var(--text,#eeeae1)" text-anchor="start">Bounded repair and human escalation</text>
+<text x="30" y="71" font-size="12" style="fill:var(--muted,#9ba7a8)" text-anchor="start" class="mono">SEMANTIC REPAIR / FEEDBACK CHANGES THE NEXT ATTEMPT</text>
+<rect x="45" y="105" width="560" height="100" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="62" y="134" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Ordinary implementation attempts</text>
+<text x="62" y="158" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Implement → verify → failure feedback → next attempt</text>
+<text x="62" y="178" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Bounded budget; current configuration: 2 ordinary attempts</text>
+<rect x="45" y="265" width="560" height="100" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="62" y="294" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Optional closer persona</text>
+<text x="62" y="318" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Another configured coding rung after ordinary attempts</text>
+<text x="62" y="338" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Still subject to verification; this rung can be absent</text>
+<rect x="45" y="425" width="560" height="100" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="62" y="454" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Debugger</text>
+<text x="62" y="478" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Diagnose the failure, attempt repair, then verify</text>
+<text x="62" y="498" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Carry the recorded failure evidence into the repair</text>
+<rect x="45" y="585" width="560" height="100" rx="6" fill="var(--panel,#1b2021)" stroke="var(--red,#e39986)"/>
+<text x="62" y="614" font-size="18" style="fill:var(--red,#e39986)" text-anchor="start">Human escalation</text>
+<text x="62" y="638" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Present the evidence and the available decision choices</text>
+<text x="62" y="658" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Retry, park, or stop where that escalation offers them</text>
+<path d="M 325 205 V 265" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#04-repair-ladder-amber)"/>
+<text x="337" y="240" font-size="13" style="fill:var(--amber,#d6aa6d)" text-anchor="start">budget exhausted</text>
+<path d="M 325 365 V 425" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#04-repair-ladder-amber)"/>
+<text x="337" y="400" font-size="13" style="fill:var(--amber,#d6aa6d)" text-anchor="start">unresolved / closer absent</text>
+<path d="M 325 525 V 585" class="edge" stroke="var(--red,#e39986)" marker-end="url(#04-repair-ladder-red)"/>
+<text x="337" y="560" font-size="13" style="fill:var(--red,#e39986)" text-anchor="start">unresolved</text>
+<rect x="785" y="250" width="275" height="115" rx="6" fill="var(--panel,#1b2021)" stroke="var(--green,#8ab59e)"/>
+<text x="802" y="279" font-size="18" style="fill:var(--green,#8ab59e)" text-anchor="start">Landing path</text>
+<text x="802" y="303" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Passing changes proceed</text>
+<text x="802" y="323" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">to integration checks</text>
+<text x="802" y="343" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">and landing.</text>
+<path d="M 605 155 H 690 V 307 H 785" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#04-repair-ladder-green)"/>
+<path d="M 605 315 H 690" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#04-repair-ladder-green)"/>
+<path d="M 605 475 H 690 V 307" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#04-repair-ladder-green)"/>
+<text x="704" y="218" font-size="13" style="fill:var(--green,#8ab59e)" text-anchor="start">verification</text>
+<text x="704" y="238" font-size="13" style="fill:var(--green,#8ab59e)" text-anchor="start">passes</text>
+<rect x="735" y="455" width="325" height="205" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="752" y="484" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Separate: infrastructure retry</text>
+<text x="752" y="508" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Recover an interrupted activity</text>
+<text x="752" y="528" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">according to retry policy.</text>
+<text x="752" y="548" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start"></text>
+<text x="752" y="568" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">This is not a stronger model,</text>
+<text x="752" y="588" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">a new persona, or another rung.</text>
+<text x="752" y="608" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Semantic repair is a workflow</text>
+<text x="752" y="628" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">decision about failed work.</text>
+<text x="30" y="739" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Landing has its own failure and recovery handling. A verification pass is evidence, not a production guarantee.</text>
+</svg>
+</div><div class="figure-caption"><figcaption>The semantic repair ladder: implementation and evidence-based retries, optional closer, debugger, then a bounded human decision; successful verification leads to landing.</figcaption><button class="expand" type="button" aria-label="Expand diagram: The semantic repair ladder: implementation and evidence-based retries, optional closer, debugger, then a bounded human decision; successful verification leads to landing.">Expand diagram ↗</button></div></figure>
+<p>Several nearby mechanisms have distinct purposes. A <strong>question</strong> requests missing information and can park work. A <strong>human escalation</strong> requests a decision. <strong>Landing recovery</strong> addresses integration failures after verification. <strong>Temporal activity retries</strong> recover failed execution of an activity. Their counters and consequences are different.</p>
+</section><section class="chapter" aria-labelledby="5-operate-from-evidence-and-measure-delivery"><h2 id="5-operate-from-evidence-and-measure-delivery">5. Operate from evidence and measure delivery</h2>
+<p>The operator's working view combines the roadmap, running epics and nodes, pending questions and escalations, and evidence about what has landed. The web interface makes that state navigable. An escalation can be investigated in detail before the operator chooses an action: which bounds were exhausted, what the agents tried, which checks failed, and whether the proposed recovery can perform useful work.</p>
+<p>Temporal queries provide workflow-owned status. Other views draw from Git, usage and verification records, and archived execution evidence. These sources answer different questions. An application can have a passing candidate awaiting integration; an epic can finish with failed nodes; a source revision can be implemented without being the revision served by a worker. Those distinctions belong in the operating view.<sup id="fnref:operation"><a class="footnote-ref" href="#fn:operation">10</a></sup></p>
+<p>Operator continuity is also part of the process. A handoff preserves the purpose of a build, constraints, unresolved decisions, and the evidence the next operator needs. Temporal independently preserves the execution history required to reconstruct workflow state. The two forms of continuity support different responsibilities.</p>
+<h3 id="measure-the-interval-that-reaches-an-integrated-result">Measure the interval that reaches an integrated result</h3>
+<p>The principal delivery measure for this overview is <strong>the elapsed time from a specification becoming ready to all of its required work being verified and integrated</strong>. That interval includes dependency waits, scheduling, agent execution, verification, repair, human waits, and landing. Where phases overlap, their durations must not simply be added together.</p>
+<p>Read delivery speed alongside rework. A first-pass success rate helps explain whether fast delivery comes from well-prepared assignments or repeated recovery. Count agent launches and semantic ladder attempts according to their recorded identity; judge invocations and duplicate records are not additional coding attempts. A repeated build of the same story also needs its own execution identity.</p>
+<p>The available records do not yet support a reliable headline number for that full interval. Specification readiness is recorded as a state without an approval timestamp, and execution evidence is distributed across worker deployments. Reporting only the runs with easily joined records would give an incomplete picture.</p>
+<p>Narrower observations remain useful when their endpoints and coverage are explicit: execution time to successful verification, time awaiting integration, and additional launches required for repair or recovery. Representative end-to-end speed and rework measurements remain future evidence work.</p>
+<p>The full idea-to-product path additionally includes specification development and review, product evaluation, and any release or deployment work. Those intervals remain visible in the lifecycle even when execution records cannot measure them. Recorded elapsed time establishes an interval; a claim about human labor saved additionally requires a comparison.</p>
+</section><section class="chapter" aria-labelledby="6-turn-operating-experience-into-better-assignments-and-software"><h2 id="6-turn-operating-experience-into-better-assignments-and-software">6. Turn operating experience into better assignments and software</h2>
+<p>The improvement loop begins with evidence: a failure mechanism, repeated rework, an operational incident, or a gap exposed while evaluating a product. A <strong>finding</strong> records a defect or risk and its observations. Recurrence tracking makes it possible to distinguish a repeatedly observed problem from several descriptions of the same incident.</p>
+<p>An operator investigates and prioritizes that evidence. A repair or improvement becomes a specification, with acceptance scenarios that establish the intended correction. It then passes through the same trio development, technical review, human approval, execution, and verification process. References from a spec to the findings it addresses preserve the connection between the original problem and the resulting work.<sup id="fnref:improvement"><a class="footnote-ref" href="#fn:improvement">11</a></sup></p>
+<p>Lessons can improve the next assignment before another failure occurs. A <strong>trap</strong> names a known hazard in a plan, where an implementer will actually encounter it. Recurring defect classes can also justify a reviewed change to the repository's standards, with rationale recorded in the decision log. A memory, a finding, a plan, and a binding standard each have different roles.</p>
+<p>This is how the feedback loop can improve delivery: better story boundaries, more discriminating acceptance scenarios, better evidence, and corrections to repeatedly failing mechanisms. The observed rework trend tests whether those interventions are helping. Recording a finding does not itself authorize work or change the runtime.</p>
+</section><section class="chapter" aria-labelledby="7-use-temporal-to-carry-work-through-time-and-failure"><h2 id="7-use-temporal-to-carry-work-through-time-and-failure">7. Use Temporal to carry work through time and failure</h2>
+<p>The coordination problem spans several lifetimes. An agent may run for hours; integration depends on an external forge; a question may await a human; a worker may restart; and new versions of the factory must coexist with work already in progress. Each transition needs the relevant identity, evidence, and prior decisions.</p>
+<p>Temporal gives Ergane a durable execution model for that coordination. Workflow history records the events needed to reconstruct orchestration state. Workflows make deterministic scheduling and policy decisions; activities perform external work. Signals carry control and answers into running workflows, queries expose their state, and durable timers represent waiting and deadlines.</p>
+<p>The reviewed worker registers four workflow types:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable comparison table"><table>
+<thead>
+<tr>
+<th>Workflow</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RoadmapWorkflow</code></td>
+<td>Read the spec corpus, determine eligibility and capacity, and manage child epic executions.</td>
+</tr>
+<tr>
+<td><code>EpicWorkflow</code></td>
+<td>Interpret one work graph through attempts, verification, operator interaction, and landing.</td>
+</tr>
+<tr>
+<td><code>QuestionWorkflow</code></td>
+<td>Own one free-text question, its answer, and its deadline.</td>
+</tr>
+<tr>
+<td><code>EscalationWorkflow</code></td>
+<td>Own one bounded-choice decision, its resolution, and its expiry.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Agent attempts are activities within this arrangement. They are not separately generated workflow types. The same interpreter handles different graphs, model assignments, and repository toolchains.<sup id="fnref:topology"><a class="footnote-ref" href="#fn:topology">12</a></sup></p>
+<figure><div class="figure-scroll" tabindex="0" role="region" aria-label="Scrollable diagram"><svg class="diagram" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 820" role="img" aria-labelledby="02-temporal-topology-title 02-temporal-topology-desc">
+<title id="02-temporal-topology-title">Where Temporal sits in the system</title><desc id="02-temporal-topology-desc">A Temporal Schedule starts the RoadmapWorkflow. The roadmap starts EpicWorkflow children. Epics use child QuestionWorkflow and EscalationWorkflow executions for human interaction. These are the four registered workflow types. Activities perform external effects, including agent runs, verification, Git and forge integration. Git, SQLite, worktrees and artifacts remain external state. CLI and web controls interact with workflows through supported query and control interfaces.</desc>
+<defs>
+<marker id="02-temporal-topology-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber,#d6aa6d)"/></marker>
+<marker id="02-temporal-topology-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--green,#8ab59e)"/></marker>
+<marker id="02-temporal-topology-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--red,#e39986)"/></marker>
+<marker id="02-temporal-topology-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted,#9ba7a8)"/></marker>
+</defs>
+<style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:var(--text,#eeeae1)}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace} .edge{fill:none;stroke-width:1.8;stroke-linejoin:round}</style>
+<rect width="1100" height="820" rx="8" fill="var(--bg,#131718)"/>
+<text x="30" y="35" font-size="22" style="fill:var(--text,#eeeae1)" text-anchor="start">Where Temporal sits in the system</text>
+<rect x="30" y="80" width="230" height="85" rx="6" fill="var(--panel,#1b2021)" stroke="var(--amber,#d6aa6d)"/>
+<text x="47" y="109" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="start">Temporal Schedule</text>
+<text x="47" y="133" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Starts roadmap runs</text>
+<rect x="350" y="80" width="310" height="85" rx="6" fill="var(--panel,#1b2021)" stroke="var(--amber,#d6aa6d)"/>
+<text x="367" y="109" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="start">RoadmapWorkflow</text>
+<text x="367" y="133" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Selects eligible ready specifications</text>
+<rect x="775" y="80" width="295" height="85" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="792" y="109" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Operator · CLI / web</text>
+<text x="792" y="133" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Queries, answers, authorized control</text>
+<path d="M 260 122 H 350" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#02-temporal-topology-amber)"/>
+<path d="M 775 122 H 660" class="edge" stroke="var(--muted,#9ba7a8)" marker-end="url(#02-temporal-topology-muted)"/>
+<rect x="30" y="215" width="1040" height="280" rx="6" fill="var(--deep,#161b1c)" stroke="var(--line,#303738)"/>
+<text x="46" y="239" font-size="12" style="fill:var(--muted,#9ba7a8)" text-anchor="start" class="mono">TEMPORAL WORKFLOWS / DURABLE COORDINATION</text>
+<rect x="60" y="278" width="280" height="120" rx="6" fill="var(--panel,#1b2021)" stroke="var(--amber,#d6aa6d)"/>
+<text x="77" y="307" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="start">EpicWorkflow</text>
+<text x="77" y="331" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Work graph and node lifecycle</text>
+<text x="77" y="351" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Dispatch, verification, landing</text>
+<text x="77" y="371" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Semantic repair and escalation</text>
+<rect x="455" y="270" width="270" height="90" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="472" y="299" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">QuestionWorkflow</text>
+<text x="472" y="323" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Question, answer, deadline</text>
+<rect x="770" y="270" width="270" height="90" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="787" y="299" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">EscalationWorkflow</text>
+<text x="787" y="323" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Choices, answer, expiry</text>
+<path d="M 505 165 V 190 H 200 V 278" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#02-temporal-topology-amber)"/>
+<text x="302" y="185" font-size="13" style="fill:var(--amber,#d6aa6d)" text-anchor="start">child epic executions</text>
+<path d="M 340 313 H 455" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#02-temporal-topology-amber)"/>
+<path d="M 340 375 H 420 V 240 H 905 V 270" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#02-temporal-topology-amber)"/>
+<text x="442" y="229" font-size="13" style="fill:var(--amber,#d6aa6d)" text-anchor="start">child workflows for human interaction</text>
+<text x="460" y="407" font-size="17" style="fill:var(--text,#eeeae1)" text-anchor="start">Four registered workflow types</text>
+<text x="460" y="434" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Workflow history, timers and recorded activity outcomes</text>
+<text x="460" y="455" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">remain part of durable orchestration.</text>
+<path d="M 200 398 V 545" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#02-temporal-topology-amber)"/>
+<text x="210" y="525" font-size="13" style="fill:var(--amber,#d6aa6d)" text-anchor="start" class="mono">activities</text>
+<rect x="30" y="545" width="1040" height="105" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="47" y="574" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Activity workers</text>
+<text x="47" y="598" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Run coding agents · execute gates and judge calls · operate Git/worktrees · integrate with forge</text>
+<text x="47" y="618" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Activity code performs I/O. Agent runners use configured model providers and credential routes.</text>
+<path d="M 255 650 V 700" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#02-temporal-topology-amber)"/>
+<path d="M 815 650 V 700" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#02-temporal-topology-amber)"/>
+<rect x="30" y="700" width="455" height="90" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="47" y="729" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">External execution</text>
+<text x="47" y="753" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Agent processes · model providers · forge</text>
+<rect x="555" y="700" width="515" height="90" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="572" y="729" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">External state</text>
+<text x="572" y="753" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Git · SQLite records · worker files · artifacts</text>
+</svg>
+</div><div class="figure-caption"><figcaption>The execution architecture: Temporal schedules and workflows coordinate agent, verification, and integration activities while Git, evidence stores, and worker files retain external state.</figcaption><button class="expand" type="button" aria-label="Expand diagram: The execution architecture: Temporal schedules and workflows coordinate agent, verification, and integration activities while Git, evidence stores, and worker files retain external state.">Expand diagram ↗</button></div></figure>
+<p>Temporal owns durable orchestration; Ergane still owns the semantics of a safe attempt, the validity of a candidate, the treatment of external effects, and the recovery of worker-local resources. The next chapter examines that boundary.</p>
+</section><section class="chapter deep-dive" aria-labelledby="temporal-deep-dive"><p class="eyebrow deep-label">Optional technical chapter</p><h2 id="temporal-deep-dive">Temporal deep dive</h2>
+<h3 id="a-scheduling-graph-interpretation-and-continuation">A. Scheduling, graph interpretation, and continuation</h3>
+<p>A Temporal Schedule starts the roadmap at a configured interval. The schedule uses overlap policy <code>SKIP</code>, so an existing execution does not accumulate a backlog of identical scheduled starts. Inside a roadmap execution, the scheduler reads authored state through activities, computes dispatchable work, runs preflight checks, and starts epic children within its concurrency allowance.<sup id="fnref:scheduling"><a class="footnote-ref" href="#fn:scheduling">13</a></sup></p>
+<p>Epic children use parent-close policy <code>ABANDON</code>: closing the roadmap does not automatically end a build it already started. The roadmap observes child completion and accounts for namespace-visible open epics when evaluating capacity. A conflicting running workflow identity is treated as a conflict rather than silently adopting somebody else's execution.</p>
+<p>Within an epic, the scheduler repeatedly computes which nodes can progress. Verification and merge dependencies have different release conditions. Ready work competes for the per-epic node allowance; rejected landings eligible for recovery take precedence over fresh work. A failed prerequisite can make dependent work unreachable. A node parked for a human decision is still nonterminal.</p>
+<p>The roadmap continues as new at quiescence, when no child epics remain open. Explicit carry-over includes relevant landing facts, paused state, settings, and parked work. It also preserves the last complete status reading for query continuity while the new execution obtains its first fresh corpus reading. That prior reading is display evidence, not permission to schedule from stale data. Epic workflows do not currently continue as new.<sup id="fnref:continuation"><a class="footnote-ref" href="#fn:continuation">14</a></sup></p>
+<h3 id="b-determinism-policy-and-external-effects">B. Determinism, policy, and external effects</h3>
+<p>The graph interpreter decides what to do from its inputs and recorded outcomes. Agent launches, provider operations, gates, Git operations, notifications, and evidence persistence cross activity boundaries. Time and identifiers used in workflow decisions come from replay-safe workflow facilities.</p>
+<p>One known exception matters for replay safety: the epic still loads the persona registry directly from the filesystem in workflow code. The implementation identifies this as a determinism defect. Moving the read into recorded activity output would remove dependence on mutable external configuration during replay; worker-version pinning alone does not freeze that file.<sup id="fnref:registry-read"><a class="footnote-ref" href="#fn:registry-read">26</a></sup></p>
+<p>The semantic repair policy is a pure function of history, bounds, and recorded operator resolutions. It selects the next action without reading a database, checking a wall clock, or asking a model to decide the policy. This keeps the coordination policy inspectable and testable independently from the agent's reasoning.</p>
+<p>Durable execution does not make external effects exactly-once. Activity execution can repeat after a worker failure, including a failure between an external side effect and the server receiving completion. Ergane needs idempotent or guarded operations where repetition matters: reuse an existing pull request for its branch, upsert evidence under the correct identity, arbitrate terminal decision transitions, and retain enough process and attempt identity to recover safely.</p>
+<p>Recent implementation evidence makes execution identity more explicit. Builder requirements are frozen at dispatch; the actual serving worker records a readiness receipt before adapter launch. Evidence can carry workflow and run identity, invocation identity, the spec revision and fingerprint, and separate launch and semantic-attempt ordinals. Those fields make a replayed activity, a repair attempt, and a new execution distinguishable.<sup id="fnref:identity"><a class="footnote-ref" href="#fn:identity">15</a></sup></p>
+<h3 id="c-two-layers-of-retry-with-separate-time-bounds">C. Two layers of retry, with separate time bounds</h3>
+<p>Temporal activity re-execution and the application ladder solve different problems. If the worker disappears, the server may schedule the agent activity again. If an agent completes and its candidate fails verification, the epic consults the semantic ladder and deliberately creates further work with feedback.</p>
+<p>In the reviewed implementation, many small activities allow three executions. Agent execution allows two, providing one infrastructure relaunch. Key issuance has a separate, longer retry policy. These policies do not grant an unbounded sequence of coding attempts.<sup id="fnref:timeouts"><a class="footnote-ref" href="#fn:timeouts">16</a></sup></p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable comparison table"><table>
+<thead>
+<tr>
+<th>Bound</th>
+<th>Role in an agent activity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Start-to-close</td>
+<td>The persona's work deadline plus a 120-second cleanup allowance.</td>
+</tr>
+<tr>
+<td>Schedule-to-start</td>
+<td>A 45-minute bound on waiting for an available worker.</td>
+</tr>
+<tr>
+<td>Heartbeat timeout</td>
+<td>A liveness bound derived from the work deadline and monitor cadence, capped at 120 seconds.</td>
+</tr>
+<tr>
+<td>Semantic attempt and cycle bounds</td>
+<td>Application-level limits on ordinary work, judge-requested rewrites, closer work, debugging, and failures before an agent starts.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The worker caps heartbeat-delivery cadence at five seconds. The activity heartbeat can also carry the latest usage observation. Live readers can obtain that observation from pending activity details without adding recurring workflow polling events.</p>
+<p>A recorded real-server experiment on <strong>22 August 2026</strong> killed a dedicated worker during a simulated four-hour agent activity and observed the replacement execution being scheduled after <strong>121.8 seconds</strong>. The earlier configuration used a <strong>7,200-second heartbeat timeout</strong>. The experiment establishes failure detection and rescheduling under that test; it did not demonstrate a real coding agent completing its work after the restart.<sup id="fnref:recovery-probe"><a class="footnote-ref" href="#fn:recovery-probe">17</a></sup></p>
+<figure><div class="figure-scroll" tabindex="0" role="region" aria-label="Scrollable diagram"><svg class="diagram" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 740" role="img" aria-labelledby="05-worker-recovery-title 05-worker-recovery-desc">
+<title id="05-worker-recovery-title">Recovering from worker loss</title><desc id="05-worker-recovery-desc">Illustrative sequence for a long-running agent activity. Temporal records the activity schedule. A worker starts an agent and emits heartbeats. After worker loss, the heartbeat timeout is detected and eligible activity re-execution is scheduled according to retry policy. Ergane checks external process, worktree, session and evidence state, reaps the recorded prior process group, and relaunches in the preserved worktree. This requires access to that worker state; it does not resume the old agent session. Verification follows recovery. Workflow history and durable timers do not make external files or side effects exactly-once.</desc>
+<defs>
+<marker id="05-worker-recovery-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber,#d6aa6d)"/></marker>
+<marker id="05-worker-recovery-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--green,#8ab59e)"/></marker>
+<marker id="05-worker-recovery-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--red,#e39986)"/></marker>
+<marker id="05-worker-recovery-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted,#9ba7a8)"/></marker>
+</defs>
+<style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:var(--text,#eeeae1)}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace} .edge{fill:none;stroke-width:1.8;stroke-linejoin:round}</style>
+<rect width="1100" height="740" rx="8" fill="var(--bg,#131718)"/>
+<text x="30" y="35" font-size="22" style="fill:var(--text,#eeeae1)" text-anchor="start">Recovering from worker loss</text>
+<text x="170" y="95" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="middle">Temporal</text>
+<path d="M 170 114 V 570" stroke="var(--line,#303738)" stroke-dasharray="4 6"/>
+<text x="545" y="95" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="middle">Worker / activity</text>
+<path d="M 545 114 V 570" stroke="var(--line,#303738)" stroke-dasharray="4 6"/>
+<text x="930" y="95" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="middle">External state</text>
+<path d="M 930 114 V 570" stroke="var(--line,#303738)" stroke-dasharray="4 6"/>
+<path d="M 170 145 H 545" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#05-worker-recovery-amber)"/>
+<text x="187" y="133" font-size="15" style="fill:var(--text,#eeeae1)" text-anchor="start">Schedule activity</text>
+<path d="M 545 204 H 930" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#05-worker-recovery-amber)"/>
+<text x="562" y="192" font-size="15" style="fill:var(--text,#eeeae1)" text-anchor="start">Start agent · worktree · session</text>
+<path d="M 545 261 H 170" class="edge" stroke="var(--muted,#9ba7a8)" marker-end="url(#05-worker-recovery-muted)"/>
+<text x="187" y="248" font-size="15" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Heartbeat while the activity runs</text>
+<circle cx="545" cy="308" r="12" fill="var(--bg,#131718)" stroke="var(--red,#e39986)"/><path d="M 539 302 L 551 314 M 551 302 L 539 314" stroke="var(--red,#e39986)" stroke-width="2"/>
+<text x="568" y="313" font-size="15" style="fill:var(--red,#e39986)" text-anchor="start">Worker lost</text>
+<text x="187" y="358" font-size="15" style="fill:var(--amber,#d6aa6d)" text-anchor="start">Heartbeat timeout detected</text>
+<path d="M 170 403 H 545" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#05-worker-recovery-amber)"/>
+<text x="187" y="391" font-size="15" style="fill:var(--text,#eeeae1)" text-anchor="start">Retry policy permits re-execution</text>
+<path d="M 545 459 H 930" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#05-worker-recovery-amber)"/>
+<text x="562" y="447" font-size="15" style="fill:var(--text,#eeeae1)" text-anchor="start">Check process / session / files</text>
+<path d="M 930 510 H 545" class="edge" stroke="var(--muted,#9ba7a8)" marker-end="url(#05-worker-recovery-muted)"/>
+<text x="562" y="498" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Reap orphan; relaunch in existing worktree</text>
+<path d="M 545 555 H 170" class="edge" stroke="var(--green,#8ab59e)" marker-end="url(#05-worker-recovery-green)"/>
+<text x="187" y="542" font-size="15" style="fill:var(--green,#8ab59e)" text-anchor="start">Recorded outcome → verification</text>
+<rect x="30" y="605" width="485" height="100" rx="6" fill="var(--panel,#1b2021)" stroke="var(--amber,#d6aa6d)"/>
+<text x="47" y="634" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="start">Temporal preserves orchestration</text>
+<text x="47" y="658" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Workflow history · timers · recorded outcomes</text>
+<text x="47" y="678" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">An eligible retry resumes the activity contract.</text>
+<rect x="550" y="605" width="520" height="100" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="567" y="634" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Ergane handles external execution</text>
+<text x="567" y="658" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Processes, worktrees, sessions, artifacts and Git effects</text>
+<text x="567" y="678" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Recovery is not an exactly-once side-effect guarantee.</text>
+</svg>
+</div><div class="figure-caption"><figcaption>A worker-failure sequence: heartbeat detection and durable scheduling recover orchestration; Ergane must then recover process ownership, worktree state, runner identity, and evidence before continuing.</figcaption><button class="expand" type="button" aria-label="Expand diagram: A worker-failure sequence: heartbeat detection and durable scheduling recover orchestration; Ergane must then recover process ownership, worktree state, runner identity, and evidence before continuing.">Expand diagram ↗</button></div></figure>
+<p>Recovery still needs the execution environment. The adapter supervises and terminates process groups, preserves work and transcripts, and handles relaunch identity. For Claude Code, a retried activity derives a new deterministic runner-session identifier, avoiding rejection of a previously used session. Codex generates its own session identity; Ergane separately preserves execution and archive correlation. A retry arriving at an arbitrary machine cannot assume the original machine's files exist.<sup id="fnref:runner-identity"><a class="footnote-ref" href="#fn:runner-identity">27</a></sup></p>
+<h3 id="d-human-decisions-cancellation-and-resource-ownership">D. Human decisions, cancellation, and resource ownership</h3>
+<p>Human interaction has two forms. A question requests missing information; an escalation offers choices the factory cannot make. Escalations and post-attempt questions use child workflows owning the reply signal and durable deadline. Replies target that decision or question workflow. A separate in-attempt question channel can send a question and poll its answer while the agent process remains alive.<sup id="fnref:human"><a class="footnote-ref" href="#fn:human">18</a></sup></p>
+<p>An ordinary escalation defaults to stopping the node on expiry; authentication-related escalation can default to parking the epic. Post-attempt questions use a longer deadline. An answered post-attempt question does not consume a semantic ladder slot: the asking process has ended, and a later invocation can resume with the answer. Expiry and answers have explicit outcomes rather than sharing a generic retry path.</p>
+<p>The notification bridge and evidence store participate in guarded transitions around answers and expiry. This is another state boundary: Temporal's signal history and the external decision record need consistent identities and terminal outcomes. A choice is offered only if its caller can honor it. For example, granting a retry must actually authorize another attempt or recovery action.</p>
+<p>Pause and kill have different semantics. Pausing an epic stops new dispatch while existing work follows its lifecycle. Killing an epic requests cancellation of active work and cleanup. Process termination, worktree salvage, credential release, and evidence capture are responsibilities of the activity and adapter lifecycle. Subscription judging explicitly uses a heartbeat and <code>WAIT_CANCELLATION_COMPLETED</code>, so stopping an epic waits for the scoring activity's cleanup.<sup id="fnref:cancellation"><a class="footnote-ref" href="#fn:cancellation">19</a></sup></p>
+<p>Subscription-backed Codex execution adds a host-level credential-owner boundary. An activity tries to acquire the owner; a busy result returns data and the workflow waits durably before trying admission again. No activity needs to occupy a worker slot solely to wait for that ownership. If termination cannot be established, ownership can remain held for recovery rather than being immediately recycled.<sup id="fnref:credential-owner"><a class="footnote-ref" href="#fn:credential-owner">20</a></sup></p>
+<h3 id="e-verification-and-landing-are-explicit-policies">E. Verification and landing are explicit policies</h3>
+<p>Acceptance criteria are snapshotted, fingerprinted, and associated with the spec revision. New executions verify correspondence to immutable Git content. Verification compares the candidate with its pinned worktree base, so committed changes remain visible to the review process.</p>
+<p>Several policies matter when interpreting a PASS:</p>
+<ul>
+<li>All recorded gates must pass, and the result set must be nonempty. Gate errors, timeouts, and dirty-worktree failures do not count as success. Skips inside a test command require inspection of the test evidence.</li>
+<li>Judgment runs after gates and output checks succeed, when acceptance scenarios exist and the configured loop includes it. Judgment can receive abridged input; recorded truncation and unavailable evidence matter.</li>
+<li>Gateway judging can permit an unavailable judge with an explicit flag. Explicit subscription judging requires an actual PASS when scoring runs.</li>
+<li>On the gateway path, judge findings detected as contradicting measured passing gates can be neutralized and recorded as <code>GateContradiction</code>; other adverse findings remain relevant. Re-asking has a bounded policy.</li>
+<li>Criteria drift is recorded but does not, by itself, change the composed verdict.</li>
+</ul>
+<p>These are implementation policies that an adopting team should understand and qualify against its own acceptance requirements. The configured verification loop, evidence flags, and source revision are part of what the result means.<sup id="fnref2:verification"><a class="footnote-ref" href="#fn:verification">5</a></sup></p>
+<p>Landing introduces another external authority. The forge accepts or rejects integration; the workflow reconciles its outcome. Check failures and conflicts can enter a bounded recovery cycle. The factory merges the target branch into the node branch, supplies relevant failure evidence, and routes conflicts to a debugger. Charged repair returns through verification. A bounded clean moved-base synchronization can reuse the previously earned verdict under its separate policy. Re-enqueueing an identical rejected tree requires a human flake judgment.<sup id="fnref:landing-recovery"><a class="footnote-ref" href="#fn:landing-recovery">21</a></sup></p>
+<p>Some terminal paths remain operational constraints in the reviewed implementation: stalled or manually dequeued landings can terminate as <code>KILLED</code>, and exhausted polling errors can do the same even while the forge pull request remains open. Workflow status and forge reality must therefore be reconciled during investigation. Durable orchestration preserves the decisions the application made; the correctness of those decisions remains an Ergane responsibility.</p>
+<h3 id="f-change-the-factory-while-executions-are-still-alive">F. Change the factory while executions are still alive</h3>
+<p>Optional Temporal Worker Deployments identify worker versions by source revision. The expected build identifier must agree with the code loaded by the worker. Configuration engages deployment versioning and workflow version behavior together, avoiding a workflow declaring a versioning behavior that an unversioned worker cannot serve.<sup id="fnref:versioning"><a class="footnote-ref" href="#fn:versioning">22</a></sup></p>
+<p>Epics, questions, and escalations use <code>PINNED</code> behavior when versioning is enabled. The roadmap uses <code>AUTO_UPGRADE</code>. The combination allows bounded build executions to finish on their assigned code while the long-lived scheduler can adopt a new version.</p>
+<p>A recorded real-server probe motivated that distinction: a pinned toy workflow remained on its prior version after continue-as-new, whereas the auto-upgrading counterpart adopted the newer version and let the old version drain. This is evidence about the tested platform behavior, not a claim that any particular deployment currently has versioning enabled or that drainage takes a fixed duration.<sup id="fnref:versioning-probe"><a class="footnote-ref" href="#fn:versioning-probe">23</a></sup></p>
+<p>The implementation also uses <code>workflow.patched</code> markers where code evolution changes replay-visible command paths. Version routing and replay compatibility are related but separate concerns. The source contains time-skipping workflow tests, replay tests, and real-server qualification records; each establishes a different part of the behavior.</p>
+<h3 id="g-state-ownership-observability-and-scaling-boundaries">G. State ownership, observability, and scaling boundaries</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable comparison table"><table>
+<thead>
+<tr>
+<th>State or authority</th>
+<th>Where it lives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Scheduling, node progression, control signals, durable waits</td>
+<td>Temporal workflow history and reconstructed workflow state.</td>
+</tr>
+<tr>
+<td>Authored intent, implementation branches, observed landings</td>
+<td>Git and the target repository's recorded history.</td>
+</tr>
+<tr>
+<td>Pull-request acceptance and integration checks</td>
+<td>The configured forge, with GitHub as the reference backend.</td>
+</tr>
+<tr>
+<td>Usage, verification, decision settlement, packet bookkeeping</td>
+<td>Runtime evidence stores, including SQLite journals.</td>
+</tr>
+<tr>
+<td>Worktrees, process handles, transcripts, credential ownership, archived packets</td>
+<td>The worker's declared filesystem and runtime root.</td>
+</tr>
+<tr>
+<td>Product direction, approval context, unresolved operating decisions</td>
+<td>The human/operator workflow and its handoff records.</td>
+</tr>
+</tbody>
+</table></div>
+<p>This topology is well suited to a controlled worker environment with explicit local state. More distributed execution needs deliberate placement, resource ownership, and evidence access. Adding workers on the same task queue does not move worktrees or SQLite stores between hosts. Subscription credential ownership can impose another concurrency constraint independently of the graph's theoretical parallelism.</p>
+<p>Observation also has an execution cost. A recorded design decision replaced periodic workflow activity/timer polling for usage—which had generated approximately <strong>1,320 history events per hour per attempt</strong>—with usage snapshots in heartbeat details. Roadmap continue-as-new addresses a different source of history growth. Epic history and payload size still need to be considered as graphs, evidence, and runtimes grow.<sup id="fnref:history"><a class="footnote-ref" href="#fn:history">24</a></sup></p>
+<p>The implementation can additionally archive attempt and epic evidence and finalize an offline observability bundle from workflow lifecycle observations and matching recorded execution data. Historical investigation can therefore use exported evidence as well as retained Temporal history. Missing or failed exports need to remain visible.<sup id="fnref:archives"><a class="footnote-ref" href="#fn:archives">25</a></sup></p>
+<p>The practical engineering boundary is explicit: Temporal supplies durable coordination, while Ergane supplies the graph semantics, verification and recovery policies, adapters, and evidence contracts. Improving delivery means improving both the assignments given to agents and the machinery that carries their work to an accepted result.</p>
+</section><section class="chapter source-notes" aria-labelledby="evidence-and-source-notes"><h2 id="evidence-and-source-notes">Evidence and source notes</h2>
+<p>This overview describes the implementation snapshot at <strong><code>91213ff31f055e04372cbd5d7c43786312b3637a</code></strong>, reviewed on <strong>26 September 2026</strong>. It is not a claim that every described option is enabled on the current worker or included in every released configuration. Historical experiments retain their own dates and scope. Statements about personal review practice and the extent of historical open-model use come from the operator during preparation of this overview. Application case studies and comparative development-speed benchmarks are deferred.</p>
+<div class="footnote">
+<hr />
+<ol>
+<li id="fn:spec-validation">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/docs/cli/spec.md#L34">Spec validation and its result categories</a>. An optional refinement record adds declared review evidence; the validator does not approve its semantics.&#160;<a class="footnote-backref" href="#fnref:spec-validation" title="Jump back to footnote 1 in the text">&#8617;</a></p>
+</li>
+<li id="fn:roadmap">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/roadmap/models.py#L647">Roadmap readiness model</a> and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/docs/cli/roadmap.md#L94">operator-facing dispatch semantics</a>. The ready state records dispatch intent; it does not enforce personal review or supply a signed approval record.&#160;<a class="footnote-backref" href="#fnref:roadmap" title="Jump back to footnote 2 in the text">&#8617;</a></p>
+</li>
+<li id="fn:graph">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/derive.py">Work-graph derivation</a> and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py">epic interpreter</a>.&#160;<a class="footnote-backref" href="#fnref:graph" title="Jump back to footnote 3 in the text">&#8617;</a></p>
+</li>
+<li id="fn:dependencies">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L2004">Scheduler and dependency release conditions</a>. The dependency diagram is illustrative, not a recorded build.&#160;<a class="footnote-backref" href="#fnref:dependencies" title="Jump back to footnote 4 in the text">&#8617;</a></p>
+</li>
+<li id="fn:verification">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/verify/models.py#L1084">Verification composition and judge policy</a>, <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/verify/diffcheck.py#L140">output checks</a>, and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L3583">workflow policy selection</a>.&#160;<a class="footnote-backref" href="#fnref:verification" title="Jump back to footnote 5 in the text">&#8617;</a><a class="footnote-backref" href="#fnref2:verification" title="Jump back to footnote 5 in the text">&#8617;</a></p>
+</li>
+<li id="fn:landing">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/mergequeue/classify.py#L55">Landing outcome classification</a> and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/mergequeue/forge.py">forge interface</a>.&#160;<a class="footnote-backref" href="#fnref:landing" title="Jump back to footnote 6 in the text">&#8617;</a></p>
+</li>
+<li id="fn:model-history">
+<p>Operator account, recorded during the overview interview, September 2026. The role assignments are independently inspectable in the <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/personas.yaml">persona registry</a>. No percentage of all historical work is inferred from this configuration.&#160;<a class="footnote-backref" href="#fnref:model-history" title="Jump back to footnote 7 in the text">&#8617;</a></p>
+</li>
+<li id="fn:models">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/config.py#L148">Persona and route model</a>, <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/adapter.py#L2476">runner adapters and Codex provider configuration</a>, and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/container/gateway-config.yaml">example gateway configuration</a>. The example file demonstrates configuration, not the support status of every container deployment path. The registry can declare additional allowed aliases, but the inspected adapters launch the selected primary alias; automatic provider failover needs separate runner or gateway evidence.&#160;<a class="footnote-backref" href="#fnref:models" title="Jump back to footnote 8 in the text">&#8617;</a></p>
+</li>
+<li id="fn:ladder">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/verify/ladder.py#L188">Pure ladder policy</a>, <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/verify/models.py#L1373">verification defaults</a>, and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/ergane.yaml#L107">repository-specific ladder declaration</a>.&#160;<a class="footnote-backref" href="#fnref:ladder" title="Jump back to footnote 9 in the text">&#8617;</a></p>
+</li>
+<li id="fn:operation">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/docs/cli/build.md">Build inspection surfaces</a> and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/docs/cli/status.md">status semantics</a>. Web-based inspection and personal approval describe the operator's current working practice.&#160;<a class="footnote-backref" href="#fnref:operation" title="Jump back to footnote 10 in the text">&#8617;</a></p>
+</li>
+<li id="fn:improvement">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/docs/cli/findings.md">Findings and their recorded lifecycle</a>, <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/CONTEXT.md">domain vocabulary</a>, and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/AGENTS.md">operator refinement responsibilities</a>.&#160;<a class="footnote-backref" href="#fnref:improvement" title="Jump back to footnote 11 in the text">&#8617;</a></p>
+</li>
+<li id="fn:topology">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/worker.py#L111">Production workflow registration</a>. Test-only workflow definitions are excluded from the count.&#160;<a class="footnote-backref" href="#fnref:topology" title="Jump back to footnote 12 in the text">&#8617;</a></p>
+</li>
+<li id="fn:scheduling">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/roadmap/schedule.py#L217">Schedule overlap policy</a> and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/roadmap/workflow.py#L1435">epic child start</a>.&#160;<a class="footnote-backref" href="#fnref:scheduling" title="Jump back to footnote 13 in the text">&#8617;</a></p>
+</li>
+<li id="fn:continuation">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/roadmap/workflow.py#L1088">Roadmap continuation boundary</a> and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/roadmap/workflow.py#L746">query continuity</a>.&#160;<a class="footnote-backref" href="#fnref:continuation" title="Jump back to footnote 14 in the text">&#8617;</a></p>
+</li>
+<li id="fn:identity">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/activities/agent_activities.py#L524">Prelaunch readiness and execution identity</a> and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L2328">spec revision proof</a>.&#160;<a class="footnote-backref" href="#fnref:identity" title="Jump back to footnote 15 in the text">&#8617;</a></p>
+</li>
+<li id="fn:timeouts">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L379">Activity retry policies</a> and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L3200">agent activity scheduling</a>. These are the reviewed implementation's values, not a service-level guarantee.&#160;<a class="footnote-backref" href="#fnref:timeouts" title="Jump back to footnote 16 in the text">&#8617;</a></p>
+</li>
+<li id="fn:recovery-probe">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/specs/082-an-epic-finishes-on-the-code-it-started-with/evidence/us5-t033-dead-worker.md">Recorded dead-worker probe, 22 August 2026</a>. The probe used a dedicated subprocess and a real Temporal server; it measured replacement scheduling, not completed application recovery.&#160;<a class="footnote-backref" href="#fnref:recovery-probe" title="Jump back to footnote 17 in the text">&#8617;</a></p>
+</li>
+<li id="fn:human">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/escalation/workflow.py#L404">Escalation workflow</a>, <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/escalation/question.py">question workflow</a>, <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/activities/agent_activities.py#L641">in-attempt question handling</a>, and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L2630">question integration</a>.&#160;<a class="footnote-backref" href="#fnref:human" title="Jump back to footnote 18 in the text">&#8617;</a></p>
+</li>
+<li id="fn:cancellation">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L3947">Subscription judging and cancellation</a>, with process lifecycle behavior in the <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/adapter.py">agent adapters</a>.&#160;<a class="footnote-backref" href="#fnref:cancellation" title="Jump back to footnote 19 in the text">&#8617;</a></p>
+</li>
+<li id="fn:credential-owner">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L3086">Credential-owner admission loop</a>. Filesystem ownership and termination evidence remain external to Temporal.&#160;<a class="footnote-backref" href="#fnref:credential-owner" title="Jump back to footnote 20 in the text">&#8617;</a></p>
+</li>
+<li id="fn:landing-recovery">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L4800">Landing recovery</a>, <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L5300">identical-tree guard</a>, and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L4535">terminal polling paths</a>.&#160;<a class="footnote-backref" href="#fnref:landing-recovery" title="Jump back to footnote 21 in the text">&#8617;</a></p>
+</li>
+<li id="fn:versioning">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/versioning.py">Worker deployment/versioning contract</a> and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/worker.py#L295">worker registration</a>.&#160;<a class="footnote-backref" href="#fnref:versioning" title="Jump back to footnote 22 in the text">&#8617;</a></p>
+</li>
+<li id="fn:versioning-probe">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/specs/082-an-epic-finishes-on-the-code-it-started-with/evidence/us1-t001-t002-probes.md">Recorded real-server versioning probes, 22 August 2026</a>. These probes used small test workflows to establish specific platform behavior.&#160;<a class="footnote-backref" href="#fnref:versioning-probe" title="Jump back to footnote 23 in the text">&#8617;</a></p>
+</li>
+<li id="fn:history">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/docs/decisions.md#L676">D-029: usage observation through heartbeats</a>. Approximately 1,320 events/hour/attempt is a historical recorded measurement of the replaced polling design, not a fresh benchmark.&#160;<a class="footnote-backref" href="#fnref:history" title="Jump back to footnote 24 in the text">&#8617;</a></p>
+</li>
+<li id="fn:archives">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/activities/observability_activities.py#L37">Offline observability bundle assembly</a> and <a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/activities/attestation_activities.py">attestation packet activities</a>.&#160;<a class="footnote-backref" href="#fnref:archives" title="Jump back to footnote 25 in the text">&#8617;</a></p>
+</li>
+<li id="fn:registry-read">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/workflow.py#L1936">Known workflow-scope persona registry read</a>.&#160;<a class="footnote-backref" href="#fnref:registry-read" title="Jump back to footnote 26 in the text">&#8617;</a></p>
+</li>
+<li id="fn:runner-identity">
+<p><a href="https://github.com/bryantharpeorg/ergane/blob/91213ff31f055e04372cbd5d7c43786312b3637a/factory/workgraph/adapter.py#L2128">Codex runner identity and archive correlation</a>.&#160;<a class="footnote-backref" href="#fnref:runner-identity" title="Jump back to footnote 27 in the text">&#8617;</a></p>
+</li>
+</ol>
+</div></section>
+<footer>Ergane · Engineering overview · 26 September 2026<br>Source revision 91213ff31 · <a href="#overview">Back to the beginning ↑</a></footer>
+</main></div>
+<dialog aria-label="Expanded engineering diagram"><div class="dialog-head"><span>ERGANE / ENGINEERING DIAGRAM</span><button type="button" autofocus>Close ×</button></div><div class="dialog-body"></div></dialog>
+<script>(() => {
+  const root = document.documentElement;
+  const toggle = document.querySelector('.theme-toggle');
+  const preference = window.matchMedia('(prefers-color-scheme: light)');
+  let explicitChoice = false;
+  try { explicitChoice = !!localStorage.getItem('ergane-overview-theme'); } catch {}
+  function labelTheme() {
+    const light = root.dataset.theme === 'light';
+    toggle.querySelector('span').textContent = light ? 'Dark mode' : 'Light mode';
+    toggle.setAttribute('aria-label', light ? 'Switch to dark mode' : 'Switch to light mode');
+  }
+  labelTheme();
+  toggle.addEventListener('click', () => {
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+    explicitChoice = true;
+    try { localStorage.setItem('ergane-overview-theme', root.dataset.theme); } catch {}
+    labelTheme();
+  });
+  preference.addEventListener('change', event => {
+    if (!explicitChoice) { root.dataset.theme = event.matches ? 'light' : 'dark'; labelTheme(); }
+  });
+  document.querySelectorAll('.mobile-nav a').forEach(link => link.addEventListener('click', () => {
+    document.querySelector('.mobile-nav').open = false;
+  }));
+  const navLinks = [...document.querySelectorAll('.contents a')];
+  const headings = [...document.querySelectorAll('main h2, .deep-dive h3')];
+  let pending = false;
+  function updateLocation() {
+    let current = headings[0];
+    headings.forEach(heading => { if (heading.getBoundingClientRect().top < 160) current = heading; });
+    navLinks.forEach(link => {
+      if (link.hash === '#' + current.id) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+    pending = false;
+  }
+  window.addEventListener('scroll', () => {
+    if (!pending) { pending = true; requestAnimationFrame(updateLocation); }
+  }, {passive:true});
+  updateLocation();
+  const dialog = document.querySelector('dialog');
+  const dialogBody = dialog.querySelector('.dialog-body');
+  document.querySelectorAll('.expand').forEach(button => button.addEventListener('click', () => {
+    const svg = button.closest('figure').querySelector('svg').cloneNode(true);
+    const ids = new Map([...svg.querySelectorAll('[id]')].map(el => [el.id, 'expanded-' + el.id]));
+    svg.querySelectorAll('*').forEach(el => {
+      if (el.id) el.id = ids.get(el.id);
+      for (const attribute of [...el.attributes]) {
+        let value = attribute.value;
+        ids.forEach((replacement, id) => { value = value.replaceAll('url(#' + id + ')', 'url(#' + replacement + ')'); });
+        if (attribute.name === 'aria-labelledby') value = value.split(' ').map(id => ids.get(id) || id).join(' ');
+        el.setAttribute(attribute.name, value);
+      }
+    });
+    svg.setAttribute('aria-labelledby', svg.getAttribute('aria-labelledby').split(' ').map(id => ids.get(id) || id).join(' '));
+    dialogBody.replaceChildren(svg);
+    dialog.showModal();
+  }));
+  dialog.querySelector('button').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  dialog.addEventListener('close', () => dialogBody.replaceChildren());
+})();
+</script>
+</body></html>

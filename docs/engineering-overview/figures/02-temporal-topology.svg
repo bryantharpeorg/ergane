@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 820" role="img" aria-labelledby="title desc">
+<title id="title">Where Temporal sits in the system</title><desc id="desc">A Temporal Schedule starts the RoadmapWorkflow. The roadmap starts EpicWorkflow children. Epics use child QuestionWorkflow and EscalationWorkflow executions for human interaction. These are the four registered workflow types. Activities perform external effects, including agent runs, verification, Git and forge integration. Git, SQLite, worktrees and artifacts remain external state. CLI and web controls interact with workflows through supported query and control interfaces.</desc>
+<defs>
+<marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--amber,#d6aa6d)"/></marker>
+<marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--green,#8ab59e)"/></marker>
+<marker id="red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--red,#e39986)"/></marker>
+<marker id="muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted,#9ba7a8)"/></marker>
+</defs>
+<style>text{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:var(--text,#eeeae1)}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace} .edge{fill:none;stroke-width:1.8;stroke-linejoin:round}</style>
+<rect width="1100" height="820" rx="8" fill="var(--bg,#131718)"/>
+<text x="30" y="35" font-size="22" style="fill:var(--text,#eeeae1)" text-anchor="start">Where Temporal sits in the system</text>
+<rect x="30" y="80" width="230" height="85" rx="6" fill="var(--panel,#1b2021)" stroke="var(--amber,#d6aa6d)"/>
+<text x="47" y="109" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="start">Temporal Schedule</text>
+<text x="47" y="133" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Starts roadmap runs</text>
+<rect x="350" y="80" width="310" height="85" rx="6" fill="var(--panel,#1b2021)" stroke="var(--amber,#d6aa6d)"/>
+<text x="367" y="109" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="start">RoadmapWorkflow</text>
+<text x="367" y="133" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Selects eligible ready specifications</text>
+<rect x="775" y="80" width="295" height="85" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="792" y="109" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Operator · CLI / web</text>
+<text x="792" y="133" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Queries, answers, authorized control</text>
+<path d="M 260 122 H 350" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)"/>
+<path d="M 775 122 H 660" class="edge" stroke="var(--muted,#9ba7a8)" marker-end="url(#muted)"/>
+<rect x="30" y="215" width="1040" height="280" rx="6" fill="var(--deep,#161b1c)" stroke="var(--line,#303738)"/>
+<text x="46" y="239" font-size="12" style="fill:var(--muted,#9ba7a8)" text-anchor="start" class="mono">TEMPORAL WORKFLOWS / DURABLE COORDINATION</text>
+<rect x="60" y="278" width="280" height="120" rx="6" fill="var(--panel,#1b2021)" stroke="var(--amber,#d6aa6d)"/>
+<text x="77" y="307" font-size="18" style="fill:var(--amber,#d6aa6d)" text-anchor="start">EpicWorkflow</text>
+<text x="77" y="331" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Work graph and node lifecycle</text>
+<text x="77" y="351" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Dispatch, verification, landing</text>
+<text x="77" y="371" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Semantic repair and escalation</text>
+<rect x="455" y="270" width="270" height="90" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="472" y="299" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">QuestionWorkflow</text>
+<text x="472" y="323" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Question, answer, deadline</text>
+<rect x="770" y="270" width="270" height="90" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="787" y="299" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">EscalationWorkflow</text>
+<text x="787" y="323" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Choices, answer, expiry</text>
+<path d="M 505 165 V 190 H 200 V 278" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)"/>
+<text x="302" y="185" font-size="13" style="fill:var(--amber,#d6aa6d)" text-anchor="start">child epic executions</text>
+<path d="M 340 313 H 455" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)"/>
+<path d="M 340 375 H 420 V 240 H 905 V 270" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)"/>
+<text x="442" y="229" font-size="13" style="fill:var(--amber,#d6aa6d)" text-anchor="start">child workflows for human interaction</text>
+<text x="460" y="407" font-size="17" style="fill:var(--text,#eeeae1)" text-anchor="start">Four registered workflow types</text>
+<text x="460" y="434" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Workflow history, timers and recorded activity outcomes</text>
+<text x="460" y="455" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">remain part of durable orchestration.</text>
+<path d="M 200 398 V 545" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)"/>
+<text x="210" y="525" font-size="13" style="fill:var(--amber,#d6aa6d)" text-anchor="start" class="mono">activities</text>
+<rect x="30" y="545" width="1040" height="105" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="47" y="574" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">Activity workers</text>
+<text x="47" y="598" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Run coding agents · execute gates and judge calls · operate Git/worktrees · integrate with forge</text>
+<text x="47" y="618" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Activity code performs I/O. Agent runners use configured model providers and credential routes.</text>
+<path d="M 255 650 V 700" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)"/>
+<path d="M 815 650 V 700" class="edge" stroke="var(--amber,#d6aa6d)" marker-end="url(#amber)"/>
+<rect x="30" y="700" width="455" height="90" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="47" y="729" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">External execution</text>
+<text x="47" y="753" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Agent processes · model providers · forge</text>
+<rect x="555" y="700" width="515" height="90" rx="6" fill="var(--panel,#1b2021)" stroke="var(--line,#303738)"/>
+<text x="572" y="729" font-size="18" style="fill:var(--text,#eeeae1)" text-anchor="start">External state</text>
+<text x="572" y="753" font-size="14" style="fill:var(--muted,#9ba7a8)" text-anchor="start">Git · SQLite records · worker files · artifacts</text>
+</svg>

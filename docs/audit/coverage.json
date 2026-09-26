@@ -1,0 +1,454 @@
+{
+  "source_revision": "91213ff31f055e04372cbd5d7c43786312b3637a",
+  "review_date": "2026-09-26",
+  "active_documents": [
+    "CONTEXT.md",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/README.md",
+    "docs/agents/capabilities.md",
+    "docs/agents/workflow.md",
+    "docs/architecture.md",
+    "docs/attestation-packets.md",
+    "docs/ci/measurement.md",
+    "docs/cli/README.md",
+    "docs/cli/answer.md",
+    "docs/cli/attestation.md",
+    "docs/cli/build.md",
+    "docs/cli/completion.md",
+    "docs/cli/doctor.md",
+    "docs/cli/engine.md",
+    "docs/cli/env.md",
+    "docs/cli/escalations.md",
+    "docs/cli/findings.md",
+    "docs/cli/init.md",
+    "docs/cli/install.md",
+    "docs/cli/options.md",
+    "docs/cli/repo.md",
+    "docs/cli/roadmap.md",
+    "docs/cli/skills.md",
+    "docs/cli/spec.md",
+    "docs/cli/status.md",
+    "docs/cli/uninstall.md",
+    "docs/cli/usage.md",
+    "docs/cli/worker.md",
+    "docs/codex-gateway-setup.md",
+    "docs/configuration.md",
+    "docs/container.md",
+    "docs/data-and-evidence.md",
+    "docs/development.md",
+    "docs/documentation-audit.md",
+    "docs/engineering-overview.md",
+    "docs/engineering-overview/README.md",
+    "docs/extensions.md",
+    "docs/getting-started.md",
+    "docs/history.md",
+    "docs/instruction-amendments.md",
+    "docs/observability-bundle.md",
+    "docs/operations.md",
+    "docs/operator-readiness.md",
+    "docs/release-process.md",
+    "docs/releases/0.6.0.md",
+    "docs/releases/README.md",
+    "docs/spec-authoring.md",
+    "docs/subscription-judge.md",
+    "scripts/hooks/README.md",
+    "tests/fixtures/README.md"
+  ],
+  "topics": [
+    {
+      "topic": "overview",
+      "audience": "New users",
+      "canonical": "docs/engineering-overview.md",
+      "sources": [
+        "README.md",
+        "docs/README.md"
+      ]
+    },
+    {
+      "topic": "setup and support",
+      "audience": "New users",
+      "canonical": "docs/getting-started.md",
+      "sources": [
+        "docs/container.md",
+        "docs/releases/0.6.0.md"
+      ]
+    },
+    {
+      "topic": "commands and effects",
+      "audience": "Operators",
+      "canonical": "docs/cli/README.md",
+      "sources": [
+        "docs/cli/options.md"
+      ]
+    },
+    {
+      "topic": "configuration",
+      "audience": "Operators and developers",
+      "canonical": "docs/configuration.md",
+      "sources": [
+        "factory/controlplane/config.py",
+        "factory/config.py",
+        "factory/verify/factory_yaml.py"
+      ]
+    },
+    {
+      "topic": "specification and refinement",
+      "audience": "Spec authors",
+      "canonical": "docs/spec-authoring.md",
+      "sources": [
+        "factory/spec/refinement.py",
+        ".agents/skills/refine-spec/SKILL.md"
+      ]
+    },
+    {
+      "topic": "workflow and landing",
+      "audience": "Developers",
+      "canonical": "docs/architecture.md",
+      "sources": [
+        "factory/workgraph/workflow.py",
+        "factory/roadmap/workflow.py",
+        "factory/mergequeue/classify.py"
+      ]
+    },
+    {
+      "topic": "vocabulary",
+      "audience": "All audiences",
+      "canonical": "CONTEXT.md",
+      "sources": []
+    },
+    {
+      "topic": "recovery and supervision",
+      "audience": "Operators",
+      "canonical": "docs/operations.md",
+      "sources": [
+        "docs/cli/worker.md",
+        "docs/operator-readiness.md"
+      ]
+    },
+    {
+      "topic": "credentials and routes",
+      "audience": "Operators",
+      "canonical": "docs/configuration.md",
+      "sources": [
+        "docs/codex-gateway-setup.md",
+        "docs/subscription-judge.md"
+      ]
+    },
+    {
+      "topic": "verification and CI",
+      "audience": "Developers",
+      "canonical": "docs/development.md",
+      "sources": [
+        "docs/ci/measurement.md"
+      ]
+    },
+    {
+      "topic": "data, identity and retention",
+      "audience": "Operators and integrators",
+      "canonical": "docs/data-and-evidence.md",
+      "sources": [
+        "docs/observability-bundle.md",
+        "docs/attestation-packets.md"
+      ]
+    },
+    {
+      "topic": "attestation API",
+      "audience": "Operators",
+      "canonical": "docs/cli/attestation.md",
+      "sources": [
+        "docs/attestation-packets.md"
+      ]
+    },
+    {
+      "topic": "findings",
+      "audience": "Operators",
+      "canonical": "docs/cli/findings.md",
+      "sources": [
+        "docs/operations.md"
+      ]
+    },
+    {
+      "topic": "skills and client boundaries",
+      "audience": "Operators",
+      "canonical": "docs/cli/skills.md",
+      "sources": [
+        "docs/agents/workflow.md",
+        "docs/agents/capabilities.md"
+      ]
+    },
+    {
+      "topic": "extension contracts",
+      "audience": "Developers",
+      "canonical": "docs/extensions.md",
+      "sources": [
+        "factory/mergequeue/forge.py",
+        "factory/notify/adapter.py"
+      ]
+    },
+    {
+      "topic": "release and compatibility",
+      "audience": "Maintainers",
+      "canonical": "docs/release-process.md",
+      "sources": [
+        "docs/releases/README.md",
+        ".github/workflows/release.yml"
+      ]
+    },
+    {
+      "topic": "history and governance",
+      "audience": "All audiences",
+      "canonical": "docs/README.md",
+      "sources": [
+        "docs/decisions.md",
+        "docs/instruction-amendments.md"
+      ]
+    },
+    {
+      "topic": "documentation maintenance",
+      "audience": "Maintainers",
+      "canonical": "docs/documentation-audit.md",
+      "sources": [
+        "scripts/docs_audit.py",
+        "scripts/docs_cli_reference.py"
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "id": "DOC-001",
+      "priority": "high",
+      "paths": [
+        "docs/architecture.md"
+      ],
+      "issue": "Bootstrap-era topology, concurrency, adapter and sandbox descriptions contradict implemented behavior.",
+      "status": "corrected",
+      "action": "Replace with current architecture and source-symbol map."
+    },
+    {
+      "id": "DOC-002",
+      "priority": "high",
+      "paths": [
+        "docs/cli/build.md"
+      ],
+      "issue": "Reset is described as re-dispatch; why is missing.",
+      "status": "corrected",
+      "action": "Document reset effects/refusals and separate kill/relaunch; add why."
+    },
+    {
+      "id": "DOC-003",
+      "priority": "high",
+      "paths": [
+        "docs/getting-started.md",
+        "docs/cli/init.md"
+      ],
+      "issue": "Onboarding is called registration and init registration timing is misleading.",
+      "status": "corrected",
+      "action": "Separate read-only target assessment from init registration/reconciliation."
+    },
+    {
+      "id": "DOC-004",
+      "priority": "high",
+      "paths": [
+        "docs/container.md",
+        "README.md"
+      ],
+      "issue": "Container source capability can be mistaken for released support.",
+      "status": "corrected",
+      "action": "Make v0.6.0 exclusion explicit and retain qualification limits."
+    },
+    {
+      "id": "DOC-005",
+      "priority": "medium",
+      "paths": [
+        "docs/cli/skills.md",
+        "docs/cli/attestation.md",
+        "docs/cli/findings.md"
+      ],
+      "issue": "Missing skills, attestation and findings ingest reference coverage.",
+      "status": "corrected",
+      "action": "Add missing noun pages and command sections."
+    },
+    {
+      "id": "DOC-006",
+      "priority": "medium",
+      "paths": [
+        "docs/cli/env.md"
+      ],
+      "issue": "Environment listing claims complete/generated coverage that the implementation does not provide.",
+      "status": "documented limitation",
+      "action": "State actual diagnostic scope and document supported configuration separately."
+    },
+    {
+      "id": "DOC-007",
+      "priority": "medium",
+      "paths": [
+        "docs/cli/spec.md"
+      ],
+      "issue": "derive --json write semantics are omitted.",
+      "status": "corrected",
+      "action": "Explain stdout-only versus explicit output-path behavior."
+    },
+    {
+      "id": "DOC-008",
+      "priority": "medium",
+      "paths": [
+        "docs/README.md"
+      ],
+      "issue": "Current guides, including readiness, observability and CI measurement, are hard to discover.",
+      "status": "corrected",
+      "action": "Create audience reading paths and a canonical-topic index."
+    },
+    {
+      "id": "DOC-009",
+      "priority": "medium",
+      "paths": [
+        "docs/configuration.md"
+      ],
+      "issue": "No consolidated configuration reference.",
+      "status": "corrected",
+      "action": "Document real loaders, fields, defaults, precedence and validated examples."
+    },
+    {
+      "id": "DOC-010",
+      "priority": "medium",
+      "paths": [
+        "docs/spec-authoring.md",
+        "docs/operations.md",
+        "docs/development.md",
+        "docs/extensions.md",
+        "docs/release-process.md"
+      ],
+      "issue": "Missing end-to-end authoring, recovery, development, extension and release guidance.",
+      "status": "corrected",
+      "action": "Add source-grounded task guides."
+    },
+    {
+      "id": "DOC-011",
+      "priority": "medium",
+      "paths": [
+        "CONTEXT.md"
+      ],
+      "issue": "Legacy manifest terminology and virtual-key-only attempt definition omit current routes and identities.",
+      "status": "corrected",
+      "action": "Update current vocabulary without changing standards."
+    },
+    {
+      "id": "DOC-012",
+      "priority": "medium",
+      "paths": [
+        "docs/engineering-overview.md",
+        "docs/engineering-overview.html"
+      ],
+      "issue": "Useful pinned overview exists only as a local draft.",
+      "status": "corrected",
+      "action": "Review, incorporate and regenerate source, diagrams and portable HTML together."
+    },
+    {
+      "id": "DOC-013",
+      "priority": "high",
+      "paths": [
+        ".specify/memory/constitution.md",
+        "AGENTS.md",
+        ".agents/skills/away-mode/SKILL.md",
+        ".agents/skills/spec-html/SKILL.md",
+        ".specify/templates/plan-template.md"
+      ],
+      "issue": "Instruction and standards inconsistencies require governance review, not silent editorial changes.",
+      "status": "proposed amendment",
+      "action": "Prepare concrete proposals and preserve active instructions."
+    },
+    {
+      "id": "DOC-014",
+      "priority": "medium",
+      "paths": [
+        "docs/decisions.md"
+      ],
+      "issue": "Historical decision identifiers are duplicated; rewriting or renumbering would corrupt references.",
+      "status": "preserved history",
+      "action": "Disambiguate citations by identifier and title/date; preserve existing entries."
+    },
+    {
+      "id": "DOC-015",
+      "priority": "high",
+      "paths": [
+        "factory/cli/doctor.py",
+        "docs/cli/findings.md"
+      ],
+      "issue": "findings list uses writable _with_store and can settle promoted findings; it is not a strict observation primitive.",
+      "status": "documented limitation",
+      "action": "Document actual effects; leave a product correction outside this documentation change."
+    },
+    {
+      "id": "DOC-016",
+      "priority": "medium",
+      "paths": [
+        "factory/controlplane/config.py",
+        "factory/config.py",
+        "ergane.yaml",
+        "scripts/gate-commit",
+        "scripts/hooks/README.md"
+      ],
+      "issue": "Source comments retain superseded statements; gate-commit still reads legacy factory.yaml.",
+      "status": "documented limitation",
+      "action": "Correct descriptive guides; record source-comment/legacy-tool discrepancies without changing runtime."
+    },
+    {
+      "id": "DOC-017",
+      "priority": "medium",
+      "paths": [
+        "tests/page_holds_true.py"
+      ],
+      "issue": "Existing command scanner omits path-bearing examples and does not cover all CLI pages.",
+      "status": "corrected",
+      "action": "Add parser generation parity and a separate fenced-example/link audit without weakening existing guards."
+    },
+    {
+      "id": "DOC-018",
+      "priority": "medium",
+      "paths": [
+        "docs/data-and-evidence.md"
+      ],
+      "issue": "No complete host backup/restore qualification exists.",
+      "status": "documented limitation",
+      "action": "Document ownership and consistent-backup requirements; do not invent an automated restore guarantee."
+    },
+    {
+      "id": "DOC-019",
+      "priority": "medium",
+      "paths": [
+        "docs/onramp.html",
+        "docs/onramp-exercise.md"
+      ],
+      "issue": "Historical demonstration and live scratch exercise can be mistaken for current non-mutating onboarding.",
+      "status": "preserved history",
+      "action": "Retain historical v0.5.0 output and explain live exercise effects through navigation."
+    },
+    {
+      "id": "DOC-020",
+      "priority": "high",
+      "paths": [
+        "factory/workgraph/workflow.py",
+        "docs/configuration.md",
+        "docs/getting-started.md",
+        "docs/architecture.md"
+      ],
+      "issue": "Workflow-side persona registry read can repeat against mutable filesystem state during replay; code pinning alone does not freeze it.",
+      "status": "documented limitation",
+      "action": "Distinguish per-run attempt snapshot from replay safety; preserve registry during in-flight work and leave runtime repair separately scoped."
+    },
+    {
+      "id": "DOC-021",
+      "priority": "medium",
+      "paths": [
+        "docs/cli/build.md",
+        "docs/cli/roadmap.md",
+        "docs/cli/attestation.md",
+        "docs/cli/usage.md"
+      ],
+      "issue": "Some missing-state --json paths emit prose, and successful command exit can contain unavailable usage or failed attestation finalization.",
+      "status": "documented limitation",
+      "action": "Document per-command output/absence semantics and require consumers to inspect the report; leave machine-contract harmonization outside docs work."
+    }
+  ]
+}

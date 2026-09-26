@@ -1,10 +1,15 @@
 # Ergane in a container
 
-The container tier is the *contained/removable/portable* tier: the same engine
-that runs natively under systemd user units, packaged so it can be started and
-discarded without touching the host's service state.  On Linux, the native tier
-remains the recommended default; choose the container when you want full
-encapsulation, or when the host has no usable systemd user session.
+**Experimental and compatibility reference.** Docker/container support is not
+included in 0.6.0, and no 0.6.0 GHCR image or Compose release asset is published.
+Use the native source-checkout path in [operator setup](getting-started.md).
+See the [release notes](releases/0.6.0.md) for the release boundary.
+
+This page describes the container implementation retained in the reviewed
+buildout source, its constraints, and its qualification gaps. Parser support,
+captured-runner tests, and older images do not establish a current deployment
+or rollback qualification. The tier packages the native engine behind a
+container supervisor; it is not a package-only setup recommendation.
 
 ## Same-path mounts are the invariant
 
@@ -108,8 +113,9 @@ FROM ghcr.io/bryantharpeorg/ergane:X.Y.Z
 RUN apt-get update && apt-get install -y libpq-dev
 ```
 
-The tag `X.Y.Z` is always equal to the CLI version; the startup handshake
-refuses to run a mismatched engine and prints both remedies — the exact
+For a release that publishes and qualifies an engine image, `X.Y.Z` must match
+the CLI version. Do not substitute 0.6.0 in this example. The source implementation
+of the startup handshake refuses to run a mismatched engine and prints both remedies — the exact
 `docker pull ghcr.io/bryantharpeorg/ergane:<cli>` command to run, and
 `ergane engine upgrade` — plus the absolute path of the stale identity record
 to remove if the engine is gone.

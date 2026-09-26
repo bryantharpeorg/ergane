@@ -20,7 +20,8 @@ dedicated repository. The quality of a result depends on the specification, cont
 checks, and review behind it.
 
 [How it works](#how-it-works) · [Get started](#get-started) ·
-[Architecture](docs/architecture.md) · [CLI reference](docs/cli/README.md)
+[Documentation](docs/README.md) · [Architecture](docs/architecture.md) ·
+[CLI reference](docs/cli/README.md)
 
 ## What Ergane coordinates
 
@@ -67,9 +68,10 @@ There are four connected loops:
 Refinement and learning include operator work. A person or operator agent must
 still decide what matters, resolve ambiguity, and review changes to scope or policy.
 
-One execution of a spec is an **epic**. Its dispatched stories are **nodes**; each
-invocation of a coding agent is an **attempt**. See the [glossary](CONTEXT.md) for
-the full vocabulary.
+One execution of a spec is an **epic**. Its dispatched stories are **nodes**;
+a node progresses through semantic **attempts**. An infrastructure retry can
+relaunch an activity without consuming another semantic attempt. See the
+[glossary](CONTEXT.md) for attempts, launches, and their recorded identities.
 
 ### What a passing result means
 
@@ -97,9 +99,10 @@ Ergane combines these responsibilities in its current implementation:
 | Evidence and operation | SQLite records, attempt archives, CLI inspection, and notification adapters |
 
 The gateway supplies model access, key lifecycle, and attribution for gateway-routed
-attempts. Those properties depend on the selected route; subscription and direct
-routes have different credential and accounting behavior. Configure them deliberately
-through the [installation flow](docs/cli/install.md).
+attempts. Credential routes have different accounting and isolation properties.
+Subscription execution is subject to explicit target and role policy; selecting a
+runner does not grant it. See [configuration](docs/configuration.md) and the
+[subscription judge](docs/subscription-judge.md) before changing a route.
 
 Runner, forge, and notification interfaces provide extension points. A new backend
 still needs an adapter that satisfies the relevant contract. The
@@ -118,7 +121,10 @@ ergane --help
 ```
 
 0.6.0 does not include Docker/container support. Canonical notes are in
-[docs/releases/0.6.0.md](docs/releases/0.6.0.md).
+[docs/releases/0.6.0.md](docs/releases/0.6.0.md). The package installs the CLI;
+native worker deployment also needs a source checkout and a validated Git revision.
+The [documentation index](docs/README.md) distinguishes released support from
+capabilities in the reviewed development source.
 
 ### Configure an engine and target repository
 
@@ -137,7 +143,8 @@ experimental and compatibility context, not a supported runtime for 0.6.0.
 
 ### Try one prepared specification
 
-Author a small feature with [Spec Kit](https://github.com/github/spec-kit):
+Prepare a small feature using the [spec-authoring guide](docs/spec-authoring.md)
+and the [Spec Kit](https://github.com/github/spec-kit) document format:
 
 ```text
 specs/001-example/
@@ -174,13 +181,18 @@ end-to-end test against a scratch repository, including its prerequisites and ef
 
 | If you want to… | Start here |
 | --- | --- |
+| Choose a reading path | [Documentation index](docs/README.md) |
+| Understand the engineering workflow | [Engineering overview](docs/engineering-overview.md) |
 | Understand the workflows and component boundaries | [Architecture](docs/architecture.md) |
 | Understand the project’s terminology | [Glossary](CONTEXT.md) |
-| Author, validate, and inspect specifications | [Spec commands](docs/cli/spec.md) and [the spec corpus](specs/) |
-| Operate the system | [CLI reference](docs/cli/README.md) |
+| Author, validate, and inspect specifications | [Spec authoring](docs/spec-authoring.md) and [spec commands](docs/cli/spec.md) |
+| Configure a repository, persona, or control plane | [Configuration](docs/configuration.md) |
+| Operate and recover the system | [Operations](docs/operations.md) and [CLI reference](docs/cli/README.md) |
 | Inspect outcomes and failures | [Build records](docs/cli/build.md), [findings](docs/cli/findings.md), and [usage](docs/cli/usage.md) |
 | Understand the decisions behind the implementation | [Decision log](docs/decisions.md) |
-| Work on Ergane itself | [Contributor orientation](CLAUDE.md) and [repository standards](.specify/memory/constitution.md) |
+| Work on Ergane itself | [Development and testing](docs/development.md), [operator orientation](AGENTS.md), and [repository standards](.specify/memory/constitution.md) |
+| Extend an adapter or integration | [Extension contracts](docs/extensions.md) |
+| Understand releases and upgrades | [Release notes](docs/releases/README.md) and [release process](docs/release-process.md) |
 
 Implementation lives in [`factory/`](factory/); tests live in [`tests/`](tests/).
 Changes to Ergane follow the same specification, verification, and landing process

@@ -47,8 +47,9 @@ you commit to it.
 `llm.mode` takes `gateway` or `direct`, and the control plane accepts either. It
 names what `direct` costs at the moment you choose it: the declared key is handed
 to every attempt unexpiring, the registry's model bindings become a hint rather
-than a gate, and spend attribution goes away entirely, because there is no proxy
-to read per-key spend from. Two of those three are security properties rather
+than a gate, and per-key gateway spend measurement is unavailable because there is no proxy
+to read it from. Execution records can still identify the attempt without
+establishing measured cost. Two of those three are security properties rather
 than bookkeeping. Put a LiteLLM-shaped gateway in front of the provider and
 declare `llm.mode = "gateway"` unless you have decided to give them up.
 
@@ -78,8 +79,9 @@ declare `llm.mode = "gateway"` unless you have decided to give them up.
 - A systemd user session, if you want `ergane worker install` to run managed
   units under your user manager.
 
-See `factory/controlplane/config.py` for the exact control-plane schema, and
-`ergane.yaml` for the gate and loop composition this repository declares.
+See the [configuration reference](configuration.md) for supported fields,
+precedence, and examples, and `factory/controlplane/config.py` for the loader.
+`ergane.yaml` declares this repository's gates and loop composition.
 The legacy name `factory.yaml` remains compatibility context; use the manifest
 actually selected for your target.
 
@@ -127,6 +129,7 @@ git clone https://github.com/bryantharpeorg/ergane.git
 cd ergane
 uv venv
 uv pip install -e .
+source .venv/bin/activate
 ```
 
 ### The difference that will bite you
@@ -149,9 +152,12 @@ operator registry. `ergane install` reports the resolved registry path;
 `ergane env --sources` helps identify environment overrides.
 
 For a source checkout that should use its own registry, declare that choice
-explicitly in the environment used by both the CLI and the worker. Registry
-changes affect future dispatch configuration, not an already frozen epic;
-never edit a running node's copied configuration to switch its route.
+explicitly in the environment used by both the CLI and the worker. Attempts
+share the epic's resolved routing snapshot; editing a running node's copied
+configuration is not a supported route switch. A known workflow-side registry
+read can be repeated on replay, so code version pinning alone does not freeze
+the external registry. Keep it stable for in-flight work and see
+[configuration timing](configuration.md#when-changes-take-effect).
 
 ## Configuring the control plane
 
@@ -235,7 +241,8 @@ ergane init --wire
 
 ## Onboarding a target repository
 
-Register the repository with the engine:
+Assess the target's manifest, standards, remote, and merge-queue fitness. This
+is a read-only check; `ergane init` owns joining and registration:
 
 ```bash
 ergane repo onboard <target-repo-path>
@@ -279,8 +286,18 @@ them to anything written down, including this page.
 | What defects are open | `ergane findings list` |
 | What did the work cost | `ergane usage --by epic` |
 | Is anything waiting on me | `ergane escalations list` |
-| Is the installation healthy | `ergane doctor` |
+| What defects have been recorded | `ergane findings list` |
 | What operator skill files are present | `ergane skills status` |
+
+`ergane findings list` currently opens the findings store for writing and can
+reconcile promoted findings before displaying them. Use a copy of the store if
+you need a strictly non-mutating audit; see the [findings reference](cli/findings.md).
+
+`ergane doctor` runs probes and records findings or recurrences; it changes the
+findings ledger. `ergane install --verify` exercises live subsystem probes.
+Use those procedures deliberately, rather than treating them as offline status
+commands. The [operations guide](operations.md) starts with observation and
+explains the corresponding recovery actions.
 
 `ergane skills status` reads the packaged resources, destination files and
 ownership manifest. Its filesystem report does not establish that a fresh
@@ -325,7 +342,7 @@ files. Removing either set is a separate, deliberate action.
 Removing the package itself is your package manager's job — `uv tool uninstall
 ergane-cli`.
 
-## Where the binding documents live
+## Documentation and authority
 
 - `.specify/memory/constitution.md` — the standards every node obeys.
 - `docs/architecture.md` — how the factory works.
@@ -335,3 +352,7 @@ ergane-cli`.
 - `scripts/ergane-env.sh` — the shell environment the CLI commands expect.
 - `personas.yaml` — the personas, their models and their fallbacks.
 - `ergane.yaml` — this repository's own manifest, as `ergane init` writes one.
+
+For the complete reading paths, see the [documentation index](README.md).
+The [spec-authoring guide](spec-authoring.md) explains the prepared trio, and
+[data and evidence](data-and-evidence.md) explains how to read its results.
