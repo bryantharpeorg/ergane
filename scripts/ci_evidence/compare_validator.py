@@ -55,6 +55,16 @@ class ComparisonMismatch(Exception):
     """An intentionally negative comparison found its declared mismatch."""
 
 
+def pytest_runtest_logreport(report: Any) -> None:
+    """Emit completed failures before a later test can time out."""
+    if report.failed:
+        print("\nERGANE_FAILURE_REPORT " + json.dumps({
+            "nodeid": report.nodeid,
+            "phase": report.when,
+            "assertion": report.longreprtext,
+        }, ensure_ascii=False), flush=True)
+
+
 @dataclass
 class _Stage:
     side: str
@@ -1303,6 +1313,8 @@ def main(argv: list[str] | None = None) -> int:
                 [
                     "--record-dir",
                     str(args.record_dir),
+                    "-p",
+                    "compare_validator",
                     *args.passthrough,
                     str(args.suite),
                 ]

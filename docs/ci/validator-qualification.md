@@ -58,6 +58,11 @@ mutates source/unrelated paths. `audit` revalidates immutable comparison
 output; `--corrupt severity|missing-layer|invented-finding|removed-member`
 must produce an explicit mismatch.
 
+The two-hop controls build a named, symbolic fixture origin from local history
+when it contains the pin. From a shallow checkout they instead fetch configured
+remote `origin`'s `HEAD` into that disposable bare origin through the same
+read-only config view; they never push from or deepen the invoking checkout.
+
 ## Profiles
 
 ```bash
@@ -80,8 +85,9 @@ corpus` must fail when a later observation on either side is changed.
 
 ## Serial qualification
 
-`serial` delegates to the existing 218 recorder. `qualification` reads its
-packet files and writes a bounded JSON summary. It holds the optimization on
+`serial` delegates to the existing 218 recorder and loads a report hook that
+flushes each failed phase's real pytest report before a later test can time out.
+`qualification` reads its packet files and writes a bounded JSON summary. It holds the optimization on
 every call, setup, or teardown assertion failure and on every incomplete or
 timed-out run. The timeout must be armed by readiness after those reds are
 recorded; it never substitutes a startup deadline for a complete run. Only a

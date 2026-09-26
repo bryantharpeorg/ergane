@@ -272,7 +272,18 @@ def _two_hop_repositories(tmp_path: Path) -> tuple[Path, Path, Path, str]:
     )
     origin_url = "https://fixture-token@127.0.0.1:9/fixture-origin.git"
     _git(tmp_path, "init", "--bare", "--initial-branch=fixture-main", str(origin))
-    _git(REPO_ROOT, "push", f"file://{origin}", "HEAD:refs/heads/fixture-main")
+    if _git(REPO_ROOT, "cat-file", "-t", BASELINE_REVISION, check=False).returncode == 0:
+        _git(REPO_ROOT, "push", f"file://{origin}", "HEAD:refs/heads/fixture-main")
+    else:
+        config = _git(
+            REPO_ROOT, "rev-parse", "--path-format=absolute", "--git-path", "config"
+        ).stdout.strip()
+        _git(
+            origin, "fetch", "--no-tags", "--refmap=", "origin",
+            "HEAD:refs/heads/fixture-main",
+            env={**os.environ, "GIT_CONFIG_GLOBAL": config},
+        )
+    assert _git(origin, "cat-file", "-t", BASELINE_REVISION).stdout.strip() == "commit"
     assert _git(origin, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/fixture-main"
     advertised = _git(REPO_ROOT, "ls-remote", "--symref", f"file://{origin}", "HEAD").stdout
     assert "refs/heads/fixture-main" in advertised
@@ -530,20 +541,17 @@ def test_scenario_4_phase_failures_hold_and_passing_control_releases(
         "call": (
             "import time\n"
             "def test_call_assertion():\n"
-            "    print('call assertion survives timeout', flush=True)\n"
             "    raise AssertionError('call assertion survives timeout')\n"
             "\n\ndef test_ready():\n    assert True\n" + hang
         ),
         "setup": (
             "import time\nimport pytest\n\n\ndef test_earlier_call():\n    assert True\n\n\n"
             "@pytest.fixture\ndef bomb():\n"
-            "    print('setup assertion survives timeout', flush=True)\n"
             "    raise AssertionError('setup assertion survives timeout')\n"
             "\n\ndef test_setup(bomb):\n    pass\n" + hang
         ),
         "teardown": (
             "import time\nimport pytest\n\n\n@pytest.fixture\ndef bomb():\n    yield\n"
-            "    print('teardown assertion survives timeout', flush=True)\n"
             "    raise AssertionError('teardown assertion survives timeout')\n"
             "\n\ndef test_earlier_call(bomb):\n    assert True\n" + hang
         ),
@@ -558,7 +566,6 @@ def test_scenario_4_phase_failures_hold_and_passing_control_releases(
         extra = (
             [] if name == "passing" else
             [
-                "--capture=no",
                 "--timeout-seconds",
                 "2",
                 "--ready-file",
