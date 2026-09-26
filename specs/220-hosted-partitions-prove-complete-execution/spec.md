@@ -11,8 +11,9 @@ depends_on_landed:
 `state: ready` records planning readiness for this trio. Selection in the
 approved release graph and dispatch remain separate Operator decisions.
 Read [the shared contracts](../../docs/ci-q07-refinement-2026-09-22/contracts.md)
-and the story's plan before implementation. The selected and deferred scope is recorded in the release manifest; this
-branch is a refinement candidate, not a live admission or dispatch.
+and the story's plan before implementation. The selected and deferred scope is recorded in the release manifest;
+the user-approved September 26 continuation requires protected planning landing
+and fresh Operator dispatch before implementation.
 
 Implementer acceptance is demonstrated by committed code/tests and bounded artifacts.
 Future PR, native merge-group, landed-tree and release evidence is collected by the
@@ -129,8 +130,9 @@ US4:
 unfinished criterion is an implementation prerequisite. The generic planner and
 worker consume current pytest node IDs; corpus-case grouping is enabled only after
 actual independence is proved on the accepted candidate. 221 joins accepted 219,
-220 and 224 before the protected pilot. This dependency amendment is a planning
-candidate; the sole Operator adopts it at a safe boundary, without altering PR688.
+220 and 224 before the protected pilot. The user-approved dependency amendment
+takes effect through protected planning landing and fresh Operator dispatch,
+without altering accepted US2.
 
 ## Post-return qualification and dispatch holds
 

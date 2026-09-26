@@ -11,8 +11,9 @@ depends_on_landed:
 `state: ready` records planning readiness for this trio. Selection in the
 approved release graph and dispatch remain separate Operator decisions.
 Read [the shared contracts](../../docs/ci-q07-refinement-2026-09-22/contracts.md)
-and the story's plan before implementation. The selected and deferred scope is recorded in the release manifest; this
-branch is a refinement candidate, not a live admission or dispatch.
+and the story's plan before implementation. The selected and deferred scope is recorded in the release manifest;
+the user-approved September 26 continuation requires protected planning landing
+and fresh Operator dispatch before implementation.
 
 Implementer acceptance is demonstrated by committed code/tests and bounded artifacts.
 Future PR, native merge-group, landed-tree and release evidence is collected by the

@@ -1,16 +1,20 @@
 # Concurrent verification refinement
 
-This is a local review candidate on `codex/ci-concurrency-refinement`, based on
-accepted buildout `b1081f20b832cfbc5a46824c31aba7fd53330846`. It changes specs and
-planning documents only. It does not adopt a live release graph, dispatch work,
-refresh a worker, activate CI, answer an escalation or publish a release.
+This is the user-approved planning adoption on `codex/ci-concurrency-refinement`,
+reconciled against accepted US2 buildout `d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad`.
+The sole Operator received the continuation and automatic-dispatch authorization
+on September 26. Protected landing adopts this planning graph; the separate fresh
+preflight and dispatch follow it. This patch changes specs and planning documents
+only: no worker refresh, CI activation, escalation answer or release publication.
 
 The user requested faster verified landings, authorized coordinated refinement,
 and clarified that a follow-up agent should work only on the performance amendment.
 The resulting scope is one new story in an existing spec: **219-US3**. The proposed
 selection is 12 specs / 39 stories / 150 scenarios / 226 tasks. The prior 38-story
 admission and its authorization boundaries are retained in the manifest history.
-Accepted progress remains a dated 25-story snapshot, not a new attestation.
+The Operator proved US2's exact source, local gate/judge, hosted head and native
+checks, actual landing and supported landed-story scan. Accepted progress is now
+26 stories, leaving 13 in the adopted selection; 219 is not yet attested.
 
 ## Changes and ownership
 
@@ -58,13 +62,15 @@ Both fingerprints and both task slices remain unchanged; the result contains **o
 US3**, with its predecessors satisfied and no record refusals. This is a proof of the
 planned transition, not a claim that US2 has landed or a dispatch instruction.
 
-PR688 was still open at the final source-state read during refinement. Current
-verification keeps its original compiled contract. Before future dispatch the sole
-Operator must reconcile actual landing evidence, refresh the predecessor API/test
-references and derive the real delta against `ergane-buildout`. The predecessor parity
-test is absent from this accepted base and is therefore not falsely labelled an existing
-test in US3's record. After US2 lands, its concrete existing/replace reference and
-preserved assertion mapping must be added before US3 compiles.
+PR688 was still open during the original research review. The Operator subsequently
+accepted its exact native landing `d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad`
+and preserved the planning draft before integrating that source. US3's Refinement
+Record now includes the actual existing/replace parity test, concrete driver symbols
+and preserved assertion mapping. The two current traps for complete judge-prompt
+size and shallow checkouts with an already-present baseline object were added from
+the observed US2 rescue. The real US3-only delta and both supported preflight loaders
+must pass at the accepted planning landing before automatic dispatch; the original
+conditional fixture is not a substitute.
 
 ## Validation and limitations
 
@@ -80,9 +86,11 @@ The source/task/ownership review confirms the new 220 dependency uses only the a
 merge edge, and cross-spec shared writes remain ordered. Every rendered schedule was
 checked independently for prerequisites, coverage, duplicate work and both capacity caps.
 
-At unchanged capacity, the remaining equal-duration planning schedule drops from
-**11 to 9 rounds**, despite adding US3. The complete historical-plus-future model drops
-from 24 to 21 rounds. These models do not forecast wall time or establish optimality.
+At the original 25-accepted-story snapshot, refinement changed the remaining
+equal-duration model from **11 to 9 rounds**, despite adding US3. The complete
+historical-plus-future model changed from 24 to 21 rounds. The current remaining
+schedule removes the now-accepted US2 and covers 13 stories; it still has 9 rounds
+at 2-by-2 capacity. These models do not forecast wall time or establish optimality.
 
 Exact reports and conditional delta evidence are retained locally under
 `.cache/ci-concurrency-refinement-20260926/`. The release DAG JSON embeds commands,
@@ -97,6 +105,13 @@ The recorded run used the existing environment's Python to invoke the same
 `factory.cli.main` entry point with bytecode writes disabled; its exact argv is in the
 reports. No full test suite, benchmark or runtime operation was launched for refinement.
 
+The final Operator review reran all 12 validators and CLI derivers and independently
+checked all 12 schedule variants after accepted US2 and the concrete US3 reference
+refresh. Its exact report is
+`/home/admin/ergane-ops/0.7/219-us3-planning-final-review.json`; current trio/report
+hashes replace only the generated current validation fields in the DAG. Original
+research reports and prior admission history remain retained.
+
 ## Review inputs
 
 - [Spec 219](../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md)
@@ -107,6 +122,8 @@ reports. No full test suite, benchmark or runtime operation was launched for ref
 - [Shared contracts](../ci-q07-refinement-2026-09-22/contracts.md)
 - [Proposed future decisions](../ci-q07-refinement-2026-09-22/decision-proposals.md)
 
-The immutable decision log, constitution, production code, tests, active workflow,
-runtime settings and live Operator ledger are unchanged. These local changes are ready
-for review and reconciliation with the current Operator before any future adoption.
+The immutable decision log, constitution, production code, tests, active workflow and
+runtime settings are unchanged by this planning patch. The Operator checkpoint and
+private progress ledger separately record the actual US2 acceptance and ownership;
+only protected planning landing admits US3 to the accepted source. Separate pilot,
+retention, service and release authority boundaries remain intact.

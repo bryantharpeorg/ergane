@@ -1,11 +1,11 @@
 {
   "release": "0.7",
-  "selection_status": "refinement_candidate",
-  "approved_at": null,
+  "selection_status": "approved",
+  "approved_at": "2026-09-26T19:22:21Z",
   "feature_areas": 12,
   "stories": 39,
-  "accepted_stories": 25,
-  "remaining_stories": 14,
+  "accepted_stories": 26,
+  "remaining_stories": 13,
   "scope_history": [
     {
       "specs": 27,
@@ -72,6 +72,14 @@
       "stories": 39,
       "status": "refinement_candidate",
       "reason": "September 26 user-directed performance follow-up is new 219-US3, preserving the completed/in-flight US2 contract; no live admission or dispatch performed"
+    },
+    {
+      "specs": 12,
+      "stories": 39,
+      "status": "approved",
+      "approved_at": "2026-09-26T19:22:21Z",
+      "adoption_record": "219-us3-continuation-20260926",
+      "reason": "User appointed the sole Operator to adopt coordinated 219-222 planning and automatically dispatch only new 219-US3 after accepted US2 and protected planning landing; prior admissions remain historical."
     }
   ],
   "packages": [
@@ -103,37 +111,37 @@
     {
       "id": "218",
       "directory": "218-ci-evidence-measures-complete-delivery",
-      "label": "CI-A \u2014 Complete delivery and profiling evidence"
+      "label": "CI-A — Complete delivery and profiling evidence"
     },
     {
       "id": "223",
       "directory": "223-delta-preflight-preserves-complete-refinement-coverage",
-      "label": "Corrective \u2014 Delta preflight preserves complete refinement coverage"
+      "label": "Corrective — Delta preflight preserves complete refinement coverage"
     },
     {
       "id": "219",
       "directory": "219-validator-optimization-preserves-fresh-evidence",
-      "label": "CI-B \u2014 Measured validator optimization"
+      "label": "CI-B — Measured validator optimization"
     },
     {
       "id": "224",
       "directory": "224-delivery-accounting-preserves-timing-and-cost",
-      "label": "Corrective \u2014 Delivery accounting preserves timing and cost"
+      "label": "Corrective — Delivery accounting preserves timing and cost"
     },
     {
       "id": "220",
       "directory": "220-hosted-partitions-prove-complete-execution",
-      "label": "CI-C \u2014 Hosted correctness qualification"
+      "label": "CI-C — Hosted correctness qualification"
     },
     {
       "id": "221",
       "directory": "221-protected-ci-pilot-measures-real-landing",
-      "label": "CI-D \u2014 Protected pilot and activation preparation"
+      "label": "CI-D — Protected pilot and activation preparation"
     },
     {
       "id": "222",
       "directory": "222-smaller-0-7-candidate-has-bounded-qualification",
-      "label": "Q-0.7 \u2014 Bounded smaller-release qualification"
+      "label": "Q-0.7 — Bounded smaller-release qualification"
     }
   ],
   "deferred_to_0_8": {
@@ -258,7 +266,7 @@
     ]
   },
   "authorization_boundaries": [
-    "Refinement candidate only: no compiled attempt, active verification, runtime capacity or operational authority changes.",
+    "User-approved September 26 continuation: protected planning landing and fresh preflight precede automatic US3-only dispatch after accepted US2; no compiled attempt, active verification, runtime capacity or restricted authority changes in this planning patch.",
     "219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.",
     "After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.",
     "224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.",
@@ -273,7 +281,7 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "review_candidate_not_adopted",
+  "refinement_status": "approved_protected_planning_adoption",
   "refinement_source": "docs/ci-concurrency-refinement-2026-09-26/README.md",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",

@@ -1,7 +1,16 @@
 # Operator continuation: 219-US3 after accepted US2
 
-Delivery status: prepared locally; not delivered to or acknowledged by the Operator.
+Delivery status: received and adopted by sole Operator task
+`01a0de53-a673-7a02-8a49-39e929ccb6ff` on 2026-09-26. The user explicitly
+authorized protected planning adoption and automatic US3-only dispatch after
+accepted US2, planning landing and fresh preflight, without another scope confirmation.
 This file is a continuation request, not a replacement for the live Operator packet.
+
+Operator receipt: `/home/admin/ergane-ops/0.7/219-us3-continuation-20260926.json`.
+The original request below is retained as dated provenance. PR688 subsequently
+landed and US2 was accepted at `d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad`;
+219 attestation remains held until US3 completes. The research task is not a
+second monitor or dispatcher.
 
 ## User instruction and owner
 

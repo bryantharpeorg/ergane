@@ -1,8 +1,8 @@
-# Ergane 0.7 proposed concurrency refinement DAG
+# Ergane 0.7 selected concurrency refinement DAG
 
-Status: **refinement candidate; no runtime adoption or dispatch**. Same 12 specs / 39 stories (one new 219-US3); 150 scenarios / 226 tasks. Existing scope history, accepted evidence and 0.8 deferrals remain intact. The dated accepted snapshot remains 25 stories; reconcile current 219 landings before adoption. US1/US2 fingerprints are preserved and only new US3 owns the execution improvement.
+Status: **user-approved planning adoption through protected landing**. Same 12 specs / 39 stories (one new 219-US3); 150 scenarios / 226 tasks. Existing scope history, accepted evidence and 0.8 deferrals remain intact. Accepted US2 at `d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad` brings progress to 26 stories, leaving 13; 219 attestation remains held for US3. US1/US2 fingerprints are preserved and only new US3 owns the execution improvement.
 
-At unchanged capacity 2 epics × 2 stories, the candidate has 21 equal-duration total planning rounds (previously 24), and 9 remaining rounds (previously 11). These are dependency models, not elapsed-time claims.
+At unchanged capacity 2 epics × 2 stories, the graph has 21 equal-duration total planning rounds (historically 24), and 9 remaining rounds after accepted US2. The original refinement compared 11 versus 9 remaining rounds at its dated 25-story snapshot. These are dependency models, not elapsed-time claims or optimal schedules.
 
 ```mermaid
 flowchart TD
@@ -54,7 +54,7 @@ Redundant transitive arrows are omitted from this drawing only. Full dependencie
 
 ## Adoption and release boundaries
 
-- Refinement candidate only: no compiled attempt, active verification, runtime capacity or operational authority changes.
+- The user adopted this continuation; protected planning landing precedes fresh US3-only preflight and automatic dispatch. No compiled attempt, active verification, runtime capacity or restricted operational authority changes in this patch.
 - 219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.
 - After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.
 - 224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.
@@ -62,4 +62,4 @@ Redundant transitive arrows are omitted from this drawing only. Full dependencie
 - Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.
 - Release identity, promotion, tagging, publication and deferred 225 remain unchanged.
 
-Exact validator and deriver reports are in `.cache/ci-concurrency-refinement-20260926` in the refinement checkout. The JSON embeds their commands, hashes, findings and explicit skipped semantic-review states. Six historical anchor advisories in accepted 223 remain recorded rather than rewriting that landed trio.
+Original research reports remain in `.cache/ci-concurrency-refinement-20260926` in the refinement checkout. The final Operator validator/deriver and schedule report is `/home/admin/ergane-ops/0.7/219-us3-planning-final-review.json`; JSON embeds the current commands, hashes, findings and explicit skipped semantic-review states. Six historical anchor advisories in accepted 223 remain recorded rather than rewriting that landed trio.
