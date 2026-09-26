@@ -272,7 +272,12 @@ def _two_hop_repositories(tmp_path: Path) -> tuple[Path, Path, Path, str]:
     )
     origin_url = "https://fixture-token@127.0.0.1:9/fixture-origin.git"
     _git(tmp_path, "init", "--bare", "--initial-branch=fixture-main", str(origin))
-    if _git(REPO_ROOT, "cat-file", "-t", BASELINE_REVISION, check=False).returncode == 0:
+    source_is_shallow = (
+        _git(REPO_ROOT, "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+    )
+    if not source_is_shallow and _git(
+        REPO_ROOT, "cat-file", "-t", BASELINE_REVISION, check=False
+    ).returncode == 0:
         _git(REPO_ROOT, "push", f"file://{origin}", "HEAD:refs/heads/fixture-main")
     else:
         config = _git(
