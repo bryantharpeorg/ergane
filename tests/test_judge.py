@@ -803,24 +803,24 @@ def test_a_node_with_no_scenarios_has_nothing_for_the_judge_to_score() -> None:
 # --- diff bounds --------------------------------------------------------------
 
 
-def test_the_input_cap_is_64_kib() -> None:
+def test_the_input_cap_is_96_kib() -> None:
     # A pin, not a tautology: moving the cap must be a decision that edits
-    # this line in the same diff. 60 KiB → 64 KiB was decided 2026-08-17
+    # this line in the same diff. 64 KiB → 96 KiB was decided 2026-09-25
     # (operator-directed; the 60 KiB comfort margin's first false positive
     # refused a fully-green story four times at 61,725 bytes).
-    assert DIFF_INPUT_LIMIT == 64 * 1024
+    assert DIFF_INPUT_LIMIT == 96 * 1024
 
 
 def test_the_judge_contract_and_prompt_share_the_corrected_bound_wording() -> None:
-    """The fixed prompt and contract agree that the bound is 64 KiB."""
+    """The fixed prompt and contract agree that the bound is 96 KiB."""
     contract = (
         Path(__file__).resolve().parents[1]
         / "specs/002-verification-gating/contracts/judge.md"
     ).read_text()
 
-    assert DIFF_INPUT_LIMIT == 64 * 1024
-    assert "capped at 64 KiB" in contract
-    assert "64 KiB input limit" in SYSTEM_PROMPT
+    assert DIFF_INPUT_LIMIT == 96 * 1024
+    assert "capped at 96 KiB" in contract
+    assert "96 KiB input limit" in SYSTEM_PROMPT
 
 
 def test_a_diff_under_the_cap_arrives_whole() -> None:

@@ -84,7 +84,7 @@ contains, with tool output pasted rather than described. The obligation sits wit
 spec author: a criterion that cannot be met is a defect in the spec, not in the agent
 that failed it.
 
-**That evidence is spent from a bounded budget, and the bound is 64 KiB.** The
+**That evidence is spent from a bounded budget, and the bound is 96 KiB.** The
 deterministic check refuses any story diff exceeding `DIFF_INPUT_LIMIT`
 (`factory/verify/diffbounds.py`) before the judge ever runs, so a diff of correct,
 tested code is discarded for its size alone — gates green, judge never called, the
@@ -215,7 +215,10 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.10.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-19 (2.10.0 —
+**Version**: 2.11.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-25 (2.11.0 —
+D-060: Principle VIII's coupled diff-refusal and judge-input stopgap rises from
+64 KiB to 96 KiB; the evidence/code obligation and pre-dispatch sizing rule remain,
+and the planned independent-budget policy must supersede this coupling explicitly. 2.10.0 —
 D-059: explicit private-target, tool-free subscription scoring with actual
 agreement and no API-key fallback; producing-node and landing rules unchanged. 2.9.0 —
 D-057: Principle XI separates runner identity from credential route, preserves

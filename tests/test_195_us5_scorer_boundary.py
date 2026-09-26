@@ -23,6 +23,7 @@ from factory.attestation.journal import record_launch
 from factory.attestation.models import LaunchRecord, RungSelection
 from factory.verify.codex_judge import complete as subscription_complete
 from factory.verify.judge import Completion
+from factory.verify.diffbounds import DIFF_INPUT_LIMIT
 from factory.verify.models import JudgeOutcome
 from factory.supervision import worker_readiness
 from factory.supervision.readiness_receipt import JudgeIdentity
@@ -70,7 +71,7 @@ def _requirements(
         "reasoning_effort": None,
         "strict_review": strict_review,
         "pending_review_capability": pending_review_capability,
-        "diff_bound": 65536,
+        "diff_bound": DIFF_INPUT_LIMIT,
     }
 
 
