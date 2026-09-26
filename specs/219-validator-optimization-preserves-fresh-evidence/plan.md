@@ -107,8 +107,99 @@ afterward is a refusal, not cleanup.
 
 **Development checks**: `uv run pytest -q tests/test_219_validator_parity.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
+## US3: bounded corpus execution after accepted US2
+
+This is the September 26 performance follow-up, not another attempt at US2. Start
+from the exact accepted US2 landing and reuse its driver, schema and tests. Do not
+rewrite frontmatter optimization, baseline transport or phase recording to satisfy
+this story. The new delta must select only US3 after the Operator reconciles US1/US2
+fingerprints against the declared landing branch. A checkbox does not satisfy a story.
+
+**Observed lead**: PR688 job 108450775444 spent 37m44s in pytest; the timestamp
+interval spanning its full-corpus parity case and fixture work was about 20m26s.
+Four per-member subprocess calls imply 836 launches for the observed 209 members.
+This is dated candidate evidence, not a benchmark guarantee or accepted US2 result.
+The Operator accepted US2 at `d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad`
+on 2026-09-26 after PR688's local gate, independent judge, exact-head hosted check,
+native merge-group check and actual landing proof. Its tree is
+`5711597e9fe6b5671f572c7986dada09ac45c9d9`; its driver/test/document hashes match
+the independently reviewed return. US1 remains accepted at
+`25e2b18a2e1a3b0de835f68101c0dfc37a742a6d`. These are predecessor inputs,
+not US3 completion evidence.
+
+The actual driver seams at that landing are:
+
+- `scripts/ci_evidence/compare_validator.py:424` — `_stage` creates isolated source/corpus/store inputs; preserve its nested-output exclusion and exact baseline source substitution.
+- `scripts/ci_evidence/compare_validator.py:471` — `_corpus` freshly enumerates and validates requested membership.
+- `scripts/ci_evidence/compare_validator.py:500` — `_input_manifest` binds member and source identities.
+- `scripts/ci_evidence/compare_validator.py:569` — `_library_report` currently starts one library subprocess per side/member; this is the bounded-reuse seam.
+- `scripts/ci_evidence/compare_validator.py:594` — `_cli_validation` executes the real CLI per side/member; keep that independent execution.
+- `scripts/ci_evidence/compare_validator.py:623` — `_run_parity` stages, compares ordered full-channel results and emits the existing evidence document.
+- `scripts/ci_evidence/compare_validator.py:58` — `pytest_runtest_logreport` emits genuine failed assertion text before a later timeout; preserve it and the serial plugin loading.
+- `scripts/ci_evidence/compare_validator.py:1244` — `_parse_args` owns the existing subcommands and declared CLI arguments; extend this parser rather than the obsolete shared-table sketch.
+
+Refactor only the execution boundary into bounded member batches. Keep one reference
+library process and one candidate library process per execution worker, alive only
+for that immutable invocation, using isolated side roots, stores and mutable state.
+Keep a real CLI invocation and comparison for every corpus member. Library-process
+reuse must not substitute a mocked CLI or cached expected verdict. Prove at most
+twice the requested worker count in library launches, current input reads and all
+member outcomes; record CLI launch counts separately rather than hiding their cost.
+
+Expose --workers with explicit integer range 1..4 and default 1. Parameterize the
+owned full-corpus pytest comparison by freshly enumerated member identities with
+isolated per-member state so generic hosted grouping can distribute it. Share only
+immutable staged source/setup; do not stage or rerun the entire old/new corpus for
+each case. A cheap multi-member control proves ordering, repeat invocation and merge
+failure behavior; the complete serial suite still visits every member and both APIs.
+Preserve full-corpus completeness assertions independently of the batch driver.
+
+US3 may replace the monolithic execution shape in the predecessor parity test, under
+spec.md FR-005/FR-006, only with assertions that prove the same complete ordered
+channels and real CLI outputs. Retain its corruption, matched-profile, collection
+failure, call/setup/teardown timeout, Git topology/config exclusion and residue cases.
+The US3 record below now identifies that landed test as existing/replace and maps
+the assertions that survive the execution-shape replacement. Recheck those mappings
+at the final planning/dispatch revision; do not substitute the earlier conditional
+fixture delta for the real accepted-US1/US2 delta.
+The new batch test file supplies independently failing launch-count, missing-member,
+duplicate-result, isolation and serial/parallel controls. No change to legacy 089,
+102 or 133 suites is authorized.
+
+Run cheap transport, identity and recorder controls before costly full-corpus work
+in development. Their success does not replace handoff. A hosted partition selects
+one internal execution worker; the four hosted runners own parallelism and cannot
+each spawn four comparison workers. Standalone use may explicitly select up to four.
+Measure startup/member/merge times and longest-batch imbalance from repeated matched
+runs; unit tests assert deterministic work/coverage invariants, not noisy stopwatch
+thresholds. Actual <=900-second PR landing proof remains 221's post-return pilot.
+
+**Writes**: `scripts/ci_evidence/compare_validator.py`, `docs/ci/validator-qualification.md`, `tests/test_219_validator_parity.py`, `tests/test_219_corpus_batches.py`, `specs/219-validator-optimization-preserves-fresh-evidence/artifacts/us3-evidence.md`.
+
+The first three paths are explicitly ordered after US2 by the declared merge edge.
+Only the new US3 evidence is written; preserve US2's evidence and accepted identity.
+
+**Sizing**: estimate 32–56 KiB changed code/tests plus at most 8 KiB compact evidence,
+measured as a delta from the actual US2 landing. Prefer <=64 KiB and preserve the
+current 98,304-byte assembled ceiling. Recheck the real assembled input before
+handoff; split before dispatch if the delta cannot fit without dropping controls.
+Do not add this work to the near-limit accepted US2 diff.
+
+Historical US2 recovery directions below remain provenance for the accepted story,
+not a new US3 four-path allowlist. US3 owns exactly the five paths listed above and
+does not write either predecessor's evidence. Its original task slice stays new.
+
+**Development checks**: `uv run pytest -q tests/test_219_corpus_batches.py`; then
+preserved predecessor transport/phase controls, full-corpus comparisons and declared
+handoff/independent checks. No live service or worker is used for fixture validation.
+
 ## Named traps and independent review
 
+- **A single giant case defeats sharding**: prove fresh independently isolated member cases and their exact union; four jobs cannot divide an indivisible twenty-minute test.
+- **A fresh interpreter per member discards reuse**: library launch count scales with workers, real CLI checks still cover every member and expected/actual state stays separate.
+- **Delta dispatch operates on whole stories**: US3 alone owns this follow-up; preserve US1/US2 criteria and reconcile actual landing fingerprints before deriving the delta. Never infer completion from task checkboxes.
+- **The complete judge prompt also spends the bound**: PR688's earlier 97,896-byte canonical diff plus a 455-byte passing-gate section exceeded the shared 98,304-byte allowance. Prefer the declared <=64 KiB US3 target; before costly gates check canonical `judge_input`/`assembled` and `factory.verify.judge.build_prompt` with the declared passing-gate layout, then recheck the final actual gate results and require `truncated_input` false. A guessed layout is only an early sizing control, never final gate evidence; do not raise limits or omit assertions.
+- **Object presence does not make a checkout deep**: hosted full-corpus recovery can import the baseline object while the invoking checkout stays shallow. Preserve `_two_hop_repositories`' non-shallow guard as well as object probing; exercise a depth-one detached checkout both before and after the baseline object exists, keeping the named fixture default branch and repository-local config isolation. Never infer push safety from `cat-file` alone.
 - **Timeout masks failure** (memory 4c38d1c7-47ec-497b-9ca9-a1d9189154b0): retain earlier FAILED/ERROR evidence and require a complete terminal summary; timeout is never speed-only proof.
 - **Shared-host residue** (memory 3157c0b3-9356-4999-ae27-ff968c118f87): isolate temporary stores and compare before/after path identities; never clean unrelated operator data to make a test pass.
 - **Candidate is not landing** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): a green shipped suite has missed reserved controls; require independently failing counterexamples and requalification of the exact final tree.
@@ -141,7 +232,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 5e80014fc6f7c5ef2b8dd707e965b1807a39ce7a
+reviewed_revision: d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad
 stories:
   US1:
     tests:
@@ -248,6 +339,66 @@ stories:
     - docs/ci/validator-qualification.md
     - tests/test_219_validator_parity.py
     - specs/219-validator-optimization-preserves-fresh-evidence/artifacts/us2-evidence.md
+    shared_writes: []
+    open_questions: []
+  US3:
+    tests:
+    - path: tests/test_219_validator_parity.py
+      status: existing
+      disposition: replace
+      assertion: Replace only test_scenario_1_full_corpus_repeats_without_mutation's monolithic execution
+        shape with fresh independently assignable member cases whose exact union retains every ordered
+        library channel and real CLI stdout/stderr/exit comparison, baseline/source identities, separate
+        side processes/roots/stores, nested-work repeat and unchanged source/unrelated sentinels.
+        Preserve test_scenario_1_all_report_channels_and_streams_agree; the shallow-baseline refusal/recovery,
+        two-hop default-Git and local-config-exclusion controls; test_scenario_2_deliberate_corruptions_fail_individually;
+        test_scenario_3_profile_reduction_and_later_row_controls with all three observations per side; and
+        test_scenario_4_phase_failures_hold_and_passing_control_releases with actual call/setup/teardown
+        assertion messages in hash-bound raw and summary output, genuine collection-error HOLD and passing RELEASE.
+      decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md FR-005/FR-006/FR-007;
+        user-adopted September 26 continuation, docs/ci-concurrency-refinement-2026-09-26/operator-continuation.md
+    - path: tests/test_219_corpus_batches.py
+      status: new
+      disposition: add
+      assertion: Complete fresh member inventory; serial/parallel full-channel and real CLI parity; bounded
+        isolated library process reuse; failed, missing, duplicate and foreign results; mutations and no
+        nested fanout; deterministic launch counts and actual phase evidence.
+      decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md FR-005/FR-006/FR-007
+    - path: tests/test_219_validator_freshness.py
+      status: existing
+      disposition: preserve
+      assertion: Same-size/mtime edits, corpus changes, monkeypatched readers, mutable parse results and
+        concurrent roots preserve current reads and isolated parse intermediates.
+      decision: Accepted 219-US1; unchanged
+    - path: tests/test_133_us4_corpus_parity.py
+      status: existing
+      disposition: preserve
+      assertion: Every freshly enumerated corpus member retains actual CLI/library parity and complete report
+        channels; corruption fails.
+      decision: Existing landed corpus contract; unchanged
+    preserved_behavior:
+    - US1/US2 criteria, task slices and accepted evidence remain immutable; US3 executes only after the
+      actual US2 landing.
+    - The accepted predecessor tests/test_219_validator_parity.py retains every corruption, Git transport,
+      phase-failure, full-channel comparison and no-residue assertion; only the monolithic execution shape
+      is replaced under FR-005/FR-006 with the exact assertion mapping above.
+    - Local serial gate, 1800-second limit, native speculative merge verification and independent judge
+      remain unchanged.
+    checks:
+      development:
+      - uv run pytest -q tests/test_219_corpus_batches.py
+      - uv run pytest -q tests/test_219_validator_parity.py tests/test_219_validator_freshness.py
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - Sole Operator verifies the actual US2 landing and refreshes its test reference before US3-only delta
+        dispatch; accepted US3 evidence joins the complete 221 pilot and 222 release packet.
+    writes:
+    - scripts/ci_evidence/compare_validator.py
+    - docs/ci/validator-qualification.md
+    - tests/test_219_validator_parity.py
+    - tests/test_219_corpus_batches.py
+    - specs/219-validator-optimization-preserves-fresh-evidence/artifacts/us3-evidence.md
     shared_writes: []
     open_questions: []
 ```
