@@ -58,6 +58,21 @@ mutates source/unrelated paths. `audit` revalidates immutable comparison
 output; `--corrupt severity|missing-layer|invented-finding|removed-member`
 must produce an explicit mismatch.
 
+`--workers` accepts only explicit integers 1..4 and defaults to one. Each
+worker keeps one reference and one candidate library process for the lifetime
+of that immutable invocation, with side-isolated trees and worker stores, while
+the real CLI still runs separately for every member. `--hosted` forces one
+internal worker for a generic pytest partition; four hosted runners may still
+distribute member cases themselves. The document records worker batches, actual
+process IDs, separate library and CLI launch counts, startup/member/merge times,
+and the longest member batch without a wall-clock performance assertion.
+
+`cases --specs-root "$SPECS_ROOT"` writes the exact, freshly enumerated member
+identities to stdout. `merge-cases` combines independently assignable parity
+case documents only when they form the expected set once; it refuses a failed,
+missing, duplicate, or foreign member. It does not create a cached verdict or
+replace the complete serial parity run.
+
 The two-hop controls build a named, symbolic fixture origin from local history
 when it contains the pin. From a shallow checkout they instead fetch configured
 remote `origin`'s `HEAD` into that disposable bare origin through the same

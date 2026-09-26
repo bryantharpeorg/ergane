@@ -96,7 +96,9 @@ def test_scenario_1_full_corpus_repeats_without_mutation(
     """T007. Two staged invocations agree and preserve their separate inputs."""
     before_work = _work(target)
     _clean_work(target)
-    before = _members(target)
+    collected = _run("cases", "--specs-root", target / "specs")
+    assert collected.returncode == 0, collected.stdout + collected.stderr
+    before = json.loads(collected.stdout)["members"]
     sentinel_before = (target / "unrelated-marker.txt").read_bytes()
     source_before = (target / "factory" / "roadmap" / "models.py").read_bytes()
     output = before_work / "parity.json"
@@ -112,6 +114,8 @@ def test_scenario_1_full_corpus_repeats_without_mutation(
         before_work,
         "--output",
         output,
+        "--workers",
+        "4",
     )
     assert first.returncode == 0, first.stdout + first.stderr
     document = json.loads(output.read_text(encoding="utf-8"))
@@ -130,7 +134,7 @@ def test_scenario_1_full_corpus_repeats_without_mutation(
     assert output.is_relative_to(_work(target))
 
     first_inputs = json.loads(
-        (before_work / "input-manifest.json").read_text(encoding="utf-8")
+        (before_work / f"input-manifest-{output.stem}.json").read_text(encoding="utf-8")
     )
     repeated = _run(
         "parity",
@@ -149,7 +153,9 @@ def test_scenario_1_full_corpus_repeats_without_mutation(
     )
     assert repeated.returncode == 0, repeated.stdout + repeated.stderr
     repeat_inputs = json.loads(
-        (before_work / "input-manifest.json").read_text(encoding="utf-8")
+        (
+            before_work / "input-manifest-parity-repeat.json"
+        ).read_text(encoding="utf-8")
     )
     assert repeat_inputs["reference"]["members"] == first_inputs["reference"]["members"][:3]
     assert repeat_inputs["candidate"]["members"] == first_inputs["candidate"]["members"][:3]
