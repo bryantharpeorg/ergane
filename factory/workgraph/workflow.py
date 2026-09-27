@@ -3171,10 +3171,27 @@ class EpicWorkflow:
         adapter_result: AdapterResult | None,
     ) -> None:
         """Settle the one owner bracket without confusing it with key teardown."""
+        routing = self._personas.get(bracket._record.persona)
+        bounded = routing is not None and routing.launch_allowance is not None
         if adapter_result is not None and adapter_result.owner_retained:
             bracket.retain()
+            if bounded:
+                bracket._record.attempt_note = "codex owner retained: bounded credential finalization unproved"
+                if bracket._record.landing is not None:
+                    bracket._record.landing = replace(bracket._record.landing, state=LandingState.KILLED)
+                if self._owner_brackets.get(node_id) is bracket:
+                    del self._owner_brackets[node_id]
+                raise RuntimeError("bounded credential finalization unproved; owner and worktree retained")
         else:
-            await bracket.__aexit__(None, None, None)
+            try:
+                await bracket.__aexit__(None, None, None)
+            except Exception:
+                if bounded:
+                    bracket.retain()
+                    bracket._record.attempt_note = "codex owner retained: bounded credential teardown unproved"
+                    if bracket._record.landing is not None:
+                        bracket._record.landing = replace(bracket._record.landing, state=LandingState.KILLED)
+                raise
         if self._owner_brackets.get(node_id) is bracket:
             del self._owner_brackets[node_id]
 

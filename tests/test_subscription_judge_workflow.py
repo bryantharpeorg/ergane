@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import timedelta
 import os
 from pathlib import Path
+import sys
 
 import pytest
 from temporalio import activity
@@ -119,8 +120,42 @@ async def test_native_workflow_scores_without_a_gateway_key(
     assert not any("open_landing_pr" in call for call in world.calls)
 
 
+async def _scorer_reaping_elapsed(pid, started):
+    """Observe the real child, independently of workflow result delivery."""
+    process_stat = Path(f"/proc/{pid}/stat")
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            stopped = process_stat.read_text().split(")", 1)[1].split()[0] == "Z"
+        except FileNotFoundError:
+            stopped = True
+        elapsed = loop.time() - started
+        assert elapsed < 1.25, f"subscription scorer survived epic kill for {elapsed:.3f}s"
+        if stopped:
+            return elapsed
+        await asyncio.sleep(0.005)
+
+
+async def test_scorer_reaping_deadline_rejects_a_still_running_process():
+    """The independent observer cannot certify a live child as promptly reaped."""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", "import time; time.sleep(60)",
+    )
+    try:
+        async with asyncio.timeout(2):
+            with pytest.raises(AssertionError, match="scorer survived epic kill"):
+                await _scorer_reaping_elapsed(
+                    process.pid, asyncio.get_running_loop().time(),
+                )
+        assert process.returncode is None
+    finally:
+        process.kill()
+        await process.wait()
+
+
+@pytest.mark.parametrize("result_delivery_delay_s", (0, 1.35), ids=("immediate", "delayed-result"))
 async def test_epic_kill_reaches_and_reaps_an_in_flight_subscription_scorer(
-    env, tmp_path, monkeypatch,
+    env, tmp_path, monkeypatch, result_delivery_delay_s,
 ):
     scorer_pid = tmp_path / "scorer.pid"
     fake_codex(
@@ -157,12 +192,20 @@ async def test_epic_kill_reaches_and_reaps_an_in_flight_subscription_scorer(
         async with asyncio.timeout(5):
             while not scorer_pid.exists():
                 await asyncio.sleep(0.01)
-        started = asyncio.get_running_loop().time()
-        await handle.signal(EpicWorkflow.kill_epic)
-        status = await handle.result()
-        elapsed = asyncio.get_running_loop().time() - started
-        history = await handle.fetch_history()
         pid = int(scorer_pid.read_text())
+        started = asyncio.get_running_loop().time()
+        reaping = asyncio.create_task(_scorer_reaping_elapsed(pid, started))
+        try:
+            await handle.signal(EpicWorkflow.kill_epic)
+            status = await handle.result()
+            # Client delivery is allowed to lag after the actual workflow result.
+            # It must not be mistaken for time the scorer process remained alive.
+            await asyncio.sleep(result_delivery_delay_s)
+            elapsed = await reaping
+            history = await handle.fetch_history()
+        finally:
+            reaping.cancel()
+            await asyncio.gather(reaping, return_exceptions=True)
         process_stat = Path(f"/proc/{pid}/stat")
         assert (
             not process_stat.exists()
