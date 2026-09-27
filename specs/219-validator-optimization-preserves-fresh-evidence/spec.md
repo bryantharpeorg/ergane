@@ -1,5 +1,9 @@
 ---
-state: ready
+state: landed
+# Attested landed 2026-09-27: US1 25e2b18a2e1a3b0de835f68101c0dfc37a742a6d (#659);
+# US2 d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad (#688);
+# US3 339c9dcd93b01a2edbf11b3f41072ec964584786 (#692; implementation #690);
+# US4 80a50a4c116d58c3e8bda4aaf94cb640bedfbb8e (#700; operator rescue).
 depends_on_landed:
 - 218-ci-evidence-measures-complete-delivery
 ---
