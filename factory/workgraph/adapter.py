@@ -104,8 +104,9 @@ from factory.workgraph.codex_credential import (
     finalize_current_candidate,
     validate_codex_credential,
 )
-from factory.workgraph.codex_events import INVALID_JSON, decode_codex_events
+from factory.workgraph.codex_events import INVALID_JSON, decode_codex_events, typed_auth_refusal
 from factory.workgraph.models import AdapterResult, AttemptContext
+from factory.locking import LockUnavailable
 from factory.workgraph.worktree import SALVAGE_AUTHOR_EMAIL, SALVAGE_AUTHOR_NAME
 
 #: The agent's combined stdout and stderr, streamed live into the attempt's
@@ -1295,12 +1296,23 @@ class SharedAttemptPolicy:
         # (FR-006): the route is read from the route axis; a payload that
         # predates the field is answered from the legacy `agent` sentinel by
         # `effective_route`.
+        bounded_credentials = None
         if context.launch_allowance is not None:
             from factory.workgraph.builder_allowance import validate_owner_binding
             try:
                 validate_owner_binding(Path(factory_root), context)
             except (OSError, ValueError, TypeError) as error:
                 raise AdapterError("bounded builder does not own its declared credential") from error
+            from factory.workgraph.builder_credentials import BoundedCredentialLifecycle
+            try:
+                bounded_credentials = BoundedCredentialLifecycle(
+                    Path(factory_root), context, self._candidate_path(context, {}))
+                await bounded_credentials.recover(self._reap, pids,
+                    rejected=lambda: self._bounded_auth_rejected({ATTEMPT_ARCHIVE_ENV: str(archive)}))
+            except (OSError, ValueError, LockUnavailable, CredentialFenceFailure):
+                return AdapterResult(termination=Termination.PRE_AGENT_FAILURE,
+                    transcript_path=str(archive), owner_retained=True,
+                    detail="bounded prior credential delivery cannot be finalized; owner retained")
         stage = self._cli._credential(context)
         credential_path = stage.path
         if not stage.gateway:
@@ -1368,12 +1380,28 @@ class SharedAttemptPolicy:
                     reserve_launch(Path(factory_root), context)
                 except AllowanceRefused as error:
                     raise AdapterError(str(error)) from error
-            process = await backend.launch(invocation)
-            _write_pid_file(pids, process.pid)
-            feeder = asyncio.ensure_future(
-                self._cli._deliver_prompt(process, context.prompt)
-            )
+            if bounded_credentials is not None:
+                try:
+                    bounded_credentials.arm()
+                except (OSError, ValueError, LockUnavailable, CredentialFenceFailure):
+                    return AdapterResult(termination=Termination.PRE_AGENT_FAILURE,
+                        transcript_path=str(archive), owner_retained=True,
+                        detail="bounded credential intent unavailable; owner retained")
             try:
+                process = await backend.launch(invocation)
+            except BaseException:
+                if bounded_credentials is not None:
+                    return AdapterResult(termination=Termination.PRE_AGENT_FAILURE,
+                        transcript_path=str(archive), owner_retained=True,
+                        detail="bounded spawn outcome uncertain; owner retained")
+                raise
+            feeder = None
+            try:
+                if bounded_credentials is not None:
+                    bounded_credentials.spawned(process.pid, pids)
+                else:
+                    _write_pid_file(pids, process.pid)
+                feeder = asyncio.ensure_future(self._cli._deliver_prompt(process, context.prompt))
                 termination, last_snapshot = await self._monitor(
                     process,
                     timeout_s=context.timeout_s,
@@ -1396,7 +1424,8 @@ class SharedAttemptPolicy:
                 # monitor itself end identically: the process group dies and the
                 # attempt keeps its evidence. Only the classification differs,
                 # and on this path the workflow supplies it.
-                finalization = await self._finalize_current(process, context, env)
+                finalization = await self._finalize_current(process, context, env,
+                    bounded_credentials=bounded_credentials, termination="cancelled-or-error")
                 if finalization.retained_ownership:
                     return AdapterResult(
                         termination=Termination.AGENT_ERROR,
@@ -1405,17 +1434,22 @@ class SharedAttemptPolicy:
                         owner_retained=True,
                     )
                 self._archive_session(context, worktree, env, archive)
-                _clear_pid_file(pids)
+                if bounded_credentials is not None:
+                    bounded_credentials.clear_pid(pids, process.pid)
+                else:
+                    _clear_pid_file(pids)
                 self._archive_plain_final(env, archive)
                 self._finish_raw_files(context, archive)
                 if target_repo is not None:
                     compare_and_report(Path(factory_root), target_repo, context)
                 raise
             finally:
-                await _stop_feeding(feeder)
+                if feeder is not None:
+                    await _stop_feeding(feeder)
 
         try:
-            finalization = await self._finalize_current(process, context, env)
+            finalization = await self._finalize_current(process, context, env,
+                bounded_credentials=bounded_credentials, termination=termination.value)
         except CredentialFenceFailure as error:
             return AdapterResult(
                 termination=termination,
@@ -1431,7 +1465,10 @@ class SharedAttemptPolicy:
                 owner_retained=True,
             )
         self._archive_session(context, worktree, env, archive)
-        _clear_pid_file(pids)
+        if bounded_credentials is not None:
+            bounded_credentials.clear_pid(pids, process.pid)
+        else:
+            _clear_pid_file(pids)
         self._archive_plain_final(env, archive)
         self._finish_raw_files(context, archive)
         if target_repo is not None:
@@ -1807,6 +1844,9 @@ class SharedAttemptPolicy:
         process: asyncio.subprocess.Process,
         context: AttemptContext,
         env: Mapping[str, str],
+        *,
+        bounded_credentials=None,
+        termination: str = "unknown",
     ) -> CredentialFinalization:
         """Terminate the current group and prove it dead before a final read."""
         candidate_path = self._candidate_path(context, env)
@@ -1823,7 +1863,9 @@ class SharedAttemptPolicy:
         return await finalize_current_candidate(
             terminate,
             prove,
-            lambda candidate: candidate,
+            (lambda candidate: bounded_credentials.finish(candidate, termination=termination,
+                provider_rejected=self._bounded_auth_rejected(env)))
+            if bounded_credentials is not None else (lambda candidate: candidate),
             candidate_path,
             generation=context.attempt,
             quarantine=getattr(self._cli, "_quarantine_candidate", None),
@@ -1835,6 +1877,9 @@ class SharedAttemptPolicy:
             return Path(env.get(ATTEMPT_ARCHIVE_ENV, "."))
         resolved = resolver(context, env)
         return resolved if resolved is not None else Path(env.get(ATTEMPT_ARCHIVE_ENV, "."))
+
+    def _bounded_auth_rejected(self, env: Mapping[str, str]) -> bool:
+        return typed_auth_refusal(self._cli._current_evidence(env), self._cli._refusal_markers()) is True
 
     # -- reap an orphan (R4) --------------------------------------------------
 
@@ -2657,9 +2702,11 @@ def _write_pid_file(pids: Path, pgid: int) -> None:
     pids.write_text(f"{pgid}\n", encoding="utf-8")
 
 
-def _clear_pid_file(pids: Path) -> None:
+def _clear_pid_file(pids: Path, *, expected_pgid: int | None = None) -> None:
     """Drop the file on the way out: a stale pid is a reap of somebody else."""
     with contextlib.suppress(OSError):
+        if expected_pgid is not None and _read_pgid(pids) != expected_pgid:
+            return
         pids.unlink(missing_ok=True)
 
 

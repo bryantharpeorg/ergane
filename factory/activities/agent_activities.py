@@ -97,6 +97,7 @@ from factory.workgraph.adapter import (
 from factory.workgraph.codex_events import (
     EvidenceCompleteness,
     FatalSource,
+    typed_auth_refusal,
 )
 from factory.workgraph.models import (
     AdapterResult,
@@ -776,23 +777,8 @@ def _typed_codex_auth_outcome(
     other matched fatal pair stays an ordinary failure even when its body quotes
     a historical refusal.
     """
-    if evidence.completeness is not EvidenceCompleteness.COMPLETE:
-        return None
-    for index, first in enumerate(evidence.fatal_events):
-        if first.source is not FatalSource.ERROR_EVENT:
-            continue
-        for second in evidence.fatal_events[index + 1 :]:
-            if second.source is not FatalSource.TURN_FAILED:
-                continue
-            if first.message == second.message:
-                return (
-                    Termination.AUTH_FAILURE
-                    if not first.message.startswith("{")
-                    and any(marker in first.message for marker in markers)
-                    else unchanged
-                )
-            return unchanged
-    return None
+    refused = typed_auth_refusal(evidence, markers)
+    return None if refused is None else (Termination.AUTH_FAILURE if refused else unchanged)
 
 
 def _codex_evidence_for_result(adapter: Any, result: AdapterResult):

@@ -171,7 +171,7 @@ def test_builder_readiness_names_the_dispatched_effort(attempt):
 @pytest.mark.parametrize("recovery", [False, True])
 @pytest.mark.parametrize("bounded_allowance", [False, True])
 async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort(
-    env, monkeypatch, recovery, bounded_allowance, tmp_path,
+    env, monkeypatch, recovery, bounded_allowance, tmp_path, owner_fault=False,
 ):
     registry = {"implementer": persona(), "debugger": persona("debugger", "high")}
     graph = one_node()
@@ -208,6 +208,13 @@ async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort
     activities = [fn for fn in script.activities() if fn.__name__ != "resolve_graph"]
     if bounded_allowance:
         activities.extend([builder_allowance.resolve_allowance_owner, admit_codex_owner, release_codex_owner])
+    if owner_fault:
+        original_attempt = next(fn for fn in activities if fn.__name__ == "run_agent_attempt")
+        @activity.defn(name="run_agent_attempt")
+        async def retained_attempt(context: AttemptContext):
+            result = await original_attempt(context)
+            return replace(result, owner_retained=True) if context.attempt == (2 if recovery else 1) else result
+        activities = [fn for fn in activities if fn.__name__ != "run_agent_attempt"] + [retained_attempt]
     monkeypatch.setattr(script, "activities", lambda: [*activities, resolve_with_effort])
     if recovery:
         script.script_landing("us1", conflict_snapshot(), merged_snapshot())
@@ -215,7 +222,11 @@ async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort
                            conflicted_files=("src/calc.py",))
 
     status = await run_epic(env, script, graph=graph)
-    assert status.nodes["us1"].state == NodeState.MERGED
+    assert status.nodes["us1"].state == (NodeState.KILLED if owner_fault else NodeState.MERGED)
+    if owner_fault:
+        assert "owner and worktree retained" in status.nodes["us1"].terminal_reason
+        assert not script.removals
+        assert script.calls.count("run_gates") == (1 if recovery else 0)
     expected = [("implementer-model", "xhigh")]
     if recovery:
         expected.append(("debugger-model", "high"))
@@ -230,8 +241,14 @@ async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort
             assert context.codex_owner.owner_directory == str(owner)
             assert context.owner_admission == ("owned", "admitted")
     if owner is not None:
-        assert not (owner / "active-lease.json").exists()
+        assert (owner / "active-lease.json").exists() is owner_fault
     before = len(script.attempts)
     await Replayer(workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner()).replay_workflow(
         await script.handle.fetch_history())
     assert len(script.attempts) == before
+
+
+@pytest.mark.parametrize("recovery", [False, True])
+async def test_unsettled_bounded_owner_stops_before_further_verification(env, monkeypatch, tmp_path, recovery):
+    await test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort(
+        env, monkeypatch, recovery, True, tmp_path, owner_fault=True)

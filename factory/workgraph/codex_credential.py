@@ -254,6 +254,9 @@ class CredentialOwnerRoots:
         with exclusive_lock(owner_directory / "transaction", timeout_s=0):
             if not path.exists():
                 return
+            pending = owner_directory / "builder-current.json"
+            if pending.exists() or pending.is_symlink():
+                raise ValueError("bounded credential delivery is unsettled; ownership retained")
             active = json.loads(path.read_text(encoding="utf-8"))
             if active.get("lease_id") != lease.lease_id:
                 raise ValueError("credential lease does not own this active use")
@@ -457,12 +460,17 @@ class CodexCredentialOwner:
         termination: str,
         provider_rejected: bool = False,
         now: datetime,
+        release_ownership: bool = True,
     ) -> CredentialFinalization:
-        """Journal, validate, commit or quarantine, then release the lease."""
+        """Finalize once; a bounded workflow may retain its lease until teardown."""
         del now
         durable_candidate = self._intent_candidate(intent_id)
         _validate_private_root(self.owner_directory, self.operator_uid)
         with exclusive_lock(self.owner_directory / "transaction", timeout_s=0):
+            if not release_ownership:
+                active = json.loads((self.owner_directory / "active-lease.json").read_text())
+                if active != asdict(lease):
+                    raise ValueError("candidate finalization does not own the active lease")
             events = self._events()
             outcome = next(
                 (
@@ -474,7 +482,8 @@ class CodexCredentialOwner:
                 None,
             )
             if outcome is not None:
-                self._release_locked(lease)
+                if release_ownership:
+                    self._release_locked(lease)
                 result = CredentialOwnerOutcome(
                     action="commit" if outcome["kind"] == "committed" else outcome["kind"],
                     generation=outcome["generation"],
@@ -486,7 +495,7 @@ class CodexCredentialOwner:
                         durable_candidate, candidate.generation
                     ),
                     result=result,
-                    released_ownership=True,
+                    released_ownership=release_ownership,
                 )
             if not any(
                 event.get("kind") == "intent" and event.get("intent_id") == intent_id
@@ -514,7 +523,8 @@ class CodexCredentialOwner:
                             "reason": CredentialFailure.MISSING_SOURCE.value,
                         }
                     )
-                    self._release_locked(lease)
+                    if release_ownership:
+                        self._release_locked(lease)
                     return CredentialFinalization(
                         candidate=CredentialCandidate(
                             durable_candidate, candidate.generation
@@ -524,7 +534,7 @@ class CodexCredentialOwner:
                             generation=candidate.generation,
                             reason=CredentialFailure.MISSING_SOURCE.value,
                         ),
-                        released_ownership=True,
+                        released_ownership=release_ownership,
                     )
                 durable_candidate.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 durable_candidate.write_bytes(candidate_bytes)
@@ -541,7 +551,8 @@ class CodexCredentialOwner:
                         ).hexdigest(),
                     }
                 )
-                self._release_locked(lease)
+                if release_ownership:
+                    self._release_locked(lease)
                 return CredentialFinalization(
                     candidate=CredentialCandidate(promoted, candidate.generation),
                     result=CredentialOwnerOutcome(
@@ -549,7 +560,7 @@ class CodexCredentialOwner:
                         generation=candidate.generation,
                         path=promoted,
                     ),
-                    released_ownership=True,
+                    released_ownership=release_ownership,
                 )
             current = self._current_generation()
             if current is not None and candidate.generation <= current:
@@ -572,7 +583,8 @@ class CodexCredentialOwner:
                         "path": str(quarantine_path),
                     }
                 )
-                self._release_locked(lease)
+                if release_ownership:
+                    self._release_locked(lease)
                 return CredentialFinalization(
                     candidate=CredentialCandidate(
                         quarantine_path, candidate.generation
@@ -583,7 +595,7 @@ class CodexCredentialOwner:
                         reason=reason,
                         path=quarantine_path,
                     ),
-                    released_ownership=True,
+                    released_ownership=release_ownership,
                 )
             observed = CredentialDeclaration(
                 owner_id=self.declaration.owner_id,
@@ -617,7 +629,8 @@ class CodexCredentialOwner:
                         "path": str(quarantine_path),
                     }
                 )
-                self._release_locked(lease)
+                if release_ownership:
+                    self._release_locked(lease)
                 return CredentialFinalization(
                     candidate=CredentialCandidate(
                         quarantine_path, candidate.generation
@@ -628,7 +641,7 @@ class CodexCredentialOwner:
                         reason=validation.refusal,
                         path=quarantine_path,
                     ),
-                    released_ownership=True,
+                    released_ownership=release_ownership,
                 )
 
             committed = self._commit_locked(intent_id, candidate, durable_candidate)
@@ -642,7 +655,8 @@ class CodexCredentialOwner:
                     ).hexdigest(),
                 }
             )
-            self._release_locked(lease)
+            if release_ownership:
+                self._release_locked(lease)
             return CredentialFinalization(
                 candidate=CredentialCandidate(committed, candidate.generation),
                 result=CredentialOwnerOutcome(
@@ -650,7 +664,7 @@ class CodexCredentialOwner:
                     generation=candidate.generation,
                     path=committed,
                 ),
-                released_ownership=True,
+                released_ownership=release_ownership,
             )
 
     def _current_generation(self) -> int | None:
@@ -998,6 +1012,10 @@ async def release_codex_owner(
     if request.lease is None or request.owner_directory is None:
         return
     owner = Path(request.owner_directory)
+    pending = owner / "builder-current.json"
+    if pending.exists() or pending.is_symlink():
+        raise ApplicationError("bounded credential delivery is unsettled; owner and candidate retained",
+                               type="BOUNDED_OWNER_UNSETTLED", non_retryable=True)
     await CredentialOwnerRoots(
         root=owner.parent.parent,
         host_id=request.lease.host_id,
