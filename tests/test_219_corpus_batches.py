@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import hashlib
 import copy
+import fcntl
 import os
 import shutil
 import subprocess
@@ -21,7 +22,10 @@ PARITY_SCHEMA = "ergane.ci-evidence.validator-parity/1"
 CASES_SCHEMA = "ergane.ci-evidence.validator-member-cases/1"
 
 
-def test_reference_stage_preserves_other_registered_worktrees(tmp_path: Path) -> None:
+@pytest.mark.parametrize("registration_in_progress", [False, True])
+def test_reference_stage_preserves_other_registered_worktrees(
+    tmp_path: Path, registration_in_progress: bool
+) -> None:
     """A sibling unavailable in this namespace is not this invocation's residue."""
     from scripts.ci_evidence import compare_validator as driver
 
@@ -32,20 +36,30 @@ def test_reference_stage_preserves_other_registered_worktrees(tmp_path: Path) ->
     member = specs / "001-fixture"
     member.mkdir(parents=True)
     (member / "spec.md").write_text("# isolated staging fixture\n")
+    executable = source / "pinned-executable"
+    executable.write_text("pinned revision\n")
+    executable.chmod(0o755)
     for args in (
         ("init", "-q"), ("add", "-A"),
         ("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"),
     ):
         subprocess.run(["git", "-C", str(source), *args], check=True, capture_output=True)
     revision = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+    executable.write_text("uncommitted candidate contents\n")
+    index_before = (source / ".git" / "index").read_bytes()
     sibling = tmp_path / "sibling"
     subprocess.run(["git", "-C", str(source), "worktree", "add", "--detach", str(sibling), revision], check=True, capture_output=True)
     metadata = source / ".git" / "worktrees" / "sibling"
-    before = {p.relative_to(metadata): p.read_bytes() for p in metadata.rglob("*") if p.is_file()}
     # Model a sibling hidden by a different mount namespace without requiring a
     # platform-specific sandbox binary in this portable regression control.
     hidden = tmp_path / "sibling-outside-view"
     sibling.rename(hidden)
+    # Git creates commondir before filling it. Freeze that real concurrent-add
+    # window; staging must not consult or mutate the sibling's registration.
+    if registration_in_progress:
+        (metadata / "commondir").rename(metadata / "commondir-pending")
+        (metadata / "commondir").write_bytes(b"")
+    before = {p.relative_to(metadata): p.read_bytes() for p in metadata.rglob("*") if p.is_file()}
     work = source / ".stage-work"
     run = work / "run"
     run.mkdir(parents=True)
@@ -55,10 +69,17 @@ def test_reference_stage_preserves_other_registered_worktrees(tmp_path: Path) ->
             run_dir=run, specs_root=specs, members=[member.name], source_sha="fixture",
         )
         assert stage.tree.is_dir()
+        assert (stage.tree / "pinned-executable").read_text() == "pinned revision\n"
+        assert (stage.tree / "pinned-executable").stat().st_mode & 0o111
+        assert (source / ".git" / "index").read_bytes() == index_before
+        assert executable.read_text() == "uncommitted candidate contents\n"
         assert not (run / "baseline-checkout").exists()
+        assert not (run / "baseline-index").exists()
         after = {p.relative_to(metadata): p.read_bytes() for p in metadata.rglob("*") if p.is_file()}
         assert after == before, "reference cleanup removed another worktree's registration"
     finally:
+        if registration_in_progress:
+            (metadata / "commondir-pending").replace(metadata / "commondir")
         hidden.rename(sibling)
     assert subprocess.run(["git", "-C", str(sibling), "status", "--short"], capture_output=True).returncode == 0
 
@@ -70,6 +91,71 @@ def _run(*args: object, cwd: Path = REPO_ROOT) -> subprocess.CompletedProcess[st
         capture_output=True,
         text=True,
     )
+
+
+@pytest.mark.parametrize("linked_declaration", [False, True])
+@pytest.mark.parametrize("transport_fails", [False, True])
+def test_cold_baseline_transport_owns_common_metadata_until_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    linked_declaration: bool, transport_fails: bool,
+) -> None:
+    """Another invocation cannot publish or clean the same transient refs."""
+    from scripts.ci_evidence import compare_validator as driver
+
+    source, target = tmp_path / "source", tmp_path / "target"
+    for repository in (source, target):
+        repository.mkdir()
+        model = repository / driver.MODELS_SOURCE
+        model.parent.mkdir(parents=True)
+        model.write_text(f"# {repository.name} fixture\n")
+        driver._git(repository, "init", "-q")
+        driver._git(repository, "add", "-A")
+        driver._git(repository, "-c", "user.name=fixture", "-c",
+                    "user.email=fixture@example.invalid", "commit", "-qm", repository.name)
+    revision = driver._git(source, "rev-parse", "HEAD")
+    monkeypatch.setattr(driver, "BASELINE_MODELS_SHA", driver._sha256_file(source / driver.MODELS_SOURCE))
+    declared = source
+    if linked_declaration:
+        declared = tmp_path / "linked-declaration"
+        driver._git(source, "worktree", "add", "--detach", str(declared), revision)
+    repositories = {"target": target, "declared-repository": declared}
+    before = driver._transport_state(repositories)
+    locks = [Path(driver._git(repository, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+             / "ergane-validator-baseline.lock" for repository in repositories.values()]
+    original = driver._transport_hops
+    cleanup = driver._transport_cleanup
+    entered = []
+
+    def assert_guarded(phase):
+        for path in locks:
+            with path.open("a") as stream:
+                with pytest.raises(BlockingIOError):
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        entered.append(phase)
+
+    def guarded_hops(*args):
+        assert_guarded("hops")
+        if transport_fails:
+            raise driver.Refusal("controlled cold transport failure")
+        return original(*args)
+
+    def guarded_cleanup(*args):
+        assert_guarded("cleanup")
+        return cleanup(*args)
+
+    monkeypatch.setattr(driver, "_transport_hops", guarded_hops)
+    monkeypatch.setattr(driver, "_transport_cleanup", guarded_cleanup)
+    if transport_fails:
+        with pytest.raises(driver.Refusal, match="controlled cold transport failure"):
+            driver._probe_baseline(target, revision, declared)
+    else:
+        assert driver._probe_baseline(target, revision, declared)["mechanism"] == "declared"
+        assert driver._probe_baseline(target, revision, declared)["mechanism"] == "declared-present"
+    assert entered == ["hops", "cleanup"]
+    assert driver._transport_state(repositories) == before
+    for path in locks:
+        with path.open("a") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 @pytest.fixture(scope="module")

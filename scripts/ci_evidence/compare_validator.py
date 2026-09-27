@@ -11,6 +11,9 @@ any failure or incomplete run until a complete passing control exists.
 Only standard library and the repository's existing evidence tools are used.
 The driver reads its inputs and writes only the explicitly named output plus
 fresh evidence under its declared nested work directory.
+Cold baseline transport also retains an empty advisory-lock file in each
+participating Git common directory; descriptors, not file existence, own the
+lock. Reference materialization uses a private index, never linked worktrees.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from __future__ import annotations
 import argparse
 import base64
 import copy
+import fcntl
 import hashlib
 import json
 import os
@@ -199,9 +203,9 @@ def _sha(document: dict) -> str:
     return _sha256_bytes(_canonical(document).encode("utf-8"))
 
 
-def _git(repo: Path, *args: str, check: bool = True) -> str:
+def _git(repo: Path, *args: str, check: bool = True, env: dict | None = None) -> str:
     process = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, env=env
     )
     if check and process.returncode:
         raise Refusal(f"git {' '.join(args)} failed: {process.stderr.strip()}")
@@ -226,6 +230,22 @@ def _source_hash_at(repo: Path, revision: str, relative: str) -> str:
 def _probe_baseline(target: Path, revision: str, repository: Path | None) -> dict:
     if not revision:
         raise Refusal("--baseline-revision is required")
+    # All invocations sharing either Git namespace must observe the object
+    # probe, temporary-ref transport and cleanup as one operation. Acquire in
+    # canonical order, including linked worktrees' common directory.
+    sources = [target] if repository is None else [target, repository]
+    common = sorted({Path(_git(source, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+                     for source in sources})
+    with ExitStack() as locks:
+        for directory in common:
+            descriptor = os.open(directory / "ergane-validator-baseline.lock",
+                                 os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+            stream = locks.enter_context(os.fdopen(descriptor, "a"))
+            fcntl.flock(stream, fcntl.LOCK_EX)
+        return _probe_baseline_locked(target, revision, repository)
+
+
+def _probe_baseline_locked(target: Path, revision: str, repository: Path | None) -> dict:
     object_type = _git(target, "cat-file", "-t", revision, check=False)
     if object_type != "commit":
         if repository is None:
@@ -529,17 +549,23 @@ def _stage(
 ) -> _Stage:
     if side == "reference":
         checkout = run_dir / "baseline-checkout"
-        _git(source, "worktree", "add", "--detach", str(checkout), revision)
+        checkout.mkdir(parents=True)
+        index = run_dir / "baseline-index"
+        environment = {**os.environ, "GIT_INDEX_FILE": str(index)}
         try:
+            # Read immutable objects through an invocation-private index. A
+            # linked checkout would enumerate and mutate shared registrations,
+            # including another invocation's half-written commondir file.
+            _git(source, "read-tree", revision, env=environment)
+            _git(source, "checkout-index", "--all", f"--prefix={checkout}/", env=environment)
             tree = run_dir / side
             _stage_copy(checkout, tree, work_dir)
             shutil.rmtree(tree / "factory")
             _stage_copy(source / "factory", tree / "factory", work_dir)
             shutil.copy2(checkout / MODELS_SOURCE, tree / MODELS_SOURCE)
         finally:
-            # A sandbox may share Git metadata while hiding sibling paths.
-            # Remove only our checkout; global pruning can destroy live siblings.
-            _git(source, "worktree", "remove", "--force", str(checkout))
+            _remove(checkout)
+            index.unlink(missing_ok=True)
     else:
         tree = run_dir / side
         _stage_copy(source, tree, work_dir)
