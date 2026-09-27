@@ -1,10 +1,10 @@
 {
   "release": "0.7",
   "selection_status": "approved",
-  "approved_at": "2026-09-26T19:22:21Z",
+  "approved_at": "2026-09-27T10:57:59Z",
   "feature_areas": 12,
-  "stories": 39,
-  "accepted_stories": 26,
+  "stories": 40,
+  "accepted_stories": 27,
   "remaining_stories": 13,
   "scope_history": [
     {
@@ -80,6 +80,24 @@
       "approved_at": "2026-09-26T19:22:21Z",
       "adoption_record": "219-us3-continuation-20260926",
       "reason": "User appointed the sole Operator to adopt coordinated 219-222 planning and automatically dispatch only new 219-US3 after accepted US2 and protected planning landing; prior admissions remain historical."
+    },
+    {
+      "specs": 12,
+      "stories": 40,
+      "status": "refinement_candidate_not_admitted",
+      "reason": "User-authorized post-US3 timing/DAG/221/222 reconciliation for separate219-US4; no scope adoption, compilation or dispatch.",
+      "accepted_stories": 27,
+      "observed_at": "2026-09-27T04:13:35.573055+00:00"
+    },
+    {
+      "specs": 12,
+      "stories": 40,
+      "status": "approved",
+      "approved_at": "2026-09-27T10:57:59Z",
+      "adoption_record": "/home/admin/ergane-ops/0.7/219-us4-execution-approval-20260927-1058.json",
+      "reason": "Explicit approval to adopt US4, protected-land coordinated planning and automatically dispatch US4 alone after Sol qualification and safe supported readiness.",
+      "accepted_stories": 27,
+      "observed_at": "2026-09-27T11:05:05.590642+00:00"
     }
   ],
   "packages": [
@@ -111,37 +129,37 @@
     {
       "id": "218",
       "directory": "218-ci-evidence-measures-complete-delivery",
-      "label": "CI-A — Complete delivery and profiling evidence"
+      "label": "CI-A \u2014 Complete delivery and profiling evidence"
     },
     {
       "id": "223",
       "directory": "223-delta-preflight-preserves-complete-refinement-coverage",
-      "label": "Corrective — Delta preflight preserves complete refinement coverage"
+      "label": "Corrective \u2014 Delta preflight preserves complete refinement coverage"
     },
     {
       "id": "219",
       "directory": "219-validator-optimization-preserves-fresh-evidence",
-      "label": "CI-B — Measured validator optimization"
+      "label": "CI-B \u2014 Measured validator optimization"
     },
     {
       "id": "224",
       "directory": "224-delivery-accounting-preserves-timing-and-cost",
-      "label": "Corrective — Delivery accounting preserves timing and cost"
+      "label": "Corrective \u2014 Delivery accounting preserves timing and cost"
     },
     {
       "id": "220",
       "directory": "220-hosted-partitions-prove-complete-execution",
-      "label": "CI-C — Hosted correctness qualification"
+      "label": "CI-C \u2014 Hosted correctness qualification"
     },
     {
       "id": "221",
       "directory": "221-protected-ci-pilot-measures-real-landing",
-      "label": "CI-D — Protected pilot and activation preparation"
+      "label": "CI-D \u2014 Protected pilot and activation preparation"
     },
     {
       "id": "222",
       "directory": "222-smaller-0-7-candidate-has-bounded-qualification",
-      "label": "Q-0.7 — Bounded smaller-release qualification"
+      "label": "Q-0.7 \u2014 Bounded smaller-release qualification"
     }
   ],
   "deferred_to_0_8": {
@@ -266,13 +284,14 @@
     ]
   },
   "authorization_boundaries": [
-    "User-approved September 26 continuation: protected planning landing and fresh preflight precede automatic US3-only dispatch after accepted US2; no compiled attempt, active verification, runtime capacity or restricted authority changes in this planning patch.",
-    "219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.",
-    "After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.",
-    "224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.",
-    "Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.",
-    "Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.",
-    "Release identity, promotion, tagging, publication and deferred 225 remain unchanged."
+    "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
+    "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
+    "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
+    "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
+    "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
+    "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
+    "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
+    "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here."
   ],
   "prior_selection": {
     "selection_status": "approved",
@@ -281,8 +300,8 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "approved_protected_planning_adoption",
-  "refinement_source": "docs/ci-concurrency-refinement-2026-09-26/README.md",
+  "refinement_status": "post_US3_US4_adoption_approved_pending_protected_landing",
+  "refinement_source": "docs/ci-concurrency-refinement-2026-09-26/README.md#september-27-us4-adoption-approval",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
     "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
@@ -291,5 +310,22 @@
     "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
     "Release identity, promotion, tagging, and publication remain separately approval-gated.",
     "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
-  ]
+  ],
+  "last_approved_selection": {
+    "selection_status": "approved",
+    "approved_at": "2026-09-26T19:22:21Z",
+    "feature_areas": 12,
+    "stories": 39,
+    "accepted_stories": 26,
+    "remaining_stories": 13,
+    "authorization_boundaries": [
+      "User-approved September 26 continuation: protected planning landing and fresh preflight precede automatic US3-only dispatch after accepted US2; no compiled attempt, active verification, runtime capacity or restricted authority changes in this planning patch.",
+      "219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.",
+      "After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.",
+      "224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.",
+      "Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.",
+      "Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.",
+      "Release identity, promotion, tagging, publication and deferred 225 remain unchanged."
+    ]
+  }
 }

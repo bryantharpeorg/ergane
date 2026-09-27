@@ -1,8 +1,8 @@
-# Ergane 0.7 selected concurrency refinement DAG
+# Ergane 0.7 approved post-US3 planning admission
 
-Status: **user-approved planning adoption through protected landing**. Same 12 specs / 39 stories (one new 219-US3); 150 scenarios / 226 tasks. Existing scope history, accepted evidence and 0.8 deferrals remain intact. Accepted US2 at `d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad` brings progress to 26 stories, leaving 13; 219 attestation remains held for US3. US1/US2 fingerprints are preserved and only new US3 owns the execution improvement.
+Status: **adoption approved; protected planning landing pending**. On September 27 the user approved adopting US4 and automatic US4-only dispatch after the prerequisites pass. This coordinated selection contains 12 specs / 40 stories / 154 scenarios / 232 tasks, with 27 accepted and 13 remaining. The landed 39-story selection remains authoritative until protected planning acceptance; its admission and all prior scope history are retained. Accepted US3 is `339c9dcd93b01a2edbf11b3f41072ec964584786`; US1-US3 fingerprints and task slices remain unchanged. The original US4 draft and dated US3-only continuation are preserved. No execution graph or dispatch has been produced by this planning review.
 
-At unchanged capacity 2 epics × 2 stories, the graph has 21 equal-duration total planning rounds (historically 24), and 9 remaining rounds after accepted US2. The original refinement compared 11 versus 9 remaining rounds at its dated 25-story snapshot. These are dependency models, not elapsed-time claims or optimal schedules.
+At unchanged capacity 2 epics × 2 stories, this approved planning graph has 22 equal-duration total planning rounds and nine remaining rounds after excluding all 27 accepted stories. Adding US4 increases the previous complete model from 21 to 22 rounds. The original US3 refinement compared 11 versus nine remaining rounds at its dated 25-story snapshot; that historical comparison is not rewritten. These models assume operational holds are separately resolved and are not elapsed-time forecasts or claims of optimality.
 
 ```mermaid
 flowchart TD
@@ -13,7 +13,7 @@ flowchart TD
   E205["205: Context storage and Hindsight<br/>4 stories"]
   E218["218: CI-A — Complete delivery and profiling evidence<br/>3 stories"]
   E223["223: Corrective — Delta preflight preserves complete refinement coverage<br/>1 stories"]
-  E219["219: CI-B — Measured validator optimization<br/>3 stories"]
+  E219["219: CI-B — Measured validator optimization<br/>3 accepted + approved US4"]
   E224["224: Corrective — Delivery accounting preserves timing and cost<br/>1 stories"]
   E220["220: CI-C — Hosted correctness qualification<br/>4 stories"]
   E221["221: CI-D — Protected pilot and activation preparation<br/>3 stories"]
@@ -35,7 +35,7 @@ flowchart TD
   E221 --> E222
 ```
 
-Redundant transitive arrows are omitted from this drawing only. Full dependencies and actual derived story graphs remain in JSON. 221-US1 and US2 may run together; US3 waits for both.
+Redundant transitive arrows are omitted from this drawing only. Full dependencies and task-aware dependency projections remain in JSON; this is not an executable graph. Approved 219-US4 follows the US3 merge edge. 221-US1 and US2 have disjoint task paths; US3 waits for both. Whole-219/transitive dependencies already order the 221 selector and 222 regression consumers; 220 needs no new prerequisite.
 
 | Spec | State | Stories | Local rounds at 2 | Starts after |
 | --- | --- | ---: | ---: | --- |
@@ -46,20 +46,29 @@ Redundant transitive arrows are omitted from this drawing only. Full dependencie
 | [205: Context storage and Hindsight](../../specs/205-operator-context-and-memory-retain-scope-and-provenance/spec.md) | landed | 4 | 4 | 201 |
 | [218: CI-A — Complete delivery and profiling evidence](../../specs/218-ci-evidence-measures-complete-delivery/spec.md) | landed | 3 | 3 | 195, 205 |
 | [223: Corrective — Delta preflight preserves complete refinement coverage](../../specs/223-delta-preflight-preserves-complete-refinement-coverage/spec.md) | landed | 1 | 1 | 198 |
-| [219: CI-B — Measured validator optimization](../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md) | ready | 3 | 3 | 218, 223 |
+| [219: CI-B — Measured validator optimization](../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md) | US1-US3 accepted; US4 adoption approved | 4 | 4 | 218, 223 |
 | [224: Corrective — Delivery accounting preserves timing and cost](../../specs/224-delivery-accounting-preserves-timing-and-cost/spec.md) | ready | 1 | 1 | 219 |
 | [220: CI-C — Hosted correctness qualification](../../specs/220-hosted-partitions-prove-complete-execution/spec.md) | ready | 4 | 4 | 218 |
 | [221: CI-D — Protected pilot and activation preparation](../../specs/221-protected-ci-pilot-measures-real-landing/spec.md) | ready | 3 | 2 | 220, 224 |
 | [222: Q-0.7 — Bounded smaller-release qualification](../../specs/222-smaller-0-7-candidate-has-bounded-qualification/spec.md) | ready | 4 | 3 | 202, 221 |
 
-## Adoption and release boundaries
+## Planning and release boundaries
 
-- The user adopted this continuation; protected planning landing precedes fresh US3-only preflight and automatic dispatch. No compiled attempt, active verification, runtime capacity or restricted operational authority changes in this patch.
-- 219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.
-- After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.
-- 224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.
+- September 27 user authority covers US4 adoption, coordinated planning landing and automatic US4-only dispatch once protected planning acceptance, dedicated-factory Sol/xhigh qualification and the safe supported worker boundary pass. No US3 automatic-dispatch authority is inherited. The 39-story admission and prior admission/scope histories remain intact.
+- 219-US1-US3 fingerprints and task slices remain unchanged. New US4 follows accepted US3; an eventual remainder must select only US4 with actual predecessors satisfied, without an execution-graph emission or dispatch at this planning boundary.
+- 220 still consumes accepted 218 independently of 219. Accepted PR694 at `c26e98fb9340945a6326f8cb003fc5f75ccab744` owns the approved 128KiB per-ID bound; this planning branch preserves that amendment. No other bound or coverage control is relaxed.
+- 219 attestation waits for accepted US4. 224 waits for attested 219. 221 joins accepted 219/220/224 and consumes the exact selected-plus-deselected envelope; 222 requires the complete exact-candidate regression packet in addition to its existing qualification proof.
+- Factory ceilings remain two active epics and two stories per epic. Larger story-capacity table entries are advisory only. Concurrent factory dispatch is additionally held for the recorded shared baseline-ref collision, and new GLM dispatch is held for the inactive three-attempt Sol/xhigh trial.
 - Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.
 - Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.
 - Release identity, promotion, tagging, publication and deferred 225 remain unchanged.
 
-Original research reports remain in `.cache/ci-concurrency-refinement-20260926` in the refinement checkout. The final Operator validator/deriver and schedule report is `/home/admin/ergane-ops/0.7/219-us3-planning-final-review.json`; JSON embeds the current commands, hashes, findings and explicit skipped semantic-review states. Six historical anchor advisories in accepted 223 remain recorded rather than rewriting that landed trio.
+## Current evidence and remaining review
+
+The repeated local post-US3 measurements passed 244 cases twice in 626.984 and 625.393 seconds. The 209-member parity family used 433.371 and 434.054 seconds; its eight other controls remain routine. Full collection observed 7,781 identities, not executions. The collection-only packet has no execution seal and is retained as such. Exact raw phase/hash/identity analysis is `/home/admin/ergane-ops/0.7/219-us4-post-us3-analysis.json`; the detailed family table and selection rationale are in the 219 plan. This is not hosted speedup or release qualification.
+
+All 12 real validators returned exit zero against explicit target/corpus roots at accepted base `c26e98fb9340945a6326f8cb003fc5f75ccab744`. The current task-aware dependency audit contains 40 nodes, no inferred edges, disjoint 221 sibling paths and no unordered shared named paths; all 12 complete/remaining schedule variants independently pass prerequisite, duplicate, coverage and capacity checks. Accepted 223 has seven anchor advisories, exactly matching a fresh accepted-base validator report; the additional advisory relative to the historical six follows accepted source movement, not a changed 223 trio. Every applicable semantic-review/legacy-absence skip remains visible. Report: `/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/review.json` (SHA-256 `625a6ebb488e1e45661075b13ad86cd0a2e93e5cec248c916ebcf3a760a31d76`).
+
+The historical bounded US4-only derivation report proves exactly T019–T024, using actual landed US1-US3 facts and unchanged fingerprints/task slices. It writes no executable WorkGraph or dispatch input: `/home/admin/ergane-ops/0.7/219-us4-planning-delta-report-v2.json` (SHA-256 `2aa20fa2ae3426b950e6791d95da05505a0701ec07a72bcd95c4354727d744fe`). It is not reusable dispatch input. The semantic review made individual function marking explicit, including image cases, so tomorrow's unclassified test cannot inherit an extended module marker.
+
+This is an approved planning admission awaiting protected landing, not implementation or an accepted story. Reconcile any intervening landing before final readiness, and derive US4 alone freshly once all dispatch prerequisites pass. Original research and the dated US3 review at `/home/admin/ergane-ops/0.7/219-us3-planning-final-review.json` remain historical provenance.
