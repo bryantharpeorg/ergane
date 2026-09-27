@@ -48,7 +48,7 @@ from the declared target; the old `factory/roadmap/models.py` is then restored
 in the reference tree, so only the selected parser differs while both sides use
 the candidate runtime configuration. The library and CLI validate that target
 context, so implementation-only source movement does not masquerade as a report
-change. Only the declared tree prefixes are normalized; ordering and every
+change. Only the declared tree and per-face store prefixes are normalized; ordering and every
 semantic report field are compared byte-for-byte. Omitting `--members` uses
 every directory under the specs root containing `spec.md`.
 
@@ -57,6 +57,39 @@ declared work directory, so it neither copies prior output back into inputs nor
 mutates source/unrelated paths. `audit` revalidates immutable comparison
 output; `--corrupt severity|missing-layer|invented-finding|removed-member`
 must produce an explicit mismatch.
+
+`--workers` accepts only explicit integers 1..4 and defaults to one. Each
+worker keeps one reference and one candidate library process for the lifetime
+of that immutable invocation. Source setup is shared, but each member and each
+library/CLI face receives a separate findings store copied from the empty template.
+Each exact store prefix maps to the predecessor's logical `findings-store/`
+prefix before tree normalization, including real CLI bytes. Filenames, diagnostic
+content and foreign store paths remain distinguishable. Execution rows retain
+the actual `library_store` and `cli_store` paths as isolation evidence.
+The real CLI still runs separately for every member. One task per worker executes
+its members serially; a library pipe is never shared by concurrent requests.
+`--hosted` forces one internal worker and creates no thread pool. The real corpus
+pytest family calls this same single-worker session once per selected partition,
+then compares each freshly enumerated member as a separate pytest case. It neither
+stages nor reruns the full corpus per case. A separate actual pytest-collection
+control checks the exact member union against disk, independently of the driver.
+
+The document records worker batches and their complete durations, actual per-row
+process IDs, separate library/CLI launch counts and startup/member/merge times.
+Startup covers transport, staging and process launch; first-request imports remain
+in member time. Per-member time includes both sides, and longest-batch time is
+the maximum whole-worker interval, not the longest individual member. Tests check
+deterministic counts and identities, not a wall-clock performance threshold.
+
+`cases --specs-root "$SPECS_ROOT"` writes the exact, freshly enumerated member
+identities to stdout. `merge-cases` combines independently assignable parity
+case documents only when they form the explicitly required `--expected` set once.
+It orders the combined rows by member and checks matching revision/source/context
+identities, the complete report channels and both real CLI stream hashes/statuses.
+It recomputes agreement rather than trusting supplied success bits, and refuses
+failed, missing, duplicate, foreign or unevidenced results. It does not create a
+cached verdict or replace the complete serial gate. Reference staging removes only
+its own temporary Git worktree; it never globally prunes sibling registrations.
 
 The two-hop controls build a named, symbolic fixture origin from local history
 when it contains the pin. From a shallow checkout they instead fetch configured
