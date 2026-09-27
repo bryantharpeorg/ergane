@@ -52,6 +52,7 @@ from factory.config import Persona
 from factory.mergequeue.models import Landing
 from factory.attestation import RungSelection
 from factory.usage.models import Termination, UsageSnapshot
+from factory.workgraph.codex_credential import CredentialOwnerAdmissionResult
 from factory.verify.models import (
     UNRESOLVED_MODEL_ALIAS,
     AttemptRecord,
@@ -298,6 +299,10 @@ class ResolvedNode:
     #: Optional context-window tokens the persona declares for its model.
     #: None means undeclared; the adapter then emits nothing (FR-010).
     context_window: int | None = None
+    #: Frozen alongside the selected model; omitted legacy declarations keep
+    #: the CLI's existing behavior rather than inventing an effort default.
+    reasoning_effort: str | None = None
+    launch_allowance: str | None = None
 
 
 @dataclass(frozen=True)
@@ -334,6 +339,7 @@ class ResolvedPersona:
     route: str = ""
     reasoning_effort: str | None = None
     timeout_s: int | None = None
+    launch_allowance: str | None = None
 
 
 @dataclass
@@ -517,6 +523,13 @@ class AttemptContext:
     #: The owner state the workflow saw after admission, for the actual host
     #: to compare at use. A gateway attempt and a legacy payload omit it.
     owner_admission: tuple[str, str] | None = None
+    #: The effective rung's frozen effort, not a new registry read at launch.
+    #: None preserves pre-field payloads and emits no CLI override.
+    reasoning_effort: str | None = None
+    #: Policy digest frozen by the registry; live remaining slots are host state.
+    launch_allowance: str | None = None
+    #: Redacted workflow admission; bounded launches compare its exact lease.
+    codex_owner: CredentialOwnerAdmissionResult | None = None
 
 
 @dataclass(frozen=True)

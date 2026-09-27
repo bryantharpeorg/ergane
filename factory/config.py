@@ -212,7 +212,7 @@ def effective_route(route: str | None, agent: str | None) -> str:
     return ROUTE_GATEWAY
 
 _REQUIRED_FIELDS = ("agent", "model", "write_scope", "needs_worktree")
-_OPTIONAL_FIELDS = ("fallback", "skills", "timeout", "context_window", "route", "reasoning_effort")
+_OPTIONAL_FIELDS = ("fallback", "skills", "timeout", "context_window", "route", "reasoning_effort", "launch_allowance")
 
 
 class ConfigError(Exception):
@@ -261,8 +261,10 @@ class Persona:
     #: a caller that constructs a `Persona` directly gets the same pair the
     #: loader would have derived (FR-003: the derivation is total).
     route: str | None = None
-    #: Explicit effort for the Codex/subscription judge, not a builder default.
+    #: Explicit Codex/subscription effort, never an implicit builder default.
     reasoning_effort: str | None = None
+    #: Immutable policy digest for an explicitly initialized bounded trial.
+    launch_allowance: str | None = None
 
     def __post_init__(self) -> None:
         if self.route is None:
@@ -440,7 +442,19 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
         if write_scope != WriteScope.READ or needs_worktree:
             raise fail("subscription judging requires read scope and no worktree")
     elif reasoning_effort is not None:
-        raise fail("reasoning_effort is supported only for the codex/subscription judge")
+        from factory.verify.codex_judge import EFFORTS
+        if name == "judge" or agent != "codex" or route != ROUTE_SUBSCRIPTION:
+            raise fail("reasoning_effort requires the codex/subscription route")
+        if not isinstance(reasoning_effort, str) or reasoning_effort not in EFFORTS:
+            raise fail("reasoning_effort must name a supported Codex effort level")
+
+    launch_allowance = entry.get("launch_allowance")
+    if launch_allowance is not None:
+        from factory.workgraph.builder_allowance import valid_token
+        if (not valid_token(launch_allowance) or name == "judge" or agent != "codex"
+            or route != ROUTE_SUBSCRIPTION or reasoning_effort is None
+            or fallback is not None or not needs_worktree or write_scope != WriteScope.WORKTREE):
+            raise fail("launch_allowance requires a policy digest and one explicit Codex/subscription builder route")
 
     return Persona(
         name=name,
@@ -454,6 +468,7 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
         context_window=context_window,
         route=route,
         reasoning_effort=reasoning_effort,
+        launch_allowance=launch_allowance,
     )
 
 

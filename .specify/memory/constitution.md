@@ -154,7 +154,7 @@ find. Reading the citation the other way round — number first — turns every 
 silent hazard for every spec beneath it, and the cost lands on an implementer who had no
 way to know.
 
-### XI. Runner and route are separate; private execution does not land
+### XI. Runner and route are separate; account execution is explicitly scoped
 
 `agent:` names the executable runner and `route:` names the credential route.
 A subscription-routed attempt receives no LiteLLM virtual key; account usage
@@ -165,10 +165,21 @@ private target: model, reasoning effort and timeout are declared; tools are
 disabled; saved ChatGPT login is enforced without provider keys or fallback;
 actual judge agreement is required. This scoring-only exception grants no
 builder or landing authority (D-059). Account-backed **producing-node**
-execution is authorized only for the exact declared
+execution under D-057 is authorized only for the exact declared
 `bryantharpeorg/paperpelican`, when the observed target is organization-owned
 and private and the run is frozen at `halt_after_pass: true`; that cell confers
 no landing eligibility and every forge mutation seam is refused before action.
+
+D-061 adds one bounded exception for the exact organization-owned private
+`bryantharpeorg/ergane`: three producing attempts using Codex/subscription,
+`gpt-5.6-sol`, `xhigh`, and the existing dedicated factory credential owner.
+That trial may use normal protected landing only after unchanged deterministic
+gates, the independent gateway judge and native merge-group checks pass.
+Before activation, prove the exact owner/model route and enforce the three-attempt
+bound across ordinary retries and recovery; an epic-wide registry snapshot alone
+does not enforce it. Keep account usage unknown where unavailable, never reuse
+the operator login, and do not expand any other target, scorer or trust permission.
+Exhaustion grants no fourth subscription attempt or permanent routing change.
 
 For whoever writes the citation: this is what makes the `— symbol` suffix load-bearing
 rather than decorative. A bare `path:NN` carries no name to fall back on, and is therefore
@@ -215,7 +226,10 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.11.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-25 (2.11.0 —
+**Version**: 2.12.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-27 (2.12.0 —
+D-061: explicit three-attempt Sol/xhigh subscription-builder exception for Ergane
+with the dedicated factory owner and normal protected landing, without activation
+by declaration or any gate/judge bypass. 2.11.0 —
 D-060: Principle VIII's coupled diff-refusal and judge-input stopgap rises from
 64 KiB to 96 KiB; the evidence/code obligation and pre-dispatch sizing rule remain,
 and the planned independent-budget policy must supersede this coupling explicitly. 2.10.0 —

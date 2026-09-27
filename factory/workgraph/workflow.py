@@ -273,6 +273,7 @@ with workflow.unsafe.imports_passed_through():
         validate_packet_policy,
     )
     from factory.workgraph.adapter import home_path
+    from factory.workgraph.builder_allowance import AllowanceOwnerRequest, resolve_allowance_owner
     from factory.workgraph.codex_credential import (
         CodexOwnerDeclaration,
         CredentialOwnerAdmissionInput,
@@ -1247,6 +1248,15 @@ class EpicWorkflow:
         # cached (spec § US3 IT).
         profile = await self._onboard_target(graph)
         resolved = await self._resolve(graph, request.config)
+        allowance_tokens = tuple(sorted({item.launch_allowance for item in self._personas.values()
+                                         if item.launch_allowance is not None}))
+        if allowance_tokens:
+            declared_owner = await workflow.execute_activity(
+                resolve_allowance_owner, AllowanceOwnerRequest(allowance_tokens, graph.target_repo), **_FAST)
+            if self._codex_owner is not None and self._codex_owner != declared_owner:
+                raise ApplicationError("bounded owner differs from supplied declaration",
+                                       type=GRAPH_INVALID, non_retryable=True)
+            self._codex_owner = declared_owner
         # US4 FR-010: a stable lookup from node id to persona name so the
         # scheduler can count in-flight subscription-routed nodes without recomputing
         # it on every dispatch decision.
@@ -1809,6 +1819,8 @@ class EpicWorkflow:
                 # same frozen registry read — a mid-epic worker restart
                 # re-derives the identical pair (FR-003).
                 route=self._route_of(registry, item.node.persona),
+                reasoning_effort=item.reasoning_effort,
+                launch_allowance=item.launch_allowance,
             )
             for item in resolved
         }
@@ -1828,6 +1840,8 @@ class EpicWorkflow:
                 models=[alias for alias in (entry.model, entry.fallback) if alias],
                 agent=entry.agent,
                 route=entry.route,
+                reasoning_effort=entry.reasoning_effort,
+                launch_allowance=entry.launch_allowance,
             )
         return resolved
 
@@ -2534,6 +2548,8 @@ class EpicWorkflow:
                             proxy_url=request.proxy_url,
                             virtual_key=lease.key,
                             model_alias=routing.model_alias,
+                            reasoning_effort=routing.reasoning_effort,
+                            launch_allowance=routing.launch_allowance,
                             session_id=str(workflow.uuid4()),
                             timeout_s=resolved.timeout_s,
                             context_window=resolved.context_window,
@@ -2545,6 +2561,7 @@ class EpicWorkflow:
                                 f"launch:{record.launch_ordinal}"
                             ),
                             readiness_requirements=request.builder_requirements,
+                            codex_owner=owner if routing.launch_allowance is not None else None,
                             owner_admission=(
                                 ("owned", "admitted")
                                 if owner is not None and owner.lease is not None
@@ -5224,6 +5241,19 @@ class EpicWorkflow:
                         target_repo=graph.target_repo,
                         agent=recovery_agent,
                         route=recovery_route,
+                        reasoning_effort=routing.reasoning_effort,
+                        launch_allowance=routing.launch_allowance,
+                        invocation_id=(
+                            f"{workflow.info().run_id}:{node.id}:{persona}:"
+                            f"launch:{record.launch_ordinal}"
+                        ) if routing.launch_allowance is not None else "",
+                        readiness_requirements=(request.builder_requirements
+                                                if routing.launch_allowance is not None else None),
+                        codex_owner=owner if routing.launch_allowance is not None else None,
+                        owner_admission=(
+                            ("owned", "admitted") if routing.launch_allowance is not None
+                            and owner is not None and owner.lease is not None else None
+                        ),
                     ),
                 )
             finally:
