@@ -53,6 +53,23 @@ class FatalSource(StrEnum):
     TURN_FAILED = "turn.failed"
 
 
+def typed_auth_refusal(evidence, markers: tuple[str, ...]) -> bool | None:
+    """The existing paired-fatal contract, shared by classification/handback."""
+    if evidence.completeness is not EvidenceCompleteness.COMPLETE:
+        return None
+    for index, first in enumerate(evidence.fatal_events):
+        if first.source is not FatalSource.ERROR_EVENT:
+            continue
+        for second in evidence.fatal_events[index + 1:]:
+            if second.source is not FatalSource.TURN_FAILED:
+                continue
+            if first.message == second.message:
+                return (not first.message.startswith("{")
+                        and any(marker in first.message for marker in markers))
+            return False
+    return None
+
+
 @dataclass(frozen=True)
 class DecoderDiagnostic:
     code: str

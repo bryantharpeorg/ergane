@@ -77,3 +77,23 @@ Crashes and launch failures after reservation consume a slot conservatively:
 there is no automatic refund or fallback. Reservations are not successful model
 turns and never become fabricated provider usage. Expiry needs Operator review,
 not an escalation answer inferred by the agent.
+
+## Credential handback and interrupted deliveries
+
+Bounded deliveries retain their workflow's owner lease until normal teardown.
+After the entire child process group is proved dead, the existing owner journal
+commits its valid refreshed candidate as the next generation. Normal completion,
+timeout, cancellation and ordinary failures all use that same fence. A typed
+provider rejection or invalid candidate is quarantined, not promoted.
+
+A private `builder-current.json` inside the owner directory records only lease,
+intent, candidate path, generation and process-group identity before a launch.
+Redelivery fences the recorded prior writer and finalizes its candidate before
+seeding from the latest committed owner generation. A completed intent replays
+idempotently. An unknown spawn, missing process identity, failed fence, failed
+handback or quarantine retains the owner and candidate for explicit recovery;
+it cannot authorize a fresh seed or refund a reservation. The workflow stops
+that bounded node before verification/requeue and retains its worktree.
+Ordinary teardown also refuses to release an owner with an unsettled delivery,
+including when the adapter's final response was lost. No code here logs in,
+performs an HTTP refresh, answers an escalation, or automatically clears a hold.

@@ -80,6 +80,7 @@ class Control:
     rollout_text: str | None = None
     interleave_stderr: bool = False
     json_events: bool | None = None
+    refreshed_token: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -91,6 +92,7 @@ class Control:
             "rollout_text": self.rollout_text,
             "interleave_stderr": self.interleave_stderr,
             "json_events": self.json_events,
+            "refreshed_token": self.refreshed_token,
         }
 
 
@@ -198,6 +200,11 @@ def main(argv: list[str]) -> int:
     write(ENV_FILE, json.dumps(dict(os.environ), indent=2, sort_keys=True))
     write(CWD_FILE, str(cwd))
     write(PROCESS_FILE, json.dumps({"pid": os.getpid(), "pgid": os.getpgid(0)}, indent=2))
+    if control.refreshed_token is not None:
+        auth = Path(os.environ[CODEX_HOME_ENV]) / "auth.json"
+        payload = json.loads(auth.read_text())
+        payload["tokens"]["refresh_token"] = control.refreshed_token
+        auth.write_text(json.dumps(payload))
     # Last, and only once stdin is drained: a test polling for "the stub is up"
     # waits on the file that proves the prompt arrived.
     write(STDIN_FILE, sys.stdin.read() if not sys.stdin.isatty() else "")

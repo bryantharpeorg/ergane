@@ -326,8 +326,10 @@ async def test_actual_backend_failure_keeps_reservation(
     async def fail_launch(invocation):
         raise OSError("reserved-but-no-process")
     monkeypatch.setattr(adapter._backend, "launch", fail_launch)
-    with pytest.raises(OSError, match="reserved-but-no-process"):
-        await adapter.run_attempt(context, factory_root=factory_root)
+    result = await adapter.run_attempt(context, factory_root=factory_root)
+    assert result.termination == Termination.PRE_AGENT_FAILURE
+    assert result.owner_retained is True
+    assert "spawn outcome uncertain" in result.detail
     assert len(allowance.read_allowance(factory_root, context.launch_allowance)["launches"]) == 1
 
 
