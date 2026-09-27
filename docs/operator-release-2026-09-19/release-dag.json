@@ -753,7 +753,7 @@
       "id": "219",
       "label": "CI-B \u2014 Measured validator optimization",
       "directory": "219-validator-optimization-preserves-fresh-evidence",
-      "state": "ready",
+      "state": "landed",
       "depends_on_landed": [
         "218-ci-evidence-measures-complete-delivery"
       ],
@@ -800,8 +800,8 @@
       "scenarios": 16,
       "tasks": 24,
       "trio_sha256": {
-        "spec.md": "e2a2c68936c1a533ddc22f1a67306cf665981f69855528a90a9c80070d0b2464",
-        "plan.md": "40a8c843e162b5d1e985626a06bb623a50599e135078609fcd5ae6762c1cb4e4",
+        "spec.md": "5abdad887336e5cd5ca1778ff461b1a3611b3d39eb57b2b3e5048fe19d8590fd",
+        "plan.md": "84ae9f0b4d0ab3096e3e854e61a22ebc36607815ce41507169685a557e16152d",
         "tasks.md": "69e33823adf187428c20ffcc681e6db769ac6cc2687ba511bd62ca2203f70999"
       },
       "schedules": {
@@ -975,7 +975,7 @@
       "scenarios": 16,
       "tasks": 24,
       "trio_sha256": {
-        "spec.md": "2a9ecf70e493dbebb70e277ad607378f706ff9e4eb09ad8dbccf0cc82b3c0f2a",
+        "spec.md": "b8c9d1c45e0ff2051eca57e93f80e129b32719357466cc4dee6ba4b06c171d7c",
         "plan.md": "a9221004a172f7a0202e31ffb451415ac45b1944d550439e8128d59032ff6b44",
         "tasks.md": "74bbdc348e41da7bd7959efb72390f891ef21319ae7d3f1a8e45461e93706f7d"
       },

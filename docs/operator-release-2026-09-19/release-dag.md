@@ -1,6 +1,8 @@
 # Ergane 0.7 approved post-US3 planning admission
 
-Status: **adoption approved; protected planning landing pending**. On September 27 the user approved adopting US4 and automatic US4-only dispatch after the prerequisites pass. This coordinated selection contains 12 specs / 40 stories / 154 scenarios / 232 tasks, with 27 accepted and 13 remaining. The landed 39-story selection remains authoritative until protected planning acceptance; its admission and all prior scope history are retained. Accepted US3 is `339c9dcd93b01a2edbf11b3f41072ec964584786`; US1-US3 fingerprints and task slices remain unchanged. The original US4 draft and dated US3-only continuation are preserved. No execution graph or dispatch has been produced by this planning review.
+Attestation update (2026-09-27): all four 219 stories are accepted on `ergane-buildout`; US4 landed through #700 at `80a50a4c116d58c3e8bda4aaf94cb640bedfbb8e`. Spec 219 is now marked landed. Source fingerprints also reflect the already accepted 219/220 refinements from #697 and #699. The selected scope remains 12 specs / 40 stories. The admission figures and scheduling models below retain their original planning snapshot. This attestation does not activate faster required CI or authorize a pilot, worker refresh, dispatch, or publication.
+
+Admission snapshot (September 27, retained): **adoption approved; protected planning landing pending**. On September 27 the user approved adopting US4 and automatic US4-only dispatch after the prerequisites pass. This coordinated selection contains 12 specs / 40 stories / 154 scenarios / 232 tasks, with 27 accepted and 13 remaining. The landed 39-story selection remains authoritative until protected planning acceptance; its admission and all prior scope history are retained. Accepted US3 is `339c9dcd93b01a2edbf11b3f41072ec964584786`; US1-US3 fingerprints and task slices remain unchanged. The original US4 draft and dated US3-only continuation are preserved. No execution graph or dispatch has been produced by this planning review.
 
 At unchanged capacity 2 epics × 2 stories, this approved planning graph has 22 equal-duration total planning rounds and nine remaining rounds after excluding all 27 accepted stories. Adding US4 increases the previous complete model from 21 to 22 rounds. The original US3 refinement compared 11 versus nine remaining rounds at its dated 25-story snapshot; that historical comparison is not rewritten. These models assume operational holds are separately resolved and are not elapsed-time forecasts or claims of optimality.
 
@@ -13,7 +15,7 @@ flowchart TD
   E205["205: Context storage and Hindsight<br/>4 stories"]
   E218["218: CI-A — Complete delivery and profiling evidence<br/>3 stories"]
   E223["223: Corrective — Delta preflight preserves complete refinement coverage<br/>1 stories"]
-  E219["219: CI-B — Measured validator optimization<br/>3 accepted + approved US4"]
+  E219["219: CI-B — Measured validator optimization<br/>4 accepted"]
   E224["224: Corrective — Delivery accounting preserves timing and cost<br/>1 stories"]
   E220["220: CI-C — Hosted correctness qualification<br/>4 stories"]
   E221["221: CI-D — Protected pilot and activation preparation<br/>3 stories"]
@@ -46,7 +48,7 @@ Redundant transitive arrows are omitted from this drawing only. Full dependencie
 | [205: Context storage and Hindsight](../../specs/205-operator-context-and-memory-retain-scope-and-provenance/spec.md) | landed | 4 | 4 | 201 |
 | [218: CI-A — Complete delivery and profiling evidence](../../specs/218-ci-evidence-measures-complete-delivery/spec.md) | landed | 3 | 3 | 195, 205 |
 | [223: Corrective — Delta preflight preserves complete refinement coverage](../../specs/223-delta-preflight-preserves-complete-refinement-coverage/spec.md) | landed | 1 | 1 | 198 |
-| [219: CI-B — Measured validator optimization](../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md) | US1-US3 accepted; US4 adoption approved | 4 | 4 | 218, 223 |
+| [219: CI-B — Measured validator optimization](../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md) | landed | 4 | 4 | 218, 223 |
 | [224: Corrective — Delivery accounting preserves timing and cost](../../specs/224-delivery-accounting-preserves-timing-and-cost/spec.md) | ready | 1 | 1 | 219 |
 | [220: CI-C — Hosted correctness qualification](../../specs/220-hosted-partitions-prove-complete-execution/spec.md) | ready | 4 | 4 | 218 |
 | [221: CI-D — Protected pilot and activation preparation](../../specs/221-protected-ci-pilot-measures-real-landing/spec.md) | ready | 3 | 2 | 220, 224 |
@@ -63,7 +65,7 @@ Redundant transitive arrows are omitted from this drawing only. Full dependencie
 - Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.
 - Release identity, promotion, tagging, publication and deferred 225 remain unchanged.
 
-## Current evidence and remaining review
+## Admission evidence and review (September 27 snapshot)
 
 The repeated local post-US3 measurements passed 244 cases twice in 626.984 and 625.393 seconds. The 209-member parity family used 433.371 and 434.054 seconds; its eight other controls remain routine. Full collection observed 7,781 identities, not executions. The collection-only packet has no execution seal and is retained as such. Exact raw phase/hash/identity analysis is `/home/admin/ergane-ops/0.7/219-us4-post-us3-analysis.json`; the detailed family table and selection rationale are in the 219 plan. This is not hosted speedup or release qualification.
 
