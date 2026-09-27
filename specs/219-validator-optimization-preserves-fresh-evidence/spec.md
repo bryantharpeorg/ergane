@@ -124,6 +124,7 @@ US3:
   depends_on_merged:
   - US2
 US4:
+  persona: debugger
   depends_on: []
   implements:
   - FR-008
