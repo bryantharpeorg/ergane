@@ -366,7 +366,9 @@ async def test_gateway_continues_while_subscription_owner_is_busy(
     assert gateway_context.route == "gateway"
     for forbidden in ("operator-state", "source-auth.json", "candidates"):
         assert forbidden not in gateway_payload
-    assert "codex_owner" not in gateway_context.__dataclass_fields__
+    # Bounded subscription attempts now transport a redacted owner handle;
+    # the additive optional field must carry no authority on this gateway path.
+    assert gateway_context.codex_owner is None
     assert not script.key_requests or {
         request.persona for request in script.key_requests
     } == {"implementer"}

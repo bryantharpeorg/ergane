@@ -94,7 +94,7 @@ from factory.supervision.worker_readiness import (
     WorkerBootIdentity,
     set_worker_boot_provider,
 )
-from factory.workgraph import codex_credential
+from factory.workgraph import codex_credential, builder_allowance
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +135,7 @@ ACTIVITIES = [
     agent_activities.ref_conflict_facts,
     # 159-US2 — the effective-rung credential bracket and its release.
     codex_credential.admit_codex_owner,
+    builder_allowance.resolve_allowance_owner,
     codex_credential.release_codex_owner,
     codex_credential.gateway_credential_tick,
     # 001 — the attribution bracket around every attempt.

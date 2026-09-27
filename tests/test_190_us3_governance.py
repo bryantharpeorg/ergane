@@ -61,11 +61,27 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
     assert "no landing eligibility" in decisions
     assert "D-007/D-049" in decisions
 
-    assert "**Version**: 2.11.0 |" in constitution
-    assert "### XI. Runner and route are separate; private execution does not land" in constitution
+    # D-061 is the explicit bounded successor; D-057's private PaperPelican
+    # no-landing controls below remain unchanged.
+    assert "**Version**: 2.12.0 |" in constitution
+    assert "### XI. Runner and route are separate; account execution is explicitly scoped" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution
     assert "Claude/gateway rollback" in constitution
+
+
+def test_d061_is_bounded_and_does_not_activate_or_waive_verification() -> None:
+    decisions = DECISIONS.read_text(encoding="utf-8")
+    constitution = CONSTITUTION.read_text(encoding="utf-8")
+    successor = decisions.split("## D-061 ·", 1)[1]
+    assert decisions.index("## D-060 ·") < decisions.index("## D-061 ·")
+    for required in ("`bryantharpeorg/ergane`", "three", "`gpt-5.6-sol`", "`xhigh`",
+                     "`codex-production`", "Approval is not activation", "independent gateway judge",
+                     "native merge queue", "no", "fourth", "PaperPelican non-landing cell is unchanged"):
+        assert required in successor
+    for required in ("D-061", "three producing attempts", "epic-wide registry snapshot alone",
+                     "operator login", "no fourth subscription attempt"):
+        assert required in constitution
 
 
 APPROVED = AccountExecutionDeclaration(

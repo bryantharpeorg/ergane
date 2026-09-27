@@ -126,7 +126,7 @@ complete inventory and coupled controls remain mandatory. Report the largest gro
 planned/observed partition imbalance and startup/collection/aggregate costs. A large
 indivisible case is a named performance blocker, never a reason to omit coverage.
 
-Use bounded streaming inputs: up to 100,000 inventory ids, 16 KiB UTF-8 per id,
+Use bounded streaming inputs: up to 100,000 inventory ids, 128 KiB UTF-8 per id,
 64 MiB decoded JSON per file, 256 MiB total packet inputs, 1,000,000 phase rows,
 4 worker outputs, 1 MiB rendered summary and at most 8 KiB committed story
 summary. Refuse over-limit inputs with the bound and omitted source identified;
@@ -137,6 +137,14 @@ oversized decoded content. These are defensive refusal bounds, not acceptance
 permission to omit a large suite. Re-refine limits if a measured corpus needs it.
 Do not emit auth headers/tokens, environment dumps, hidden reasoning or prompts.
 Full logs remain in attributable external files/artifacts referenced by hash.
+
+The Operator approved the per-ID increase from 16 KiB on 2026-09-27 after a
+fresh real pytest collection found an existing parametrized spec-198 bounds
+test with a 70,098-byte node ID. Preserve that exact ID and every test; do not
+rename, abbreviate, truncate or exclude it to satisfy a smaller planning bound.
+All other limits above are unchanged. The planner, worker and aggregate must
+share the same UTF-8 byte boundary, with a real oversized-ID refusal control.
+This input-bound amendment grants no hosted activation or release authority.
 
 ## Correctness sequence and host envelope
 

@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`b1081f20b832cfbc5a46824c31aba7fd53330846`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`948542ec1f6b9385faac341388fe60cc23629f36`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `tests/test_185_required_ci_headroom.py:49` — `_protected_workflow_surface`. Reuse only its inspected responsibility.
@@ -114,6 +114,11 @@ US4 is the only CI-C workflow and immutable-log integration writer. Shadow phase
 
 ## Named traps and independent review
 
+- **A generated pytest ID can exceed a planning guess**: actual collection found a
+  70,098-byte ID in the accepted spec-198 bounds test. The Operator approved
+  128 KiB UTF-8 per ID on 2026-09-27. Preserve exact complete real inventory,
+  test the UTF-8 byte boundary and an oversized real collector refusal, and
+  retain all other shared input bounds. Never rename or drop a predecessor test.
 - **Capacity is not usable concurrency** (memory 259eac7c-fe6f-4298-9494-106013ae3c0d): independent nodes need disjoint writes and explicit content edges; keep the shared workflow/log with US4 and preserve cross-spec ordering to 222.
 - **A giant group fixes the runtime floor**: report the longest indivisible group and only split corpus-member cases whose isolation is proved; a successful plan is not proof that the pilot speed target can pass.
 - **Nested parallelism oversubscribes the host**: four hosted partitions each use one internal parity worker; test the effective command/configuration, not only max-parallel in YAML.
@@ -146,7 +151,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: b1081f20b832cfbc5a46824c31aba7fd53330846
+reviewed_revision: 948542ec1f6b9385faac341388fe60cc23629f36
 stories:
   US1:
     tests:
@@ -156,7 +161,8 @@ stories:
       assertion: Collect a fixture suite and the real repository inventory using existing pytest; bind
         fresh marker/deselection policy, partition with timing and semantic-group fixtures and mutate
         inventory/membership. Prove isolated parametrized-member grouping, keep coupled cases together
-        and report longest-group/worker imbalance.
+        and report longest-group/worker imbalance. Preserve the existing 70,098-byte real ID,
+        enforce 128 KiB UTF-8 per ID with an oversized collector refusal and keep other bounds unchanged.
       decision: specs/220-hosted-partitions-prove-complete-execution/spec.md US1
     - path: tests/test_184_declared_release_headroom.py
       status: existing

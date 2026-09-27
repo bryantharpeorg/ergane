@@ -85,7 +85,7 @@ As an Operator, I can qualify partition correctness without changing what curren
 ## Functional Requirements
 
 - **FR-001**: The implementation MUST partition complete fresh collection deterministically into at most four standard-hosted workers, preserving semantic groups and exact complete disjoint membership.
-- **FR-002**: Bind partitions to checkout, lock, collection/selection configuration and group policy; unknown timings MUST NOT drop tests.
+- **FR-002**: Bind partitions to checkout, lock, collection/selection configuration and group policy; unknown timings MUST NOT drop tests. The implementation MUST preserve exact node IDs up to 128 KiB UTF-8 each and refuse larger IDs explicitly, with the shared contract's other input limits unchanged.
 - **FR-003**: The implementation MUST execute only a validated complete assignment and retain real per-phase results and process termination under exact run/attempt/checkout/partition identity.
 - **FR-004**: The implementation MUST preserve serial outcome semantics and refuse unknown collection, unexpected skip/deselection drift and incomplete termination evidence.
 - **FR-005**: The implementation MUST require exact manifest and run-attempt identity, complete disjoint inventory, all phase outcomes, final exit and independent job success before aggregate success.

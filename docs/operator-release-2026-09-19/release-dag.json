@@ -2,6 +2,14 @@
   "release": "0.7",
   "checked_revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
   "planning_status": "refinement_candidate_not_admitted",
+  "node_id_bound_review": {
+    "approved_at": "2026-09-27T00:37:16Z",
+    "reviewed_revision": "948542ec1f6b9385faac341388fe60cc23629f36",
+    "scope": "220 per-node-ID UTF-8 bound only: 16384 to 131072 bytes. All other limits, story identities, dependencies, schedules and authorization boundaries remain unchanged.",
+    "operator_report": "/home/admin/ergane-ops/0.7/220-node-id-bound-review-948542ec.json",
+    "operator_report_sha256": "25cecf130dccc57742d3e2432ea1894020199b7918eb77374235cd5a81b66f7f",
+    "validation": "220 passes actual validation. All 12 keyed node/dependency graphs and the other 11 trios are unchanged. Eleven validators pass; 219 retains nine stale-anchor refusals reproduced identically on the accepted baseline, held for its separate post-US3 planning reconciliation. Historical admission evidence below is not a fresh all-spec PASS. Structural checks are not semantic, readiness or protected-landing approval."
+  },
   "admission": {
     "approved_at": "2026-09-26T19:22:21Z",
     "selected_specs": 12,
@@ -965,9 +973,9 @@
       "scenarios": 16,
       "tasks": 24,
       "trio_sha256": {
-        "spec.md": "cfc27d93222f37b561bd12f4ce0b6d0bd0b4b35c9ce32efbf2a3949b90e94d26",
-        "plan.md": "f9b2aaa8f331083cfaa48ab6ccee5482db11d80cdb4cdf53caf1312893282c9c",
-        "tasks.md": "0c2c526d3ddb3978f0c2490a4c28ba3950e53e4a6704f409403f684d09f97e9d"
+        "spec.md": "2a9ecf70e493dbebb70e277ad607378f706ff9e4eb09ad8dbccf0cc82b3c0f2a",
+        "plan.md": "a9221004a172f7a0202e31ffb451415ac45b1944d550439e8128d59032ff6b44",
+        "tasks.md": "74bbdc348e41da7bd7959efb72390f891ef21319ae7d3f1a8e45461e93706f7d"
       },
       "schedules": {
         "1": [
@@ -6536,9 +6544,9 @@
       {
         "id": "220",
         "trio_sha256": {
-          "spec.md": "cfc27d93222f37b561bd12f4ce0b6d0bd0b4b35c9ce32efbf2a3949b90e94d26",
-          "plan.md": "f9b2aaa8f331083cfaa48ab6ccee5482db11d80cdb4cdf53caf1312893282c9c",
-          "tasks.md": "0c2c526d3ddb3978f0c2490a4c28ba3950e53e4a6704f409403f684d09f97e9d"
+          "spec.md": "2a9ecf70e493dbebb70e277ad607378f706ff9e4eb09ad8dbccf0cc82b3c0f2a",
+          "plan.md": "a9221004a172f7a0202e31ffb451415ac45b1944d550439e8128d59032ff6b44",
+          "tasks.md": "74bbdc348e41da7bd7959efb72390f891ef21319ae7d3f1a8e45461e93706f7d"
         },
         "validate": {
           "argv": [

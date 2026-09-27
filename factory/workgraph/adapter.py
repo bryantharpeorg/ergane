@@ -1295,6 +1295,12 @@ class SharedAttemptPolicy:
         # (FR-006): the route is read from the route axis; a payload that
         # predates the field is answered from the legacy `agent` sentinel by
         # `effective_route`.
+        if context.launch_allowance is not None:
+            from factory.workgraph.builder_allowance import validate_owner_binding
+            try:
+                validate_owner_binding(Path(factory_root), context)
+            except (OSError, ValueError, TypeError) as error:
+                raise AdapterError("bounded builder does not own its declared credential") from error
         stage = self._cli._credential(context)
         credential_path = stage.path
         if not stage.gateway:
@@ -1356,6 +1362,12 @@ class SharedAttemptPolicy:
             context, worktree, target_repo, env, archive
         ) as invocation:
             backend = self._resolve_backend(worktree, target_repo)
+            if context.launch_allowance is not None:
+                from factory.workgraph.builder_allowance import AllowanceRefused, reserve_launch
+                try:
+                    reserve_launch(Path(factory_root), context)
+                except AllowanceRefused as error:
+                    raise AdapterError(str(error)) from error
             process = await backend.launch(invocation)
             _write_pid_file(pids, process.pid)
             feeder = asyncio.ensure_future(
@@ -2194,10 +2206,22 @@ class CodexAdapter:
         the persona's alias, the bypass flag because the factory's boundary is
         the confinement, `--skip-git-repo-check` because repository shape is
         not the factory's contract, and `--cd` for the node worktree."""
+        effort_arguments: list[str] = []
+        if context.reasoning_effort is not None:
+            from factory.verify.codex_judge import EFFORTS
+
+            if (
+                effective_route(context.route, context.agent) != ROUTE_SUBSCRIPTION
+                or not isinstance(context.reasoning_effort, str)
+                or context.reasoning_effort not in EFFORTS
+            ):
+                raise AdapterError("declared reasoning effort requires a supported Codex subscription setting")
+            effort_arguments = ["-c", f"model_reasoning_effort={json.dumps(context.reasoning_effort)}"]
         return [
             self.executable,
             "exec",
             "--json",
+            *effort_arguments,
             "--model",
             context.model_alias,
             CODEX_BYPASS_FLAG,
