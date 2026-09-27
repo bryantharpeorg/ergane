@@ -46,6 +46,7 @@ EXPECTED_PERSONAS = {
     # gained it, which is what left the trunk red; see
     # `tests/test_controlplane_verify_us1.py` for the other half of that miss.
     "opus-closer",
+    "canary-implementer",
 }
 
 # Fields removed by D-021; budget enforcement returns with spec 004.

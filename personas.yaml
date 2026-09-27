@@ -309,6 +309,23 @@ implementer:
   # this rung's predecessor at 23.7% of a 256k window on 032/us1.
   context_window: 1048576
 
+# Additive canary for a bounded DeepSeek V4.1 Flash comparison. Nodes opt in
+# explicitly with `persona: canary-implementer`; the ordinary implementer stays
+# on GLM 5.3 Flash. No fallback is deliberate: a failover would make the
+# treatment model unknowable from the persona assignment alone.
+canary-implementer:
+  agent: codex
+  route: gateway
+  model: ollama-cloud/deepseek-v4.1-flash
+  fallback: null
+  skills: [implement, tdd]
+  write_scope: worktree
+  needs_worktree: true
+  timeout: 14400
+  # Half of the advertised 1,048,576-token window, leaving the other half as
+  # provider/agent headroom during the canary.
+  context_window: 524288
+
 verifier:
   agent: none
   model: null

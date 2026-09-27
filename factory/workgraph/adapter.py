@@ -90,6 +90,7 @@ from factory.verify.toolchain import (
     ResolvedTool,
     ToolchainError,
     container_path,
+    declared_codex_toolchain,
     npm_install_root,
     resolve_toolchain,
     toolchain_binds,
@@ -1515,10 +1516,17 @@ class SharedAttemptPolicy:
             )
         from factory.supervision.units import CODEX_OWNER_PATH_ENV
 
+        codex_layout = None
+        if backend_class is BwrapBackend and self._cli.executable == CODEX_RUNNER:
+            try:
+                codex_layout = declared_codex_toolchain(os.environ)
+            except ToolchainError as error:
+                raise AdapterError(str(error)) from error
         return backend_class(
             executable=self._cli.executable,
             **(
-                {"owner_path": os.environ.get(CODEX_OWNER_PATH_ENV)}
+                {"owner_path": os.environ.get(CODEX_OWNER_PATH_ENV),
+                 "codex_layout": codex_layout}
                 if backend_class is BwrapBackend
                 else {}
             ),

@@ -103,6 +103,7 @@ US1:
   - FR-002
 US2:
   depends_on: []
+  persona: canary-implementer
   implements:
   - FR-003
   - FR-004
@@ -117,6 +118,7 @@ US3:
   - US2
 US4:
   depends_on: []
+  persona: canary-implementer
   implements:
   - FR-007
   - FR-008
