@@ -57,6 +57,7 @@ def _profile_args(tmp_path: Path, revision: str = "r" * 40) -> list[str]:
     ]
 
 
+@pytest.mark.extended_regression
 def test_scenario_1_profile_names_named_work_and_actual_identity(
     profile_module, tmp_path, monkeypatch
 ):

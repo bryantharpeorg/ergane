@@ -453,6 +453,8 @@ def _validate_without_evidence_layer(
         _composition_module._check_evidence = original
 
 
+@pytest.mark.extended_regression
+@pytest.mark.validator_corpus
 def test_the_real_corpus_verdict_is_unchanged(run: Callable[..., Run]) -> None:
     """US1-S3 / trap 5: every spec in this repository validates as it did before.
 

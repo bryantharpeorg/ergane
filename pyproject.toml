@@ -121,6 +121,9 @@ asyncio_mode = "auto"
 # The declared gate adds -q; retain individual test names to identify CI stalls.
 addopts = "-vv --durations=20"
 markers = [
+    "extended_regression: measured deterministic proof retained for exact-candidate complete regression",
+    "validator_corpus: extended validator-corpus family selected for declared validator paths",
+    "container_image: extended real-image family selected for declared container paths",
     "live_proxy: hits a real LiteLLM proxy; auto-skips unless LITELLM_PROXY_URL and LITELLM_MASTER_KEY are set",
     "live_telegram: hits the real Telegram Bot API; auto-skips unless TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set",
     "live_epic: runs a live one-node epic; auto-skips unless Tier 1 env is set",

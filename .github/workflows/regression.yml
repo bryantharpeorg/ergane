@@ -1,0 +1,90 @@
+name: complete regression evidence
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        description: Exact candidate commit to verify
+        required: true
+        type: string
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Exact candidate commit (defaults to this workflow revision)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CANDIDATE_SHA: ${{ inputs.revision || github.sha }}
+      EVIDENCE_DIR: ${{ github.workspace }}/../ergane-regression-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+
+      - name: Bind the committed policy
+        id: policy
+        shell: bash
+        run: |
+          mkdir -p "${EVIDENCE_DIR}"
+          echo "digest=$(sha256sum scripts/ci_evidence/test-lanes.json | awk '{print $1}')" >> "${GITHUB_OUTPUT}"
+
+      - name: Inventory exact test roles
+        run: >-
+          uv run python scripts/ci_evidence/test_lanes.py inventory
+          --repo "$PWD" --output "${EVIDENCE_DIR}/inventory.json"
+
+      - name: Run the unfiltered candidate and retain its real status
+        shell: bash
+        run: |
+          set +e
+          uv run pytest -q -p scripts.ci_evidence.test_lanes \
+            --test-lanes-results "${EVIDENCE_DIR}/results.json" \
+            --junitxml "${EVIDENCE_DIR}/junit.xml" 2>&1 | tee "${EVIDENCE_DIR}/summary.txt"
+          TEST_STATUS=${PIPESTATUS[0]}
+          echo "${TEST_STATUS}" > "${EVIDENCE_DIR}/status"
+          exit 0
+
+      - name: Verify the closed evidence packet
+        if: always()
+        run: >-
+          uv run python scripts/ci_evidence/test_lanes.py verify
+          --repo "$PWD"
+          --inventory "${EVIDENCE_DIR}/inventory.json"
+          --results "${EVIDENCE_DIR}/results.json"
+          --junit "${EVIDENCE_DIR}/junit.xml"
+          --summary "${EVIDENCE_DIR}/summary.txt"
+          --status "${EVIDENCE_DIR}/status"
+          --revision "${CANDIDATE_SHA}"
+          --policy-digest "${{ steps.policy.outputs.digest }}"
+          --run-id "${GITHUB_RUN_ID}"
+          --run-attempt "${GITHUB_RUN_ATTEMPT}"
+          --output "${EVIDENCE_DIR}/qualification.json"
+
+      - name: Hash retained inputs and verdict
+        if: always()
+        shell: bash
+        run: |
+          cd "${EVIDENCE_DIR}"
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+
+      - name: Retain exact-candidate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: complete-regression-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.EVIDENCE_DIR }}/
+          retention-days: 30
+          if-no-files-found: error

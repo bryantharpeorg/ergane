@@ -328,6 +328,8 @@ def _validate_without_fixes_layer(
         _composition_module._check_fixes = original
 
 
+@pytest.mark.extended_regression
+@pytest.mark.validator_corpus
 def test_validate_fixes_less_specs_in_real_corpus_unchanged(
     run: Callable[..., Run], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
