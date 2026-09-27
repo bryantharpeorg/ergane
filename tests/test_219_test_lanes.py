@@ -622,6 +622,9 @@ def test_complete_regression_workflow_is_read_only_and_release_is_gated() -> Non
     events = workflow.get("on", workflow.get(True))
     assert set(events) == {"workflow_call", "workflow_dispatch", "schedule"}
     assert workflow["permissions"] == {"contents": "read"}
+    # GitHub resolves job env before a runner exists.
+    for value in workflow["jobs"]["regression"]["env"].values():
+        assert not re.search(r"\$\{\{\s*runner\.", value)
     assert "pull_request" not in events and "merge_group" not in events and "push" not in events
     rendered = yaml.safe_dump(workflow["jobs"], sort_keys=False)
     assert "uv run pytest -q -p scripts.ci_evidence.test_lanes" in rendered
