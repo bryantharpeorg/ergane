@@ -599,6 +599,8 @@ def test_the_attempt_context_carries_exactly_the_adapters_inputs() -> None:
         # again at the adapter boundary on every delivery.
         "readiness_requirements",
         "owner_admission",
+        # Explicit Codex builder effort is frozen beside the effective model.
+        "reasoning_effort",
     }
 
 

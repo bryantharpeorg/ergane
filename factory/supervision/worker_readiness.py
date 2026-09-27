@@ -397,7 +397,7 @@ def check_builder_requirements(
             backend=None,
             model=str(getattr(context, "model_alias", "")),
             route=str(getattr(context, "route", "")),
-            reasoning_effort=None,
+            reasoning_effort=getattr(context, "reasoning_effort", None),
         ),
         execution=execution
         or ExecutionIdentity(

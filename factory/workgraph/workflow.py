@@ -1809,6 +1809,7 @@ class EpicWorkflow:
                 # same frozen registry read — a mid-epic worker restart
                 # re-derives the identical pair (FR-003).
                 route=self._route_of(registry, item.node.persona),
+                reasoning_effort=item.reasoning_effort,
             )
             for item in resolved
         }
@@ -1828,6 +1829,7 @@ class EpicWorkflow:
                 models=[alias for alias in (entry.model, entry.fallback) if alias],
                 agent=entry.agent,
                 route=entry.route,
+                reasoning_effort=entry.reasoning_effort,
             )
         return resolved
 
@@ -2534,6 +2536,7 @@ class EpicWorkflow:
                             proxy_url=request.proxy_url,
                             virtual_key=lease.key,
                             model_alias=routing.model_alias,
+                            reasoning_effort=routing.reasoning_effort,
                             session_id=str(workflow.uuid4()),
                             timeout_s=resolved.timeout_s,
                             context_window=resolved.context_window,
@@ -5224,6 +5227,7 @@ class EpicWorkflow:
                         target_repo=graph.target_repo,
                         agent=recovery_agent,
                         route=recovery_route,
+                        reasoning_effort=routing.reasoning_effort,
                     ),
                 )
             finally:

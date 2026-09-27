@@ -322,6 +322,7 @@ def _resolve_node(node: WorkNode, persona: Persona) -> ResolvedNode:
         write_scope=persona.write_scope.value,
         timeout_s=timeout_s,
         context_window=persona.context_window,
+        reasoning_effort=persona.reasoning_effort,
     )
 
 

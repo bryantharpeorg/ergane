@@ -2194,10 +2194,22 @@ class CodexAdapter:
         the persona's alias, the bypass flag because the factory's boundary is
         the confinement, `--skip-git-repo-check` because repository shape is
         not the factory's contract, and `--cd` for the node worktree."""
+        effort_arguments: list[str] = []
+        if context.reasoning_effort is not None:
+            from factory.verify.codex_judge import EFFORTS
+
+            if (
+                effective_route(context.route, context.agent) != ROUTE_SUBSCRIPTION
+                or not isinstance(context.reasoning_effort, str)
+                or context.reasoning_effort not in EFFORTS
+            ):
+                raise AdapterError("declared reasoning effort requires a supported Codex subscription setting")
+            effort_arguments = ["-c", f"model_reasoning_effort={json.dumps(context.reasoning_effort)}"]
         return [
             self.executable,
             "exec",
             "--json",
+            *effort_arguments,
             "--model",
             context.model_alias,
             CODEX_BYPASS_FLAG,

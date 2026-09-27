@@ -440,7 +440,11 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
         if write_scope != WriteScope.READ or needs_worktree:
             raise fail("subscription judging requires read scope and no worktree")
     elif reasoning_effort is not None:
-        raise fail("reasoning_effort is supported only for the codex/subscription judge")
+        from factory.verify.codex_judge import EFFORTS
+        if name == "judge" or agent != "codex" or route != ROUTE_SUBSCRIPTION:
+            raise fail("reasoning_effort requires the codex/subscription route")
+        if not isinstance(reasoning_effort, str) or reasoning_effort not in EFFORTS:
+            raise fail("reasoning_effort must name a supported Codex effort level")
 
     return Persona(
         name=name,

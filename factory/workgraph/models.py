@@ -298,6 +298,9 @@ class ResolvedNode:
     #: Optional context-window tokens the persona declares for its model.
     #: None means undeclared; the adapter then emits nothing (FR-010).
     context_window: int | None = None
+    #: Frozen alongside the selected model; omitted legacy declarations keep
+    #: the CLI's existing behavior rather than inventing an effort default.
+    reasoning_effort: str | None = None
 
 
 @dataclass(frozen=True)
@@ -517,6 +520,9 @@ class AttemptContext:
     #: The owner state the workflow saw after admission, for the actual host
     #: to compare at use. A gateway attempt and a legacy payload omit it.
     owner_admission: tuple[str, str] | None = None
+    #: The effective rung's frozen effort, not a new registry read at launch.
+    #: None preserves pre-field payloads and emits no CLI override.
+    reasoning_effort: str | None = None
 
 
 @dataclass(frozen=True)
