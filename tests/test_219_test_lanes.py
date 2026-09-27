@@ -149,6 +149,19 @@ def test_inventory_partitions_exact_nodes_and_execution_envelopes(inventory: dic
         )
 
 
+def test_old_gh_expectation_is_bound_to_the_existing_poller(inventory: dict) -> None:
+    from scripts.ci_evidence import test_lanes
+
+    prefix = "tests/test_gh_argv_contract.py::"
+    old = prefix + "test_poller_json_field_set_is_validated_as_a_set_from_the_value_it_sends"
+    new = prefix + "test_new_control"
+    records = inventory["nodes"] + [{"nodeid": new, "markers": [], "static_skip_reasons": []}]
+    nodes = {n["nodeid"]: n for n in test_lanes.classify_records(records, _json(POLICY))}
+    reason = "environment's gh is behind the tree"
+    assert reason in nodes[old]["static_skip_reasons"]
+    assert reason not in nodes[new]["static_skip_reasons"]
+
+
 def test_unclassified_tests_default_to_routine_and_blanket_markers_refuse(
     inventory: dict,
 ) -> None:

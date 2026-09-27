@@ -43,9 +43,7 @@ fresh collection, phase outcomes/durations, JUnit IDs, terminal hash, status,
 candidate/tree, policy and workflow attempt. Missing, malformed, stale, failed,
 incomplete, foreign, unexpected-skip or xfail evidence yields `HOLD`.
 
-`.github/workflows/regression.yml` provides manual, scheduled, and reusable
-complete evidence with `contents: read` only. It retains raw inputs, the verified
-packet, and a SHA-256 manifest for 30 days. Its successful packet grants no release
-or external-mutation authority. The active PR/merge-group workflow remains
-unchanged; downstream 221 owns routine-check activation and 222 owns consumption
-of exact-candidate complete evidence.
+`.github/workflows/regression.yml` supplies manual, scheduled and reusable
+regression with `contents: read`. It retains raw inputs, verdict and hashes for
+30 days; PASS grants no release authority. PR/merge checks stay unchanged until
+221 activates routine admission; 222 consumes exact-candidate complete evidence.

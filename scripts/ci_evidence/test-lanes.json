@@ -17,7 +17,8 @@
     {"nodeid_prefix": "tests/test_us4_boundary.py::test_", "reason_contains": "not available on this host", "environment": "The pinned bwrap boundary executable is unavailable."},
     {"nodeid_prefix": "tests/test_a_gate_that_writes_does_not_pass.py::test_a_dirtying_gate_is_refused_under_every_executor[", "reason_contains": "not available on this host", "environment": "The bwrap executor parameter is unavailable."},
     {"nodeid_prefix": "tests/test_worker_versioning.py::TestEngagedTheWorkerRegistersItsRevision::", "reason_contains": "no dev server available", "environment": "Temporal's local development server cannot start on this host."},
-    {"nodeid_prefix": "tests/test_gh_argv_contract.py::test_gh_client_method_argv_is_accepted_by_real_gh[", "reason_contains": "environment's gh is behind the tree", "environment": "The installed gh is present but lacks a required field vocabulary."}
+    {"nodeid_prefix": "tests/test_gh_argv_contract.py::test_gh_client_method_argv_is_accepted_by_real_gh[", "reason_contains": "environment's gh is behind the tree", "environment": "The installed gh is present but lacks a required field vocabulary."},
+    {"nodeid_prefix": "tests/test_gh_argv_contract.py::test_poller_json_field_set_is_validated_as_a_set_from_the_value_it_sends", "reason_contains": "environment's gh is behind the tree", "environment": "The installed gh lacks a declared version-sensitive poller JSON field."}
   ],
   "families": [
     {
@@ -26,11 +27,7 @@
       "markers": ["extended_regression", "validator_corpus"],
       "owner": "219-US4 marker policy",
       "rationale": "Extended validator coverage remains the dominant measured family after US3 while each freshly enumerated member stays separately assignable.",
-      "post_us3_evidence": {
-        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
-        "seconds": [433.371, 434.054],
-        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
-      },
+      "post_us3_evidence": {"revision": "339c9dcd93b01a2edbf11b3f41072ec964584786", "seconds": [433.371, 434.054], "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"},
       "complete_regression_route": "exact-candidate unfiltered regression; targeted validator changes"
     },
     {
@@ -39,11 +36,7 @@
       "markers": ["extended_regression"],
       "owner": "219-US4 marker policy",
       "rationale": "Extended profiling is measured separately and is not added to routine validator qualification.",
-      "post_us3_evidence": {
-        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
-        "seconds": [37.919, 37.69],
-        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
-      },
+      "post_us3_evidence": {"revision": "339c9dcd93b01a2edbf11b3f41072ec964584786", "seconds": [37.919, 37.69], "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"},
       "complete_regression_route": "exact-candidate unfiltered regression; all-extended selection"
     },
     {
@@ -52,11 +45,7 @@
       "markers": ["extended_regression", "validator_corpus"],
       "owner": "219-US4 marker policy",
       "rationale": "Extended validator corpus sweep preserves every existing assertion.",
-      "post_us3_evidence": {
-        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
-        "seconds": [12.157, 12.156],
-        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
-      },
+      "post_us3_evidence": {"revision": "339c9dcd93b01a2edbf11b3f41072ec964584786", "seconds": [12.157, 12.156], "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"},
       "complete_regression_route": "exact-candidate unfiltered regression; targeted validator changes"
     },
     {
@@ -65,11 +54,7 @@
       "markers": ["extended_regression", "validator_corpus"],
       "owner": "219-US4 marker policy",
       "rationale": "Extended validator corpus sweep preserves the real-corpus verdict control.",
-      "post_us3_evidence": {
-        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
-        "seconds": [24.556, 24.734],
-        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
-      },
+      "post_us3_evidence": {"revision": "339c9dcd93b01a2edbf11b3f41072ec964584786", "seconds": [24.556, 24.734], "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"},
       "complete_regression_route": "exact-candidate unfiltered regression; targeted validator changes"
     },
     {
@@ -78,11 +63,7 @@
       "markers": ["extended_regression", "validator_corpus"],
       "owner": "219-US4 marker policy",
       "rationale": "Extended validator corpus sweep retains complete library and real-CLI report parity.",
-      "post_us3_evidence": {
-        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
-        "seconds": [24.98, 24.173],
-        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
-      },
+      "post_us3_evidence": {"revision": "339c9dcd93b01a2edbf11b3f41072ec964584786", "seconds": [24.98, 24.173], "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"},
       "complete_regression_route": "exact-candidate unfiltered regression; targeted validator changes"
     },
     {
@@ -91,11 +72,7 @@
       "markers": ["extended_regression", "container_image"],
       "owner": "219-US4 marker policy",
       "rationale": "The four real-image cases stay together so their shared build and runtime assertions remain visible.",
-      "post_us3_evidence": {
-        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
-        "seconds": [43.336, 42.477],
-        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
-      },
+      "post_us3_evidence": {"revision": "339c9dcd93b01a2edbf11b3f41072ec964584786", "seconds": [43.336, 42.477], "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"},
       "complete_regression_route": "exact-candidate unfiltered regression; targeted image changes"
     }
   ],
@@ -106,33 +83,12 @@
     "routine_only": ["docs/**", "README.md"]
   },
   "expected_live_skips": {
-    "tests/test_live_capacity.py::": {
-      "reasons": ["live capacity read needs a Temporal server at", "live capacity read needs a reachable Temporal namespace"],
-      "environment": "Declared Temporal endpoint or namespace is unavailable."
-    },
-    "tests/test_live_epic.py::": {
-      "reasons": ["live-epic smoke needs", "still names the shipped placeholder alias", "has no namespace"],
-      "environment": "Declared proxy credentials, agent executable, persona binding or Temporal namespace is unavailable."
-    },
-    "tests/test_live_judge.py::": {
-      "reasons": ["live-judge smoke needs", "the proxy does not advertise", "the persona registry declares no model"],
-      "environment": "Declared proxy credentials or judge model binding is unavailable."
-    },
-    "tests/test_live_merge.py::": {
-      "reasons": ["live-merge smoke needs", "is not a directory"],
-      "environment": "Declared sample repository or gh authentication is unavailable."
-    },
-    "tests/test_live_notify.py::": {
-      "reasons": ["live-notify smoke needs", "points at a store this run did not create"],
-      "environment": "Declared bot credentials are absent, or a supplied store belongs to another run."
-    },
-    "tests/test_live_onramp.py::": {
-      "reasons": ["the on-ramp exercise needs live prerequisites this host does not have:"],
-      "environment": "The declared live on-ramp prerequisites are missing."
-    },
-    "tests/test_live_proxy.py::": {
-      "reasons": ["live-proxy smoke needs", "the proxy advertises no models"],
-      "environment": "Declared proxy credentials or advertised models are unavailable."
-    }
+    "tests/test_live_capacity.py::": {"reasons": ["live capacity read needs a Temporal server at", "live capacity read needs a reachable Temporal namespace"], "environment": "Declared Temporal endpoint or namespace is unavailable."},
+    "tests/test_live_epic.py::": {"reasons": ["live-epic smoke needs", "still names the shipped placeholder alias", "has no namespace"], "environment": "Declared proxy credentials, agent executable, persona binding or Temporal namespace is unavailable."},
+    "tests/test_live_judge.py::": {"reasons": ["live-judge smoke needs", "the proxy does not advertise", "the persona registry declares no model"], "environment": "Declared proxy credentials or judge model binding is unavailable."},
+    "tests/test_live_merge.py::": {"reasons": ["live-merge smoke needs", "is not a directory"], "environment": "Declared sample repository or gh authentication is unavailable."},
+    "tests/test_live_notify.py::": {"reasons": ["live-notify smoke needs", "points at a store this run did not create"], "environment": "Declared bot credentials are absent, or a supplied store belongs to another run."},
+    "tests/test_live_onramp.py::": {"reasons": ["the on-ramp exercise needs live prerequisites this host does not have:"], "environment": "The declared live on-ramp prerequisites are missing."},
+    "tests/test_live_proxy.py::": {"reasons": ["live-proxy smoke needs", "the proxy advertises no models"], "environment": "Declared proxy credentials or advertised models are unavailable."}
   }
 }

@@ -1,26 +1,20 @@
-# US4 qualification evidence
+# US4 evidence
 
-Operator rescue of `f90b6797`; base `024f4454981cbbef24d520bb220dd64484a81e2a`.
-Accepted US3 is `339c9dcd93b01a2edbf11b3f41072ec964584786`.
-Its two matched 244-case measurements passed without skips in 626.984/625.393s.
-The committed policy preserves their family timings and analysis digest
-`403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05`.
+Post-US3 measurements at `339c9dcd93b01a2edbf11b3f41072ec964584786`:
+244 cases passed twice, zero skips, 626.984/625.393s. The committed policy
+contains the six family timings, ownership, routes and analysis digest.
 
-September 27 prequalification, with `CODEX_HOME` and `PYTEST_ADDOPTS` removed:
+Focused: 63 lane/release controls passed in 71.40s; the added gh control passed
+in 9.86s after RED. Six private guard removals were detected.
 
-- `uv run --frozen pytest -q --tb=short tests/test_219_test_lanes.py tests/test_release_path.py`:
-  63 passed, 71.40s. Log SHA-256
-  `5f3227cc6afb4fd528c66000f5e7d1d9770064d28d6820bad9ef5cde40b63f05`.
-- `test_lanes.py inventory --repo "$PWD" --output OUT` independently collected
-  8,031 nodes: routine 7,765, extended 217, live 49; routine envelope 7,814,
-  validator category 212, container category 4. Exact union digest
-  `b8e0039ac8990cbb94166a5c49344e5f85d97f5f1ac5be0d418269bd22eacb56`.
-- Real complete fixtures pass; resealed subsets, malformed packets, foreign
-  results, invalid skips and changed candidates HOLD. Six private guard removals
-  each made its corresponding control fail. Required workflow, local gate and
-  US3 driver/batch controls are unchanged; legacy changes add markers only.
+Full recorder command: `uv run pytest -q -p scripts.ci_evidence.test_lanes
+--test-lanes-results OUT/results.json --junitxml OUT/junit.xml`, followed by
+`test_lanes.py verify` with inventory, summary, real status and exact identities.
+Run `7168ce57` through the existing factory bwrap boundary: 7,974 passed,
+57 skipped, 1247.51s. Verification correctly held one undeclared existing `gh`
+version skip; its exact poller node now has a policy entry and a regression
+control excluding new sibling tests. Full qualification of that repair is pending.
+An earlier host run was aborted for ambient tool discovery; bwrap controls pass.
 
-Full recorder qualification and final declared `uv run pytest -q` gate remain
-pending in this prequalification record. Collection is not execution or release
-authority. Raw evidence and the acceptance matrix are retained under
-`/home/admin/ergane-ops/0.7/219-us4-*`.
+Raw evidence: `/home/admin/ergane-ops/0.7/219-us4-recorder-bwrap-7168ce57/`.
+The unchanged declared gate remains `uv run pytest -q`, timeout 1800s.
