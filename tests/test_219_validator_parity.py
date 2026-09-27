@@ -126,6 +126,8 @@ def corpus_run(tmp_path_factory: pytest.TempPathFactory):
     assert (target / "factory/roadmap/models.py").read_bytes() == source
 
 
+@pytest.mark.extended_regression
+@pytest.mark.validator_corpus
 @pytest.mark.parametrize("member", _members(REPO_ROOT))
 def test_full_corpus_member(corpus_run, member: str) -> None:
     """Each real member retains every ordered channel and an actual external CLI."""

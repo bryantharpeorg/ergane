@@ -85,11 +85,15 @@ def _in_image(image: str, script: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+@pytest.mark.extended_regression
+@pytest.mark.container_image
 def test_the_committed_dockerfile_builds(built_image: str) -> None:
     """The whole point: the artifact the release workflow pushes must exist."""
     assert built_image == IMAGE_TAG
 
 
+@pytest.mark.extended_regression
+@pytest.mark.container_image
 def test_the_image_runs_as_the_confinement_uid(built_image: str) -> None:
     """`USER` is numeric, so assert the number the profiles are written for."""
     result = _in_image(built_image, "id -u")
@@ -97,6 +101,8 @@ def test_the_image_runs_as_the_confinement_uid(built_image: str) -> None:
     assert result.stdout.strip() == str(RUNTIME_UID)
 
 
+@pytest.mark.extended_regression
+@pytest.mark.container_image
 def test_home_exists_and_is_writable(built_image: str) -> None:
     """The regression that the first attempt at the uid fix introduced.
 
@@ -109,6 +115,8 @@ def test_home_exists_and_is_writable(built_image: str) -> None:
     assert result.stdout.strip() == "ok"
 
 
+@pytest.mark.extended_regression
+@pytest.mark.container_image
 def test_the_installed_cli_starts_and_reports_the_package_version(
     built_image: str,
 ) -> None:

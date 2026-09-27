@@ -195,6 +195,8 @@ def _comparisons(report: Any, code: int, document: dict[str, Any]) -> list[str]:
 # --- T043, T044, T047 / US4-S1, US4-S2 / FR-009: the corpus parity ------------
 
 
+@pytest.mark.extended_regression
+@pytest.mark.validator_corpus
 def test_both_faces_agree_over_every_corpus_spec(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

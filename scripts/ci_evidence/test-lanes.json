@@ -1,0 +1,191 @@
+{
+  "schema": "ergane.ci-evidence.test-lanes-policy/1",
+  "accepted_us3_revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
+  "evidence_source": {
+    "path": "/home/admin/ergane-ops/0.7/219-us4-post-us3-analysis.json",
+    "sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
+  },
+  "lane_markers": [
+    "extended_regression",
+    "validator_corpus",
+    "container_image"
+  ],
+  "live_markers": [
+    "live_capacity",
+    "live_epic",
+    "live_merge",
+    "live_onramp",
+    "live_proxy",
+    "live_telegram"
+  ],
+  "expected_deterministic_skips": [
+    {
+      "nodeid_prefix": "tests/test_claude_md.py::test_every_path_the_file_cites_exists[",
+      "reason_contains": "is runtime state, not a committed path",
+      "environment": "A cited runtime-state path is intentionally absent from a clean checkout."
+    },
+    {
+      "nodeid_prefix": "tests/test_readme.py::test_every_path_the_file_cites_exists[",
+      "reason_contains": "is runtime state, not a committed path",
+      "environment": "A cited runtime-state path is intentionally absent from a clean checkout."
+    },
+    {
+      "nodeid_prefix": "tests/test_onramp_html.py::test_every_path_the_file_cites_exists[",
+      "reason_contains": "is runtime state, not a committed path",
+      "environment": "A cited runtime-state path is intentionally absent from a clean checkout."
+    },
+    {
+      "nodeid_prefix": "tests/test_controlplane_verify_bwrap_us1.py::test_real_bwrap_reports_usable_when_it_executes",
+      "reason_contains": "bwrap",
+      "environment": "The real pinned bwrap probe is not runnable on this host."
+    },
+    {
+      "nodeid_prefix": "tests/test_us3_boundary.py::test_",
+      "reason_contains": "not available on this host",
+      "environment": "The pinned bwrap boundary executable is unavailable."
+    },
+    {
+      "nodeid_prefix": "tests/test_us3_boundary.py::test_agent_can_run_the_repos_toolchain_inside_the_boundary",
+      "reason_contains": "uv not on PATH",
+      "environment": "The approved uv executable is unavailable."
+    },
+    {
+      "nodeid_prefix": "tests/test_us4_boundary.py::test_",
+      "reason_contains": "not available on this host",
+      "environment": "The pinned bwrap boundary executable is unavailable."
+    },
+    {
+      "nodeid_prefix": "tests/test_a_gate_that_writes_does_not_pass.py::test_a_dirtying_gate_is_refused_under_every_executor[",
+      "reason_contains": "not available on this host",
+      "environment": "The bwrap executor parameter is unavailable."
+    },
+    {
+      "nodeid_prefix": "tests/test_worker_versioning.py::TestEngagedTheWorkerRegistersItsRevision::",
+      "reason_contains": "no dev server available",
+      "environment": "Temporal's local development server cannot start on this host."
+    },
+    {
+      "nodeid_prefix": "tests/test_gh_argv_contract.py::test_gh_client_method_argv_is_accepted_by_real_gh[",
+      "reason_contains": "environment's gh is behind the tree",
+      "environment": "The installed gh is present but lacks a required field vocabulary."
+    }
+  ],
+  "families": [
+    {
+      "id": "219-full-corpus-members",
+      "nodeid_prefix": "tests/test_219_validator_parity.py::test_full_corpus_member[",
+      "markers": ["extended_regression", "validator_corpus"],
+      "owner": "219-US4 marker policy",
+      "rationale": "Extended validator coverage remains the dominant measured family after US3 while each freshly enumerated member stays separately assignable.",
+      "post_us3_evidence": {
+        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
+        "seconds": [433.371, 434.054],
+        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
+      },
+      "complete_regression_route": "exact-candidate unfiltered regression; targeted validator changes"
+    },
+    {
+      "id": "218-full-profiler",
+      "members": ["tests/test_218_profile_validator.py::test_scenario_1_profile_names_named_work_and_actual_identity"],
+      "markers": ["extended_regression"],
+      "owner": "219-US4 marker policy",
+      "rationale": "Extended profiling is measured separately and is not added to routine validator qualification.",
+      "post_us3_evidence": {
+        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
+        "seconds": [37.919, 37.690],
+        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
+      },
+      "complete_regression_route": "exact-candidate unfiltered regression; all-extended selection"
+    },
+    {
+      "id": "089-real-corpus",
+      "members": ["tests/test_089_validate_checks_fixes.py::test_validate_fixes_less_specs_in_real_corpus_unchanged"],
+      "markers": ["extended_regression", "validator_corpus"],
+      "owner": "219-US4 marker policy",
+      "rationale": "Extended validator corpus sweep preserves every existing assertion.",
+      "post_us3_evidence": {
+        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
+        "seconds": [12.157, 12.156],
+        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
+      },
+      "complete_regression_route": "exact-candidate unfiltered regression; targeted validator changes"
+    },
+    {
+      "id": "102-real-corpus",
+      "members": ["tests/test_102_unprovable_criteria.py::test_the_real_corpus_verdict_is_unchanged"],
+      "markers": ["extended_regression", "validator_corpus"],
+      "owner": "219-US4 marker policy",
+      "rationale": "Extended validator corpus sweep preserves the real-corpus verdict control.",
+      "post_us3_evidence": {
+        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
+        "seconds": [24.556, 24.734],
+        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
+      },
+      "complete_regression_route": "exact-candidate unfiltered regression; targeted validator changes"
+    },
+    {
+      "id": "133-real-corpus-parity",
+      "members": ["tests/test_133_us4_corpus_parity.py::test_both_faces_agree_over_every_corpus_spec"],
+      "markers": ["extended_regression", "validator_corpus"],
+      "owner": "219-US4 marker policy",
+      "rationale": "Extended validator corpus sweep retains complete library and real-CLI report parity.",
+      "post_us3_evidence": {
+        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
+        "seconds": [24.980, 24.173],
+        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
+      },
+      "complete_regression_route": "exact-candidate unfiltered regression; targeted validator changes"
+    },
+    {
+      "id": "container-real-images",
+      "members": [
+        "tests/test_container_image_builds.py::test_the_committed_dockerfile_builds",
+        "tests/test_container_image_builds.py::test_the_image_runs_as_the_confinement_uid",
+        "tests/test_container_image_builds.py::test_home_exists_and_is_writable",
+        "tests/test_container_image_builds.py::test_the_installed_cli_starts_and_reports_the_package_version"
+      ],
+      "markers": ["extended_regression", "container_image"],
+      "owner": "219-US4 marker policy",
+      "rationale": "The four real-image cases stay together so their shared build and runtime assertions remain visible.",
+      "post_us3_evidence": {
+        "revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
+        "seconds": [43.336, 42.477],
+        "source_sha256": "403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05"
+      },
+      "complete_regression_route": "exact-candidate unfiltered regression; targeted image changes"
+    }
+  ],
+  "path_routing": {
+    "all_extended": [
+      "pyproject.toml",
+      "uv.lock",
+      "scripts/ci_evidence/test-lanes.json",
+      "scripts/ci_evidence/test_lanes.py",
+      "tests/test_219_test_lanes.py",
+      ".github/workflows/regression.yml",
+      ".github/workflows/release.yml",
+      "tests/test_218_profile_validator.py",
+      "scripts/ci_evidence/profile_validator.py"
+    ],
+    "validator_corpus": [
+      "factory/roadmap/**",
+      "factory/spec/**",
+      "scripts/ci_evidence/compare_validator.py",
+      "tests/test_219_validator_parity.py",
+      "tests/test_219_validator_freshness.py",
+      "tests/test_089_validate_checks_fixes.py",
+      "tests/test_102_unprovable_criteria.py",
+      "tests/test_133_us4_corpus_parity.py",
+      "specs/**"
+    ],
+    "container_image": [
+      "Dockerfile",
+      "container/**",
+      "tests/test_container_image_builds.py"
+    ],
+    "routine_only": [
+      "docs/**",
+      "README.md"
+    ]
+  }
+}
