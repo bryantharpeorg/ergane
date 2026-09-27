@@ -43,7 +43,10 @@ def _git(repo: Path, *args: str, check: bool = True, env: dict | None = None) ->
 @pytest.fixture(scope="module")
 def target(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A disposable git snapshot of the current tree, including its corpus."""
-    root = tmp_path_factory.mktemp("validator-target")
+    return _snapshot(tmp_path_factory.mktemp("validator-target"))
+
+
+def _snapshot(root: Path) -> Path:
     target = root / "target"
     target.mkdir()
     for name in (
@@ -90,13 +93,68 @@ def _shallow_bytes(repository: Path) -> bytes | None:
     return marker.read_bytes() if marker.exists() else None
 
 
-def test_scenario_1_full_corpus_repeats_without_mutation(
+@pytest.fixture(scope="module")
+def corpus_run(tmp_path_factory: pytest.TempPathFactory):
+    """Stage once; every selected member executes independently on one worker."""
+    from scripts.ci_evidence import compare_validator as driver
+
+    target = _snapshot(tmp_path_factory.mktemp("validator-member-target"))
+    work = _work(target)
+    sentinel = (target / "unrelated-marker.txt").read_bytes()
+    source = (target / "factory/roadmap/models.py").read_bytes()
+    args = driver._parse_args([
+        "parity", "--target", str(target), "--baseline-revision", BASELINE_REVISION,
+        "--baseline-repository", str(REPO_ROOT), "--work-dir", str(work),
+        "--output", str(work / "members.json"), "--hosted", "--workers", "1",
+    ])
+    with driver.parity_session(args) as run:
+        assert run.members == _members(REPO_ROOT) == _members(target)
+        assert run.reference.revision == BASELINE_REVISION
+        assert run.reference.source_sha256 == BASELINE_MODELS_SHA
+        assert run.reference.store != run.candidate.store
+        assert run.reference.anchor != run.candidate.anchor
+        assert len(run.libraries) == 1
+        assert run.reference.process_id != run.candidate.process_id
+        assert run.inputs["reference"]["spec_sha256"] == run.inputs["candidate"]["spec_sha256"]
+        assert run.inputs["reference"]["anchor_sha256"] == run.inputs["candidate"]["anchor_sha256"]
+        assert not (run.reference.tree / ".us2-work").exists()
+        assert not (run.candidate.tree / ".us2-work").exists()
+        yield run
+    assert not run.reference.tree.exists() and not run.candidate.tree.exists()
+    assert all(library.process.poll() == 0 for pair in run.libraries for library in pair)
+    assert (target / "unrelated-marker.txt").read_bytes() == sentinel
+    assert (target / "factory/roadmap/models.py").read_bytes() == source
+
+
+@pytest.mark.parametrize("member", _members(REPO_ROOT))
+def test_full_corpus_member(corpus_run, member: str) -> None:
+    """Each real member retains every ordered channel and an actual external CLI."""
+    row = corpus_run.compare(member)
+    assert row["member"] == member and row["worker"] == 0
+    assert row["agreement"] is True and row["mismatches"] == []
+    assert row["reference"]["report"] == row["candidate"]["report"]
+    assert row["reference"]["streams"] == row["candidate"]["streams"]
+    for side in ("reference", "candidate"):
+        assert set(row[side]["report"]) == {
+            "refusals", "advisories", "information", "skipped", "checked",
+            "findings", "judge_evidence", "verdict",
+        }
+        assert set(row[side]["streams"]) == {"stdout_sha256", "stderr_sha256", "exit_code"}
+        assert Path(row[side]["store"]).name == member
+    assert row["reference"]["store"] != row["candidate"]["store"]
+    assert row["reference"]["process_id"] != row["candidate"]["process_id"]
+
+
+def test_scenario_1_nested_repeat_preserves_inputs(
     target: Path
 ) -> None:
     """T007. Two staged invocations agree and preserve their separate inputs."""
     before_work = _work(target)
     _clean_work(target)
-    before = _members(target)
+    collected = _run("cases", "--specs-root", target / "specs")
+    assert collected.returncode == 0, collected.stdout + collected.stderr
+    assert json.loads(collected.stdout)["members"] == _members(target)
+    before = _members(target)[:3]
     sentinel_before = (target / "unrelated-marker.txt").read_bytes()
     source_before = (target / "factory" / "roadmap" / "models.py").read_bytes()
     output = before_work / "parity.json"
@@ -112,6 +170,8 @@ def test_scenario_1_full_corpus_repeats_without_mutation(
         before_work,
         "--output",
         output,
+        "--members",
+        *before,
     )
     assert first.returncode == 0, first.stdout + first.stderr
     document = json.loads(output.read_text(encoding="utf-8"))
@@ -130,7 +190,7 @@ def test_scenario_1_full_corpus_repeats_without_mutation(
     assert output.is_relative_to(_work(target))
 
     first_inputs = json.loads(
-        (before_work / "input-manifest.json").read_text(encoding="utf-8")
+        (before_work / f"input-manifest-{output.stem}.json").read_text(encoding="utf-8")
     )
     repeated = _run(
         "parity",
@@ -149,7 +209,9 @@ def test_scenario_1_full_corpus_repeats_without_mutation(
     )
     assert repeated.returncode == 0, repeated.stdout + repeated.stderr
     repeat_inputs = json.loads(
-        (before_work / "input-manifest.json").read_text(encoding="utf-8")
+        (
+            before_work / "input-manifest-parity-repeat.json"
+        ).read_text(encoding="utf-8")
     )
     assert repeat_inputs["reference"]["members"] == first_inputs["reference"]["members"][:3]
     assert repeat_inputs["candidate"]["members"] == first_inputs["candidate"]["members"][:3]
