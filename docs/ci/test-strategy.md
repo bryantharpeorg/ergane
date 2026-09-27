@@ -1,13 +1,9 @@
 # Test lanes and complete regression
 
-Routine admission is the default for every deterministic pytest node. Only the
-six measured families declared in `scripts/ci_evidence/test-lanes.json` carry
-`extended_regression`; a new test is therefore routine unless the policy names
-its exact function family together with an owner, rationale, repeated post-US3
-cost, and complete-regression route. Existing `live_*` markers remain a separate
-role and keep their existing environment gates.
-
-The roles and execution envelopes are deliberately different:
+Every new deterministic test defaults to routine. Only the six measured families
+in `scripts/ci_evidence/test-lanes.json` carry `extended_regression`, with an owner,
+rationale, repeated post-US3 timings and qualification route. Existing `live_*`
+markers retain their environment gates.
 
 | Name | Exact contents |
 | --- | --- |
@@ -19,32 +15,33 @@ The roles and execution envelopes are deliberately different:
 | container envelope | routine + live + `extended_regression and container_image` |
 | complete envelope | routine + every extended family + live |
 
-`inventory` independently asks pytest for the complete, routine, extended,
-validator, and container selections, then compares exact node IDs. It refuses a
-zero, duplicate, foreign, blanket-marked, missing-family, category-only, unknown
-live-marker, or changed-marker collection. Fresh parameters of the declared 219
-member function inherit that family; adjacent functions do not.
+`inventory` independently collects complete, routine, extended, validator and
+container selections. Exact IDs must partition completely, without duplicates,
+foreign nodes, empty families or marker drift. New parameters inherit their
+declared family; adjacent unmarked functions remain routine.
 
 ```bash
+EVIDENCE_DIR=$(mktemp -d)
 uv run python scripts/ci_evidence/test_lanes.py inventory \
-  --repo "$PWD" --output evidence/inventory.json
+  --repo "$PWD" --output "${EVIDENCE_DIR}/inventory.json"
 ```
 
-`select` requires an explicit Git top-level, locally available base and head,
-the checked-out head/tree, an agreeing event identity, and the event's policy
-digest. Routine always runs. Declared validator or image paths add only that
-category. An absent, stale, ambiguous, unavailable, unknown, or governing input
-sets `run_all_extended` and both category booleans; output is fixed JSON, never a
-shell expression.
+Keep generated evidence outside the checkout. Qualification refuses tracked
+changes and untracked inputs, and rechecks the candidate after collection.
+Skip permissions come from active pytest conditions or the policy's named
+node/reason/environment contracts; a live marker alone grants no skip permission.
 
-Complete qualification is always unfiltered `uv run pytest -q`. Loading
-`scripts.ci_evidence.test_lanes` records every node's setup/call/teardown outcome,
-duration, skip reason, exact candidate, policy, and workflow attempt. Pytest also
-writes JUnit, combined terminal text, and its raw status. `verify` independently
-re-reads Git and policy, then requires exact agreement among inventory, recorder,
-JUnit node properties/outcomes, terminal completion packet, status, revision,
-tree, run ID, and attempt. Any missing, stale, failed, incomplete, foreign,
-unexpectedly skipped, xfailed, or cross-attempt input yields `HOLD`.
+`select` binds the explicit Git root, available base/head, checkout, event and
+policy digest. Routine always runs; known validator/image paths add that category.
+Missing, malformed, stale, ambiguous, unknown or governing inputs select all
+extended work. Outputs are fixed JSON booleans and family IDs.
+
+Complete qualification runs unfiltered `uv run pytest -q` with the explicit
+`scripts.ci_evidence.test_lanes` plugin, results and JUnit options shown in the
+workflow. Retain terminal text and the real exit status. `verify` reconciles
+fresh collection, phase outcomes/durations, JUnit IDs, terminal hash, status,
+candidate/tree, policy and workflow attempt. Missing, malformed, stale, failed,
+incomplete, foreign, unexpected-skip or xfail evidence yields `HOLD`.
 
 `.github/workflows/regression.yml` provides manual, scheduled, and reusable
 complete evidence with `contents: read` only. It retains raw inputs, the verified

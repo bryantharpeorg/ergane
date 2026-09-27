@@ -11,6 +11,7 @@ import argparse
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 import pytest
+from _pytest.skipping import evaluate_skip_marks
 
 POLICY_SCHEMA = "ergane.ci-evidence.test-lanes-policy/1"
 INVENTORY_SCHEMA = "ergane.ci-evidence.test-lanes-inventory/1"
@@ -99,25 +101,42 @@ def candidate_identity(repo: Path) -> dict[str, str]:
     }
 
 
+def _source_matches_revision(repo: Path) -> bool:
+    return not (
+        _git(repo, "diff", "--no-ext-diff", "--name-only", "HEAD", "--")
+        or _git(repo, "ls-files", "--others", "--exclude-standard")
+    )
+
+
 def _validate_policy(policy: dict[str, Any]) -> None:
+    def strings(value: Any) -> bool:
+        return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
+
     if policy.get("schema") != POLICY_SCHEMA:
         raise Refusal(f"policy schema must be {POLICY_SCHEMA}")
-    if set(policy.get("lane_markers", ())) != LANE_MARKERS:
+    if not strings(policy.get("lane_markers")) or set(policy["lane_markers"]) != LANE_MARKERS:
         raise Refusal("policy lane_markers do not name the exact registered lane markers")
     live = policy.get("live_markers")
-    if not isinstance(live, list) or not live or len(live) != len(set(live)):
+    if not strings(live) or not live or len(live) != len(set(live)):
         raise Refusal("policy live_markers must be a nonempty unique list")
     if any(not isinstance(name, str) or not name.startswith("live_") for name in live):
         raise Refusal("every policy live marker must start with live_")
     skips = policy.get("expected_deterministic_skips")
     if not isinstance(skips, list) or any(
         not isinstance(item, dict)
-        or not item.get("nodeid_prefix")
-        or not item.get("reason_contains")
-        or not item.get("environment")
+        or any(not isinstance(item.get(key), str) or not item[key]
+               for key in ("nodeid_prefix", "reason_contains", "environment"))
         for item in skips
     ):
         raise Refusal("expected deterministic skips need node, reason and environment")
+    live_skips = policy.get("expected_live_skips")
+    if not isinstance(live_skips, dict) or any(
+        not isinstance(prefix, str) or not prefix
+        or not isinstance(item, dict) or not isinstance(item.get("environment"), str)
+        or not item["environment"] or not strings(item.get("reasons")) or not item["reasons"]
+        for prefix, item in live_skips.items()
+    ):
+        raise Refusal("expected live skips need node, reasons and environment")
     families = policy.get("families")
     if not isinstance(families, list) or not families:
         raise Refusal("policy must declare measured extended families")
@@ -135,33 +154,39 @@ def _validate_policy(policy: dict[str, Any]) -> None:
         if len(match_keys) != 1:
             raise Refusal(f"family {family_id} must declare members or nodeid_prefix")
         members = family.get("members", [])
-        if members and (not isinstance(members, list) or len(members) != len(set(members))):
+        if (not strings(members) or len(members) != len(set(members))
+                or ("members" in family and not members)
+                or ("nodeid_prefix" in family and
+                    (not isinstance(family["nodeid_prefix"], str) or not family["nodeid_prefix"]))):
             raise Refusal(f"family {family_id} members must be a unique list")
         for member in members:
             if member in identities:
                 raise Refusal(f"node family identity declared twice: {member}")
             identities.add(member)
-        markers = set(family.get("markers", ()))
+        if not strings(family.get("markers")):
+            raise Refusal(f"family {family_id} has malformed lane markers")
+        markers = set(family["markers"])
         if "extended_regression" not in markers or not markers <= LANE_MARKERS:
             raise Refusal(f"family {family_id} has invalid lane markers")
         evidence = family.get("post_us3_evidence", {})
         seconds = evidence.get("seconds") if isinstance(evidence, dict) else None
         if (
-            not family.get("owner")
-            or not family.get("rationale")
-            or not family.get("complete_regression_route")
+            not isinstance(evidence, dict)
+            or any(not isinstance(family.get(key), str) or not family[key]
+                   for key in ("owner", "rationale", "complete_regression_route"))
             or evidence.get("revision") != revision
             or not evidence.get("source_sha256")
             or not isinstance(seconds, list)
             or len(seconds) < 2
-            or any(not isinstance(value, (int, float)) or value <= 0 for value in seconds)
+            or any(type(value) not in (int, float) or value <= 0
+                   or (type(value) is float and not math.isfinite(value)) for value in seconds)
         ):
             raise Refusal(f"family {family_id} lacks measured post-US3 ownership metadata")
     routing = policy.get("path_routing")
     required_routes = {"all_extended", "validator_corpus", "container_image", "routine_only"}
     if not isinstance(routing, dict) or set(routing) != required_routes:
         raise Refusal("policy path_routing must declare every fixed path class")
-    if any(not isinstance(patterns, list) for patterns in routing.values()):
+    if any(not strings(patterns) for patterns in routing.values()):
         raise Refusal("every path routing class must be a list")
 
 
@@ -227,6 +252,10 @@ def classify_records(
             raise Refusal(f"live/extended role overlap on {record['nodeid']}")
         if live:
             record.update(role="live", family=None, live_marker=next(iter(live)))
+            record["static_skip_reasons"] = sorted(set(record["static_skip_reasons"]) | {
+                reason for prefix, item in policy["expected_live_skips"].items()
+                if record["nodeid"].startswith(prefix) for reason in item["reasons"]
+            })
         elif family is not None:
             expected = set(family["markers"])
             if lane != expected:
@@ -414,8 +443,14 @@ def select(
     repo = repository_root(repo)
     policy, digest = load_policy(repo)
     candidate = candidate_identity(repo)
-    event = _read_json(event_path, "event JSON")
     reasons: list[str] = []
+    event_hash = None
+    try:
+        event = _read_json(event_path, "event JSON")
+        event_hash = _file_sha256(event_path)
+    except (Refusal, OSError) as error:
+        event = {}
+        reasons.append(str(error))
     fail_closed = False
     if _event_pairs(event) != {(base, head)}:
         reasons.append("event identity is absent, ambiguous or disagrees with --base/--head")
@@ -428,6 +463,9 @@ def select(
         fail_closed = True
     if candidate["commit"] != head:
         reasons.append("checked-out commit is not the declared head")
+        fail_closed = True
+    if not _source_matches_revision(repo):
+        reasons.append("candidate source differs from its pinned revision")
         fail_closed = True
     changed: list[str] = []
     if not fail_closed:
@@ -469,7 +507,7 @@ def select(
         "candidate": candidate,
         "base": base,
         "head": head,
-        "event_sha256": _file_sha256(event_path),
+        "event_sha256": event_hash,
         "policy_digest": digest,
         "changed_paths": changed,
         "run_routine": True,
@@ -559,8 +597,15 @@ def _result_outcomes(
         elif "skipped" in values:
             outcomes[nodeid] = "skipped"
             skipped = next(event for event in events.values() if event.get("outcome") == "skipped")
+            expected_phases = ({"setup", "teardown"} if skipped["phase"] == "setup"
+                               else {"setup", "call", "teardown"})
+            if set(events) != expected_phases or any(
+                event is not skipped and event.get("outcome") != "passed"
+                for event in events.values()
+            ):
+                reasons.append(f"incomplete phase results for {nodeid}")
             reason = str(skipped.get("skip_reason") or "")
-            allowed = node.get("role") == "live" or any(
+            allowed = any(
                 declared and declared in reason for declared in node.get("static_skip_reasons", ())
             )
             if not allowed:
@@ -573,6 +618,52 @@ def _result_outcomes(
         else:
             outcomes[nodeid] = "passed"
     return outcomes
+
+
+def _evidence(path: Path, label: str) -> dict[str, Any]:
+    """Reject malformed evidence before reconciliation traverses its fields."""
+    document = _read_json(path, label)
+    candidate = document.get("candidate")
+    if not isinstance(candidate, dict) or any(
+        not isinstance(candidate.get(key), str) or not candidate[key]
+        for key in ("commit", "tree")
+    ):
+        raise Refusal(f"{label} has malformed candidate identity")
+    if label == "inventory":
+        records = document.get("nodes")
+        if not isinstance(records, list) or any(
+            not isinstance(node, dict)
+            or not isinstance(node.get("nodeid"), str) or not node["nodeid"]
+            or any(not isinstance(node.get(key), list)
+                   or any(not isinstance(value, str) for value in node[key])
+                   for key in ("markers", "static_skip_reasons"))
+            for node in records
+        ):
+            raise Refusal("inventory has malformed node records")
+    else:
+        workflow = document.get("workflow")
+        if (not isinstance(workflow, dict)
+                or not isinstance(workflow.get("run_id"), str)
+                or not workflow["run_id"].strip()
+                or type(workflow.get("run_attempt")) is not int
+                or workflow["run_attempt"] < 1):
+            raise Refusal("result packet has malformed workflow identity")
+        if type(document.get("pytest_exit_status")) is not int:
+            raise Refusal("result packet has malformed pytest exit status")
+        phases = document.get("phases")
+        if not isinstance(phases, list):
+            raise Refusal("result packet has no raw phase list")
+        for event in phases:
+            if not isinstance(event, dict) or any(
+                not isinstance(event.get(key), str) or not event[key]
+                for key in ("nodeid", "phase", "outcome")
+            ):
+                raise Refusal("result packet has malformed phase record")
+            duration = event.get("duration_seconds")
+            if (type(duration) not in (int, float) or duration < 0
+                    or (type(duration) is float and not math.isfinite(duration))):
+                raise Refusal("result packet has missing or invalid phase duration")
+    return document
 
 
 def verify(
@@ -607,16 +698,18 @@ def verify(
         repo = repository_root(repo)
         policy, actual_digest = load_policy(repo)
         actual_candidate = candidate_identity(repo)
+        if not _source_matches_revision(repo):
+            reasons.append("candidate source differs from its pinned revision")
     except Refusal as error:
         reasons.append(str(error))
         policy, actual_digest, actual_candidate = {}, "unavailable", {}
     try:
-        inventory_document = _read_json(inventory_path, "inventory")
+        inventory_document = _evidence(inventory_path, "inventory")
     except Refusal as error:
         reasons.append(str(error))
         inventory_document = {}
     try:
-        results = _read_json(results_path, "result packet")
+        results = _evidence(results_path, "result packet")
     except Refusal as error:
         reasons.append(str(error))
         results = {}
@@ -627,15 +720,11 @@ def verify(
     elif policy:
         try:
             classified = classify_records(nodes, policy)
-            # A complete production inventory must contain every family.  A
-            # deliberately narrowed verifier fixture may contain no family; its
-            # existing role metadata still has to equal fresh classification.
             for old, new in zip(nodes, classified):
                 if old.get("role") != new["role"] or old.get("family") != new["family"]:
                     reasons.append(f"inventory role drift for {old.get('nodeid')}")
         except Refusal as error:
-            if "selected zero tests" not in str(error):
-                reasons.append(str(error))
+            reasons.append(str(error))
     expected_ids = [node.get("nodeid") for node in nodes]
     if not expected_ids or len(expected_ids) != len(set(expected_ids)):
         reasons.append("inventory has zero, missing or duplicate node identities")
@@ -667,6 +756,16 @@ def verify(
         reasons.append("result collection identities/order disagree with inventory")
     if results.get("collection_sha256") != expected_hash:
         reasons.append("result collection hash disagrees with inventory")
+    if not reasons:
+        try:
+            with tempfile.TemporaryDirectory(prefix="ergane-regression-check-") as temporary:
+                independently_collected = inventory(repo, Path(temporary) / "inventory.json")
+            if inventory_document != independently_collected:
+                reasons.append("supplied inventory differs from independent complete candidate collection")
+            if candidate_identity(repo) != actual_candidate or not _source_matches_revision(repo):
+                reasons.append("candidate source differs after independent collection")
+        except Refusal as error:
+            reasons.append(f"independent complete collection refused: {error}")
     phases = results.get("phases")
     if not isinstance(phases, list):
         reasons.append("result packet has no raw phase list")
@@ -694,7 +793,7 @@ def verify(
             reasons.append("terminal summary collection identity is incomplete")
         if terminal.get("results_sha256") != hashes.get("results"):
             reasons.append("terminal summary is stale for the result packet")
-        if terminal.get("exitstatus") != status:
+        if type(terminal.get("exitstatus")) is not int or terminal["exitstatus"] != status:
             reasons.append("terminal summary exit status disagrees")
     except Refusal as error:
         reasons.append(str(error))
@@ -731,13 +830,10 @@ def pytest_addoption(parser: Any) -> None:
 
 
 def _skip_reasons(item: Any) -> list[str]:
-    reasons = []
-    for name in ("skip", "skipif"):
-        for marker in item.iter_markers(name=name):
-            reason = marker.kwargs.get("reason")
-            if isinstance(reason, str) and reason:
-                reasons.append(reason)
-    return sorted(set(reasons))
+    # Use pytest's own condition evaluation, including string expressions and
+    # marker namespaces; an inactive skipif cannot authorize non-execution.
+    skipped = evaluate_skip_marks(item)
+    return [skipped.reason] if skipped is not None else []
 
 
 def _item_record(item: Any) -> dict[str, Any]:
@@ -756,7 +852,7 @@ def pytest_collection_finish(session: Any) -> None:
         _write(Path(destination), {"schema": "ergane.ci-evidence.pytest-collection/1", "nodes": records})
 
 
-def pytest_runtest_setup(item: Any) -> None:
+def pytest_itemcollected(item: Any) -> None:
     if item.config.getoption("test_lanes_results"):
         pair = ("test_lanes_nodeid", item.nodeid)
         if pair not in item.user_properties:

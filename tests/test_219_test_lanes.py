@@ -239,9 +239,20 @@ def test_selector_binds_git_event_policy_and_fails_closed(
     assert all(isinstance(value, bool) for key, value in selected.items() if key.startswith("run_"))
 
 
-def test_selector_uses_all_extended_when_identity_is_ambiguous(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mismatch", ["event", "dirty", "untracked", "missing-event", "malformed-event"])
+def test_selector_uses_all_extended_when_identity_is_ambiguous(
+    tmp_path: Path, mismatch: str,
+) -> None:
     repo, base, head = _fixture_repo(tmp_path, "factory/roadmap/models.py")
-    event = _events(tmp_path, base, "f" * 40, _sha(POLICY))
+    event = _events(tmp_path, base, "f" * 40 if mismatch == "event" else head, _sha(POLICY))
+    if mismatch == "missing-event":
+        event.unlink()
+    elif mismatch == "malformed-event":
+        event.write_text("{")
+    if mismatch == "dirty":
+        (repo / "factory/roadmap/models.py").write_text("uncommitted source\n")
+    if mismatch == "untracked":
+        (repo / "conftest.py").write_text("def pytest_runtest_call(item):\n    assert False\n")
     output = tmp_path / "selection.json"
     result = _run(
         "select", "--repo", repo, "--event-json", event,
@@ -253,148 +264,227 @@ def test_selector_uses_all_extended_when_identity_is_ambiguous(tmp_path: Path) -
     assert selection["run_all_extended"] is True
     assert selection["run_validator_corpus"] is True
     assert selection["run_container_image"] is True
-    assert "event identity" in " ".join(selection["reasons"])
+    reason = "event" if "event" in mismatch else "candidate source differs"
+    assert reason in " ".join(selection["reasons"])
 
 
-def _qualification_fixture(tmp_path: Path, inventory: dict) -> dict[str, Path | str]:
-    from scripts.ci_evidence import test_lanes
-
-    revision = _git(REPO, "rev-parse", "HEAD")
-    tree = _git(REPO, "rev-parse", "HEAD^{tree}")
-    digest = _sha(POLICY)
-    selected = inventory["nodes"][:2]
-    assert selected
-    mini_inventory = {
-        "schema": test_lanes.INVENTORY_SCHEMA,
-        "candidate": {"commit": revision, "tree": tree},
-        "policy_digest": digest,
-        "nodes": selected,
-        "roles": {
-            role: [node["nodeid"] for node in selected if node["role"] == role]
-            for role in ("routine", "extended_regression", "live")
-        },
-        "collection_sha256": test_lanes.nodeid_digest(
-            [node["nodeid"] for node in selected]
-        ),
-    }
-    inventory_path = tmp_path / "inventory.json"
-    _write(inventory_path, mini_inventory)
-    phases = []
-    for node in selected:
-        for phase in ("setup", "call", "teardown"):
-            phases.append(
-                {
-                    "nodeid": node["nodeid"],
-                    "phase": phase,
-                    "outcome": "passed",
-                    "duration_seconds": 0.001,
-                    "skip_reason": None,
-                    "wasxfail": None,
-                }
-            )
-    results = {
-        "schema": test_lanes.RESULTS_SCHEMA,
-        "candidate": {"commit": revision, "tree": tree},
-        "policy_digest": digest,
-        "workflow": {"run_id": "44", "run_attempt": 2},
-        "collected_nodeids": [node["nodeid"] for node in selected],
-        "collection_sha256": mini_inventory["collection_sha256"],
-        "phases": phases,
-        "pytest_exit_status": 0,
-        "closed": True,
-    }
-    results_path = tmp_path / "results.json"
-    _write(results_path, results)
-    junit_path = tmp_path / "junit.xml"
-    root = ET.Element("testsuites")
-    suite = ET.SubElement(root, "testsuite", tests=str(len(selected)), failures="0", errors="0")
-    for node in selected:
-        case = ET.SubElement(suite, "testcase", name=node["nodeid"].split("::")[-1])
-        properties = ET.SubElement(case, "properties")
-        ET.SubElement(properties, "property", name="test_lanes_nodeid", value=node["nodeid"])
-    ET.ElementTree(root).write(junit_path, encoding="utf-8", xml_declaration=True)
-    summary_path = tmp_path / "summary.txt"
-    summary_path.write_text(
-        "TEST_LANES_TERMINAL "
-        + json.dumps(
-            {
-                "collection_sha256": mini_inventory["collection_sha256"],
-                "results_sha256": _sha(results_path),
-                "exitstatus": 0,
-            },
-            sort_keys=True,
-        )
-        + "\n",
-        encoding="utf-8",
+def _complete_qualification_fixture(
+    tmp_path: Path, *, skip_phase: str | None = None, routine_marker: str = "",
+    collection_hook: str = "",
+) -> dict[str, Path | str]:
+    """Execute every test in a small real repository, with no verifier exemption."""
+    repo = tmp_path / "candidate"
+    repo.mkdir()
+    module = repo / "scripts/ci_evidence/test_lanes.py"
+    module.parent.mkdir(parents=True)
+    module.write_bytes(SCRIPT.read_bytes())
+    policy = _json(POLICY)
+    policy["families"] = [
+        family for family in policy["families"]
+        if family["id"] in {"container-real-images", "089-real-corpus"}
+    ]
+    if skip_phase is not None:
+        policy["expected_deterministic_skips"].append({
+            "nodeid_prefix": "tests/test_routine.py::test_routine_one",
+            "reason_contains": "declared fixture skip",
+            "environment": "This committed fixture deliberately exercises expected non-execution.",
+        })
+    _write(module.with_name("test-lanes.json"), policy)
+    markers = policy["lane_markers"] + policy["live_markers"]
+    (repo / "pyproject.toml").write_text(
+        "[tool.pytest.ini_options]\nmarkers = "
+        + json.dumps([name + ": fixture marker" for name in markers]) + "\n"
     )
-    status_path = tmp_path / "status"
-    status_path.write_text("0\n", encoding="utf-8")
-    return {
-        "revision": revision,
-        "digest": digest,
-        "inventory": inventory_path,
-        "results": results_path,
-        "junit": junit_path,
-        "summary": summary_path,
-        "status": status_path,
-    }
+    (repo / ".gitignore").write_text("__pycache__/\n.pytest_cache/\n")
+    (repo / "tests").mkdir()
+    for family in policy["families"]:
+        for member in family["members"]:
+            relative, name = member.split("::")
+            test_file = repo / relative
+            code = test_file.read_text() if test_file.exists() else "import pytest\n\n"
+            code += "".join(f"@pytest.mark.{marker}\n" for marker in family["markers"])
+            code += f"def {name}():\n    assert True\n\n"
+            test_file.write_text(code)
+    routine = "import pytest\n\n" + routine_marker
+    if skip_phase == "setup":
+        routine += "@pytest.mark.skip(reason='declared fixture skip')\n"
+    routine += "def test_routine_one():\n"
+    routine += ("    pytest.skip('declared fixture skip')\n" if skip_phase == "call"
+                else "    assert True\n")
+    routine += "\ndef test_routine_two():\n    assert True\n"
+    (repo / "tests/test_routine.py").write_text(routine)
+    if collection_hook:
+        (repo / "conftest.py").write_text(collection_hook)
+    _git(repo, "init", "-q", "--initial-branch=fixture")
+    _git(repo, "config", "user.name", "fixture")
+    _git(repo, "config", "user.email", "fixture@example.test")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "complete fixture candidate")
+    paths = {name: tmp_path / filename for name, filename in (
+        ("inventory", "inventory.json"), ("results", "results.json"),
+        ("junit", "junit.xml"), ("summary", "summary.txt"), ("status", "status"),
+    )}
+    collected = _run("inventory", "--repo", repo, "--output", paths["inventory"], cwd=repo)
+    assert collected.returncode == 0, collected.stdout + collected.stderr
+    environment = dict(os.environ)
+    environment.pop("PYTEST_ADDOPTS", None)
+    environment.pop("CODEX_HOME", None)
+    environment.update(GITHUB_RUN_ID="44", GITHUB_RUN_ATTEMPT="2", PYTHONPATH=str(repo))
+    with paths["summary"].open("w") as stream:
+        executed = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-p", "scripts.ci_evidence.test_lanes",
+             "--test-lanes-results", str(paths["results"]), "--junitxml", str(paths["junit"])],
+            cwd=repo, env=environment, stdout=stream, stderr=subprocess.STDOUT,
+        )
+    paths["status"].write_text(str(executed.returncode) + "\n")
+    assert executed.returncode == 0, paths["summary"].read_text()
+    return {**paths, "repo": repo, "revision": _git(repo, "rev-parse", "HEAD"),
+            "digest": _sha(module.with_name("test-lanes.json"))}
+
+
+def _reseal_terminal(fixture: dict) -> None:
+    """Keep independent corruptions from being rejected only by a stale hash."""
+    results = _json(fixture["results"])
+    text = fixture["summary"].read_text()
+    prefix = "TEST_LANES_TERMINAL "
+    lines = text.splitlines()
+    packets = [index for index, line in enumerate(lines) if line.startswith(prefix)]
+    assert len(packets) == 1
+    packet = {"collection_sha256": results["collection_sha256"],
+              "results_sha256": _sha(fixture["results"]), "exitstatus": results["pytest_exit_status"]}
+    lines[packets[0]] = prefix + json.dumps(packet, sort_keys=True)
+    fixture["summary"].write_text("\n".join(lines) + "\n")
+
+
+def _verify_fixture(
+    fixture: dict, output: Path, *, run_id: str = "44", attempt: int = 2,
+) -> subprocess.CompletedProcess[str]:
+    args = ["verify", "--repo", fixture["repo"]]
+    for name in ("inventory", "results", "junit", "summary", "status"):
+        args.extend(["--" + name, fixture[name]])
+    return _run(*args, "--revision", fixture["revision"],
+                "--policy-digest", fixture["digest"], "--run-id", run_id,
+                "--run-attempt", attempt, "--output", output, cwd=fixture["repo"])
+
+
+def test_collection_cannot_change_the_candidate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fixture = _complete_qualification_fixture(tmp_path, collection_hook=(
+        "import os\nfrom pathlib import Path\n"
+        "def pytest_collection_finish(session):\n"
+        "    if os.environ.get('TEST_LANES_MUTATE_CANDIDATE') == '1':\n"
+        "        p = Path(__file__).parent / 'tests/test_routine.py'\n"
+        "        p.write_text(p.read_text().replace('assert True', 'assert False'))\n"
+    ))
+    assert _verify_fixture(fixture, tmp_path / "positive.json").returncode == 0
+    monkeypatch.setenv("TEST_LANES_MUTATE_CANDIDATE", "1")
+    output = tmp_path / "changed.json"
+    assert _verify_fixture(fixture, output).returncode == 1
+    assert "candidate source differs after independent collection" in _json(output)["reasons"]
+
+
+@pytest.mark.parametrize("case", ["unexpected-live-reason", "inactive-skip-condition"])
+def test_a_skip_requires_its_current_declared_expectation(tmp_path: Path, case: str) -> None:
+    live = case == "unexpected-live-reason"
+    fixture = _complete_qualification_fixture(
+        tmp_path, skip_phase="setup" if live else None,
+        routine_marker=("@pytest.mark.live_proxy\n" if live else
+                        "@pytest.mark.skipif(False, reason='inactive environment')\n"),
+    )
+    assert _verify_fixture(fixture, tmp_path / "positive.json").returncode == 0
+    results = _json(fixture["results"])
+    nodeid = "tests/test_routine.py::test_routine_one"
+    reason = "unrelated new skip" if live else "inactive environment"
+    results["phases"] = [e for e in results["phases"]
+                         if e["nodeid"] != nodeid or e["phase"] != "call"]
+    event = next(e for e in results["phases"] if e["nodeid"] == nodeid and e["phase"] == "setup")
+    event.update(outcome="skipped", skip_reason=reason)
+    _write(fixture["results"], results)
+    junit = ET.parse(fixture["junit"])
+    for node in junit.getroot().iter("testcase"):
+        if any(p.get("value") == nodeid for p in node.findall("./properties/property")):
+            if node.find("skipped") is None:
+                ET.SubElement(node, "skipped", message=reason)
+    junit.write(fixture["junit"], encoding="utf-8", xml_declaration=True)
+    _reseal_terminal(fixture)
+    output = tmp_path / "unexpected-skip.json"
+    assert _verify_fixture(fixture, output).returncode == 1
+    assert "unexpectedly skipped result" in " ".join(_json(output)["reasons"])
 
 
 def test_real_pytest_recorder_writes_exact_phases_junit_and_terminal(
     tmp_path: Path,
 ) -> None:
-    sample = tmp_path / "test_sample.py"
-    sample.write_text("def test_recorded():\n    assert True\n", encoding="utf-8")
-    results, junit, summary = (
-        tmp_path / "results.json",
-        tmp_path / "junit.xml",
-        tmp_path / "summary.txt",
-    )
-    environment = dict(os.environ)
-    environment.update(GITHUB_RUN_ID="44", GITHUB_RUN_ATTEMPT="2")
-    with summary.open("w", encoding="utf-8") as stream:
-        run = subprocess.run(
-            [
-                sys.executable, "-m", "pytest", "-o", "addopts=", "-q",
-                "--rootdir", str(REPO),
-                "-p", "scripts.ci_evidence.test_lanes",
-                "--test-lanes-results", str(results), "--junitxml", str(junit),
-                str(sample),
-            ],
-            cwd=REPO,
-            env=environment,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            text=True,
-        )
-    assert run.returncode == 0
-    packet = _json(results)
+    fixture = _complete_qualification_fixture(tmp_path)
+    packet = _json(fixture["results"])
     assert packet["workflow"] == {"run_id": "44", "run_attempt": 2}
-    assert [event["phase"] for event in packet["phases"]] == [
-        "setup", "call", "teardown"
-    ]
+    for nodeid in packet["collected_nodeids"]:
+        assert [e["phase"] for e in packet["phases"] if e["nodeid"] == nodeid] == [
+            "setup", "call", "teardown"
+        ]
     assert all(event["outcome"] == "passed" for event in packet["phases"])
-    properties = {
-        item.get("name"): item.get("value")
-        for item in ET.parse(junit).getroot().findall(".//property")
-    }
-    assert properties["test_lanes_nodeid"] == packet["collected_nodeids"][0]
-    terminal = summary.read_text(encoding="utf-8")
+    properties = [item.get("value") for item in ET.parse(fixture["junit"]).getroot().findall(".//property")
+                  if item.get("name") == "test_lanes_nodeid"]
+    assert properties == packet["collected_nodeids"]
+    terminal = fixture["summary"].read_text()
     assert packet["collection_sha256"] in terminal
-    assert _sha(results) in terminal
+    assert _sha(fixture["results"]) in terminal
+
+
+@pytest.mark.parametrize("subset", ["one-routine", "all-families-minus-one-routine"])
+def test_complete_verifier_refuses_consistently_sealed_subsets(tmp_path: Path, subset: str) -> None:
+    """Even mutually consistent real artifacts must prove complete execution."""
+    fixture = _complete_qualification_fixture(tmp_path)
+    inventory = _json(fixture["inventory"])
+    routine = inventory["roles"]["routine"][0]
+    omitted = ({node["nodeid"] for node in inventory["nodes"]} - {routine}
+               if subset == "one-routine" else {routine})
+    inventory["nodes"] = [node for node in inventory["nodes"] if node["nodeid"] not in omitted]
+    for field in ("roles", "selector_collections"):
+        for ids in inventory[field].values():
+            ids[:] = [nodeid for nodeid in ids if nodeid not in omitted]
+    for envelope in inventory["envelopes"].values():
+        for ids in envelope.values():
+            ids[:] = [nodeid for nodeid in ids if nodeid not in omitted]
+    remaining = [node["nodeid"] for node in inventory["nodes"]]
+    digest = hashlib.sha256(json.dumps(sorted(remaining), separators=(",", ":")).encode()).hexdigest()
+    inventory["collection_sha256"] = digest
+    _write(fixture["inventory"], inventory)
+    results = _json(fixture["results"])
+    results["collected_nodeids"] = remaining
+    results["collection_sha256"] = digest
+    results["phases"] = [event for event in results["phases"] if event["nodeid"] not in omitted]
+    _write(fixture["results"], results)
+    junit = ET.parse(fixture["junit"])
+    for suite in junit.getroot().iter("testsuite"):
+        for case in list(suite.findall("testcase")):
+            ids = [prop.get("value") for prop in case.findall("./properties/property")
+                   if prop.get("name") == "test_lanes_nodeid"]
+            if len(ids) == 1 and ids[0] in omitted:
+                suite.remove(case)
+        suite.set("tests", str(len(suite.findall("testcase"))))
+    junit.write(fixture["junit"], encoding="utf-8", xml_declaration=True)
+    _reseal_terminal(fixture)
+    output = tmp_path / "qualification.json"
+    result = _verify_fixture(fixture, output)
+    packet = _json(output)
+    assert result.returncode == 1 and packet["verdict"] == "HOLD"
+    expected = "selected zero tests" if subset == "one-routine" else "independent complete candidate collection"
+    assert expected in " ".join(packet["reasons"])
 
 
 @pytest.mark.parametrize(
     "corruption",
-    ["none", "missing", "foreign", "failed", "skip", "stale", "attempt"],
+    ["none", "missing", "duplicate", "foreign", "failed", "skip", "stale", "attempt", "dirty", "staged", "untracked"],
 )
 def test_closed_packet_verifier_reconciles_every_identity(
-    tmp_path: Path, inventory: dict, corruption: str
+    tmp_path: Path, corruption: str
 ) -> None:
-    fixture = _qualification_fixture(tmp_path, inventory)
+    fixture = _complete_qualification_fixture(tmp_path)
     results = _json(fixture["results"])
     if corruption == "missing":
         results["phases"] = results["phases"][:-3]
+    elif corruption == "duplicate":
+        results["phases"].append(results["phases"][0])
     elif corruption == "foreign":
         results["phases"][0]["nodeid"] = "tests/test_foreign.py::test_foreign"
     elif corruption == "failed":
@@ -405,17 +495,18 @@ def test_closed_packet_verifier_reconciles_every_identity(
         results["candidate"]["commit"] = "0" * 40
     elif corruption == "attempt":
         results["workflow"]["run_attempt"] = 1
+    elif corruption in {"dirty", "staged"}:
+        source = fixture["repo"] / "tests/test_routine.py"
+        source.write_text(source.read_text().replace("assert True", "assert False", 1))
+        if corruption == "staged":
+            _git(fixture["repo"], "add", "tests/test_routine.py")
+    elif corruption == "untracked":
+        (fixture["repo"] / "conftest.py").write_text("def pytest_runtest_call(item):\n    assert False\n")
     if corruption != "none":
         _write(fixture["results"], results)
+        _reseal_terminal(fixture)
     output = tmp_path / "qualification.json"
-    result = _run(
-        "verify", "--repo", REPO,
-        "--inventory", fixture["inventory"], "--results", fixture["results"],
-        "--junit", fixture["junit"], "--summary", fixture["summary"],
-        "--status", fixture["status"], "--revision", fixture["revision"],
-        "--policy-digest", fixture["digest"], "--run-id", "44",
-        "--run-attempt", "2", "--output", output,
-    )
+    result = _verify_fixture(fixture, output)
     packet = _json(output)
     assert packet["release_authority"] is False
     if corruption == "none":
@@ -424,6 +515,91 @@ def test_closed_packet_verifier_reconciles_every_identity(
     else:
         assert result.returncode == 1
         assert packet["verdict"] == "HOLD" and packet["reasons"]
+        if corruption in {"dirty", "staged", "untracked"}:
+            assert "candidate source differs" in " ".join(packet["reasons"])
+
+
+@pytest.mark.parametrize("skip_phase", ["setup", "call"])
+@pytest.mark.parametrize("missing_phase", ["setup", "teardown"])
+def test_expected_skip_still_requires_complete_phase_evidence(
+    tmp_path: Path, skip_phase: str, missing_phase: str,
+) -> None:
+    fixture = _complete_qualification_fixture(tmp_path, skip_phase=skip_phase)
+    for incomplete in (False, True):
+        if incomplete:
+            results = _json(fixture["results"])
+            results["phases"] = [event for event in results["phases"] if not (
+                event["nodeid"] == "tests/test_routine.py::test_routine_one"
+                and event["phase"] == missing_phase
+            )]
+            _write(fixture["results"], results)
+            _reseal_terminal(fixture)
+        output = tmp_path / ("incomplete.json" if incomplete else "complete.json")
+        result = _verify_fixture(fixture, output)
+        packet = _json(output)
+        assert result.returncode == (1 if incomplete else 0), packet
+        assert packet["verdict"] == ("HOLD" if incomplete else "PASS")
+        if incomplete:
+            assert "incomplete phase results" in " ".join(packet["reasons"])
+
+
+@pytest.mark.parametrize("corruption", [
+    "missing-duration", "string-duration", "negative-duration", "boolean-duration",
+    "nan-duration", "phase-object", "candidate-object", "inventory-node-object",
+    "empty-run-id", "zero-run-attempt", "boolean-run-attempt", "boolean-exit",
+    "boolean-terminal-exit", "policy-object", "missing-results", "malformed-results",
+])
+def test_malformed_complete_evidence_produces_hold(tmp_path: Path, corruption: str) -> None:
+    fixture = _complete_qualification_fixture(tmp_path)
+    results = _json(fixture["results"])
+    run_id, attempt = "44", 2
+    if corruption.endswith("duration"):
+        event = results["phases"][0]
+        if corruption == "missing-duration":
+            event.pop("duration_seconds")
+        else:
+            event["duration_seconds"] = {
+                "string-duration": "invalid", "negative-duration": -1,
+                "boolean-duration": False, "nan-duration": float("nan"),
+            }[corruption]
+    elif corruption == "phase-object":
+        results["phases"][0] = None
+    elif corruption == "candidate-object":
+        results["candidate"] = []
+    elif corruption == "inventory-node-object":
+        inventory = _json(fixture["inventory"])
+        inventory["nodes"][0] = None
+        _write(fixture["inventory"], inventory)
+    elif corruption == "empty-run-id":
+        run_id = ""
+        results["workflow"]["run_id"] = run_id
+    elif corruption == "zero-run-attempt":
+        attempt = 0
+        results["workflow"]["run_attempt"] = attempt
+    elif corruption == "boolean-run-attempt":
+        attempt = 1
+        results["workflow"]["run_attempt"] = True
+    elif corruption == "boolean-exit":
+        results["pytest_exit_status"] = False
+    _write(fixture["results"], results)
+    _reseal_terminal(fixture)
+    if corruption == "boolean-terminal-exit":
+        fixture["summary"].write_text(fixture["summary"].read_text().replace('"exitstatus": 0', '"exitstatus": false'))
+    elif corruption == "policy-object":
+        policy_path = fixture["repo"] / "scripts/ci_evidence/test-lanes.json"
+        policy = _json(policy_path)
+        policy["families"][0]["post_us3_evidence"] = None
+        _write(policy_path, policy)
+        _git(fixture["repo"], "commit", "-qam", "malformed policy candidate")
+    elif corruption == "missing-results":
+        fixture["results"].unlink()
+    elif corruption == "malformed-results":
+        fixture["results"].write_text("{")
+    output = tmp_path / "malformed.json"
+    checked = _verify_fixture(fixture, output, run_id=run_id, attempt=attempt)
+    assert checked.returncode == 1, checked.stdout + checked.stderr
+    assert output.exists(), checked.stderr
+    assert _json(output)["verdict"] == "HOLD"
 
 
 def test_complete_regression_workflow_is_read_only_and_release_is_gated() -> None:
