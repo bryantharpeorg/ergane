@@ -179,16 +179,16 @@ def read_allowance(root: Path, token: str) -> dict:
 class AllowanceOwnerRequest:
     """Only frozen policy identities cross into this host-side read."""
 
-    tokens: tuple[str, ...]
-    target_repo: str
+    policy_digests: tuple[str, ...] = ()
+    target_repo: str = ""
 
 
 def resolve_owner(root: Path, request: AllowanceOwnerRequest) -> CodexOwnerDeclaration:
     """Bind the existing dedicated owner, without reading or bootstrapping auth."""
-    if len(set(request.tokens)) != 1:
+    if len(set(request.policy_digests)) != 1:
         raise AllowanceRefused("one bounded epic must name one shared allowance")
-    policy = read_allowance(root, request.tokens[0])["policy"]
-    if str(Path(request.target_repo).resolve()) != policy["target_repo"]:
+    policy = read_allowance(root, request.policy_digests[0])["policy"]
+    if not request.target_repo or str(Path(request.target_repo).resolve()) != policy["target_repo"]:
         raise AllowanceRefused("launch allowance target differs from dispatch")
     owner = Path(policy["owner_directory"])
     source_value = os.environ.get("ERGANE_CODEX_BOOTSTRAP_SOURCE", "")

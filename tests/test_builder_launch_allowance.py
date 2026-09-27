@@ -176,11 +176,35 @@ def test_resolution_refuses_declaration_drift_without_new_owner(bounded, factory
         value["owner_id" if fault == "manifest" else "root_inode"] = "changed"
         path.write_text(json.dumps(value))
     elif fault == "multiple-allowances":
-        request = replace(request, tokens=(context.launch_allowance, "b" * 64))
+        request = replace(request, policy_digests=(context.launch_allowance, "b" * 64))
     else:
         request = replace(request, target_repo="/another-target")
     with pytest.raises(allowance.AllowanceRefused):
         allowance.resolve_owner(factory_root, request)
+    assert allowance.read_allowance(factory_root, context.launch_allowance)["launches"] == []
+
+
+@pytest.mark.parametrize("missing", ["policy_digests", "target_repo", "both"])
+async def test_partial_owner_payload_decodes_but_never_authorizes(
+    bounded, factory_root, monkeypatch, missing,
+):
+    """Wire defaults preserve decoding, not permission to infer absent identity."""
+    context, _, owner = bounded
+    payload = {"policy_digests": [context.launch_allowance], "target_repo": context.target_repo}
+    if missing == "both":
+        payload.clear()
+    else:
+        payload.pop(missing)
+    converter = DataConverter.default
+    encoded = await converter.encode([payload])
+    request = (await converter.decode(encoded, [allowance.AllowanceOwnerRequest]))[0]
+    # Even if the worker happens to run inside the intended repository, an
+    # absent target must not become Path("").resolve() and silently authorize.
+    monkeypatch.chdir(context.target_repo)
+    before = {path.name: path.read_bytes() for path in owner.iterdir() if path.is_file()}
+    with pytest.raises(allowance.AllowanceRefused):
+        allowance.resolve_owner(factory_root, request)
+    assert {path.name: path.read_bytes() for path in owner.iterdir() if path.is_file()} == before
     assert allowance.read_allowance(factory_root, context.launch_allowance)["launches"] == []
 
 
