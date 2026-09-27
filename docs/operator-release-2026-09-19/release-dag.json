@@ -1,7 +1,6 @@
 {
   "release": "0.7",
-  "checked_revision": "339c9dcd93b01a2edbf11b3f41072ec964584786",
-  "planning_status": "refinement_candidate_not_admitted",
+  "checked_revision": "c26e98fb9340945a6326f8cb003fc5f75ccab744",
   "node_id_bound_review": {
     "approved_at": "2026-09-27T00:37:16Z",
     "reviewed_revision": "948542ec1f6b9385faac341388fe60cc23629f36",
@@ -10,12 +9,13 @@
     "operator_report_sha256": "25cecf130dccc57742d3e2432ea1894020199b7918eb77374235cd5a81b66f7f",
     "validation": "220 passes actual validation. All 12 keyed node/dependency graphs and the other 11 trios are unchanged. Eleven validators pass; 219 retains nine stale-anchor refusals reproduced identically on the accepted baseline, held for its separate post-US3 planning reconciliation. Historical admission evidence below is not a fresh all-spec PASS. Structural checks are not semantic, readiness or protected-landing approval."
   },
+  "planning_status": "admission_approved_pending_protected_landing",
   "admission": {
-    "approved_at": "2026-09-26T19:22:21Z",
+    "approved_at": "2026-09-27T10:57:59Z",
     "selected_specs": 12,
-    "selected_stories": 39,
+    "selected_stories": 40,
     "accepted_specs": 7,
-    "accepted_stories": 26,
+    "accepted_stories": 27,
     "remaining_specs": 5,
     "remaining_stories": 13,
     "deferred_to_0_8": {
@@ -23,16 +23,18 @@
       "stories": 46
     },
     "boundaries": [
-      "User-approved September 26 continuation: protected planning landing and fresh preflight precede automatic US3-only dispatch after accepted US2; no compiled attempt, active verification, runtime capacity or restricted authority changes in this planning patch.",
-      "219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.",
-      "After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.",
-      "224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.",
-      "Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.",
-      "Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.",
-      "Release identity, promotion, tagging, publication and deferred 225 remain unchanged."
+      "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
+      "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
+      "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
+      "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
+      "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
+      "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
+      "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
+      "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here."
     ],
     "status": "approved",
-    "acceptance_observed_at": "2026-09-26T19:41:20Z"
+    "acceptance_observed_at": null,
+    "source_ref": "/home/admin/ergane-ops/0.7/219-us4-execution-approval-20260927-1058.json"
   },
   "pending_questions": [],
   "feature_areas": 12,
@@ -798,8 +800,8 @@
       "scenarios": 16,
       "tasks": 24,
       "trio_sha256": {
-        "spec.md": "7fd65401f21d2e92d4903bc8e1af994478071a568465708afd0137b7fcbde889",
-        "plan.md": "a64f8ce387be183743b520726e210adab12bc619d820b8e1ab285c04aa98edba",
+        "spec.md": "e2a2c68936c1a533ddc22f1a67306cf665981f69855528a90a9c80070d0b2464",
+        "plan.md": "40a8c843e162b5d1e985626a06bb623a50599e135078609fcd5ae6762c1cb4e4",
         "tasks.md": "69e33823adf187428c20ffcc681e6db769ac6cc2687ba511bd62ca2203f70999"
       },
       "schedules": {
@@ -1085,7 +1087,7 @@
       "tasks": 18,
       "trio_sha256": {
         "spec.md": "3ab07b4af7fc523055f73cddda7f22c8c572828d56f59711dd06a5ac9fb279af",
-        "plan.md": "47cccf46a1ed7504be45618beed714f1b621f94b6bc040e12180532a514a5c4c",
+        "plan.md": "f094d0f1ebb22907d54c2ce0457945c5de852f719a0d1f583db6e9967b38d996",
         "tasks.md": "cf4e8a10652d294f4da2448128f7879f41848d908e96e078daea121ea82110e8"
       },
       "schedules": {
@@ -1197,7 +1199,7 @@
       "tasks": 24,
       "trio_sha256": {
         "spec.md": "01f7a5fb83ca2b00f7e6cee6e22233cb47708bde458dc47845698b1e07f50dca",
-        "plan.md": "58295bfa0395ec07036d7e79f224e5e080796159e2ba0c1a1c457bdcbc1e6895",
+        "plan.md": "4e325bdefd007128a284d92015572251491e4f1530738884c6e7c244d6f75b3f",
         "tasks.md": "bac4f3676147b2d59772a89f0c80d9989afd12ae8b37753c723ffb1e77608f82"
       },
       "schedules": {
@@ -6117,19 +6119,19 @@
     "multi_epic_rounds": 13
   },
   "runtime_holds": [
-    "US3 is accepted at 339c9dcd. This is a separate 219-US4 planning proposal, not scope adoption, an execution graph or dispatch authority.",
-    "The current approved selection remains 12 specs / 39 stories, with 27 accepted and 12 remaining; this proposal models 40 stories, 27 accepted and 13 remaining.",
-    "US1-US3 fingerprints and task text remain unchanged. Only proposed US4 follows the accepted US3 merge edge; no automatic-dispatch approval is inherited.",
-    "219 attestation is held pending reconciliation of the separate US4 scope; 224 waits for attested 219. 221 consumes accepted 219-US4/220/224; 222 consumes complete exact-candidate regression.",
-    "220 keeps its accepted-218 prerequisite and requires no US4 dependency. PR694 separately owns the approved128KiB per-ID amendment; this proposal must reconcile that accepted base before final review.",
-    "Two active epics and two stories per epic remain the runtime ceilings. Larger story-capacity table entries are advisory comparisons, not permission; concurrent factory dispatch is additionally held for the recorded shared baseline-ref hazard.",
-    "No new GLM dispatch; the approved three-attempt Sol/xhigh trial remains inactive until both protected components and dedicated-owner qualification are accepted.",
-    "Hosted shadow, protected pilot, keep-active, rollback, service refresh, escalation decisions, promotion, tags and publication retain separate approval boundaries."
+    "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
+    "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
+    "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
+    "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
+    "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
+    "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
+    "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
+    "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here."
   ],
   "validation": {
     "command": "real spec validate and in-memory task-aware dependency projection; no execution graph emitted",
-    "evidence_directory": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h",
-    "operator_report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/review.json",
+    "evidence_directory": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_",
+    "operator_report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/review.json",
     "semantic_review": "Explicit semantic-review and legacy-absence skips retained; structural validation is not approval",
     "specs": [
       {
@@ -6155,7 +6157,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/198-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/198-validate.json",
           "report_sha256": "dcc8f4a4b17a72ddb6f0920994d54cfa0488f6800cbf578c98b31be55581b012",
           "findings": [],
           "information": [],
@@ -6197,7 +6199,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/201-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/201-validate.json",
           "report_sha256": "a39cee47b10496c6f2148be06d80d2d5b183c870ef33480ba0c046ee5e44aa5b",
           "findings": [],
           "information": [],
@@ -6239,7 +6241,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/195-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/195-validate.json",
           "report_sha256": "9f1d2d934847ea8b597bf0311c217f6500493f64383c34af05f7004b261d9744",
           "findings": [],
           "information": [],
@@ -6281,7 +6283,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/202-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/202-validate.json",
           "report_sha256": "aaf1e9125166ed19a719ff4bdc6a3b8913cb1ba30aa0949797cf521fc14b7f31",
           "findings": [],
           "information": [],
@@ -6323,7 +6325,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/205-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/205-validate.json",
           "report_sha256": "8de6b2a2f667299c835145dab06b43832c222b43f087324978d6d1f6875d9a0f",
           "findings": [],
           "information": [],
@@ -6365,7 +6367,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/218-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/218-validate.json",
           "report_sha256": "f904d7ed5c5f6684adae1551291479857a14a13f5e2dc2d62bd3c69282b02b1e",
           "findings": [],
           "information": [],
@@ -6407,9 +6409,14 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/223-validate.json",
-          "report_sha256": "56252c64d201bd4c915c1ac1c1d886c98a2c1db24b1d9a1fd1e535d539747034",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/223-validate.json",
+          "report_sha256": "8db3376629897495310c78075d825a58035c1c642f9bfbac2b6d6392b6961dbe",
           "findings": [
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:9: `factory/workgraph/models.py:253` line 253 is blank in `factory/workgraph/models.py`",
+              "severity": "advisory"
+            },
             {
               "layer": "anchor_resolution",
               "message": "plan.md:16: `factory/workgraph/cli.py:299` line 299 is blank in `factory/workgraph/cli.py`",
@@ -6432,12 +6439,12 @@
             },
             {
               "layer": "symbol_anchors",
-              "message": "plan.md:9: factory/workgraph/models.py:253 cites `WorkGraph` which actually occupies lines 254-279",
+              "message": "plan.md:9: factory/workgraph/models.py:253 cites `WorkGraph` which actually occupies lines 255-280",
               "severity": "advisory"
             },
             {
               "layer": "symbol_anchors",
-              "message": "plan.md:11: factory/workgraph/models.py:638 cites `validate_workgraph` which actually occupies lines 646-732",
+              "message": "plan.md:11: factory/workgraph/models.py:638 cites `validate_workgraph` which actually occupies lines 659-745",
               "severity": "advisory"
             }
           ],
@@ -6460,8 +6467,8 @@
       {
         "id": "219",
         "trio_sha256": {
-          "spec.md": "7fd65401f21d2e92d4903bc8e1af994478071a568465708afd0137b7fcbde889",
-          "plan.md": "a64f8ce387be183743b520726e210adab12bc619d820b8e1ab285c04aa98edba",
+          "spec.md": "e2a2c68936c1a533ddc22f1a67306cf665981f69855528a90a9c80070d0b2464",
+          "plan.md": "40a8c843e162b5d1e985626a06bb623a50599e135078609fcd5ae6762c1cb4e4",
           "tasks.md": "69e33823adf187428c20ffcc681e6db769ac6cc2687ba511bd62ca2203f70999"
         },
         "validate": {
@@ -6480,7 +6487,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/219-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/219-validate.json",
           "report_sha256": "e563a443fcff03fc44eebb3df049d1299ad0dcf52eef3fe02a32528a4a54a7b5",
           "findings": [],
           "information": [],
@@ -6522,7 +6529,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/224-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/224-validate.json",
           "report_sha256": "d586bfaaa1ec120b7774e9b530ca490912459dec6efe05936192c4bba6a104be",
           "findings": [],
           "information": [],
@@ -6564,7 +6571,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/220-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/220-validate.json",
           "report_sha256": "e10cb7362c21ea02b3c01c8a5bc3eefe5708d0dd93f5e42c13b022fe8b91b5c8",
           "findings": [],
           "information": [],
@@ -6587,7 +6594,7 @@
         "id": "221",
         "trio_sha256": {
           "spec.md": "3ab07b4af7fc523055f73cddda7f22c8c572828d56f59711dd06a5ac9fb279af",
-          "plan.md": "47cccf46a1ed7504be45618beed714f1b621f94b6bc040e12180532a514a5c4c",
+          "plan.md": "f094d0f1ebb22907d54c2ce0457945c5de852f719a0d1f583db6e9967b38d996",
           "tasks.md": "cf4e8a10652d294f4da2448128f7879f41848d908e96e078daea121ea82110e8"
         },
         "validate": {
@@ -6606,7 +6613,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/221-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/221-validate.json",
           "report_sha256": "5e6fe4d2e577022236dec7001549c7da2a4720108a812a693382f19c1578dcd1",
           "findings": [],
           "information": [],
@@ -6629,7 +6636,7 @@
         "id": "222",
         "trio_sha256": {
           "spec.md": "01f7a5fb83ca2b00f7e6cee6e22233cb47708bde458dc47845698b1e07f50dca",
-          "plan.md": "58295bfa0395ec07036d7e79f224e5e080796159e2ba0c1a1c457bdcbc1e6895",
+          "plan.md": "4e325bdefd007128a284d92015572251491e4f1530738884c6e7c244d6f75b3f",
           "tasks.md": "bac4f3676147b2d59772a89f0c80d9989afd12ae8b37753c723ffb1e77608f82"
         },
         "validate": {
@@ -6648,7 +6655,7 @@
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/222-validate.json",
+          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/222-validate.json",
           "report_sha256": "c6033ac51d8ef312564071cf4e17b08a57ff7840d5acc888f74aa5853c9599e4",
           "findings": [],
           "information": [],
@@ -6670,13 +6677,13 @@
     ]
   },
   "assumptions": [
-    "The unchanged admission object is the last approved39-story snapshot, not approval for the proposed40-story graph.",
-    "Current accepted progress is27 by ledger revision81 and actual US3 proof. The proposed remaining schedule excludes all27 accepted stories.",
+    "The prior39-story admission is retained in admission_history; explicit approval selects40stories, but protected planning acceptance remains pending.",
+    "Current accepted progress is27 by ledger revision81 and actual US3 proof. The remaining schedule excludes all27 accepted stories; no completion is added by approval.",
     "Task dependencies come from actual candidate task-aware derivation; whole-epic prerequisites and the223-to-219 operational edge are unchanged.",
     "Schedules use equal-duration rounds, assume operational holds are separately resolved, and are neither elapsed-time forecasts nor claims of optimality.",
     "The original scope/admission history and deferred23-spec/46-story ledger remain unchanged; local evidence does not qualify hosted benefit."
   ],
-  "source_kind": "separate uncommitted planning trios with exact hashes; not admitted",
+  "source_kind": "separate approved planning trios with exact hashes; protected landing pending",
   "prior_admission": {
     "approved_at": "2026-09-25T11:44:05Z",
     "selected_specs": 12,
@@ -6749,33 +6756,62 @@
     "remaining_schedule_accepted_stories": 26,
     "post_us3_proposal": {
       "accepted_us3": "339c9dcd93b01a2edbf11b3f41072ec964584786",
+      "reviewed_base": "c26e98fb9340945a6326f8cb003fc5f75ccab744",
       "timing_analysis": "/home/admin/ergane-ops/0.7/219-us4-post-us3-analysis.json",
       "accepted_stories": 27,
-      "current_approved_stories": 39,
-      "proposed_stories": 40,
-      "actual_task_named_path_audit": "/home/admin/ergane-ops/0.7/219-us4-dag-review-5_l_jh4h/review.json"
+      "prior_approved_stories": 39,
+      "approved_stories": 40,
+      "actual_task_named_path_audit": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/review.json"
     }
   },
   "proposal": {
-    "status": "refinement_candidate_not_admitted",
-    "observed_at": "2026-09-27T04:13:35.573055+00:00",
+    "status": "approved_pending_protected_planning_acceptance",
+    "observed_at": "2026-09-27T11:15:47.157482+00:00",
     "selected_specs": 12,
     "selected_stories": 40,
     "accepted_stories": 27,
     "remaining_stories": 13,
     "added_story": "219-US4",
-    "current_approved_stories": 39,
+    "prior_landed_selection_stories": 39,
+    "approved_at": "2026-09-27T10:57:59Z",
+    "approval_record": "/home/admin/ergane-ops/0.7/219-us4-execution-approval-20260927-1058.json",
     "boundaries": [
-      "US3 is accepted at 339c9dcd. This is a separate 219-US4 planning proposal, not scope adoption, an execution graph or dispatch authority.",
-      "The current approved selection remains 12 specs / 39 stories, with 27 accepted and 12 remaining; this proposal models 40 stories, 27 accepted and 13 remaining.",
-      "US1-US3 fingerprints and task text remain unchanged. Only proposed US4 follows the accepted US3 merge edge; no automatic-dispatch approval is inherited.",
-      "219 attestation is held pending reconciliation of the separate US4 scope; 224 waits for attested 219. 221 consumes accepted 219-US4/220/224; 222 consumes complete exact-candidate regression.",
-      "220 keeps its accepted-218 prerequisite and requires no US4 dependency. PR694 separately owns the approved128KiB per-ID amendment; this proposal must reconcile that accepted base before final review.",
-      "Two active epics and two stories per epic remain the runtime ceilings. Larger story-capacity table entries are advisory comparisons, not permission; concurrent factory dispatch is additionally held for the recorded shared baseline-ref hazard.",
-      "No new GLM dispatch; the approved three-attempt Sol/xhigh trial remains inactive until both protected components and dedicated-owner qualification are accepted.",
-      "Hosted shadow, protected pilot, keep-active, rollback, service refresh, escalation decisions, promotion, tags and publication retain separate approval boundaries."
+      "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
+      "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
+      "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
+      "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
+      "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
+      "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
+      "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
+      "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here."
     ],
     "progress_source": "/home/admin/ergane-ops/0.7/release-progress.json",
     "progress_revision": 81
-  }
+  },
+  "admission_history": [
+    {
+      "approved_at": "2026-09-26T19:22:21Z",
+      "selected_specs": 12,
+      "selected_stories": 39,
+      "accepted_specs": 7,
+      "accepted_stories": 26,
+      "remaining_specs": 5,
+      "remaining_stories": 13,
+      "deferred_to_0_8": {
+        "specs": 23,
+        "stories": 46
+      },
+      "boundaries": [
+        "User-approved September 26 continuation: protected planning landing and fresh preflight precede automatic US3-only dispatch after accepted US2; no compiled attempt, active verification, runtime capacity or restricted authority changes in this planning patch.",
+        "219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.",
+        "After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.",
+        "224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.",
+        "Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.",
+        "Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.",
+        "Release identity, promotion, tagging, publication and deferred 225 remain unchanged."
+      ],
+      "status": "approved",
+      "acceptance_observed_at": "2026-09-26T19:41:20Z"
+    }
+  ]
 }

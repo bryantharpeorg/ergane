@@ -161,3 +161,10 @@ actual US3 landing is accepted. A later fresh delta must select only US4 with US
 satisfied and must reconcile post-US3 node identities and timings before dispatch.
 This planning work performs no workflow activation, dispatch, release qualification,
 tagging or publication.
+
+On September 27 the Operator separately approved adopting US4 and its coordinated
+221/222 contract changes. After protected planning acceptance, derive US4 alone
+against the then-current accepted branch and automatically dispatch only after
+the dedicated-factory-owner GPT-5.6 Sol/xhigh qualification and safe supported
+worker boundary pass. This explicit successor approval does not reopen US1-US3,
+activate required CI, or authorize a pilot, promotion, tagging or publication.

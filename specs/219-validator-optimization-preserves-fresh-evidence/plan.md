@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`339c9dcd93b01a2edbf11b3f41072ec964584786`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`c26e98fb9340945a6326f8cb003fc5f75ccab744`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/roadmap/models.py:351` — `_parse_frontmatter`. Reuse only its inspected responsibility.
@@ -203,7 +203,10 @@ the missing story attribution evidence. The sole Operator's immutable receipt is
 `/home/admin/ergane-ops/0.7/219-pr692-landing-proof.json` (SHA-256
 `59254ca06f40c6abc6b2acf76df02e5e13c59579f4151fac746fcb61e27cc7ce`).
 The original detached US4 draft remains untouched; this separate planning copy
-starts on the actual accepted revision. It is not yet admitted or dispatchable.
+starts on the actual accepted revision. The Operator approved adoption and
+conditional automatic US4-only dispatch on September 27. Protected planning
+acceptance, a fresh delta, exact Sol/xhigh qualification and a safe supported
+worker boundary still precede execution; this approval changes none of US1-US3.
 
 At this revision the family is
 `tests/test_219_validator_parity.py:130` — `test_full_corpus_member`,
@@ -394,8 +397,8 @@ lane, and accepted 222 consumes the exact-candidate regression result. Do not
 delete tests, change assertions, add software dependencies, repair the detector,
 consolidate heartbeat controls or mutate rulesets and live services in this story.
 
-This post-US3 planning copy is not admitted or dispatchable. Before the
-separate planning patch can be considered for landing, the Operator must
+The Operator approved this post-US3 scope on September 27. Before the
+separate planning patch can be accepted, the Operator must
 regenerate the release package and DAG, append rather than rewrite the retained
 scope history, and reconcile the 221 activation and 222 exact-candidate contracts
 with this lane policy. The affected planning sources are
@@ -403,8 +406,11 @@ with this lane policy. The affected planning sources are
 and decision proposals, and the release package/DAG JSON and Markdown. Their
 counts, trio hashes, validator output and schedule matrices must come from the
 actual accepted US3 state; none is guessed or hand-patched. Retain the approved
-39-story admission separately from the proposed 40-story planning selection;
-neither regenerated schedules nor passing validators adopt that extra story.
+39-story admission as history alongside the newly approved 40-story selection;
+neither regenerated schedules nor passing validators prove protected landing.
+Accepted PR694 at `c26e98fb9340945a6326f8cb003fc5f75ccab744` supplies the
+shared 128 KiB UTF-8 per-node-ID boundary; preserve it and the complete existing
+70,098-byte parametrized ID. No other input limit or coverage control changes.
 As a cross-check only, adding US4 after US3 acceptance should yield 40 stories,
 154 scenarios and 232 tasks, with 27 accepted and 13 remaining; fresh derivation
 is authoritative. 221 and 222 need semantic contract amendments but their whole-
@@ -484,7 +490,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 339c9dcd93b01a2edbf11b3f41072ec964584786
+reviewed_revision: c26e98fb9340945a6326f8cb003fc5f75ccab744
 stories:
   US1:
     tests:

@@ -11,9 +11,10 @@ Its source hash is recorded in this package's provenance evidence.
 
 218 owns evidence schemas, serial recording, imports/accounting and profiling.
 219 owns measured validator optimization and independent semantic comparison.
-The separate post-US3 planning continuation proposes 219-US4's measured test-lane
+The separately approved September 27 continuation adds 219-US4's measured test-lane
 policy and exact-candidate complete-regression prerequisite. Its implementation
-must follow actual accepted US3; planning is not scope admission or dispatch.
+must follow actual accepted US3 and protected planning acceptance; conditional
+automatic US4-only dispatch still requires Sol qualification and a safe worker boundary.
 220 owns partitioning, worker/aggregate correctness and opt-in shadow workflow.
 221 owns pilot evaluation, inert activation/rollback preparation and containment.
 222 owns the smaller-candidate manifest, bounded qualification and final report.

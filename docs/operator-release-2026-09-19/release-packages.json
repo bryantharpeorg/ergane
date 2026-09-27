@@ -1,7 +1,7 @@
 {
   "release": "0.7",
-  "selection_status": "refinement_candidate_not_admitted",
-  "approved_at": null,
+  "selection_status": "approved",
+  "approved_at": "2026-09-27T10:57:59Z",
   "feature_areas": 12,
   "stories": 40,
   "accepted_stories": 27,
@@ -88,6 +88,16 @@
       "reason": "User-authorized post-US3 timing/DAG/221/222 reconciliation for separate219-US4; no scope adoption, compilation or dispatch.",
       "accepted_stories": 27,
       "observed_at": "2026-09-27T04:13:35.573055+00:00"
+    },
+    {
+      "specs": 12,
+      "stories": 40,
+      "status": "approved",
+      "approved_at": "2026-09-27T10:57:59Z",
+      "adoption_record": "/home/admin/ergane-ops/0.7/219-us4-execution-approval-20260927-1058.json",
+      "reason": "Explicit approval to adopt US4, protected-land coordinated planning and automatically dispatch US4 alone after Sol qualification and safe supported readiness.",
+      "accepted_stories": 27,
+      "observed_at": "2026-09-27T11:05:05.590642+00:00"
     }
   ],
   "packages": [
@@ -274,14 +284,14 @@
     ]
   },
   "authorization_boundaries": [
-    "US3 is accepted at 339c9dcd. This is a separate 219-US4 planning proposal, not scope adoption, an execution graph or dispatch authority.",
-    "The current approved selection remains 12 specs / 39 stories, with 27 accepted and 12 remaining; this proposal models 40 stories, 27 accepted and 13 remaining.",
-    "US1-US3 fingerprints and task text remain unchanged. Only proposed US4 follows the accepted US3 merge edge; no automatic-dispatch approval is inherited.",
-    "219 attestation is held pending reconciliation of the separate US4 scope; 224 waits for attested 219. 221 consumes accepted 219-US4/220/224; 222 consumes complete exact-candidate regression.",
-    "220 keeps its accepted-218 prerequisite and requires no US4 dependency. PR694 separately owns the approved128KiB per-ID amendment; this proposal must reconcile that accepted base before final review.",
-    "Two active epics and two stories per epic remain the runtime ceilings. Larger story-capacity table entries are advisory comparisons, not permission; concurrent factory dispatch is additionally held for the recorded shared baseline-ref hazard.",
-    "No new GLM dispatch; the approved three-attempt Sol/xhigh trial remains inactive until both protected components and dedicated-owner qualification are accepted.",
-    "Hosted shadow, protected pilot, keep-active, rollback, service refresh, escalation decisions, promotion, tags and publication retain separate approval boundaries."
+    "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
+    "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
+    "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
+    "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
+    "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
+    "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
+    "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
+    "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here."
   ],
   "prior_selection": {
     "selection_status": "approved",
@@ -290,8 +300,8 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "post_US3_planning_only_not_scope_adoption",
-  "refinement_source": "docs/ci-concurrency-refinement-2026-09-26/README.md#post-us3-us4-planning-proposal",
+  "refinement_status": "post_US3_US4_adoption_approved_pending_protected_landing",
+  "refinement_source": "docs/ci-concurrency-refinement-2026-09-26/README.md#september-27-us4-adoption-approval",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
     "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",

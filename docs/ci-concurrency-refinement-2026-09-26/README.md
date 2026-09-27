@@ -169,3 +169,24 @@ accepted 128KiB amendment and any intervening landing remains required. 219
 attestation and therefore 224 remain held pending the US4 boundary. Sol trial
 activation, concurrent dispatch, hosted pilot/retention and release actions keep
 their existing independent holds and approval requirements.
+
+## September 27 US4 adoption approval
+
+The dated proposal above remains historical. The user has now explicitly approved
+US4 adoption, coordinated 219/221/222 planning landing, and automatic US4-only
+dispatch once protected planning acceptance, dedicated-factory Sol/xhigh
+qualification and the safe supported worker boundary pass. A fresh US4-only
+delta is required at that boundary; no executable graph or dispatch is created
+by this review. The landed selection remains 39 stories until planning acceptance.
+
+This admission is reconciled against accepted `c26e98fb9340945a6326f8cb003fc5f75ccab744`,
+including PR694's 128KiB per-ID amendment. All 12 real validators and all 12
+schedule audits passed. Accepted 223 now has seven anchor advisories, exactly
+matching its fresh accepted-base report; its immutable trio was not edited.
+The current proof is
+`/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/review.json`.
+
+The original detached US4 draft remains byte-identical. This planning admission
+changes no implementation, test behavior, active workflow, credentials or live
+worker. 219 attestation waits for accepted US4; the existing concurrent-dispatch,
+hosted pilot/retention and release boundaries remain independent.

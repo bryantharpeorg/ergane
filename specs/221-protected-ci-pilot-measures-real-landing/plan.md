@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`339c9dcd93b01a2edbf11b3f41072ec964584786`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`c26e98fb9340945a6326f8cb003fc5f75ccab744`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/roadmap/models.py:712` — `compute_readiness`. Reuse only its inspected responsibility.
@@ -133,7 +133,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 339c9dcd93b01a2edbf11b3f41072ec964584786
+reviewed_revision: c26e98fb9340945a6326f8cb003fc5f75ccab744
 stories:
   US1:
     tests:
