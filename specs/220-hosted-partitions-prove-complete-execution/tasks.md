@@ -2,7 +2,7 @@
 
 ## Phase 1: User Story 1 - Every collected test has one deterministic hosted owner
 
-- [ ] T001 [US1-S1] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 1: every node id belongs to exactly one of at most four nonempty partitions, deterministic ties preserve stable ordering and the inventory/configuration digests bind fresh marker/deselection facts from the real collector rather than the recorder's node-ID-only event.
+- [ ] T001 [US1-S1] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 1: every node id belongs to exactly one of at most four nonempty partitions, deterministic ties preserve stable ordering and the inventory/configuration digests bind fresh marker/deselection facts from the real collector rather than the recorder's node-ID-only event. Preserve the existing 70,098-byte real node ID, enforce the approved 128 KiB UTF-8 per-ID boundary with an oversized real collector refusal and retain every other shared input bound.
 - [ ] T002 [US1-S2] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 2: new work is assigned conservatively or refused explicitly, unknown duration is never exclusion, and duplicate or missing membership prevents a valid plan.
 - [ ] T003 [US1-S3] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 3: coupled groups stay together; only independently proved parametrized corpus-member cases split across groups; collection order stays stable and longest-group/worker imbalance is reported with missing/unsafe grouping controls.
 - [ ] T004 [US1-S4] Add a failing test in `tests/test_220_partition_inventory.py` for scenario 4: the plan is refused rather than applied to a different execution.
