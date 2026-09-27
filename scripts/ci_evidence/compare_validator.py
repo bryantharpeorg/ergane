@@ -74,10 +74,7 @@ class _LibraryProcess:
             str(REPO_ROOT / "scripts" / "ci_evidence" / "compare_validator.py"),
             "library-report", "--worker",
         ]
-        environment = dict(os.environ)
-        environment["PYTHONPATH"] = str(stage.tree)
-        environment["ERGANE_ROOT"] = str(self.store)
-        environment.pop("FACTORY_ROOT", None)
+        environment = _validation_environment(stage, self.store)
         self.process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE,
@@ -160,6 +157,19 @@ class _Stage:
     anchor: Path
     process_id: int
     source_sha256: str
+
+
+def _validation_environment(stage: _Stage, store: Path) -> dict[str, str]:
+    """Both implementations consume their isolated copy of target registry data."""
+    registry = stage.anchor / "personas.yaml"
+    if not registry.is_file():
+        raise Refusal(f"declared target persona registry is absent: {registry}")
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = str(stage.tree)
+    environment["ERGANE_ROOT"] = str(store)
+    environment["ERGANE_PERSONAS_PATH"] = str(registry)
+    environment.pop("FACTORY_ROOT", None)
+    return environment
 
 
 def _sha256_bytes(payload: bytes) -> str:
@@ -595,6 +605,7 @@ def _input_manifest(stage: _Stage, original_specs: Path, members: list[str]) -> 
         "models_sha256": stage.source_sha256,
         "layers_sha256": _sha256_file(stage.tree / LAYERS_SOURCE),
         "anchor_sha256": _factory_context_sha256(stage),
+        "personas_sha256": _sha256_file(stage.anchor / "personas.yaml"),
         "tree": str(stage.tree.resolve()),
         "anchor": str(stage.anchor.resolve()),
         "store": str(stage.store.resolve()),
@@ -670,10 +681,7 @@ def _library_report(stage: _Stage, member: str) -> tuple[str, int]:
         "library-report", "--tree", str(stage.tree), "--spec", str(stage.corpus / member),
         "--specs-root", str(stage.corpus), "--target", str(stage.anchor),
     ]
-    environment = dict(os.environ)
-    environment["PYTHONPATH"] = str(stage.tree)
-    environment["ERGANE_ROOT"] = str(stage.store)
-    environment.pop("FACTORY_ROOT", None)
+    environment = _validation_environment(stage, stage.store)
     process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -712,10 +720,7 @@ def _cli_validation(
         str(stage.corpus / member), "--target-repo", str(stage.anchor),
         "--specs-root", str(stage.corpus),
     ]
-    environment = dict(os.environ)
-    environment["PYTHONPATH"] = str(stage.tree)
-    environment["ERGANE_ROOT"] = str(store if store is not None else stage.store)
-    environment.pop("FACTORY_ROOT", None)
+    environment = _validation_environment(stage, store if store is not None else stage.store)
     process = subprocess.run(command, capture_output=True, cwd=stage.tree, env=environment)
     return process.stdout, process.stderr, process.returncode
 
@@ -872,7 +877,7 @@ def parity_session(args: argparse.Namespace):
         if reference.source_sha256 != BASELINE_MODELS_SHA:
             raise Refusal(f"reference source hash mismatch: {reference.source_sha256}")
         inputs = {side: _input_manifest(stage, specs_root, members) for side, stage in stages.items()}
-        for key in ("spec_sha256", "anchor_sha256"):
+        for key in ("spec_sha256", "anchor_sha256", "personas_sha256"):
             if inputs["reference"][key] != inputs["candidate"][key]:
                 raise Refusal(f"staged inputs are not equivalent: {key}")
         inputs["schema"] = "ergane.ci-evidence.validator-inputs/1"
@@ -971,10 +976,7 @@ def _selected_symbols(report: dict) -> dict[str, dict]:
 def _profile_row(stage: _Stage, observation: int, lock_sha: str) -> dict:
     output_dir = stage.tree.parent / f"profile-{stage.side}-{observation}"
     out_path = output_dir / "profile.json"
-    environment = dict(os.environ)
-    environment["PYTHONPATH"] = str(stage.tree)
-    environment["ERGANE_ROOT"] = str(stage.store)
-    environment.pop("FACTORY_ROOT", None)
+    environment = _validation_environment(stage, stage.store)
     command = [
         sys.executable,
         str(stage.tree / "scripts" / "ci_evidence" / "profile_validator.py"),
