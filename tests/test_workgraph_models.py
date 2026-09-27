@@ -601,6 +601,7 @@ def test_the_attempt_context_carries_exactly_the_adapters_inputs() -> None:
         "owner_admission",
         # Explicit Codex builder effort is frozen beside the effective model.
         "reasoning_effort",
+        "launch_allowance",
     }
 
 

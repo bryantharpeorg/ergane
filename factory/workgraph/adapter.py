@@ -1356,6 +1356,12 @@ class SharedAttemptPolicy:
             context, worktree, target_repo, env, archive
         ) as invocation:
             backend = self._resolve_backend(worktree, target_repo)
+            if context.launch_allowance is not None:
+                from factory.workgraph.builder_allowance import AllowanceRefused, reserve_launch
+                try:
+                    reserve_launch(Path(factory_root), context)
+                except AllowanceRefused as error:
+                    raise AdapterError(str(error)) from error
             process = await backend.launch(invocation)
             _write_pid_file(pids, process.pid)
             feeder = asyncio.ensure_future(

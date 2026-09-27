@@ -323,6 +323,7 @@ def _resolve_node(node: WorkNode, persona: Persona) -> ResolvedNode:
         timeout_s=timeout_s,
         context_window=persona.context_window,
         reasoning_effort=persona.reasoning_effort,
+        launch_allowance=persona.launch_allowance,
     )
 
 
@@ -382,6 +383,7 @@ async def resolve_persona(request: ResolvePersonaInput) -> ResolvedPersona:
         agent=persona.agent,
         route=persona.route,
         reasoning_effort=persona.reasoning_effort,
+        launch_allowance=persona.launch_allowance,
         timeout_s=persona.timeout_s,
     )
 

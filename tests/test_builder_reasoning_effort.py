@@ -71,13 +71,14 @@ def persona(name="implementer", effort="xhigh"):
 
 
 async def test_frozen_node_and_rung_snapshots_keep_their_own_effort(monkeypatch):
-    selected = persona()
+    selected = replace(persona(), launch_allowance="a" * 64)
     node = make_node("us1", "US1")
     resolved = _resolve_node(node, selected)
     assert resolved.reasoning_effort == "xhigh"
+    assert resolved.launch_allowance == "a" * 64
     # Node effort must come from the authoritative activity resolution, not a
     # later read of even the same persona. Rungs use their own frozen entry.
-    registry = {"implementer": replace(selected, reasoning_effort="low"),
+    registry = {"implementer": replace(selected, reasoning_effort="low", launch_allowance="b" * 64),
                 "debugger": persona("debugger", "high"),
                 "closer": persona("closer", "medium")}
 
@@ -91,6 +92,7 @@ async def test_frozen_node_and_rung_snapshots_keep_their_own_effort(monkeypatch)
     registry["debugger"] = replace(registry["debugger"], reasoning_effort="low")
     assert {name: item.reasoning_effort for name, item in flow._personas.items()} == {
         "implementer": "xhigh", "debugger": "high", "closer": "medium"}
+    assert flow._personas["implementer"].launch_allowance == "a" * 64
 
 
 async def test_actual_subscription_child_receives_exact_effort(
@@ -161,10 +163,14 @@ def test_builder_readiness_names_the_dispatched_effort(attempt):
 
 
 @pytest.mark.parametrize("recovery", [False, True])
+@pytest.mark.parametrize("bounded_allowance", [False, True])
 async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort(
-    env, monkeypatch, recovery,
+    env, monkeypatch, recovery, bounded_allowance,
 ):
     registry = {"implementer": persona(), "debugger": persona("debugger", "high")}
+    if bounded_allowance:
+        registry = {name: replace(value, launch_allowance="a" * 64)
+                    for name, value in registry.items()}
     monkeypatch.setattr(EpicWorkflow, "_read_registry", lambda self: registry)
     script = ScriptedWorld({"us1": [passing(), passing()] if recovery else [passing()]},
                            client=env.client)
@@ -191,6 +197,9 @@ async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort
     for context in script.attempts:
         argv = CodexAdapter()._argv(context)
         assert f'model_reasoning_effort="{context.reasoning_effort}"' in argv
+        assert context.launch_allowance == ("a" * 64 if bounded_allowance else None)
+        if bounded_allowance:
+            assert context.invocation_id.endswith(f"launch:{context.attempt}")
     before = len(script.attempts)
     await Replayer(workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner()).replay_workflow(
         await script.handle.fetch_history())

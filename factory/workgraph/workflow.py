@@ -1810,6 +1810,7 @@ class EpicWorkflow:
                 # re-derives the identical pair (FR-003).
                 route=self._route_of(registry, item.node.persona),
                 reasoning_effort=item.reasoning_effort,
+                launch_allowance=item.launch_allowance,
             )
             for item in resolved
         }
@@ -1830,6 +1831,7 @@ class EpicWorkflow:
                 agent=entry.agent,
                 route=entry.route,
                 reasoning_effort=entry.reasoning_effort,
+                launch_allowance=entry.launch_allowance,
             )
         return resolved
 
@@ -2537,6 +2539,7 @@ class EpicWorkflow:
                             virtual_key=lease.key,
                             model_alias=routing.model_alias,
                             reasoning_effort=routing.reasoning_effort,
+                            launch_allowance=routing.launch_allowance,
                             session_id=str(workflow.uuid4()),
                             timeout_s=resolved.timeout_s,
                             context_window=resolved.context_window,
@@ -5228,6 +5231,11 @@ class EpicWorkflow:
                         agent=recovery_agent,
                         route=recovery_route,
                         reasoning_effort=routing.reasoning_effort,
+                        launch_allowance=routing.launch_allowance,
+                        invocation_id=(
+                            f"{workflow.info().run_id}:{node.id}:{persona}:"
+                            f"launch:{record.launch_ordinal}"
+                        ) if routing.launch_allowance is not None else "",
                     ),
                 )
             finally:

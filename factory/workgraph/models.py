@@ -301,6 +301,7 @@ class ResolvedNode:
     #: Frozen alongside the selected model; omitted legacy declarations keep
     #: the CLI's existing behavior rather than inventing an effort default.
     reasoning_effort: str | None = None
+    launch_allowance: str | None = None
 
 
 @dataclass(frozen=True)
@@ -337,6 +338,7 @@ class ResolvedPersona:
     route: str = ""
     reasoning_effort: str | None = None
     timeout_s: int | None = None
+    launch_allowance: str | None = None
 
 
 @dataclass
@@ -523,6 +525,8 @@ class AttemptContext:
     #: The effective rung's frozen effort, not a new registry read at launch.
     #: None preserves pre-field payloads and emits no CLI override.
     reasoning_effort: str | None = None
+    #: Policy digest frozen by the registry; live remaining slots are host state.
+    launch_allowance: str | None = None
 
 
 @dataclass(frozen=True)

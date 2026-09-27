@@ -1572,3 +1572,30 @@ separate preferred, hard-refusal and complete-evidence budgets, including its ea
 refusal and no-abridged-PASS controls. That later implementation requires its own
 constitution version and immutable decision entry; this decision does not pre-approve
 its activation, a model change or a route change.
+
+## D-061 · Three Ergane builder attempts may use the dedicated Sol subscription (decided)
+
+**2026-09-27.** The operator explicitly approved an amendment to Principle XI and
+D-057 for the exact organization-owned private `bryantharpeorg/ergane` target:
+the next three authorized implementation attempts may use the Codex runner,
+subscription route, `gpt-5.6-sol` and `xhigh`, through the existing dedicated
+factory owner `codex-production`. The approval includes normal protected landing.
+It is not a permanent default, a new account, a scorer switch, or permission to
+reuse the interactive operator's credential. Prior D-057/D-059 entries remain
+unchanged and govern every other execution/scoring cell.
+
+The deterministic gates, independent gateway judge, exact-source verification,
+required check and native merge queue remain binding. No direct merge or
+unverified landing is allowed. The PaperPelican non-landing cell is unchanged.
+Account usage unavailable from supported evidence remains unknown, not zero.
+
+Approval is not activation. Before the first producing attempt, verify the
+exact dedicated-owner/client/model/effort route, land the required code and
+policy, and prove enforceable three-attempt accounting across retries and
+recovery. Changing a per-epic persona snapshot does not establish expiry; no
+fourth subscription attempt is authorized. Preserve the prior gateway route
+for rollback and require a fresh safe worker boundary for deployment.
+
+This exception does not activate hosted CI, authorize a pilot or retention,
+expand release selection, dispatch deferred 219-US4, answer an escalation,
+or authorize promotion, tags or public release. Those boundaries remain separate.
