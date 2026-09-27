@@ -11,6 +11,9 @@ any failure or incomplete run until a complete passing control exists.
 Only standard library and the repository's existing evidence tools are used.
 The driver reads its inputs and writes only the explicitly named output plus
 fresh evidence under its declared nested work directory.
+Cold baseline transport also retains an empty advisory-lock file in each
+participating Git common directory; descriptors, not file existence, own the
+lock. Reference materialization uses a private index, never linked worktrees.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from __future__ import annotations
 import argparse
 import base64
 import copy
+import fcntl
 import hashlib
 import json
 import os
@@ -74,10 +78,7 @@ class _LibraryProcess:
             str(REPO_ROOT / "scripts" / "ci_evidence" / "compare_validator.py"),
             "library-report", "--worker",
         ]
-        environment = dict(os.environ)
-        environment["PYTHONPATH"] = str(stage.tree)
-        environment["ERGANE_ROOT"] = str(self.store)
-        environment.pop("FACTORY_ROOT", None)
+        environment = _validation_environment(stage, self.store)
         self.process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE,
@@ -162,6 +163,19 @@ class _Stage:
     source_sha256: str
 
 
+def _validation_environment(stage: _Stage, store: Path) -> dict[str, str]:
+    """Both implementations consume their isolated copy of target registry data."""
+    registry = stage.anchor / "personas.yaml"
+    if not registry.is_file():
+        raise Refusal(f"declared target persona registry is absent: {registry}")
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = str(stage.tree)
+    environment["ERGANE_ROOT"] = str(store)
+    environment["ERGANE_PERSONAS_PATH"] = str(registry)
+    environment.pop("FACTORY_ROOT", None)
+    return environment
+
+
 def _sha256_bytes(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
@@ -189,9 +203,9 @@ def _sha(document: dict) -> str:
     return _sha256_bytes(_canonical(document).encode("utf-8"))
 
 
-def _git(repo: Path, *args: str, check: bool = True) -> str:
+def _git(repo: Path, *args: str, check: bool = True, env: dict | None = None) -> str:
     process = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, env=env
     )
     if check and process.returncode:
         raise Refusal(f"git {' '.join(args)} failed: {process.stderr.strip()}")
@@ -216,6 +230,22 @@ def _source_hash_at(repo: Path, revision: str, relative: str) -> str:
 def _probe_baseline(target: Path, revision: str, repository: Path | None) -> dict:
     if not revision:
         raise Refusal("--baseline-revision is required")
+    # All invocations sharing either Git namespace must observe the object
+    # probe, temporary-ref transport and cleanup as one operation. Acquire in
+    # canonical order, including linked worktrees' common directory.
+    sources = [target] if repository is None else [target, repository]
+    common = sorted({Path(_git(source, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+                     for source in sources})
+    with ExitStack() as locks:
+        for directory in common:
+            descriptor = os.open(directory / "ergane-validator-baseline.lock",
+                                 os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+            stream = locks.enter_context(os.fdopen(descriptor, "a"))
+            fcntl.flock(stream, fcntl.LOCK_EX)
+        return _probe_baseline_locked(target, revision, repository)
+
+
+def _probe_baseline_locked(target: Path, revision: str, repository: Path | None) -> dict:
     object_type = _git(target, "cat-file", "-t", revision, check=False)
     if object_type != "commit":
         if repository is None:
@@ -519,17 +549,23 @@ def _stage(
 ) -> _Stage:
     if side == "reference":
         checkout = run_dir / "baseline-checkout"
-        _git(source, "worktree", "add", "--detach", str(checkout), revision)
+        checkout.mkdir(parents=True)
+        index = run_dir / "baseline-index"
+        environment = {**os.environ, "GIT_INDEX_FILE": str(index)}
         try:
+            # Read immutable objects through an invocation-private index. A
+            # linked checkout would enumerate and mutate shared registrations,
+            # including another invocation's half-written commondir file.
+            _git(source, "read-tree", revision, env=environment)
+            _git(source, "checkout-index", "--all", f"--prefix={checkout}/", env=environment)
             tree = run_dir / side
             _stage_copy(checkout, tree, work_dir)
             shutil.rmtree(tree / "factory")
             _stage_copy(source / "factory", tree / "factory", work_dir)
             shutil.copy2(checkout / MODELS_SOURCE, tree / MODELS_SOURCE)
         finally:
-            # A sandbox may share Git metadata while hiding sibling paths.
-            # Remove only our checkout; global pruning can destroy live siblings.
-            _git(source, "worktree", "remove", "--force", str(checkout))
+            _remove(checkout)
+            index.unlink(missing_ok=True)
     else:
         tree = run_dir / side
         _stage_copy(source, tree, work_dir)
@@ -595,6 +631,7 @@ def _input_manifest(stage: _Stage, original_specs: Path, members: list[str]) -> 
         "models_sha256": stage.source_sha256,
         "layers_sha256": _sha256_file(stage.tree / LAYERS_SOURCE),
         "anchor_sha256": _factory_context_sha256(stage),
+        "personas_sha256": _sha256_file(stage.anchor / "personas.yaml"),
         "tree": str(stage.tree.resolve()),
         "anchor": str(stage.anchor.resolve()),
         "store": str(stage.store.resolve()),
@@ -670,10 +707,7 @@ def _library_report(stage: _Stage, member: str) -> tuple[str, int]:
         "library-report", "--tree", str(stage.tree), "--spec", str(stage.corpus / member),
         "--specs-root", str(stage.corpus), "--target", str(stage.anchor),
     ]
-    environment = dict(os.environ)
-    environment["PYTHONPATH"] = str(stage.tree)
-    environment["ERGANE_ROOT"] = str(stage.store)
-    environment.pop("FACTORY_ROOT", None)
+    environment = _validation_environment(stage, stage.store)
     process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -712,10 +746,7 @@ def _cli_validation(
         str(stage.corpus / member), "--target-repo", str(stage.anchor),
         "--specs-root", str(stage.corpus),
     ]
-    environment = dict(os.environ)
-    environment["PYTHONPATH"] = str(stage.tree)
-    environment["ERGANE_ROOT"] = str(store if store is not None else stage.store)
-    environment.pop("FACTORY_ROOT", None)
+    environment = _validation_environment(stage, store if store is not None else stage.store)
     process = subprocess.run(command, capture_output=True, cwd=stage.tree, env=environment)
     return process.stdout, process.stderr, process.returncode
 
@@ -872,7 +903,7 @@ def parity_session(args: argparse.Namespace):
         if reference.source_sha256 != BASELINE_MODELS_SHA:
             raise Refusal(f"reference source hash mismatch: {reference.source_sha256}")
         inputs = {side: _input_manifest(stage, specs_root, members) for side, stage in stages.items()}
-        for key in ("spec_sha256", "anchor_sha256"):
+        for key in ("spec_sha256", "anchor_sha256", "personas_sha256"):
             if inputs["reference"][key] != inputs["candidate"][key]:
                 raise Refusal(f"staged inputs are not equivalent: {key}")
         inputs["schema"] = "ergane.ci-evidence.validator-inputs/1"
@@ -971,10 +1002,7 @@ def _selected_symbols(report: dict) -> dict[str, dict]:
 def _profile_row(stage: _Stage, observation: int, lock_sha: str) -> dict:
     output_dir = stage.tree.parent / f"profile-{stage.side}-{observation}"
     out_path = output_dir / "profile.json"
-    environment = dict(os.environ)
-    environment["PYTHONPATH"] = str(stage.tree)
-    environment["ERGANE_ROOT"] = str(stage.store)
-    environment.pop("FACTORY_ROOT", None)
+    environment = _validation_environment(stage, stage.store)
     command = [
         sys.executable,
         str(stage.tree / "scripts" / "ci_evidence" / "profile_validator.py"),

@@ -145,6 +145,44 @@ def test_full_corpus_member(corpus_run, member: str) -> None:
     assert row["reference"]["process_id"] != row["candidate"]["process_id"]
 
 
+@pytest.mark.parametrize("ambient_registry", [None, "{}\n", "broken: [\n"])
+def test_parity_uses_the_same_current_declared_registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ambient_registry: str | None
+) -> None:
+    """A new target persona is input, not part of the old validator code."""
+    target = _snapshot(tmp_path)
+    member = "220-hosted-partitions-prove-complete-execution"
+    registry = target / "personas.yaml"
+    registry.write_text(registry.read_text() + "\nparity-fixture-builder:\n"
+        "  agent: codex\n  route: gateway\n  model: fixture/builder\n"
+        "  fallback: null\n  skills: []\n  write_scope: worktree\n"
+        "  needs_worktree: true\n  timeout: 300\n")
+    spec = target / "specs" / member / "spec.md"
+    text = spec.read_text()
+    assert "persona: canary-implementer" in text
+    spec.write_text(text.replace("persona: canary-implementer", "persona: parity-fixture-builder"))
+    monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
+    if ambient_registry is not None:
+        foreign = tmp_path / "foreign-personas.yaml"
+        foreign.write_text(ambient_registry)
+        monkeypatch.setenv("ERGANE_PERSONAS_PATH", str(foreign))
+    work = _work(target)
+    output = work / "registry-parity.json"
+    result = _run("parity", "--target", target, "--baseline-revision", BASELINE_REVISION,
+        "--baseline-repository", REPO_ROOT, "--work-dir", work, "--output", output,
+        "--members", member)
+    assert result.returncode == 0, result.stdout + result.stderr
+    document = json.loads(output.read_text())
+    assert document["reference"]["source_sha256"] == BASELINE_MODELS_SHA
+    inputs = json.loads((work / "input-manifest-registry-parity.json").read_text())
+    row = document["executions"][0]
+    for side in ("reference", "candidate"):
+        assert not [f for f in row[side]["report"]["findings"] if f["layer"] == "persona_registry"]
+        assert inputs[side]["personas_sha256"] == _sha256(registry)
+    assert row["reference"]["streams"] == row["candidate"]["streams"]
+    assert row["agreement"] is True
+
+
 def test_scenario_1_nested_repeat_preserves_inputs(
     target: Path
 ) -> None:

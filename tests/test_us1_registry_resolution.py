@@ -348,4 +348,5 @@ EXPECTED_SHIPPED_PERSONAS = {
     # the reasoning for why this set is a membership assertion rather than a
     # dial on the registry's size.
     "opus-closer",
+    "canary-implementer",
 }
