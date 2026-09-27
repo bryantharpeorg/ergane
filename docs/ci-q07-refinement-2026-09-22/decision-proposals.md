@@ -43,9 +43,19 @@ or workflow modified by this refinement task.
 Owner: 221-US2 prepares an inert decision/policy patch; the Operator controls its
 application in the exact approved protected pilot window. Preserve the prior
 serial workflow/policy bytes and inverse patch. The prospective change makes
-`test` prove complete partition execution on PR/native merge-group events and
+`test` prove complete policy-selected partition execution on PR/native merge-group events and
 retains full serial push verification on both declared branches. No other required
 context, merge-queue rule, local gate, judge or publication boundary changes.
+
+The separate post-US3 proposal makes accepted 219-US4 the lane-policy owner.
+Routine plus expected live-tier reporting always runs, required targeted families
+join it, and ambiguous event/revision/path identity selects all extended work.
+Fresh independent collection proves both the complete selected envelope and its
+exact permitted deselection complement. The immutable activation proposal must
+bind this policy and preserve its complete-regression route; no final release
+qualification may substitute routine-only or targeted-only evidence for complete
+routine-plus-extended execution at the exact candidate. This is inert planning,
+not an amendment to the active constitution or immutable decision log.
 
 Pilot preflight requires accepted correctness, plausible benefit and exact approval
 identity. Completed rollout requires at least five matched actual observations,

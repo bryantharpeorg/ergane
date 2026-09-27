@@ -84,7 +84,7 @@ As an Operator, I receive a reviewable PASS or HOLD for the exact smaller candid
 
 **Acceptance Scenarios**:
 
-1. **Given** complete candidate, package, actual boundary and retained-CI evidence, **When** the committed report fixtures evaluate it, **Then** matching accepted evidence yields qualification PASS with exact identities, source hashes, case coverage and limitations; no effectful release action is invoked.
+1. **Given** complete candidate, package, actual boundary, retained-CI and accepted 219-US4 complete-regression evidence, **When** the committed report fixtures evaluate it, **Then** matching accepted evidence yields qualification PASS only with the exact candidate commit/tree, policy digest, raw node outcomes and complete routine-plus-extended execution, separately reported expected live skips, source hashes, case coverage and limitations; no effectful release action is invoked.
 2. **Given** a different landing tree, stale acceptance, failed required check, missing negative control or incomplete artifact, **When** report evaluation runs, **Then** it yields HOLD with the exact reason and cannot substitute nearby candidate evidence or test counts.
 3. **Given** serial fallback, shadow-only, inert preparation or qualified active hosted configuration, **When** the CI-retention tests evaluate it, **Then** only active concurrent PR and merge-group verification with exact 221 actual-pilot proof of all three thresholds and keep-active authority can qualify, and every other configuration yields HOLD while preserving its safety evidence.
 4. **Given** existing output, changed evidence, interrupted write or malicious report text, **When** the committed output tests run, **Then** identical content is idempotent, conflicting overwrite refuses, incomplete output cannot appear complete and rendering executes nothing; PASS grants no promotion/tag/publication authority.
@@ -97,7 +97,7 @@ As an Operator, I receive a reviewable PASS or HOLD for the exact smaller candid
 - **FR-004**: Require all nine 205 controls on candidate and landing plus original suites; missing or failed source proof MUST hold qualification without changing accepted history.
 - **FR-005**: Qualify wheel, rebuilt sdist wheel and installed command/resource boundaries at the explicit candidate identity; wrong identity or missing payload MUST fail.
 - **FR-006**: Append a new immutable smaller-release assignment decision without editing historical decisions or activating deferred consumers; published support claims MUST be no broader than tested capabilities.
-- **FR-007**: The implementation MUST emit consistent immutable JSON/Markdown qualification verdicts for the exact final candidate, with every missing or mismatched required proof held.
+- **FR-007**: The implementation MUST emit consistent immutable JSON/Markdown qualification verdicts for the exact final candidate, consuming accepted 219-US4 complete-regression verification with exact commit/tree, policy, workflow run/attempt, raw node/phase outcomes, terminal summary, pytest exit and artifact hashes. Routine or targeted admission alone, a neighboring revision, or any absent, failed, incomplete, unexpectedly skipped, stale or foreign evidence MUST yield HOLD.
 - **FR-008**: Separate evidence PASS from human release decisions; promotion, tagging and publication MUST remain independently authorized actions.
 
 ## Work Graph

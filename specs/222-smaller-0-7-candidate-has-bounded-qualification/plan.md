@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`b1081f20b832cfbc5a46824c31aba7fd53330846`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`c26e98fb9340945a6326f8cb003fc5f75ccab744`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/cli/skills.py:1293` — `validate_release`. Reuse only its inspected responsibility.
@@ -65,6 +65,27 @@ No release report starts a pilot, changes a workflow or publishes a release.
 
 ## US4: approach, ownership and checks
 
+The separate post-US3 continuation adds 219-US4's complete-regression packet to
+this story's existing final-evidence join. Consume its actual accepted verifier
+and schema through the existing 221/whole-219 dependency chain; do not implement
+a second recorder or weaken it to count matching. The interface is a proposed
+output until 219-US4 lands and must be rechecked before dispatch. Require the
+exact final candidate commit/tree, lock and lane-policy digest, workflow revision,
+run/attempt, complete raw node/phase outcomes, terminal summary, independently
+captured pytest exit and retained artifact hashes. Require all routine and
+extended deterministic nodes in one complete execution envelope, with expected
+live-tier non-execution and declared deterministic skips reported separately.
+
+A PR/native routine or targeted result proves admission only. Even a valid
+complete packet for another revision or workflow attempt cannot qualify this
+candidate. Missing, failed, incomplete, stale, foreign or newly skipped work
+holds. Exercise independent negative fixtures for each boundary and a genuine
+complete positive through the accepted verifier. This requirement supplements,
+not replaces, the source/package, full-push, active-concurrency, pilot and
+keep-active evidence already required. No workflow or publishing path is written
+by 222; the tag-only prerequisite belongs to 219-US4 and release authority remains
+separate.
+
 Final candidate is pinned after Q implementation lands; prior-node candidate PASS is not final-release evidence. The Operator reruns required source/package/boundary checks at that exact revision and proves PR, native merge-group and full serial push results, then evaluates the packet. No future hosted run ids belong in the pre-PR judge criteria. Scope and acceptance input can be read from frozen exports but never rewritten by the report. Qualification for deferred end-to-end features remains 199 in 0.8. Do not infer accepted 195/205 evidence from frontmatter alone.
 
 **Writes**: `scripts/release_07/report.py`, `docs/releases/0.7-qualification-runbook.md`, `tests/test_222_release_packet.py`, `specs/222-smaller-0-7-candidate-has-bounded-qualification/artifacts/us4-evidence.md`.
@@ -108,7 +129,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: b1081f20b832cfbc5a46824c31aba7fd53330846
+reviewed_revision: c26e98fb9340945a6326f8cb003fc5f75ccab744
 stories:
   US1:
     tests:
@@ -355,7 +376,10 @@ stories:
       assertion: Run a pure report command over complete, tampered, stale, partial and conflicting candidate/package/CI
         packets and compare immutable JSON/Markdown results. Independently reject serial fallback, inactive
         partitions, stale workflow/pilot hashes, missing authority and each failed or missing 900-second/0.70/1.20
-        threshold.
+        threshold. Join the accepted 219-US4 complete-regression verifier on the exact candidate commit/tree,
+        lane policy and workflow attempt; require raw node/phase outcomes, terminal summary, real pytest exit
+        and retained hashes. Reject routine-only, targeted-only, neighboring revision, stale attempt,
+        incomplete execution and unexpected skips independently; preserve a complete positive.
       decision: specs/222-smaller-0-7-candidate-has-bounded-qualification/spec.md US4
     - path: tests/test_release_identity.py
       status: existing
