@@ -2,8 +2,13 @@
 
 ## Source and architecture
 
-Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`c26e98fb9340945a6326f8cb003fc5f75ccab744`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+Rechecked cited source and line anchors on integration candidate
+`83b3a71320ef7d65e19f076187229cb17a70ef53` (PR697, pending protected
+acceptance), after US4 planning was accepted through PR696 at
+`7a60c0c81d88a1d601b52bd265f5b2d7a0b21d29`. This later revision is a
+review input, not a claim of protected acceptance or dispatch readiness.
+The previous accepted-source review used `c26e98fb9340945a6326f8cb003fc5f75ccab744`;
+the original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/roadmap/models.py:351` — `_parse_frontmatter`. Reuse only its inspected responsibility.
@@ -130,14 +135,14 @@ not US3 completion evidence.
 The driver seams below are refreshed to accepted US3 for successor planning;
 the accepted US1-US3 contracts and historical evidence remain unchanged:
 
-- `scripts/ci_evidence/compare_validator.py:509` — `_stage` creates isolated source/corpus/store inputs; preserve its nested-output exclusion and exact baseline source substitution.
-- `scripts/ci_evidence/compare_validator.py:557` — `_corpus` freshly enumerates and validates requested membership.
-- `scripts/ci_evidence/compare_validator.py:588` — `_input_manifest` binds member and source identities.
-- `scripts/ci_evidence/compare_validator.py:692` — `_library_report_persistent` uses the invocation-owned side process; US4 preserves it without edits.
-- `scripts/ci_evidence/compare_validator.py:707` — `_cli_validation` executes the real CLI per side/member; keep that independent execution.
-- `scripts/ci_evidence/compare_validator.py:892` — `_run_parity` compares ordered full-channel results and emits the existing evidence document.
+- `scripts/ci_evidence/compare_validator.py:519` — `_stage` creates isolated source/corpus/store inputs; preserve its nested-output exclusion and exact baseline source substitution.
+- `scripts/ci_evidence/compare_validator.py:567` — `_corpus` freshly enumerates and validates requested membership.
+- `scripts/ci_evidence/compare_validator.py:598` — `_input_manifest` binds member and source identities.
+- `scripts/ci_evidence/compare_validator.py:700` — `_library_report_persistent` uses the invocation-owned side process; US4 preserves it without edits.
+- `scripts/ci_evidence/compare_validator.py:715` — `_cli_validation` executes the real CLI per side/member; keep that independent execution.
+- `scripts/ci_evidence/compare_validator.py:897` — `_run_parity` compares ordered full-channel results and emits the existing evidence document.
 - `scripts/ci_evidence/compare_validator.py:143` — `pytest_runtest_logreport` emits genuine failed assertion text before a later timeout; preserve it and the serial plugin loading.
-- `scripts/ci_evidence/compare_validator.py:1529` — `_parse_args` owns the existing subcommands and declared CLI arguments; US4 does not alter it.
+- `scripts/ci_evidence/compare_validator.py:1531` — `_parse_args` owns the existing subcommands and declared CLI arguments; US4 does not alter it.
 
 Refactor only the execution boundary into bounded member batches. Keep one reference
 library process and one candidate library process per execution worker, alive only
@@ -211,11 +216,19 @@ worker boundary still precede execution; this approval changes none of US1-US3.
 At this revision the family is
 `tests/test_219_validator_parity.py:130` — `test_full_corpus_member`,
 parametrized by fresh `_members` enumeration. Its module-owned `corpus_run`
-fixture enters `scripts/ci_evidence/compare_validator.py:841` — `parity_session`;
+fixture enters `scripts/ci_evidence/compare_validator.py:846` — `parity_session`;
 each case calls `_ParityRun.compare`. Eight other test functions in that module,
 including the new nested-repeat control, remain routine. Do not carry the old
 draft's seven-function count or monolith name into a selector. Exact independently
 collected IDs, not a remembered member count, define this family.
+
+The later PR697 integration adds
+`test_parity_uses_the_same_current_declared_registry` with three ambient-registry
+parameters. There are now nine non-member test functions in this module; the
+eight-function count and timings below remain historical US3 observations.
+The new control is routine work under the existing admission-by-default rule.
+Preserve its actual independent library/CLI comparison and registry input hash;
+do not mark it extended with the full-corpus member family.
 
 Post-US3 timing refresh completed through the accepted 218 recorder at this exact
 revision: full collection, then two serial runs of all six candidate modules.
@@ -461,6 +474,7 @@ release action or protected-check activation is performed during fixture proof.
 - **Local and hosted deadlines are different**: preserve the 1800-second local pin, 60-minute hosted job policy and separately evaluate the queue's end-to-end 60-minute response allowance. Generic parity and profile subprocess helpers must not impose a private bound shorter than 1800 seconds: remove the literal 900-second cutoff and rely on the declared outer gate, or pass a declared bound of at least 1800 seconds. Short deadlines remain permitted only for the intentional readiness-armed hang controls. A faster local run does not cure a contradictory inner wall; exact-head hosted execution must complete under the declared policies.
 - **Pre-US3 timings are stale classification evidence**: remeasure the landed member family on one exact accepted US3 revision. The old monolith identifies where to look, not what to defer.
 - **A module marker moves cheap controls with the hotspot**: mark only the post-US3 full-corpus member family in `tests/test_219_validator_parity.py`; keep every other transport, nested-repeat, corruption, profile and phase control in routine admission.
+- **A registry is a current input, not frozen validator code**: the PR697 repair stages the same current declared registry independently for both sides and hashes it. Preserve `test_parity_uses_the_same_current_declared_registry`, including empty/malformed ambient-registry negatives, in routine admission. Its addition changes neither the corpus-member family nor US4's marker-only write authority.
 - **A blanket image marker silently defers tomorrow's test**: mark the four named image functions individually, not their module. Add a new unmarked function beside them and prove routine selection; inject a module-wide extended marker and require marker/policy-drift refusal. Only fresh parameters of an explicitly declared family inherit that family's classification.
 - **A linked worktree does not isolate Git refs**: the post-US3 Sol foundation audit reproduced concurrent baseline transports colliding on their shared private ref and unrelated ref changes tripping complete-ref equality. Use an independent Git object/ref store for matched measurements; do not run two baseline transports against one common store or claim this execution isolation fixes production concurrency. Preserve the refusal and never delete unrelated refs. Mechanism and retained controls: `/home/admin/ergane-ops/0.7/sol-gate-shared-refs-diagnosis.md`.
 - **A Git marker is not a repository** (memory 5added43-8239-4ca4-bfdb-ac7263359058): selector identity uses Git's actual top-level, commit and tree resolution; preserve valid linked-worktree gitfiles and refuse an invalid marker instead of accepting directory existence.
@@ -490,7 +504,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: c26e98fb9340945a6326f8cb003fc5f75ccab744
+reviewed_revision: 83b3a71320ef7d65e19f076187229cb17a70ef53
 stories:
   US1:
     tests:
@@ -677,7 +691,8 @@ stories:
       disposition: replace
       assertion: Add selection metadata only to the accepted US3 full-corpus member family after remeasurement;
         preserve every member identity, full-channel library/real-CLI assertion, worker bound, transport,
-        corruption, profile, phase-failure and cleanup control. Every non-hotspot control remains routine.
+        corruption, profile, phase-failure and cleanup control, including the current-registry parity
+        control added by PR697. Every non-hotspot control remains routine.
       decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md FR-008/FR-011
     - path: tests/test_218_profile_validator.py
       status: existing
