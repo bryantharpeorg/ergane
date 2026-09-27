@@ -136,3 +136,28 @@ authorize it. Complete judge input must fit without truncation.
 Independent judge, exact-head hosted check, native speculative merge-group proof
 and actual landing are separate acceptance requirements. No hosted pilot, release
 acceptance, US4 inclusion, routing change or workflow activation is claimed here.
+
+## Protected landing and attribution correction — 2026-09-27
+
+PR #690 merged at `2026-09-27T01:59:02Z`. Its landing commit
+`948542ec1f6b9385faac341388fe60cc23629f36` has the sole parent
+`7f265953023dfc009eecc5a6bb5086ffe0356258` and tree
+`d80ebf6994cc83205c48455e61616d52d544b6d0`, exactly matching reviewed head
+`ddb4e4be070cc97c7a40764c5f48ccb04e4da634`.
+
+The exact-head local gate passed 7,724 tests (57 skipped), and the unchanged
+gateway judge passed all four US3 scenarios with the complete, untruncated diff.
+GitHub head run `36283743339` and native merge-group run `36285366689` both
+completed successfully. The latter tested the actual landing commit above.
+
+That squash commit has a prose title and no `Rescue:` trailer. The supported
+`ergane spec landed` scan of `ergane-buildout` therefore reports US1 and US2,
+but not US3. This follow-up adds only this evidence paragraph and uses the
+existing story-attribution grammar. It records an already-reviewed landing;
+it does not rebuild US3, change production or test code, amend any acceptance
+criterion, rewrite the original commit, or attest the whole spec. The original
+recovery branch and all failed evidence remain preserved. The new attribution
+is not effective until this follow-up itself passes the protected merge queue.
+
+US4 remains a separate planning-only continuation. No US4 compilation,
+dispatch, model switch, worker refresh, pilot, or release acceptance is implied.
