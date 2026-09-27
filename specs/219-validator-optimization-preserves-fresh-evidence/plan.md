@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`5e80014fc6f7c5ef2b8dd707e965b1807a39ce7a`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`339c9dcd93b01a2edbf11b3f41072ec964584786`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/roadmap/models.py:351` — `_parse_frontmatter`. Reuse only its inspected responsibility.
@@ -127,16 +127,17 @@ the independently reviewed return. US1 remains accepted at
 `25e2b18a2e1a3b0de835f68101c0dfc37a742a6d`. These are predecessor inputs,
 not US3 completion evidence.
 
-The actual driver seams at that landing are:
+The driver seams below are refreshed to accepted US3 for successor planning;
+the accepted US1-US3 contracts and historical evidence remain unchanged:
 
-- `scripts/ci_evidence/compare_validator.py:424` — `_stage` creates isolated source/corpus/store inputs; preserve its nested-output exclusion and exact baseline source substitution.
-- `scripts/ci_evidence/compare_validator.py:471` — `_corpus` freshly enumerates and validates requested membership.
-- `scripts/ci_evidence/compare_validator.py:500` — `_input_manifest` binds member and source identities.
-- `scripts/ci_evidence/compare_validator.py:569` — `_library_report` currently starts one library subprocess per side/member; this is the bounded-reuse seam.
-- `scripts/ci_evidence/compare_validator.py:594` — `_cli_validation` executes the real CLI per side/member; keep that independent execution.
-- `scripts/ci_evidence/compare_validator.py:623` — `_run_parity` stages, compares ordered full-channel results and emits the existing evidence document.
-- `scripts/ci_evidence/compare_validator.py:58` — `pytest_runtest_logreport` emits genuine failed assertion text before a later timeout; preserve it and the serial plugin loading.
-- `scripts/ci_evidence/compare_validator.py:1244` — `_parse_args` owns the existing subcommands and declared CLI arguments; extend this parser rather than the obsolete shared-table sketch.
+- `scripts/ci_evidence/compare_validator.py:509` — `_stage` creates isolated source/corpus/store inputs; preserve its nested-output exclusion and exact baseline source substitution.
+- `scripts/ci_evidence/compare_validator.py:557` — `_corpus` freshly enumerates and validates requested membership.
+- `scripts/ci_evidence/compare_validator.py:588` — `_input_manifest` binds member and source identities.
+- `scripts/ci_evidence/compare_validator.py:692` — `_library_report_persistent` uses the invocation-owned side process; US4 preserves it without edits.
+- `scripts/ci_evidence/compare_validator.py:707` — `_cli_validation` executes the real CLI per side/member; keep that independent execution.
+- `scripts/ci_evidence/compare_validator.py:892` — `_run_parity` compares ordered full-channel results and emits the existing evidence document.
+- `scripts/ci_evidence/compare_validator.py:143` — `pytest_runtest_logreport` emits genuine failed assertion text before a later timeout; preserve it and the serial plugin loading.
+- `scripts/ci_evidence/compare_validator.py:1529` — `_parse_args` owns the existing subcommands and declared CLI arguments; US4 does not alter it.
 
 Refactor only the execution boundary into bounded member batches. Keep one reference
 library process and one candidate library process per execution worker, alive only
@@ -193,6 +194,245 @@ does not write either predecessor's evidence. Its original task slice stays new.
 preserved predecessor transport/phase controls, full-corpus comparisons and declared
 handoff/independent checks. No live service or worker is used for fixture validation.
 
+## US4: measured test lanes after accepted US3
+
+US3 was accepted at `339c9dcd93b01a2edbf11b3f41072ec964584786` after
+PR692's actual native landing, exact reviewed-tree equality and supported
+US1-US3 landed scan. The implementation landed through PR690; PR692 added only
+the missing story attribution evidence. The sole Operator's immutable receipt is
+`/home/admin/ergane-ops/0.7/219-pr692-landing-proof.json` (SHA-256
+`59254ca06f40c6abc6b2acf76df02e5e13c59579f4151fac746fcb61e27cc7ce`).
+The original detached US4 draft remains untouched; this separate planning copy
+starts on the actual accepted revision. It is not yet admitted or dispatchable.
+
+At this revision the family is
+`tests/test_219_validator_parity.py:130` — `test_full_corpus_member`,
+parametrized by fresh `_members` enumeration. Its module-owned `corpus_run`
+fixture enters `scripts/ci_evidence/compare_validator.py:841` — `parity_session`;
+each case calls `_ParityRun.compare`. Eight other test functions in that module,
+including the new nested-repeat control, remain routine. Do not carry the old
+draft's seven-function count or monolith name into a selector. Exact independently
+collected IDs, not a remembered member count, define this family.
+
+Post-US3 timing refresh completed through the accepted 218 recorder at this exact
+revision: full collection, then two serial runs of all six candidate modules.
+Both executions passed all 244 cases with zero skips or phase failures, in
+626.984 and 625.393 seconds. Their node inventories, declared identities, lock,
+tool versions and arguments match; tracked source and all Git refs stayed
+unchanged. Raw hashes, execution seals and every setup/call/teardown event were
+independently reconciled against both packets. Raw evidence remains under
+`/home/admin/ergane-ops/0.7/219-us4-post-us3-thrbfocb/`; the terminal index is
+`/home/admin/ergane-ops/0.7/219-us4-post-us3-timings.json`. The analysis is
+`/home/admin/ergane-ops/0.7/219-us4-post-us3-analysis.json` (SHA-256
+`403dfbf92b8d839830dc3628977533ad052b0a01c29232075cd412a7d0c03b05`).
+The two execution packet hashes are
+`a4ddbd29e808a8790e464180bb3380ebd1c1df932b350488bf55c9508e2d3565`
+and `9b6b1a3a4609ccfba9ca8115e358f5e1b39fa279569dba95790944734fd1c9e2`.
+
+Full collection observed 7,781 node IDs, not 7,781 executions. Its process exited
+zero, but the execution recorder correctly marks its packet `failed` without a
+seal because every execution phase is absent. Retain that distinction; do not
+turn collection into a passing execution packet. The recorder did not collect
+markers or a complete host-environment snapshot. These same-checkout local
+observations support family classification, not full-gate completion, a matched
+before/after speedup, hosted benefit or release qualification. Do not land this
+planning package until the current release-DAG audit and final validator report
+are complete; US4 admission and dispatch remain separate boundaries.
+
+Measured phase sums include setup, call and teardown, with fixture cost charged
+to the node where pytest actually reported it. In particular, keep the four
+image cases together so their shared build is not hidden. Counts below describe
+this observation only; the policy must enumerate fresh IDs rather than freezing
+the observed 209-member corpus size.
+
+| Family | Cases | Run 1 / run 2 seconds | Proposed owner, role and rationale | Complete-regression route |
+| --- | ---: | ---: | --- | --- |
+| 219 full-corpus members | 209 | 433.371 / 434.054 | 219-US4 marker policy; extended validator coverage, still the dominant measured family after US3 | Exact-candidate unfiltered regression; targeted validator changes |
+| 218 full profiler scenario | 1 | 37.919 / 37.690 | 219-US4 marker policy; extended profiling, separate from routine validator-triggered parity | Exact-candidate unfiltered regression; all-extended selection |
+| 089 real-corpus control | 1 | 12.157 / 12.156 | 219-US4 marker policy; extended validator corpus sweep, preserving every assertion | Exact-candidate unfiltered regression; targeted validator changes |
+| 102 real-corpus control | 1 | 24.556 / 24.734 | 219-US4 marker policy; extended validator corpus sweep, preserving every assertion | Exact-candidate unfiltered regression; targeted validator changes |
+| 133 real-corpus parity | 1 | 24.980 / 24.173 | 219-US4 marker policy; extended validator corpus sweep, preserving every assertion | Exact-candidate unfiltered regression; targeted validator changes |
+| Shared real-image family | 4 | 43.336 / 42.477 | 219-US4 marker policy; extended image coverage, preserving the shared build and runtime assertions | Exact-candidate unfiltered regression; targeted image changes |
+| Other 219 controls | 8 | 46.273 / 45.740 | Existing control owners; routine, retaining transport, corruption, nested-repeat and phase safeguards | Routine admission and every complete regression |
+| Other controls in 218/089/102/133 | 19 | 1.163 / 1.168 | Existing control owners; routine, retaining all focused validator/profiler safeguards | Routine admission and every complete regression |
+
+This is a separate post-US3 planning patch. Do not add it to the compiled
+September 26 US3-only continuation: the compiler retains a blocked successor as
+part of the same epic even when `depends_on_merged` prevents early execution.
+Start implementation only from the exact accepted US3 landing, refresh this
+record against that revision and derive a delta that selects only US4. US4 uses a
+merge edge because its policy must inspect the member cases and execution
+interface US3 actually lands rather than the monolithic pre-US3 test shape.
+
+The September 26 inventory is a lead, not classification proof. At accepted US2,
+7,540 collected outcomes included a roughly 552-second full-corpus parity case;
+all eight 219 parity tests together occupied about 578 seconds of a roughly
+1,253-second run. The profiler scenario took about 131 seconds, the three legacy
+real-corpus controls about 62 seconds after optimization, and the four image tests
+shared a roughly 56-second real build. US3 deliberately changes the first shape,
+so repeat same-revision collection and timings after US3. A member family made
+cheap enough by US3 stays in routine admission. The detector's intentional real
+timeout remains routine admission and becomes separate optimization work; its
+sixty-second wait is not a reason to hide that coverage.
+
+Define three selection roles without changing test behavior:
+
+- `extended_regression` names deterministic work omitted from the future routine
+  PR selector but retained by exact-candidate complete regression.
+- `validator_corpus` and `container_image` are category markers on the applicable
+  extended cases. They allow targeted qualification for declared changed paths;
+  neither category is a separate coverage tier. An extended case without either
+  category, including the full profiler, runs on schedule and release and when
+  the policy selects all extended work.
+- Existing `live_*` markers remain environment-gated and independently reported.
+  They are not reclassified as deterministic extended work.
+
+The role inventory partitions the complete collection into disjoint routine
+deterministic, extended deterministic and live sets. Execution envelopes are
+larger than roles: the ordinary command `uv run pytest -q -m "not
+extended_regression"` selects `routine + live`, so the existing hook can report
+the live skips; a targeted envelope adds the selected validator or image subset;
+the complete envelope selects `routine + all extended + live`. The verifier must
+compare results with the declared envelope, never confuse the collected live
+skips with routine role membership, and refuse any other node. Targeted marker
+expressions are `extended_regression and validator_corpus` and
+`extended_regression and container_image`. Exact release, scheduled and manual
+regression uses unfiltered `uv run pytest -q` plus reporting options. Counting
+node identities cannot substitute for executing them.
+
+These repeated post-US3 measurements support the following bounded extended
+classification proposal; it remains inert until US4 implements and proves it:
+
+- the independently collected full-corpus member-parity family that replaces
+  `test_scenario_1_full_corpus_repeats_without_mutation`, marked at the function/
+  member-family boundary rather than marking all of
+  `tests/test_219_validator_parity.py`;
+- `tests/test_218_profile_validator.py::test_scenario_1_profile_names_named_work_and_actual_identity`,
+  marked `extended_regression` only so routine validator changes do not add its
+  full profile automatically;
+- `tests/test_089_validate_checks_fixes.py::test_validate_fixes_less_specs_in_real_corpus_unchanged`,
+  `tests/test_102_unprovable_criteria.py::test_the_real_corpus_verdict_is_unchanged`
+  and `tests/test_133_us4_corpus_parity.py::test_both_faces_agree_over_every_corpus_spec`;
+- all four cases in `tests/test_container_image_builds.py`, which retain their
+  shared real-image build fixture and assertions.
+
+Keep every other 219 parity control in routine admission: they prove report
+channels, corruptions, transport, configuration exclusion, matched profiles and
+phase-failure retention at a small fraction of the monolith's measured cost.
+Every test not explicitly classified above, including a newly collected test,
+defaults to routine admission. Removal from routine admission therefore requires
+a named family, owner, post-US3 duration evidence, reason and complete-regression
+route in the committed policy.
+
+Apply extended/category markers at the named function boundary in every listed
+module, including each of the four image functions; never use a blanket module
+marker. A newly added ordinary test beside an image or corpus control must
+remain routine. Fresh parameters of the explicitly declared full-corpus member
+function are members of that known family, not an excuse to freeze today's
+member IDs. An undeclared extended marker or blanket marker is policy drift and
+must refuse, not silently make a new test extended. Prove both the newly added
+unmarked-test positive and the blanket-marker negative with independent
+collection and the real marker selector.
+
+Implement `scripts/ci_evidence/test_lanes.py` with three deterministic commands:
+`inventory --repo PATH --output FILE`, `select --repo PATH --event-json FILE
+--base SHA --head SHA --output FILE`, and `verify --repo PATH --inventory FILE
+--results FILE --junit FILE --summary FILE --status FILE --revision SHA
+--policy-digest DIGEST --run-id ID --run-attempt N --output FILE`. Inventory
+records exact node identity, role, expected skip contract, candidate commit/tree,
+collection hash and policy digest. Selection first verifies the repository's
+checked-out commit/tree is the declared head and that both base and head commits
+are locally available, then emits fixed JSON booleans and named families rather
+than shell expressions. It always selects routine admission and adds validator
+or image qualification only for the paths declared in
+`scripts/ci_evidence/test-lanes.json`. Accepted 221 must fetch or otherwise
+provide both exact revisions; it cannot rely on a default shallow checkout.
+Missing, ambiguous or unavailable base/head identity, an unknown path class,
+policy drift or malformed event data selects every extended family. A change to
+the policy, selector, marker registration, regression workflow, dependency lock
+or an uncategorized extended test also selects all extended work.
+
+The same module exposes a pytest recorder loaded with `-p
+scripts.ci_evidence.test_lanes` and `--test-lanes-results FILE`. It writes exact
+raw node IDs, phase/outcome, duration, skip reason and session exit status to a
+closed JSON result packet. The workflow also requests explicit JUnit XML,
+captures combined terminal output and saves the real pytest status before the
+step exits. `verify` runs even after pytest failure, recomputes repository HEAD,
+tree and policy digest, binds inventory, result packet, JUnit, summary, status,
+workflow revision/run/attempt and output hashes, and is the final job verdict.
+It refuses zero, missing, duplicate, foreign or stale results; disagreement
+between any identity source; an incomplete terminal summary; a nonzero status;
+and any skip absent from the committed node/reason/environment expectation.
+Existing live-tier non-execution is classified and reported separately from
+deterministic expected skips; neither can silently absorb a new skip. Standard
+JUnit alone is never treated as exact node or revision proof.
+
+Add `.github/workflows/regression.yml` as a non-mutating reusable workflow with
+`workflow_call`, scheduled and manual entry points. It checks out one exact SHA,
+installs the lock, inventories the suite, and runs unfiltered `uv run pytest -q`
+with the recorder and `--junitxml`. A failure-tolerant capture step writes the
+raw status and summary; an `if: always()` verifier produces the final result. A
+second `if: always()` step uploads the raw inputs, verified packet and SHA-256
+manifest with a declared retention period so 222 can consume the same evidence.
+The workflow grants only `contents: read`. The file must not contain the word that
+`tests/test_release_path.py::test_no_workflow_can_publish_on_branch_pr_or_merge_group`
+uses to identify release-capable workflows, even in comments. Extend the existing
+tag-only `.github/workflows/release.yml` with a reusable-regression prerequisite on
+the same tag commit. `build-and-publish` directly needs that job; the existing
+`publish-github-release` direct dependency on `build-and-publish` remains intact
+and is therefore transitively gated. This preserves the existing release-path
+assertion while ensuring both external actions follow successful regression. The
+change creates no branch, pull-request or merge-group trigger and grants no
+release authority by itself.
+
+Do not edit `.github/workflows/test.yml`,
+`tests/test_185_required_ci_headroom.py`, `.github/workflows/test-release.yml`,
+`scripts/ci_evidence/compare_validator.py`, `tests/test_219_corpus_batches.py`,
+`ergane.yaml` or `docs/decisions.md`. The active required workflow remains owned
+by 220/221; accepted 221 later consumes this selector for the protected routine
+lane, and accepted 222 consumes the exact-candidate regression result. Do not
+delete tests, change assertions, add software dependencies, repair the detector,
+consolidate heartbeat controls or mutate rulesets and live services in this story.
+
+This post-US3 planning copy is not admitted or dispatchable. Before the
+separate planning patch can be considered for landing, the Operator must
+regenerate the release package and DAG, append rather than rewrite the retained
+scope history, and reconcile the 221 activation and 222 exact-candidate contracts
+with this lane policy. The affected planning sources are
+`docs/ci-concurrency-refinement-2026-09-26/README.md`, the shared Q07 contracts
+and decision proposals, and the release package/DAG JSON and Markdown. Their
+counts, trio hashes, validator output and schedule matrices must come from the
+actual accepted US3 state; none is guessed or hand-patched. Retain the approved
+39-story admission separately from the proposed 40-story planning selection;
+neither regenerated schedules nor passing validators adopt that extra story.
+As a cross-check only, adding US4 after US3 acceptance should yield 40 stories,
+154 scenarios and 232 tasks, with 27 accepted and 13 remaining; fresh derivation
+is authoritative. 221 and 222 need semantic contract amendments but their whole-
+219/transitive edges already order them, 220 needs no new prerequisite, and the
+dated US3-only continuation remains immutable provenance.
+
+**Writes**: `pyproject.toml`, `scripts/ci_evidence/test_lanes.py`,
+`scripts/ci_evidence/test-lanes.json`, `docs/ci/test-strategy.md`,
+`.github/workflows/regression.yml`, `.github/workflows/release.yml`,
+`tests/test_219_test_lanes.py`, the six listed marker-bearing test modules, and
+`specs/219-validator-optimization-preserves-fresh-evidence/artifacts/us4-evidence.md`.
+The parity module write is ordered after US3 by the merge edge and changes only
+selection metadata around the landed member family.
+
+**Sizing**: estimate 36–56 KiB implementation/tests plus at most 8 KiB compact
+evidence. This is one medium-large story because the policy, selector, reusable
+workflow and release dependency must agree atomically. Split before dispatch if
+the assembled change exceeds 64 KiB or if preserving the existing controls would
+otherwise be traded for size.
+
+**Development checks**: `uv run pytest -q tests/test_219_test_lanes.py
+tests/test_release_path.py`; collect and compare default, routine, each targeted
+family and complete selections; then run the complete declared handoff gate. The
+evidence names the exact post-US3 SHA, commands, policy/inventory hashes, node
+unions, outcomes, durations, declared deterministic skips and expected live
+skips. No scheduled workflow,
+release action or protected-check activation is performed during fixture proof.
+
 ## Named traps and independent review
 
 - **A single giant case defeats sharding**: prove fresh independently isolated member cases and their exact union; four jobs cannot divide an indivisible twenty-minute test.
@@ -213,6 +453,18 @@ handoff/independent checks. No live service or worker is used for fixture valida
 - **US2 evidence reports the run it measured**: derive corpus membership/count and source identities from retained raw results. The rejected summary claimed 206 members while its six profile observations recorded 207; do not hardcode either count or copy that summary into the retry. Record actual execution revisions, source hashes and commands; if sandbox and returned Git identities differ, explain their mapping and recheck the final returned source. Local profile or test success does not claim factory, hosted or landed qualification.
 - **A frozen baseline is an input, not ambient checkout history**: pin accepted pre-US1 revision `787ba8503855dca30a5b67c39feca463d0663666` and expected `factory/roadmap/models.py` SHA-256 `1f292162c04b200420dd0ff2ce0524d7f50f6ce9cc3b75ce3a233701e910003e`. Probe the independent target and declared baseline repository first. A one-commit shallow declared repository cannot ask its configured origin's default upload-pack for an unadvertised raw SHA; PR683 proved that fails even when the object is reachable from an advertised branch. Query `origin` by remote name with `git -C <declared-repository> ls-remote --symref origin HEAD`. Resolve the declared repository's config path with Git itself, without the implementation parsing or copying any config value. Initialize the disposable private bare relay and give only its `ls-remote`/`fetch` subprocesses a read-only view of that path via `GIT_CONFIG_GLOBAL`; use remote name `origin`, the advertised default ref, `--no-tags` and an empty `--refmap=` so no configured tracking ref appears. The relay's own local config remains authoritative for its bare identity and must contain no copied remote, URL-rewrite, HTTP-header or credential entry before or after. Verify the pinned commit and source hash in the relay, expose the pin under an ephemeral private transport ref, fetch that advertised relay ref into the declared repository, and use the now-advertised declared ref to fetch into the independent target. Delete both transport refs and the relay in a `finally` path. The declared repository's `.git/shallow` existence and bytes, object absence before the relay hop, refs, HEAD and worktree must remain untouched until it receives the advertised pinned ref; the origin is never mutated, and no private ref is pushed or survives. Construct the regression origin with an explicit named branch and symbolic default `HEAD`; never inherit that contract from the invoking checkout, which may be detached. In a separate control, give only the declared repository a local URL rewrite from an opaque authenticated-style origin URL to the fixture origin. The config-view relay fetch must work through remote name `origin`, while the same relay without that view must fail; neither output nor retained relay config may contain the opaque URL, rewrite or credential marker. Prove both shallow repositories initially lack the object, both receive the pinned commit and hash, and their before/after shallow bytes, ref sets and checked-out worktrees are identical with no private ref or relay left behind. Refuse if the default branch does not advertise or contain the pin, the hash differs, authentication/transport context is unavailable, config isolation fails, or cleanup cannot be proved. **Forbidden**: implementation-level reading or copying of credential-bearing config values; exposing the config path outside the relay environment or exposing its values in arguments, output or evidence; `--unshallow`, `--deepen`, `--depth`, writing/removing/reconstructing `.git/shallow`, or otherwise deepening the declared repository; inferring the baseline with `HEAD^` or `git log`; copying baseline source/corpus into the story; publishing a support ref; fetching tags; changing upload-pack configuration; or weakening the independent process/tree/store checks.
 - **Local and hosted deadlines are different**: preserve the 1800-second local pin, 60-minute hosted job policy and separately evaluate the queue's end-to-end 60-minute response allowance. Generic parity and profile subprocess helpers must not impose a private bound shorter than 1800 seconds: remove the literal 900-second cutoff and rely on the declared outer gate, or pass a declared bound of at least 1800 seconds. Short deadlines remain permitted only for the intentional readiness-armed hang controls. A faster local run does not cure a contradictory inner wall; exact-head hosted execution must complete under the declared policies.
+- **Pre-US3 timings are stale classification evidence**: remeasure the landed member family on one exact accepted US3 revision. The old monolith identifies where to look, not what to defer.
+- **A module marker moves cheap controls with the hotspot**: mark only the post-US3 full-corpus member family in `tests/test_219_validator_parity.py`; keep every other transport, nested-repeat, corruption, profile and phase control in routine admission.
+- **A blanket image marker silently defers tomorrow's test**: mark the four named image functions individually, not their module. Add a new unmarked function beside them and prove routine selection; inject a module-wide extended marker and require marker/policy-drift refusal. Only fresh parameters of an explicitly declared family inherit that family's classification.
+- **A linked worktree does not isolate Git refs**: the post-US3 Sol foundation audit reproduced concurrent baseline transports colliding on their shared private ref and unrelated ref changes tripping complete-ref equality. Use an independent Git object/ref store for matched measurements; do not run two baseline transports against one common store or claim this execution isolation fixes production concurrency. Preserve the refusal and never delete unrelated refs. Mechanism and retained controls: `/home/admin/ergane-ops/0.7/sol-gate-shared-refs-diagnosis.md`.
+- **A Git marker is not a repository** (memory 5added43-8239-4ca4-bfdb-ac7263359058): selector identity uses Git's actual top-level, commit and tree resolution; preserve valid linked-worktree gitfiles and refuse an invalid marker instead of accepting directory existence.
+- **Unclassified means routine**: an unknown test, marker or path cannot disappear into neither lane. Default new deterministic tests to routine admission and default ambiguous routing to every extended family.
+- **Collection is not execution**: exact node counts and set equality do not prove outcomes. Complete regression verifies the same-revision JUnit identities, terminal outcomes, expected live skips and exit status.
+- **The extended selector is not the release gate**: `-m extended_regression` omits routine tests. Exact-candidate qualification runs unfiltered `uv run pytest -q` and proves routine plus extended work together.
+- **Hosted and internal parallelism must not multiply**: category selection does not change US3's execution contract. One hosted partition still selects one internal worker; standalone one-to-four worker behavior remains intact.
+- **Workflow ownership is already ordered elsewhere**: US4 adds the inert selector and reusable complete-regression route but does not edit `.github/workflows/test.yml`; 220 and 221 retain their declared activation ownership.
+- **Release-workflow scanning is lexical**: the release-path control treats any workflow containing its release verb as capable of that action. Keep that word entirely out of the scheduled/manual regression workflow, including comments and step names.
+- **A planned successor is not an authorized dispatch**: keep this patch separate from the US3-only continuation. After US3 acceptance, refresh identities and derive US4 alone; planning neither compiles nor starts it.
 - **Planning readiness is not admission**: branch-local ready frontmatter does not authorize the shared roadmap, pilot, worker refresh or release action.
 - **Future observations cannot be pre-PR criteria**: commit bounded local tests/evidence now; the Operator collects genuine hosted/landing proof after return.
 - **Four workers can accidentally become five**: the user clarified four per workflow run; collection, serial control and aggregate phases must not overlap the four-worker phase. Multiple runs are not a repository-wide quota claim.
@@ -232,7 +484,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad
+reviewed_revision: 339c9dcd93b01a2edbf11b3f41072ec964584786
 stories:
   US1:
     tests:
@@ -399,6 +651,117 @@ stories:
     - tests/test_219_validator_parity.py
     - tests/test_219_corpus_batches.py
     - specs/219-validator-optimization-preserves-fresh-evidence/artifacts/us3-evidence.md
+    shared_writes: []
+    open_questions: []
+  US4:
+    tests:
+    - path: tests/test_219_test_lanes.py
+      status: new
+      disposition: add
+      assertion: Independently collect disjoint routine, extended and live roles and prove each execution
+        envelope, admission-by-default, exact marker policy and post-US3 member preservation. Refuse missing,
+        duplicate, foreign, stale, zero-test, newly skipped or failed recorder evidence and any mismatch among
+        repository commit/tree, policy digest, result packet, supplemental JUnit, terminal/status evidence and
+        workflow run attempt. Prove explicit-repository changed-path routing, fail-closed ambiguous identity,
+        retained hashed evidence, a same-revision reusable complete-regression workflow and the tag-only
+        release prerequisite without activating required PR checks.
+      decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md FR-008/FR-009/FR-010/FR-012/FR-013/FR-014
+    - path: tests/test_219_validator_parity.py
+      status: existing
+      disposition: replace
+      assertion: Add selection metadata only to the accepted US3 full-corpus member family after remeasurement;
+        preserve every member identity, full-channel library/real-CLI assertion, worker bound, transport,
+        corruption, profile, phase-failure and cleanup control. Every non-hotspot control remains routine.
+      decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md FR-008/FR-011
+    - path: tests/test_218_profile_validator.py
+      status: existing
+      disposition: replace
+      assertion: Mark only test_scenario_1_profile_names_named_work_and_actual_identity as uncategorized
+        extended regression after post-US3 timing; preserve its profiling, identity and evidence assertions,
+        route its own or policy changes to all extended work and leave the other three scenarios routine.
+      decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md FR-009/FR-011
+    - path: tests/test_089_validate_checks_fixes.py
+      status: existing
+      disposition: replace
+      assertion: Mark only test_validate_fixes_less_specs_in_real_corpus_unchanged as validator-corpus
+        extended regression; preserve its complete real-corpus verdict and every other test's routine selection.
+      decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md FR-009/FR-011
+    - path: tests/test_102_unprovable_criteria.py
+      status: existing
+      disposition: replace
+      assertion: Mark only test_the_real_corpus_verdict_is_unchanged as validator-corpus extended regression;
+        preserve its corpus result and all focused admission/refusal controls in routine selection.
+      decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md FR-009/FR-011
+    - path: tests/test_133_us4_corpus_parity.py
+      status: existing
+      disposition: replace
+      assertion: Mark only test_both_faces_agree_over_every_corpus_spec as validator-corpus extended regression;
+        preserve every report channel and keep corruption, fresh-enumeration and in-process CLI controls routine.
+      decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md FR-009/FR-011
+    - path: tests/test_container_image_builds.py
+      status: existing
+      disposition: replace
+      assertion: Classify all four real-image cases together as container-image extended regression while
+        preserving the shared build fixture, confinement UID, writable home and installed-CLI assertions.
+        Mark named functions individually so a new ordinary test in the same module remains routine;
+        blanket module markers and undeclared extended families are refused as policy drift.
+      decision: specs/219-validator-optimization-preserves-fresh-evidence/spec.md FR-009/FR-011
+    - path: tests/test_219_corpus_batches.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve exact fresh member union, full-channel serial/parallel equivalence, side/invocation
+        isolation, missing/duplicate/failed/foreign result refusal, one hosted worker, standalone 1..4 bounds,
+        launch accounting, phase failures and cleanup. This module remains routine and is not edited.
+      decision: Accepted 219-US3; spec.md FR-008/FR-011
+    - path: tests/test_219_validator_freshness.py
+      status: existing
+      disposition: preserve
+      assertion: Same-size/mtime changes, added/removed/renamed corpus entries, monkeypatched readers,
+        mutable results and concurrent roots still prove fresh isolated validation. No marker or code edits.
+      decision: Accepted 219-US1; spec.md FR-008
+    - path: tests/test_release_path.py
+      status: existing
+      disposition: preserve
+      assertion: Ordinary branch/PR/merge-group workflows cannot publish; tag/version and package checks,
+        protected dependency relationships and dry-run no-publication assertions remain unchanged.
+      decision: Existing release contract; spec.md FR-014 adds only the regression prerequisite
+    preserved_behavior:
+    - US1-US3 criteria, accepted evidence, execution semantics and story identities remain immutable; US4 starts
+      only from the accepted US3 landing and refreshes this record against that revision before dispatch.
+    - Marker edits change selection metadata only. No listed assertion, fixture, corpus member, worker limit,
+      expected skip, test body or terminal outcome is deleted, sampled, rewritten, skipped or xfailed.
+    - The local serial gate and active required workflow remain unchanged. Complete scheduled, manual and tag
+      regression runs the full deterministic suite on one exact revision and reports declared deterministic
+      skip conditions plus existing live-tier skips without accepting an unclassified skip.
+    - The release workflow remains operator-tag-only; successful regression supplies evidence and no release,
+      workflow activation, ruleset mutation or external action authority.
+    checks:
+      development:
+      - uv run pytest -q tests/test_219_test_lanes.py tests/test_release_path.py
+      - uv run pytest -q --collect-only
+      - uv run pytest -q -m "not extended_regression" --collect-only
+      - uv run pytest -q -m "extended_regression and validator_corpus" --collect-only
+      - uv run pytest -q -m "extended_regression and container_image" --collect-only
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - Sole Operator verifies the accepted US3 landing, refreshes post-US3 timings and derives a US4-only delta;
+        accepted 221 activates routine admission and accepted 222 consumes exact-candidate regression evidence.
+    writes:
+    - pyproject.toml
+    - scripts/ci_evidence/test_lanes.py
+    - scripts/ci_evidence/test-lanes.json
+    - docs/ci/test-strategy.md
+    - .github/workflows/regression.yml
+    - .github/workflows/release.yml
+    - tests/test_219_test_lanes.py
+    - tests/test_219_validator_parity.py
+    - tests/test_218_profile_validator.py
+    - tests/test_089_validate_checks_fixes.py
+    - tests/test_102_unprovable_criteria.py
+    - tests/test_133_us4_corpus_parity.py
+    - tests/test_container_image_builds.py
+    - specs/219-validator-optimization-preserves-fresh-evidence/artifacts/us4-evidence.md
     shared_writes: []
     open_questions: []
 ```

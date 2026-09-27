@@ -11,7 +11,7 @@
 
 ## Phase 2: User Story 2 - A protected activation and rollback change can be reviewed without executing it
 
-- [ ] T007 [US2-S1] Add a failing test in `tests/test_221_activation_patch.py` for scenario 1: an inert hash-bound patch makes test collect and aggregate complete PR/merge-group execution while both push branches retain full serial verification and no live file or rule is changed.
+- [ ] T007 [US2-S1] Add a failing test in `tests/test_221_activation_patch.py` for scenario 1: an inert hash-bound patch consumes accepted 219-US4 selection and independently proves the exact routine-plus-live and targeted PR/merge-group envelope, policy-bound deselections and fallback to all extended work on ambiguous identity or routing. Prove exact event checkout/base/head availability, default routine inclusion for new tests and refusal of post-filtered or foreign inventories. Both push branches retain full serial verification; no live file or rule changes.
 - [ ] T008 [US2-S2] Add a failing test in `tests/test_221_activation_patch.py` for scenario 2: the change is not execution-authorized, drift refuses and the current serial gate remains the retained configuration.
 - [ ] T009 [US2-S3] Add a failing test in `tests/test_221_activation_patch.py` for scenario 3: test cannot report success from skipped/cancelled/missing work, all four workers finish before aggregation, and no PR cancellation rule can cancel a current merge-group run.
 - [ ] T010 [US2-S4] Add a failing test in `tests/test_221_activation_patch.py` for scenario 4: the exact prior protected serial workflow and its policy assertions are restored without changing required context, merge queue, local gate or publication workflows.

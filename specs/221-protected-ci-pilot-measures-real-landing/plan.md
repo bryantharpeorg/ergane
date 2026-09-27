@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`b1081f20b832cfbc5a46824c31aba7fd53330846`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`339c9dcd93b01a2edbf11b3f41072ec964584786`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/roadmap/models.py:712` — `compute_readiness`. Reuse only its inspected responsibility.
@@ -52,6 +52,34 @@ Match same workload, prerequisites, standard runner class/image and timing bound
 **Development checks**: `uv run pytest -q tests/test_221_pilot_decision.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
 ## US2: approach, ownership and checks
+
+The separate post-US3 planning continuation assigns test-cadence policy to
+219-US4, not this story. Its accepted selector and exact-node inventory are
+prerequisites through the existing whole-219 landing edge. Reinspect those
+landed APIs before dispatch: they are currently proposed outputs, not available
+interfaces. US2 consumes the fixed selector result; it does not choose families,
+change markers or replace the accepted policy.
+
+For each PR or native merge-group event, retain the actual speculative checkout
+commit/tree and the PR source head separately. Provide locally resolvable exact
+base/head revisions to the selector and bind event, policy and run attempt.
+Routine plus expected live-tier reporting is unconditional. Add the selected
+validator/image families; missing or ambiguous identity, unknown paths or stale
+policy selects all extended work. Use fixed, validated arguments, not shell code
+from evidence. Freshly collect with the selected policy through accepted 220;
+prove selected IDs equal the independently computed envelope and deselected IDs
+equal its exact complement in the complete collection. Never post-filter a sealed
+inventory or treat omitted nodes as completed. Preserve marker, skip/xfail and
+configuration bindings. Recheck 220's actual collector interface at its landing;
+its current recovery code is a lead, not a usable accepted API.
+
+The generic 220 partition/worker/aggregate contract remains exact execution of
+its declared selection, while 221 supplies and checks the lane-policy boundary.
+No 220 prerequisite on unfinished 219 is introduced. Qualify both the complete
+selection and each routine/targeted envelope against their matched serial
+controls before activation. The local gate and both push branches remain
+unfiltered. Exact-candidate complete regression is additionally mandatory for
+222 qualification; an admission result cannot substitute for it.
 
 The future activation workflow uses serial push test; PR/merge-group path uses collect -> workers (<=4) -> test aggregate, with event guards and explicit always() result checks. Job test may contain guarded serial/aggregate steps or an equivalent single-context structure, but tests must prove exactly one unambiguous required context on each event. Make shadow and active worker paths mutually exclusive even if the old opt-in variable remains enabled. Keep collector outside the worker envelope and include its setup in the 60-minute native-queue response bound. Do not modify .github/workflows/test.yml in this story: write only an inert template and patch generator plus tests against disposable copies. Generate an accompanying policy patch replacing the shadow-stage assertion with the accepted active-stage complete-execution assertion; preserve deadline/trigger/failure negative controls. Output exact hashes and a reversible normal protected rollback; no bypass command or automatic application.
 
@@ -105,7 +133,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: b1081f20b832cfbc5a46824c31aba7fd53330846
+reviewed_revision: 339c9dcd93b01a2edbf11b3f41072ec964584786
 stories:
   US1:
     tests:
@@ -165,8 +193,11 @@ stories:
     - path: tests/test_221_activation_patch.py
       status: new
       disposition: add
-      assertion: Generate inert activation/rollback patches from pinned workflow bytes; apply only in
-        disposable test copies and inspect required-context behavior for all event types.
+      assertion: Generate inert activation/rollback patches from pinned workflow and accepted 219-US4
+        policy bytes; apply only in disposable copies. Independently prove complete routine-plus-live
+        and targeted envelopes, exact policy-bound deselections, new-test routine inclusion and all-extended
+        fallback on ambiguous event/revision/path identity; reject post-filtered and foreign inventories.
+        Preserve one required context, full serial pushes/local gate, exact inverse rollback and no live writes.
       decision: specs/221-protected-ci-pilot-measures-real-landing/spec.md US2
     - path: tests/test_184_declared_release_headroom.py
       status: existing

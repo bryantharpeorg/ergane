@@ -127,3 +127,45 @@ runtime settings are unchanged by this planning patch. The Operator checkpoint a
 private progress ledger separately record the actual US2 acceptance and ownership;
 only protected planning landing admits US3 to the accepted source. Separate pilot,
 retention, service and release authority boundaries remain intact.
+
+## Post-US3 US4 planning proposal
+
+The preceding sections record the dated US3-only adoption and remain historical
+provenance. US3 has since been accepted at
+`339c9dcd93b01a2edbf11b3f41072ec964584786`; the live ledger now records 27 of the
+approved 39 stories. The separate original US4 draft remains untouched.
+
+Under the user's deferred planning instruction, the Operator repeated exact-
+revision collection and two serial six-module timing runs, reconciled the 219
+selector with 221 activation preparation and 222 complete-regression consumption,
+and regenerated a **proposed**, not admitted, 40-story DAG. Fresh counts are 154
+scenarios and 232 tasks, with 27 accepted and 13 proposed remaining stories. The
+2-by-2 model is 22 complete-history rounds and nine remaining rounds; it is not
+an ETA. The 39-story admission and all earlier scope/deferred history survive.
+
+Both timing executions passed all 244 cases; raw seals, phase events, artifacts,
+identity and unchanged source/refs were checked independently. The exact 209-
+member corpus family took 433.371/434.054 seconds while the eight other parity
+controls took 46.273/45.740 seconds and stay routine. The full-profile, three
+legacy real-corpus and shared-image families have their measured rationale in
+the 219 plan. The full collection of 7,781 IDs is collection evidence only, with
+the execution recorder's failed/unsealed non-execution state retained. Nothing
+here establishes a full gate, hosted benefit or a release result.
+
+All 12 real validators and all 12 schedule variants pass their applicable
+structural checks; accepted 223's six historical anchor advisories and explicit
+semantic-review/legacy-absence skips remain. The actual task-path audit has no
+unordered overlap; 221-US1/US2 are disjoint, 220/222 decision-log writers stay
+ordered, and the new 219-US4 metadata write follows US3's merge edge. Full
+evidence is referenced from the separate proposed release DAG.
+
+No source code, test behavior, active workflow, scope admission, runtime route or
+worker changes accompany this planning proposal. The US4-only planning derivation
+report proves exactly T019–T024 against actual accepted US1-US3 facts, with their
+fingerprints and task slices unchanged. It emits no execution graph or dispatch
+input. Final review added function-level image markers and a blanket-marker
+negative control to preserve admission-by-default. Reconciliation of PR694's
+accepted 128KiB amendment and any intervening landing remains required. 219
+attestation and therefore 224 remain held pending the US4 boundary. Sol trial
+activation, concurrent dispatch, hosted pilot/retention and release actions keep
+their existing independent holds and approval requirements.

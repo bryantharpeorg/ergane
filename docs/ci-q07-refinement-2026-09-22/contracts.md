@@ -11,6 +11,9 @@ Its source hash is recorded in this package's provenance evidence.
 
 218 owns evidence schemas, serial recording, imports/accounting and profiling.
 219 owns measured validator optimization and independent semantic comparison.
+The separate post-US3 planning continuation proposes 219-US4's measured test-lane
+policy and exact-candidate complete-regression prerequisite. Its implementation
+must follow actual accepted US3; planning is not scope admission or dispatch.
 220 owns partitioning, worker/aggregate correctness and opt-in shadow workflow.
 221 owns pilot evaluation, inert activation/rollback preparation and containment.
 222 owns the smaller-candidate manifest, bounded qualification and final report.
@@ -58,6 +61,7 @@ and PyYAML suffice. Do not add a generic service, database or scheduler.
 | 218-US2 | `delivery --cohort FILE --inputs DIR --output DIR` | Frozen exported local/forge pages; normalized delivery and cost JSON plus readable summary. |
 | 218-US3 | `profile_validator --target PATH --specs-root PATH --output DIR` | Enumerated corpus; cProfile, read/parse counts and reproducibility summary. |
 | 219-US2 | `compare_validator --reference PATH --candidate PATH --corpus PATH --output DIR` | Separate processes and identical corpus overlay, independent full-channel comparisons. |
+| 219-US4 | `test_lanes inventory/select/verify --repo PATH ...` | Fresh complete role inventory, event/revision-bound fixed selection, and exact-candidate complete-regression verification; detailed proposed flags are in the 219 plan and actual landed interfaces must be rechecked. |
 | 220-US1 | `partition --inventory FILE --timings FILE --groups FILE --output FILE` | Fresh complete inventory and timing/group policy; deterministic membership manifest. |
 | 220-US2 | `run_partition --manifest FILE --partition ID --identity FILE --output DIR` | Exact assignment; phase evidence and terminal status. |
 | 220-US3 | `aggregate --manifest FILE --expected-identity FILE --job-results FILE --inputs DIR --output DIR` | Independent expected identity/job conclusions; complete success or named refusal. |
@@ -158,7 +162,15 @@ until it finishes and all exact identities agree.
 
 CI-D's inert active template on PR/merge-group uses
 `collect -> partition[1..4] -> test`; pushes use the unchanged full serial
-`test`. The activation patch removes/disables shadow execution so the shadow and
+`test`. Under the separately proposed 219-US4 policy, the collector first proves
+the complete role inventory, then independently verifies the exact routine-plus-live
+and required targeted execution envelope and its permitted deselection complement.
+Fresh 220 collection binds that actual selection/configuration; never post-filter a
+sealed manifest or count omitted extended nodes as executed. Routine admission is
+unconditional; missing/ambiguous event or base/head identity, unknown path class or
+policy drift selects every extended family. The exact candidate checkout and both
+diff revisions must be locally available and checked independently of artifacts.
+The activation patch removes/disables shadow execution so the shadow and
 active worker paths cannot run together, even if the opt-in variable was left set. Every event has exactly one unambiguous required `test` check. Use
 `always()` at aggregation with explicit expected dependency statuses; absence,
 skip, failure, cancellation, timeout, upload/download or collector failure cannot
@@ -189,6 +201,18 @@ and a controlled combined-change failure seen only at the speculative merge.
 Keep coupled modules grouped; if one unavoidable group dominates time, report
 that limitation instead of weakening it. New modules are assigned or refused.
 All real hosted controls and artifact transfer need post-return qualification.
+
+Before 221 activation, repeat matched serial/partition correctness for the
+complete inventory and every routine/targeted envelope the policy can select.
+Complete deterministic regression remains unfiltered on the exact candidate;
+routine or targeted admission alone is not final qualification. The proposed
+219-US4 reusable/scheduled/manual route is read-only, not a required PR check;
+its tag-only prerequisite cannot grant publication authority. 222 consumes the
+accepted verifier and retained raw node/phase, terminal/exit, candidate/tree,
+policy and workflow-attempt evidence. Missing, failed, incomplete, newly skipped,
+stale or foreign evidence holds even when routine admission passed. Expected
+live-tier non-execution is reported separately. Existing full serial push and
+local gates remain unchanged.
 
 The queue ruleset currently allows 60 minutes for required response. Scheduling,
 collection, startup, execution, upload, download and aggregation all consume
@@ -329,7 +353,10 @@ accepted story/evidence identities, deferred capability claims, artifact hashes,
 lock and workflow policy. Relabeling a spec 0.8 does not remove its bytes. Require
 an explanation of every unaccepted candidate change; never attest it here.
 Final PASS requires exact final source/package/PR/native merge-group/full-push
-proof plus accepted retained CI. New candidate changes invalidate affected proof.
+proof plus accepted retained CI and the accepted 219-US4 complete-regression
+packet for that same final candidate. Routine/targeted admission does not replace
+that packet; recomputed identity, complete node/phase execution and expected-skip
+policy must agree with its raw status, terminal and retained hashes. New candidate changes invalidate affected proof.
 Require the exact active hosted workflow/policy, measured pilot with all three
 thresholds and explicit keep-active authority. Optimized serial, shadow-only,
 inert preparation, rollback or unavailable performance proof yields HOLD even
