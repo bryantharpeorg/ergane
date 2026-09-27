@@ -3,11 +3,11 @@
   "checked_revision": "d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad",
   "node_id_bound_review": {
     "approved_at": "2026-09-27T00:37:16Z",
-    "reviewed_revision": "7f265953023dfc009eecc5a6bb5086ffe0356258",
+    "reviewed_revision": "948542ec1f6b9385faac341388fe60cc23629f36",
     "scope": "220 per-node-ID UTF-8 bound only: 16384 to 131072 bytes. All other limits, story identities, dependencies, schedules and authorization boundaries remain unchanged.",
-    "operator_report": "/home/admin/ergane-ops/0.7/220-node-id-bound-review.json",
-    "operator_report_sha256": "6945251eb8a5ef81a579c1fd6463166325a347c217322d175098756cd706e4d4",
-    "validation": "All 12 selected trios pass actual validation and derivation; keyed node/dependency graphs and the other 11 trios are unchanged. Structural checks are not semantic or protected-landing approval."
+    "operator_report": "/home/admin/ergane-ops/0.7/220-node-id-bound-review-948542ec.json",
+    "operator_report_sha256": "25cecf130dccc57742d3e2432ea1894020199b7918eb77374235cd5a81b66f7f",
+    "validation": "220 passes actual validation. All 12 keyed node/dependency graphs and the other 11 trios are unchanged. Eleven validators pass; 219 retains nine stale-anchor refusals reproduced identically on the accepted baseline, held for its separate post-US3 planning reconciliation. Historical admission evidence below is not a fresh all-spec PASS. Structural checks are not semantic, readiness or protected-landing approval."
   },
   "planning_status": "admitted",
   "admission": {
@@ -954,7 +954,7 @@
       "tasks": 24,
       "trio_sha256": {
         "spec.md": "2a9ecf70e493dbebb70e277ad607378f706ff9e4eb09ad8dbccf0cc82b3c0f2a",
-        "plan.md": "f1aebca822aa7c96c34a7439a7c683aa56fdd5729f51028cdbbb21333b01b2bf",
+        "plan.md": "a9221004a172f7a0202e31ffb451415ac45b1944d550439e8128d59032ff6b44",
         "tasks.md": "74bbdc348e41da7bd7959efb72390f891ef21319ae7d3f1a8e45461e93706f7d"
       },
       "schedules": {
@@ -6516,7 +6516,7 @@
         "id": "220",
         "trio_sha256": {
           "spec.md": "2a9ecf70e493dbebb70e277ad607378f706ff9e4eb09ad8dbccf0cc82b3c0f2a",
-          "plan.md": "f1aebca822aa7c96c34a7439a7c683aa56fdd5729f51028cdbbb21333b01b2bf",
+          "plan.md": "a9221004a172f7a0202e31ffb451415ac45b1944d550439e8128d59032ff6b44",
           "tasks.md": "74bbdc348e41da7bd7959efb72390f891ef21319ae7d3f1a8e45461e93706f7d"
         },
         "validate": {

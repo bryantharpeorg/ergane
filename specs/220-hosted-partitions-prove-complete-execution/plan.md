@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`7f265953023dfc009eecc5a6bb5086ffe0356258`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+`948542ec1f6b9385faac341388fe60cc23629f36`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `tests/test_185_required_ci_headroom.py:49` — `_protected_workflow_surface`. Reuse only its inspected responsibility.
@@ -151,7 +151,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: 7f265953023dfc009eecc5a6bb5086ffe0356258
+reviewed_revision: 948542ec1f6b9385faac341388fe60cc23629f36
 stories:
   US1:
     tests:
