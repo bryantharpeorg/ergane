@@ -231,3 +231,53 @@ async def test_live_prior_writer_dies_before_recovery_reads_its_candidate(
         if process.returncode is None:
             process.kill()
         await process.wait()
+
+
+@pytest.mark.parametrize("interleave", [False, True])
+async def test_late_finalizer_preserves_a_new_delivery_marker(
+    bounded, factory_root, node_home, monkeypatch, interleave,
+):
+    """Interleave two workers at the real journal/launch-cleanup boundary."""
+    from factory.workgraph.builder_credentials import BoundedCredentialLifecycle
+    from factory.workgraph.builder_allowance import reserve_launch, read_allowance
+    from factory.workgraph.codex_credential import CodexCredentialOwner, CredentialCandidate
+    from tests.test_155_us3_codex_subscription import FAKE_AUTH_JSON
+    context, _, owner = bounded
+    candidate = node_home / ".codex/auth.json"
+    candidate.parent.mkdir(parents=True)
+    candidate.write_text(json.dumps(FAKE_AUTH_JSON))
+    first = BoundedCredentialLifecycle(factory_root, context, candidate)
+    reserve_launch(factory_root, context)
+    first.arm()
+    previous = first._current()
+    second_context = replace(context, session_id="concurrent-redelivery")
+    second = BoundedCredentialLifecycle(factory_root, second_context, candidate)
+    original = CodexCredentialOwner.finalize_intent
+    interleaved = False
+
+    async def committed_then_new_delivery(self, *args, **kwargs):
+        nonlocal interleaved
+        result = await original(self, *args, **kwargs)
+        if interleave and not interleaved:
+            interleaved = True
+            # Another worker replays the committed old journal intent before
+            # the first worker resumes cleanup, then arms its own new launch.
+            await second._finish(previous, termination="interrupted")
+            reserve_launch(factory_root, second_context)
+            second.arm()
+            assert second._current()["intent"] != previous["intent"]
+            assert second._current()["generation"] == 2
+        return result
+
+    monkeypatch.setattr(CodexCredentialOwner, "finalize_intent", committed_then_new_delivery)
+    result = await first.finish(CredentialCandidate(candidate, 1), termination="completed")
+    if interleave:
+        assert (owner / "builder-current.json").exists(), "late completion erased the new delivery marker"
+        assert second._current()["intent"] == second.intent
+        assert result.retained_ownership
+        assert len(read_allowance(factory_root, context.launch_allowance)["launches"]) == 2
+    else:
+        assert not (owner / "builder-current.json").exists()
+        assert not result.retained_ownership
+    assert [row["kind"] for row in journal(owner)] == ["intent", "committed"]
+    assert (owner / "active-lease.json").exists()

@@ -105,10 +105,17 @@ class BoundedCredentialLifecycle:
         if result.result.action != "commit":
             return replace(result, retained_ownership=True,
                            fence_error="bounded credential candidate quarantined; owner retained")
-        self.record.unlink()
-        parent = os.open(self.directory, os.O_DIRECTORY | os.O_RDONLY)
-        try:
-            os.fsync(parent)
-        finally:
-            os.close(parent)
+        # A redelivered worker may replay this committed journal intent and
+        # arm a newer launch before the old worker resumes here. Cleanup must
+        # compare the entire marker under the same lock used by arm/spawn.
+        with exclusive_lock(self.directory / "transaction", timeout_s=0):
+            validate_owner_binding(self.root, self.context)
+            if self._current() != value:
+                raise CredentialFenceFailure("bounded finalization was superseded; owner retained")
+            self.record.unlink()
+            parent = os.open(self.directory, os.O_DIRECTORY | os.O_RDONLY)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
         return result
