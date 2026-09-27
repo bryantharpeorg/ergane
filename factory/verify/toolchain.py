@@ -135,6 +135,12 @@ CODEX_RUNNER_VERSION = "0.153.4"
 
 CODEX_STANDALONE_VERSION = "0.154.0"
 
+# An operator-selected deployment may pin a standalone installation. These
+# declarations are host-side only; they are never forwarded to an agent.
+CODEX_EXECUTABLE_ENV = "ERGANE_CODEX_EXECUTABLE"
+CODEX_INSTALL_ROOT_ENV = "ERGANE_CODEX_INSTALL_ROOT"
+CODEX_DECLARED_VERSION_ENV = "ERGANE_CODEX_DECLARED_VERSION"
+
 #: Directories appended to `PATH` when searching, after it and in this order.
 #: `/bin` is not listed: on every host this factory targets it is a symlink to
 #: `/usr/bin`, and a duplicate would only lengthen the refusal message.
@@ -461,6 +467,36 @@ def _observe_codex_version(executable: Path) -> str:
             code="CODEX_STANDALONE_EXECUTABLE_UNREADABLE",
         )
     return match.group(1).lstrip("v")
+
+
+def declared_codex_toolchain(env: Mapping[str, str]) -> CodexToolchainLayout | None:
+    """Resolve a complete deployment declaration; absence preserves discovery.
+
+    A partial declaration must not silently select a different PATH binary.
+    Use canonical paths inside the mounted installation, not an external
+    launcher symlink whose destination is absent from the namespace.
+    """
+    names = (CODEX_EXECUTABLE_ENV, CODEX_INSTALL_ROOT_ENV, CODEX_DECLARED_VERSION_ENV)
+    if not any(name in env for name in names):
+        return None
+    missing = [name for name in names if not env.get(name, "").strip()]
+    if missing:
+        raise ToolchainLayoutError(
+            "codex standalone deployment declaration is incomplete: " + ", ".join(missing),
+            code="CODEX_STANDALONE_DECLARATION_INCOMPLETE",
+        )
+    for name in (CODEX_EXECUTABLE_ENV, CODEX_INSTALL_ROOT_ENV):
+        if not Path(env[name]).is_absolute():
+            raise ToolchainLayoutError(
+                f"codex standalone deployment {name} must name an absolute path",
+                code="CODEX_STANDALONE_DECLARATION_INVALID",
+            )
+    return resolve_codex_toolchain(
+        executable=Path(env[CODEX_EXECUTABLE_ENV]).resolve(),
+        install_root=Path(env[CODEX_INSTALL_ROOT_ENV]).resolve(),
+        declared_version=env[CODEX_DECLARED_VERSION_ENV],
+        env=env,
+    )
 
 
 def resolve_codex_toolchain(
