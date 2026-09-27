@@ -332,6 +332,10 @@ def _check_builder(
         )
     elif owner_state == ("free", "admitted"):
         checks.append(_check("owner-admission", "satisfied", "free/admitted", observation_time))
+    elif (owner_state == ("owned", "admitted")
+          and getattr(context, "route", "") == "subscription"
+          and getattr(context, "owner_admission", None) == owner_state):
+        checks.append(_check("owner-admission", "satisfied", "this attempt owns admission", observation_time))
     else:
         checks.append(_check("owner-admission", "mismatch", f"{owner_state[0]}/{owner_state[1]}", observation_time))
     return checks, None, HostIdentity(

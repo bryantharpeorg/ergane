@@ -1,6 +1,7 @@
 """A host-persistent allowance limits actual launches, not ladder ordinals."""
 
 from concurrent.futures import ProcessPoolExecutor
+import asyncio
 from dataclasses import asdict, replace
 import json
 import os
@@ -14,6 +15,9 @@ from factory.config import ConfigError, _build_persona
 from factory.workgraph import builder_allowance as allowance
 from factory.workgraph.adapter import AdapterError
 from factory.workgraph.models import AttemptContext
+from factory.workgraph.codex_credential import (
+    CredentialDeclaration, CredentialLease, CredentialOwnerAdmissionResult, CredentialOwnerRoots,
+)
 from tests.test_builder_reasoning_effort import declaration
 from tests.test_155_us3_codex_subscription import (
     adapter, attempt, codex_bin, factory_root, node_home, operator_home,
@@ -30,14 +34,18 @@ def scrub_credentials(monkeypatch):
 
 
 @pytest.fixture
-def bounded(tmp_path, attempt, factory_root, monkeypatch, worktree):
-    owner = tmp_path / "dedicated-owner"
-    owner.mkdir(mode=0o700)
-    (owner / "active-lease.json").write_text(json.dumps(
-        {"owner_id": "factory-test", "host_id": "test-host", "lease_id": "lease"}))
+def bounded(tmp_path, attempt, factory_root, monkeypatch, worktree, operator_home):
+    source = _write_auth_json(operator_home)
+    declaration = CredentialDeclaration("factory-test", source, 1)
+    roots = CredentialOwnerRoots(tmp_path / "owner-state", "test-host", os.getuid())
+    owner = roots.owner_directory(declaration)
+    lease = asyncio.run(roots.admit(owner, declaration))
     monkeypatch.setenv("ERGANE_CODEX_OWNER_PATH", str(owner))
+    monkeypatch.setenv("ERGANE_CODEX_BOOTSTRAP_SOURCE", str(source))
     context = attempt(model_alias="builder-model", reasoning_effort="xhigh", target_repo=str(worktree),
-                      invocation_id="run:us1:implementer:launch:1", virtual_key="")
+                      invocation_id="run:us1:implementer:launch:1", virtual_key="",
+                      codex_owner=CredentialOwnerAdmissionResult(
+                          lease=lease, owner_directory=str(owner), operator_uid=os.getuid()))
     policy = dict(version=1, trial_id="approved-test", target_repo=context.target_repo,
                   model_alias=context.model_alias, reasoning_effort="xhigh",
                   owner_directory=str(owner), owner_id="factory-test", host_id="test-host",
@@ -47,6 +55,10 @@ def bounded(tmp_path, attempt, factory_root, monkeypatch, worktree):
 
 
 def _claim(root, payload):
+    if payload.get("codex_owner") is not None:
+        owner = payload["codex_owner"]
+        payload = {**payload, "codex_owner": CredentialOwnerAdmissionResult(
+            **{**owner, "lease": CredentialLease(**owner["lease"])})}
     try:
         return allowance.reserve_launch(Path(root), AttemptContext(**payload))
     except allowance.AllowanceRefused:
@@ -133,6 +145,71 @@ def test_dedicated_active_owner_is_required(bounded, factory_root, tmp_path, mon
     with pytest.raises(allowance.AllowanceRefused):
         allowance.reserve_launch(factory_root, context)
     assert allowance.read_allowance(factory_root, context.launch_allowance)["launches"] == []
+
+
+@pytest.mark.parametrize("fault", ["other-lease", "missing-context", "other-path", "other-uid"])
+def test_another_active_holder_does_not_authorize_this_attempt(bounded, factory_root, fault):
+    context, _, _ = bounded
+    owner = context.codex_owner
+    if fault == "other-lease":
+        owner = replace(owner, lease=replace(owner.lease, lease_id="another-holder"))
+    elif fault == "missing-context":
+        owner = None
+    elif fault == "other-path":
+        owner = replace(owner, owner_directory="/unrelated-owner")
+    else:
+        owner = replace(owner, operator_uid=owner.operator_uid + 1)
+    with pytest.raises(allowance.AllowanceRefused, match="active credential lease"):
+        allowance.reserve_launch(factory_root, replace(context, codex_owner=owner))
+    assert allowance.read_allowance(factory_root, context.launch_allowance)["launches"] == []
+
+
+@pytest.mark.parametrize("fault", ["source", "manifest", "root", "multiple-allowances", "target"])
+def test_resolution_refuses_declaration_drift_without_new_owner(bounded, factory_root, monkeypatch, fault):
+    context, _, owner = bounded
+    request = allowance.AllowanceOwnerRequest((context.launch_allowance,), context.target_repo)
+    if fault == "source":
+        monkeypatch.setenv("ERGANE_CODEX_BOOTSTRAP_SOURCE", "/another-source.json")
+    elif fault in {"manifest", "root"}:
+        path = owner / "owner-manifest.json"
+        value = json.loads(path.read_text())
+        value["owner_id" if fault == "manifest" else "root_inode"] = "changed"
+        path.write_text(json.dumps(value))
+    elif fault == "multiple-allowances":
+        request = replace(request, tokens=(context.launch_allowance, "b" * 64))
+    else:
+        request = replace(request, target_repo="/another-target")
+    with pytest.raises(allowance.AllowanceRefused):
+        allowance.resolve_owner(factory_root, request)
+    assert allowance.read_allowance(factory_root, context.launch_allowance)["launches"] == []
+
+
+async def test_real_activity_refuses_stale_lease_before_readiness_or_child(
+    bounded, factory_root, monkeypatch,
+):
+    from factory.activities import agent_activities
+    from temporalio.exceptions import ApplicationError
+    context, _, _ = bounded
+    context = replace(context, codex_owner=replace(context.codex_owner,
+                      lease=replace(context.codex_owner.lease, lease_id="other")))
+    monkeypatch.setattr(agent_activities, "factory_root", lambda: factory_root)
+    def never(*args, **kwargs):
+        pytest.fail("stale credential ownership reached readiness/adapter")
+    monkeypatch.setattr(agent_activities.worker_readiness, "check_builder_requirements", never)
+    monkeypatch.setattr(agent_activities, "adapter_for", never)
+    with pytest.raises(ApplicationError, match="owner changed before readiness"):
+        await ActivityEnvironment().run(agent_activities.run_agent_attempt, context)
+
+
+async def test_direct_adapter_refuses_stale_lease_before_credential_discovery(
+    bounded, factory_root, adapter, monkeypatch,
+):
+    context, _, _ = bounded
+    def never(*args, **kwargs):
+        pytest.fail("a stale owner was permitted to discover/copy credentials")
+    monkeypatch.setattr(adapter, "_credential", never)
+    with pytest.raises(AdapterError, match="does not own its declared credential"):
+        await adapter.run_attempt(replace(context, codex_owner=None), factory_root=factory_root)
 
 
 @pytest.mark.parametrize("value", ["", "../escape", True, 3, "a" * 63, "G" * 64])

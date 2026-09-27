@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, replace
 from types import SimpleNamespace
+import os
 
 import pytest
 from temporalio import activity
@@ -15,6 +16,10 @@ from factory.verify.models import VerificationConfig
 from factory.workgraph.adapter import AdapterError, CodexAdapter
 from factory.workgraph.models import AttemptContext, ResolvedNode, WorkGraph, NodeState
 from factory.workgraph.workflow import EpicWorkflow
+from factory.workgraph import builder_allowance
+from factory.workgraph.codex_credential import (
+    CredentialDeclaration, CredentialOwnerRoots, admit_codex_owner, release_codex_owner,
+)
 from tests.test_interpreter import (
     ScriptedWorld, env, make_graph, make_node, one_node, passing, run_epic,
     conflict_snapshot, merged_snapshot,
@@ -160,16 +165,35 @@ def test_builder_readiness_names_the_dispatched_effort(attempt):
     assert receipt.runner.reasoning_effort == "xhigh"
     assert receipt.runner.model == context.model_alias
     assert receipt.runner.route == "subscription"
+    assert next(item for item in receipt.checks if item.check_id == "owner-admission").status == "satisfied"
 
 
 @pytest.mark.parametrize("recovery", [False, True])
 @pytest.mark.parametrize("bounded_allowance", [False, True])
 async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort(
-    env, monkeypatch, recovery, bounded_allowance,
+    env, monkeypatch, recovery, bounded_allowance, tmp_path,
 ):
     registry = {"implementer": persona(), "debugger": persona("debugger", "high")}
+    graph = one_node()
+    owner = None
     if bounded_allowance:
-        registry = {name: replace(value, launch_allowance="a" * 64)
+        root = tmp_path / "factory"
+        target = tmp_path / "target"
+        target.mkdir()
+        graph = replace(graph, target_repo=str(target))
+        declaration = CredentialDeclaration("factory-test", tmp_path / "synthetic-auth.json", 1)
+        roots = CredentialOwnerRoots(tmp_path / "owner-state", "test-host", os.getuid())
+        owner = roots.owner_directory(declaration)
+        initial = await roots.admit(owner, declaration)
+        await roots.release(initial, owner_directory=owner)
+        monkeypatch.setenv("ERGANE_CODEX_OWNER_PATH", str(owner))
+        monkeypatch.setenv("ERGANE_CODEX_BOOTSTRAP_SOURCE", str(declaration.source_path))
+        monkeypatch.setattr("factory.activities.agent_activities.factory_root", lambda: root)
+        token = builder_allowance.initialize_allowance(root, dict(
+            version=1, trial_id="workflow-test", target_repo=str(target), model_alias="implementer-model",
+            reasoning_effort="xhigh", owner_directory=str(owner), owner_id="factory-test",
+            host_id="test-host", limit=3))
+        registry = {name: replace(value, launch_allowance=token)
                     for name, value in registry.items()}
     monkeypatch.setattr(EpicWorkflow, "_read_registry", lambda self: registry)
     script = ScriptedWorld({"us1": [passing(), passing()] if recovery else [passing()]},
@@ -182,13 +206,15 @@ async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort
         return [_resolve_node(node, registry[node.persona]) for node in graph.nodes]
 
     activities = [fn for fn in script.activities() if fn.__name__ != "resolve_graph"]
+    if bounded_allowance:
+        activities.extend([builder_allowance.resolve_allowance_owner, admit_codex_owner, release_codex_owner])
     monkeypatch.setattr(script, "activities", lambda: [*activities, resolve_with_effort])
     if recovery:
         script.script_landing("us1", conflict_snapshot(), merged_snapshot())
         script.script_sync("us1", clean=False, base_ref="c0ffee",
                            conflicted_files=("src/calc.py",))
 
-    status = await run_epic(env, script, graph=one_node())
+    status = await run_epic(env, script, graph=graph)
     assert status.nodes["us1"].state == NodeState.MERGED
     expected = [("implementer-model", "xhigh")]
     if recovery:
@@ -197,9 +223,14 @@ async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort
     for context in script.attempts:
         argv = CodexAdapter()._argv(context)
         assert f'model_reasoning_effort="{context.reasoning_effort}"' in argv
-        assert context.launch_allowance == ("a" * 64 if bounded_allowance else None)
+        assert context.launch_allowance == (token if bounded_allowance else None)
         if bounded_allowance:
             assert context.invocation_id.endswith(f"launch:{context.attempt}")
+            assert context.codex_owner.lease is not None
+            assert context.codex_owner.owner_directory == str(owner)
+            assert context.owner_admission == ("owned", "admitted")
+    if owner is not None:
+        assert not (owner / "active-lease.json").exists()
     before = len(script.attempts)
     await Replayer(workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner()).replay_workflow(
         await script.handle.fetch_history())

@@ -1295,6 +1295,12 @@ class SharedAttemptPolicy:
         # (FR-006): the route is read from the route axis; a payload that
         # predates the field is answered from the legacy `agent` sentinel by
         # `effective_route`.
+        if context.launch_allowance is not None:
+            from factory.workgraph.builder_allowance import validate_owner_binding
+            try:
+                validate_owner_binding(Path(factory_root), context)
+            except (OSError, ValueError, TypeError) as error:
+                raise AdapterError("bounded builder does not own its declared credential") from error
         stage = self._cli._credential(context)
         credential_path = stage.path
         if not stage.gateway:

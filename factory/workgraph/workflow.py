@@ -273,6 +273,7 @@ with workflow.unsafe.imports_passed_through():
         validate_packet_policy,
     )
     from factory.workgraph.adapter import home_path
+    from factory.workgraph.builder_allowance import AllowanceOwnerRequest, resolve_allowance_owner
     from factory.workgraph.codex_credential import (
         CodexOwnerDeclaration,
         CredentialOwnerAdmissionInput,
@@ -1247,6 +1248,15 @@ class EpicWorkflow:
         # cached (spec § US3 IT).
         profile = await self._onboard_target(graph)
         resolved = await self._resolve(graph, request.config)
+        allowance_tokens = tuple(sorted({item.launch_allowance for item in self._personas.values()
+                                         if item.launch_allowance is not None}))
+        if allowance_tokens:
+            declared_owner = await workflow.execute_activity(
+                resolve_allowance_owner, AllowanceOwnerRequest(allowance_tokens, graph.target_repo), **_FAST)
+            if self._codex_owner is not None and self._codex_owner != declared_owner:
+                raise ApplicationError("bounded owner differs from supplied declaration",
+                                       type=GRAPH_INVALID, non_retryable=True)
+            self._codex_owner = declared_owner
         # US4 FR-010: a stable lookup from node id to persona name so the
         # scheduler can count in-flight subscription-routed nodes without recomputing
         # it on every dispatch decision.
@@ -2551,6 +2561,7 @@ class EpicWorkflow:
                                 f"launch:{record.launch_ordinal}"
                             ),
                             readiness_requirements=request.builder_requirements,
+                            codex_owner=owner if routing.launch_allowance is not None else None,
                             owner_admission=(
                                 ("owned", "admitted")
                                 if owner is not None and owner.lease is not None
@@ -5236,6 +5247,13 @@ class EpicWorkflow:
                             f"{workflow.info().run_id}:{node.id}:{persona}:"
                             f"launch:{record.launch_ordinal}"
                         ) if routing.launch_allowance is not None else "",
+                        readiness_requirements=(request.builder_requirements
+                                                if routing.launch_allowance is not None else None),
+                        codex_owner=owner if routing.launch_allowance is not None else None,
+                        owner_admission=(
+                            ("owned", "admitted") if routing.launch_allowance is not None
+                            and owner is not None and owner.lease is not None else None
+                        ),
                     ),
                 )
             finally:

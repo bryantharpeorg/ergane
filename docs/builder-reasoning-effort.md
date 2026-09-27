@@ -57,7 +57,18 @@ policy and reservations without mutation; a missing or corrupt file is a refusal
 not zero usage. Preserve this file after expiry and during rollback.
 
 The actual shared launch boundary requires the exact target/model/effort and an
-active lease for the declared dedicated credential owner. A short exclusive
+active lease for the declared dedicated credential owner. Bounded epics resolve
+the existing owner on the worker after freezing their registry, so direct CLI
+and roadmap dispatch use the same declaration. The worker must explicitly name
+both `ERGANE_CODEX_BOOTSTRAP_SOURCE` and `ERGANE_CODEX_OWNER_PATH`; source identity,
+host, owner, root inode and private permissions must match its existing manifest.
+This read does not initialize an owner or read authentication bytes. A conflicting
+supplied epic declaration refuses. The ordinary/recovery attempt carries the
+exact redacted lease, not merely a claim that somebody holds the account.
+Readiness accepts that attempt's admitted ownership; another holder remains a
+mismatch. Activity readiness, credential discovery and launch recheck ownership.
+
+A short exclusive
 transaction durably reserves a slot **before** spawning the child. Concurrent
 epics, ordinary retries, questions, recovery and Temporal redeliveries share the
 same file. Each delivery's derived session is recorded beside its invocation;

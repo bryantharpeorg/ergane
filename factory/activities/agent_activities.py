@@ -587,6 +587,13 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         derived = derive_session_id(context.session_id, execution_attempt)
         if derived != context.session_id:
             context = replace(context, session_id=derived)
+        if getattr(context, "launch_allowance", None) is not None:
+            from factory.workgraph.builder_allowance import validate_owner_binding
+            try:
+                validate_owner_binding(root, context)
+            except (OSError, ValueError, TypeError) as error:
+                raise ApplicationError("bounded builder owner changed before readiness",
+                                       type=BUILDER_READINESS_REFUSAL, non_retryable=True) from error
         if context.readiness_requirements is not None:
             info = activity.info() if activity.in_activity() else None
             try:

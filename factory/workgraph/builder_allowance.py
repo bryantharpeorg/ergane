@@ -6,6 +6,7 @@ before the child launches and is never refunded after an uncertain outcome.
 This is admission evidence, not provider usage or a claim that a model ran.
 """
 
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -16,6 +17,9 @@ import stat
 import tempfile
 
 from factory.locking import LockUnavailable, exclusive_lock
+from factory.workgraph.codex_credential import CodexOwnerDeclaration
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 
 MAX_BYTES = 32 * 1024
@@ -171,6 +175,70 @@ def read_allowance(root: Path, token: str) -> dict:
         raise AllowanceRefused("launch allowance unavailable or invalid") from error
 
 
+@dataclass(frozen=True)
+class AllowanceOwnerRequest:
+    """Only frozen policy identities cross into this host-side read."""
+
+    tokens: tuple[str, ...]
+    target_repo: str
+
+
+def resolve_owner(root: Path, request: AllowanceOwnerRequest) -> CodexOwnerDeclaration:
+    """Bind the existing dedicated owner, without reading or bootstrapping auth."""
+    if len(set(request.tokens)) != 1:
+        raise AllowanceRefused("one bounded epic must name one shared allowance")
+    policy = read_allowance(root, request.tokens[0])["policy"]
+    if str(Path(request.target_repo).resolve()) != policy["target_repo"]:
+        raise AllowanceRefused("launch allowance target differs from dispatch")
+    owner = Path(policy["owner_directory"])
+    source_value = os.environ.get("ERGANE_CODEX_BOOTSTRAP_SOURCE", "")
+    if os.environ.get("ERGANE_CODEX_OWNER_PATH") != str(owner) or not source_value:
+        raise AllowanceRefused("bounded dispatch requires the declared dedicated owner and source")
+    source = Path(source_value)
+    if not source.is_absolute() or str(source.resolve()) != str(source):
+        raise AllowanceRefused("dedicated source must be an absolute canonical path")
+    for directory in (owner, owner.parent, owner.parent.parent):
+        _private(directory, directory=True)
+    manifest = _read(owner / "owner-manifest.json")
+    root_stat = owner.parent.parent.stat()
+    if (owner.name != policy["owner_id"] or owner.parent.name != policy["host_id"]
+        or manifest.get("owner_id") != policy["owner_id"]
+        or manifest.get("host_id") != policy["host_id"]
+        or manifest.get("source_identity") != hashlib.sha256(str(source).encode()).hexdigest()
+        or manifest.get("root_device") != root_stat.st_dev
+        or manifest.get("root_inode") != root_stat.st_ino
+        or type(manifest.get("generation")) is not int or manifest["generation"] < 1):
+        raise AllowanceRefused("dedicated owner declaration changed or is incomplete")
+    return CodexOwnerDeclaration(owner_id=policy["owner_id"], source_path=str(source),
+        host_id=policy["host_id"], operator_state_root=str(owner.parent.parent),
+        operator_uid=os.getuid(), generation=manifest["generation"])
+
+
+@activity.defn(name="resolve_allowance_owner")
+async def resolve_allowance_owner(request: AllowanceOwnerRequest) -> CodexOwnerDeclaration:
+    """Both CLI and roadmap reach the same worker-local owner resolution."""
+    from factory.activities.agent_activities import factory_root
+    try:
+        return resolve_owner(factory_root(), request)
+    except (OSError, ValueError, TypeError, RecursionError) as error:
+        raise ApplicationError("bounded builder owner resolution refused",
+                               type="GRAPH_INVALID", non_retryable=True) from error
+
+
+def validate_owner_binding(root: Path, context) -> None:
+    """Compare this delivery's exact lease to the current host, not any holder."""
+    if context.launch_allowance is None:
+        return
+    declaration = resolve_owner(root, AllowanceOwnerRequest((context.launch_allowance,), context.target_repo))
+    admission = context.codex_owner
+    owner = Path(declaration.operator_state_root) / declaration.host_id / declaration.owner_id
+    if (admission is None or admission.lease is None or admission.busy is not None
+        or admission.refusal is not None or admission.owner_directory != str(owner)
+        or admission.operator_uid != declaration.operator_uid
+        or _read(owner / "active-lease.json") != asdict(admission.lease)):
+        raise AllowanceRefused("bounded launch does not own the active credential lease")
+
+
 def reserve_launch(root: Path, context) -> int | None:
     """Reserve before the actual child spawn, across all activity deliveries."""
     token = context.launch_allowance
@@ -182,6 +250,7 @@ def reserve_launch(root: Path, context) -> int | None:
            for value in (context.invocation_id, context.session_id)):
         raise AllowanceRefused("launch allowance requires exact invocation/session identity")
     try:
+        validate_owner_binding(root, context)
         path = allowance_path(root, token)
         _private(path.parent, directory=True)
         with exclusive_lock(path, timeout_s=5):

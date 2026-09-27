@@ -52,6 +52,7 @@ from factory.config import Persona
 from factory.mergequeue.models import Landing
 from factory.attestation import RungSelection
 from factory.usage.models import Termination, UsageSnapshot
+from factory.workgraph.codex_credential import CredentialOwnerAdmissionResult
 from factory.verify.models import (
     UNRESOLVED_MODEL_ALIAS,
     AttemptRecord,
@@ -527,6 +528,8 @@ class AttemptContext:
     reasoning_effort: str | None = None
     #: Policy digest frozen by the registry; live remaining slots are host state.
     launch_allowance: str | None = None
+    #: Redacted workflow admission; bounded launches compare its exact lease.
+    codex_owner: CredentialOwnerAdmissionResult | None = None
 
 
 @dataclass(frozen=True)
