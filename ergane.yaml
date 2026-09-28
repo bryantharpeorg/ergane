@@ -49,6 +49,12 @@ standards: .specify/memory/constitution.md
 # coupled policy with independent preferred, hard and complete-evidence budgets.
 diff_refusal_bytes: 98304
 
+# The output refusal is the cheap preflight, not a story budget. Run its exact
+# size/hygiene measurement before Ergane's ~22 minute suite, then re-run it after
+# the suite so gate-created residue cannot escape the evidence returned for
+# judgment. Other repositories retain the schema default unless they opt in.
+verify: [diff_check, gates, judge]
+
 # The branch the factory lands on, declared rather than guessed (020-US1). Three
 # parts of the tree used to disagree about this — `capture_base_ref` read the
 # clone's checked-out branch, `derive --delta` hardcoded "main", and the CLI's

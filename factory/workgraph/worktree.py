@@ -1587,9 +1587,13 @@ def diff(worktree: Path | str, *, base_ref: str, limit: int = DIFF_READ_LIMIT) -
     changes are one patch; ignored files stay out, so a target repo's
     `.gitignore` is what keeps generated noise from reaching the judge.
 
-    Read-only where it matters: `git add -A` runs against a scratch index in a
-    temporary directory, never the worktree's own, so nothing is staged and the
-    tree the salvage commits afterwards is untouched. Safe to call twice.
+    Read-only where it matters: the scratch index is first populated from
+    `base_ref`, then `git add -A` updates it from the worktree.  Seeding matters
+    for a tracked base file that a new ignore rule now matches: an empty index
+    omits that file and fabricates a deletion even though it is still present
+    and unchanged.  Both commands run against an index in a temporary directory,
+    never the worktree's own, so nothing is staged and the tree the salvage
+    commits afterwards is untouched. Safe to call twice.
 
     Raises `WorktreeError` when the worktree is absent or git refuses it — the
     empty diff an absent directory resembles would read as "the agent produced
@@ -1600,10 +1604,12 @@ def diff(worktree: Path | str, *, base_ref: str, limit: int = DIFF_READ_LIMIT) -
         raise WorktreeError(f"node worktree does not exist: {path}")
 
     with tempfile.TemporaryDirectory(prefix="ergane-diff-") as scratch:
-        # An index git creates from scratch here and throws away with the
-        # directory: `add -A` fills it from the worktree, and the comparison
-        # against the base ref is then the whole patch, new files included.
+        # A base-seeded index git throws away with the directory: `add -A`
+        # updates it from the worktree, and the comparison against the base ref
+        # is then the whole patch, new files included. Starting empty makes a
+        # tracked file hidden by a newly-added ignore rule look deleted.
         index = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
+        _git(path, "read-tree", base_ref, env_extra=index)
         _git(path, "add", "-A", env_extra=index)
         patch = _git(path, "diff", "--cached", base_ref, env_extra=index)
 

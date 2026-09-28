@@ -264,6 +264,21 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" npx playwright install chro
 Both steps or neither: the install alone leaves the dependency present in the
 worktree and invisible to the tool."""
 
+_OUTPUT_PREFLIGHT = """## Exact output preflight
+
+Run the factory's exact read-only output-size and hygiene check before the
+complete declared handoff gates, and run it again immediately before return:
+
+```bash
+{command}
+```
+
+Do not substitute a raw `git diff`, change its pinned inputs, drop required
+tests or negative controls, or raise the ceiling to make it pass. A refusal is
+feedback to reopen the story's decomposition or correct its measurement. Keep
+full logs outside the judged patch and remove only duplicated scaffolding or
+verbose committed evidence that is not part of the required behavior."""
+
 _OPERATOR_QUESTION = """## If you are blocked, ask the operator
 
 If you hit a fork in the road you cannot resolve on your own — a design choice
@@ -520,6 +535,7 @@ def build_attempt_prompt(
     prior_attempts: Sequence[AttemptEvidence] = (),
     landing_evidence: LandingEvidence | None = None,
     operator_answer: OperatorAnswer | None = None,
+    output_check_command: str | None = None,
 ) -> str:
     """Assemble one attempt's prompt (contracts/prompt-assembly.md § Prompt shape).
 
@@ -550,6 +566,12 @@ def build_attempt_prompt(
     expired (and re-entered the ladder as a FAIL) assembles no answer section —
     the operator never engaged, so there is nothing to carry.
 
+    `output_check_command` is the dispatch-pinned invocation of the same output
+    check the factory will apply. It is absent from offline prompt validation,
+    which has no prepared base ref, and present on real attempts so the agent
+    and factory measure identical inputs before the expensive handoff suite and
+    again before return.
+
     Raises `PromptAssemblyError` when the spec declares no section for one of the
     node's `requirement_keys`, or when `tasks.md` has no phase naming the node's
     story — the dispatch fails there, before a key is issued.
@@ -578,8 +600,10 @@ def build_attempt_prompt(
         # sections beside the two loops rather than behind any input. There is
         # no manifest here to make it conditional on, and that is deliberate.
         _GATE_BOUNDARY,
-        _OPERATOR_QUESTION,
     ]
+    if output_check_command is not None:
+        parts.append(_OUTPUT_PREFLIGHT.format(command=output_check_command))
+    parts.append(_OPERATOR_QUESTION)
     if standards:
         parts.append(_STANDARDS.format(standards=standards))
         if standards_resolution is not None:

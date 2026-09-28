@@ -68,7 +68,13 @@ def _plant_standalone(
 
 def _search_env(root: Path) -> dict[str, str]:
     """A search path wholly owned by the planted host under test."""
-    return {"PATH": str(root / "toolchain" / "bin")}
+    return {
+        "PATH": str(root / "toolchain" / "bin"),
+        # Discovery deliberately widens PATH with per-user locations. Point
+        # that widening at the test root too, so a host-installed uv or node
+        # cannot make an intentionally incomplete fixture look complete.
+        "HOME": str(root / "empty-home"),
+    }
 
 
 def test_the_selected_standalone_layout_is_a_qualified_fact(

@@ -35,6 +35,10 @@ from factory.activities.usage_activities import (
     key_alias_for,
 )
 from factory.usage.models import Termination
+from factory.supervision.units import (
+    CODEX_BOOTSTRAP_SOURCE_ENV,
+    CODEX_OWNER_PATH_ENV,
+)
 from factory.workgraph.adapter import (
     ATTEMPT_ARCHIVE_ENV,
     AdapterError,
@@ -186,6 +190,15 @@ def worker_env(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setenv("LANG", "en_US.UTF-8")
     monkeypatch.setenv("TERM", "dumb")
+    # This suite plants its own credential under `operator_home`. A Codex app
+    # session may export a real relocated home or managed-owner deployment;
+    # neither may outrank the synthetic fixture and enter test evidence.
+    for name in (
+        CODEX_HOME_ENV,
+        CODEX_BOOTSTRAP_SOURCE_ENV,
+        CODEX_OWNER_PATH_ENV,
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _write_auth_json(operator_home: Path) -> Path:

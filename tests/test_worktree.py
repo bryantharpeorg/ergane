@@ -729,6 +729,32 @@ def test_diff_reads_the_worktree_without_staging_anything(
     assert diff(worktree, base_ref=prepared.base_ref) == patch
 
 
+def test_diff_does_not_fabricate_deletion_for_tracked_file_newly_ignored(
+    repo: Path, factory_root: Path
+) -> None:
+    """The scratch index begins at the base tree, not at the empty tree.
+
+    A new ignore rule can match a file that was already tracked at the pinned
+    base.  Building a scratch index from empty makes ``git add -A`` omit that
+    unchanged file and reports it as deleted, inflating both size and hygiene
+    evidence with work the agent never did.
+    """
+    tracked_ignored = repo / "historical-report.log"
+    tracked_ignored.write_text("tracked before the attempt\n", encoding="utf-8")
+    git(repo, "add", tracked_ignored.name)
+    git(repo, "commit", "-m", "track historical report")
+    prepared = ensure(repo, EPIC, NODE, factory_root=factory_root)
+    worktree = Path(prepared.path)
+    (worktree / ".gitignore").write_text("*.log\n", encoding="utf-8")
+    (worktree / "real-change.txt").write_text("real work\n", encoding="utf-8")
+
+    patch = diff(worktree, base_ref=prepared.base_ref)
+
+    assert "historical-report.log" not in patch
+    assert "b/.gitignore" in patch
+    assert "b/real-change.txt" in patch
+
+
 def test_a_clean_worktree_diffs_to_nothing(repo: Path, factory_root: Path) -> None:
     """An attempt that produced nothing produces no patch — and that is a fact,
     not a failure to look. The empty-diff verdict is the output check's (FR-004),

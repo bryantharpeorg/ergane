@@ -84,18 +84,29 @@ contains, with tool output pasted rather than described. The obligation sits wit
 spec author: a criterion that cannot be met is a defect in the spec, not in the agent
 that failed it.
 
-**That evidence is spent from a bounded budget, and the bound is 96 KiB.** The
-deterministic check refuses any story diff exceeding `DIFF_INPUT_LIMIT`
-(`factory/verify/diffbounds.py`) before the judge ever runs, so a diff of correct,
-tested code is discarded for its size alone — gates green, judge never called, the
-whole attempt spent. Pasted evidence is charged to that same budget as the code: on
-2026-08-22 both stories of epic 079 lost their first attempt this way at 83,384 and
-74,490 bytes, and for one of them 29% of the refused diff was the artifacts this
-principle requires. A story is therefore sized for its evidence and its code
-together, and one whose evidence cannot fit beside its implementation is split
-before dispatch, not discovered oversized after a build. The obligation sits with
-the spec author here too: the ceiling binds the diff an agent produces, so a story
-scoped past it is a defect in the spec (D-050).
+**The active 96 KiB refusal is an emergency safeguard, not a story budget.** The
+deterministic check refuses an assembled story diff exceeding the repository's
+declared ceiling before the judge runs. That limit is the last line of defence for a
+planning or measurement miss; it is not a target an implementation may be pruned
+towards. The smallest coherent change that delivers independently verifiable
+behaviour is the unit of work, and its scope and complexity must justify its size.
+
+Before dispatch, the spec author assesses whether implementation, required tests,
+negative controls and bounded committed evidence fit **comfortably** in that unit.
+If the work grows substantially, refinement is reopened. Repeatedly trimming an
+implementation until it barely clears the refusal proves the review was missed; it
+does not prove the story was sized correctly. Split independent responsibilities,
+preserving every acceptance requirement across the resulting stories. Never remove
+a required test or negative control to make room. Reduce duplicated scaffolding and
+verbose committed evidence first, and keep full logs outside the judged patch.
+
+The implementer runs the factory's exact output-size and hygiene check before the
+expensive complete suite and again immediately before return, against the same frozen
+base, ignore rules, assembled representation and declared ceiling the factory will
+use. A raw `git diff`, a file-size sum or a different base is not the same
+measurement. A refusal sends the work back to decomposition or measurement repair.
+Raising the ceiling requires separate justification and approval; it is never the
+routine recovery path (D-062).
 
 ### IX. A Governing Value Is Declared, Never Ambient
 
@@ -226,8 +237,12 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.12.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-27 (2.12.0 —
-D-061: explicit three-attempt Sol/xhigh subscription-builder exception for Ergane
+**Version**: 2.13.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-28 (2.13.0 —
+D-062: Principle VIII makes the size refusal an emergency safeguard rather than a
+story budget; requires comfortable pre-dispatch decomposition, preserves required
+tests and negative controls, and requires the factory-identical output/hygiene check
+before the expensive suite and again before return. 2.12.0 — D-061: explicit
+three-attempt Sol/xhigh subscription-builder exception for Ergane
 with the dedicated factory owner and normal protected landing, without activation
 by declaration or any gate/judge bypass. 2.11.0 —
 D-060: Principle VIII's coupled diff-refusal and judge-input stopgap rises from

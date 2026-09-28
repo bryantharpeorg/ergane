@@ -445,19 +445,29 @@ The pipeline, cheapest signal first:
    `criteria_drift` flag on the evidence row, never as moved goalposts (FR-010).
 2. **Manifest** — `factory.yaml` (schema v1 by default, v2 composable from spec 023)
    declares the repo's runtime, gate names and commands, and optionally its verification
-   loop: the ordered step list (`gates`, `diff_check`, `judge`) and the retry-ladder
+   loop: an ordered step list (default `gates`, `diff_check`, `judge`; Ergane
+   declares `diff_check`, `gates`, `judge`) and the retry-ladder
    caps (`max_attempts`, `max_judge_retries`, `debugger_cycles`, `escalation_timeout_s`).
    The parser refuses every violation by name; the loop is read at dispatch from the
    operator clone's committed manifest and pinned into `EpicInput` so a node worktree
    cannot move it. Gate *commands* are still read from the worktree manifest — that
    asymmetry preserves the CI backstop that catches a self-modified `factory.yaml`.
-3. **Deterministic gates** — the declared gate commands run in the node's worktree in
+3. **Output-first admission, when declared** — the production output check reads the
+   pinned base through the canonical scratch-index assembler before any expensive
+   gate. It applies proof-of-work, hygiene and the repository's hard size refusal
+   over the same bytes later verification uses. A refusal starts zero gates and zero
+   judge calls. The attempt prompt carries an exact `ergane check output` invocation
+   with that base, scope and limit so the implementer can run the identical preflight
+   before its handoff suite and again before return.
+4. **Deterministic gates and final output** — the declared gate commands run in the node's worktree in
    declaration order: per-gate timeout (default 600s, SIGTERM then SIGKILL), 32 KiB output
    tail retained as evidence, environment scrubbed so no proxy or bot credential is visible
    to the command. A missing or malformed manifest is a single `CONFIG_ERROR` result —
-   never a pass by default.
-4. **Anti-rubber-stamp** — a write-scope node with an empty worktree diff fails regardless
-   of gates; a read-scope node must instead produce every declared artifact, non-empty.
+   never a pass by default. An output-first loop repeats the exact output check after
+   gates, so gate-created residue cannot escape the returned verdict. A gates-first loop
+   performs its one authoritative output check here. In either order, a write-scope node
+   with an empty worktree diff fails regardless of gates; a read-scope node must instead
+   produce every declared artifact, non-empty.
 5. **LLM judge** — `judge` persona (cheap tier, own attribution key, read-only), scoring the
    diff strictly per scenario against the parsed acceptance criteria, with this attempt's
    own gate results carried into the prompt between the scenarios and the diff (116-US1):

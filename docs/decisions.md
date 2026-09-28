@@ -1599,3 +1599,51 @@ for rollback and require a fresh safe worker boundary for deployment.
 This exception does not activate hosted CI, authorize a pilot or retention,
 expand release selection, dispatch deferred 219-US4, answer an escalation,
 or authorize promotion, tags or public release. Those boundaries remain separate.
+
+## D-062 · The size refusal is an emergency safeguard, not a story budget (decided)
+
+**2026-09-28.** The operator replaced the factory's planning treatment of the
+diff ceiling after 220-US2 repeated the failure mode D-050 was meant to prevent.
+Its implementation and required controls assembled to 95,733 bytes, only 2,571
+bytes below Ergane's 98,304-byte refusal. The factory then measured 101,351 bytes
+because its empty scratch index fabricated a 5,583-byte deletion for an unchanged
+base-tracked file matched by current ignore rules. The exact output check ran only
+after 8,017 tests had passed. Pruning towards the ceiling, a measurement defect and
+an expensive late refusal had become one recovery loop.
+
+1. **The ceiling is a last defence, not an allocation.** A story is the smallest
+   coherent independently verifiable behaviour. Before dispatch, its author must
+   show that implementation, required tests, negative controls and bounded evidence
+   fit comfortably because of the work's actual shape. “Below the ceiling” is not
+   a sizing argument.
+2. **Growth reopens decomposition.** A story that grows materially is reviewed
+   again. Repeated pruning until it barely passes is evidence that this review was
+   missed. Independent responsibilities are split while every acceptance
+   requirement remains owned somewhere.
+3. **Quality is not the relief valve.** Required tests and negative controls stay.
+   Duplicate scaffolding and verbose committed evidence are reduced; complete raw
+   logs live outside the judged patch. Cosmetic compression that harms readability
+   does not make an oversized design sound.
+4. **The early measurement is the factory's measurement.** Before the expensive
+   complete suite, and again immediately before return, an implementer runs the
+   same output-size and hygiene code over the same frozen base, ignore rules,
+   assembled representation and declared limit that verification will use. Raw
+   patch bytes, file-size sums and a convenient current `HEAD` are not substitutes.
+5. **A refusal points upstream.** First inspect decomposition and measurement.
+   Raising a ceiling is a separately justified operator decision, never the routine
+   recovery path.
+
+This supersedes D-050's framing of the active limit as a story's “diff budget”; it
+does not erase D-050's incident evidence or D-060's temporary 96 KiB runtime value.
+It changes no limit, model, route, persona, retry count, release selection or worker
+deployment. The operator separately authorized the narrow incident correction now:
+seed the scratch index from the frozen base, honor Ergane's declared output-first
+order with a post-gate recheck, and expose that identical pinned preflight to the
+implementer. Landing and worker activation remain separate verified actions.
+
+Spec 225 remains the 0.8 implementation for independent preferred, hard-refusal and
+complete judge-evidence budgets. It must consume this correction as its baseline,
+not reimplement it, and still owns warning semantics, independent evidence capacity,
+no-abridged-PASS controls and model-fit qualification.
+
+Constitution version bumped from 2.12.0 to 2.13.0.

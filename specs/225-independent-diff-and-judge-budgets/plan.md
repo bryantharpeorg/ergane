@@ -1,5 +1,11 @@
 # Plan: Independent diff admission and judge evidence budgets
 
+> **D-062 baseline:** Before dispatch, re-anchor every source identity below to
+> the exact landed revision carrying the base-seeded scratch index, Ergane's
+> output-first/post-gate output checks and `ergane check output`. Reuse and extend
+> those seams. Do not add a second preflight or revert their regressions while
+> implementing the remaining independent preferred/hard/evidence budgets.
+
 ## Source and reproduced mechanism
 
 Reviewed accepted `ergane-buildout` at
@@ -19,8 +25,9 @@ reproduced 5,581-byte false deletion from the empty scratch index, while its
 four owned files were being reduced around the configured 65,536-byte refusal
 ceiling. Repeated shrinking and long reruns occurred because the hard default
 was also the judge's old evidence cap. That observation motivates this 0.8
-change; it adds no work to 0.7, and committed regressions must derive their own
-exact boundary payloads.
+change. D-062 addresses the measurement and late-suite incident separately in
+0.7; committed 0.8 regressions must retain that baseline and derive their own
+exact boundary payloads for the remaining independent budgets.
 
 ## US1 approach
 
