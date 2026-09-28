@@ -683,6 +683,45 @@ def test_scenario_2_the_timeout_is_armed_on_evidence_not_on_launch(tmp_path):
     assert result["outcomes"].get("test_suite.py::test_hangs", {}).get("call") is None
 
 
+def test_scenario_2_a_launch_armed_window_records_nothing_to_compare(tmp_path):
+    """T008 [US2-S2]: the launch-armed window cannot tell a slow call from a hang.
+
+    The launch-armed half of the pair above: the same fixture, the same
+    one-second window and the same slow first call, but the window is armed at
+    launch instead of on the recorded call.  It closes inside the fixture's
+    three-second first call, so the partition times out having recorded no
+    passing call at all -- exactly the evidence a host slow enough to spend
+    that window booting pytest produces too.  A window armed on elapsed time
+    since launch therefore measures ambient host speed rather than the
+    recorder's timeout path (constitution II), which is why the control it
+    guards is armed on the recorder's own evidence.
+    """
+    lab = _lab(
+        tmp_path,
+        SLOW_FIRST_SUITE,
+        workers=1,
+        serial_nodeids=("test_suite.py::test_slow_first",),
+    )
+    record_dir = tmp_path / "launch-record"
+    result_path = tmp_path / "launch-result.json"
+    ready = tmp_path / "launch.ready"
+    proc = _worker(
+        lab,
+        "run",
+        0,
+        record_dir,
+        result=result_path,
+        extra=["--timeout-seconds", "1", "--ready-file", str(ready)],
+    )
+    assert proc.returncode == 124, proc.stderr
+    assert not ready.exists(), "the window closed before any passing call was recorded"
+    result = json.loads(result_path.read_text(encoding="utf-8"))
+    assert result["process"]["status"] == "timeout"
+    assert result["terminal"]["state"] == "incomplete"
+    assert "seal" not in result
+    assert result["outcomes"].get("test_suite.py::test_slow_first", {}).get("call") is None
+
+
 def test_scenario_2_a_truncated_transport_cannot_stand_in_for_the_seal(tmp_path):
     """T008 [US2-S2]: losing the raw stream is not replaced by a sealed summary."""
     lab = _lab(tmp_path, TWO_MODULE_SUITE, workers=1)
@@ -795,6 +834,7 @@ def test_scenario_4_duplicate_and_foreign_evidence_is_refused(tmp_path):
     refused = _worker(lab, "verify", 0, record_dir, attempt="2")
     assert refused.returncode == 2
     assert "attempt" in refused.stderr
+
 
 def test_scenario_4_stale_assignment_is_refused_before_execution(tmp_path):
     """T010 [US2-S4]: changed collection refuses and no test runs."""
