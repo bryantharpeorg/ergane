@@ -1,0 +1,187 @@
+# Plan: Hosted shadow execution preserves job identity
+
+## Declared target and current evidence
+
+Refinement target: `/home/admin/ergane-ops/0.7/worktrees/224-attestation`;
+specs root: its `specs` directory. This isolated Operator checkout is based on
+accepted `ergane-buildout` at `a701b2eac583b2e1f3b9fe656be5b635ede9e911`;
+the eventual factory target remains `/home/admin/code/ergane-roadmap-target`.
+`ergane.yaml` declares `uv run pytest -q`, its 1800-second local limit, the
+constitution and output-first verification. The legacy manifest is absent.
+Standards and accepted D-062/D-063 remain unchanged.
+
+Inspected interfaces (symbols govern over line hints):
+
+- `scripts/ci_evidence/record_serial.py:110` — `_parse_args` separates identity options from pytest arguments.
+- `scripts/ci_evidence/aggregate.py:127` — `_validate_manifest` closes the current v1 shape.
+- `scripts/ci_evidence/aggregate.py:209` — `_validate_result` compares worker identity with manifest expectations.
+- `scripts/ci_evidence/aggregate.py:334` — `_validate_record` independently rechecks raw worker evidence.
+- `scripts/ci_evidence/partition.py:274` — `collect_inventory` supplies fresh policy-bound collection.
+- `tests/test_220_partition_execution.py:182` — `_lab` creates an actual disposable recorder/partition fixture.
+- `tests/test_220_aggregate_evidence.py:69` — `_run_partitions` records a complete aggregate positive control.
+- `.github/workflows/test.yml` owns the real serial, timing, plan, worker and manifest commands.
+
+Private Operator replay on this exact workflow observed serial exit 4 and
+worker exit 2 for `GitHub Actions 1000000808`: unquoted words became pytest or
+CLI arguments. Quoting only the serial runner produced exit 0. Two distinct
+runner workers each verified successfully, while aggregation rejected their
+identity against its own different runner. All 20 existing shadow/serial policy
+tests still passed because they did not execute these command boundaries.
+Native run 36485717202's required pytest step lasted 2471 seconds; the dormant
+shadow serial command declares 1800 seconds. This is measured deadline risk,
+not a claimed observed shadow timeout. Reproduce the controls in committed
+tests; private files or a future hosted run are not implementer prerequisites.
+
+## US1: one end-to-end integration repair
+
+Preserve the existing recorder and worker semantics. Quote metadata safely at
+the workflow boundary; preferably provide it via step environment and quoted
+expansion so content remains data, including shell metacharacters. Execute the
+actual workflow commands in tests, not reconstructed equivalent Python calls.
+Use the accepted fixture helpers and a small repository with four nonempty
+module groups. Substitute only explicit provider context, temporary paths,
+the interpreter/uv launcher and bounded test durations. Keep real recorder,
+collection, planner, worker and aggregator entry points, the workflow's inline
+timing/manifest logic, and artifact transfer between distinct job staging
+directories. Keep the declared checkout path stable, as on standard hosted
+jobs; configuration digests intentionally bind that path. Relocating a checkout
+or changing collection semantics is outside this correction.
+
+For runner attribution, extend the aggregate manifest with an explicit new
+version carrying each partition's expected runner. Preserve supported v1
+same-runner behavior and its negative controls; never reinterpret old evidence
+as the new format. The aggregate's own runner remains separate. Both result
+and raw-record verification use the per-job expectation in the new format.
+Retain bounded parsing, closed fields, independent phase/seal checks and every
+existing run/attempt/revision/assignment comparison.
+
+Build those expectations from the current Actions run attempt's independently
+exported job metadata, not from worker packets/results or filenames. Give each
+matrix job an unambiguous fixed name tied to its partition index; use the
+existing GitHub CLI and job token for read-only current-attempt job metadata,
+without adding token scopes, secrets or workflow permissions. Exact run/attempt
+identity, complete pages, expected job names, successful conclusions and usable
+runner names are required; absent, duplicate, stale, truncated or unavailable
+metadata refuses. A small `scripts/ci_evidence/shadow_manifest.py` may own this
+bounded offline assembly and be called by the workflow. It consumes exported
+metadata and does not become a generic remote collector. Freeze metadata in
+tests and vary worker artifacts independently, including mutually agreeing
+forgeries that conflict with provider expectations. Full metadata and logs stay
+outside the judged patch; no credential values or environment dumps.
+
+Set an explicit hosted serial child limit of 3300 seconds within the unchanged
+3600-second whole-job limit, leaving five minutes for setup/teardown/upload.
+Keep partition bounds and failure semantics intact; a worker's existing 1800
+seconds is not a full-suite serial limit and is not raised speculatively.
+Assert the real configured relationship and use a scaled child-timeout control
+to prove termination/evidence without sleeping for 30–60 minutes. Preserve
+`ergane.yaml`'s local 1800-second test gate byte-for-byte.
+
+**Writes**: `.github/workflows/test.yml`,
+`scripts/ci_evidence/aggregate.py`,
+`scripts/ci_evidence/shadow_manifest.py`,
+`tests/test_227_hosted_shadow_execution.py`,
+`tests/test_220_shadow_workflow.py`,
+`docs/ci/hosted-qualification.md`,
+`specs/227-hosted-shadow-execution-preserves-job-identity/artifacts/us1-evidence.md`.
+
+Existing shadow assertions may gain checks for metadata assembly or the revised
+step list only; keep their opt-in, deadline, trigger, locked-setup, selection,
+phase-order, failure and fanout controls. Existing aggregate, worker, recorder
+and serial-policy tests are preserved unchanged unless the Operator approves
+a specifically demonstrated incompatible assertion. No decision-log writer is
+needed: this corrects implementation under D-063, not its policy. Spec 220 owns
+the prior files and lands first; 221 and 222 remain downstream through the
+explicit 227 prerequisite. No concurrent workflow integration writer is allowed.
+
+**Sizing assessment**: this is one independently testable workflow integration
+path, not a new planner, recorder, execution engine or pilot. Expect roughly
+10–25 KiB of implementation and focused tests plus a short evidence artifact,
+using existing fixture helpers. Revisit decomposition if independent work or
+substantial growth appears. The 98,304-byte refusal is an emergency bound, not
+a budget; do not prune required controls or raise it. Full logs remain outside
+the assembled diff. Before the complete suite and again immediately before
+return, run `uv run ergane check output` with this attempt's exact frozen base,
+`--write-scope worktree --diff-size-limit 98304 --json`; raw git bytes are not
+the factory measurement.
+
+**Development checks**:
+`uv run pytest -q tests/test_227_hosted_shadow_execution.py tests/test_220_shadow_workflow.py tests/test_220_aggregate_evidence.py tests/test_220_partition_execution.py tests/test_185_required_ci_headroom.py`;
+then the literal declared gate and independent pipeline. Compact evidence names
+the exact revision, commands, positive/negative outcomes and artifact hashes.
+
+## Named traps and capability evidence
+
+- **A green policy test can miss the command** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): run the actual YAML-sourced commands with realistic distinct runner names; structure-only assertions cannot replace executable controls.
+- **An expectation copied from the claimant proves nothing**: build expected job/runner mapping from frozen current-attempt provider metadata; alter both result and raw packet while keeping that independent source unchanged and require refusal.
+- **Same runner class is not the same runner instance**: preserve per-job names; neither substitute the aggregator's name nor delete identity checks to make a positive test pass.
+- **Local and hosted deadlines differ**: preserve the local 1800-second gate, the hosted 60-minute job and child cleanup headroom as distinct boundaries; do not classify a timeout as a successful qualification.
+- **Timeout can mask assertion failure** (memory 4c38d1c7-47ec-497b-9ca9-a1d9189154b0): retain earlier failures and the terminal timeout separately.
+- **Shared-host residue is not fixture output** (memory 3157c0b3-9356-4999-ae27-ff968c118f87): use explicit disposable roots and before/after path identities; never scan or delete unrelated temporary state.
+- **A fixture is not client follow-through**: refinement instructions are available; private recorder/worker replay executed; the corrective implementation and real hosted trial have not executed. The validator's structural result is neither dispatch authority nor hosted qualification.
+
+## Refinement Record
+
+```yaml
+version: 1
+reviewed_revision: a701b2eac583b2e1f3b9fe656be5b635ede9e911
+stories:
+  US1:
+    tests:
+    - path: tests/test_227_hosted_shadow_execution.py
+      status: new
+      disposition: add
+      assertion: Execute real rendered workflow commands and complete artifact flow with distinct space-containing runners; independently prove exact arguments, per-job attribution, complete parity, timeout behavior and refusals for corrupted commands, forged identity, unavailable metadata or incomplete evidence.
+      decision: specs/227-hosted-shadow-execution-preserves-job-identity/spec.md US1
+    - path: tests/test_220_shadow_workflow.py
+      status: existing
+      disposition: replace
+      assertion: Update only integration step/name assertions for the approved correction while retaining every existing opt-in, serial, selection, failure, trigger, phase-order and four-worker policy control.
+      decision: Explicit Operator approval on 2026-09-28 for 227-US1 under unchanged docs/decisions.md D-063.
+    - path: tests/test_220_aggregate_evidence.py
+      status: existing
+      disposition: preserve
+      assertion: Legacy same-runner complete evidence passes and all malformed, stale, foreign, duplicate, phase, seal, process and job-conclusion refusals remain.
+      decision: Preserve accepted220-US3 under specs/220-hosted-partitions-prove-complete-execution/spec.md US3.
+    - path: tests/test_220_partition_execution.py
+      status: existing
+      disposition: preserve
+      assertion: Exact assignment, raw phases, real termination, duplicate-execution and serial parity controls remain unchanged.
+      decision: Preserve accepted220-US2 under specs/220-hosted-partitions-prove-complete-execution/spec.md US2.
+    - path: tests/test_185_required_ci_headroom.py
+      status: existing
+      disposition: preserve
+      assertion: The full serial required test keeps its 60-minute deadline and rejects 30-minute or omitted job deadlines.
+      decision: Preserve docs/decisions.md D-063 and specs/185-a-required-ci-gate-has-release-headroom/spec.md policy.
+    preserved_behavior:
+    - Required serial test, event triggers, locked setup, 60-minute hosted deadline and local 1800-second gate remain authoritative.
+    - Default-disabled shadow, four-worker envelope, complete selection, bounds, negative controls and old manifest semantics remain intact.
+    - Landed220 identities, evidence and decisions are immutable; no activation or release authority is inferred.
+    checks:
+      development:
+      - uv run pytest -q tests/test_227_hosted_shadow_execution.py tests/test_220_shadow_workflow.py tests/test_220_aggregate_evidence.py tests/test_220_partition_execution.py tests/test_185_required_ci_headroom.py
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - Sole Operator proves exact-head/native checks, landed content and independent replay before attestation; real hosted qualification and any pilot remain separately approved.
+    writes:
+    - .github/workflows/test.yml
+    - scripts/ci_evidence/aggregate.py
+    - scripts/ci_evidence/shadow_manifest.py
+    - tests/test_227_hosted_shadow_execution.py
+    - tests/test_220_shadow_workflow.py
+    - docs/ci/hosted-qualification.md
+    - specs/227-hosted-shadow-execution-preserves-job-identity/artifacts/us1-evidence.md
+    shared_writes:
+    - path: .github/workflows/test.yml
+      other_spec: 220-hosted-partitions-prove-complete-execution
+      other_story: US4
+      disposition: merge_order
+      reason: Whole-spec220 landing precedes227;227 is the only corrective workflow integration writer before221 and222.
+    - path: scripts/ci_evidence/aggregate.py
+      other_spec: 220-hosted-partitions-prove-complete-execution
+      other_story: US3
+      disposition: merge_order
+      reason: Whole-spec220 landing precedes227; preserve its legacy contract and independent negative controls.
+    open_questions: []
+```

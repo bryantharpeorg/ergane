@@ -4,6 +4,7 @@ depends_on_landed:
 - 219-validator-optimization-preserves-fresh-evidence
 - 220-hosted-partitions-prove-complete-execution
 - 224-delivery-accounting-preserves-timing-and-cost
+- 227-hosted-shadow-execution-preserves-job-identity
 ---
 
 # CI-D — Protected pilot and activation preparation

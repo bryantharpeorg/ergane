@@ -1,11 +1,11 @@
 {
   "release": "0.7",
   "selection_status": "approved",
-  "approved_at": "2026-09-27T10:57:59Z",
-  "feature_areas": 12,
-  "stories": 40,
-  "accepted_stories": 27,
-  "remaining_stories": 13,
+  "approved_at": "2026-09-28T22:28:00Z",
+  "feature_areas": 13,
+  "stories": 41,
+  "accepted_stories": 30,
+  "remaining_stories": 11,
   "scope_history": [
     {
       "specs": 27,
@@ -98,6 +98,15 @@
       "reason": "Explicit approval to adopt US4, protected-land coordinated planning and automatically dispatch US4 alone after Sol qualification and safe supported readiness.",
       "accepted_stories": 27,
       "observed_at": "2026-09-27T11:05:05.590642+00:00"
+    },
+    {
+      "specs": 13,
+      "stories": 41,
+      "status": "approved",
+      "approved_at": "2026-09-28T22:28:00Z",
+      "accepted_stories": 30,
+      "adoption_record": "/home/admin/ergane-ops/0.7/227-correction-approval.json",
+      "reason": "Explicit approval for one bounded corrective hosted-shadow integration story before221; no activation, pilot, privilege or safeguard change."
     }
   ],
   "packages": [
@@ -129,37 +138,42 @@
     {
       "id": "218",
       "directory": "218-ci-evidence-measures-complete-delivery",
-      "label": "CI-A \u2014 Complete delivery and profiling evidence"
+      "label": "CI-A — Complete delivery and profiling evidence"
     },
     {
       "id": "223",
       "directory": "223-delta-preflight-preserves-complete-refinement-coverage",
-      "label": "Corrective \u2014 Delta preflight preserves complete refinement coverage"
+      "label": "Corrective — Delta preflight preserves complete refinement coverage"
     },
     {
       "id": "219",
       "directory": "219-validator-optimization-preserves-fresh-evidence",
-      "label": "CI-B \u2014 Measured validator optimization"
+      "label": "CI-B — Measured validator optimization"
     },
     {
       "id": "224",
       "directory": "224-delivery-accounting-preserves-timing-and-cost",
-      "label": "Corrective \u2014 Delivery accounting preserves timing and cost"
+      "label": "Corrective — Delivery accounting preserves timing and cost"
     },
     {
       "id": "220",
       "directory": "220-hosted-partitions-prove-complete-execution",
-      "label": "CI-C \u2014 Hosted correctness qualification"
+      "label": "CI-C — Hosted correctness qualification"
+    },
+    {
+      "id": "227",
+      "directory": "227-hosted-shadow-execution-preserves-job-identity",
+      "label": "Corrective — Hosted shadow execution preserves job identity"
     },
     {
       "id": "221",
       "directory": "221-protected-ci-pilot-measures-real-landing",
-      "label": "CI-D \u2014 Protected pilot and activation preparation"
+      "label": "CI-D — Protected pilot and activation preparation"
     },
     {
       "id": "222",
       "directory": "222-smaller-0-7-candidate-has-bounded-qualification",
-      "label": "Q-0.7 \u2014 Bounded smaller-release qualification"
+      "label": "Q-0.7 — Bounded smaller-release qualification"
     }
   ],
   "deferred_to_0_8": {
@@ -284,14 +298,11 @@
     ]
   },
   "authorization_boundaries": [
-    "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
-    "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
-    "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
-    "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
-    "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
-    "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
-    "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
-    "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here."
+    "Explicit September 28 user approval admits one new227-US1 correction for hosted command quoting, independent per-job runner attribution and the hosted serial child deadline; protected planning landing and fresh preflight precede normal implementer dispatch.",
+    "Selected scope is13specs/41stories. Existing30 accepted story identities are unchanged; this approval creates no acceptance credit.220-US2/US3/US4 have implementation landings but readiness is held for correction.",
+    "227 waits for attested220.221 additionally waits for accepted and attested227. Existing221 story criteria, thresholds, writes and internal edges remain unchanged.",
+    "Use the current normal implementer persona and unchanged factory output/gate/judge/native-merge protections; no model, routing, worker-capacity or refusal-ceiling change is authorized.",
+    "Shadow activation, real protected pilot, keep-active, release identity, promotion, tags and publication still require separate approval. No credential, permission, required-context or ruleset change."
   ],
   "prior_selection": {
     "selection_status": "approved",
@@ -313,19 +324,20 @@
   ],
   "last_approved_selection": {
     "selection_status": "approved",
-    "approved_at": "2026-09-26T19:22:21Z",
+    "approved_at": "2026-09-27T10:57:59Z",
     "feature_areas": 12,
-    "stories": 39,
-    "accepted_stories": 26,
+    "stories": 40,
+    "accepted_stories": 27,
     "remaining_stories": 13,
     "authorization_boundaries": [
-      "User-approved September 26 continuation: protected planning landing and fresh preflight precede automatic US3-only dispatch after accepted US2; no compiled attempt, active verification, runtime capacity or restricted authority changes in this planning patch.",
-      "219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.",
-      "After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.",
-      "224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.",
-      "Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.",
-      "Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.",
-      "Release identity, promotion, tagging, publication and deferred 225 remain unchanged."
+      "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
+      "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
+      "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
+      "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
+      "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
+      "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
+      "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
+      "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here."
     ]
   }
 }

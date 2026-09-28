@@ -1,4 +1,41 @@
-# Ergane 0.7 approved post-US3 planning admission
+# Ergane 0.7 approved hosted-shadow correction
+
+## Current admission — September 28
+
+The user explicitly approved one new corrective story, **227-US1**, for the
+reproduced hosted command/runner integration defects and the hosted serial
+deadline. The selected scope is now **13 specs / 41 stories / 158 scenarios /
+240 tasks**. Existing accepted credit remains **30 stories**; 11 lack final
+acceptance, including the three already-merged 220 implementation stories whose
+readiness is held for correction. Approval is not implementation acceptance.
+
+The new required order is **220 attestation → 227 correction and attestation →
+221 → 222**. Existing 221 acceptance scenarios, internal graph and implementation
+write sets are unchanged. 227 uses the normal implementer and every existing
+factory, judge and protected-merge gate. No shadow activation, real pilot,
+required-check/ruleset change, new privilege, size-ceiling increase or release
+action is authorized. The correction is dormant until separately approved
+hosted qualification.
+
+At unchanged capacity two epics × two stories, the recomputed graph has 22
+equal-duration full planning rounds and nine remaining rounds after excluding
+the same 30 accepted identities. These are dependency/capacity models, not ETA
+or hosted speed measurements. Larger story-capacity comparisons grant no
+execution capacity. Fresh whole-floor and exact accepted-worker readiness still
+precede actual dispatch.
+
+All 13 real validators exited zero against the explicit isolated target and
+specs root. 227 and the changed 221 trio have no findings; accepted 223 retains
+seven anchor advisories and accepted 219 one, caused by prior source movement.
+Semantic-review and legacy-absence skips remain explicit. Reports and the
+independent graph/fingerprint audit are under
+`/home/admin/ergane-ops/0.7/227-admission-review/`; the approval record is
+`/home/admin/ergane-ops/0.7/227-correction-approval.json`. Local fixtures establish
+the diagnostic failures, not real hosted qualification or pilot improvement.
+The JSON graph binds the exact reviewed trio hashes; intervening landings must
+be reconciled before dispatch.
+
+## Historical post-US3 planning admission — retained
 
 Attestation update (2026-09-27): all four 219 stories are accepted on `ergane-buildout`; US4 landed through #700 at `80a50a4c116d58c3e8bda4aaf94cb640bedfbb8e`. Spec 219 is now marked landed. Source fingerprints also reflect the already accepted 219/220 refinements from #697 and #699. The selected scope remains 12 specs / 40 stories. The admission figures and scheduling models below retain their original planning snapshot. This attestation does not activate faster required CI or authorize a pilot, worker refresh, dispatch, or publication.
 
