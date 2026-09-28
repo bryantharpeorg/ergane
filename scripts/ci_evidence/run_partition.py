@@ -48,6 +48,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -91,6 +92,26 @@ SERIAL_SHARED_FIELDS = (
     "attempt",
 )
 SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")
+# The landed recorder emits exactly these keys per event; anything else is a
+# fabricated control field rather than recorded evidence.
+EVENT_KEYS = {
+    "collection": {"event", "nodeids", "duration_ms", "mono_ns"},
+    "collecterror": {"event", "nodeid", "outcome", "mono_ns"},
+    "sessionfinish": {"event", "exitstatus", "mono_ns"},
+    "phase": {
+        "event",
+        "phase",
+        "nodeid",
+        "outcome",
+        "duration_ms",
+        "mono_ns",
+        "wasxfail",
+        "xfail_strict",
+    },
+}
+EVENTS_ARTIFACT = "events.jsonl"
+CHILD_OUTPUT_KEYS = ("path", "sha256", "bytes")
+EVENTS_BLOCK_KEYS = ("path", "sha256", "bytes", "truncated_lines")
 
 
 class Refusal(RuntimeError):
@@ -131,11 +152,50 @@ def _digest_if_present(path: Path) -> str | None:
 
 def _read_bounded(path: Path, limit: int, description: str) -> bytes:
     path = Path(path)
-    if not path.is_file():
+    # Reuse the planner's bounded reader: it refuses a symlink, a traversal or
+    # a non-regular file before opening, so a delivered artifact cannot point
+    # outside the record directory it claims to be evidence for.
+    try:
+        return partition._read_bytes(path, description, limit)
+    except partition.PartitionError as error:
+        raise Refusal(str(error)) from error
+
+
+def _contained_path(base: Path, relative: object, description: str) -> Path:
+    """A declared artifact path that must stay a bounded relative path."""
+    if not isinstance(relative, str) or not relative:
+        raise Refusal(f"{description} declares no path")
+    candidate = Path(relative)
+    if candidate.is_absolute() or ".." in candidate.parts:
+        raise Refusal(f"{description} is not a bounded relative path: {relative!r}")
+    path = Path(base) / candidate
+    if path.is_symlink():
+        raise Refusal(f"{description} is a symlink, not recorded evidence: {path}")
+    resolved_base = Path(base).resolve()
+    resolved = path.resolve()
+    if resolved_base not in resolved.parents:
+        raise Refusal(f"{description} escapes its record directory: {path}")
+    return path
+
+
+def _regular_file(
+    base: Path, relative: object, description: str, *, allow_absent: bool = False
+) -> Path | None:
+    path = _contained_path(base, relative, description)
+    if not path.exists():
+        if allow_absent:
+            return None
         raise Refusal(f"{description} is absent: {path}")
-    if path.stat().st_size > limit:
-        raise Refusal(f"{description} exceeds {limit} bytes: {path}")
-    return path.read_bytes()
+    if not path.is_file():
+        raise Refusal(f"{description} is not a regular file: {path}")
+    return path
+
+
+def _check_duration(value: object, description: str) -> None:
+    if type(value) not in (int, float):
+        raise Refusal(f"{description} has no numeric duration")
+    if not math.isfinite(value) or value < 0:
+        raise Refusal(f"{description} has an implausible duration: {_render(value)}")
 
 
 def _git_head(repo_root: Path) -> str:
@@ -177,36 +237,59 @@ def _load_packet(record_dir: Path) -> dict:
     for key in ("identity", "process", "phases", "summary", "terminal", "artifacts"):
         if not isinstance(packet.get(key), dict):
             raise Refusal(f"recorder packet has no {key} block")
+    artifacts = packet["artifacts"]
+    events_block = artifacts.get("events")
+    if not isinstance(events_block, dict) or any(key not in events_block for key in EVENTS_BLOCK_KEYS):
+        raise Refusal("recorder packet has no complete events artifact block")
+    if events_block.get("path") != EVENTS_ARTIFACT:
+        raise Refusal(
+            f"recorder packet events artifact names a foreign path: {_render(events_block.get('path'))}"
+        )
+    if events_block.get("sha256") is not None and not SHA_PATTERN.match(str(events_block.get("sha256"))):
+        raise Refusal("recorder packet records an unusable raw phase stream digest")
+    if type(events_block.get("bytes")) is not int or events_block["bytes"] < 0:
+        raise Refusal("recorder packet records an unusable raw phase stream byte count")
+    if type(events_block.get("truncated_lines")) is not int or events_block["truncated_lines"] < 0:
+        raise Refusal("recorder packet records an unusable truncated-line count")
+    child = artifacts.get("child_output")
+    if not isinstance(child, dict) or any(key not in child for key in CHILD_OUTPUT_KEYS):
+        raise Refusal("recorder packet has no complete child output artifact block")
     terminal = packet["terminal"]
     if terminal.get("state") not in STATES:
         raise Refusal(f"recorder packet has an unknown terminal state: {terminal.get('state')!r}")
     return packet
 
 
-def _read_events(path: Path) -> tuple:
-    """Stream the raw phase rows: bounded, ordered, and counted honestly."""
+def _read_events(path: Path, description: str = "raw phase stream") -> tuple:
+    """Stream the raw phase rows: bounded, strictly decoded, and counted honestly.
+
+    The row decoder is the planner's strict one -- duplicate keys, non-finite
+    numbers and lone surrogates are refused rather than silently resolved by
+    ``json.loads``, so a fabricated row cannot hide behind lenient parsing.
+    A row the strict decoder refuses raises here instead of being counted, so
+    the returned parse-error count is always zero: a packet that claims
+    unparseable rows contradicts a file that decoded strictly.
+    """
     rows: list = []
     parse_errors = 0
     total = 0
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
-        for line in handle:
+        for number, line in enumerate(handle, start=1):
             total += len(line)
             if total > MAX_JSON_BYTES:
-                raise Refusal(f"raw phase stream exceeds {MAX_JSON_BYTES} bytes")
+                raise Refusal(f"{description} exceeds {MAX_JSON_BYTES} bytes")
             digest.update(line)
             if not line.strip():
                 continue
-            if len(rows) + parse_errors + 1 > MAX_PHASE_ROWS:
-                raise Refusal(f"raw phase stream exceeds {MAX_PHASE_ROWS} rows")
+            if len(rows) + 1 > MAX_PHASE_ROWS:
+                raise Refusal(f"{description} exceeds {MAX_PHASE_ROWS} rows")
             try:
-                decoded = json.loads(line.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                parse_errors += 1
-                continue
+                decoded = partition._decode_json(line, f"{description} row {number}")
+            except partition.PartitionError as error:
+                raise Refusal(f"{description} row {number} is not strict JSON: {error}") from error
             if not isinstance(decoded, dict):
-                parse_errors += 1
-                continue
+                raise Refusal(f"{description} row {number} is not a JSON object")
             rows.append(decoded)
     return rows, total, digest.hexdigest(), parse_errors
 
@@ -221,6 +304,12 @@ def _check_rows(rows: list) -> None:
         kind = row.get("event")
         if not isinstance(kind, str) or not kind:
             raise Refusal("raw phase stream has an event row without an event name")
+        allowed = EVENT_KEYS.get(kind)
+        if allowed is None:
+            raise Refusal(f"raw phase stream has an unknown event name: {kind!r}")
+        unexpected = sorted(set(row) - allowed)
+        if unexpected:
+            raise Refusal(f"raw {kind} event carries unexpected fields: {_join_bounded(unexpected)}")
         mono = row.get("mono_ns")
         if type(mono) is not int:
             raise Refusal("raw phase stream has an event row without an integer mono_ns")
@@ -232,6 +321,7 @@ def _check_rows(rows: list) -> None:
             nodeids = row.get("nodeids")
             if not isinstance(nodeids, list):
                 raise Refusal("raw collection event has no node id list")
+            _check_duration(row.get("duration_ms"), "raw collection event")
             for nodeid in nodeids:
                 partition._nodeid(nodeid)
             if len(set(nodeids)) != len(nodeids):
@@ -243,19 +333,21 @@ def _check_rows(rows: list) -> None:
         elif kind == "collecterror":
             if not isinstance(row.get("nodeid"), str):
                 raise Refusal("raw collect error has no node id")
+            if row.get("outcome") not in ("failed", "error"):
+                raise Refusal(f"raw collect error has an unknown outcome: {row.get('outcome')!r}")
         elif kind == "phase":
             if row.get("phase") not in PHASES:
                 raise Refusal(f"raw phase row has an unknown phase: {row.get('phase')!r}")
             nodeid = partition._nodeid(row.get("nodeid"))
             if row.get("outcome") not in ("passed", "failed", "skipped"):
                 raise Refusal(f"raw phase row has an unknown outcome: {row.get('outcome')!r}")
-            duration = row.get("duration_ms")
-            if type(duration) not in (int, float):
-                raise Refusal("raw phase row has no numeric duration")
+            _check_duration(row.get("duration_ms"), f"raw phase row {row['phase']}")
+            if "wasxfail" in row and not isinstance(row["wasxfail"], str):
+                raise Refusal("raw phase row has a non-textual xfail reason")
+            if "xfail_strict" in row and type(row["xfail_strict"]) is not bool:
+                raise Refusal("raw phase row has a non-boolean xfail strictness")
             key = (nodeid, row["phase"])
             counts[key] = counts.get(key, 0) + 1
-        else:
-            raise Refusal(f"raw phase stream has an unknown event name: {kind!r}")
     if collections > 1:
         raise Refusal("raw phase stream has more than one collection event")
     if sessions > 1:
@@ -274,6 +366,41 @@ def _collection_facts(rows: list) -> tuple:
     collection = next((row for row in rows if row["event"] == "collection"), None)
     session = any(row["event"] == "sessionfinish" for row in rows)
     return (list(collection["nodeids"]) if collection is not None else None), session
+
+
+def _check_session_rows(packet: dict, rows: list, session_observed: bool, description: str) -> None:
+    """The raw session exit and the declared process exit must be the same fact."""
+    session = next((row for row in rows if row["event"] == "sessionfinish"), None)
+    recorded = packet["phases"]["session"]
+    if session is None:
+        if recorded.get("observed"):
+            raise Refusal(f"{description} session summary disagrees with the raw phase stream")
+        return
+    if not session_observed or not recorded.get("observed"):
+        raise Refusal(f"{description} session summary disagrees with the raw phase stream")
+    if recorded.get("exitstatus") != session["exitstatus"]:
+        raise Refusal(f"{description} raw session exit status disagrees with the packet summary")
+    process = packet["process"]
+    if process["status"] == "completed" and process.get("exit_code") != session["exitstatus"]:
+        raise Refusal(f"{description} raw session exit status disagrees with the recorded process exit")
+
+
+def _events_binding(record_dir: Path, packet: dict, description: str) -> tuple:
+    """Bind the declared events artifact to the file actually on disk."""
+    block = packet["artifacts"]["events"]
+    path = _regular_file(record_dir, EVENTS_ARTIFACT, f"{description} raw phase stream", allow_absent=True)
+    if path is None:
+        if block.get("sha256") is not None:
+            raise Refusal(f"{description} raw phase stream is absent but the packet records its digest")
+        return None, [], 0, None, 0
+    rows, total, digest, parse_errors = _read_events(path, f"{description} raw phase stream")
+    if block.get("sha256") != digest:
+        raise Refusal(f"{description} raw phase stream does not match the packet's recorded event artifact")
+    if block.get("bytes") != total:
+        raise Refusal(f"{description} raw phase stream byte count does not match the packet")
+    if block.get("truncated_lines") != parse_errors:
+        raise Refusal(f"{description} raw phase stream parse count does not match the packet")
+    return path, rows, total, digest, parse_errors
 
 
 def _check_assignment_rows(rows: list, collection_ids, assignment: list) -> None:
@@ -518,10 +645,8 @@ def _signature(node: dict) -> list:
 def _check_serial(args, assignment: list, entries: dict, full_order: list, by_node: dict) -> None:
     serial_dir = Path(args.serial_record_dir)
     packet = _load_packet(serial_dir)
-    rows, _, _, parse_errors = _read_events(serial_dir / "events.jsonl")
+    _, rows, _, _, _ = _events_binding(serial_dir, packet, "serial control")
     _check_rows(rows)
-    if parse_errors:
-        raise Refusal("serial control raw phase stream has unparseable rows")
     if packet["terminal"]["state"] != "complete":
         raise Refusal(f"serial control is not a complete baseline: {packet['terminal']['state']}")
     _check_seal(packet)
@@ -529,9 +654,16 @@ def _check_serial(args, assignment: list, entries: dict, full_order: list, by_no
     for field in SERIAL_SHARED_FIELDS:
         if identity.get(field) != getattr(args, field):
             raise Refusal(f"serial control identity mismatch: {field}")
+    collection_ids, session_observed = _collection_facts(rows)
+    _check_session_rows(packet, rows, session_observed, "serial control")
+    state, reasons = _derive_terminal(rows, collection_ids, session_observed, full_order, packet)
+    if state != "complete":
+        raise Refusal("serial control is not a complete baseline: " + _join_bounded(reasons))
     collection = packet["phases"]["collection"]
     if not collection.get("observed") or list(collection.get("nodeids") or []) != list(full_order):
         raise Refusal("serial control did not collect the complete inventory in order")
+    if collection_ids != list(full_order):
+        raise Refusal("serial control raw collection does not equal the complete inventory order")
     if identity.get("run_inputs", {}).get("pytest_args") != list(args.pytest_arg):
         raise Refusal("serial control ran different pytest arguments")
     serial_nodes = _by_node(rows)
@@ -550,29 +682,16 @@ def _check_record(args, index: int, assignment: list) -> dict:
     if not record_dir.is_dir():
         raise Refusal(f"record directory is absent: {record_dir}")
     packet = _load_packet(record_dir)
-    events_path = record_dir / "events.jsonl"
     events_block = packet["artifacts"]["events"]
-    if events_path.is_file():
-        rows, total, digest, parse_errors = _read_events(events_path)
-        if events_block.get("sha256") != digest:
-            raise Refusal("raw phase stream does not match the packet's recorded event artifact")
-        if events_block.get("bytes") != total:
-            raise Refusal("raw phase stream byte count does not match the packet")
-    else:
-        rows, parse_errors = [], 0
-        if events_block.get("sha256") is not None:
-            raise Refusal("raw phase stream is absent but the packet records its digest")
-    if events_block.get("truncated_lines") != parse_errors:
-        raise Refusal("raw phase stream parse count does not match the packet")
-    if parse_errors and packet["terminal"]["state"] == "complete":
-        raise Refusal(f"complete packet claims {parse_errors} unparseable raw phase rows")
-    child = packet["artifacts"].get("child_output")
-    if isinstance(child, dict) and child.get("sha256") is not None:
-        child_path = record_dir / str(child.get("path", ""))
-        if not child_path.is_file() or _sha256_file(child_path) != child["sha256"]:
+    _, rows, _, _, _ = _events_binding(record_dir, packet, "partition")
+    child = packet["artifacts"]["child_output"]
+    if child.get("sha256") is not None:
+        child_path = _regular_file(record_dir, child.get("path"), "recorded child output")
+        if _sha256_file(child_path) != child["sha256"]:
             raise Refusal("recorded child output does not match the packet")
     _check_rows(rows)
     collection_ids, session_observed = _collection_facts(rows)
+    _check_session_rows(packet, rows, session_observed, "partition")
     _check_assignment_rows(rows, collection_ids, assignment)
     _check_identity(packet, args, index, assignment)
     _check_process(packet, args.observed_exit)
