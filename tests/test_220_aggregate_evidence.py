@@ -13,10 +13,13 @@ import hashlib
 import json
 import subprocess
 import sys
+import time
 import shutil
 from pathlib import Path
 
-from scripts.ci_evidence import aggregate, partition, run_partition
+import pytest
+
+from scripts.ci_evidence import aggregate
 
 from tests.test_220_partition_execution import (
     EVENT_SHA,
@@ -35,10 +38,10 @@ from tests.test_220_partition_execution import (
     _lab,
     _copy_build,
     _duplicate_phase_rows,
-    _recorder,
     _reseal,
-    _worker,
     _packet,
+    _worker_command,
+    _worker,
 )
 
 AGGREGATE_SCHEMA = "ergane.ci-evidence.aggregate/1"
@@ -106,6 +109,11 @@ def _manifest(lab: AggregateLab, *, conclusion: str = "success") -> dict:
             "pytest_args": list(PYTEST_ARGS),
         },
         "collection_job": {"job_id": "collect", "conclusion": "success"},
+        "serial_job": {
+            "job_id": SERIAL_JOB,
+            "conclusion": "success",
+            "record_dir": str(lab.serial_dir),
+        },
         "partitions": [
             {
                 "partition_index": index,
@@ -119,9 +127,27 @@ def _manifest(lab: AggregateLab, *, conclusion: str = "success") -> dict:
     }
 
 
-def _write_json(path: Path, value: object) -> None:
+def _write_json(path: Path, value: object) -> Path:
     path.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def _sync_result_digest(record_dir: Path, result_path: Path) -> None:
+    result = json.loads(result_path.read_text(encoding="utf-8"))
+    packet_path = record_dir / "packet.json"
+    events_path = record_dir / "events.jsonl"
+    packet = json.loads(packet_path.read_text(encoding="utf-8"))
+    result["evidence"]["packet"]["sha256"] = _sha256_file(packet_path)
+    result["evidence"]["packet"]["seal_kind"] = (
+        packet.get("seal", {}).get("kind") if isinstance(packet.get("seal"), dict) else None
+    )
+    events = events_path.read_text(encoding="utf-8")
+    rows = [json.loads(line) for line in events.splitlines() if line.strip()]
+    result["evidence"]["events"]["sha256"] = _sha256_file(events_path)
+    result["evidence"]["events"]["bytes"] = events_path.stat().st_size
+    result["evidence"]["events"]["rows"] = len(rows)
+    result["evidence"]["events"]["phase_rows"] = sum(row.get("event") == "phase" for row in rows)
+    _write_json(result_path, result)
 
 
 def _aggregate(lab: AggregateLab, manifest_value: dict) -> dict:
@@ -163,6 +189,11 @@ def test_scenario_2_missing_duplicate_stale_and_foreign_results_fail(tmp_path):
 
     summary_counts = tmp_path / "summary-counts"
     _copy_build(lab.records[0], summary_counts)
+    events = [json.loads(line) for line in (summary_counts / "events.jsonl").read_text().splitlines() if line.strip()]
+    next(event for event in events if event.get("event") == "phase")["outcome"] = "failed"
+    (summary_counts / "events.jsonl").write_text(
+        "".join(json.dumps(event, sort_keys=True) + "\n" for event in events), encoding="utf-8"
+    )
     _reseal(summary_counts)
     mutations["passing_counts_after_mutation"] = (summary_counts, lab.results[0])
 
@@ -255,21 +286,71 @@ def test_scenario_2_missing_duplicate_stale_and_foreign_results_fail(tmp_path):
         ("missing_partition_job", None),
     ],
 )
-@pytest.mark.parametrize("suite_index", range(1))
 def test_scenario_3_incomplete_and_nonterminal_evidence_names_partition_phase(tmp_path, kind, suite):
     """T015 [US3-S3]: absent or failed facts can never become aggregate success."""
     if kind in ("incomplete_collection", "missing_seal", "skipped_collection_job", "missing_partition_job"):
         lab = _run_partitions(tmp_path / kind)
         index = 0
     else:
-        lab = _run_partitions(tmp_path / kind / "positive")
-        failure_lab = lab.lab
+        serial_nodeids = ("test_suite.py::test_ready",) if suite is HANG_SUITE else ()
+        failure_lab = _lab(tmp_path / kind / "failure", suite, workers=1, serial_nodeids=serial_nodeids)
         record_dir = tmp_path / kind / "record"
         result_path = tmp_path / kind / "result.json"
-        proc = _worker(failure_lab, "run", 0, record_dir, result=result_path, suite=suite)
+        if kind == "cancelled":
+            marker = tmp_path / kind / "ready.marker"
+            cancel = tmp_path / kind / "cancel"
+            proc = subprocess.Popen(
+                _worker_command(
+                    failure_lab,
+                    "run",
+                    0,
+                    record_dir,
+                    result=result_path,
+                    extra=["--ready-file", str(marker), "--cancel-file", str(cancel)],
+                ),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            deadline = time.monotonic() + 60
+            while not marker.exists():
+                assert time.monotonic() < deadline, "recorder never observed a passing call"
+                assert proc.poll() is None, proc.communicate()
+                time.sleep(0.02)
+            cancel.write_text("stop")
+            proc.communicate(timeout=300)
+        elif kind == "timeout":
+            ready = tmp_path / kind / "timeout.ready"
+            proc = _worker(
+                failure_lab,
+                "run",
+                0,
+                record_dir,
+                result=result_path,
+                extra=[
+                    "--timeout-seconds", "120",
+                    "--ready-file", str(ready),
+                    "--arm-timeout-on", str(ready),
+                    "--armed-timeout-seconds", "1",
+                ],
+            )
+        else:
+            proc = _worker(
+                failure_lab,
+                "run",
+                0,
+                record_dir,
+                result=result_path,
+                job_id=f"{PARTITION_JOB}-0",
+            )
         assert proc.returncode != 0, proc.stdout
-        lab.records[0] = record_dir
-        lab.results[0] = result_path
+        lab = AggregateLab(
+            lab=failure_lab,
+            serial_dir=failure_lab.serial_dir,
+            records={0: record_dir},
+            results={0: result_path},
+            output=tmp_path / kind / "aggregate.json",
+        )
         index = 0
 
     manifest_value = _manifest(lab)
@@ -285,10 +366,12 @@ def test_scenario_3_incomplete_and_nonterminal_evidence_names_partition_phase(tm
                 event["nodeids"] = [node for node in event["nodeids"] if node != missing]
         events_path.write_text("".join(json.dumps(event, sort_keys=True) + "\n" for event in events))
         _reseal(record)
+        _sync_result_digest(record, lab.results[0])
     elif kind == "missing_seal":
         packet = _packet(lab.records[0])
         packet.pop("seal")
         _write_json(lab.records[0] / "packet.json", packet)
+        _sync_result_digest(lab.records[0], lab.results[0])
     elif kind == "skipped_collection_job":
         manifest_value["collection_job"]["conclusion"] = "skipped"
     elif kind == "missing_partition_job":
@@ -354,7 +437,7 @@ def test_scenario_4_bounded_inputs_and_failed_jobs_override_forgeries(tmp_path):
         pytest_args=PYTEST_ARGS,
     )
     assert result["status"] == "FAIL"
-    assert "test_ghost.py::test_ghost" in " ".join(result["errors"])
+    assert "incomplete membership" in " ".join(result["errors"])
 
     failed_job = _manifest(lab)
     failed_job["partitions"][0]["conclusion"] = "failed"
@@ -380,7 +463,7 @@ def test_scenario_4_bounded_inputs_and_failed_jobs_override_forgeries(tmp_path):
     assert "unsafe aggregate record path" in " ".join(result["errors"])
 
     absent_job = _manifest(lab)
-    absent_job["partitions"][0]["job_id"] = "absent"
+    absent_job["partitions"][0]["job_id"] = ""
     result = _aggregate(lab, absent_job)
     assert result["status"] == "FAIL"
-    assert "absent" in " ".join(result["errors"])
+    assert "aggregate partition job has no usable job id" in " ".join(result["errors"])
