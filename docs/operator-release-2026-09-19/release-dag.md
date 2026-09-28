@@ -6,11 +6,14 @@ The user explicitly approved one new corrective story, **227-US1**, for the
 reproduced hosted command/runner integration defects and the hosted serial
 deadline. The selected scope is now **13 specs / 41 stories / 158 scenarios /
 240 tasks**. Existing accepted credit remains **30 stories**; 11 lack final
-acceptance, including the three already-merged 220 implementation stories whose
-readiness is held for correction. Approval is not implementation acceptance.
+acceptance, including the three implementation-landed 220 stories whose
+readiness is held for correction. The protected 220 attestation landed through
+PR713 at `f68daa62161c4593d25f9b42dd1be53b15031b14`; approval and attestation are
+not hosted-correctness acceptance.
 
-The new required order is **220 attestation → 227 correction and attestation →
-221 → 222**. Existing 221 acceptance scenarios, internal graph and implementation
+The 220 attestation prerequisite is complete. The remaining required order is
+**227 correction and attestation → 221 → 222**. Existing 221 acceptance scenarios,
+internal graph and implementation
 write sets are unchanged. 227 uses the normal implementer and every existing
 factory, judge and protected-merge gate. No shadow activation, real pilot,
 required-check/ruleset change, new privilege, size-ceiling increase or release
@@ -24,9 +27,11 @@ or hosted speed measurements. Larger story-capacity comparisons grant no
 execution capacity. Fresh whole-floor and exact accepted-worker readiness still
 precede actual dispatch.
 
-All 13 real validators exited zero against the explicit isolated target and
-specs root. 227 and the changed 221 trio have no findings; accepted 223 retains
-seven anchor advisories and accepted 219 one, caused by prior source movement.
+All 13 real validators reran against protected base
+`f68daa62161c4593d25f9b42dd1be53b15031b14` and exited zero against the explicit
+isolated target and specs root. 220, 227 and the changed 221 trio have no
+findings; accepted 223 retains seven anchor advisories and accepted 219 one,
+caused by prior source movement.
 Semantic-review and legacy-absence skips remain explicit. Reports and the
 independent graph/fingerprint audit are under
 `/home/admin/ergane-ops/0.7/227-admission-review/`; the approval record is
@@ -57,6 +62,7 @@ flowchart TD
   E219["219: CI-B — Measured validator optimization<br/>4 accepted"]
   E224["224: Corrective — Delivery accounting preserves timing and cost<br/>1 accepted"]
   E220["220: CI-C — Hosted correctness qualification<br/>4 stories"]
+  E227["227: Corrective — Hosted shadow execution preserves job identity<br/>1 story"]
   E221["221: CI-D — Protected pilot and activation preparation<br/>3 stories"]
   E222["222: Q-0.7 — Bounded smaller-release qualification<br/>4 stories"]
   E198 --> E195
@@ -70,7 +76,8 @@ flowchart TD
   E223 --> E219
   E219 --> E224
   E218 --> E220
-  E220 --> E221
+  E220 --> E227
+  E227 --> E221
   E224 --> E221
   E202 --> E222
   E221 --> E222
@@ -89,8 +96,9 @@ Redundant transitive arrows are omitted from this drawing only. Full dependencie
 | [223: Corrective — Delta preflight preserves complete refinement coverage](../../specs/223-delta-preflight-preserves-complete-refinement-coverage/spec.md) | landed | 1 | 1 | 198 |
 | [219: CI-B — Measured validator optimization](../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md) | landed | 4 | 4 | 218, 223 |
 | [224: Corrective — Delivery accounting preserves timing and cost](../../specs/224-delivery-accounting-preserves-timing-and-cost/spec.md) | landed | 1 | 1 | 219 |
-| [220: CI-C — Hosted correctness qualification](../../specs/220-hosted-partitions-prove-complete-execution/spec.md) | ready | 4 | 4 | 218 |
-| [221: CI-D — Protected pilot and activation preparation](../../specs/221-protected-ci-pilot-measures-real-landing/spec.md) | ready | 3 | 2 | 220, 224 |
+| [220: CI-C — Hosted correctness qualification](../../specs/220-hosted-partitions-prove-complete-execution/spec.md) | landed | 4 | 4 | 218 |
+| [227: Corrective — Hosted shadow execution preserves job identity](../../specs/227-hosted-shadow-execution-preserves-job-identity/spec.md) | ready | 1 | 1 | 220 |
+| [221: CI-D — Protected pilot and activation preparation](../../specs/221-protected-ci-pilot-measures-real-landing/spec.md) | ready | 3 | 2 | 224, 227 |
 | [222: Q-0.7 — Bounded smaller-release qualification](../../specs/222-smaller-0-7-candidate-has-bounded-qualification/spec.md) | ready | 4 | 3 | 202, 221 |
 
 ## Planning and release boundaries
@@ -98,7 +106,7 @@ Redundant transitive arrows are omitted from this drawing only. Full dependencie
 - September 27 user authority covers US4 adoption, coordinated planning landing and automatic US4-only dispatch once protected planning acceptance, dedicated-factory Sol/xhigh qualification and the safe supported worker boundary pass. No US3 automatic-dispatch authority is inherited. The 39-story admission and prior admission/scope histories remain intact.
 - 219-US1-US3 fingerprints and task slices remain unchanged. New US4 follows accepted US3; an eventual remainder must select only US4 with actual predecessors satisfied, without an execution-graph emission or dispatch at this planning boundary.
 - 220 still consumes accepted 218 independently of 219. Accepted PR694 at `c26e98fb9340945a6326f8cb003fc5f75ccab744` owns the approved 128KiB per-ID bound; this planning branch preserves that amendment. No other bound or coverage control is relaxed.
-- 219 and 224 are accepted and attested. 221 waits for accepted 220, then joins accepted 219/220/224 and consumes the exact selected-plus-deselected envelope; 222 requires the complete exact-candidate regression packet in addition to its existing qualification proof.
+- 219 and 224 are accepted and attested. 220 implementation and attestation are protected-landed, but hosted-correctness acceptance remains held for 227. 221 waits for accepted 220 and 227, then joins accepted 219/220/224 and consumes the exact selected-plus-deselected envelope; 222 requires the complete exact-candidate regression packet in addition to its existing qualification proof.
 - Factory ceilings remain two active epics and two stories per epic. Larger story-capacity table entries are advisory only. Concurrent factory dispatch is additionally held for the recorded shared baseline-ref collision, and new GLM dispatch is held for the inactive three-attempt Sol/xhigh trial.
 - Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.
 - Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.

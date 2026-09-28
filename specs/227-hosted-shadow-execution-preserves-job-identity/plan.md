@@ -4,11 +4,13 @@
 
 Refinement target: `/home/admin/ergane-ops/0.7/worktrees/224-attestation`;
 specs root: its `specs` directory. This isolated Operator checkout is based on
-accepted `ergane-buildout` at `a701b2eac583b2e1f3b9fe656be5b635ede9e911`;
+accepted `ergane-buildout` at `f68daa62161c4593d25f9b42dd1be53b15031b14`;
 the eventual factory target remains `/home/admin/code/ergane-roadmap-target`.
 `ergane.yaml` declares `uv run pytest -q`, its 1800-second local limit, the
-constitution and output-first verification. The legacy manifest is absent.
-Standards and accepted D-062/D-063 remain unchanged.
+constitution and output-first verification. The legacy `factory.yaml` also
+exists as a v1 compatibility manifest with the same gate, standards and landing
+branch; it does not carry the active v2 timeout/output policy. Standards and
+accepted D-062/D-063 remain unchanged.
 
 Inspected interfaces (symbols govern over line hints):
 
@@ -124,7 +126,7 @@ the exact revision, commands, positive/negative outcomes and artifact hashes.
 
 ```yaml
 version: 1
-reviewed_revision: a701b2eac583b2e1f3b9fe656be5b635ede9e911
+reviewed_revision: f68daa62161c4593d25f9b42dd1be53b15031b14
 stories:
   US1:
     tests:

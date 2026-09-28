@@ -1,6 +1,6 @@
 {
   "release": "0.7",
-  "checked_revision": "a701b2eac583b2e1f3b9fe656be5b635ede9e911",
+  "checked_revision": "f68daa62161c4593d25f9b42dd1be53b15031b14",
   "node_id_bound_review": {
     "approved_at": "2026-09-27T00:37:16Z",
     "reviewed_revision": "948542ec1f6b9385faac341388fe60cc23629f36",
@@ -928,7 +928,7 @@
       "id": "220",
       "label": "CI-C — Hosted correctness qualification",
       "directory": "220-hosted-partitions-prove-complete-execution",
-      "state": "ready",
+      "state": "landed",
       "depends_on_landed": [
         "218-ci-evidence-measures-complete-delivery"
       ],
@@ -972,7 +972,7 @@
       "scenarios": 16,
       "tasks": 24,
       "trio_sha256": {
-        "spec.md": "89fd4f6486dea6b507d22aefa03afd30208d786f9eaf8098815059effe28a464",
+        "spec.md": "3aba6668d4ca007e260a60daf765d046c976235698d9fbbc526bd38c936721a0",
         "plan.md": "75dea9cdaa8ab669b7d0553ebe4acfe214b3b5522e285396176853738d2d45ab",
         "tasks.md": "74bbdc348e41da7bd7959efb72390f891ef21319ae7d3f1a8e45461e93706f7d"
       },
@@ -1065,7 +1065,7 @@
       "tasks": 8,
       "trio_sha256": {
         "spec.md": "a0bd14b83d5a91587d7a29c025bb9f28b5b8e2ef7c408a477507ef62789c8ad1",
-        "plan.md": "0fd756b67fcdb38562fcc74fcd111a30df20c7f6d797656040656d47b2de7126",
+        "plan.md": "f17df5b03636bdbd2437d44418b3b23a92990f93378097220ce8e66041d7baa1",
         "tasks.md": "d51cb237fa8268a8abdf4759655cd57b82c51ea0738535828cdecf8389080467"
       },
       "schedules": {
@@ -6757,11 +6757,11 @@
     ],
     "historical_snapshot_revision": "c26e98fb9340945a6326f8cb003fc5f75ccab744",
     "current_review": {
-      "reviewed_base": "a701b2eac583b2e1f3b9fe656be5b635ede9e911",
+      "reviewed_base": "f68daa62161c4593d25f9b42dd1be53b15031b14",
       "target_repo": "/home/admin/ergane-ops/0.7/worktrees/224-attestation",
       "specs_root": "/home/admin/ergane-ops/0.7/worktrees/224-attestation/specs",
       "operator_report": "/home/admin/ergane-ops/0.7/227-admission-review/review.json",
-      "meaning": "All13 actual validators exited0;227/221 have no findings,223 has7 accepted-source advisories and219 has1. Semantic correctness is not proven by validation; historical reports above are preserved, not relabeled.",
+      "meaning": "All13 actual validators reran against protected base f68daa62161c4593d25f9b42dd1be53b15031b14 and exited0;220/227/221 have no findings,223 has7 accepted-source advisories and219 has1. Semantic correctness is not proven by validation; historical reports above are preserved, not relabeled.",
       "reports": [
         {
           "id": "198",
