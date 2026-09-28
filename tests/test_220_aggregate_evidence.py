@@ -13,6 +13,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import shutil
 from pathlib import Path
 
 from scripts.ci_evidence import aggregate, partition, run_partition
@@ -29,8 +30,12 @@ from tests.test_220_partition_execution import (
     TWO_MODULE_SUITE,
     WORKFLOW,
     _lab,
+    _copy_build,
+    _duplicate_phase_rows,
     _recorder,
+    _reseal,
     _worker,
+    _packet,
 )
 
 AGGREGATE_SCHEMA = "ergane.ci-evidence.aggregate/1"
@@ -109,3 +114,126 @@ def _manifest(lab: AggregateLab, *, conclusion: str = "success") -> dict:
             for index in range(len(plan["partitions"]))
         ],
     }
+
+
+def _write_json(path: Path, value: object) -> None:
+    path.write_text(json.dumps(value, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def _aggregate(lab: AggregateLab, manifest_value: dict) -> dict:
+    manifest_path = lab.output.parent / "manifest.json"
+    _write_json(manifest_path, manifest_value)
+    return aggregate.aggregate(
+        manifest=manifest_path,
+        plan=lab.lab.plan_path,
+        repo_root=lab.lab.repo_root,
+        checkout_sha=lab.lab.checkout_sha,
+        dependency_lock=lab.lab.lock,
+        groups=lab.lab.groups,
+        timings=lab.lab.timings,
+        pytest_args=PYTEST_ARGS,
+    )
+
+
+def _record_with_result(record_dir: Path, result_path: Path) -> tuple[Path, Path]:
+    result = json.loads(result_path.read_text(encoding="utf-8"))
+    return record_dir, result_path
+
+
+def test_scenario_2_missing_duplicate_stale_and_foreign_results_fail(tmp_path):
+    """T014 [US3-S2]: independently re-derive every result; looks do not pass."""
+    lab = _run_partitions(tmp_path)
+    baseline = _aggregate(lab, _manifest(lab))
+    assert baseline["status"] == "PASS"
+
+    mutations = {}
+    missing_result = tmp_path / "missing.json"
+    _copy_build(lab.records[0], tmp_path / "missing-record")
+    _write_json(missing_result, json.loads(lab.results[0].read_text(encoding="utf-8")))
+    mutations["missing_artifact"] = (tmp_path / "missing-record", missing_result)
+
+    duplicate_phase = tmp_path / "duplicate-phase"
+    _copy_build(lab.records[0], duplicate_phase)
+    _duplicate_phase_rows(duplicate_phase, lab.lab.plan["partitions"][0]["nodeids"][0])
+    mutations["duplicate_raw_phase"] = (duplicate_phase, lab.results[0])
+
+    summary_counts = tmp_path / "summary-counts"
+    _copy_build(lab.records[0], summary_counts)
+    _reseal(summary_counts)
+    mutations["passing_counts_after_mutation"] = (summary_counts, lab.results[0])
+
+    wrong_revision = tmp_path / "wrong-revision"
+    _copy_build(lab.records[0], wrong_revision)
+    packet = _packet(wrong_revision)
+    packet["identity"]["checkout_sha"] = "d" * 40
+    _write_json(wrong_revision / "packet.json", packet)
+    _reseal(wrong_revision)
+    mutations["wrong_revision_record"] = (wrong_revision, lab.results[0])
+
+    wrong_attempt = tmp_path / "wrong-attempt"
+    _copy_build(lab.records[0], wrong_attempt)
+    packet = _packet(wrong_attempt)
+    packet["identity"]["attempt"] = "2"
+    _write_json(wrong_attempt / "packet.json", packet)
+    _reseal(wrong_attempt)
+    mutations["wrong_run_attempt_record"] = (wrong_attempt, lab.results[0])
+
+    foreign_record = tmp_path / "foreign-record"
+    _copy_build(lab.records[0], foreign_record)
+    foreign_result = tmp_path / "foreign-result.json"
+    result = json.loads(lab.results[1].read_text(encoding="utf-8"))
+    result["identity"]["assignment"] = lab.lab.plan["partitions"][0]["nodeids"]
+    _write_json(foreign_result, result)
+    mutations["foreign_record"] = (foreign_record, foreign_result)
+
+    stale_plan = tmp_path / "stale-plan.json"
+    plan = json.loads(lab.lab.plan_path.read_text(encoding="utf-8"))
+    plan["binding"]["checkout_sha"] = "d" * 40
+    _write_json(stale_plan, plan)
+    stale_aggregate = aggregate.aggregate(
+        manifest=_write_json(tmp_path / "stale-manifest.json", _manifest(lab)),
+        plan=stale_plan,
+        repo_root=lab.lab.repo_root,
+        checkout_sha=lab.lab.checkout_sha,
+        dependency_lock=lab.lab.lock,
+        groups=lab.lab.groups,
+        timings=lab.lab.timings,
+        pytest_args=PYTEST_ARGS,
+    )
+    assert stale_aggregate["status"] == "FAIL"
+    assert "checkout_sha" in " ".join(stale_aggregate["errors"])
+
+    for kind, (record_dir, result_path) in mutations.items():
+        manifest_value = _manifest(lab)
+        manifest_value["partitions"][0]["record_dir"] = str(record_dir)
+        manifest_value["partitions"][0]["result_path"] = str(result_path)
+        if kind == "missing_artifact":
+            result_path.unlink()
+        if kind == "duplicate_raw_phase":
+            manifest_value["partitions"][0]["conclusion"] = "success"
+        if kind == "summary_counts_after_mutation":
+            manifest_value["partitions"][0]["conclusion"] = "success"
+        if kind == "wrong_revision_record":
+            manifest_value["partitions"][0]["conclusion"] = "success"
+        if kind == "wrong_run_attempt_record":
+            manifest_value["partitions"][0]["conclusion"] = "success"
+        if kind == "foreign_record":
+            manifest_value["partitions"][0]["conclusion"] = "success"
+        result = _aggregate(lab, manifest_value)
+        assert result["status"] == "FAIL", (kind, result)
+        assert "Traceback" not in " ".join(result["errors"]), (kind, result["errors"])
+
+    duplicate_manifest = _manifest(lab)
+    duplicate_manifest["partitions"].append(dict(duplicate_manifest["partitions"][0]))
+    assert _aggregate(lab, duplicate_manifest)["status"] == "FAIL"
+    unexpected_manifest = _manifest(lab)
+    unexpected_manifest["partitions"].append(
+        {"partition_index": 9, "job_id": "partition-9", "conclusion": "success",
+         "record_dir": str(lab.records[0]), "result_path": str(lab.results[0])}
+    )
+    assert _aggregate(lab, unexpected_manifest)["status"] == "FAIL"
+
+    stale_identity = _manifest(lab)
+    stale_identity["identity"]["checkout_sha"] = "d" * 40
+    assert _aggregate(lab, stale_identity)["status"] == "FAIL"
