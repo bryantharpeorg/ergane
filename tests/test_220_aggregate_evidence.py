@@ -29,6 +29,9 @@ from tests.test_220_partition_execution import (
     SOURCE_HEAD,
     TWO_MODULE_SUITE,
     WORKFLOW,
+    HANG_SUITE,
+    SETUP_FAILURE_SUITE,
+    TEARDOWN_FAILURE_SUITE,
     _lab,
     _copy_build,
     _duplicate_phase_rows,
@@ -237,3 +240,64 @@ def test_scenario_2_missing_duplicate_stale_and_foreign_results_fail(tmp_path):
     stale_identity = _manifest(lab)
     stale_identity["identity"]["checkout_sha"] = "d" * 40
     assert _aggregate(lab, stale_identity)["status"] == "FAIL"
+
+
+@pytest.mark.parametrize(
+    "kind,suite",
+    [
+        ("incomplete_collection", None),
+        ("cancelled", HANG_SUITE),
+        ("timeout", HANG_SUITE),
+        ("setup_failure", SETUP_FAILURE_SUITE),
+        ("teardown_failure", TEARDOWN_FAILURE_SUITE),
+        ("missing_seal", None),
+        ("skipped_collection_job", None),
+        ("missing_partition_job", None),
+    ],
+)
+def test_scenario_3_incomplete_and_nonterminal_evidence_names_partition_phase(tmp_path, kind, suite):
+    """T015 [US3-S3]: absent or failed facts can never become aggregate success."""
+    if kind in ("incomplete_collection", "missing_seal", "skipped_collection_job", "missing_partition_job"):
+        lab = _run_partitions(tmp_path / kind)
+        index = 0
+    else:
+        lab = _run_partitions(tmp_path / kind / "positive")
+        failure_lab = lab.lab
+        record_dir = tmp_path / kind / "record"
+        result_path = tmp_path / kind / "result.json"
+        proc = _worker(failure_lab, "run", 0, record_dir, result=result_path, suite=suite)
+        assert proc.returncode != 0, proc.stdout
+        lab.records[0] = record_dir
+        lab.results[0] = result_path
+        index = 0
+
+    manifest_value = _manifest(lab)
+    if kind == "incomplete_collection":
+        record = lab.records[0]
+        packet = _packet(record)
+        events_path = record / "events.jsonl"
+        events = [json.loads(line) for line in events_path.read_text().splitlines() if line.strip()]
+        missing = lab.lab.plan["partitions"][0]["nodeids"][0]
+        events = [event for event in events if event.get("nodeid") != missing]
+        for event in events:
+            if event.get("event") == "collection":
+                event["nodeids"] = [node for node in event["nodeids"] if node != missing]
+        events_path.write_text("".join(json.dumps(event, sort_keys=True) + "\n" for event in events))
+        _reseal(record)
+    elif kind == "missing_seal":
+        packet = _packet(lab.records[0])
+        packet.pop("seal")
+        _write_json(lab.records[0] / "packet.json", packet)
+    elif kind == "skipped_collection_job":
+        manifest_value["collection_job"]["conclusion"] = "skipped"
+    elif kind == "missing_partition_job":
+        manifest_value["partitions"] = manifest_value["partitions"][1:]
+
+    result = _aggregate(lab, manifest_value)
+    assert result["status"] == "FAIL", (kind, result)
+    errors = " ".join(result["errors"])
+    assert "Traceback" not in errors
+    assert "partition 0" in errors, (kind, result["errors"])
+    if kind in ("incomplete_collection", "setup_failure", "teardown_failure"):
+        node = lab.lab.plan["partitions"][0]["nodeids"][0]
+        assert node in errors
