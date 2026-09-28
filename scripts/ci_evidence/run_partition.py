@@ -66,6 +66,9 @@ MAX_JSON_BYTES = 64 * 1024 * 1024
 MAX_PACKET_BYTES = 256 * 1024 * 1024
 MAX_PHASE_ROWS = 1_000_000
 MAX_RESULT_BYTES = 1024 * 1024
+# A duration is milliseconds.  This bound is far above any real phase and keeps
+# an arbitrarily large JSON integer from being converted to a float at all.
+MAX_DURATION_MS = 10 ** 15
 GIT_TIMEOUT_S = 120.0
 PHASES = ("setup", "call", "teardown")
 STATES = ("complete", "failed", "incomplete")
@@ -192,10 +195,15 @@ def _regular_file(
 
 
 def _check_duration(value: object, description: str) -> None:
-    if type(value) not in (int, float):
-        raise Refusal(f"{description} has no numeric duration")
-    if not math.isfinite(value) or value < 0:
-        raise Refusal(f"{description} has an implausible duration: {_render(value)}")
+    if type(value) is int:
+        if value < 0 or value > MAX_DURATION_MS:
+            raise Refusal(f"{description} has an implausible duration: {_render(value)}")
+        return
+    if type(value) is float:
+        if not math.isfinite(value) or value < 0 or value > MAX_DURATION_MS:
+            raise Refusal(f"{description} has an implausible duration: {_render(value)}")
+        return
+    raise Refusal(f"{description} has no numeric duration")
 
 
 def _git_head(repo_root: Path) -> str:
@@ -237,6 +245,10 @@ def _load_packet(record_dir: Path) -> dict:
     for key in ("identity", "process", "phases", "summary", "terminal", "artifacts"):
         if not isinstance(packet.get(key), dict):
             raise Refusal(f"recorder packet has no {key} block")
+    for name in ("collection", "session"):
+        block = packet["phases"].get(name)
+        if not isinstance(block, dict) or type(block.get("observed")) is not bool:
+            raise Refusal(f"recorder packet has no usable {name} phase summary")
     artifacts = packet["artifacts"]
     events_block = artifacts.get("events")
     if not isinstance(events_block, dict) or any(key not in events_block for key in EVENTS_BLOCK_KEYS):
@@ -664,7 +676,10 @@ def _check_serial(args, assignment: list, entries: dict, full_order: list, by_no
         raise Refusal("serial control did not collect the complete inventory in order")
     if collection_ids != list(full_order):
         raise Refusal("serial control raw collection does not equal the complete inventory order")
-    if identity.get("run_inputs", {}).get("pytest_args") != list(args.pytest_arg):
+    run_inputs = identity.get("run_inputs")
+    if not isinstance(run_inputs, dict):
+        raise Refusal("serial control records no run inputs")
+    if run_inputs.get("pytest_args") != list(args.pytest_arg):
         raise Refusal("serial control ran different pytest arguments")
     serial_nodes = _by_node(rows)
     for nodeid in assignment:
@@ -1011,7 +1026,7 @@ def main(argv=None) -> int:
         return _run(args)
     except Refusal as error:
         message = str(error)[:1024]
-    except (partition.PartitionError, OSError, ValueError, TypeError, KeyError) as error:
+    except Exception as error:  # noqa: BLE001 - a malformed record refuses, never crashes
         message = f"invalid input: {str(error)[:1024]}"
     print(f"refusal: {message}", file=sys.stderr)
     print(json.dumps({"schema": SCHEMA, "status": "REFUSED", "errors": [message]}, sort_keys=True))
