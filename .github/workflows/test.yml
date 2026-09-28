@@ -9,6 +9,10 @@ on:
   push:
     branches: [ergane-buildout, main]
 
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,3 +22,326 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --locked
       - run: uv run pytest -q
+
+  serial-control:
+    if: vars.CI_SHADOW_QUALIFICATION == 'enabled'
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - id: checkout
+        uses: actions/checkout@v4
+        with:
+          ref: >-
+            ${{
+              github.event.pull_request.merge_commit_sha
+              || github.event.merge_group.head_sha
+              || github.event.after
+            }}
+      - id: setup
+        uses: astral-sh/setup-uv@v5
+      - id: sync
+        run: uv sync --locked
+      - id: record
+        run: >-
+          uv run python scripts/ci_evidence/record_serial.py
+          --record-dir shadow/serial-control
+          --repo ${{ github.repository }}
+          --checkout-sha ${{ steps.checkout.outputs.commit }}
+          --source-head ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          --event-sha ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          --workflow test
+          --run-id ${{ github.run_id }}
+          --attempt ${{ github.run_attempt }}
+          --job-id serial-control
+          --runner ${{ runner.name || runner.os }}
+          --dependency-lock uv.lock
+          --run-input mode=serial-control
+          --timeout-seconds 1800
+          --
+          -q
+      - id: upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ergane-220-serial-${{ github.run_id }}-${{ github.run_attempt }}
+          path: shadow/serial-control
+          retention-days: 7
+          if-no-files-found: error
+
+  collect:
+    if: vars.CI_SHADOW_QUALIFICATION == 'enabled'
+    needs: [test, serial-control]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - id: checkout
+        uses: actions/checkout@v4
+        with:
+          ref: >-
+            ${{
+              github.event.pull_request.merge_commit_sha
+              || github.event.merge_group.head_sha
+              || github.event.after
+            }}
+      - id: setup
+        uses: astral-sh/setup-uv@v5
+      - id: sync
+        run: uv sync --locked
+      - id: download-serial
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ergane-220-serial-${{ github.run_id }}-${{ github.run_attempt }}
+          path: shadow/serial-control
+          merge-multiple: true
+      - id: timings
+        run: |
+          uv run python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+          from scripts.ci_evidence.partition import collect_inventory
+
+          record_dir = Path("shadow/serial-control")
+          inventory = collect_inventory(Path("."), ("-q",))
+          durations = {}
+          with (record_dir / "events.jsonl").open(encoding="utf-8") as stream:
+              for line in stream:
+                  event = json.loads(line)
+                  if event.get("event") != "phase":
+                      continue
+                  durations[event["nodeid"]] = (
+                      durations.get(event["nodeid"], 0.0) + event["duration_ms"] / 1000.0
+                  )
+          timing = {
+              "schema_version": 1,
+              "binding": {
+                  "checkout_sha": "${{ steps.checkout.outputs.commit }}",
+                  "dependency_lock_sha256": hashlib.sha256(
+                      Path("uv.lock").read_bytes()
+                  ).hexdigest(),
+                  **inventory["binding"],
+              },
+              "durations": durations,
+          }
+          Path("shadow/collect").mkdir(parents=True, exist_ok=True)
+          Path("shadow/collect/timings.json").write_text(
+              json.dumps(timing, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n",
+              encoding="utf-8",
+          )
+          PY
+      - id: plan
+        run: >-
+          uv run python -m scripts.ci_evidence.partition plan
+          --repo-root .
+          --checkout-sha ${{ steps.checkout.outputs.commit }}
+          --dependency-lock uv.lock
+          --timings shadow/collect/timings.json
+          --groups scripts/ci_evidence/groups.json
+          --workers 4
+          --pytest-arg=-q
+          --output shadow/collect/plan.json
+      - id: upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ergane-220-collection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: shadow/collect
+          retention-days: 7
+          if-no-files-found: error
+
+  partition:
+    if: vars.CI_SHADOW_QUALIFICATION == 'enabled'
+    needs: [test, serial-control, collect]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        partition: [0, 1, 2, 3]
+    steps:
+      - id: checkout
+        uses: actions/checkout@v4
+        with:
+          ref: >-
+            ${{
+              github.event.pull_request.merge_commit_sha
+              || github.event.merge_group.head_sha
+              || github.event.after
+            }}
+      - id: setup
+        uses: astral-sh/setup-uv@v5
+      - id: sync
+        run: uv sync --locked
+      - id: download
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ergane-220-collection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: shadow/collect
+          merge-multiple: true
+      - id: download-serial
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ergane-220-serial-${{ github.run_id }}-${{ github.run_attempt }}
+          path: shadow/serial-control
+          merge-multiple: true
+      - id: worker
+        run: >-
+          uv run python -m scripts.ci_evidence.run_partition run
+          --plan shadow/collect/plan.json
+          --partition-index ${{ matrix.partition }}
+          --repo-root .
+          --checkout-sha ${{ steps.checkout.outputs.commit }}
+          --dependency-lock uv.lock
+          --groups scripts/ci_evidence/groups.json
+          --timings shadow/collect/timings.json
+          --serial-record-dir shadow/serial-control
+          --record-dir shadow/partition-${{ matrix.partition }}
+          --repository ${{ github.repository }}
+          --source-head ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          --event-sha ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          --workflow test
+          --run-id ${{ github.run_id }}
+          --attempt ${{ github.run_attempt }}
+          --job-id partition-${{ matrix.partition }}
+          --runner ${{ runner.name || runner.os }}
+          --pytest-arg=-q
+          --timeout-seconds 1800
+          --result shadow/partition-${{ matrix.partition }}/result.json
+      - id: upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ergane-220-partition-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}
+          path: shadow/partition-${{ matrix.partition }}
+          retention-days: 7
+          if-no-files-found: error
+
+  shadow-result:
+    if: always() && vars.CI_SHADOW_QUALIFICATION == 'enabled'
+    needs: [test, serial-control, collect, partition]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - id: checkout
+        uses: actions/checkout@v4
+        with:
+          ref: >-
+            ${{
+              github.event.pull_request.merge_commit_sha
+              || github.event.merge_group.head_sha
+              || github.event.after
+            }}
+      - id: setup
+        uses: astral-sh/setup-uv@v5
+      - id: sync
+        run: uv sync --locked
+      - id: download
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: ergane-220-partition-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: shadow/artifacts
+          merge-multiple: false
+      - id: download-collection
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ergane-220-collection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: shadow/collect
+          merge-multiple: true
+      - id: download-serial
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ergane-220-serial-${{ github.run_id }}-${{ github.run_attempt }}
+          path: shadow/serial-control
+          merge-multiple: true
+      - id: preflight
+        run: |
+          for status in \
+            '${{ needs.test.result }}' \
+            '${{ needs.serial-control.result }}' \
+            '${{ needs.collect.result }}' \
+            '${{ needs.partition.result }}'
+          do
+            if [ "$status" != success ]; then
+              echo "shadow prerequisite was $status"
+              exit 1
+            fi
+          done
+      - id: aggregate
+        run: |
+          for partition in 0 1 2 3; do
+            artifact="ergane-220-partition-${{ github.run_id }}-${{ github.run_attempt }}-${partition}"
+            mv "shadow/artifacts/${artifact}" "shadow/partition-${partition}"
+          done
+          uv run python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          plan = json.loads(Path("shadow/collect/plan.json").read_text(encoding="utf-8"))
+          workspace = Path("${{ github.workspace }}")
+          identity = {
+              "repository": "${{ github.repository }}",
+              "checkout_sha": "${{ steps.checkout.outputs.commit }}",
+              "source_head": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}",
+              "event_sha": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}",
+              "workflow": "test",
+              "run_id": "${{ github.run_id }}",
+              "attempt": "${{ github.run_attempt }}",
+              "runner": "${{ runner.name || runner.os }}",
+          }
+          manifest = {
+              "schema": "ergane.ci-evidence.aggregate-manifest/1",
+              "identity": {
+                  **identity,
+                  "dependency_lock_sha256": hashlib.sha256(
+                      Path("uv.lock").read_bytes()
+                  ).hexdigest(),
+                  "pytest_args": ["-q"],
+              },
+              "collection_job": {"job_id": "collect", "conclusion": "success"},
+              "serial_job": {
+                  "job_id": "serial-control",
+                  "conclusion": "success",
+                  "record_dir": str(workspace / "shadow" / "serial-control"),
+              },
+              "partitions": [
+                  {
+                      "partition_index": partition["index"],
+                      "job_id": f"partition-{partition['index']}",
+                      "conclusion": "success",
+                      "record_dir": str(
+                          workspace / "shadow" / f"partition-{partition['index']}"
+                      ),
+                      "result_path": str(
+                          workspace / "shadow" / f"partition-{partition['index']}" / "result.json"
+                      ),
+                  }
+                  for partition in plan["partitions"]
+              ],
+          }
+          Path("shadow/aggregate").mkdir(parents=True, exist_ok=True)
+          Path("shadow/aggregate/manifest.json").write_text(
+              json.dumps(manifest, sort_keys=True, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          uv run python -m scripts.ci_evidence.aggregate \
+            --manifest shadow/aggregate/manifest.json \
+            --plan shadow/collect/plan.json \
+            --repo-root . \
+            --checkout-sha ${{ steps.checkout.outputs.commit }} \
+            --dependency-lock uv.lock \
+            --groups scripts/ci_evidence/groups.json \
+            --timings shadow/collect/timings.json \
+            --pytest-arg=-q \
+            --output shadow/aggregate/aggregate.json
+      - id: upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ergane-220-aggregate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: shadow/aggregate
+          retention-days: 7
+          if-no-files-found: error

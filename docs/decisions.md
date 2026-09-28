@@ -1647,3 +1647,26 @@ not reimplement it, and still owns warning semantics, independent evidence capac
 no-abridged-PASS controls and model-fit qualification.
 
 Constitution version bumped from 2.12.0 to 2.13.0.
+
+## D-063 · Hosted shadow qualification preserves the serial landing gate (decided)
+
+**2026-09-28.** Supersedes spec 185's exact single-job/unchanged-job-list
+assertion only to permit explicitly declared shadow correctness jobs. The
+required `test` job remains the unchanged full serial ubuntu-latest job with its
+60-minute whole-job deadline on pull_request, native merge_group and
+ergane-buildout/main pushes, and its unchanged locked setup and
+`uv run pytest -q` suite. The 30-minute and missing-deadline negative controls
+remain. No active aggregate gate, required context, ruleset or landing authority
+changes.
+
+Additional shadow jobs must be disabled unless the repository variable
+`CI_SHADOW_QUALIFICATION` is exactly `enabled`, are only the explicitly declared
+serial-control, collection, partition and shadow-result jobs, and require
+collection before at most four simultaneous workers and aggregation only after
+all workers terminate. Each hosted partition uses one internal parity execution
+worker; no nested four-by-four fanout is allowed. Run/attempt-specific artifacts,
+short retention and independent job conclusions are required, but shadow
+timing cannot establish faster actual landing while the serial `test` job gates
+the queue. Correctness activation remains a separate Operator-approved
+qualification window. Spec 185 and its accepted landing evidence remain
+historical and unchanged byte-for-byte.
