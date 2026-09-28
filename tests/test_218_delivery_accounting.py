@@ -237,12 +237,12 @@ def test_scenario_1_delivery_intervals_are_distinct_and_unknown_stays_unknown(
     entry = report["prs"][0]
     intervals = entry["intervals"]
     values = {
-        intervals["implementation_return_to_merged_at"]["minutes"],
+        intervals["implementation_return_to_merged_at"],
         intervals["verification_start_proxy"]["minutes"],
         intervals["pr_to_merge"]["minutes"],
         intervals["factory_recognition_delay"]["minutes"],
     }
-    assert values == {90.0, 30.0, 180.0, 5.0}
+    assert values == {None, 120.0, 180.0, 5.0}
     assert len(values) == 4
 
     unknown = delivery.import_cohort(

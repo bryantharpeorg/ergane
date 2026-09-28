@@ -6,17 +6,21 @@ job — and reconstructs, without scraping any mutable operator store:
 
 - the delivery intervals around a merge, each computed from its own declared
   endpoints and left ``None`` (unknown, never zero) when an endpoint is
-  missing: ``implementation_return_to_merged_at``, ``verification_start_proxy``
-  (the verification window used as the implementation-work proxy),
-  ``pr_to_merge`` and ``factory_recognition_delay``;
+  missing: ``implementation_return_to_merged_at`` (from the correlated
+  authoritative ``implementation_return`` event, never from the
+  verification finish), ``verification_start_proxy`` (the earliest
+  required verification start, ending at merged_at), ``pr_to_merge`` and
+  ``factory_recognition_delay``;
 - cost arithmetic in explicit units: every actual job attempt — including
   its startup and collector time, and including cancelled attempts — counts
   once as runner minutes (seconds / 60); elapsed wall time is the union of
-  job intervals, never the sum of overlapping ones; and work shared by a
-  merge group is allocated once over the declared cohort;
-- a seal: a cohort whose evidence has named gaps — missing pages,
-  unfinished push work, wrong revisions, unknown merge state — stays
-  incomplete with those gaps named, no zero-filled cost and no successful
+  job intervals, never the sum of overlapping ones; work shared by a merge
+  group is allocated once over the declared cohort; and every declared
+  completed push's job attempts are charged once as well;
+- a seal: a cohort whose evidence has named gaps — missing pages, jobs
+  and attempts, unproven completed pushes, wrong revisions, attributable
+  work beyond the declared cutoff, unknown merge state — stays incomplete
+  with those gaps named, no zero-filled cost and no successful
   comparison.  Exact duplicate transport copies deduplicate by identity;
   contradictory copies are refused outright.
 
@@ -52,7 +56,12 @@ class ContradictoryDuplicate(Refusal):
 def _parse_utc(value: str) -> datetime:
     if not isinstance(value, str):
         raise Refusal(f"timestamp {value!r} must be an ISO-8601 string")
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise Refusal(
+            f"timestamp {value!r} is not a valid ISO-8601 instant: {error}"
+        ) from error
     if parsed.tzinfo is None:
         raise Refusal(f"timestamp {value!r} must carry a UTC offset")
     return parsed
@@ -156,6 +165,49 @@ def _collect_verifications(
             continue
         packets[key] = packet
     return packets, transport_copies
+
+
+def _collect_returns(events: dict) -> dict[tuple[int, str], str]:
+    """Correlate authoritative return events by declared source identity.
+
+    One ``(pr, head_sha)`` identity carries at most one authoritative
+    implementation-return endpoint: an exact duplicate is not a second
+    observation, and two events claiming one identity at different
+    instants are a contradiction the importer refuses instead of letting
+    one silently win.
+    """
+    returns: dict[tuple[int, str], str] = {}
+    for event in events["events"]:
+        if event.get("kind") != "implementation_return":
+            continue
+        missing = [
+            field
+            for field in ("at", "pr", "head_sha")
+            if event.get(field) is None
+        ]
+        if missing:
+            raise Refusal(
+                "implementation_return event is missing "
+                f"{', '.join(missing)}: {event!r}"
+            )
+        at = _parse_utc(event["at"])
+        try:
+            number = int(event["pr"])
+        except (TypeError, ValueError) as error:
+            raise Refusal(
+                f"implementation_return pr {event['pr']!r} is not an integer"
+            ) from error
+        key = (number, str(event["head_sha"]))
+        previous = returns.get(key)
+        if previous is not None:
+            if _parse_utc(previous) != at:
+                raise ContradictoryDuplicate(
+                    "contradictory implementation_return endpoints for PR "
+                    f"{number}: {previous} and {event['at']}"
+                )
+            continue
+        returns[key] = event["at"]
+    return returns
 
 
 def _require_repository(document: dict, cohort: dict, label: str) -> None:
@@ -304,8 +356,23 @@ def _resolve_pr_evidence(
         )
         if packet_job_key not in jobs:
             gaps.append(f"missing-job:{number}:{key_text}")
+            if not any(
+                key[1] == str(ref["run_id"])
+                and key[2] == str(ref["attempt"])
+                for key in jobs
+            ):
+                gaps.append(
+                    f"missing-attempt:{number}:"
+                    f"{ref['run_id']}/{ref['attempt']}"
+                )
             continue
         attempts = _resolve_attempt(jobs, repository, ref)
+        if not attempts:
+            gaps.append(
+                f"missing-attempt:{number}:"
+                f"{ref['run_id']}/{ref['attempt']}"
+            )
+            continue
         attempts.sort()
         started = packet["process"]["utc_started"]
         finished = packet["process"]["utc_finished"]
@@ -319,19 +386,80 @@ def _resolve_pr_evidence(
     return attempt_keys, window_start, window_end
 
 
+def _push_attempt_keys(jobs: dict, push: dict) -> list[tuple]:
+    """Exported ``event: push`` job attempts bound to one declared push.
+
+    The join is the pushed SHA from the declaration, tightened by the
+    run/attempt identity the declaration carries when it declares one.
+    """
+    keys = [
+        key
+        for key in sorted(jobs)
+        if jobs[key]["run"].get("event") == "push"
+        and jobs[key]["run"].get("head_sha") == push.get("commit")
+    ]
+    declared_run = push.get("run_id")
+    declared_attempt = push.get("attempt")
+    if declared_run is not None or declared_attempt is not None:
+        keys = [
+            key
+            for key in keys
+            if (declared_run is None or str(key[1]) == str(declared_run))
+            and (
+                declared_attempt is None
+                or str(key[2]) == str(declared_attempt)
+            )
+        ]
+    return keys
+
+
+def _push_gap(jobs: dict, push: dict) -> str:
+    """The named gap for a declared completed push with no joined jobs."""
+    commit = push.get("commit")
+    declared_run = push.get("run_id")
+    declared_attempt = push.get("attempt")
+    if declared_run is not None or declared_attempt is not None:
+        bound = [
+            key
+            for key in sorted(jobs)
+            if (declared_run is None or str(key[1]) == str(declared_run))
+            and (
+                declared_attempt is None
+                or str(key[2]) == str(declared_attempt)
+            )
+        ]
+        if not bound:
+            return (
+                f"missing-attempt:{commit}:"
+                f"{declared_run}/{declared_attempt}"
+            )
+        bound_sha = jobs[bound[0]]["run"].get("head_sha")
+        if bound_sha != commit:
+            return f"wrong-revision:{commit}:bound={bound_sha}"
+    return f"missing-push:{commit}"
+
+
 def _pr_intervals(
     events: list[dict],
     merged_at: str | None,
     window_start: str | None,
-    window_end: str | None,
+    return_at: str | None,
 ) -> dict:
+    """Intervals around one merge, each from its own declared endpoints.
+
+    Real delivery runs from the correlated authoritative implementation
+    return to merged_at and stays unknown when either endpoint is
+    missing; the verification-start proxy substitutes the earliest
+    required verification start and also ends at merged_at, never at
+    the verification finish.
+    """
     created = _first_event(events, "pr_created")
     recognized = _first_event(events, "factory_recognized")
     return {
         "implementation_return_to_merged_at": _interval(
-            window_end, merged_at
+            return_at, merged_at
         ),
-        "verification_start_proxy": _interval(window_start, window_end),
+        "verification_start_proxy": _interval(window_start, merged_at),
         "pr_to_merge": _interval(
             created["at"] if created else None, merged_at
         ),
@@ -367,20 +495,19 @@ def import_cohort(
 
     jobs, run_copies = _collect_jobs(runs)
     packets, verification_copies = _collect_verifications(verifications)
+    returns = _collect_returns(events)
     events_by_pr = _events_by_pr(events)
     gaps: list[str] = []
 
     pagination = cohort.get("pagination") or {}
     expected_runs = pagination.get("expected_runs")
+    cutoff = pagination.get("cutoff")
     observed_runs = len({(str(key[1]), str(key[2])) for key in jobs})
     if expected_runs is not None and observed_runs < int(expected_runs):
         gaps.append(
             f"missing-page:runs expected={expected_runs} "
             f"observed={observed_runs}"
         )
-    for push in cohort.get("pushes", []):
-        if not push.get("complete", False):
-            gaps.append(f"unfinished-push:{push['commit']}")
 
     shared_keys: list[tuple] = []
     cohort_prs: set[int] = set()
@@ -398,6 +525,7 @@ def import_cohort(
         for key in shared_keys
     )
     allocation = round(shared_minutes / len(cohort_prs), 6) if cohort_prs else 0.0
+    attributed: set[tuple] = set(shared_keys)
 
     rollout_rows: list[dict] = []
     qualification_rows: list[dict] = []
@@ -429,8 +557,12 @@ def import_cohort(
         if merged_declared is None:
             gaps.append(f"unknown-merged-state:{number}")
         cost = _cost_of(jobs, attempt_keys)
+        attributed.update(attempt_keys)
         share = allocation if number in cohort_prs else 0.0
-        intervals = _pr_intervals(pr_events, merged_at, window_start, window_end)
+        return_at = returns.get((number, pr.get("head_sha")))
+        intervals = _pr_intervals(
+            pr_events, merged_at, window_start, return_at
+        )
         row = {
             "pr": number,
             "head_sha": pr.get("head_sha"),
@@ -457,6 +589,38 @@ def import_cohort(
             rollout_rows.append(row)
             rollout_minutes += cost["runner_minutes"] + share
             rollout_unsuccessful += cost["unsuccessful_runner_minutes"]
+
+    push_minutes = 0.0
+    push_unsuccessful = 0.0
+    for push in cohort.get("pushes", []):
+        if not push.get("complete", False):
+            gaps.append(f"unfinished-push:{push['commit']}")
+            continue
+        keys = _push_attempt_keys(jobs, push)
+        if not keys:
+            gaps.append(_push_gap(jobs, push))
+            continue
+        for key in keys:
+            if key in attributed:
+                continue
+            attributed.add(key)
+            minutes = _minutes_between(
+                jobs[key]["job"]["started_at"],
+                jobs[key]["job"]["completed_at"],
+            )
+            push_minutes += minutes
+            if jobs[key]["job"].get("conclusion", "success") != "success":
+                push_unsuccessful += minutes
+    rollout_minutes += push_minutes
+    rollout_unsuccessful += push_unsuccessful
+    if cutoff is not None:
+        for key in sorted(attributed):
+            completed = jobs[key]["job"]["completed_at"]
+            if _parse_utc(completed) > _parse_utc(cutoff):
+                gaps.append(
+                    f"insufficient-cutoff:{key[1]}/{key[2]}/{key[3]}:"
+                    f"completed={completed} cutoff={cutoff}"
+                )
 
     observed_minutes = 0.0
     observed_unsuccessful = 0.0
@@ -485,10 +649,19 @@ def import_cohort(
     merged_count = sum(1 for row in rollout_rows if row["merged"])
     if sealed:
         if merged_count:
-            cost_per_merged = {
-                "runner_minutes": round(rollout_minutes / merged_count, 6),
-                "merged_prs": merged_count,
-            }
+            if rollout_minutes > 0:
+                cost_per_merged = {
+                    "runner_minutes": round(
+                        rollout_minutes / merged_count, 6
+                    ),
+                    "merged_prs": merged_count,
+                }
+            else:
+                cost_per_merged = {
+                    "runner_minutes": None,
+                    "undefined_because": "zero baseline cost",
+                    "merged_prs": merged_count,
+                }
         else:
             cost_per_merged = {
                 "runner_minutes": None,

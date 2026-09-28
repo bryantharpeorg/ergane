@@ -377,7 +377,10 @@ def test_scenario_3_baseline_report_preserves_delivery_and_source_hashes(
     assert report["queue_effects"]["unsuccessful_runner_minutes"] == 0.0
     assert report["queue_effects"]["rebuild_or_retry_job_attempts"] == 0
     assert report["delivery_outcomes"] == {"success": 5}
-    assert report["unknown_intervals"] == ["factory_recognition_delay"]
+    assert report["unknown_intervals"] == [
+        "implementation_return_to_merged_at",
+        "factory_recognition_delay",
+    ]
     assert report["one_time_cost"]["runner_minutes"] == 0.0
     assert report["rollout_comparison"]["state"] == "baseline_only"
     assert report["rollout_comparison"]["measured_savings"] is None
