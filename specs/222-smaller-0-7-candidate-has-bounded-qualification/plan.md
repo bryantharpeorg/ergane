@@ -23,7 +23,7 @@ The narrow evidence schema belongs to 222 and consumes exported existing records
 
 **Excluded**: No attestation, accepted-ledger edit, deleting landed content or full-release pilot substitution.
 
-**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
+**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, with 64 KiB as the preferred total diff size and 96 KiB (98,304 bytes) as the hard ceiling for the complete assembled diff and judge input, including code, tests and evidence. Exceeding 64 KiB alone does not require an exception. Split before dispatch if the complete patch cannot fit within 96 KiB; never truncate evidence or drop controls. All acceptance criteria and verification gates remain required.
 
 **Development checks**: `uv run pytest -q tests/test_222_candidate_scope.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
@@ -35,7 +35,7 @@ Use the fixed case catalogue in the shared contract. The accepted prerequisite t
 
 **Excluded**: No package build, version change, service call, deferred consumer or full-release 199 pilot.
 
-**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
+**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, with 64 KiB as the preferred total diff size and 96 KiB (98,304 bytes) as the hard ceiling for the complete assembled diff and judge input, including code, tests and evidence. Exceeding 64 KiB alone does not require an exception. Split before dispatch if the complete patch cannot fit within 96 KiB; never truncate evidence or drop controls. All acceptance criteria and verification gates remain required.
 
 **Development checks**: `uv run pytest -q tests/test_222_source_boundaries.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
@@ -47,7 +47,7 @@ Use existing release artifact and skill validation plus temporary installation c
 
 **Excluded**: No publication workflow, version bump, container release, 199 pilot, service deployment or new product API.
 
-**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
+**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, with 64 KiB as the preferred total diff size and 96 KiB (98,304 bytes) as the hard ceiling for the complete assembled diff and judge input, including code, tests and evidence. Exceeding 64 KiB alone does not require an exception. Split before dispatch if the complete patch cannot fit within 96 KiB; never truncate evidence or drop controls. All acceptance criteria and verification gates remain required.
 
 **Development checks**: `uv run pytest -q tests/test_222_package_boundaries.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
@@ -92,7 +92,7 @@ Final candidate is pinned after Q implementation lands; prior-node candidate PAS
 
 **Excluded**: No promotion, tagging, publication, graph admission or accepted-evidence mutation.
 
-**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
+**Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, with 64 KiB as the preferred total diff size and 96 KiB (98,304 bytes) as the hard ceiling for the complete assembled diff and judge input, including code, tests and evidence. Exceeding 64 KiB alone does not require an exception. Split before dispatch if the complete patch cannot fit within 96 KiB; never truncate evidence or drop controls. All acceptance criteria and verification gates remain required.
 
 **Development checks**: `uv run pytest -q tests/test_222_release_packet.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
