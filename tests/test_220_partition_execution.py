@@ -99,6 +99,14 @@ HANG_SUITE = {
     )
 }
 
+SLOW_FIRST_SUITE = {
+    "test_suite.py": (
+        "import time\n\n\n"
+        "def test_slow_first():\n    time.sleep(3)\n    assert True\n\n\n"
+        "def test_hangs():\n    time.sleep(300)\n"
+    )
+}
+
 GHOST_NODEID = "test_ghost.py::test_ghost"
 
 
@@ -571,7 +579,31 @@ def test_scenario_2_failure_or_absent_seal_survives(tmp_path, kind, suite, expec
         cancel.write_text("stop")
         proc.communicate(timeout=300)
     elif kind == "timeout":
-        proc = _worker(lab, "run", 0, record_dir, result=result_path, extra=["--timeout-seconds", "1"])
+        # The deadline is armed on recorded evidence -- the ready file the plugin
+        # touches once the first passing call is durably written -- rather than on
+        # elapsed time since launch.  Armed at launch, a host slow enough to boot
+        # the child pytest in more than a second kills it before it records
+        # anything, so ambient host speed, not the recorder's timeout path,
+        # decides this control (constitution II).  The 120-second launch deadline
+        # stays as a bounded backstop if that evidence never appears.
+        ready = tmp_path / "timeout.ready"
+        proc = _worker(
+            lab,
+            "run",
+            0,
+            record_dir,
+            result=result_path,
+            extra=[
+                "--timeout-seconds",
+                "120",
+                "--ready-file",
+                str(ready),
+                "--arm-timeout-on",
+                str(ready),
+                "--armed-timeout-seconds",
+                "1",
+            ],
+        )
     else:
         proc = _worker(lab, "run", 0, record_dir, result=result_path)
 
@@ -595,10 +627,60 @@ def test_scenario_2_failure_or_absent_seal_survives(tmp_path, kind, suite, expec
         assert entry["teardown"]["outcome"] == "failed"
         assert any("teardown-failed" in reason for reason in result["terminal"]["reasons"])
     else:
-        # A passing call survived the kill; the missing seal did too.
+        # A passing call survived the kill; the missing seal did too.  The
+        # interrupted node may have no row at all (the kill can land before its
+        # setup is reported) or a setup row with no call: both are "no completed
+        # call", and neither may stand in for the absent seal.
         assert result["outcomes"]["test_suite.py::test_ready"]["call"]["outcome"] == "passed"
-        assert result["outcomes"]["test_suite.py::test_hangs"].get("call") is None
+        interrupted = result["outcomes"].get("test_suite.py::test_hangs", {})
+        assert interrupted.get("call") is None, "the interrupted node records no completed call"
         assert result["process"]["status"] == ("cancelled" if kind == "cancelled" else "timeout")
+
+
+def test_scenario_2_the_timeout_is_armed_on_evidence_not_on_launch(tmp_path):
+    """T008 [US2-S2]: a slow first call cannot be killed by the launch deadline.
+
+    The armed window is one second and the first passing call spends three of
+    them, so a deadline armed at launch -- or armed on its window rather than on
+    the recorded call -- kills the child before it records anything, and this
+    control goes red.  Armed on the ready file the reporter touches after that
+    call is durably written, the same window refuses only the sleeping node and
+    the recorded call survives.
+    """
+    lab = _lab(
+        tmp_path,
+        SLOW_FIRST_SUITE,
+        workers=1,
+        serial_nodeids=("test_suite.py::test_slow_first",),
+    )
+    record_dir = tmp_path / "record"
+    result_path = tmp_path / "result.json"
+    ready = tmp_path / "slow.ready"
+    proc = _worker(
+        lab,
+        "run",
+        0,
+        record_dir,
+        result=result_path,
+        extra=[
+            "--timeout-seconds",
+            "120",
+            "--ready-file",
+            str(ready),
+            "--arm-timeout-on",
+            str(ready),
+            "--armed-timeout-seconds",
+            "1",
+        ],
+    )
+    assert proc.returncode == 124, proc.stderr
+    assert ready.exists(), "the fixture never recorded a passing call to arm on"
+    result = json.loads(result_path.read_text(encoding="utf-8"))
+    assert result["process"]["status"] == "timeout"
+    assert result["terminal"]["state"] == "incomplete"
+    assert "seal" not in result
+    assert result["outcomes"]["test_suite.py::test_slow_first"]["call"]["outcome"] == "passed"
+    assert result["outcomes"].get("test_suite.py::test_hangs", {}).get("call") is None
 
 
 def test_scenario_2_a_truncated_transport_cannot_stand_in_for_the_seal(tmp_path):
