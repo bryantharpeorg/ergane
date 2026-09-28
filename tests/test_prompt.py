@@ -407,6 +407,27 @@ def test_assembly_is_deterministic() -> None:
     )
 
 
+def test_exact_output_preflight_is_optional_and_precedes_handoff_context() -> None:
+    command = (
+        "ergane check output . --base-ref " + "a" * 40
+        + " --write-scope worktree --diff-size-limit 98304"
+    )
+
+    ordinary = build()
+    prompted = build(output_check_command=command)
+
+    assert "## Exact output preflight" not in ordinary
+    section = section_of(prompted, "## Exact output preflight")
+    normalized = " ".join(section.split())
+    assert command in section
+    assert "before the complete declared handoff gates" in normalized
+    assert "again immediately before return" in normalized
+    assert "negative controls" in normalized
+    assert prompted.index("## Exact output preflight") < prompted.index(
+        "## If you are blocked, ask the operator"
+    )
+
+
 # --- the two loops (FR-012) ---------------------------------------------------
 
 

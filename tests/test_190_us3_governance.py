@@ -63,7 +63,7 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
 
     # D-061 is the explicit bounded successor; D-057's private PaperPelican
     # no-landing controls below remain unchanged.
-    assert "**Version**: 2.12.0 |" in constitution
+    assert "**Version**: 2.13.0 |" in constitution
     assert "### XI. Runner and route are separate; account execution is explicitly scoped" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution
@@ -82,6 +82,38 @@ def test_d061_is_bounded_and_does_not_activate_or_waive_verification() -> None:
     for required in ("D-061", "three producing attempts", "epic-wide registry snapshot alone",
                      "operator login", "no fourth subscription attempt"):
         assert required in constitution
+
+
+def test_d062_makes_size_a_safeguard_and_keeps_225s_broader_scope_at_08() -> None:
+    decisions = DECISIONS.read_text(encoding="utf-8")
+    constitution = CONSTITUTION.read_text(encoding="utf-8")
+    successor = " ".join(decisions.split("## D-062 ·", 1)[1].split())
+    normalized_constitution = " ".join(constitution.split())
+
+    assert decisions.index("## D-061 ·") < decisions.index("## D-062 ·")
+    for required in (
+        "emergency safeguard, not a story budget",
+        "95,733 bytes",
+        "101,351 bytes",
+        "Required tests and negative controls stay",
+        "same output-size and hygiene code",
+        "Raising a ceiling is a separately justified operator decision",
+        "Landing and worker activation remain separate verified actions",
+        "Spec 225 remains the 0.8 implementation",
+        "must consume this correction as its baseline, not reimplement it",
+    ):
+        assert required in successor
+
+    for required in (
+        "emergency safeguard, not a story budget",
+        "fit **comfortably**",
+        "Never remove a required test or negative control",
+        "before the expensive complete suite",
+        "again immediately before return",
+        "same frozen base",
+        "Raising the ceiling requires separate justification and approval",
+    ):
+        assert required in normalized_constitution
 
 
 APPROVED = AccountExecutionDeclaration(

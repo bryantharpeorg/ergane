@@ -9,10 +9,12 @@ depends_on_landed: []
 
 The Operator approved these requirements and assigned this one-story change to
 release 0.8 on 2026-09-25. It changes no model route and adds no judge pass,
-file-type exemption, unrelated release feature or broad refactor. It is planning
-scope only during 0.7: no 0.7 story, dispatch, worker refresh or release count is
-added for this change. Implementation and activation belong to the future 0.8
-execution boundary.
+file-type exemption, unrelated release feature or broad refactor. D-062 separately
+authorizes a narrow incident correction during 0.7: base-seeded scratch measurement,
+Ergane's output-first verification order with a post-gate recheck, and the identical
+implementer preflight. This story consumes that landed baseline rather than
+reimplementing it. Preferred warnings, independent complete-evidence capacity,
+no-abridged-PASS controls and their activation remain in the future 0.8 boundary.
 
 The governing values are exact bytes: 65,536 preferred assembled bytes, 98,304
 hard assembled bytes for Ergane, and 131,072 bytes for the judge's complete
@@ -77,5 +79,6 @@ When 0.8 schedules this story, factory acceptance requires the focused boundary
 matrix, complete declared gate and existing judge. The Operator separately
 proves exact candidate bytes, head CI, native merge-group CI, landed content and
 a fresh empty-floor boundary. Only then may the supported worker deployment make
-the exact landed revision current. Release 0.7 does not dispatch or activate
-this policy, and no running attempt is restarted to inherit it.
+the exact landed revision current. Release 0.7 does not dispatch or activate the
+independent-budget policy, and no running attempt is restarted to inherit it. The
+D-062 correction has its own landing and safe worker-activation boundaries.

@@ -30,6 +30,10 @@ from typing import Any, Callable
 import pytest
 
 from factory.usage.models import Termination
+from factory.supervision.units import (
+    CODEX_BOOTSTRAP_SOURCE_ENV,
+    CODEX_OWNER_PATH_ENV,
+)
 from factory.workgraph.adapter import (
     CODEX_GATEWAY_KEY,
     HostAgentBackend,
@@ -105,6 +109,14 @@ def worker_env(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setenv("LANG", "en_US.UTF-8")
     monkeypatch.setenv("TERM", "dumb")
+    # The route control owns its credential input. Relocated or managed Codex
+    # credentials from the host must never outrank the planted synthetic file.
+    for name in (
+        CODEX_HOME_ENV,
+        CODEX_BOOTSTRAP_SOURCE_ENV,
+        CODEX_OWNER_PATH_ENV,
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

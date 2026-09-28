@@ -76,8 +76,11 @@ Seven orderings are this module's own contribution, and each is load-bearing:
    stopping the scheduler, is supplied here.
 
 7. **The judge is asked last, and only while it can still change the answer**
-   (FR-003, 002's flow invariant 2). `judge_required` is the guard: gates green,
-   output check passed, criteria carrying acceptance scenarios. Only then is the
+   (FR-003, 002's flow invariant 2). Repositories may put the cheap output check
+   before gates; when they do, a refusal skips the suite and a passing suite is
+   followed by the same check again so gate residue cannot escape it.
+   `judge_required` is the guard: gates green, the final output check passed,
+   criteria carrying acceptance scenarios. Only then is the
    worktree's patch read — by an activity, because workflow code touches nothing
    — and only then is a key minted. That key is the judge's own, for persona
    `judge` and constrained to that persona's aliases, so scoring is spend
@@ -260,6 +263,7 @@ with workflow.unsafe.imports_passed_through():
         JudgeVerdict,
         NextAction,
         PacketPolicy,
+        OutputCheck,
         OverallVerdict,
         VerificationConfig,
         VerificationForm,
@@ -972,6 +976,18 @@ def _gate_input(
         attempt=attempt,
         dispatch=dispatch,
         worktree_path=worktree_path,
+    )
+
+
+def _output_preflight_command(
+    *, base_ref: str, write_scope: str, diff_size_limit: int
+) -> str:
+    """Render the exact check from already-validated dispatch values."""
+    return (
+        "ergane check output . "
+        f"--base-ref {base_ref} "
+        f"--write-scope {write_scope} "
+        f"--diff-size-limit {diff_size_limit}"
     )
 
 
@@ -2475,6 +2491,15 @@ class EpicWorkflow:
                 standards_resolution=standards_resolution,
                 prior_attempts=evidence,
                 operator_answer=record.operator_answer,
+                output_check_command=(
+                    _output_preflight_command(
+                        base_ref=prepared.base_ref,
+                        write_scope=resolved.write_scope,
+                        diff_size_limit=request.diff_refusal_bytes,
+                    )
+                    if workflow.patched("attempt-output-preflight-v1")
+                    else None
+                ),
             )
             # 008-US2: the operator answer is consumed by this one attempt's
             # prompt, then cleared so a *second* question on the same node
@@ -3435,13 +3460,17 @@ class EpicWorkflow:
         routing: ResolvedPersona | None = None,
         spec_revision: str | None = None,
     ) -> tuple[VerificationResult, JudgeVerdict | None]:
-        """Gates, then output, then — only if it can still matter — the judge.
+        """Declared cheap checks, final output, then the judge when it can matter.
 
-        Cheapest-first is 002's flow invariant 2 rather than an optimization: a
-        node whose lint gate failed in two seconds must not cost a completion to
-        find that out. `judge_required` is the question that guard asks, and it
-        gates the worktree read as well as the scoring — reading a patch nobody
-        will score is work for an answer already known.
+        Repositories choose whether gates or the output check is cheaper.  A
+        declared output-first loop refuses an oversized or unhygienic patch
+        before the suite and skips that suite entirely on failure.  A passing
+        suite is followed by the same output check again, because gates may
+        create residue and the verdict must describe the tree returned, not the
+        one handed to the suite.  Gates-first repositories retain their single
+        post-gate output check. `judge_required` then gates the worktree read and
+        scoring — reading a patch nobody will score is work for an answer already
+        known.
 
         The verdict itself is `compose_result`'s, which is also where an
         unreachable judge becomes a PASS carrying `judge_unavailable` rather than
@@ -3467,68 +3496,93 @@ class EpicWorkflow:
             "verification", "started", node_id=node.id, attempt=attempt,
             phase="verification", state=NodeState.VERIFYING.value,
         )
-        self._observe(
-            "gate", "started", node_id=node.id, attempt=attempt, phase="gates"
+        output_input = CheckOutputInput(
+            worktree_path=prepared.path,
+            write_scope=resolved.write_scope,
+            # Work is measured from where the node began (D-027): the agent
+            # commits as it goes, so HEAD has moved with the work.
+            base_ref=prepared.base_ref,
+            expected_artifacts=[],
+            # 092 FR-004: the target repo's own ceiling, pinned at dispatch.
+            diff_size_limit=request.diff_refusal_bytes,
         )
-        try:
-            gate_results = await workflow.execute_activity(
-                run_gates,
-                _gate_input(
-                    epic_id=request.graph.epic_id,
-                    node_id=node.id,
-                    attempt=attempt,
-                    dispatch=dispatch,
-                    worktree_path=prepared.path,
-                ),
-                heartbeat_timeout=timedelta(
-                    seconds=config.gate_timeout_s + _GATE_HEARTBEAT_GRACE_S
-                ),
-                **_GATES,
-            )
-        except Exception as error:
+
+        async def run_output_check() -> OutputCheck:
+            try:
+                return await workflow.execute_activity(
+                    check_output,
+                    output_input,
+                    **_FAST,
+                )
+            except Exception as error:
+                self._observe_verification_error(node.id, attempt, error)
+                raise
+
+        async def run_declared_gates() -> list[GateResult]:
             self._observe(
-                "gate", "ended", node_id=node.id, attempt=attempt,
-                phase="gates", state="ERROR",
-                detail=_terminal_reason_class(_failure_detail(error)),
+                "gate", "started", node_id=node.id, attempt=attempt, phase="gates"
             )
+            try:
+                results = await workflow.execute_activity(
+                    run_gates,
+                    _gate_input(
+                        epic_id=request.graph.epic_id,
+                        node_id=node.id,
+                        attempt=attempt,
+                        dispatch=dispatch,
+                        worktree_path=prepared.path,
+                    ),
+                    heartbeat_timeout=timedelta(
+                        seconds=config.gate_timeout_s + _GATE_HEARTBEAT_GRACE_S
+                    ),
+                    **_GATES,
+                )
+            except Exception as error:
+                self._observe(
+                    "gate", "ended", node_id=node.id, attempt=attempt,
+                    phase="gates", state="ERROR",
+                    detail=_terminal_reason_class(_failure_detail(error)),
+                )
+                self._observe(
+                    "verification", "ended", node_id=node.id, attempt=attempt,
+                    phase="verification", state="ERROR",
+                )
+                raise
             self._observe(
-                "verification", "ended", node_id=node.id, attempt=attempt,
-                phase="verification", state="ERROR",
+                "gate",
+                "ended",
+                node_id=node.id,
+                attempt=attempt,
+                phase="gates",
+                state=(
+                    "PASS"
+                    if all(result.status.value == "PASS" for result in results)
+                    else "FAIL"
+                ),
+                detail=f"{len(results)} gate result(s)",
             )
-            raise
-        self._observe(
-            "gate",
-            "ended",
-            node_id=node.id,
-            attempt=attempt,
-            phase="gates",
-            state=(
-                "PASS"
-                if all(result.status.value == "PASS" for result in gate_results)
-                else "FAIL"
-            ),
-            detail=f"{len(gate_results)} gate result(s)",
+            return list(results)
+
+        declared_output_first = request.verify_order.index(
+            "diff_check"
+        ) < request.verify_order.index("gates")
+        # Histories recorded before this ordering was implemented declared the
+        # same tuple but still ran gates first. The marker preserves that replay
+        # while making the declaration effective for new attempts.
+        output_first = declared_output_first and workflow.patched(
+            "output-first-before-gates-v1"
         )
-        try:
-            output = await workflow.execute_activity(
-                check_output,
-                CheckOutputInput(
-                    worktree_path=prepared.path,
-                    write_scope=resolved.write_scope,
-                    # Work is measured from where the node began (D-027): the agent
-                    # commits as it goes, so HEAD has moved with the work.
-                    base_ref=prepared.base_ref,
-                    expected_artifacts=[],
-                    # 092 FR-004: the target repo's own ceiling, pinned at dispatch.
-                    # Until this line the seam had no production caller and the
-                    # operator's manifest could not reach it at all.
-                    diff_size_limit=request.diff_refusal_bytes,
-                ),
-                **_FAST,
-            )
-        except Exception as error:
-            self._observe_verification_error(node.id, attempt, error)
-            raise
+        gate_results: list[GateResult] = []
+        if output_first:
+            output = await run_output_check()
+            if output.passed:
+                gate_results = await run_declared_gates()
+                # Re-measure the returned tree: gates can create output or alter
+                # hygiene even when their commands themselves pass.
+                output = await run_output_check()
+        else:
+            gate_results = await run_declared_gates()
+            output = await run_output_check()
 
         git_evidence = None
         if workflow.patched("attempt-git-evidence"):
@@ -5170,6 +5224,15 @@ class EpicWorkflow:
                 conflicted_files=conflicted_files,
                 failing_checks=failing_checks,
                 base_unmoved=base_unmoved,
+            ),
+            output_check_command=(
+                _output_preflight_command(
+                    base_ref=prepared.base_ref,
+                    write_scope=resolved.write_scope,
+                    diff_size_limit=request.diff_refusal_bytes,
+                )
+                if workflow.patched("attempt-output-preflight-v1")
+                else None
             ),
         )
 

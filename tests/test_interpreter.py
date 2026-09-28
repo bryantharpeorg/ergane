@@ -4450,6 +4450,51 @@ async def test_a_scored_node_records_the_resolved_loop_digest_and_summary(
     assert "order [diff_check, gates, judge]" in record.loop_summary
     assert "judge present" in record.loop_summary
 
+    verification_steps = [
+        call
+        for call in script.sequence("us1")
+        if call in {"check_output", "run_gates", "read_worktree_diff"}
+    ]
+    assert verification_steps == [
+        "check_output",
+        "run_gates",
+        "check_output",
+        "read_worktree_diff",
+    ]
+
+
+async def test_output_first_refusal_skips_gates_until_a_later_attempt_passes(
+    env: WorkflowEnvironment,
+) -> None:
+    """A cheap refusal never pays for the suite; a pass is rechecked after it."""
+    refused_output = replace(wrote_something(), passed=False)
+    script = ScriptedWorld(
+        {"us1": [Attempt(output=refused_output), passing()]},
+        client=env.client,
+    )
+
+    status = await run_epic(
+        env,
+        script,
+        graph=one_node(),
+        verify_order=("diff_check", "gates", "judge"),
+    )
+
+    assert states(status) == {"us1": NodeState.MERGED}
+    assert attempt_counts(status) == {"us1": 2}
+    assert len(script.output_requests) == 3
+    assert len(script.gate_requests) == 1
+    assert (
+        "ergane check output . --base-ref "
+        + "9" * 40
+        + " --write-scope worktree --diff-size-limit 98304"
+    ) in script.prompts_for("us1")[0]
+    assert [
+        call
+        for call in script.sequence("us1")
+        if call in {"check_output", "run_gates"}
+    ] == ["check_output", "check_output", "run_gates", "check_output"]
+
 
 async def test_the_judges_alias_never_collides_with_the_live_implementer_key(
     env: WorkflowEnvironment,
@@ -4793,7 +4838,12 @@ async def test_checks_failed_syncs_reenqueues_and_increments_recovery(
     recovery_prompt = script.prompts_for("us1")[1]
     assert "## Landing rejection" in recovery_prompt
     assert "CHECKS_FAILED" in recovery_prompt
-    assert "c0ffee" not in recovery_prompt  # the base_ref is carried, not quoted
+    assert (
+        "ergane check output . --base-ref c0ffee "
+        "--write-scope worktree --diff-size-limit 98304"
+    ) in recovery_prompt
+    landing_section = recovery_prompt.split("## Landing rejection", 1)[1]
+    assert "c0ffee" not in landing_section
 
 
 async def test_conflict_routes_one_bounded_cycle_to_the_debugger_persona(
