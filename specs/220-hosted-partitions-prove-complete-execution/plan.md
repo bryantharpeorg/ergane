@@ -76,7 +76,7 @@ alter the predecessor recorder to make these new consumer checks pass.
 
 **Excluded**: No retry loop, no continue-on-error success conversion, no changed local gate.
 
-**Sizing**: 30–48 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
+**Sizing**: 30–48 KiB estimated code/tests plus up to 8 KiB compact evidence, with 64 KiB as the preferred total diff size and 96 KiB (98,304 bytes) as the hard ceiling for the complete assembled diff and judge input, including code, tests and evidence. Exceeding 64 KiB alone does not require an exception. Split before dispatch if the complete patch cannot fit within 96 KiB; never truncate evidence or drop controls. All acceptance criteria and verification gates remain required.
 
 **Development checks**: `uv run pytest -q tests/test_220_partition_execution.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
@@ -96,7 +96,7 @@ protects the aggregate from a substituted input artifact.
 
 **Excluded**: No success on empty results, partial output or skipped required work.
 
-**Sizing**: 30–48 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
+**Sizing**: 30–48 KiB estimated code/tests plus up to 8 KiB compact evidence, with 64 KiB as the preferred total diff size and 96 KiB (98,304 bytes) as the hard ceiling for the complete assembled diff and judge input, including code, tests and evidence. Exceeding 64 KiB alone does not require an exception. Split before dispatch if the complete patch cannot fit within 96 KiB; never truncate evidence or drop controls. All acceptance criteria and verification gates remain required.
 
 **Development checks**: `uv run pytest -q tests/test_220_aggregate_evidence.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
@@ -108,7 +108,7 @@ US4 is the only CI-C workflow and immutable-log integration writer. Shadow phase
 
 **Excluded**: No required-context/ruleset change, no active aggregate gate, no public latency claim.
 
-**Sizing**: 30–48 KiB estimated code/tests plus up to 8 KiB compact evidence, below the 64 KiB total diff bound. Split before dispatch if the real patch will exceed it; never drop controls.
+**Sizing**: 30–48 KiB estimated code/tests plus up to 8 KiB compact evidence, with 64 KiB as the preferred total diff size and 96 KiB (98,304 bytes) as the hard ceiling for the complete assembled diff and judge input, including code, tests and evidence. Exceeding 64 KiB alone does not require an exception. Split before dispatch if the complete patch cannot fit within 96 KiB; never truncate evidence or drop controls. All acceptance criteria and verification gates remain required.
 
 **Development checks**: `uv run pytest -q tests/test_220_shadow_workflow.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 

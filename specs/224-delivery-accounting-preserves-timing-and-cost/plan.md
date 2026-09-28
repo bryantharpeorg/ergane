@@ -83,9 +83,7 @@ qualification, contradiction and zero-merge assertion. Do not edit historical
 model/service/credential/routing change, accepted-store write, version bump,
 promotion, tag, publication or new dependency.
 
-**Sizing**: 16–32 KiB code/tests plus at most 8 KiB compact evidence, within the
-65,536-byte total diff ceiling. Keep all controls; obtain an Operator decision
-before any required slicing or larger scope.
+**Sizing**: 16–32 KiB code/tests plus at most 8 KiB compact evidence, with 64 KiB as the preferred total diff size and 96 KiB (98,304 bytes) as the hard ceiling for the complete assembled diff and judge input, including code, tests and evidence. Exceeding 64 KiB alone does not require an exception. Split before dispatch if the complete patch cannot fit within 96 KiB; never truncate evidence or drop controls. All acceptance criteria and verification gates remain required. Obtain an Operator decision before any required slicing or larger scope.
 
 **Development checks**:
 `uv run pytest -q tests/test_224_delivery_accounting_boundaries.py tests/test_218_delivery_accounting.py`;
