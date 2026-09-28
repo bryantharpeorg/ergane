@@ -16,12 +16,14 @@
 - after the repair, focused:
   `uv run pytest -q tests/test_224_delivery_accounting_boundaries.py tests/test_218_delivery_accounting.py`
   -> exit 0, `17 passed in 0.21s`.
-- full declared gate (factory.yaml `test`): `uv run pytest -q`
-  -> exit 1, `1 failed, 7985 passed, 58 skipped, 26 warnings in
-  1268.08s (0:21:08)`.
-  - the one red test is outside this story's declared writes:
-    `tests/test_218_profile_validator.py::test_scenario_3_baseline_report_preserves_delivery_and_source_hashes`
-    — see "Operator fork" below.
+- profile integration correction (operator-approved below): `uv run pytest -q tests/test_218_profile_validator.py::test_scenario_3_baseline_report_preserves_delivery_and_source_hashes`
+  -> exit 0, `1 passed`.
+- focused after correction:
+  `uv run pytest -q tests/test_224_delivery_accounting_boundaries.py tests/test_218_delivery_accounting.py tests/test_218_profile_validator.py::test_scenario_3_baseline_report_preserves_delivery_and_source_hashes`
+  -> exit 0, `18 passed in 0.46s`.
+- full declared gate (ergane.yaml `test`): `uv run pytest -q`
+  -> exit 0, `7986 passed, 58 skipped, 25 warnings in 1267.02s
+  (0:21:07)`.
 
 ## Independent literal controls (importer + shipped CLI)
 
@@ -71,14 +73,26 @@ never from the importer's own helpers.
   before and after (`read_bytes` compare) — byte-identical; `--out` is
   the importer's only write and colliding `--out` is refused.
 
-## Operator fork (blocked, marker path)
+## Operator correction
 
-`uv run pytest -q` is red on exactly one test outside this story's
-declared writes: `tests/test_218_profile_validator.py:380` pins
-`report["unknown_intervals"] == ["factory_recognition_delay"]` while its
-delivery-report fixture declares no `implementation_return` event — with
-the FR-001 correction the real interval is now (correctly) unknown and
-the 218-US3 profile report lists it as unknown. The full gate is otherwise
-green (7985 passed, 58 skipped, exactly this 1 failed). The question with
-options and lean was ferried to `$ATTEMPT_ARCHIVE/question` at 00:58Z; no
-answer arrived within the bounded window.
+The prior gate run was red only at
+`tests/test_218_profile_validator.py:380` because its delivery fixture
+declares no `implementation_return`; FR-001 now correctly leaves that
+real interval unknown and the profile report names it. The Operator
+authorized one narrow assertion correction in
+`tests/test_218_profile_validator.py` only: expect
+`["implementation_return_to_merged_at", "factory_recognition_delay"]`.
+No profile production code, source hash, fixture or other assertion was
+changed.
+
+## Ownership and diff budget
+
+- base: `617984f86d6b5e139f5641c3e9bc97c669a9936b`
+- changed paths:
+  `scripts/ci_evidence/delivery.py`,
+  `tests/test_218_delivery_accounting.py`,
+  `tests/test_218_profile_validator.py`,
+  `tests/test_224_delivery_accounting_boundaries.py`,
+  and this evidence file.
+- whole-story diff: 43,268 bytes, within the 98,304-byte declared
+  refusal bound.
