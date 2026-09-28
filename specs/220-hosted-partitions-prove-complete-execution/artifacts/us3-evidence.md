@@ -10,9 +10,9 @@ loop: the declared handoff gate and independent pipeline run again after return.
 - Implementation candidate before this evidence file: `d7767bdf`.
 - US3 files (SHA256):
   - `scripts/ci_evidence/aggregate.py` —
-    `e8e8054af11e15db1db793bff2aed2cf3a8a6238b79ac58a56aa878400c3b8a8`
+    `c49603f89a0c943d25064c01e0d5fb8242a07347d9f81991c388a13a92429223`
   - `tests/test_220_aggregate_evidence.py` —
-    `350a2348fcfcca9904a7c0eb153f8f8d407bea8a40cd10c0aa4bd22a99e3d7ae`
+    `3819b35134138b46e96049fc11332d2adf4a18025fa24e8833218796f8a63ac2`
 - The US1/US2 modules are imported and used for their existing validators, not
   rewritten. `record_serial.py` and `pytest_record.py` are unchanged.
 
@@ -20,16 +20,19 @@ loop: the declared handoff gate and independent pipeline run again after return.
 
 ```text
 uv run pytest -q tests/test_220_aggregate_evidence.py
-10 passed in 17.05s; exit 0
+11 passed in 18.67s; exit 0
 
 uv run pytest -q tests/test_220_partition_execution.py tests/test_220_aggregate_evidence.py
-40 passed in 61.85s; exit 0
+41 passed in 63.66s; exit 0
+
+uv run pytest -q
+8046 passed, 58 skipped in 1329.43s; exit 0
 
 uv run ergane check output . --base-ref 2eb5e9f06f3d1aaa2f5903afb85dfe39f5173616 \
   --write-scope worktree --diff-size-limit 98304
 output: PASS
 has_diff: yes
-patch_bytes: 44890
+patch_bytes: 51175
 limit_bytes: 98304
 ```
 
@@ -38,10 +41,12 @@ worker controls were run again after the aggregator changed.
 
 ## What the committed tests prove
 
-- A current plan, fresh collection and successful independent jobs for
-  collection, serial control and every declared partition produce one
-  attributable aggregate whose union is the complete ordered inventory and whose
-  partition assignments are disjoint.
+- A dedicated positive control proves a current plan, fresh collection and
+  successful independent jobs for collection, serial control and every declared
+  partition produce one attributable PASS: identity and inventory digests match,
+  the union is the complete ordered disjoint inventory, every partition has a
+  unique successful job, successful process and one setup/call/teardown outcome
+  per assigned node.
 - Aggregation re-reads each packet, hash-bound raw event stream and result, and
   reuses the US2 raw-phase validator to prove exactly one setup/call/teardown
   execution per assigned node.
