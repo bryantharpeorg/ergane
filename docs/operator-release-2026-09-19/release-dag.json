@@ -873,7 +873,7 @@
       "id": "224",
       "label": "Corrective \u2014 Delivery accounting preserves timing and cost",
       "directory": "224-delivery-accounting-preserves-timing-and-cost",
-      "state": "ready",
+      "state": "landed",
       "depends_on_landed": [
         "218-ci-evidence-measures-complete-delivery",
         "219-validator-optimization-preserves-fresh-evidence"
@@ -895,8 +895,8 @@
       "scenarios": 4,
       "tasks": 8,
       "trio_sha256": {
-        "spec.md": "4deb42f8e2a7cd9829994c4797b2f5d5cbf47bedab1ff1c5eca53469011a215e",
-        "plan.md": "28eb5d4eb5eddc7db6e8a3fca6be6f686f34a79942a7d441de7b76edb9a7bda3",
+        "spec.md": "9a19723a4b48bc57b1e1395cdb4e3d3ddf85f419dc9c7e480ecfbadda9087fcd",
+        "plan.md": "1733e037e7bc64ea339f98d8bd1ca7d4ae4bfcd6471c7656ddb3e5cd67b8c4e4",
         "tasks.md": "ae9ee5d263f578a50cfc29f0753e0a9b38a369a1aadd91205d4f9b4e9e4ec0e5"
       },
       "schedules": {

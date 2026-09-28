@@ -2,6 +2,8 @@
 
 Attestation update (2026-09-27): all four 219 stories are accepted on `ergane-buildout`; US4 landed through #700 at `80a50a4c116d58c3e8bda4aaf94cb640bedfbb8e`. Spec 219 is now marked landed. Source fingerprints also reflect the already accepted 219/220 refinements from #697 and #699. The selected scope remains 12 specs / 40 stories. The admission figures and scheduling models below retain their original planning snapshot. This attestation does not activate faster required CI or authorize a pilot, worker refresh, dispatch, or publication.
 
+Attestation update (2026-09-28): corrective 224 US1 is accepted on `ergane-buildout`; it landed through #704 at `6fa5a11aa552e7bc03d9f2e063488ea1a213d1e1`. Spec 224 is now marked landed. The selected scope remains 12 specs / 40 stories. This attestation grants no pilot, activation, promotion, tagging or publication authority.
+
 Admission snapshot (September 27, retained): **adoption approved; protected planning landing pending**. On September 27 the user approved adopting US4 and automatic US4-only dispatch after the prerequisites pass. This coordinated selection contains 12 specs / 40 stories / 154 scenarios / 232 tasks, with 27 accepted and 13 remaining. The landed 39-story selection remains authoritative until protected planning acceptance; its admission and all prior scope history are retained. Accepted US3 is `339c9dcd93b01a2edbf11b3f41072ec964584786`; US1-US3 fingerprints and task slices remain unchanged. The original US4 draft and dated US3-only continuation are preserved. No execution graph or dispatch has been produced by this planning review.
 
 At unchanged capacity 2 epics × 2 stories, this approved planning graph has 22 equal-duration total planning rounds and nine remaining rounds after excluding all 27 accepted stories. Adding US4 increases the previous complete model from 21 to 22 rounds. The original US3 refinement compared 11 versus nine remaining rounds at its dated 25-story snapshot; that historical comparison is not rewritten. These models assume operational holds are separately resolved and are not elapsed-time forecasts or claims of optimality.
@@ -16,7 +18,7 @@ flowchart TD
   E218["218: CI-A — Complete delivery and profiling evidence<br/>3 stories"]
   E223["223: Corrective — Delta preflight preserves complete refinement coverage<br/>1 stories"]
   E219["219: CI-B — Measured validator optimization<br/>4 accepted"]
-  E224["224: Corrective — Delivery accounting preserves timing and cost<br/>1 stories"]
+  E224["224: Corrective — Delivery accounting preserves timing and cost<br/>1 accepted"]
   E220["220: CI-C — Hosted correctness qualification<br/>4 stories"]
   E221["221: CI-D — Protected pilot and activation preparation<br/>3 stories"]
   E222["222: Q-0.7 — Bounded smaller-release qualification<br/>4 stories"]
@@ -49,7 +51,7 @@ Redundant transitive arrows are omitted from this drawing only. Full dependencie
 | [218: CI-A — Complete delivery and profiling evidence](../../specs/218-ci-evidence-measures-complete-delivery/spec.md) | landed | 3 | 3 | 195, 205 |
 | [223: Corrective — Delta preflight preserves complete refinement coverage](../../specs/223-delta-preflight-preserves-complete-refinement-coverage/spec.md) | landed | 1 | 1 | 198 |
 | [219: CI-B — Measured validator optimization](../../specs/219-validator-optimization-preserves-fresh-evidence/spec.md) | landed | 4 | 4 | 218, 223 |
-| [224: Corrective — Delivery accounting preserves timing and cost](../../specs/224-delivery-accounting-preserves-timing-and-cost/spec.md) | ready | 1 | 1 | 219 |
+| [224: Corrective — Delivery accounting preserves timing and cost](../../specs/224-delivery-accounting-preserves-timing-and-cost/spec.md) | landed | 1 | 1 | 219 |
 | [220: CI-C — Hosted correctness qualification](../../specs/220-hosted-partitions-prove-complete-execution/spec.md) | ready | 4 | 4 | 218 |
 | [221: CI-D — Protected pilot and activation preparation](../../specs/221-protected-ci-pilot-measures-real-landing/spec.md) | ready | 3 | 2 | 220, 224 |
 | [222: Q-0.7 — Bounded smaller-release qualification](../../specs/222-smaller-0-7-candidate-has-bounded-qualification/spec.md) | ready | 4 | 3 | 202, 221 |
@@ -59,7 +61,7 @@ Redundant transitive arrows are omitted from this drawing only. Full dependencie
 - September 27 user authority covers US4 adoption, coordinated planning landing and automatic US4-only dispatch once protected planning acceptance, dedicated-factory Sol/xhigh qualification and the safe supported worker boundary pass. No US3 automatic-dispatch authority is inherited. The 39-story admission and prior admission/scope histories remain intact.
 - 219-US1-US3 fingerprints and task slices remain unchanged. New US4 follows accepted US3; an eventual remainder must select only US4 with actual predecessors satisfied, without an execution-graph emission or dispatch at this planning boundary.
 - 220 still consumes accepted 218 independently of 219. Accepted PR694 at `c26e98fb9340945a6326f8cb003fc5f75ccab744` owns the approved 128KiB per-ID bound; this planning branch preserves that amendment. No other bound or coverage control is relaxed.
-- 219 attestation waits for accepted US4. 224 waits for attested 219. 221 joins accepted 219/220/224 and consumes the exact selected-plus-deselected envelope; 222 requires the complete exact-candidate regression packet in addition to its existing qualification proof.
+- 219 and 224 are accepted and attested. 221 waits for accepted 220, then joins accepted 219/220/224 and consumes the exact selected-plus-deselected envelope; 222 requires the complete exact-candidate regression packet in addition to its existing qualification proof.
 - Factory ceilings remain two active epics and two stories per epic. Larger story-capacity table entries are advisory only. Concurrent factory dispatch is additionally held for the recorded shared baseline-ref collision, and new GLM dispatch is held for the inactive three-attempt Sol/xhigh trial.
 - Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.
 - Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.
