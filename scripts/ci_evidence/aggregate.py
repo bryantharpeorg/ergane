@@ -492,6 +492,8 @@ def aggregate(
                     "conclusion": entry["conclusion"],
                     "terminal_state": evidence["state"],
                     "assignment": list(plan_value["partitions"][index]["nodeids"]),
+                    "process": dict(result["process"]),
+                    "outcomes": _outcome_projection(evidence, plan_value["partitions"][index]["nodeids"]),
                     "events": dict(evidence["events"]),
                     "summary": dict(evidence["summary"]),
                 }

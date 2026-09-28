@@ -42,6 +42,7 @@ from tests.test_220_partition_execution import (
     _packet,
     _worker_command,
     _worker,
+    PHASES,
 )
 
 AGGREGATE_SCHEMA = "ergane.ci-evidence.aggregate/1"
@@ -168,6 +169,55 @@ def _aggregate(lab: AggregateLab, manifest_value: dict) -> dict:
 def _record_with_result(record_dir: Path, result_path: Path) -> tuple[Path, Path]:
     result = json.loads(result_path.read_text(encoding="utf-8"))
     return record_dir, result_path
+
+
+def test_scenario_1_current_complete_success_produces_one_attributable_pass(tmp_path):
+    """T013 [US3-S1]: independently re-derive one complete, attributable pass."""
+    lab = _run_partitions(tmp_path)
+    manifest_value = _manifest(lab)
+    result = _aggregate(lab, manifest_value)
+
+    assert result["schema"] == AGGREGATE_SCHEMA
+    assert result["status"] == "PASS"
+    assert result["identity"] == manifest_value["identity"]
+    assert result["collection_job"] == manifest_value["collection_job"]
+    assert result["serial_job"] == manifest_value["serial_job"]
+    assert result["inventory_sha256"] == lab.lab.inventory["binding"]["inventory_sha256"]
+    assert (
+        result["configuration_sha256"]
+        == lab.lab.inventory["binding"]["configuration_sha256"]
+    )
+
+    union = [nodeid for partition in result["partitions"] for nodeid in partition["assignment"]]
+    expected_inventory = [entry["nodeid"] for entry in lab.lab.inventory["selected"]]
+    assert union == expected_inventory
+    assert len(union) == len(set(union))
+    assert [partition["partition_index"] for partition in result["partitions"]] == list(
+        range(len(lab.lab.plan["partitions"]))
+    )
+    assert len({partition["job_id"] for partition in result["partitions"]}) == len(
+        result["partitions"]
+    )
+
+    for partition in result["partitions"]:
+        assert partition["conclusion"] == "success"
+        assert partition["terminal_state"] == "complete"
+        assert partition["assignment"] == lab.lab.plan["partitions"][partition["partition_index"]][
+            "nodeids"
+        ]
+        assert partition["events"]["phase_rows"] == len(partition["assignment"]) * len(PHASES)
+        assert partition["process"] == {
+            "status": "completed",
+            "exit_code": 0,
+            "observed_exit_code": 0,
+            "observed": True,
+        }
+        for nodeid in partition["assignment"]:
+            outcomes = partition["outcomes"][nodeid]
+            assert set(outcomes) == set(PHASES)
+            assert all(outcomes[phase]["outcome"] == "passed" for phase in PHASES)
+
+    assert result["summary"] == {"nodeids": len(union), "partitions": len(result["partitions"])}
 
 
 def test_scenario_2_missing_duplicate_stale_and_foreign_results_fail(tmp_path):
