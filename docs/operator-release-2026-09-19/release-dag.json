@@ -975,7 +975,7 @@
       "scenarios": 16,
       "tasks": 24,
       "trio_sha256": {
-        "spec.md": "b8c9d1c45e0ff2051eca57e93f80e129b32719357466cc4dee6ba4b06c171d7c",
+        "spec.md": "89fd4f6486dea6b507d22aefa03afd30208d786f9eaf8098815059effe28a464",
         "plan.md": "75dea9cdaa8ab669b7d0553ebe4acfe214b3b5522e285396176853738d2d45ab",
         "tasks.md": "74bbdc348e41da7bd7959efb72390f891ef21319ae7d3f1a8e45461e93706f7d"
       },
