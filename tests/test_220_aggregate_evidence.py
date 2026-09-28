@@ -255,6 +255,7 @@ def test_scenario_2_missing_duplicate_stale_and_foreign_results_fail(tmp_path):
         ("missing_partition_job", None),
     ],
 )
+@pytest.mark.parametrize("suite_index", range(1))
 def test_scenario_3_incomplete_and_nonterminal_evidence_names_partition_phase(tmp_path, kind, suite):
     """T015 [US3-S3]: absent or failed facts can never become aggregate success."""
     if kind in ("incomplete_collection", "missing_seal", "skipped_collection_job", "missing_partition_job"):
@@ -301,3 +302,85 @@ def test_scenario_3_incomplete_and_nonterminal_evidence_names_partition_phase(tm
     if kind in ("incomplete_collection", "setup_failure", "teardown_failure"):
         node = lab.lab.plan["partitions"][0]["nodeids"][0]
         assert node in errors
+
+
+def test_scenario_4_bounded_inputs_and_failed_jobs_override_forgeries(tmp_path):
+    """T016 [US3-S4]: strict bounds, paths and independent conclusions refuse."""
+    lab = _run_partitions(tmp_path / "positive")
+
+    malformed_manifest = tmp_path / "malformed-manifest.json"
+    malformed_manifest.write_text('{"schema":', encoding="utf-8")
+    result = aggregate.aggregate(
+        manifest=malformed_manifest,
+        plan=lab.lab.plan_path,
+        repo_root=lab.lab.repo_root,
+        checkout_sha=lab.lab.checkout_sha,
+        dependency_lock=lab.lab.lock,
+        groups=lab.lab.groups,
+        timings=lab.lab.timings,
+        pytest_args=PYTEST_ARGS,
+    )
+    assert result["status"] == "FAIL"
+    assert "invalid JSON in aggregate manifest" in " ".join(result["errors"])
+
+    oversized_manifest = tmp_path / "oversized-manifest.json"
+    with oversized_manifest.open("wb") as stream:
+        stream.write(b'{"schema":"' + b"\\u0041" * (64 * 1024 * 1024) + b'"}')
+    result = aggregate.aggregate(
+        manifest=oversized_manifest,
+        plan=lab.lab.plan_path,
+        repo_root=lab.lab.repo_root,
+        checkout_sha=lab.lab.checkout_sha,
+        dependency_lock=lab.lab.lock,
+        groups=lab.lab.groups,
+        timings=lab.lab.timings,
+        pytest_args=PYTEST_ARGS,
+    )
+    assert result["status"] == "FAIL"
+    assert "exceeds 67108864 bytes" in " ".join(result["errors"])
+
+    altered_plan = tmp_path / "altered-plan.json"
+    plan = json.loads(lab.lab.plan_path.read_text(encoding="utf-8"))
+    plan["partitions"][0]["nodeids"].append("test_ghost.py::test_ghost")
+    _write_json(altered_plan, plan)
+    result = aggregate.aggregate(
+        manifest=_write_json(tmp_path / "failed-manifest.json", _manifest(lab)),
+        plan=altered_plan,
+        repo_root=lab.lab.repo_root,
+        checkout_sha=lab.lab.checkout_sha,
+        dependency_lock=lab.lab.lock,
+        groups=lab.lab.groups,
+        timings=lab.lab.timings,
+        pytest_args=PYTEST_ARGS,
+    )
+    assert result["status"] == "FAIL"
+    assert "test_ghost.py::test_ghost" in " ".join(result["errors"])
+
+    failed_job = _manifest(lab)
+    failed_job["partitions"][0]["conclusion"] = "failed"
+    result = _aggregate(lab, failed_job)
+    assert result["status"] == "FAIL"
+    assert "partition 0" in " ".join(result["errors"])
+    assert "conclusion" in " ".join(result["errors"])
+
+    forged_record = tmp_path / "forged-record"
+    _copy_build(lab.records[0], forged_record)
+    forged_result_path = tmp_path / "forged-result.json"
+    shutil.copyfile(lab.results[0], forged_result_path)
+    failed_forge = _manifest(lab)
+    failed_forge["partitions"][0]["record_dir"] = str(forged_record)
+    failed_forge["partitions"][0]["result_path"] = str(forged_result_path)
+    failed_forge["partitions"][0]["conclusion"] = "failed"
+    assert _aggregate(lab, failed_forge)["status"] == "FAIL"
+
+    unsafe_manifest = _manifest(lab)
+    unsafe_manifest["partitions"][0]["record_dir"] = "../outside-record"
+    result = _aggregate(lab, unsafe_manifest)
+    assert result["status"] == "FAIL"
+    assert "unsafe aggregate record path" in " ".join(result["errors"])
+
+    absent_job = _manifest(lab)
+    absent_job["partitions"][0]["job_id"] = "absent"
+    result = _aggregate(lab, absent_job)
+    assert result["status"] == "FAIL"
+    assert "absent" in " ".join(result["errors"])
