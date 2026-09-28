@@ -1,5 +1,6 @@
 ---
-state: ready
+state: landed
+# Attested landed 2026-09-28: US1 6fa5a11aa552e7bc03d9f2e063488ea1a213d1e1 (#704).
 depends_on_landed:
 - 218-ci-evidence-measures-complete-delivery
 - 219-validator-optimization-preserves-fresh-evidence

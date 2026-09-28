@@ -8,13 +8,13 @@ Reviewed accepted `ergane-buildout` at
 `f8df2b4375fcd1257878c7805cc74b54a1a6a24acc3ef6c31b397cff232917c2`.
 Symbols govern; these line anchors are checked hints:
 
-- `scripts/ci_evidence/delivery.py:170` — `_events_by_pr` groups exported events.
-- `scripts/ci_evidence/delivery.py:196` — `_resolve_attempt` joins declared run attempts.
-- `scripts/ci_evidence/delivery.py:216` — `_cost_of` reports job-attempt costs.
-- `scripts/ci_evidence/delivery.py:260` — `_resolve_pr_evidence` obtains verification boundaries and gaps.
-- `scripts/ci_evidence/delivery.py:322` — `_pr_intervals` incorrectly substitutes verification finish for implementation return and ends the proxy at verification finish.
-- `scripts/ci_evidence/delivery.py:344` — `import_cohort` checks push completeness but omits completed push costs from recurring cost.
-- `scripts/ci_evidence/delivery.py:575` — `main` is the actual shipped CLI boundary.
+- `scripts/ci_evidence/delivery.py:222` — `_events_by_pr` groups exported events.
+- `scripts/ci_evidence/delivery.py:248` — `_resolve_attempt` joins declared run attempts.
+- `scripts/ci_evidence/delivery.py:268` — `_cost_of` reports job-attempt costs.
+- `scripts/ci_evidence/delivery.py:312` — `_resolve_pr_evidence` obtains verification boundaries and gaps.
+- `scripts/ci_evidence/delivery.py:442` — `_pr_intervals` incorrectly substitutes verification finish for implementation return and ends the proxy at verification finish.
+- `scripts/ci_evidence/delivery.py:472` — `import_cohort` checks push completeness but omits completed push costs from recurring cost.
+- `scripts/ci_evidence/delivery.py:748` — `main` is the actual shipped CLI boundary.
 - `tests/test_218_delivery_accounting.py:229` — the first existing scenario currently encodes the wrong 90/30-minute timing expectations.
 
 Independent frozen fixtures exercised both `import_cohort` and the CLI. Missing
