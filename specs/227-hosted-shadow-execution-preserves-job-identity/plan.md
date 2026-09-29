@@ -2,9 +2,9 @@
 
 ## Declared target and current evidence
 
-Refinement target: `/home/admin/ergane-ops/0.7/worktrees/227-source-head-recovery`;
+Refinement target: `/home/admin/ergane-ops/0.7/worktrees/227-event-equality-recovery`;
 specs root: its `specs` directory. This isolated Operator checkout is based on
-accepted `ergane-buildout` at `09f519e582895bf03c7b892539dfd546c0e1407b`;
+accepted `ergane-buildout` at `cc1bbcdf18947b71f7c384e50d851cb95bc68c73`;
 the eventual factory target remains `/home/admin/code/ergane-roadmap-target`.
 `ergane.yaml` declares `uv run pytest -q`, its 1800-second local limit, the
 constitution and output-first verification. The legacy `factory.yaml` also
@@ -153,13 +153,50 @@ Execute the actual metadata projection and offline assembler with the provider
 rows bound to `599744d241486d0a3aa0969ccba8cbb161a02839` and the independent
 checkout identity bound to `5d88fbe8d84707410053b77796465265756c2aec`;
 require the complete positive path to retain each value in its own domain.
-Independently mutate provider `head_sha` to the checkout SHA, swap the two
-bindings, collapse them to either value, and supply a stale source head; every
-mutation must refuse while the exact distinct pair passes. Preserve a separate
-negative control for stale checkout evidence so source validation cannot weaken
-the existing artifact/result/raw-record checkout checks. Synthetic fixtures
-where source and checkout happen to match may supplement this control but can
-never replace it.
+Independently mutate provider `head_sha` to the checkout SHA while the distinct
+source field remains unchanged, swap the two bindings, delete either field or
+route the source argument through the checkout variable, and supply a stale
+source head; every mutation must refuse while the exact distinct pair passes.
+Preserve a separate negative control for stale checkout evidence so source
+validation cannot weaken the existing artifact/result/raw-record checkout
+checks. This proves two explicit identity domains and their bindings. It does
+not impose global inequality on their runtime values.
+
+## US1 fourth recovery evidence and equal-value event boundary
+
+Fresh attempt `01a0eea1-fcb5-7a17-8dfc-9d11ac661955` produced archived
+candidate `d647dfc3fd9032e89e16613b925df0aa108f4c02` from exact accepted base
+`cc1bbcdf18947b71f7c384e50d851cb95bc68c73`. Before factory verification, an
+independent review found that its assembler refused whenever `source_head ==
+checkout_sha`. Exact executable replay returned `ShadowManifestError: metadata
+collapses checkout and source head identities`. The Operator preserved the
+dirty and committed candidate plus real provider responses, stopped its local
+full suite through the supported kill, and confirmed terminal epic/node
+`KILLED`, no PR, unchanged protected head and an empty floor. No gate or judge
+result is claimed for this stopped attempt.
+
+The global inequality is false for two retained workflow events. Real native
+merge-group run 36596074753 checked out
+`09f519e582895bf03c7b892539dfd546c0e1407b`, and every attempt-jobs REST row
+reported that same value as `head_sha`. Protected push run 36601193516 reports
+the same equality. In both events the workflow's explicit source and checkout
+fields are semantically distinct but legitimately carry the same commit. The
+candidate would therefore make the shadow fail on merge-group and push whenever
+qualification is enabled, violating preserved event-trigger behavior.
+
+Preserve the candidate's correct provider-to-source comparison and every prior
+control. Remove only the value-inequality refusal and any test that treats equal
+values alone as field collapse. Add real-semantics positive controls for
+`merge_group` and protected `push`, with both explicit fields present and equal,
+and retain the PR718 distinct-value positive control. Prove field separation
+structurally and executably: `SHADOW_SOURCE_HEAD` remains bound to the event
+source expression, `SHADOW_CHECKOUT_SHA` remains bound to checkout output, and
+the actual assembler receives `--source-head "$SHADOW_SOURCE_HEAD"` plus
+`--checkout-sha "$SHADOW_CHECKOUT_SHA"`. Independently mutate either variable,
+argument or closed identity field away; require refusal even in a fixture where
+equality could otherwise mask the misbinding. Provider rows still compare only
+with the explicit source field, while artifacts/results/raw records still
+compare only with the explicit checkout field.
 
 ## US1: one end-to-end integration repair
 
@@ -243,7 +280,7 @@ the exact revision, commands, positive/negative outcomes and artifact hashes.
 
 - **Workflow context scope precedes shell execution**: job-level environment cannot consume step outputs or runner context. A harness that injects these values manually can hide an invalid workflow. Validate the actual YAML scope, prove both reverse-placement mutations fail, and run actionlint before the full suite and again before return.
 - **A provider mock can certify an interface GitHub never emitted**: `gh run view` job names and `runnerName` are not the attempt-jobs REST contract. Freeze the exact REST field spelling and direct job-name shape, exercise the real CLI projection boundary, prove all pages are present, and mutation-test the rejected prefixed/camel-case shape from candidate `4f946a54`.
-- **One GitHub pull-request run has two legitimate SHAs**: attempt-jobs `head_sha` identifies the source head while checkout and worker evidence identify the synthetic merge commit. Freeze a real run where they differ, carry both explicitly, and require swap/collapse mutations to fail; a fixture that gives them the same value cannot prove the boundary.
+- **Field separation is not value inequality**: a pull-request run has distinct source and synthetic checkout SHAs, while merge-group and push legitimately give the two explicit fields the same commit. Freeze both real shapes. Prove bindings by field/argument mutations, never by globally refusing equal values.
 - **A green policy test can miss the command** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): run the actual YAML-sourced commands with realistic distinct runner names; structure-only assertions cannot replace executable controls.
 - **An expectation copied from the claimant proves nothing**: build expected job/runner mapping from frozen current-attempt provider metadata; alter both result and raw packet while keeping that independent source unchanged and require refusal.
 - **Same runner class is not the same runner instance**: preserve per-job names; neither substitute the aggregator's name nor delete identity checks to make a positive test pass.
@@ -256,14 +293,14 @@ the exact revision, commands, positive/negative outcomes and artifact hashes.
 
 ```yaml
 version: 1
-reviewed_revision: 09f519e582895bf03c7b892539dfd546c0e1407b
+reviewed_revision: cc1bbcdf18947b71f7c384e50d851cb95bc68c73
 stories:
   US1:
     tests:
     - path: tests/test_227_hosted_shadow_execution.py
       status: new
       disposition: add
-      assertion: Execute real rendered workflow commands and complete artifact flow with distinct space-containing runners; independently prove exact arguments, per-job attribution, complete parity, timeout behavior and refusals for corrupted commands, forged identity, unavailable metadata or incomplete evidence. Reject steps/runner expressions in job-level env, accept their consuming step-level placement, and prove both reverse-placement mutations fail. Exercise an exact attempt-jobs REST CLI projection with direct job names, snake-case runner_name, per-job run_attempt/head_sha and complete pagination; prove the rejected gh-run-view/prefixed fixture from candidate4f946a54 fails without weakening executable controls. Freeze a real pull-request run whose source head and synthetic checkout differ; require provider head_sha to bind only to SHADOW_SOURCE_HEAD, preserve SHADOW_CHECKOUT_SHA for checkout/artifact/result/raw-record identity, and prove stale, swapped and collapsed identities fail.
+      assertion: Execute real rendered workflow commands and complete artifact flow with distinct space-containing runners; independently prove exact arguments, per-job attribution, complete parity, timeout behavior and refusals for corrupted commands, forged identity, unavailable metadata or incomplete evidence. Reject steps/runner expressions in job-level env, accept their consuming step-level placement, and prove both reverse-placement mutations fail. Exercise an exact attempt-jobs REST CLI projection with direct job names, snake-case runner_name, per-job run_attempt/head_sha and complete pagination; prove the rejected gh-run-view/prefixed fixture from candidate4f946a54 fails without weakening executable controls. Freeze a real pull-request run whose source head and synthetic checkout differ; require provider head_sha to bind only to SHADOW_SOURCE_HEAD and preserve SHADOW_CHECKOUT_SHA for checkout/artifact/result/raw-record identity. Also freeze real merge-group and push shapes where both explicit fields legitimately have the same value; those positives must pass. Prove missing, stale, swapped and misrouted fields or arguments fail without globally rejecting equality.
       decision: specs/227-hosted-shadow-execution-preserves-job-identity/spec.md US1
     - path: tests/test_220_shadow_workflow.py
       status: existing
