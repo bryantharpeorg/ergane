@@ -1,3 +1,37 @@
+# Ergane 0.7 approved planning-only CI correction
+
+## Current admission — September 29
+
+The user approved **229-US1** to replace repeated full runtime tests for verified
+planning-only changes with actual spec and release-DAG checks on PR, native
+merge-group and protected-push events. Required `test` and full tests for code,
+tests, configuration, unknown and mixed changes remain. Full local factory gates
+remain. This admission contains **14 specs / 42 stories / 163 scenarios / 248
+tasks**, with **30 accepted stories** and 12 awaiting acceptance. All 41 prior
+story fingerprints and all 13 prior task documents are unchanged.
+
+229 takes the next safe factory slot after the rejected227 attempt terminates.
+The required order is **229 → 227 recovery → separately approved228 → 221 → 222**.
+228 has prior explicit approval but is not counted in this patch; its later
+adoption must reconcile this newer protected scope. No overlapping227/229
+workflow producers, shadow activation, pilot, model or credential changes,
+ruleset changes, promotion, tags or publication are authorized here.
+
+All14 actual validators exited zero on base `3f8581b0b25ac92b4f412a7324ebacf35945e7fb`; retained advisory and
+semantic-review-unavailable readings remain in the JSON reports. All12 global
+schedule models were checked for complete unique membership, dependencies and
+capacity. The2×2 projection has 23 total rounds and
+10 remaining rounds after the same30 accepted identities;
+these equal-duration models are not elapsed-time estimates or permission to
+increase capacity. Review: `/home/admin/ergane-ops/0.7/229-admission-review/review.json`.
+
+The factory requires the spec to land on the protected base before dispatch.
+These initial planning and implementation landings therefore still use the
+current required checks. A later genuine planning-only hosted run must prove
+the new route before a hosted latency benefit is claimed.
+
+## Historical September28 admission and earlier records — retained
+
 # Ergane 0.7 approved hosted-shadow correction
 
 ## Current admission — September 28

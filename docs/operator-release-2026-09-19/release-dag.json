@@ -1,6 +1,6 @@
 {
   "release": "0.7",
-  "checked_revision": "f68daa62161c4593d25f9b42dd1be53b15031b14",
+  "checked_revision": "3f8581b0b25ac92b4f412a7324ebacf35945e7fb",
   "node_id_bound_review": {
     "approved_at": "2026-09-27T00:37:16Z",
     "reviewed_revision": "948542ec1f6b9385faac341388fe60cc23629f36",
@@ -9,38 +9,39 @@
     "operator_report_sha256": "25cecf130dccc57742d3e2432ea1894020199b7918eb77374235cd5a81b66f7f",
     "validation": "220 passes actual validation. All 12 keyed node/dependency graphs and the other 11 trios are unchanged. Eleven validators pass; 219 retains nine stale-anchor refusals reproduced identically on the accepted baseline, held for its separate post-US3 planning reconciliation. Historical admission evidence below is not a fresh all-spec PASS. Structural checks are not semantic, readiness or protected-landing approval."
   },
-  "planning_status": "admission_approved_pending_protected_landing",
+  "planning_status": "229_admission_approved_pending_protected_landing",
   "admission": {
-    "approved_at": "2026-09-28T22:28:00Z",
-    "selected_specs": 13,
-    "selected_stories": 41,
+    "approved_at": "2026-09-29T21:29:47.390666+00:00",
+    "selected_specs": 14,
+    "selected_stories": 42,
     "accepted_specs": 9,
     "accepted_stories": 30,
-    "remaining_specs": 4,
-    "remaining_stories": 11,
+    "remaining_specs": 5,
+    "remaining_stories": 12,
     "deferred_to_0_8": {
       "specs": 23,
       "stories": 46
     },
     "boundaries": [
-      "Explicit September 28 user approval admits one new227-US1 correction for hosted command quoting, independent per-job runner attribution and the hosted serial child deadline; protected planning landing and fresh preflight precede normal implementer dispatch.",
-      "Selected scope is13specs/41stories. Existing30 accepted story identities are unchanged; this approval creates no acceptance credit.220-US2/US3/US4 have implementation landings but readiness is held for correction.",
-      "227 waits for attested220.221 additionally waits for accepted and attested227. Existing221 story criteria, thresholds, writes and internal edges remain unchanged.",
-      "Use the current normal implementer persona and unchanged factory output/gate/judge/native-merge protections; no model, routing, worker-capacity or refusal-ceiling change is authorized.",
-      "Shadow activation, real protected pilot, keep-active, release identity, promotion, tags and publication still require separate approval. No credential, permission, required-context or ruleset change."
+      "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
+      "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
+      "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
+      "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
+      "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
+      "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
     ],
-    "status": "approved",
-    "acceptance_observed_at": "2026-09-28T22:17:12Z",
-    "source_ref": "/home/admin/ergane-ops/0.7/227-correction-approval.json"
+    "status": "approved_pending_protected_landing",
+    "acceptance_observed_at": null,
+    "source_ref": "/home/admin/ergane-ops/0.7/planning-only-ci-approval-20260929.json"
   },
   "pending_questions": [],
-  "feature_areas": 13,
-  "core_epics": 13,
-  "stories": 41,
-  "scenarios": 158,
-  "tasks": 240,
-  "epic_stages": 7,
-  "dependency_rounds": 22,
+  "feature_areas": 14,
+  "core_epics": 14,
+  "stories": 42,
+  "scenarios": 163,
+  "tasks": 248,
+  "epic_stages": 8,
+  "dependency_rounds": 23,
   "epics": [
     {
       "id": "198",
@@ -592,7 +593,7 @@
     },
     {
       "id": "218",
-      "label": "CI-A — Complete delivery and profiling evidence",
+      "label": "CI-A \u2014 Complete delivery and profiling evidence",
       "directory": "218-ci-evidence-measures-complete-delivery",
       "state": "landed",
       "depends_on_landed": [
@@ -692,7 +693,7 @@
     },
     {
       "id": "223",
-      "label": "Corrective — Delta preflight preserves complete refinement coverage",
+      "label": "Corrective \u2014 Delta preflight preserves complete refinement coverage",
       "directory": "223-delta-preflight-preserves-complete-refinement-coverage",
       "state": "landed",
       "depends_on_landed": [
@@ -748,7 +749,7 @@
     },
     {
       "id": "219",
-      "label": "CI-B — Measured validator optimization",
+      "label": "CI-B \u2014 Measured validator optimization",
       "directory": "219-validator-optimization-preserves-fresh-evidence",
       "state": "landed",
       "depends_on_landed": [
@@ -868,7 +869,7 @@
     },
     {
       "id": "224",
-      "label": "Corrective — Delivery accounting preserves timing and cost",
+      "label": "Corrective \u2014 Delivery accounting preserves timing and cost",
       "directory": "224-delivery-accounting-preserves-timing-and-cost",
       "state": "landed",
       "depends_on_landed": [
@@ -926,7 +927,7 @@
     },
     {
       "id": "220",
-      "label": "CI-C — Hosted correctness qualification",
+      "label": "CI-C \u2014 Hosted correctness qualification",
       "directory": "220-hosted-partitions-prove-complete-execution",
       "state": "landed",
       "depends_on_landed": [
@@ -1041,32 +1042,34 @@
       ]
     },
     {
-      "id": "227",
-      "directory": "227-hosted-shadow-execution-preserves-job-identity",
-      "label": "Corrective — Hosted shadow execution preserves job identity",
+      "id": "229",
+      "label": "Corrective \u2014 Planning-only changes run planning checks",
+      "directory": "229-planning-only-changes-run-planning-checks",
       "state": "ready",
       "depends_on_landed": [
+        "219-validator-optimization-preserves-fresh-evidence",
         "220-hosted-partitions-prove-complete-execution"
       ],
       "operational_dependencies": [],
       "dependencies": [
+        "219",
         "220"
       ],
-      "spec_url": "../../specs/227-hosted-shadow-execution-preserves-job-identity/spec.md",
+      "spec_url": "../../specs/229-planning-only-changes-run-planning-checks/spec.md",
       "nodes": [
         {
           "id": "us1",
           "depends_on": [],
           "depends_on_merged": [],
-          "title": "The real hosted shadow commands produce attributable complete evidence"
+          "title": "Required CI validates planning changes without unrelated full-suite work"
         }
       ],
-      "scenarios": 4,
+      "scenarios": 5,
       "tasks": 8,
       "trio_sha256": {
-        "spec.md": "a0bd14b83d5a91587d7a29c025bb9f28b5b8e2ef7c408a477507ef62789c8ad1",
-        "plan.md": "b42d9b5ac560098fe44d36923dac69bff8aaee20a3f464930fb5cc4dcf0e9cbe",
-        "tasks.md": "d51cb237fa8268a8abdf4759655cd57b82c51ea0738535828cdecf8389080467"
+        "spec.md": "ff248887ec627952a400bbb021da0c6339dbca00c4456c7639b1ef1b554c40f5",
+        "plan.md": "e8f52b10a62b178b52c26fe69b16af19640be26fd655507b23b6cbba200cc97c",
+        "tasks.md": "a73ae814470a02565166b014a3b58abcf7da9f9bfad487ad7f5e759a34b8ea70"
       },
       "schedules": {
         "1": [
@@ -1093,26 +1096,87 @@
       "dependency_rounds": 1,
       "rank": 5,
       "display_dependencies": [
+        "219",
         "220"
       ]
     },
     {
+      "id": "227",
+      "label": "Corrective \u2014 Hosted shadow execution preserves job identity",
+      "directory": "227-hosted-shadow-execution-preserves-job-identity",
+      "state": "ready",
+      "depends_on_landed": [
+        "220-hosted-partitions-prove-complete-execution",
+        "229-planning-only-changes-run-planning-checks"
+      ],
+      "operational_dependencies": [],
+      "dependencies": [
+        "220",
+        "229"
+      ],
+      "spec_url": "../../specs/227-hosted-shadow-execution-preserves-job-identity/spec.md",
+      "nodes": [
+        {
+          "id": "us1",
+          "depends_on": [],
+          "depends_on_merged": [],
+          "title": "The real hosted shadow commands produce attributable complete evidence"
+        }
+      ],
+      "scenarios": 4,
+      "tasks": 8,
+      "trio_sha256": {
+        "spec.md": "032ea7532342ae523ed63b464be523b1ac00ea184223d2bf59ca904b651644c6",
+        "plan.md": "b42d9b5ac560098fe44d36923dac69bff8aaee20a3f464930fb5cc4dcf0e9cbe",
+        "tasks.md": "d51cb237fa8268a8abdf4759655cd57b82c51ea0738535828cdecf8389080467"
+      },
+      "schedules": {
+        "1": [
+          [
+            "us1"
+          ]
+        ],
+        "2": [
+          [
+            "us1"
+          ]
+        ],
+        "3": [
+          [
+            "us1"
+          ]
+        ],
+        "4": [
+          [
+            "us1"
+          ]
+        ]
+      },
+      "dependency_rounds": 1,
+      "rank": 6,
+      "display_dependencies": [
+        "229"
+      ]
+    },
+    {
       "id": "221",
-      "label": "CI-D — Protected pilot and activation preparation",
+      "label": "CI-D \u2014 Protected pilot and activation preparation",
       "directory": "221-protected-ci-pilot-measures-real-landing",
       "state": "ready",
       "depends_on_landed": [
         "219-validator-optimization-preserves-fresh-evidence",
         "220-hosted-partitions-prove-complete-execution",
         "224-delivery-accounting-preserves-timing-and-cost",
-        "227-hosted-shadow-execution-preserves-job-identity"
+        "227-hosted-shadow-execution-preserves-job-identity",
+        "229-planning-only-changes-run-planning-checks"
       ],
       "operational_dependencies": [],
       "dependencies": [
         "219",
         "220",
         "224",
-        "227"
+        "227",
+        "229"
       ],
       "spec_url": "../../specs/221-protected-ci-pilot-measures-real-landing/spec.md",
       "nodes": [
@@ -1141,7 +1205,7 @@
       "scenarios": 12,
       "tasks": 18,
       "trio_sha256": {
-        "spec.md": "5c9f30655426627fd1b1ecd5a68f465eefc622b73ffa7fb7a66cfcf2a5435d30",
+        "spec.md": "f1b4e29a5971826aad730ce96f9303ead45c6eaaf73050de3212a62914382b47",
         "plan.md": "7b42010a329d548b8c62a132c17eb4d6ae9875e798784a56ba9b10b0851acbb7",
         "tasks.md": "cf4e8a10652d294f4da2448128f7879f41848d908e96e078daea121ea82110e8"
       },
@@ -1186,7 +1250,7 @@
         ]
       },
       "dependency_rounds": 2,
-      "rank": 6,
+      "rank": 7,
       "display_dependencies": [
         "224",
         "227"
@@ -1194,7 +1258,7 @@
     },
     {
       "id": "222",
-      "label": "Q-0.7 — Bounded smaller-release qualification",
+      "label": "Q-0.7 \u2014 Bounded smaller-release qualification",
       "directory": "222-smaller-0-7-candidate-has-bounded-qualification",
       "state": "ready",
       "depends_on_landed": [
@@ -1310,7 +1374,7 @@
         ]
       },
       "dependency_rounds": 3,
-      "rank": 7,
+      "rank": 8,
       "display_dependencies": [
         "202",
         "221"
@@ -1600,15 +1664,15 @@
         "round": 18,
         "groups": [
           {
-            "epic": "224",
+            "epic": "229",
             "stories": [
-              "224-US1"
+              "229-US1"
             ]
           },
           {
-            "epic": "227",
+            "epic": "224",
             "stories": [
-              "227-US1"
+              "224-US1"
             ]
           }
         ]
@@ -1617,9 +1681,9 @@
         "round": 19,
         "groups": [
           {
-            "epic": "221",
+            "epic": "227",
             "stories": [
-              "221-US1"
+              "227-US1"
             ]
           }
         ]
@@ -1630,7 +1694,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -1641,7 +1705,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
@@ -1650,9 +1714,9 @@
         "round": 22,
         "groups": [
           {
-            "epic": "222",
+            "epic": "221",
             "stories": [
-              "222-US1"
+              "221-US3"
             ]
           }
         ]
@@ -1663,7 +1727,7 @@
           {
             "epic": "222",
             "stories": [
-              "222-US2"
+              "222-US1"
             ]
           }
         ]
@@ -1674,13 +1738,24 @@
           {
             "epic": "222",
             "stories": [
-              "222-US3"
+              "222-US2"
             ]
           }
         ]
       },
       {
         "round": 25,
+        "groups": [
+          {
+            "epic": "222",
+            "stories": [
+              "222-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 26,
         "groups": [
           {
             "epic": "222",
@@ -1953,11 +2028,22 @@
         "round": 17,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          },
+          {
             "epic": "224",
             "stories": [
               "224-US1"
             ]
-          },
+          }
+        ]
+      },
+      {
+        "round": 18,
+        "groups": [
           {
             "epic": "227",
             "stories": [
@@ -1967,7 +2053,7 @@
         ]
       },
       {
-        "round": 18,
+        "round": 19,
         "groups": [
           {
             "epic": "221",
@@ -1979,7 +2065,7 @@
         ]
       },
       {
-        "round": 19,
+        "round": 20,
         "groups": [
           {
             "epic": "221",
@@ -1990,7 +2076,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -2001,7 +2087,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "222",
@@ -2013,7 +2099,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -2286,11 +2372,22 @@
         "round": 17,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          },
+          {
             "epic": "224",
             "stories": [
               "224-US1"
             ]
-          },
+          }
+        ]
+      },
+      {
+        "round": 18,
+        "groups": [
           {
             "epic": "227",
             "stories": [
@@ -2300,7 +2397,7 @@
         ]
       },
       {
-        "round": 18,
+        "round": 19,
         "groups": [
           {
             "epic": "221",
@@ -2312,7 +2409,7 @@
         ]
       },
       {
-        "round": 19,
+        "round": 20,
         "groups": [
           {
             "epic": "221",
@@ -2323,7 +2420,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -2334,7 +2431,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "222",
@@ -2346,7 +2443,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -2619,11 +2716,22 @@
         "round": 17,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          },
+          {
             "epic": "224",
             "stories": [
               "224-US1"
             ]
-          },
+          }
+        ]
+      },
+      {
+        "round": 18,
+        "groups": [
           {
             "epic": "227",
             "stories": [
@@ -2633,7 +2741,7 @@
         ]
       },
       {
-        "round": 18,
+        "round": 19,
         "groups": [
           {
             "epic": "221",
@@ -2645,7 +2753,7 @@
         ]
       },
       {
-        "round": 19,
+        "round": 20,
         "groups": [
           {
             "epic": "221",
@@ -2656,7 +2764,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -2667,7 +2775,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "222",
@@ -2679,7 +2787,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -3016,9 +3124,9 @@
         "round": 30,
         "groups": [
           {
-            "epic": "224",
+            "epic": "229",
             "stories": [
-              "224-US1"
+              "229-US1"
             ]
           }
         ]
@@ -3027,37 +3135,15 @@
         "round": 31,
         "groups": [
           {
-            "epic": "202",
+            "epic": "224",
             "stories": [
-              "202-US2"
+              "224-US1"
             ]
           }
         ]
       },
       {
         "round": 32,
-        "groups": [
-          {
-            "epic": "202",
-            "stories": [
-              "202-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 33,
-        "groups": [
-          {
-            "epic": "202",
-            "stories": [
-              "202-US3"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 34,
         "groups": [
           {
             "epic": "227",
@@ -3068,12 +3154,34 @@
         ]
       },
       {
+        "round": 33,
+        "groups": [
+          {
+            "epic": "202",
+            "stories": [
+              "202-US2"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 34,
+        "groups": [
+          {
+            "epic": "202",
+            "stories": [
+              "202-US1"
+            ]
+          }
+        ]
+      },
+      {
         "round": 35,
         "groups": [
           {
-            "epic": "221",
+            "epic": "202",
             "stories": [
-              "221-US1"
+              "202-US3"
             ]
           }
         ]
@@ -3084,7 +3192,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -3095,7 +3203,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
@@ -3104,9 +3212,9 @@
         "round": 38,
         "groups": [
           {
-            "epic": "222",
+            "epic": "221",
             "stories": [
-              "222-US1"
+              "221-US3"
             ]
           }
         ]
@@ -3117,7 +3225,7 @@
           {
             "epic": "222",
             "stories": [
-              "222-US2"
+              "222-US1"
             ]
           }
         ]
@@ -3128,13 +3236,24 @@
           {
             "epic": "222",
             "stories": [
-              "222-US3"
+              "222-US2"
             ]
           }
         ]
       },
       {
         "round": 41,
+        "groups": [
+          {
+            "epic": "222",
+            "stories": [
+              "222-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 42,
         "groups": [
           {
             "epic": "222",
@@ -3449,6 +3568,17 @@
         "round": 28,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 29,
+        "groups": [
+          {
             "epic": "224",
             "stories": [
               "224-US1"
@@ -3457,7 +3587,18 @@
         ]
       },
       {
-        "round": 29,
+        "round": 30,
+        "groups": [
+          {
+            "epic": "227",
+            "stories": [
+              "227-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 31,
         "groups": [
           {
             "epic": "202",
@@ -3469,7 +3610,7 @@
         ]
       },
       {
-        "round": 30,
+        "round": 32,
         "groups": [
           {
             "epic": "202",
@@ -3480,18 +3621,7 @@
         ]
       },
       {
-        "round": 31,
-        "groups": [
-          {
-            "epic": "227",
-            "stories": [
-              "227-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 32,
+        "round": 33,
         "groups": [
           {
             "epic": "221",
@@ -3503,7 +3633,7 @@
         ]
       },
       {
-        "round": 33,
+        "round": 34,
         "groups": [
           {
             "epic": "221",
@@ -3514,7 +3644,7 @@
         ]
       },
       {
-        "round": 34,
+        "round": 35,
         "groups": [
           {
             "epic": "222",
@@ -3525,7 +3655,7 @@
         ]
       },
       {
-        "round": 35,
+        "round": 36,
         "groups": [
           {
             "epic": "222",
@@ -3537,7 +3667,7 @@
         ]
       },
       {
-        "round": 36,
+        "round": 37,
         "groups": [
           {
             "epic": "222",
@@ -3852,6 +3982,17 @@
         "round": 28,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 29,
+        "groups": [
+          {
             "epic": "224",
             "stories": [
               "224-US1"
@@ -3860,7 +4001,18 @@
         ]
       },
       {
-        "round": 29,
+        "round": 30,
+        "groups": [
+          {
+            "epic": "227",
+            "stories": [
+              "227-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 31,
         "groups": [
           {
             "epic": "202",
@@ -3872,7 +4024,7 @@
         ]
       },
       {
-        "round": 30,
+        "round": 32,
         "groups": [
           {
             "epic": "202",
@@ -3883,18 +4035,7 @@
         ]
       },
       {
-        "round": 31,
-        "groups": [
-          {
-            "epic": "227",
-            "stories": [
-              "227-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 32,
+        "round": 33,
         "groups": [
           {
             "epic": "221",
@@ -3906,7 +4047,7 @@
         ]
       },
       {
-        "round": 33,
+        "round": 34,
         "groups": [
           {
             "epic": "221",
@@ -3917,7 +4058,7 @@
         ]
       },
       {
-        "round": 34,
+        "round": 35,
         "groups": [
           {
             "epic": "222",
@@ -3928,7 +4069,7 @@
         ]
       },
       {
-        "round": 35,
+        "round": 36,
         "groups": [
           {
             "epic": "222",
@@ -3940,7 +4081,7 @@
         ]
       },
       {
-        "round": 36,
+        "round": 37,
         "groups": [
           {
             "epic": "222",
@@ -4255,6 +4396,17 @@
         "round": 28,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 29,
+        "groups": [
+          {
             "epic": "224",
             "stories": [
               "224-US1"
@@ -4263,7 +4415,18 @@
         ]
       },
       {
-        "round": 29,
+        "round": 30,
+        "groups": [
+          {
+            "epic": "227",
+            "stories": [
+              "227-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 31,
         "groups": [
           {
             "epic": "202",
@@ -4275,7 +4438,7 @@
         ]
       },
       {
-        "round": 30,
+        "round": 32,
         "groups": [
           {
             "epic": "202",
@@ -4286,18 +4449,7 @@
         ]
       },
       {
-        "round": 31,
-        "groups": [
-          {
-            "epic": "227",
-            "stories": [
-              "227-US1"
-            ]
-          }
-        ]
-      },
-      {
-        "round": 32,
+        "round": 33,
         "groups": [
           {
             "epic": "221",
@@ -4309,7 +4461,7 @@
         ]
       },
       {
-        "round": 33,
+        "round": 34,
         "groups": [
           {
             "epic": "221",
@@ -4320,7 +4472,7 @@
         ]
       },
       {
-        "round": 34,
+        "round": 35,
         "groups": [
           {
             "epic": "222",
@@ -4331,7 +4483,7 @@
         ]
       },
       {
-        "round": 35,
+        "round": 36,
         "groups": [
           {
             "epic": "222",
@@ -4343,7 +4495,7 @@
         ]
       },
       {
-        "round": 36,
+        "round": 37,
         "groups": [
           {
             "epic": "222",
@@ -4636,15 +4788,15 @@
         "round": 18,
         "groups": [
           {
-            "epic": "224",
+            "epic": "229",
             "stories": [
-              "224-US1"
+              "229-US1"
             ]
           },
           {
-            "epic": "227",
+            "epic": "224",
             "stories": [
-              "227-US1"
+              "224-US1"
             ]
           }
         ]
@@ -4653,9 +4805,9 @@
         "round": 19,
         "groups": [
           {
-            "epic": "221",
+            "epic": "227",
             "stories": [
-              "221-US1"
+              "227-US1"
             ]
           }
         ]
@@ -4666,7 +4818,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -4677,7 +4829,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
@@ -4686,9 +4838,9 @@
         "round": 22,
         "groups": [
           {
-            "epic": "222",
+            "epic": "221",
             "stories": [
-              "222-US1"
+              "221-US3"
             ]
           }
         ]
@@ -4699,7 +4851,7 @@
           {
             "epic": "222",
             "stories": [
-              "222-US2"
+              "222-US1"
             ]
           }
         ]
@@ -4710,13 +4862,24 @@
           {
             "epic": "222",
             "stories": [
-              "222-US3"
+              "222-US2"
             ]
           }
         ]
       },
       {
         "round": 25,
+        "groups": [
+          {
+            "epic": "222",
+            "stories": [
+              "222-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 26,
         "groups": [
           {
             "epic": "222",
@@ -4989,11 +5152,22 @@
         "round": 17,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          },
+          {
             "epic": "224",
             "stories": [
               "224-US1"
             ]
-          },
+          }
+        ]
+      },
+      {
+        "round": 18,
+        "groups": [
           {
             "epic": "227",
             "stories": [
@@ -5003,7 +5177,7 @@
         ]
       },
       {
-        "round": 18,
+        "round": 19,
         "groups": [
           {
             "epic": "221",
@@ -5015,7 +5189,7 @@
         ]
       },
       {
-        "round": 19,
+        "round": 20,
         "groups": [
           {
             "epic": "221",
@@ -5026,7 +5200,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -5037,7 +5211,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "222",
@@ -5049,7 +5223,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -5322,11 +5496,22 @@
         "round": 17,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          },
+          {
             "epic": "224",
             "stories": [
               "224-US1"
             ]
-          },
+          }
+        ]
+      },
+      {
+        "round": 18,
+        "groups": [
           {
             "epic": "227",
             "stories": [
@@ -5336,7 +5521,7 @@
         ]
       },
       {
-        "round": 18,
+        "round": 19,
         "groups": [
           {
             "epic": "221",
@@ -5348,7 +5533,7 @@
         ]
       },
       {
-        "round": 19,
+        "round": 20,
         "groups": [
           {
             "epic": "221",
@@ -5359,7 +5544,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -5370,7 +5555,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "222",
@@ -5382,7 +5567,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -5655,11 +5840,22 @@
         "round": 17,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          },
+          {
             "epic": "224",
             "stories": [
               "224-US1"
             ]
-          },
+          }
+        ]
+      },
+      {
+        "round": 18,
+        "groups": [
           {
             "epic": "227",
             "stories": [
@@ -5669,7 +5865,7 @@
         ]
       },
       {
-        "round": 18,
+        "round": 19,
         "groups": [
           {
             "epic": "221",
@@ -5681,7 +5877,7 @@
         ]
       },
       {
-        "round": 19,
+        "round": 20,
         "groups": [
           {
             "epic": "221",
@@ -5692,7 +5888,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "222",
@@ -5703,7 +5899,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "222",
@@ -5715,7 +5911,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -5766,9 +5962,9 @@
         "round": 4,
         "groups": [
           {
-            "epic": "227",
+            "epic": "229",
             "stories": [
-              "227-US1"
+              "229-US1"
             ]
           }
         ]
@@ -5777,9 +5973,9 @@
         "round": 5,
         "groups": [
           {
-            "epic": "221",
+            "epic": "227",
             "stories": [
-              "221-US1"
+              "227-US1"
             ]
           }
         ]
@@ -5790,7 +5986,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -5801,7 +5997,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
@@ -5810,9 +6006,9 @@
         "round": 8,
         "groups": [
           {
-            "epic": "222",
+            "epic": "221",
             "stories": [
-              "222-US1"
+              "221-US3"
             ]
           }
         ]
@@ -5823,7 +6019,7 @@
           {
             "epic": "222",
             "stories": [
-              "222-US2"
+              "222-US1"
             ]
           }
         ]
@@ -5834,13 +6030,24 @@
           {
             "epic": "222",
             "stories": [
-              "222-US3"
+              "222-US2"
             ]
           }
         ]
       },
       {
         "round": 11,
+        "groups": [
+          {
+            "epic": "222",
+            "stories": [
+              "222-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 12,
         "groups": [
           {
             "epic": "222",
@@ -5889,6 +6096,17 @@
         "round": 4,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 5,
+        "groups": [
+          {
             "epic": "227",
             "stories": [
               "227-US1"
@@ -5897,7 +6115,7 @@
         ]
       },
       {
-        "round": 5,
+        "round": 6,
         "groups": [
           {
             "epic": "221",
@@ -5909,7 +6127,7 @@
         ]
       },
       {
-        "round": 6,
+        "round": 7,
         "groups": [
           {
             "epic": "221",
@@ -5920,7 +6138,7 @@
         ]
       },
       {
-        "round": 7,
+        "round": 8,
         "groups": [
           {
             "epic": "222",
@@ -5931,7 +6149,7 @@
         ]
       },
       {
-        "round": 8,
+        "round": 9,
         "groups": [
           {
             "epic": "222",
@@ -5943,7 +6161,7 @@
         ]
       },
       {
-        "round": 9,
+        "round": 10,
         "groups": [
           {
             "epic": "222",
@@ -5992,9 +6210,9 @@
         "round": 4,
         "groups": [
           {
-            "epic": "227",
+            "epic": "229",
             "stories": [
-              "227-US1"
+              "229-US1"
             ]
           }
         ]
@@ -6003,9 +6221,9 @@
         "round": 5,
         "groups": [
           {
-            "epic": "221",
+            "epic": "227",
             "stories": [
-              "221-US1"
+              "227-US1"
             ]
           }
         ]
@@ -6016,7 +6234,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -6027,7 +6245,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
@@ -6036,9 +6254,9 @@
         "round": 8,
         "groups": [
           {
-            "epic": "222",
+            "epic": "221",
             "stories": [
-              "222-US1"
+              "221-US3"
             ]
           }
         ]
@@ -6049,7 +6267,7 @@
           {
             "epic": "222",
             "stories": [
-              "222-US2"
+              "222-US1"
             ]
           }
         ]
@@ -6060,13 +6278,24 @@
           {
             "epic": "222",
             "stories": [
-              "222-US3"
+              "222-US2"
             ]
           }
         ]
       },
       {
         "round": 11,
+        "groups": [
+          {
+            "epic": "222",
+            "stories": [
+              "222-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 12,
         "groups": [
           {
             "epic": "222",
@@ -6115,6 +6344,17 @@
         "round": 4,
         "groups": [
           {
+            "epic": "229",
+            "stories": [
+              "229-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 5,
+        "groups": [
+          {
             "epic": "227",
             "stories": [
               "227-US1"
@@ -6123,7 +6363,7 @@
         ]
       },
       {
-        "round": 5,
+        "round": 6,
         "groups": [
           {
             "epic": "221",
@@ -6135,7 +6375,7 @@
         ]
       },
       {
-        "round": 6,
+        "round": 7,
         "groups": [
           {
             "epic": "221",
@@ -6146,7 +6386,7 @@
         ]
       },
       {
-        "round": 7,
+        "round": 8,
         "groups": [
           {
             "epic": "222",
@@ -6157,7 +6397,7 @@
         ]
       },
       {
-        "round": 8,
+        "round": 9,
         "groups": [
           {
             "epic": "222",
@@ -6169,7 +6409,7 @@
         ]
       },
       {
-        "round": 9,
+        "round": 10,
         "groups": [
           {
             "epic": "222",
@@ -6187,10 +6427,10 @@
   },
   "comparison": {
     "previous_rounds": 22,
-    "planned_rounds": 22,
-    "round_reduction_pct": 0,
+    "planned_rounds": 23,
+    "round_reduction_pct": -4.5,
     "rounds_by_builder_count": {
-      "1": 6,
+      "1": 7,
       "2": 14,
       "3": 1,
       "4": 1
@@ -6198,21 +6438,18 @@
     "multi_epic_rounds": 14
   },
   "runtime_holds": [
-    "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
-    "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
-    "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
-    "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
-    "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
-    "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
-    "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
-    "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here.",
-    "227 correction is approved but unimplemented;221 remains held until227 protected landing, independent replay and attestation. No shadow/pilot activation is authorized."
+    "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
+    "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
+    "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
+    "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
+    "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
+    "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
   ],
   "validation": {
-    "command": "real spec validate and in-memory task-aware dependency projection; no execution graph emitted",
-    "evidence_directory": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_",
-    "operator_report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/review.json",
-    "semantic_review": "Explicit semantic-review and legacy-absence skips retained; structural validation is not approval",
+    "command": "actual spec validate and task-aware derive_workgraph for all14 selected trios; no execution graph emitted",
+    "evidence_directory": "/home/admin/ergane-ops/0.7/229-admission-review",
+    "operator_report": "/home/admin/ergane-ops/0.7/229-admission-review/review.json",
+    "semantic_review": "Fresh all14 reports are in operator_report; unchanged trio entries retain their prior dated validation. Semantic-review-unavailable and legacy-absence skips remain.",
     "specs": [
       {
         "id": "198",
@@ -6671,10 +6908,94 @@
         }
       },
       {
+        "id": "229",
+        "trio_sha256": {
+          "spec.md": "ff248887ec627952a400bbb021da0c6339dbca00c4456c7639b1ef1b554c40f5",
+          "plan.md": "e8f52b10a62b178b52c26fe69b16af19640be26fd655507b23b6cbba200cc97c",
+          "tasks.md": "a73ae814470a02565166b014a3b58abcf7da9f9bfad487ad7f5e759a34b8ea70"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs/229-planning-only-changes-run-planning-checks",
+            "--target-repo",
+            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci",
+            "--specs-root",
+            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report": "/home/admin/ergane-ops/0.7/229-admission-review/229-validate.json",
+          "report_sha256": "0fd6968d25b587765f82b7a07af3f85b7dfa45acb400cd5a467054d7145f3682",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "task_dependency_projection": {
+          "source": "factory.workgraph.derive.derive_workgraph in memory",
+          "nodes": 1,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "227",
+        "trio_sha256": {
+          "spec.md": "032ea7532342ae523ed63b464be523b1ac00ea184223d2bf59ca904b651644c6",
+          "plan.md": "b42d9b5ac560098fe44d36923dac69bff8aaee20a3f464930fb5cc4dcf0e9cbe",
+          "tasks.md": "d51cb237fa8268a8abdf4759655cd57b82c51ea0738535828cdecf8389080467"
+        },
+        "validate": {
+          "argv": [
+            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
+            "-B",
+            "-m",
+            "factory.cli.main",
+            "spec",
+            "validate",
+            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs/227-hosted-shadow-execution-preserves-job-identity",
+            "--target-repo",
+            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci",
+            "--specs-root",
+            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs",
+            "--json"
+          ],
+          "exit_code": 0,
+          "report": "/home/admin/ergane-ops/0.7/229-admission-review/227-validate.json",
+          "report_sha256": "dd59f62c5b4cc902b742476b9262467c2eef5d4de6692c3b091daf5f40b1adf9",
+          "findings": [],
+          "information": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ],
+          "warnings": [],
+          "all_provable": true
+        },
+        "task_dependency_projection": {
+          "source": "factory.workgraph.derive.derive_workgraph in memory",
+          "nodes": 1,
+          "inferred_edges": []
+        }
+      },
+      {
         "id": "221",
         "trio_sha256": {
-          "spec.md": "3ab07b4af7fc523055f73cddda7f22c8c572828d56f59711dd06a5ac9fb279af",
-          "plan.md": "f094d0f1ebb22907d54c2ce0457945c5de852f719a0d1f583db6e9967b38d996",
+          "spec.md": "f1b4e29a5971826aad730ce96f9303ead45c6eaaf73050de3212a62914382b47",
+          "plan.md": "7b42010a329d548b8c62a132c17eb4d6ae9875e798784a56ba9b10b0851acbb7",
           "tasks.md": "cf4e8a10652d294f4da2448128f7879f41848d908e96e078daea121ea82110e8"
         },
         "validate": {
@@ -6685,16 +7006,16 @@
             "factory.cli.main",
             "spec",
             "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/221-protected-ci-pilot-measures-real-landing",
+            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs/221-protected-ci-pilot-measures-real-landing",
             "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
+            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci",
             "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
+            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs",
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/221-validate.json",
-          "report_sha256": "5e6fe4d2e577022236dec7001549c7da2a4720108a812a693382f19c1578dcd1",
+          "report": "/home/admin/ergane-ops/0.7/229-admission-review/221-validate.json",
+          "report_sha256": "68e6acd2cf22ce7461223a1caa50e1da6c25a0cca0e314ff33efd0e15ac319c6",
           "findings": [],
           "information": [],
           "skipped": [
@@ -6754,79 +7075,16 @@
           "inferred_edges": []
         }
       }
-    ],
-    "historical_snapshot_revision": "c26e98fb9340945a6326f8cb003fc5f75ccab744",
-    "current_review": {
-      "reviewed_base": "f68daa62161c4593d25f9b42dd1be53b15031b14",
-      "target_repo": "/home/admin/ergane-ops/0.7/worktrees/224-attestation",
-      "specs_root": "/home/admin/ergane-ops/0.7/worktrees/224-attestation/specs",
-      "operator_report": "/home/admin/ergane-ops/0.7/227-admission-review/review.json",
-      "meaning": "All13 actual validators reran against protected base f68daa62161c4593d25f9b42dd1be53b15031b14 and exited0;220/227/221 have no findings,223 has7 accepted-source advisories and219 has1. Semantic correctness is not proven by validation; historical reports above are preserved, not relabeled.",
-      "reports": [
-        {
-          "id": "198",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/198-validate.json"
-        },
-        {
-          "id": "201",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/201-validate.json"
-        },
-        {
-          "id": "195",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/195-validate.json"
-        },
-        {
-          "id": "202",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/202-validate.json"
-        },
-        {
-          "id": "205",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/205-validate.json"
-        },
-        {
-          "id": "218",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/218-validate.json"
-        },
-        {
-          "id": "223",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/223-validate.json"
-        },
-        {
-          "id": "219",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/219-validate.json"
-        },
-        {
-          "id": "224",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/224-validate.json"
-        },
-        {
-          "id": "220",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/220-validate.json"
-        },
-        {
-          "id": "227",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/227-validate.json"
-        },
-        {
-          "id": "221",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/221-validate.json"
-        },
-        {
-          "id": "222",
-          "path": "/home/admin/ergane-ops/0.7/227-admission-review/222-validate.json"
-        }
-      ]
-    }
+    ]
   },
   "assumptions": [
-    "The prior39-story admission is retained in admission_history; explicit approval selects40stories, but protected planning acceptance remains pending.",
-    "Current accepted progress is27 by ledger revision81 and actual US3 proof. The remaining schedule excludes all27 accepted stories; no completion is added by approval.",
-    "Task dependencies come from actual candidate task-aware derivation; whole-epic prerequisites and the223-to-219 operational edge are unchanged.",
-    "Schedules use equal-duration rounds, assume operational holds are separately resolved, and are neither elapsed-time forecasts nor claims of optimality.",
-    "The original scope/admission history and deferred23-spec/46-story ledger remain unchanged; local evidence does not qualify hosted benefit.",
-    "September28 correction refreshes planning metadata only; no acceptance credit is created and all schedule models remain non-timing advisory projections."
+    "Selected42 includes only new229; prior41 and dated admission history preserved. Prior approved228 remains a later separate adoption.",
+    "Remaining schedules exclude exactly30 accepted story identities from ledger revision103; three physical220 landings remain acceptance-held.",
+    "Schedules are equal-duration dependency/capacity projections, not timing claims or dispatch permission.",
+    "Actual task-aware graph and frontmatter govern; added229 precedes227 and221. Existing223-to219 operational dependency retained.",
+    "Required hosted planning exception only; local factory gates and complete release regression unchanged. Bootstrap planning still uses current hosted checks."
   ],
-  "source_kind": "separate approved planning trios with exact hashes; protected landing pending",
+  "source_kind": "approved planning trios with exact hashes; protected landing pending",
   "prior_admission": {
     "approved_at": "2026-09-25T11:44:05Z",
     "selected_specs": 12,
@@ -6905,31 +7163,38 @@
       "prior_approved_stories": 39,
       "approved_stories": 40,
       "actual_task_named_path_audit": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/review.json"
+    },
+    "planning_only_229": {
+      "reviewed_base": "3f8581b0b25ac92b4f412a7324ebacf35945e7fb",
+      "approval_record": "/home/admin/ergane-ops/0.7/planning-only-ci-approval-20260929.json",
+      "accepted_stories": 30,
+      "prior_approved_stories": 41,
+      "approved_stories": 42,
+      "review": "/home/admin/ergane-ops/0.7/229-admission-review/review.json",
+      "priority": "229 then227 recovery then separately approved228;221 held"
     }
   },
   "proposal": {
     "status": "approved_pending_protected_planning_acceptance",
-    "observed_at": "2026-09-27T11:15:47.157482+00:00",
-    "selected_specs": 12,
-    "selected_stories": 40,
-    "accepted_stories": 27,
-    "remaining_stories": 13,
-    "added_story": "219-US4",
-    "prior_landed_selection_stories": 39,
-    "approved_at": "2026-09-27T10:57:59Z",
-    "approval_record": "/home/admin/ergane-ops/0.7/219-us4-execution-approval-20260927-1058.json",
+    "observed_at": "2026-09-29T21:47:15.737755+00:00",
+    "selected_specs": 14,
+    "selected_stories": 42,
+    "accepted_stories": 30,
+    "remaining_stories": 12,
+    "added_story": "229-US1",
+    "prior_landed_selection_stories": 41,
+    "approved_at": "2026-09-29T21:29:47.390666+00:00",
+    "approval_record": "/home/admin/ergane-ops/0.7/planning-only-ci-approval-20260929.json",
     "boundaries": [
-      "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
-      "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
-      "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
-      "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
-      "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
-      "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
-      "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
-      "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here."
+      "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
+      "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
+      "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
+      "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
+      "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
+      "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
     ],
     "progress_source": "/home/admin/ergane-ops/0.7/release-progress.json",
-    "progress_revision": 81
+    "progress_revision": 103
   },
   "admission_history": [
     {
@@ -6981,6 +7246,29 @@
       "status": "approved",
       "acceptance_observed_at": null,
       "source_ref": "/home/admin/ergane-ops/0.7/219-us4-execution-approval-20260927-1058.json"
+    },
+    {
+      "approved_at": "2026-09-28T22:28:00Z",
+      "selected_specs": 13,
+      "selected_stories": 41,
+      "accepted_specs": 9,
+      "accepted_stories": 30,
+      "remaining_specs": 4,
+      "remaining_stories": 11,
+      "deferred_to_0_8": {
+        "specs": 23,
+        "stories": 46
+      },
+      "boundaries": [
+        "Explicit September 28 user approval admits one new227-US1 correction for hosted command quoting, independent per-job runner attribution and the hosted serial child deadline; protected planning landing and fresh preflight precede normal implementer dispatch.",
+        "Selected scope is13specs/41stories. Existing30 accepted story identities are unchanged; this approval creates no acceptance credit.220-US2/US3/US4 have implementation landings but readiness is held for correction.",
+        "227 waits for attested220.221 additionally waits for accepted and attested227. Existing221 story criteria, thresholds, writes and internal edges remain unchanged.",
+        "Use the current normal implementer persona and unchanged factory output/gate/judge/native-merge protections; no model, routing, worker-capacity or refusal-ceiling change is authorized.",
+        "Shadow activation, real protected pilot, keep-active, release identity, promotion, tags and publication still require separate approval. No credential, permission, required-context or ruleset change."
+      ],
+      "status": "approved",
+      "acceptance_observed_at": "2026-09-28T22:17:12Z",
+      "source_ref": "/home/admin/ergane-ops/0.7/227-correction-approval.json"
     }
   ]
 }

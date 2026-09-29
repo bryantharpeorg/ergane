@@ -5,6 +5,7 @@ depends_on_landed:
 - 220-hosted-partitions-prove-complete-execution
 - 224-delivery-accounting-preserves-timing-and-cost
 - 227-hosted-shadow-execution-preserves-job-identity
+- 229-planning-only-changes-run-planning-checks
 ---
 
 # CI-D — Protected pilot and activation preparation
