@@ -12,8 +12,10 @@ depends_on_landed:
 
 ## Authority and evidence boundaries
 
-`state: ready` records planning readiness for this trio. Selection in the
-approved release graph and dispatch remain separate Operator decisions.
+`state: landed` records the protected landing attested above. Release acceptance
+of hosted correctness remains held for the separately approved 227 correction;
+selection in the approved release graph and dispatch remain separate Operator
+decisions.
 Read [the shared contracts](../../docs/ci-q07-refinement-2026-09-22/contracts.md)
 and the story's plan before implementation. The selected and deferred scope is recorded in the release manifest;
 the user-approved September 26 continuation requires protected planning landing

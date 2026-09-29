@@ -33,6 +33,13 @@ pilot proof; the final release cannot turn a serial rollback into speed completi
 
 ## US1: approach, ownership and checks
 
+The Operator-approved 227 correction is a whole-epic landing prerequisite.
+Recheck its accepted hosted command and per-job runner manifest interfaces
+before dispatch. Do not copy the prior unquoted runner arguments, assume all
+workers share the aggregate runner, or restore the 30-minute hosted serial
+recorder limit. This prerequisite changes no 221 acceptance scenario, accounting
+threshold, required-context policy, pilot authority or implementation write set.
+
 The Operator-approved corrective 224 is an explicit landing prerequisite. Its
 accepted importer must prove authoritative return-to-merge of 125 minutes,
 verification-start-to-merge of 120 minutes and completed-push recurring cost of 19 minutes
