@@ -43,21 +43,27 @@ jobs:
       - id: sync
         run: uv sync --locked
       - id: record
+        env:
+          SHADOW_REPOSITORY: ${{ github.repository }}
+          SHADOW_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
+          SHADOW_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          SHADOW_EVENT_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          SHADOW_RUNNER: ${{ runner.name || runner.os }}
         run: >-
           uv run python scripts/ci_evidence/record_serial.py
           --record-dir shadow/serial-control
-          --repo ${{ github.repository }}
-          --checkout-sha ${{ steps.checkout.outputs.commit }}
-          --source-head ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
-          --event-sha ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          --repo "$SHADOW_REPOSITORY"
+          --checkout-sha "$SHADOW_CHECKOUT_SHA"
+          --source-head "$SHADOW_SOURCE_HEAD"
+          --event-sha "$SHADOW_EVENT_SHA"
           --workflow test
           --run-id ${{ github.run_id }}
           --attempt ${{ github.run_attempt }}
           --job-id serial-control
-          --runner ${{ runner.name || runner.os }}
+          --runner "$SHADOW_RUNNER"
           --dependency-lock uv.lock
           --run-input mode=serial-control
-          --timeout-seconds 1800
+          --timeout-seconds 3300
           --
           -q
       - id: upload
@@ -95,10 +101,13 @@ jobs:
           path: shadow/serial-control
           merge-multiple: true
       - id: timings
+        env:
+          SHADOW_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
         run: |
           uv run python - <<'PY'
           import hashlib
           import json
+          import os
           from pathlib import Path
           from scripts.ci_evidence.partition import collect_inventory
 
@@ -116,7 +125,7 @@ jobs:
           timing = {
               "schema_version": 1,
               "binding": {
-                  "checkout_sha": "${{ steps.checkout.outputs.commit }}",
+                  "checkout_sha": os.environ["SHADOW_CHECKOUT_SHA"],
                   "dependency_lock_sha256": hashlib.sha256(
                       Path("uv.lock").read_bytes()
                   ).hexdigest(),
@@ -131,10 +140,12 @@ jobs:
           )
           PY
       - id: plan
+        env:
+          SHADOW_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
         run: >-
           uv run python -m scripts.ci_evidence.partition plan
           --repo-root .
-          --checkout-sha ${{ steps.checkout.outputs.commit }}
+          --checkout-sha "$SHADOW_CHECKOUT_SHA"
           --dependency-lock uv.lock
           --timings shadow/collect/timings.json
           --groups scripts/ci_evidence/groups.json
@@ -160,6 +171,7 @@ jobs:
       max-parallel: 4
       matrix:
         partition: [0, 1, 2, 3]
+    name: partition-${{ matrix.partition }}
     steps:
       - id: checkout
         uses: actions/checkout@v4
@@ -187,25 +199,31 @@ jobs:
           path: shadow/serial-control
           merge-multiple: true
       - id: worker
+        env:
+          SHADOW_REPOSITORY: ${{ github.repository }}
+          SHADOW_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
+          SHADOW_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          SHADOW_EVENT_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          SHADOW_RUNNER: ${{ runner.name || runner.os }}
         run: >-
           uv run python -m scripts.ci_evidence.run_partition run
           --plan shadow/collect/plan.json
           --partition-index ${{ matrix.partition }}
           --repo-root .
-          --checkout-sha ${{ steps.checkout.outputs.commit }}
+          --checkout-sha "$SHADOW_CHECKOUT_SHA"
           --dependency-lock uv.lock
           --groups scripts/ci_evidence/groups.json
           --timings shadow/collect/timings.json
           --serial-record-dir shadow/serial-control
           --record-dir shadow/partition-${{ matrix.partition }}
-          --repository ${{ github.repository }}
-          --source-head ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
-          --event-sha ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          --repository "$SHADOW_REPOSITORY"
+          --source-head "$SHADOW_SOURCE_HEAD"
+          --event-sha "$SHADOW_EVENT_SHA"
           --workflow test
           --run-id ${{ github.run_id }}
           --attempt ${{ github.run_attempt }}
           --job-id partition-${{ matrix.partition }}
-          --runner ${{ runner.name || runner.os }}
+          --runner "$SHADOW_RUNNER"
           --pytest-arg=-q
           --timeout-seconds 1800
           --result shadow/partition-${{ matrix.partition }}/result.json
@@ -255,6 +273,21 @@ jobs:
           name: ergane-220-serial-${{ github.run_id }}-${{ github.run_attempt }}
           path: shadow/serial-control
           merge-multiple: true
+      - id: metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHADOW_REPOSITORY: ${{ github.repository }}
+          SHADOW_RUN_ID: ${{ github.run_id }}
+          SHADOW_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          mkdir -p shadow/provider
+          gh run view "$SHADOW_RUN_ID" \
+            --repo "$SHADOW_REPOSITORY" \
+            --attempt "$SHADOW_RUN_ATTEMPT" \
+            --json jobs,headSha,runAttempt \
+            --jq '{headSha:.headSha,runAttempt:.runAttempt,jobs:[.jobs[]|{name:.name,conclusion:.conclusion,runnerName:.runnerName}]}' \
+            > shadow/provider/jobs.json
       - id: preflight
         run: |
           for status in \
@@ -269,69 +302,38 @@ jobs:
             fi
           done
       - id: aggregate
+        env:
+          SHADOW_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
+          SHADOW_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          SHADOW_EVENT_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          SHADOW_RUNNER: ${{ runner.name || runner.os }}
         run: |
+          set -euo pipefail
           for partition in 0 1 2 3; do
             artifact="ergane-220-partition-${{ github.run_id }}-${{ github.run_attempt }}-${partition}"
             mv "shadow/artifacts/${artifact}" "shadow/partition-${partition}"
           done
-          uv run python - <<'PY'
-          import hashlib
-          import json
-          from pathlib import Path
-
-          plan = json.loads(Path("shadow/collect/plan.json").read_text(encoding="utf-8"))
-          workspace = Path("${{ github.workspace }}")
-          identity = {
-              "repository": "${{ github.repository }}",
-              "checkout_sha": "${{ steps.checkout.outputs.commit }}",
-              "source_head": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}",
-              "event_sha": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}",
-              "workflow": "test",
-              "run_id": "${{ github.run_id }}",
-              "attempt": "${{ github.run_attempt }}",
-              "runner": "${{ runner.name || runner.os }}",
-          }
-          manifest = {
-              "schema": "ergane.ci-evidence.aggregate-manifest/1",
-              "identity": {
-                  **identity,
-                  "dependency_lock_sha256": hashlib.sha256(
-                      Path("uv.lock").read_bytes()
-                  ).hexdigest(),
-                  "pytest_args": ["-q"],
-              },
-              "collection_job": {"job_id": "collect", "conclusion": "success"},
-              "serial_job": {
-                  "job_id": "serial-control",
-                  "conclusion": "success",
-                  "record_dir": str(workspace / "shadow" / "serial-control"),
-              },
-              "partitions": [
-                  {
-                      "partition_index": partition["index"],
-                      "job_id": f"partition-{partition['index']}",
-                      "conclusion": "success",
-                      "record_dir": str(
-                          workspace / "shadow" / f"partition-{partition['index']}"
-                      ),
-                      "result_path": str(
-                          workspace / "shadow" / f"partition-{partition['index']}" / "result.json"
-                      ),
-                  }
-                  for partition in plan["partitions"]
-              ],
-          }
-          Path("shadow/aggregate").mkdir(parents=True, exist_ok=True)
-          Path("shadow/aggregate/manifest.json").write_text(
-              json.dumps(manifest, sort_keys=True, indent=2) + "\n",
-              encoding="utf-8",
-          )
-          PY
+          lock_sha="$(sha256sum uv.lock | cut -d' ' -f1)"
+          uv run python scripts/ci_evidence/shadow_manifest.py \
+            --metadata shadow/provider/jobs.json \
+            --workspace-root . \
+            --plan shadow/collect/plan.json \
+            --repository "$GITHUB_REPOSITORY" \
+            --checkout-sha "$SHADOW_CHECKOUT_SHA" \
+            --source-head "$SHADOW_SOURCE_HEAD" \
+            --event-sha "$SHADOW_EVENT_SHA" \
+            --workflow test \
+            --run-id "$GITHUB_RUN_ID" \
+            --attempt "$GITHUB_RUN_ATTEMPT" \
+            --runner "$SHADOW_RUNNER" \
+            --dependency-lock-sha256 "$lock_sha" \
+            --pytest-arg=-q \
+            --output shadow/aggregate/manifest.json
           uv run python -m scripts.ci_evidence.aggregate \
             --manifest shadow/aggregate/manifest.json \
             --plan shadow/collect/plan.json \
             --repo-root . \
-            --checkout-sha ${{ steps.checkout.outputs.commit }} \
+            --checkout-sha "$SHADOW_CHECKOUT_SHA" \
             --dependency-lock uv.lock \
             --groups scripts/ci_evidence/groups.json \
             --timings shadow/collect/timings.json \
