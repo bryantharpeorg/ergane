@@ -15,6 +15,7 @@ PROFILE = REPO_ROOT / "scripts" / "ci_evidence" / "profile_validator.py"
 DELIVERY = REPO_ROOT / "scripts" / "ci_evidence" / "delivery.py"
 PROFILE_SCHEMA = "ergane.ci-evidence.validator-profile/1"
 BASELINE_SCHEMA = "ergane.ci-evidence.validator-baseline/1"
+EXPECTED_CORPUS_SIZE = 210
 
 
 def _load(name: str, path: Path):
@@ -67,7 +68,7 @@ def test_scenario_1_profile_names_named_work_and_actual_identity(
         for entry in sorted(corpus.iterdir())
         if entry.is_dir() and (entry / "spec.md").is_file()
     ]
-    assert len(expected_members) == 209
+    assert len(expected_members) == EXPECTED_CORPUS_SIZE
     revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], text=True, cwd=REPO_ROOT
     ).strip()
@@ -103,7 +104,7 @@ def test_scenario_1_profile_names_named_work_and_actual_identity(
     report = json.loads(report_path.read_text(encoding="utf-8"))
 
     assert report["schema"] == PROFILE_SCHEMA
-    assert report["corpus"]["member_count"] == 209
+    assert report["corpus"]["member_count"] == EXPECTED_CORPUS_SIZE
     assert report["corpus"]["members"] == expected_members
     symbols = {
         (entry["file"], entry["function"]): entry
@@ -111,8 +112,8 @@ def test_scenario_1_profile_names_named_work_and_actual_identity(
     }
     frontmatter = symbols[("factory/spec/layers.py", "_check_frontmatter")]
     roadmap = symbols[("factory/roadmap/models.py", "read_roadmap")]
-    assert frontmatter["call_count"] >= 209
-    assert roadmap["call_count"] >= 209
+    assert frontmatter["call_count"] >= EXPECTED_CORPUS_SIZE
+    assert roadmap["call_count"] >= EXPECTED_CORPUS_SIZE
     assert frontmatter["cumulative_seconds"] > 0
     assert roadmap["cumulative_seconds"] > 0
     assert report["counters"]["raw_file_reads"] > 0
@@ -129,8 +130,14 @@ def test_scenario_1_profile_names_named_work_and_actual_identity(
         assert outcome.get("fail", 0) >= 0
         assert outcome.get("skipped", 0) >= 0
     frontmatter_outcome = report["profile"]["phase_outcomes"]["frontmatter"]
-    assert frontmatter_outcome["pass"] + frontmatter_outcome["fail"] == 209
-    assert report["outcomes"]["pass"] + report["outcomes"]["fail"] == 209
+    assert (
+        frontmatter_outcome["pass"] + frontmatter_outcome["fail"]
+        == EXPECTED_CORPUS_SIZE
+    )
+    assert (
+        report["outcomes"]["pass"] + report["outcomes"]["fail"]
+        == EXPECTED_CORPUS_SIZE
+    )
 
     identity = report["identity"]
     assert identity["checkout_sha"] == revision
