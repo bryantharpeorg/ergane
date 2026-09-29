@@ -2,9 +2,9 @@
 
 ## Declared target and current evidence
 
-Refinement target: `/home/admin/ergane-ops/0.7/worktrees/227-workflow-context-recovery`;
+Refinement target: `/home/admin/ergane-ops/0.7/worktrees/227-live-provider-recovery`;
 specs root: its `specs` directory. This isolated Operator checkout is based on
-accepted `ergane-buildout` at `430f23e2bd9d20317c57e9f75e6390d305c4864e`;
+accepted `ergane-buildout` at `64acbad06396083491eeaa53bf3d3e28ecfdf879`;
 the eventual factory target remains `/home/admin/code/ergane-roadmap-target`.
 `ergane.yaml` declares `uv run pytest -q`, its 1800-second local limit, the
 constitution and output-first verification. The legacy `factory.yaml` also
@@ -76,6 +76,47 @@ checksum, exact command and exit result. Then run the focused controls below,
 the exact output/hygiene preflight, the unchanged full gate and independent
 pipeline, followed by the output preflight and actionlint again before return.
 Unsuccessful startup with no check runs is retained as failed evidence.
+
+## US1 second recovery evidence and live provider boundary
+
+Fresh attempt `01a0ecfb-878a-7dbd-8d8a-362f572bf785` returned committed
+candidate `4f946a54d04ee7c96e4f90da0da0f63f9e5b3135`. Actionlint passed, the
+declared gate passed 8,078 tests, and the judge passed all four scenarios. An
+independent query against completed Actions run 36521176569 then disproved the
+candidate's provider fixture before it could land. `gh run view --json jobs`
+returned direct job names such as `test`, `serial-control` and `collect`, not
+the candidate's invented `test / serial-control` form, and reported
+`runnerName: null` for the successful hosted job. The attempt-specific REST
+jobs endpoint returned the same direct name plus usable `runner_name`,
+`run_attempt` and `head_sha`. The candidate would therefore refuse real hosted
+metadata despite its green local controls. The Operator checksum-preserved the
+candidate, both provider responses and the verification row, killed the epic,
+closed PR717 with auto-merge disabled, and confirmed an empty floor.
+
+Preserve the candidate's valid workflow-context placement, quoted commands,
+v2 manifest semantics, per-job aggregate checks, deadlines and negative
+controls. Replace only the false provider interface and the tests that modeled
+it. Export the attempt-specific REST jobs response with the existing `gh api`,
+job token and read-only permissions. Use the current repository, run id and run
+attempt in the endpoint. Request bounded pages explicitly and assemble them as
+one valid JSON document; require the flattened job count to equal the provider's
+declared total, with no duplicate names or silently dropped page. Do not use
+`gh run view`'s nullable `runnerName` as the runner source.
+
+The offline assembler consumes a sanitized fixture in the exact REST shape and
+field spelling: direct `name`, `conclusion`, `runner_name`, `run_attempt` and
+`head_sha` values, plus pagination/count evidence. Expected dependency names
+are `serial-control`, `collect` and the explicitly named active matrix jobs,
+without a workflow-name prefix. Require every expected dependency exactly once,
+successful, on the exact attempt and checkout, with a nonempty runner name.
+Ignore unrelated jobs only after the full response has passed completeness and
+closed-field validation. Prove that the prior prefixed-name fixture and the
+prior `gh run view` projection fail, then independently mutate snake/camel-case
+runner fields, pagination count, head, attempt, conclusion, name, duplication
+and absence. The positive control must execute the actual metadata step command
+or an exact captured argv/projection boundary; a Python dictionary invented by
+the test is not provider evidence. Keep raw responses and credentials outside
+the judged patch.
 
 ## US1: one end-to-end integration repair
 
@@ -158,6 +199,7 @@ the exact revision, commands, positive/negative outcomes and artifact hashes.
 ## Named traps and capability evidence
 
 - **Workflow context scope precedes shell execution**: job-level environment cannot consume step outputs or runner context. A harness that injects these values manually can hide an invalid workflow. Validate the actual YAML scope, prove both reverse-placement mutations fail, and run actionlint before the full suite and again before return.
+- **A provider mock can certify an interface GitHub never emitted**: `gh run view` job names and `runnerName` are not the attempt-jobs REST contract. Freeze the exact REST field spelling and direct job-name shape, exercise the real CLI projection boundary, prove all pages are present, and mutation-test the rejected prefixed/camel-case shape from candidate `4f946a54`.
 - **A green policy test can miss the command** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): run the actual YAML-sourced commands with realistic distinct runner names; structure-only assertions cannot replace executable controls.
 - **An expectation copied from the claimant proves nothing**: build expected job/runner mapping from frozen current-attempt provider metadata; alter both result and raw packet while keeping that independent source unchanged and require refusal.
 - **Same runner class is not the same runner instance**: preserve per-job names; neither substitute the aggregator's name nor delete identity checks to make a positive test pass.
@@ -170,14 +212,14 @@ the exact revision, commands, positive/negative outcomes and artifact hashes.
 
 ```yaml
 version: 1
-reviewed_revision: 430f23e2bd9d20317c57e9f75e6390d305c4864e
+reviewed_revision: 64acbad06396083491eeaa53bf3d3e28ecfdf879
 stories:
   US1:
     tests:
     - path: tests/test_227_hosted_shadow_execution.py
       status: new
       disposition: add
-      assertion: Execute real rendered workflow commands and complete artifact flow with distinct space-containing runners; independently prove exact arguments, per-job attribution, complete parity, timeout behavior and refusals for corrupted commands, forged identity, unavailable metadata or incomplete evidence. Reject steps/runner expressions in job-level env, accept their consuming step-level placement, and prove both reverse-placement mutations fail without weakening executable controls.
+      assertion: Execute real rendered workflow commands and complete artifact flow with distinct space-containing runners; independently prove exact arguments, per-job attribution, complete parity, timeout behavior and refusals for corrupted commands, forged identity, unavailable metadata or incomplete evidence. Reject steps/runner expressions in job-level env, accept their consuming step-level placement, and prove both reverse-placement mutations fail. Exercise an exact attempt-jobs REST CLI projection with direct job names, snake-case runner_name, per-job run_attempt/head_sha and complete pagination; prove the rejected gh-run-view/prefixed fixture from candidate4f946a54 fails without weakening executable controls.
       decision: specs/227-hosted-shadow-execution-preserves-job-identity/spec.md US1
     - path: tests/test_220_shadow_workflow.py
       status: existing
