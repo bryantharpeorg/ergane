@@ -21,6 +21,7 @@ from scripts.ci_evidence import partition, run_partition
 
 SCHEMA = "ergane.ci-evidence.aggregate/1"
 MANIFEST_SCHEMA = "ergane.ci-evidence.aggregate-manifest/1"
+MANIFEST_SCHEMA_V2 = "ergane.ci-evidence.aggregate-manifest/2"
 RESULT_SCHEMA = "ergane.ci-evidence.partition-result/1"
 MAX_JSON_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
@@ -91,10 +92,10 @@ def _decode_manifest(path: Path) -> dict:
         value = partition._read_json(path, "aggregate manifest")
     except partition.PartitionError as error:
         raise AggregateFailure(str(error)) from error
-    if not isinstance(value, dict) or value.get("schema") != MANIFEST_SCHEMA:
+    if not isinstance(value, dict) or value.get("schema") not in {MANIFEST_SCHEMA, MANIFEST_SCHEMA_V2}:
         raise AggregateFailure(
             f"aggregate manifest schema {_render(value.get('schema') if isinstance(value, dict) else None)} "
-            f"is not {MANIFEST_SCHEMA!r}"
+            f"is not {MANIFEST_SCHEMA!r} or {MANIFEST_SCHEMA_V2!r}"
         )
     return value
 
@@ -156,18 +157,27 @@ def _validate_manifest(value: dict) -> None:
     _manifest_job(value["serial_job"], "serial control job")
     if not isinstance(value["partitions"], list) or len(value["partitions"]) > MAX_PARTITIONS:
         raise AggregateFailure("aggregate manifest has an unusable partition list")
+    manifest_schema = value["schema"]
+    partition_fields = {"partition_index", "job_id", "conclusion", "record_dir", "result_path"}
+    if manifest_schema == MANIFEST_SCHEMA_V2:
+        partition_fields |= {"expected_job_id", "expected_runner"}
     for entry in value["partitions"]:
         entry = _exact_object(
             entry,
-            {"partition_index", "job_id", "conclusion", "record_dir", "result_path"},
+            partition_fields,
             set(),
             "aggregate partition",
         )
         if type(entry.get("partition_index")) is not int or not 0 <= entry["partition_index"] < MAX_PARTITIONS:
             raise AggregateFailure("aggregate partition has an invalid index")
         _manifest_job({key: entry[key] for key in ("job_id", "conclusion")}, "aggregate partition job")
-    _safe_record_path(entry.get("record_dir"), "aggregate record directory", directory=True)
-    _safe_record_path(entry.get("result_path"), "aggregate result path")
+        if manifest_schema == MANIFEST_SCHEMA_V2:
+            if not isinstance(entry.get("expected_job_id"), str) or not entry["expected_job_id"]:
+                raise AggregateFailure("aggregate partition has no expected job id")
+            if not isinstance(entry.get("expected_runner"), str) or not entry["expected_runner"]:
+                raise AggregateFailure("aggregate partition has no expected runner")
+        _safe_record_path(entry.get("record_dir"), "aggregate record directory", directory=True)
+        _safe_record_path(entry.get("result_path"), "aggregate result path")
 
 
 def _validate_plan(
@@ -217,6 +227,17 @@ def _validate_result(
 ) -> tuple:
     result = _decode_result(result_path)
     index = manifest_entry["partition_index"]
+    manifest_version = manifest["schema"]
+    expected_job_id = (
+        manifest_entry["expected_job_id"]
+        if manifest_version == MANIFEST_SCHEMA_V2
+        else manifest_entry["job_id"]
+    )
+    expected_runner = (
+        manifest_entry["expected_runner"]
+        if manifest_version == MANIFEST_SCHEMA_V2
+        else manifest["identity"]["runner"]
+    )
     identity = _exact_object(
         result.get("identity"),
         {
@@ -247,8 +268,8 @@ def _validate_result(
         "workflow": manifest["identity"]["workflow"],
         "run_id": manifest["identity"]["run_id"],
         "attempt": manifest["identity"]["attempt"],
-        "job_id": manifest_entry["job_id"],
-        "runner": manifest["identity"]["runner"],
+        "job_id": expected_job_id,
+        "runner": expected_runner,
         "partition_index": manifest_entry["partition_index"],
     }
     for field, expected in expected_identity.items():
@@ -360,8 +381,16 @@ def _validate_record(
         workflow=manifest["identity"]["workflow"],
         run_id=manifest["identity"]["run_id"],
         attempt=manifest["identity"]["attempt"],
-        job_id=manifest_entry["job_id"],
-        runner=manifest["identity"]["runner"],
+        job_id=(
+            manifest_entry["expected_job_id"]
+            if manifest["schema"] == MANIFEST_SCHEMA_V2
+            else manifest_entry["job_id"]
+        ),
+        runner=(
+            manifest_entry["expected_runner"]
+            if manifest["schema"] == MANIFEST_SCHEMA_V2
+            else manifest["identity"]["runner"]
+        ),
         pytest_arg=list(manifest["identity"]["pytest_args"]),
         observed_exit=result["process"]["observed_exit_code"],
     )
@@ -500,7 +529,7 @@ def aggregate(
             )
         union = [nodeid for partition in partitions for nodeid in partition["assignment"]]
         expected = [entry["nodeid"] for entry in fresh_inventory["selected"]]
-        if union != expected or len(union) != len(set(union)):
+        if set(union) != set(expected) or len(union) != len(set(union)):
             raise AggregateFailure("aggregate union is not the complete disjoint inventory")
         payload = {
             "schema": SCHEMA,

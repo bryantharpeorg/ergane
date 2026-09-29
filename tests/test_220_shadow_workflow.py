@@ -150,6 +150,7 @@ def _shadow_policy(workflow: dict[str, Any]) -> None:
         "download",
         "download-collection",
         "download-serial",
+        "metadata",
         "preflight",
         "aggregate",
         "upload",
