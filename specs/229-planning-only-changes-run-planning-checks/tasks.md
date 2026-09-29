@@ -1,0 +1,12 @@
+# Tasks: Planning-only changes run planning checks
+
+## Phase 1: User Story 1 - Required CI validates planning changes without unrelated full-suite work
+
+- [ ] T001 [US1-S1] Add real Git-history and rendered-workflow command controls in `tests/test_229_planning_only_ci.py` for PR source versus tested merge identity, native merge groups and protected pushes; independently assert the plan-plus-DAG fast route and exact command evidence.
+- [ ] T002 [US1-S3] Add mixed, unknown, code/test/configuration, rename/delete, symlink or mode-change, incomplete-diff and malformed/stale/dirty identity controls; prove all uncertain cases execute the full fallback and both old/new paths participate.
+- [ ] T003 [US1-S2] Add real small-trio and release-DAG controls for valid planning, invalid trios, dangling references, immutable landed-story drift, wrong hashes/counts/edges and invalid schedule coverage or ordering; retain the supported validator's advisories and skipped semantic review honestly.
+- [ ] T004 [US1-S1] [US1-S2] [US1-S3] Implement the bounded route-and-check command in `scripts/ci_evidence/planning_only.py`, reusing existing validator, derivation and fingerprint interfaces with exact repository/event inputs and bounded evidence; preserve the separate 219/228 selector contract.
+- [ ] T005 [US1-S4] Wire that command into the existing `test` job in `.github/workflows/test.yml`; keep its identity, timeout, permissions and triggers, fail the job on either route's failure, and retain all shadow jobs and opt-in conditions.
+- [ ] T006 [US1-S4] Update only the incompatible exact-four-step assertions in `tests/test_185_required_ci_headroom.py` and `tests/test_220_shadow_workflow.py` for the approved two-route job; retain and extend their setup, deadline, failure, trigger, permissions, job-set and dormant-shadow negative controls.
+- [ ] T007 [US1-S5] Document the exact allowlist, full fallback and evidence limits in `docs/ci/test-strategy.md`; append the next unused decision in `docs/decisions.md` for the approved planning-only exception to D-063 without editing prior decisions.
+- [ ] T008 [US1-S5] Run checksum-verified actionlint, focused old/new controls, exact frozen-base output/hygiene preflight, declared full factory gate and independent pipeline; recheck output and actionlint before return and commit compact exact results in `specs/229-planning-only-changes-run-planning-checks/artifacts/us1-evidence.md` with full logs outside the patch.
