@@ -2,9 +2,9 @@
 
 ## Declared target and current evidence
 
-Refinement target: `/home/admin/ergane-ops/0.7/worktrees/224-attestation`;
+Refinement target: `/home/admin/ergane-ops/0.7/worktrees/227-workflow-context-recovery`;
 specs root: its `specs` directory. This isolated Operator checkout is based on
-accepted `ergane-buildout` at `f68daa62161c4593d25f9b42dd1be53b15031b14`;
+accepted `ergane-buildout` at `430f23e2bd9d20317c57e9f75e6390d305c4864e`;
 the eventual factory target remains `/home/admin/code/ergane-roadmap-target`.
 `ergane.yaml` declares `uv run pytest -q`, its 1800-second local limit, the
 constitution and output-first verification. The legacy `factory.yaml` also
@@ -33,6 +33,49 @@ Native run 36485717202's required pytest step lasted 2471 seconds; the dormant
 shadow serial command declares 1800 seconds. This is measured deadline risk,
 not a claimed observed shadow timeout. Reproduce the controls in committed
 tests; private files or a future hosted run are not implementer prerequisites.
+
+## US1 recovery evidence and workflow-validity boundary
+
+PR715 candidate `2a8831401c674f74f2a74fe40f04b7d85c271e82` passed the
+factory gate and judge, then Actions run 36517034165 failed at startup with
+zero jobs and no check runs. Actionlint v1.7.12 independently reproduced seven
+invalid job-level expressions: four checkout-step outputs and three runner
+expressions. Job-level `env` cannot access the `steps` or `runner` contexts.
+The original candidate remains preserved. The Operator ended its landing poll
+through the supported kill control and confirmed the terminal execution before
+this refinement. Resume the same unlanded US1 on the normal implementer route.
+
+Preserve the candidate's implementation, provider metadata, per-job identity,
+deadlines and negative controls. Move `SHADOW_CHECKOUT_SHA` and `SHADOW_RUNNER`
+out of job-level `env`. Bind both in step-level `env` on `serial-control.record`,
+`partition.worker` and `shadow-result.aggregate`; bind the checkout value on
+`collect.timings` and `collect.plan`. Remove the now-empty `collect.env` key.
+Retain the metadata step's `GH_TOKEN` binding and every job value whose context
+is valid. Keep quoted shell expansions and the real rendered-command controls.
+
+The previous test helper read only a step's command, then injected checkout and
+runner values by hand. It substituted expressions without their YAML scope,
+so its positive control could pass for a workflow GitHub could not instantiate.
+Inspect the selected step document and its environment placement, or add an
+equivalent workflow-context validator. Add a committed negative control that
+rejects any `steps.*` or `runner.*` expression in job-level `env`, while accepting
+the same contexts on their consuming steps. Observe it fail on the original
+PR715 placement and pass on the correction. Independently mutate each binding
+back to job scope and require refusal; preserve the complete executable positive
+control and every existing negative control.
+
+Use checksum-verified actionlint v1.7.12 on the actual workflow before the
+expensive suite and again before return. The Operator verified the official
+Linux arm64 archive SHA-256
+`325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6`;
+obtain the matching official release artifact in disposable tooling when the
+binary is absent, without adding a repository dependency or changing gates.
+Run `actionlint -shellcheck= -pyflakes= .github/workflows/test.yml` to check
+workflow contexts without requiring those optional analyzers. Record version,
+checksum, exact command and exit result. Then run the focused controls below,
+the exact output/hygiene preflight, the unchanged full gate and independent
+pipeline, followed by the output preflight and actionlint again before return.
+Unsuccessful startup with no check runs is retained as failed evidence.
 
 ## US1: one end-to-end integration repair
 
@@ -114,6 +157,7 @@ the exact revision, commands, positive/negative outcomes and artifact hashes.
 
 ## Named traps and capability evidence
 
+- **Workflow context scope precedes shell execution**: job-level environment cannot consume step outputs or runner context. A harness that injects these values manually can hide an invalid workflow. Validate the actual YAML scope, prove both reverse-placement mutations fail, and run actionlint before the full suite and again before return.
 - **A green policy test can miss the command** (memory c42042d6-409a-4d08-b244-de4b52a6ee80): run the actual YAML-sourced commands with realistic distinct runner names; structure-only assertions cannot replace executable controls.
 - **An expectation copied from the claimant proves nothing**: build expected job/runner mapping from frozen current-attempt provider metadata; alter both result and raw packet while keeping that independent source unchanged and require refusal.
 - **Same runner class is not the same runner instance**: preserve per-job names; neither substitute the aggregator's name nor delete identity checks to make a positive test pass.
@@ -126,14 +170,14 @@ the exact revision, commands, positive/negative outcomes and artifact hashes.
 
 ```yaml
 version: 1
-reviewed_revision: f68daa62161c4593d25f9b42dd1be53b15031b14
+reviewed_revision: 430f23e2bd9d20317c57e9f75e6390d305c4864e
 stories:
   US1:
     tests:
     - path: tests/test_227_hosted_shadow_execution.py
       status: new
       disposition: add
-      assertion: Execute real rendered workflow commands and complete artifact flow with distinct space-containing runners; independently prove exact arguments, per-job attribution, complete parity, timeout behavior and refusals for corrupted commands, forged identity, unavailable metadata or incomplete evidence.
+      assertion: Execute real rendered workflow commands and complete artifact flow with distinct space-containing runners; independently prove exact arguments, per-job attribution, complete parity, timeout behavior and refusals for corrupted commands, forged identity, unavailable metadata or incomplete evidence. Reject steps/runner expressions in job-level env, accept their consuming step-level placement, and prove both reverse-placement mutations fail without weakening executable controls.
       decision: specs/227-hosted-shadow-execution-preserves-job-identity/spec.md US1
     - path: tests/test_220_shadow_workflow.py
       status: existing
@@ -161,6 +205,7 @@ stories:
     - Landed220 identities, evidence and decisions are immutable; no activation or release authority is inferred.
     checks:
       development:
+      - actionlint -shellcheck= -pyflakes= .github/workflows/test.yml
       - uv run pytest -q tests/test_227_hosted_shadow_execution.py tests/test_220_shadow_workflow.py tests/test_220_aggregate_evidence.py tests/test_220_partition_execution.py tests/test_185_required_ci_headroom.py
       handoff: declared_gates
       independent: declared_pipeline
