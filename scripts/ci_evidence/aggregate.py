@@ -21,6 +21,8 @@ from scripts.ci_evidence import partition, run_partition
 
 SCHEMA = "ergane.ci-evidence.aggregate/1"
 MANIFEST_SCHEMA = "ergane.ci-evidence.aggregate-manifest/1"
+MANIFEST_SCHEMA_V2 = "ergane.ci-evidence.aggregate-manifest/2"
+PROVIDER_SCHEMA = "ergane.ci-evidence.provider-jobs/1"
 RESULT_SCHEMA = "ergane.ci-evidence.partition-result/1"
 MAX_JSON_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
@@ -91,10 +93,10 @@ def _decode_manifest(path: Path) -> dict:
         value = partition._read_json(path, "aggregate manifest")
     except partition.PartitionError as error:
         raise AggregateFailure(str(error)) from error
-    if not isinstance(value, dict) or value.get("schema") != MANIFEST_SCHEMA:
+    if not isinstance(value, dict) or value.get("schema") not in (MANIFEST_SCHEMA, MANIFEST_SCHEMA_V2):
         raise AggregateFailure(
             f"aggregate manifest schema {_render(value.get('schema') if isinstance(value, dict) else None)} "
-            f"is not {MANIFEST_SCHEMA!r}"
+            f"is not {MANIFEST_SCHEMA!r} or {MANIFEST_SCHEMA_V2!r}"
         )
     return value
 
@@ -114,7 +116,7 @@ def _record_context(index: int, description: str) -> str:
 
 
 def _manifest_job(value: object, description: str) -> dict:
-    value = _exact_object(value, {"job_id", "conclusion"}, {"record_dir"}, description)
+    value = _exact_object(value, {"job_id", "conclusion"}, {"record_dir", "job_name"}, description)
     if not isinstance(value.get("job_id"), str) or not value["job_id"]:
         raise AggregateFailure(f"{description} has no usable job id")
     if not isinstance(value.get("conclusion"), str):
@@ -125,7 +127,11 @@ def _manifest_job(value: object, description: str) -> dict:
 
 
 def _validate_manifest(value: dict) -> None:
-    _exact_object(value, {"schema", "identity", "collection_job", "serial_job", "partitions"}, set(), "aggregate manifest")
+    schema = value.get("schema")
+    required_top = {"schema", "identity", "collection_job", "serial_job", "partitions"}
+    if schema == MANIFEST_SCHEMA_V2:
+        required_top.add("provider_jobs")
+    _exact_object(value, required_top, set(), "aggregate manifest")
     identity = _exact_object(
         value["identity"],
         {
@@ -156,18 +162,88 @@ def _validate_manifest(value: dict) -> None:
     _manifest_job(value["serial_job"], "serial control job")
     if not isinstance(value["partitions"], list) or len(value["partitions"]) > MAX_PARTITIONS:
         raise AggregateFailure("aggregate manifest has an unusable partition list")
+    optional_entry: set = set()
+    required_entry = {"partition_index", "job_id", "conclusion", "record_dir", "result_path"}
+    if schema == MANIFEST_SCHEMA_V2:
+        required_entry.update({"job_name", "expected_runner"})
     for entry in value["partitions"]:
         entry = _exact_object(
             entry,
-            {"partition_index", "job_id", "conclusion", "record_dir", "result_path"},
-            set(),
+            required_entry,
+            optional_entry,
             "aggregate partition",
         )
         if type(entry.get("partition_index")) is not int or not 0 <= entry["partition_index"] < MAX_PARTITIONS:
             raise AggregateFailure("aggregate partition has an invalid index")
         _manifest_job({key: entry[key] for key in ("job_id", "conclusion")}, "aggregate partition job")
+        if schema == MANIFEST_SCHEMA_V2:
+            _text = entry.get("job_name")
+            runner = entry.get("expected_runner")
+            if not isinstance(_text, str) or not _text:
+                raise AggregateFailure(f"aggregate partition {entry['partition_index']} has no usable job name")
+            if not isinstance(runner, str) or not runner:
+                raise AggregateFailure(f"aggregate partition {entry['partition_index']} has no usable expected runner")
     _safe_record_path(entry.get("record_dir"), "aggregate record directory", directory=True)
     _safe_record_path(entry.get("result_path"), "aggregate result path")
+
+
+def _validate_provider_jobs(manifest: dict) -> dict:
+    provider = manifest["provider_jobs"]
+    _exact_object(
+        provider,
+        {"schema", "repository", "checkout_sha", "workflow", "run_id", "attempt", "jobs"},
+        set(),
+        "provider job metadata",
+    )
+    metadata_fields = {
+        "repository": manifest["identity"]["repository"],
+        "checkout_sha": manifest["identity"]["checkout_sha"],
+        "workflow": manifest["identity"]["workflow"],
+        "run_id": manifest["identity"]["run_id"],
+        "attempt": manifest["identity"]["attempt"],
+    }
+    for field, expected in metadata_fields.items():
+        if provider[field] != expected:
+            raise AggregateFailure(f"provider job metadata mismatch: {field} is {_render(provider[field])}")
+    if not isinstance(provider["jobs"], list):
+        raise AggregateFailure("provider job metadata has no usable job list")
+    job_ids: set[str] = set()
+    job_names: set[str] = set()
+    by_name: dict[str, dict] = {}
+    for job in provider["jobs"]:
+        job = _exact_object(job, {"job_id", "name", "conclusion", "runner"}, set(), "provider job")
+        if not isinstance(job["job_id"], str) or not job["job_id"]:
+            raise AggregateFailure("provider job has no usable internal id")
+        if not isinstance(job["name"], str) or not job["name"]:
+            raise AggregateFailure("provider job has no usable name")
+        if not isinstance(job["runner"], str) or not job["runner"]:
+            raise AggregateFailure(f"provider job {job['name']} has no usable runner")
+        if job["conclusion"] != "success":
+            raise AggregateFailure(f"provider job {job['name']} conclusion is {_render(job['conclusion'])}")
+        if job["job_id"] in job_ids or job["name"] in job_names:
+            raise AggregateFailure(f"provider job name or id is duplicated: {job['name']}")
+        job_ids.add(job["job_id"])
+        job_names.add(job["name"])
+        by_name[job["name"]] = job
+    expected = [
+        (manifest["collection_job"].get("job_name"), manifest["collection_job"]["job_id"]),
+        (manifest["serial_job"].get("job_name"), manifest["serial_job"]["job_id"]),
+        *((entry["job_name"], entry["job_id"]) for entry in manifest["partitions"]),
+    ]
+    for name, _ in expected:
+        if not isinstance(name, str) or not name:
+            raise AggregateFailure("aggregate manifest has an unnamed provider expectation")
+        if name not in by_name:
+            raise AggregateFailure(f"provider job metadata lacks expected job {name}")
+        if len(job_ids) < len(expected):
+            raise AggregateFailure("provider job metadata does not have one distinct job for every expected worker")
+    for entry in manifest["partitions"]:
+        provider_job = by_name[entry["job_name"]]
+        if provider_job["runner"] != entry["expected_runner"]:
+            raise AggregateFailure(
+                f"partition {entry['partition_index']} provider runner does not equal the declared expectation"
+            )
+    return provider
 
 
 def _validate_plan(
@@ -248,7 +324,7 @@ def _validate_result(
         "run_id": manifest["identity"]["run_id"],
         "attempt": manifest["identity"]["attempt"],
         "job_id": manifest_entry["job_id"],
-        "runner": manifest["identity"]["runner"],
+        "runner": manifest_entry.get("expected_runner", manifest["identity"]["runner"]),
         "partition_index": manifest_entry["partition_index"],
     }
     for field, expected in expected_identity.items():
@@ -361,7 +437,7 @@ def _validate_record(
         run_id=manifest["identity"]["run_id"],
         attempt=manifest["identity"]["attempt"],
         job_id=manifest_entry["job_id"],
-        runner=manifest["identity"]["runner"],
+        runner=manifest_entry.get("expected_runner", manifest["identity"]["runner"]),
         pytest_arg=list(manifest["identity"]["pytest_args"]),
         observed_exit=result["process"]["observed_exit_code"],
     )
@@ -405,6 +481,8 @@ def aggregate(
     try:
         manifest_value = _decode_manifest(manifest)
         _validate_manifest(manifest_value)
+        if manifest_value["schema"] == MANIFEST_SCHEMA_V2:
+            _validate_provider_jobs(manifest_value)
         declared_job_ids = {
             manifest_value["collection_job"]["job_id"],
             manifest_value["serial_job"]["job_id"],

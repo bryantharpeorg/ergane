@@ -8,6 +8,14 @@ The shadow jobs are disabled unless the repository variable
 no collection, partition or result job.
 Set only `CI_SHADOW_QUALIFICATION=enabled`.
 
+The corrective workflow passes GitHub-supplied identity through job
+environment names and quoted expansion, never as unquoted shell words or extra
+pytest arguments. Partition jobs carry fixed names (`partition-0` through
+`partition-3`), and aggregation is assembled from current-attempt Actions job
+metadata fetched with the job token. Provider job name, run, attempt, checkout,
+conclusion and runner are validated independently of worker result/packet
+claims; the v1 same-runner manifest remains a legacy read path.
+
 When the Operator later enables a qualification window, record the complete
 workflow run/attempt and then require:
 
@@ -16,8 +24,10 @@ workflow run/attempt and then require:
 2. the instrumented serial-control packet, fresh collection plan and at most
    four partition artifacts all under one run/attempt/checkout identity;
 3. collection before the worker phase, `max-parallel: 4` and `fail-fast: false`,
-   with no nested parity worker in any partition command; and
-4. `shadow-result` to require every prior job success, re-read raw phase streams
+   with no nested parity worker in any partition command;
+4. a 3300-second serial child allowance inside each unchanged 60-minute hosted
+   job, preserving the unchanged 1800-second local gate and worker limit; and
+5. `shadow-result` to require every prior job success, re-read raw phase streams
    and hashes, and prove serial/partition outcome parity with complete disjoint
    inventory. Missing, failed, stale, foreign or duplicate evidence fails.
 

@@ -117,6 +117,12 @@ def _shadow_policy(workflow: dict[str, Any]) -> None:
     assert matrix.get("matrix", {}).get("partition") == [0, 1, 2, 3], (
         "four worker envelope must match the explicitly declared partitions"
     )
+    assert serial.get("env", {}).get("SHADOW_SERIAL_TIMEOUT_SECONDS") == "3300", (
+        "hosted serial child time has explicit whole-job headroom"
+    )
+    assert partition.get("env", {}).get("SHADOW_PARTITION_TIMEOUT_SECONDS") == "1800", (
+        "partition timeout remains the prior worker limit"
+    )
 
     assert serial_steps(serial) == [
         "checkout",
@@ -150,6 +156,7 @@ def _shadow_policy(workflow: dict[str, Any]) -> None:
         "download",
         "download-collection",
         "download-serial",
+        "metadata",
         "preflight",
         "aggregate",
         "upload",

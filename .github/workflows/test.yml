@@ -26,8 +26,18 @@ jobs:
   serial-control:
     if: vars.CI_SHADOW_QUALIFICATION == 'enabled'
     needs: [test]
+    name: shadow-serial-control
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      SHADOW_REPOSITORY: ${{ github.repository }}
+      SHADOW_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
+      SHADOW_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+      SHADOW_EVENT_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+      SHADOW_RUN_ID: ${{ github.run_id }}
+      SHADOW_RUN_ATTEMPT: ${{ github.run_attempt }}
+      SHADOW_RUNNER: ${{ runner.name || runner.os }}
+      SHADOW_SERIAL_TIMEOUT_SECONDS: "3300"
     steps:
       - id: checkout
         uses: actions/checkout@v4
@@ -46,18 +56,18 @@ jobs:
         run: >-
           uv run python scripts/ci_evidence/record_serial.py
           --record-dir shadow/serial-control
-          --repo ${{ github.repository }}
-          --checkout-sha ${{ steps.checkout.outputs.commit }}
-          --source-head ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
-          --event-sha ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          --repo "$SHADOW_REPOSITORY"
+          --checkout-sha "$SHADOW_CHECKOUT_SHA"
+          --source-head "$SHADOW_SOURCE_HEAD"
+          --event-sha "$SHADOW_EVENT_SHA"
           --workflow test
-          --run-id ${{ github.run_id }}
-          --attempt ${{ github.run_attempt }}
+          --run-id "$SHADOW_RUN_ID"
+          --attempt "$SHADOW_RUN_ATTEMPT"
           --job-id serial-control
-          --runner ${{ runner.name || runner.os }}
+          --runner "$SHADOW_RUNNER"
           --dependency-lock uv.lock
           --run-input mode=serial-control
-          --timeout-seconds 1800
+          --timeout-seconds "$SHADOW_SERIAL_TIMEOUT_SECONDS"
           --
           -q
       - id: upload
@@ -72,8 +82,11 @@ jobs:
   collect:
     if: vars.CI_SHADOW_QUALIFICATION == 'enabled'
     needs: [test, serial-control]
+    name: shadow-collect
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      SHADOW_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
     steps:
       - id: checkout
         uses: actions/checkout@v4
@@ -96,13 +109,16 @@ jobs:
           merge-multiple: true
       - id: timings
         run: |
+          set -euo pipefail
           uv run python - <<'PY'
           import hashlib
           import json
+          import os
           from pathlib import Path
           from scripts.ci_evidence.partition import collect_inventory
 
           record_dir = Path("shadow/serial-control")
+          checkout_sha = os.environ["SHADOW_CHECKOUT_SHA"]
           inventory = collect_inventory(Path("."), ("-q",))
           durations = {}
           with (record_dir / "events.jsonl").open(encoding="utf-8") as stream:
@@ -116,7 +132,7 @@ jobs:
           timing = {
               "schema_version": 1,
               "binding": {
-                  "checkout_sha": "${{ steps.checkout.outputs.commit }}",
+                  "checkout_sha": checkout_sha,
                   "dependency_lock_sha256": hashlib.sha256(
                       Path("uv.lock").read_bytes()
                   ).hexdigest(),
@@ -134,7 +150,7 @@ jobs:
         run: >-
           uv run python -m scripts.ci_evidence.partition plan
           --repo-root .
-          --checkout-sha ${{ steps.checkout.outputs.commit }}
+          --checkout-sha "$SHADOW_CHECKOUT_SHA"
           --dependency-lock uv.lock
           --timings shadow/collect/timings.json
           --groups scripts/ci_evidence/groups.json
@@ -160,6 +176,18 @@ jobs:
       max-parallel: 4
       matrix:
         partition: [0, 1, 2, 3]
+    name: partition-${{ matrix.partition }}
+    env:
+      SHADOW_REPOSITORY: ${{ github.repository }}
+      SHADOW_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
+      SHADOW_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+      SHADOW_EVENT_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+      SHADOW_RUN_ID: ${{ github.run_id }}
+      SHADOW_RUN_ATTEMPT: ${{ github.run_attempt }}
+      SHADOW_RUNNER: ${{ runner.name || runner.os }}
+      SHADOW_JOB_ID: partition-${{ matrix.partition }}
+      SHADOW_PARTITION: ${{ matrix.partition }}
+      SHADOW_PARTITION_TIMEOUT_SECONDS: "1800"
     steps:
       - id: checkout
         uses: actions/checkout@v4
@@ -190,25 +218,25 @@ jobs:
         run: >-
           uv run python -m scripts.ci_evidence.run_partition run
           --plan shadow/collect/plan.json
-          --partition-index ${{ matrix.partition }}
+          --partition-index "$SHADOW_PARTITION"
           --repo-root .
-          --checkout-sha ${{ steps.checkout.outputs.commit }}
+          --checkout-sha "$SHADOW_CHECKOUT_SHA"
           --dependency-lock uv.lock
           --groups scripts/ci_evidence/groups.json
           --timings shadow/collect/timings.json
           --serial-record-dir shadow/serial-control
-          --record-dir shadow/partition-${{ matrix.partition }}
-          --repository ${{ github.repository }}
-          --source-head ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
-          --event-sha ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+          --record-dir shadow/partition-"$SHADOW_PARTITION"
+          --repository "$SHADOW_REPOSITORY"
+          --source-head "$SHADOW_SOURCE_HEAD"
+          --event-sha "$SHADOW_EVENT_SHA"
           --workflow test
-          --run-id ${{ github.run_id }}
-          --attempt ${{ github.run_attempt }}
-          --job-id partition-${{ matrix.partition }}
-          --runner ${{ runner.name || runner.os }}
+          --run-id "$SHADOW_RUN_ID"
+          --attempt "$SHADOW_RUN_ATTEMPT"
+          --job-id "$SHADOW_JOB_ID"
+          --runner "$SHADOW_RUNNER"
           --pytest-arg=-q
-          --timeout-seconds 1800
-          --result shadow/partition-${{ matrix.partition }}/result.json
+          --timeout-seconds "$SHADOW_PARTITION_TIMEOUT_SECONDS"
+          --result shadow/partition-"$SHADOW_PARTITION"/result.json
       - id: upload
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -223,6 +251,14 @@ jobs:
     needs: [test, serial-control, collect, partition]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      SHADOW_REPOSITORY: ${{ github.repository }}
+      SHADOW_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
+      SHADOW_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+      SHADOW_EVENT_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+      SHADOW_RUN_ID: ${{ github.run_id }}
+      SHADOW_RUN_ATTEMPT: ${{ github.run_attempt }}
+      SHADOW_RUNNER: ${{ runner.name || runner.os }}
     steps:
       - id: checkout
         uses: actions/checkout@v4
@@ -255,6 +291,18 @@ jobs:
           name: ergane-220-serial-${{ github.run_id }}-${{ github.run_attempt }}
           path: shadow/serial-control
           merge-multiple: true
+      - id: metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p shadow/provider
+          gh api \
+            --paginate \
+            --slurp \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "repos/$SHADOW_REPOSITORY/actions/runs/$SHADOW_RUN_ID/attempts/$SHADOW_RUN_ATTEMPT/jobs?per_page=100" \
+            > shadow/provider/current-attempt-jobs.json
       - id: preflight
         run: |
           for status in \
@@ -270,63 +318,23 @@ jobs:
           done
       - id: aggregate
         run: |
+          set -euo pipefail
           for partition in 0 1 2 3; do
             artifact="ergane-220-partition-${{ github.run_id }}-${{ github.run_attempt }}-${partition}"
             mv "shadow/artifacts/${artifact}" "shadow/partition-${partition}"
           done
-          uv run python - <<'PY'
-          import hashlib
-          import json
-          from pathlib import Path
-
-          plan = json.loads(Path("shadow/collect/plan.json").read_text(encoding="utf-8"))
-          workspace = Path("${{ github.workspace }}")
-          identity = {
-              "repository": "${{ github.repository }}",
-              "checkout_sha": "${{ steps.checkout.outputs.commit }}",
-              "source_head": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}",
-              "event_sha": "${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}",
-              "workflow": "test",
-              "run_id": "${{ github.run_id }}",
-              "attempt": "${{ github.run_attempt }}",
-              "runner": "${{ runner.name || runner.os }}",
-          }
-          manifest = {
-              "schema": "ergane.ci-evidence.aggregate-manifest/1",
-              "identity": {
-                  **identity,
-                  "dependency_lock_sha256": hashlib.sha256(
-                      Path("uv.lock").read_bytes()
-                  ).hexdigest(),
-                  "pytest_args": ["-q"],
-              },
-              "collection_job": {"job_id": "collect", "conclusion": "success"},
-              "serial_job": {
-                  "job_id": "serial-control",
-                  "conclusion": "success",
-                  "record_dir": str(workspace / "shadow" / "serial-control"),
-              },
-              "partitions": [
-                  {
-                      "partition_index": partition["index"],
-                      "job_id": f"partition-{partition['index']}",
-                      "conclusion": "success",
-                      "record_dir": str(
-                          workspace / "shadow" / f"partition-{partition['index']}"
-                      ),
-                      "result_path": str(
-                          workspace / "shadow" / f"partition-{partition['index']}" / "result.json"
-                      ),
-                  }
-                  for partition in plan["partitions"]
-              ],
-          }
-          Path("shadow/aggregate").mkdir(parents=True, exist_ok=True)
-          Path("shadow/aggregate/manifest.json").write_text(
-              json.dumps(manifest, sort_keys=True, indent=2) + "\n",
-              encoding="utf-8",
-          )
-          PY
+          uv run python -m scripts.ci_evidence.shadow_manifest \
+            --jobs-path shadow/provider/current-attempt-jobs.json \
+            --plan shadow/collect/plan.json \
+            --repository "$SHADOW_REPOSITORY" \
+            --checkout-sha "$SHADOW_CHECKOUT_SHA" \
+            --source-head "$SHADOW_SOURCE_HEAD" \
+            --event-sha "$SHADOW_EVENT_SHA" \
+            --workflow test \
+            --run-id "$SHADOW_RUN_ID" \
+            --attempt "$SHADOW_RUN_ATTEMPT" \
+            --aggregate-runner "$SHADOW_RUNNER" \
+            --output shadow/aggregate/manifest.json
           uv run python -m scripts.ci_evidence.aggregate \
             --manifest shadow/aggregate/manifest.json \
             --plan shadow/collect/plan.json \
