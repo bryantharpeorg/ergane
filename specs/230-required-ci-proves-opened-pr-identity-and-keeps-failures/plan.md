@@ -1,0 +1,217 @@
+# Plan: Required CI proves opened PR identity and keeps failure evidence
+
+## Roots and exact inspected base
+
+Target repository: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean`.
+Specs root: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean/specs`.
+Approved protected planning source: this directory. The inspected accepted buildout is
+`0e773d12c7a1864495d16397e1ee8ee98b2145ae`. Recheck the exact target before any
+approved dispatch; do not use the dirty primary Operator checkout as a target.
+`ergane.yaml` retains unfiltered `uv run pytest -q`, the 1800-second local gate
+deadline, the declared constitution, normal implementer routing and output-first
+verification. The first approved private-source start was refused before any attempt by the
+existing pinned-base spec revision guard. Standing sanitized planning-PR
+authority admits this same trio first; fresh normal dispatch follows exact
+protected admission, empty-floor and accepted-worker readiness. No guard,
+factory engine, routing or acceptance criterion changes are authorized.
+
+Inspected reuse boundaries (symbols govern over line hints):
+
+- `scripts/ci_evidence/planning_only.py:53` — `_event_identity` currently requires the event's PR merge SHA before checking actual Git identity.
+- `scripts/ci_evidence/planning_only.py:112` — `_assert_merge_parents` handles event-specific base/source parent evidence.
+- `scripts/ci_evidence/planning_only.py:942` — `_route_with_identity` retains full fallback for unavailable identity and mixed paths, while content refusal returns failure.
+- `scripts/ci_evidence/planning_only.py:839` — `_fallback_check` captures the pytest child's streams through `_run` but never forwards them.
+- `scripts/ci_evidence/planning_only.py:899` — `_planning_check` runs the supported validator and release reconciliation; reuse unchanged.
+- `tests/test_185_required_ci_headroom.py:29` — `_protected_workflow_surface` pins five required steps and the route as the last step; it needs a precise new expected surface.
+- `tests/test_229_planning_only_ci.py:227` — `_event_file` currently synthesizes opened events with a non-null merge SHA.
+- `tests/test_229_planning_only_ci.py:252` — `_command_for` reads the last step and renders event inputs; preserve real command execution while resolving the route by id.
+- `factory/activities/agent_activities.py:1169` — `load_prompt_sources` reads the graph's declared specs root independently of the target repo. This source-read boundary is supported; `prove_spec_revision` separately requires the exact tracked spec blob in the accepted base, so normal protected planning admission precedes this dispatch.
+
+`.github/workflows/test.yml` already has checkout id `checkout` with full
+history, required id `test`, integrity controls and a real route command.
+The pinned upload action already used by dormant shadow jobs is
+`actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02`.
+
+## Evidence that motivates the approved correction
+
+The Operator's private diagnosis is
+`/home/admin/ergane-ops/0.7/228-adoption-review-282b2d0e/pr731-bounded-route-diagnosis.json`.
+PR731 head run 36769819566/job 110073059134 failed after 44m10; actual checkout
+`8ced5d1f28ac8e5c653c367006f301f5a1b58774` has exact base/source parents and the
+reviewed tree. Its 43 integrity controls passed. No route artifact or failed
+pytest node is available from the completed hosted job.
+
+Three actual affected corpus assertions passed in 9.78 seconds and all three
+old/new validator parity controls agreed; actual complete planning reconciliation
+also passed offline. These results do not prove the hosted failure unrelated.
+A one-test real failing pytest seed reproduced complete child-output suppression
+at the accepted fallback seam. GitHub's stored PR-open repository event omits
+`merge_commit_sha`; replaying that shape produces the exact missing-field
+refusal. That feed is not Actions event.json. Never claim that it proves the
+hosted fallback reason or the hidden failed test.
+
+## US1 implementation
+
+Add one explicit router input for the checkout step's exact commit. Bind it
+from `${{ steps.checkout.outputs.commit }}` in the actual required route
+command, keeping checkout id and existing full-history setup. For PR events
+with missing/null merge metadata, require all of: exact 40-character available
+base/source/input commit objects; actual HEAD equals the supplied commit; clean
+worktree and tree; distinct source and tested merge; exactly two parents in the
+declared base then source order. A non-null event merge SHA must agree with
+the explicit input. Without complete proof retain today's full fallback.
+Do not infer a tested SHA from the PR source, a moving ref or only the local
+HEAD. Preserve actual merge-group/push domains, including equal source/tested
+values; reject contradictory explicit checkout input there too.
+
+Keep `_planning_check`, its allowlist, hash/fingerprint/graph/corpus/schedule
+reconciliation, and old/new changed-path handling unchanged. This is not 228's
+ordinary selector and must not touch `test-lanes.json` or `test_lanes.py`.
+
+Forward the fallback pytest child's actual stdout/stderr to normal process
+streams at the child-process seam without changing its literal command or
+return status. Keep Git helpers' captured output separate; indiscriminately
+making every `_run` call noisy would change unrelated identity operations.
+Emit/preserve the existing machine-readable route report for both routes with
+available actual identities, command, reason, verdict, return code and duration.
+Do not manufacture failed-node evidence when child output is unavailable.
+
+Append an always-run upload after the real route, using the existing pinned
+action, seven-day retention, `if-no-files-found: error` and exact run/attempt/job
+artifact naming. It uploads the route report only, not the environment, raw
+event or dependency cache. Required job/route must remain unconditional;
+upload cannot mask test failure. Preserve all dormant shadow-job bytes.
+
+Keep each existing 185/229 control and independent mutation. Amend only its
+expected route/input and exact upload surface. Resolve the route by its stable
+id rather than assuming it is the final step. Mutation cases still deliberately
+alter/remove the route, integrity/setup, deadline or new checkout/upload proof;
+do not weaken an assertion to accommodate the new step.
+
+Add small real command/Git controls in `tests/test_230_required_ci_evidence.py`:
+missing and null opened metadata with exact proof; non-null agreement and
+contradiction; absent/wrong/source checkout; wrong or reversed parents;
+dirty/untracked/missing commit; planning pass/refusal; mixed/code/unknown full
+fallback; all three event domains; and a bounded real failing pytest child whose
+node/assertion and nonzero status reach the route process. Intercept only the
+full pytest launch for the tiny failure seed, as existing controls already
+bound that expensive seam, and label this honestly. Normal tests must never
+start a recursively unfiltered suite. Independently mutate checkout expression,
+command/status forwarding and upload binding; a bad candidate must fail.
+
+Copy and verify the exact approved refined spec/plan/tasks byte-for-byte at
+`specs/230-required-ci-proves-opened-pr-identity-and-keeps-failures/` in the
+returned factory target. Normal planning admission first places these exact
+bytes in the accepted base to satisfy `prove_spec_revision`; the implementation
+preserves that copy and records actual hashes/copy controls in its evidence.
+Do not revise criteria or tasks. Private reads alone do not satisfy the pinned
+Git-blob guard. Adding the new trio changes corpus cardinality. Align only
+`EXPECTED_CORPUS_SIZE` in `tests/test_218_profile_validator.py` with the actual
+resulting corpus count, preserving every assertion and profiling the complete
+corpus. Determine that number against the real dispatch base; do not transplant
+the older211/212 snapshot. This is admission metadata, not a profiler rewrite.
+The inspected accepted parent has212 complete spec trios; this new230
+planning admission makes213. Normal dispatch starts only after that trio is
+protected; preserve and verify the resulting213 count snapshot without
+altering assertions. Recount against the real accepted dispatch base.
+The final dispatch hash record is
+`/home/admin/ergane-ops/0.7/230-recovery-proposal-20260930/protected-admission-0e773d12/refinement.json`; original approved input hashes remain preserved there.
+Do not write release selection/DAG or attest any frontmatter in this story. The sole Operator
+performs that reconciliation after actual protected landing.
+
+**Writes**: `scripts/ci_evidence/planning_only.py`, `.github/workflows/test.yml`,
+`tests/test_185_required_ci_headroom.py`, `tests/test_229_planning_only_ci.py`,
+`tests/test_230_required_ci_evidence.py`, the one count snapshot in
+`tests/test_218_profile_validator.py`, `docs/ci/test-strategy.md`, the exact
+new trio and its `artifacts/us1-evidence.md`. No other production/test writes.
+
+**Sizing**: prefer total assembled output below 65,536 bytes; 98,304 remains
+the hard refusal. Keep tests small and evidence compact, reuse actual helpers
+instead of copying whole harnesses. Run the exact frozen-base output/hygiene
+preflight before the full gate and again before return; raw diff bytes are not
+the configured assembled measurement.
+
+**Development checks**:
+`uv run pytest -q tests/test_230_required_ci_evidence.py tests/test_229_planning_only_ci.py tests/test_185_required_ci_headroom.py`.
+Then pinned actionlint on the real workflow, unchanged declared full handoff
+gate and independent pipeline. Operator review uses bounded real controls;
+Operator does not run an extra unfiltered suite.
+
+## Named traps
+
+- **Missing metadata is not proof by itself**: absent/null merge metadata only permits the exception when the separately supplied exact tested commit has complete independent Git proof. Wrong/missing proof still requires full tests.
+- **Source and checkout have different domains**: preserve distinct PR source/synthetic merge and legitimate equal-value merge-group/push fields. Equality cannot hide argument/variable substitution.
+- **Failure must survive a report step**: a child failure remains failure, upload is always-run evidence only, and no `|| true`, continue-on-error, absent route or skipped integrity can create approval.
+- **Fixtures are not hosted observation**: the stored repository event is not Actions event.json; the seeded failing test is not PR731's hidden failure. Preserve both limits in committed evidence.
+- **Existing guards are part of the change**: the five-step/last-step controls cannot be deleted or replaced with lenient checks. Precisely pin the new checkout input and upload while retaining every prior negative protection.
+- **Source reads do not prove dispatch admission**: `load_prompt_sources` reads private roots, but `prove_spec_revision` also requires the exact tracked spec blob in the pinned accepted base. The observed private run stopped at attempt0. Admit this unchanged approved trio through the normal protected planning route before fresh dispatch; preserve exact source hashes and every guard. No acceptance or 228/221 dispatch follows from a local structural pass.
+
+## Refinement Record
+
+```yaml
+version: 1
+reviewed_revision: 0e773d12c7a1864495d16397e1ee8ee98b2145ae
+stories:
+  US1:
+    tests:
+    - path: tests/test_230_required_ci_evidence.py
+      status: new
+      disposition: add
+      assertion: Real CLI/Git controls independently prove missing/null opened metadata with exact tested-parent identity, conservative contradictions, actual child failure streams/status and immutable route-evidence upload bindings.
+      decision: Approved corrective230 FR-001 through FR-007; explicit user scope and admission-order approval recorded in230-correction-approval-20260930.json.
+    - path: tests/test_229_planning_only_ci.py
+      status: existing
+      disposition: replace
+      assertion: Retain all planning/content/mixed-path/identity/status controls while precisely rendering the explicit checkout input and locating the route by id before the upload.
+      decision: Amend only hard-coded workflow rendering for the approved230 surface; preserve accepted229 behavior and every negative protection.
+    - path: tests/test_185_required_ci_headroom.py
+      status: existing
+      disposition: replace
+      assertion: Exactly pin the amended route command, checkout expression and pinned always-run report upload while retaining all job/setup/deadline/permission/shadow and failure-mutation protections.
+      decision: This approved exception extends accepted D-064 proof/evidence only; D-063/D-064, gate identity and historical control contracts remain intact.
+    - path: tests/test_218_profile_validator.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve every complete-corpus/profile/schema/identity assertion; update only its corpus-count snapshot to include the exact newly admitted230 trio.
+      decision: Necessary new-trio admission housekeeping; no profiler implementation, assertion or marker change.
+    preserved_behavior:
+    - Required test identity, all event triggers, locked setup, full checkout history, 60-minute job deadline, permissions and dormant shadow protections remain intact.
+    - Code/tests/configuration/unknown/mixed or uncertain identity retain literal unfiltered uv run pytest -q and exact failure propagation.
+    - Planning validation, immutable landed story fingerprints, all existing criteria, ordinary selector, full local gate, normal personas and output98304 ceiling are unchanged.
+    checks:
+      development:
+      - uv run pytest -q tests/test_230_required_ci_evidence.py tests/test_229_planning_only_ci.py tests/test_185_required_ci_headroom.py
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - Sole Operator proves exact head/native/protected content, reconciles the approved union before228 dispatch and separately captures actual hosted route evidence.
+    writes:
+    - scripts/ci_evidence/planning_only.py
+    - .github/workflows/test.yml
+    - tests/test_185_required_ci_headroom.py
+    - tests/test_229_planning_only_ci.py
+    - tests/test_230_required_ci_evidence.py
+    - tests/test_218_profile_validator.py
+    - docs/ci/test-strategy.md
+    - specs/230-required-ci-proves-opened-pr-identity-and-keeps-failures/spec.md
+    - specs/230-required-ci-proves-opened-pr-identity-and-keeps-failures/plan.md
+    - specs/230-required-ci-proves-opened-pr-identity-and-keeps-failures/tasks.md
+    - specs/230-required-ci-proves-opened-pr-identity-and-keeps-failures/artifacts/us1-evidence.md
+    shared_writes:
+    - path: scripts/ci_evidence/planning_only.py
+      other_spec: 229-planning-only-changes-run-planning-checks
+      other_story: US1
+      disposition: merge_order
+      reason: Accepted229 precedes this approved correction; preserve its complete planning/full route contracts.
+    - path: .github/workflows/test.yml
+      other_spec: 227-hosted-shadow-execution-preserves-job-identity
+      other_story: US1
+      disposition: merge_order
+      reason: Accepted227 precedes this approved correction; its dormant shadow job implementation remains unchanged.
+    - path: docs/ci/test-strategy.md
+      other_spec: 229-planning-only-changes-run-planning-checks
+      other_story: US1
+      disposition: merge_order
+      reason: Preserve the accepted planning-only exception while documenting exact opened checkout proof and retained failure evidence.
+    open_questions: []
+```
