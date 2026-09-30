@@ -2,9 +2,9 @@
 
 ## Declared target and observed problem
 
-Refinement checkout: `/home/admin/ergane-ops/0.7/worktrees/229-real-release-recovery`,
+Refinement checkout: `/home/admin/ergane-ops/0.7/worktrees/229-early-checkpoint-recovery`,
 based on protected `ergane-buildout` at
-`6f9644f0428776998f7b73c667eb6e6be0d275ca`. The factory target remains
+`4d615b670e5bed43f5e5e6183bf5130000ebe3c6`. The factory target remains
 `/home/admin/code/ergane-roadmap-target`. Active `ergane.yaml` keeps the full
 local `uv run pytest -q` gate, its 1800-second limit, standards and output-first
 verification. This story changes only the hosted planning exception.
@@ -281,11 +281,100 @@ and compact truthful evidence. The Operator replays these boundaries against
 the exact returned bytes before any landing credit. Hosted timing still needs
 a genuine planning-only follow-up after protected implementation.
 
+## Stopped recovery: the quick checkpoint governs when full tests may start
+
+The September30 recovery on protected `4d615b67` was stopped through the
+supported node control while its unchanged draft was running unfiltered pytest.
+It was not a completed return. Its real-release positive passed, and count,
+round-order and stale-hash negatives refused, but other independent controls
+still passed invalid declarations. No implementation PR or acceptance resulted.
+This remains the same US1, scenarios, FR-001–006 and tasks; every full gate,
+judge, 98,304-byte ceiling and release boundary remains in force.
+
+The supported stop archived commit
+`eecc53124ef32c06e0a168fd6648664db77fb1cc`, tree
+`53bf27bae458dafb8d1acb62f49ad4438c36e436`, with parent `4d615b67`, locally and
+on origin at
+`refs/heads/archive/factory/229-planning-only-changes-run-planning-checks/us1/eecc53124ef3`.
+For this next recovery, reuse its seven implementation/test/documentation files
+instead of the older seven-file seed above. Their exact bytes are also under
+`/home/admin/ergane-ops/0.7/229-recovery-independent-review/prestop-draft-64903bdf8b13/source`;
+`manifest.json` and `terminal-proof.json` in that parent pin their hashes and
+the clean stop. The router hash is
+`64903bdf8b13bdbdeb86439be6c0bdaa0ef12d618f902b5a23c4218edf455d32`.
+Keep the new protected planning inputs; regenerate the eighth evidence file.
+The archive is a reuse source, not verified or accepted code.
+
+Two private, committed-history probes retain the passing real corpus and its
+one-input corruptions:
+`/home/admin/ergane-ops/0.7/229-recovery-independent-review/provisional-cli-64903bdf8b13-9ab34d46/proof.json`
+and
+`/home/admin/ergane-ops/0.7/229-recovery-independent-review/provisional-boundaries-64903bdf8b13/proof.json`.
+Use them as factual counterexamples and fixture guides, not as a substitute
+for committed controls of the corrected command. They invoke the unchanged
+rendered route with an external recording child; attempted unfiltered fallback
+returns controlled94, so no full suite is needed to prove route selection.
+
+Before any unfiltered suite or independent pipeline, pass the real positive
+and every relevant negative below with the proposed workflow's actual command.
+Record the checkpoint's candidate, commands, verdicts and elapsed time. A
+known failure or an unexecuted control keeps that checkpoint incomplete; a
+passing subset never grants permission to start full tests.
+
+- **A full local clone hides a hosted fallback.** The required checkout still
+  had Actions' default depth1. In an otherwise valid, clean real planning push,
+  the base was absent and the actual router selected literal full pytest.
+  Arrange sufficient history in the real required workflow, using the supported
+  checkout/fetch path. Prove it from shallow PR/native/push fixtures; preserve
+  the separate PR source and tested merge. Keep honest full fallback when a
+  needed commit truly cannot be obtained. Update only the incompatible checkout
+  equality in 185/220 policies, retaining their other setup and job protections.
+- **A count is not a schedule proof.** Clearing `schedule_matrix` passed;
+  placing all198 nodes in its local `schedules["1"]` first row also passed.
+  Require the supported projections to exist, and check each one's complete
+  unique membership, own capacity and predecessor ordering. Include local and
+  cross-epic dependencies; do not satisfy ordering by visiting groups in the
+  same round one after another. Preserve the real valid comparison capacities
+  and the12 remaining stories, including220's acceptance holds.
+- **Calling derivation is not reconciling its result.** Adding
+  `"missing-epic"` to198's declared DAG `dependencies` passed, because only
+  local node edges were checked. Reconcile declared epic dependencies with the
+  existing corpus and operational dependencies, and compare declared node
+  identities and pass/merge edges with actual task-aware derivation. Refuse
+  missing or changed graph identity even when aggregate counts still agree.
+  Validate every affected trio with the supported validator, including one
+  outside the current package selection; a DAG-only edit still requires the
+  relevant source/graph reconciliation. Never rewrite inputs to fit the checker.
+- **The check phase must actually execute.** The stopped planning command only
+  listed validation names; it executed none of the bounded router/workflow
+  integrity tests. Keep a finite real phase, as already required above. A
+  separate mandatory workflow phase can avoid recursive router self-tests;
+  preserve executable controls of that phase and its failure propagation.
+  No production flag or environment bypass may omit it. Prove a deliberately
+  failed or missing integrity phase refuses before a passing content check.
+- **A policy must exercise its own mutation.** The actual185 policy refused
+  `jobs.test.if: false`, but220's actual `_required_job` accepted it. Exercise
+  both actual policy functions on the same passing baseline and job/step skip,
+  removed-command and masked-exit mutations. Reject condition presence even
+  when YAML parses it as boolean false; retain all dormant shadow checks.
+- **A Git marker or unrelated baseline error proves nothing.** Ask Git for
+  the fixture root and candidate, and start negatives from the passing real
+  baseline. Private clones may use `--no-tags` to avoid Channel B's forbidden
+  legacy v1 tags; preserve the hook. Keep probes isolated from shared-host
+  residue and preserve before/after path identities instead of deleting other
+  qualification clones. Inspect actual assertion evidence separately from a
+  timeout or observation failure; neither supplies a routing verdict.
+
+Only after this checkpoint passes, run actionlint, the preserved/new focused
+controls, output/hygiene preflight and the unchanged expensive gates in the
+order already declared. A later failure is repaired and its affected controls
+replayed before another full run; do not repeat an unchanged failing candidate.
+
 ## Refinement Record
 
 ```yaml
 version: 1
-reviewed_revision: 6f9644f0428776998f7b73c667eb6e6be0d275ca
+reviewed_revision: 4d615b670e5bed43f5e5e6183bf5130000ebe3c6
 stories:
   US1:
     tests:
