@@ -1068,7 +1068,7 @@
       "tasks": 8,
       "trio_sha256": {
         "spec.md": "ff248887ec627952a400bbb021da0c6339dbca00c4456c7639b1ef1b554c40f5",
-        "plan.md": "d4961d90bb6fa9fcba7fe64b63fc475ec41dd00f0d2a136bc3d15aee3f0f3f6e",
+        "plan.md": "2d01134b92647b74eca4f15592d2fa2ca30f3d66aed1a0d5ff879342d8e55891",
         "tasks.md": "a73ae814470a02565166b014a3b58abcf7da9f9bfad487ad7f5e759a34b8ea70"
       },
       "schedules": {
@@ -6911,7 +6911,7 @@
         "id": "229",
         "trio_sha256": {
           "spec.md": "ff248887ec627952a400bbb021da0c6339dbca00c4456c7639b1ef1b554c40f5",
-          "plan.md": "d4961d90bb6fa9fcba7fe64b63fc475ec41dd00f0d2a136bc3d15aee3f0f3f6e",
+          "plan.md": "2d01134b92647b74eca4f15592d2fa2ca30f3d66aed1a0d5ff879342d8e55891",
           "tasks.md": "a73ae814470a02565166b014a3b58abcf7da9f9bfad487ad7f5e759a34b8ea70"
         },
         "validate": {
@@ -6922,16 +6922,16 @@
             "factory.cli.main",
             "spec",
             "validate",
-            "/home/admin/ergane-ops/0.7/worktrees/229-real-release-recovery/specs/229-planning-only-changes-run-planning-checks",
+            "/home/admin/ergane-ops/0.7/worktrees/229-early-checkpoint-recovery/specs/229-planning-only-changes-run-planning-checks",
             "--target-repo",
-            "/home/admin/ergane-ops/0.7/worktrees/229-real-release-recovery",
+            "/home/admin/ergane-ops/0.7/worktrees/229-early-checkpoint-recovery",
             "--specs-root",
-            "/home/admin/ergane-ops/0.7/worktrees/229-real-release-recovery/specs",
+            "/home/admin/ergane-ops/0.7/worktrees/229-early-checkpoint-recovery/specs",
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/229-recovery-review/229-validate.json",
-          "report_sha256": "ec103dc590b63e91aea19fb59086f7e01302ecf85e70504baf4e8b3f84c81970",
+          "report": "/home/admin/ergane-ops/0.7/229-early-checkpoint-review/229-validate.json",
+          "report_sha256": "a800b9ae1b4fd9f82a90740f716be15b33c00706f26ebe6c4546fc6763c65229",
           "findings": [],
           "information": [],
           "skipped": [
