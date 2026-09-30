@@ -44,18 +44,31 @@ def _required_job(workflow: dict[str, Any]) -> dict[str, Any]:
     assert job.get("timeout-minutes") == 60, (
         "protected deadline must not be omitted or shortened"
     )
-    assert job.get("steps") == [
-        {"uses": "actions/checkout@v4"},
+    steps = job.get("steps")
+    assert isinstance(steps, list) and len(steps) == 5, "locked setup and route command"
+    assert steps == [
+        {"id": "checkout", "uses": "actions/checkout@v4", "with": {"fetch-depth": 0}},
         {"uses": "astral-sh/setup-uv@v5"},
         {"run": "uv sync --locked"},
-        {"run": "uv run pytest -q"},
-    ], "locked setup and suite command"
+        {"id": "integrity", "run": "uv run pytest -q tests/test_229_planning_only_ci.py"},
+        {
+            "id": "route",
+            "run": "uv run python scripts/ci_evidence/planning_only.py "
+            "--event-name ${{ github.event_name }} --event-file ${{ github.event_path }} "
+            "--repo-root . --report planning-only-route.json",
+        },
+    ]
     triggers = workflow.get("on", workflow.get(True))
     assert isinstance(triggers, dict)
     assert list(triggers) == ["pull_request", "merge_group", "push"], "trigger"
     assert triggers["pull_request"] is None, "trigger"
     assert triggers["merge_group"] is None, "trigger"
     assert triggers["push"] == {"branches": ["ergane-buildout", "main"]}, "trigger"
+    checkout = next(step for step in steps if step.get("id") == "checkout")
+    assert checkout.get("with", {}).get("fetch-depth") == 0, (
+        "checkout must fetch complete event identities"
+    )
+    assert "if" not in job, "required job cannot be skipped"
     return job
 
 
@@ -250,9 +263,37 @@ def test_shadow_dag_keeps_one_four_worker_envelope() -> None:
         ),
         ("locked-setup", lambda document: document["jobs"]["test"]["steps"].pop(2)),
         (
+            "shallow-checkout",
+            lambda document: document["jobs"]["test"]["steps"][0].pop("with"),
+        ),
+        (
+            "integrity-missing",
+            lambda document: document["jobs"]["test"]["steps"].pop(3),
+        ),
+        (
+            "integrity-masked",
+            lambda document: document["jobs"]["test"]["steps"][3].update(
+                {"run": "uv run pytest -q tests/test_229_planning_only_ci.py || true"}
+            ),
+        ),
+        (
+            "job-skip",
+            lambda document: document["jobs"]["test"].update({"if": "false"}),
+        ),
+        (
+            "step-skip",
+            lambda document: document["jobs"]["test"]["steps"][-1].update({"if": "false"}),
+        ),
+        (
+            "exit-masked",
+            lambda document: document["jobs"]["test"]["steps"][-1].update(
+                {"run": "uv run pytest -q || true"}
+            ),
+        ),
+        (
             "suite-command",
             lambda document: document["jobs"]["test"]["steps"][-1].update(
-                {"run": "uv run pytest -q --deselect tests/test_220_shadow_workflow.py"}
+                {"run": "uv run python scripts/ci_evidence/planning_only.py --event-name wrong --event-file event.json --repo-root ."}
             ),
         ),
         (
