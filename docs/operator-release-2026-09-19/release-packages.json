@@ -1,11 +1,11 @@
 {
   "release": "0.7",
   "selection_status": "approved",
-  "approved_at": "2026-09-29T21:29:47.390666+00:00",
-  "feature_areas": 14,
-  "stories": 42,
-  "accepted_stories": 30,
-  "remaining_stories": 12,
+  "approved_at": "2026-09-29T16:25:24Z",
+  "feature_areas": 15,
+  "stories": 43,
+  "accepted_stories": 35,
+  "remaining_stories": 8,
   "scope_history": [
     {
       "specs": 27,
@@ -117,6 +117,16 @@
       "reason": "Explicit approval prioritizes one planning-only CI exception story229-US1;228 remains separately approved for later reconciliation.",
       "accepted_stories": 30,
       "observed_at": "2026-09-29T21:47:15.737755+00:00"
+    },
+    {
+      "specs": 15,
+      "stories": 43,
+      "status": "approved",
+      "approved_at": "2026-09-29T16:25:24Z",
+      "observed_at": "2026-09-30T19:55:58.294724+00:00",
+      "accepted_stories": 35,
+      "adoption_record": "/home/admin/ergane-ops/0.7/228-adoption-approval-20260929.json",
+      "reason": "Previously approved228 adopted into the newer229-inclusive selection after exact227 acceptance;all42prior identities preserved."
     }
   ],
   "packages": [
@@ -179,6 +189,11 @@
       "id": "227",
       "directory": "227-hosted-shadow-execution-preserves-job-identity",
       "label": "Corrective \u2014 Hosted shadow execution preserves job identity"
+    },
+    {
+      "id": "228",
+      "directory": "228-pr-test-routing-recognizes-bounded-changes",
+      "label": "Corrective \u2014 Ordinary PR changes select required coverage"
     },
     {
       "id": "221",
@@ -313,12 +328,11 @@
     ]
   },
   "authorization_boundaries": [
-    "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
-    "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
-    "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
-    "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
-    "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
-    "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
+    "Existing explicitSeptember29 approval adopts routing-only228-US1 after accepted227;current union preserves229 and every prior selected identity.",
+    "Selected15specs/43stories/168scenarios/256tasks;dated acceptance snapshot35accepted/35physically landed,8remain. Planning readiness is separate from implementation and dispatch.",
+    "228 waits accepted227/219/229;221 additionally waits accepted228;222 and all internal story graphs,criteria,tasks and thresholds remain unchanged.",
+    "Ordinary sanitized planning and approved228 factory dispatch use unchanged output98304,full local gate,judge,native queue and normal implementer;no shadow activation,pilot,model,routing,credential,protection or release grant.",
+    "Two activeepics/two stories perepic are ceilings;larger schedule models grant no capacity. Existing shared-write producers remain merge-ordered."
   ],
   "prior_selection": {
     "selection_status": "approved",
@@ -327,8 +341,8 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "229_approved_pending_protected_planning_landing",
-  "refinement_source": "specs/229-planning-only-changes-run-planning-checks/plan.md",
+  "refinement_status": "228_approved_pending_protected_planning_adoption",
+  "refinement_source": "specs/228-pr-test-routing-recognizes-bounded-changes/plan.md",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
     "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
@@ -352,5 +366,25 @@
       "Use the current normal implementer persona and unchanged factory output/gate/judge/native-merge protections; no model, routing, worker-capacity or refusal-ceiling change is authorized.",
       "Shadow activation, real protected pilot, keep-active, release identity, promotion, tags and publication still require separate approval. No credential, permission, required-context or ruleset change."
     ]
-  }
+  },
+  "selection_history": [
+    {
+      "selection_status": "approved",
+      "approved_at": "2026-09-29T21:29:47.390666+00:00",
+      "feature_areas": 14,
+      "stories": 42,
+      "accepted_stories": 30,
+      "remaining_stories": 12,
+      "authorization_boundaries": [
+        "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
+        "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
+        "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
+        "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
+        "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
+        "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
+      ],
+      "refinement_status": "229_approved_pending_protected_planning_landing",
+      "refinement_source": "specs/229-planning-only-changes-run-planning-checks/plan.md"
+    }
+  ]
 }

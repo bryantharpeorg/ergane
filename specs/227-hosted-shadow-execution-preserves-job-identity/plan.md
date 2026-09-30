@@ -17,9 +17,9 @@ retains that complete job and its full fallback.
 Inspected interfaces (symbols govern over line hints):
 
 - `scripts/ci_evidence/record_serial.py:109` — `_parse_args` separates identity options from pytest arguments.
-- `scripts/ci_evidence/aggregate.py:127` — `_validate_manifest` closes the current v1 shape.
-- `scripts/ci_evidence/aggregate.py:209` — `_validate_result` compares worker identity with manifest expectations.
-- `scripts/ci_evidence/aggregate.py:334` — `_validate_record` independently rechecks raw worker evidence.
+- `scripts/ci_evidence/aggregate.py:128` — `_validate_manifest` closes the current v1 shape.
+- `scripts/ci_evidence/aggregate.py:219` — `_validate_result` compares worker identity with manifest expectations.
+- `scripts/ci_evidence/aggregate.py:355` — `_validate_record` independently rechecks raw worker evidence.
 - `scripts/ci_evidence/partition.py:274` — `collect_inventory` supplies fresh policy-bound collection.
 - `tests/test_220_partition_execution.py:182` — `_lab` creates an actual disposable recorder/partition fixture.
 - `tests/test_220_aggregate_evidence.py:69` — `_run_partitions` records a complete aggregate positive control.

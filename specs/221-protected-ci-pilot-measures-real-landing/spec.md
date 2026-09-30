@@ -6,6 +6,7 @@ depends_on_landed:
 - 224-delivery-accounting-preserves-timing-and-cost
 - 227-hosted-shadow-execution-preserves-job-identity
 - 229-planning-only-changes-run-planning-checks
+- 228-pr-test-routing-recognizes-bounded-changes
 ---
 
 # CI-D — Protected pilot and activation preparation

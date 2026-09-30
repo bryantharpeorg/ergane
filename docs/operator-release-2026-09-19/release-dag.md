@@ -1,3 +1,37 @@
+# Ergane0.7 approved228 routing adoption and227 attestation
+
+## Current adoption — September30
+
+The existing September29 approval adopts **228-US1** after accepted227.
+The current union preserves229 and all42 prior identities: **15 specs /43 stories
+/168 scenarios /256 tasks**. At protected `282b2d0e7b3b179bfa92eef9cc8e6222e1a54f86` the acceptance ledger
+records **35 accepted and35 physically landed**, with eight selected stories
+remaining after this addition.227 and the previously held220 stories are
+accepted;227 frontmatter is attested by this planning change.
+
+The required order is **accepted229/227 →228 →221 →222**.221 now names228
+as a landing prerequisite; its criteria, internal edges, task document,
+implementation writes and three rollout thresholds are unchanged. This
+planning adoption grants no shadow activation, real pilot, retention, promotion,
+tagging or publication authority. Fresh protected adoption, empty-floor worker
+readiness and actual derivation precede the already approved228 dispatch.
+
+All15 actual library validators pass on the isolated target; advisories and
+semantic-review/legacy skips remain in the reports. All43 story fingerprints
+and task-aware graph nodes are reconciled;42 predecessor identities and every
+prior task document are preserved. All12 complete/remaining schedule models
+pass complete membership, dependency and capacity checks; the2×2 projection
+has **24 full rounds and6 remaining rounds** after
+the same35 accepted identities. These are equal-duration models, not ETAs or
+permission to raise the two-epic/two-story ceiling. The accepted planning-route
+release validator also passes without invoking runtime tests.
+
+Review: `/home/admin/ergane-ops/0.7/228-adoption-review-282b2d0e/review.json`. Prior admission, scope history,
+deferred23-spec/46-story selection and dated verification reports are retained.
+Hosted correctness/latency and the real pilot remain unproven by this packet.
+
+## Historical September29 admission and earlier records — retained
+
 # Ergane 0.7 approved planning-only CI correction
 
 ## Current admission — September 29
