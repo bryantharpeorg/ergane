@@ -1670,3 +1670,29 @@ timing cannot establish faster actual landing while the serial `test` job gates
 the queue. Correctness activation remains a separate Operator-approved
 qualification window. Spec 185 and its accepted landing evidence remain
 historical and unchanged byte-for-byte.
+
+## D-064 · Proven planning-only changes run bounded planning checks (decided)
+
+**2026-09-29.** The operator approved one narrow successor to D-063's
+unconditional full serial treatment for proven planning-only changes on PR,
+native merge-group and protected-push events. The unchanged `test` job continues
+to own the 60-minute deadline, `ubuntu-latest` host, locked dependency setup,
+declared permissions and triggers. A bounded router may select supported
+planning checks only when the complete exact event-bound diff is planning content
+and the tested checkout is valid. The allowlist is direct trio files under one
+`specs/<feature>` directory; the fixed release directory's `release-packages.json`
+and `release-dag.json`; and direct Markdown planning documents in that directory.
+Code, tests, helpers, standards, manifests, locks, CI/configuration, unknown
+paths, renamed/type/mode/symlink changes, mixed changes, unreadable or empty
+diffs and malformed, stale or dirty identities select literal unfiltered
+`uv run pytest -q`.
+
+Planning checks must use the supported validator, task-aware derivation, existing
+content fingerprints and actual corpus/release reconciliation, and must fail the
+same required check on missing content/hash, changed landed identity, dangling or
+cyclic dependency, inconsistent edges, source-derived count disagreement or
+invalid schedule membership/order. No skipped route can succeed. D-064 is not a
+general impact engine, dependency/credential/ruleset expansion, 228 adoption, 221
+pilot activation, release authority or shadow activation; dormant 220 controls
+remain. D-063 and historical evidence are immutable. Hosted latency claims still
+require a separate observed planning-only run.
