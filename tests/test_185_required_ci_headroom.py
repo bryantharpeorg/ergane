@@ -13,6 +13,11 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
 SHADOW_JOBS = ("serial-control", "collect", "partition", "shadow-result")
+ROUTE_COMMAND = (
+    "uv run python scripts/ci_evidence/planning_only.py "
+    "--event-name ${{ github.event_name }} --event-file ${{ github.event_path }} "
+    "--repo-root . --report planning-only-route.json"
+)
 
 
 def _load_workflow(path: Path) -> dict[str, Any]:
@@ -41,14 +46,34 @@ def _protected_workflow_surface(workflow: dict[str, Any]) -> None:
     assert triggers["pull_request"] is None
     assert triggers["merge_group"] is None
     assert triggers["push"] == {"branches": ["ergane-buildout", "main"]}
-    assert job.get("steps") == [
-        {"uses": "actions/checkout@v4"},
+    steps = job.get("steps")
+    assert isinstance(steps, list) and len(steps) == 5, "locked setup and route command"
+    checkout = next(step for step in steps if step.get("id") == "checkout")
+    assert checkout.get("with", {}).get("fetch-depth") == 0, (
+        "checkout must fetch complete event identities"
+    )
+    integrity = next(step for step in steps if step.get("id") == "integrity")
+    assert integrity.get("run") == (
+        "uv run pytest -q tests/test_229_planning_only_ci.py"
+    ), "required integrity phase cannot be missing, masked, or replaced"
+    route_step = steps[-1]
+    assert route_step.get("id") == "route", "required route step exists"
+    assert route_step.get("if") is None, "required route step cannot be skipped"
+    assert route_step.get("continue-on-error") is not True, "exit masking refused"
+    assert route_step.get("run") == ROUTE_COMMAND, "exact two-route command"
+    assert steps == [
+        {"id": "checkout", "uses": "actions/checkout@v4", "with": {"fetch-depth": 0}},
         {"uses": "astral-sh/setup-uv@v5"},
         {"run": "uv sync --locked"},
-        {"run": "uv run pytest -q"},
+        {"id": "integrity", "run": "uv run pytest -q tests/test_229_planning_only_ci.py"},
+        {"id": "route", "run": ROUTE_COMMAND},
     ]
-    for name in SHADOW_JOBS:
-        shadow = jobs[name]
+    assert "if" not in job, "job-level skip is prohibited"
+    assert workflow.get("permissions") == {"contents": "read", "actions": "write"}, (
+        "workflow permissions"
+    )
+    for shadow_job_name in SHADOW_JOBS:
+        shadow = jobs[shadow_job_name]
         assert shadow.get("continue-on-error") is not True
 
 
@@ -92,3 +117,77 @@ def test_policy_refuses_an_omitted_deadline_controlled_workflow(tmp_path: Path) 
         _protected_workflow_surface(_load_workflow(controlled))
 
     controlled.unlink()
+
+
+@pytest.mark.parametrize(
+    ("kind", "edit", "message"),
+    [
+        (
+            "job-skip",
+            lambda document: document["jobs"]["test"].update({"if": "false"}),
+            "job-level skip is prohibited",
+        ),
+        (
+            "step-skip",
+            lambda document: document["jobs"]["test"]["steps"][-1].update(
+                {"if": "false"}
+            ),
+            "required route step cannot be skipped",
+        ),
+        (
+            "route-missing",
+            lambda document: document["jobs"]["test"]["steps"].pop(),
+            "locked setup and route command",
+        ),
+        (
+            "command-replaced",
+            lambda document: document["jobs"]["test"]["steps"][-1].update(
+                {"run": "uv run pytest -q"}
+            ),
+            "exact two-route command",
+        ),
+        (
+            "exit-masked",
+            lambda document: document["jobs"]["test"]["steps"][-1].update(
+                {"run": ROUTE_COMMAND + " || true"}
+            ),
+            "exact two-route command",
+        ),
+        (
+            "lock-removed",
+            lambda document: document["jobs"]["test"]["steps"].pop(2),
+            "locked setup and route command",
+        ),
+        (
+            "integrity-missing",
+            lambda document: document["jobs"]["test"]["steps"].pop(3),
+            "locked setup and route command",
+        ),
+        (
+            "integrity-masked",
+            lambda document: document["jobs"]["test"]["steps"][3].update(
+                {"run": "uv run pytest -q tests/test_229_planning_only_ci.py || true"}
+            ),
+            "required integrity phase cannot be missing, masked, or replaced",
+        ),
+        (
+            "shallow-checkout",
+            lambda document: document["jobs"]["test"]["steps"][0].pop("with"),
+            "checkout must fetch complete event identities",
+        ),
+        (
+            "permissions-lost",
+            lambda document: document.pop("permissions"),
+            "workflow permissions",
+        ),
+    ],
+)
+def test_required_route_policy_refuses_controlled_mutations(
+    tmp_path: Path, kind: str, edit, message: str
+) -> None:
+    controlled = _load_workflow(REQUIRED_WORKFLOW)
+    edit(controlled)
+    workflow_path = tmp_path / f"{kind}.yml"
+    workflow_path.write_text(yaml.safe_dump(controlled, sort_keys=False), encoding="utf-8")
+    with pytest.raises(AssertionError, match=__import__("re").escape(message)):
+        _protected_workflow_surface(_load_workflow(workflow_path))
