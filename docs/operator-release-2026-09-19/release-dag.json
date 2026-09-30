@@ -1,6 +1,6 @@
 {
   "release": "0.7",
-  "checked_revision": "3f8581b0b25ac92b4f412a7324ebacf35945e7fb",
+  "checked_revision": "6f9644f0428776998f7b73c667eb6e6be0d275ca",
   "node_id_bound_review": {
     "approved_at": "2026-09-27T00:37:16Z",
     "reviewed_revision": "948542ec1f6b9385faac341388fe60cc23629f36",
@@ -9,7 +9,7 @@
     "operator_report_sha256": "25cecf130dccc57742d3e2432ea1894020199b7918eb77374235cd5a81b66f7f",
     "validation": "220 passes actual validation. All 12 keyed node/dependency graphs and the other 11 trios are unchanged. Eleven validators pass; 219 retains nine stale-anchor refusals reproduced identically on the accepted baseline, held for its separate post-US3 planning reconciliation. Historical admission evidence below is not a fresh all-spec PASS. Structural checks are not semantic, readiness or protected-landing approval."
   },
-  "planning_status": "229_admission_approved_pending_protected_landing",
+  "planning_status": "229_same_story_first_return_recovery_pending_protected_landing",
   "admission": {
     "approved_at": "2026-09-29T21:29:47.390666+00:00",
     "selected_specs": 14,
@@ -1068,7 +1068,7 @@
       "tasks": 8,
       "trio_sha256": {
         "spec.md": "ff248887ec627952a400bbb021da0c6339dbca00c4456c7639b1ef1b554c40f5",
-        "plan.md": "e8f52b10a62b178b52c26fe69b16af19640be26fd655507b23b6cbba200cc97c",
+        "plan.md": "d4961d90bb6fa9fcba7fe64b63fc475ec41dd00f0d2a136bc3d15aee3f0f3f6e",
         "tasks.md": "a73ae814470a02565166b014a3b58abcf7da9f9bfad487ad7f5e759a34b8ea70"
       },
       "schedules": {
@@ -6446,10 +6446,10 @@
     "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
   ],
   "validation": {
-    "command": "actual spec validate and task-aware derive_workgraph for all14 selected trios; no execution graph emitted",
-    "evidence_directory": "/home/admin/ergane-ops/0.7/229-admission-review",
-    "operator_report": "/home/admin/ergane-ops/0.7/229-admission-review/review.json",
-    "semantic_review": "Fresh all14 reports are in operator_report; unchanged trio entries retain their prior dated validation. Semantic-review-unavailable and legacy-absence skips remain.",
+    "command": "Actual spec validate and task-aware derive for refined229;13 unchanged trio records preserved from the protected base.",
+    "evidence_directory": "/home/admin/ergane-ops/0.7/229-recovery-review",
+    "operator_report": "/home/admin/ergane-ops/0.7/229-recovery-review/review.json",
+    "semantic_review": "Refined229 deterministic report is fresh;13 unchanged dated records retained. Semantic correctness remains explicitly unreviewed.",
     "specs": [
       {
         "id": "198",
@@ -6911,7 +6911,7 @@
         "id": "229",
         "trio_sha256": {
           "spec.md": "ff248887ec627952a400bbb021da0c6339dbca00c4456c7639b1ef1b554c40f5",
-          "plan.md": "e8f52b10a62b178b52c26fe69b16af19640be26fd655507b23b6cbba200cc97c",
+          "plan.md": "d4961d90bb6fa9fcba7fe64b63fc475ec41dd00f0d2a136bc3d15aee3f0f3f6e",
           "tasks.md": "a73ae814470a02565166b014a3b58abcf7da9f9bfad487ad7f5e759a34b8ea70"
         },
         "validate": {
@@ -6922,16 +6922,16 @@
             "factory.cli.main",
             "spec",
             "validate",
-            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs/229-planning-only-changes-run-planning-checks",
+            "/home/admin/ergane-ops/0.7/worktrees/229-real-release-recovery/specs/229-planning-only-changes-run-planning-checks",
             "--target-repo",
-            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci",
+            "/home/admin/ergane-ops/0.7/worktrees/229-real-release-recovery",
             "--specs-root",
-            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs",
+            "/home/admin/ergane-ops/0.7/worktrees/229-real-release-recovery/specs",
             "--json"
           ],
           "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/229-admission-review/229-validate.json",
-          "report_sha256": "0fd6968d25b587765f82b7a07af3f85b7dfa45acb400cd5a467054d7145f3682",
+          "report": "/home/admin/ergane-ops/0.7/229-recovery-review/229-validate.json",
+          "report_sha256": "ec103dc590b63e91aea19fb59086f7e01302ecf85e70504baf4e8b3f84c81970",
           "findings": [],
           "information": [],
           "skipped": [
@@ -7172,6 +7172,15 @@
       "approved_stories": 42,
       "review": "/home/admin/ergane-ops/0.7/229-admission-review/review.json",
       "priority": "229 then227 recovery then separately approved228;221 held"
+    },
+    "first_return_recovery_229": {
+      "observed_at": "2026-09-30T00:49:46.414074+00:00",
+      "reviewed_base": "6f9644f0428776998f7b73c667eb6e6be0d275ca",
+      "scope_change": false,
+      "criteria_and_tasks_changed": false,
+      "review": "/home/admin/ergane-ops/0.7/229-independent-review/attempt1-review.json",
+      "next": "Actual real-declaration positives and isolated corruptions must pass before any unfiltered suite; unchanged gate/output/native protections.",
+      "returned_tree": "f4048663ace13878d1926781bf375af68d851ed5"
     }
   },
   "proposal": {
