@@ -13,6 +13,25 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
 SHADOW_JOBS = ("serial-control", "collect", "partition", "shadow-result")
+PLANNING_ROUTE_STEPS = [
+    {"id": "checkout", "uses": "actions/checkout@v4", "with": {"fetch-depth": 0}},
+    {"uses": "astral-sh/setup-uv@v5"},
+    {"run": "uv sync --locked"},
+]
+PLANNING_ROUTE_COMMAND = (
+    "uv run python scripts/ci_evidence/planning_only.py --repo . "
+    '--event-name "${{ github.event_name }}" '
+    '--event-file "${{ github.event_path }}" '
+    '--base "${{\n  github.event.pull_request.base.sha\n  || '
+    'github.event.merge_group.base_sha\n  || github.event.before\n  || '
+    "'0000000000000000000000000000000000000000'\n}}\" "
+    '--candidate "${{ steps.checkout.outputs.commit }}" '
+    '--checkout "${{ steps.checkout.outputs.commit }}" '
+    '--source-head "${{\n  github.event.pull_request.head.sha\n  || '
+    'github.event.merge_group.head_sha\n  || github.event.after\n  || '
+    "'0000000000000000000000000000000000000000'\n}}\" "
+    '--report "${{ runner.temp }}/planning-only.json"'
+)
 
 
 def _load_workflow(path: Path) -> dict[str, Any]:
@@ -41,12 +60,16 @@ def _protected_workflow_surface(workflow: dict[str, Any]) -> None:
     assert triggers["pull_request"] is None
     assert triggers["merge_group"] is None
     assert triggers["push"] == {"branches": ["ergane-buildout", "main"]}
-    assert job.get("steps") == [
-        {"uses": "actions/checkout@v4"},
-        {"uses": "astral-sh/setup-uv@v5"},
-        {"run": "uv sync --locked"},
-        {"run": "uv run pytest -q"},
-    ]
+    steps = job.get("steps", [])
+    assert steps[:3] == PLANNING_ROUTE_STEPS, "locked setup was replaced"
+    route = steps[3] if len(steps) >= 4 else None
+    assert isinstance(route, dict) and route.get("id") == "planning-route", (
+        "the route command is absent"
+    )
+    assert route.get("run") == PLANNING_ROUTE_COMMAND
+    assert not any(
+        step.get("continue-on-error") is True for step in steps
+    ), "a route cannot mask failure"
     for name in SHADOW_JOBS:
         shadow = jobs[name]
         assert shadow.get("continue-on-error") is not True

@@ -47,3 +47,33 @@ incomplete, foreign, unexpected-skip or xfail evidence yields `HOLD`.
 regression with `contents: read`. It retains raw inputs, verdict and hashes for
 30 days; PASS grants no release authority. PR/merge checks stay unchanged until
 221 activates routine admission; 222 consumes exact-candidate complete evidence.
+
+## Planning-only CI exception
+
+Spec 229 has one bounded exception to D-063's unconditional serial requirement.
+The required `test` job always runs `scripts/ci_evidence/planning_only.py`. That
+route admits only *direct* files named
+
+```text
+specs/<feature>/spec.md
+specs/<feature>/plan.md
+specs/<feature>/tasks.md
+docs/operator-release-2026-09-19/release-packages.json
+docs/operator-release-2026-09-19/release-dag.json
+docs/operator-release-2026-09-19/<direct>.md
+```
+
+`specs/**` and `docs/**` are not exemptions. Both sides of a rename, executable
+or type-mode changes and symlinks are classification inputs. Code, tests,
+helpers, standards, configuration, CI surfaces and unknown paths, including a
+mixed change set, retain the literal `uv run pytest -q` fallback. An empty,
+truncated, unreadable, dirty or ambiguous event path is also full-suite, not an
+implicit planning approval.
+
+Planning identity comes from the raw event plus the checked-out commit: PR
+source/base/merge are distinct, merge-group base/head are native, and protected
+push uses before/after with the exact checkout. `validate_spec`, task-aware
+derivation, landed fingerprint comparison, corpus reconciliation and release
+selection/DAG/schedule checks run from the candidate. Findings remain typed;
+semantic review is still explicitly unavailable. The command emits bounded,
+identity-bearing JSON evidence and propagates every required-check failure.

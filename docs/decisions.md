@@ -1670,3 +1670,29 @@ timing cannot establish faster actual landing while the serial `test` job gates
 the queue. Correctness activation remains a separate Operator-approved
 qualification window. Spec 185 and its accepted landing evidence remain
 historical and unchanged byte-for-byte.
+
+## D-064 · Proven planning-only changes use the required planning route (decided)
+
+**2026-09-29.** Supersedes D-063's unconditional full serial requirement only
+when the complete exact-event base-to-tested-checkout change set is proven
+planning-only. The always-present required `test` job may execute the committed
+bounded route command instead of the complete suite. It preserves the existing
+identity, 60-minute deadline, host, locked setup, permissions and the three
+event triggers. The route resolves PR tested merge/source/base, native
+merge-group base/head, or protected before/after push identity from the raw
+event and actual checkout, inspects a complete NUL-delimited diff with both
+rename sides, and admits only the closed direct trio/release declaration
+allowlist. Runtime code, tests, helpers, standards, configuration, executable or
+symlink boundaries, deletions, modes, mixed or unknown paths still select
+unfiltered `uv run pytest -q`.
+
+The planning route reuses the supported spec validator, task-aware derivation,
+landed-story fingerprints, corpus reconciliation and release selection/DAG
+checks. Refusals, advisories, missing required checks and malformed or stale
+identity fail the job; semantic correctness remains explicitly unavailable.
+Missing output cannot skip to success, failure masks or job-level skips are
+refused, and all dormant shadow jobs remain opt-in and unchanged. This decision
+adds no hosted latency claim, shadow activation, 221 routine admission, 228
+impact engine, landing authority, credential change, required context or
+ruleset change. D-063, landed story identities and historical acceptance
+evidence remain immutable.

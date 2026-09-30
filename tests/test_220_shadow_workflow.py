@@ -14,6 +14,25 @@ WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "test.yml"
 SHADOW_JOBS = ("serial-control", "collect", "partition", "shadow-result")
 UPLOAD_SHA = "ea165f8d65b6e75b540449e92b4886f43607fa02"
 DOWNLOAD_SHA = "d3f86a106a0bac45b974a628896c90dbdf5c8093"
+PLANNING_ROUTE_STEPS = [
+    {"id": "checkout", "uses": "actions/checkout@v4", "with": {"fetch-depth": 0}},
+    {"uses": "astral-sh/setup-uv@v5"},
+    {"run": "uv sync --locked"},
+]
+PLANNING_ROUTE_COMMAND = (
+    "uv run python scripts/ci_evidence/planning_only.py --repo . "
+    '--event-name "${{ github.event_name }}" '
+    '--event-file "${{ github.event_path }}" '
+    '--base "${{\n  github.event.pull_request.base.sha\n  || '
+    'github.event.merge_group.base_sha\n  || github.event.before\n  || '
+    "'0000000000000000000000000000000000000000'\n}}\" "
+    '--candidate "${{ steps.checkout.outputs.commit }}" '
+    '--checkout "${{ steps.checkout.outputs.commit }}" '
+    '--source-head "${{\n  github.event.pull_request.head.sha\n  || '
+    'github.event.merge_group.head_sha\n  || github.event.after\n  || '
+    "'0000000000000000000000000000000000000000'\n}}\" "
+    '--report "${{ runner.temp }}/planning-only.json"'
+)
 
 
 def _load_workflow(path: Path) -> dict[str, Any]:
@@ -44,12 +63,16 @@ def _required_job(workflow: dict[str, Any]) -> dict[str, Any]:
     assert job.get("timeout-minutes") == 60, (
         "protected deadline must not be omitted or shortened"
     )
-    assert job.get("steps") == [
-        {"uses": "actions/checkout@v4"},
-        {"uses": "astral-sh/setup-uv@v5"},
-        {"run": "uv sync --locked"},
-        {"run": "uv run pytest -q"},
-    ], "locked setup and suite command"
+    steps = _steps(job)
+    assert steps[:3] == PLANNING_ROUTE_STEPS, "locked setup was replaced"
+    route = steps[3] if len(steps) >= 4 else None
+    assert isinstance(route, dict) and route.get("id") == "planning-route", (
+        "the route command is absent"
+    )
+    assert route.get("run") == PLANNING_ROUTE_COMMAND
+    assert not any(step.get("continue-on-error") is True for step in steps), (
+        "locked setup and suite command"
+    )
     triggers = workflow.get("on", workflow.get(True))
     assert isinstance(triggers, dict)
     assert list(triggers) == ["pull_request", "merge_group", "push"], "trigger"
