@@ -2,19 +2,21 @@
 
 ## Declared target and current evidence
 
-Refinement target: `/home/admin/ergane-ops/0.7/worktrees/227-event-equality-recovery`;
+Refinement target: `/home/admin/ergane-ops/0.7/worktrees/229-attestation-227-bindings`;
 specs root: its `specs` directory. This isolated Operator checkout is based on
-accepted `ergane-buildout` at `cc1bbcdf18947b71f7c384e50d851cb95bc68c73`;
+accepted `ergane-buildout` at `7b9317f7ce5722e6841684f1e12eff51afd2a440`;
 the eventual factory target remains `/home/admin/code/ergane-roadmap-target`.
 `ergane.yaml` declares `uv run pytest -q`, its 1800-second local limit, the
 constitution and output-first verification. The legacy `factory.yaml` also
 exists as a v1 compatibility manifest with the same gate, standards and landing
 branch; it does not carry the active v2 timeout/output policy. Standards and
-accepted D-062/D-063 remain unchanged.
+historical D-062/D-063 remain unchanged. Accepted D-064 preserves the
+bounded planning-only exception in the required `test` job; this correction
+retains that complete job and its full fallback.
 
 Inspected interfaces (symbols govern over line hints):
 
-- `scripts/ci_evidence/record_serial.py:110` — `_parse_args` separates identity options from pytest arguments.
+- `scripts/ci_evidence/record_serial.py:109` — `_parse_args` separates identity options from pytest arguments.
 - `scripts/ci_evidence/aggregate.py:127` — `_validate_manifest` closes the current v1 shape.
 - `scripts/ci_evidence/aggregate.py:209` — `_validate_result` compares worker identity with manifest expectations.
 - `scripts/ci_evidence/aggregate.py:334` — `_validate_record` independently rechecks raw worker evidence.
@@ -198,6 +200,76 @@ equality could otherwise mask the misbinding. Provider rows still compare only
 with the explicit source field, while artifacts/results/raw records still
 compare only with the explicit checkout field.
 
+## US1 recovery: prove source bindings when event values are equal
+
+The returned candidate archived at
+`17b2063bbbe1786d631c5edce99e6fa282ab8630` passed its factory gate and judge,
+but independent replay reproduced two omissions in controls already required
+by this plan. Its `_workflow_context_policy` in
+`tests/test_227_hosted_shadow_execution.py` checks only whether job-level
+environment entries use invalid `steps` or `runner` contexts. It does not
+prove the source/checkout bindings on the consuming steps or the assembler's
+argument tokens. The preserved return and both counterexamples are recorded in
+`/home/admin/ergane-ops/0.7/227-recovery-20260929/successor-review-01a0ef03-proof.json`.
+
+**Trap — equal values conceal a wrong binding.** Preserve the explicit source
+and checkout domains. Validate the actual YAML and parsed command tokens before
+provider expressions are substituted with fixture values. On
+`serial-control.record`, `partition.worker` and `shadow-result.aggregate`,
+`SHADOW_SOURCE_HEAD` must retain the event-source expression
+`${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}`;
+`SHADOW_CHECKOUT_SHA` must retain `${{ steps.checkout.outputs.commit }}`.
+The real offline assembler must receive the source through
+`--source-head "$SHADOW_SOURCE_HEAD"` and the checkout through
+`--checkout-sha "$SHADOW_CHECKOUT_SHA"`. Quoted metadata remains literal data.
+
+Add committed independent mutations of each consuming step's source binding
+to the checkout-output expression. Separately replace the assembler's source
+argument token with `"$SHADOW_CHECKOUT_SHA"`, keeping the checkout argument and
+both explicit fields present. Run these controls with valid equal-value event
+fixtures so equality cannot hide the substitution. The untouched fixture must
+pass; each mutation must be rejected specifically for its binding, without
+counting an unrelated fixture, provider, content or deadline failure as proof.
+Demonstrate that the added refusal assertions fail against the archived control
+and pass after the correction. Preserve the missing, stale, swapped and forged
+field controls already declared here.
+
+Retain these distinct real event cases through the actual rendered command
+and complete artifact-flow boundary:
+
+| Event | Explicit source | Explicit checkout | Expected result |
+| --- | --- | --- | --- |
+| PR718 | `599744d241486d0a3aa0969ccba8cbb161a02839` | `5d88fbe8d84707410053b77796465265756c2aec` | Complete positive flow; provider rows bind to source and recorded evidence binds to checkout. |
+| Native merge-group36596074753 | `09f519e582895bf03c7b892539dfd546c0e1407b` | `09f519e582895bf03c7b892539dfd546c0e1407b` | Complete positive flow with both independently bound fields present. |
+| Protected push36601193516 | `09f519e582895bf03c7b892539dfd546c0e1407b` | `09f519e582895bf03c7b892539dfd546c0e1407b` | Complete positive flow using the push event's source field. |
+
+Use the already-declared exact attempt-jobs REST shape, direct job names and
+snake-case provider fields. Keep a complete real serial/collection/partition/
+aggregation positive. Structural binding controls supplement that execution;
+they do not replace it. Run the bounded positive and negative controls and
+checksum-verified actionlint before the full declared gate.
+
+**Trap — archive reuse can undo accepted229.** The archived workflow's required
+`test` job has the old four-step direct-pytest form. Replacing the current
+workflow with that file would discard229's full-history checkout, mandatory
+routing-integrity step and final planning/full routing command. Start from the
+actual accepted229 workflow. Preserve its entire required `jobs.test` mapping,
+triggers, permissions and deadline while merging the approved dormant shadow
+job correction. Preserve the router, its integrity tests and current185 policy
+byte-for-byte. In `tests/test_220_shadow_workflow.py`, retain the accepted
+required-job policy and its planning-route protections while incorporating the
+227 shadow assertions. An obsolete exact-four-step assertion must not return.
+
+The six production/test/documentation files from the archive remain a recovery
+source, with their preserved hashes as provenance. The workflow and220 policy
+need the merge described above; they are not whole-file replacements. Regenerate
+the seventh declared evidence artifact from the new attempt's actual results.
+Keep the same US1 scenarios, existing tasks, seven output paths and98,304-byte
+refusal. Run the current229 routing-integrity tests alongside the already
+declared focused227/220/185 controls, then preserve the exact output preflight,
+full gate, independent pipeline and final checks. No shadow activation or pilot
+authority is added.
+
 ## US1: one end-to-end integration repair
 
 Preserve the existing recorder and worker semantics. Quote metadata safely at
@@ -272,7 +344,7 @@ return, run `uv run ergane check output` with this attempt's exact frozen base,
 the factory measurement.
 
 **Development checks**:
-`uv run pytest -q tests/test_227_hosted_shadow_execution.py tests/test_220_shadow_workflow.py tests/test_220_aggregate_evidence.py tests/test_220_partition_execution.py tests/test_185_required_ci_headroom.py`;
+`uv run pytest -q tests/test_227_hosted_shadow_execution.py tests/test_220_shadow_workflow.py tests/test_220_aggregate_evidence.py tests/test_220_partition_execution.py tests/test_185_required_ci_headroom.py tests/test_229_planning_only_ci.py`;
 then the literal declared gate and independent pipeline. Compact evidence names
 the exact revision, commands, positive/negative outcomes and artifact hashes.
 
@@ -293,19 +365,19 @@ the exact revision, commands, positive/negative outcomes and artifact hashes.
 
 ```yaml
 version: 1
-reviewed_revision: cc1bbcdf18947b71f7c384e50d851cb95bc68c73
+reviewed_revision: 7b9317f7ce5722e6841684f1e12eff51afd2a440
 stories:
   US1:
     tests:
     - path: tests/test_227_hosted_shadow_execution.py
       status: new
       disposition: add
-      assertion: Execute real rendered workflow commands and complete artifact flow with distinct space-containing runners; independently prove exact arguments, per-job attribution, complete parity, timeout behavior and refusals for corrupted commands, forged identity, unavailable metadata or incomplete evidence. Reject steps/runner expressions in job-level env, accept their consuming step-level placement, and prove both reverse-placement mutations fail. Exercise an exact attempt-jobs REST CLI projection with direct job names, snake-case runner_name, per-job run_attempt/head_sha and complete pagination; prove the rejected gh-run-view/prefixed fixture from candidate4f946a54 fails without weakening executable controls. Freeze a real pull-request run whose source head and synthetic checkout differ; require provider head_sha to bind only to SHADOW_SOURCE_HEAD and preserve SHADOW_CHECKOUT_SHA for checkout/artifact/result/raw-record identity. Also freeze real merge-group and push shapes where both explicit fields legitimately have the same value; those positives must pass. Prove missing, stale, swapped and misrouted fields or arguments fail without globally rejecting equality.
+      assertion: Execute real rendered workflow commands and complete artifact flow with distinct space-containing runners; independently prove exact arguments, per-job attribution, complete parity, timeout behavior and refusals for corrupted commands, forged identity, unavailable metadata or incomplete evidence. Reject steps/runner expressions in job-level env, accept their consuming step-level placement, and prove both reverse-placement mutations fail. Exercise an exact attempt-jobs REST CLI projection with direct job names, snake-case runner_name, per-job run_attempt/head_sha and complete pagination; prove the rejected gh-run-view/prefixed fixture from candidate4f946a54 fails without weakening executable controls. Freeze a real pull-request run whose source head and synthetic checkout differ; require provider head_sha to bind only to SHADOW_SOURCE_HEAD and preserve SHADOW_CHECKOUT_SHA for checkout/artifact/result/raw-record identity. Also freeze real merge-group and push shapes where both explicit fields legitimately have the same value; those positives must pass. Prove missing, stale, swapped and misrouted fields or arguments fail without globally rejecting equality. Validate actual consuming-step YAML expressions and parsed assembler argument tokens before fixture-value substitution; independently replace each serial-control.record, partition.worker and shadow-result.aggregate source binding with checkout output, then separately replace the assembler source argument with the checkout variable while retaining both explicit fields. Valid equal-value fixtures pass, and each mutation refuses specifically for its binding. Preserve accepted229 jobs.test unchanged while merging the archive.
       decision: specs/227-hosted-shadow-execution-preserves-job-identity/spec.md US1
     - path: tests/test_220_shadow_workflow.py
       status: existing
       disposition: replace
-      assertion: Update only integration step/name assertions for the approved correction while retaining every existing opt-in, serial, selection, failure, trigger, phase-order and four-worker policy control.
+      assertion: Update only dormant shadow integration step/name assertions for the approved correction; retain accepted229 required-job and planning-route policy byte-for-byte while preserving every existing opt-in, deadline, selection, failure, trigger, phase-order and four-worker control.
       decision: Explicit Operator approval on 2026-09-28 for 227-US1 under unchanged docs/decisions.md D-063.
     - path: tests/test_220_aggregate_evidence.py
       status: existing
@@ -320,16 +392,21 @@ stories:
     - path: tests/test_185_required_ci_headroom.py
       status: existing
       disposition: preserve
-      assertion: The full serial required test keeps its 60-minute deadline and rejects 30-minute or omitted job deadlines.
-      decision: Preserve docs/decisions.md D-063 and specs/185-a-required-ci-gate-has-release-headroom/spec.md policy.
+      assertion: Preserve the accepted229 policy byte-for-byte; the required test retains its complete planning/full route, locked setup and 60-minute deadline; job/step skips, missing/masked routing and shortened or missing deadlines refuse.
+      decision: Preserve historical D-063 with its approved D-064 planning exception and specs/185-a-required-ci-gate-has-release-headroom/spec.md policy.
+    - path: tests/test_229_planning_only_ci.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve accepted229 actual Git/event/workflow routing-integrity controls byte-for-byte; all proven planning positives, refusal controls and full fallback remain.
+      decision: Preserve accepted specs/229-planning-only-changes-run-planning-checks/spec.md US1 and docs/decisions.md D-064.
     preserved_behavior:
-    - Required serial test, event triggers, locked setup, 60-minute hosted deadline and local 1800-second gate remain authoritative.
+    - Accepted229 required jobs.test mapping, full fallback, event triggers, locked setup, 60-minute hosted deadline and local 1800-second gate remain authoritative.
     - Default-disabled shadow, four-worker envelope, complete selection, bounds, negative controls and old manifest semantics remain intact.
     - Landed220 identities, evidence and decisions are immutable; no activation or release authority is inferred.
     checks:
       development:
       - actionlint -shellcheck= -pyflakes= .github/workflows/test.yml
-      - uv run pytest -q tests/test_227_hosted_shadow_execution.py tests/test_220_shadow_workflow.py tests/test_220_aggregate_evidence.py tests/test_220_partition_execution.py tests/test_185_required_ci_headroom.py
+      - uv run pytest -q tests/test_227_hosted_shadow_execution.py tests/test_220_shadow_workflow.py tests/test_220_aggregate_evidence.py tests/test_220_partition_execution.py tests/test_185_required_ci_headroom.py tests/test_229_planning_only_ci.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
@@ -353,5 +430,15 @@ stories:
       other_story: US3
       disposition: merge_order
       reason: Whole-spec220 landing precedes227; preserve its legacy contract and independent negative controls.
+    - path: .github/workflows/test.yml
+      other_spec: 229-planning-only-changes-run-planning-checks
+      other_story: US1
+      disposition: merge_order
+      reason: Accepted229 lands first; preserve its entire required jobs.test mapping, triggers, permissions and deadline while merging only227 dormant shadow corrections.
+    - path: tests/test_220_shadow_workflow.py
+      other_spec: 229-planning-only-changes-run-planning-checks
+      other_story: US1
+      disposition: merge_order
+      reason: Preserve accepted229 required-job assertions and planning protections while incorporating227 shadow integration controls; never restore the obsolete four-step policy.
     open_questions: []
 ```

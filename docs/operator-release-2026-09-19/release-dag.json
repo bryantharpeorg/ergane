@@ -1045,7 +1045,7 @@
       "id": "229",
       "label": "Corrective \u2014 Planning-only changes run planning checks",
       "directory": "229-planning-only-changes-run-planning-checks",
-      "state": "ready",
+      "state": "landed",
       "depends_on_landed": [
         "219-validator-optimization-preserves-fresh-evidence",
         "220-hosted-partitions-prove-complete-execution"
@@ -1067,8 +1067,8 @@
       "scenarios": 5,
       "tasks": 8,
       "trio_sha256": {
-        "spec.md": "ff248887ec627952a400bbb021da0c6339dbca00c4456c7639b1ef1b554c40f5",
-        "plan.md": "0afc292d76fc417c6475375f5f894be8cb34dc1d1b0b7df8915f08c455ea8805",
+        "spec.md": "9172f596dbce89c5759083d604fb81bfd26bfac24d03c32e91e9dcdfbc378b47",
+        "plan.md": "2d9370004673e9e4a60d5509bbe593e387da5fb73ec52e05de3032f71cbce3d3",
         "tasks.md": "a73ae814470a02565166b014a3b58abcf7da9f9bfad487ad7f5e759a34b8ea70"
       },
       "schedules": {
@@ -1127,7 +1127,7 @@
       "tasks": 8,
       "trio_sha256": {
         "spec.md": "032ea7532342ae523ed63b464be523b1ac00ea184223d2bf59ca904b651644c6",
-        "plan.md": "b42d9b5ac560098fe44d36923dac69bff8aaee20a3f464930fb5cc4dcf0e9cbe",
+        "plan.md": "f39c6770766205d641fa69bfe3731be3da5b2f7888bc5172c72e841472f02748",
         "tasks.md": "d51cb237fa8268a8abdf4759655cd57b82c51ea0738535828cdecf8389080467"
       },
       "schedules": {
