@@ -21,6 +21,11 @@ workflow run/attempt and then require:
    and hashes, and prove serial/partition outcome parity with complete disjoint
    inventory. Missing, failed, stale, foreign or duplicate evidence fails.
 
+The aggregate manifest is built only from a separately exported current-attempt
+job metadata stream. Manifest v2 carries each partition's expected job and
+runner; that expectation is independent of worker results and raw packets. The
+aggregator still verifies manifest v1 as supported legacy same-runner evidence.
+
 Each phase must bind the exact run/attempt/checkout identity and reject prior
 attempt, stale, foreign or incomplete evidence.
 
