@@ -1,0 +1,12 @@
+# Tasks: Ordinary PR changes select their required test coverage
+
+## Phase 1: User Story 1 - Ordinary PR changes select required coverage without unnecessary full-suite fallback
+
+- [ ] T001 [US1-S1] Add failing controls in `tests/test_228_pr_test_routing.py` using the real selector CLI, disposable Git histories and pull-request/merge-group events. Cover reviewed queue/notification/usage source-test pairs, new direct tests, shared models and complete patches with specs evidence; expected selections are independent of the policy/matcher.
+- [ ] T002 [US1-S2] Add mixed-path, governing/unknown, direct-versus-nested tests, conftest/helpers, deletion and cross-class rename controls; prove both old/new paths contribute and routine rules cannot erase stricter coverage.
+- [ ] T003 [US1-S3] Add selected/complement checks using existing inventory interfaces and small real pytest collections; prove new routine tests execute, family identities remain intact and missing/duplicate/foreign/false-deselection evidence refuses. Preserve existing 219 and 220 inventory controls.
+- [ ] T004 [US1-S4] Exercise actual selector identity failures on the new routine paths, retaining all-extended selection and reasons for missing/ambiguous commits, malformed/stale events, wrong checkout and dirty/untracked input.
+- [ ] T005 [US1-S1] [US1-S2] Amend reviewed routing declarations in `scripts/ci_evidence/test-lanes.json` and bounded direct-path/complete-change-set handling in `scripts/ci_evidence/test_lanes.py`; preserve six family records, schema, stricter union and fallback. Do not broaden the source packages or add a dependency engine.
+- [ ] T006 [US1-S3] [US1-S4] Run focused old/new controls and independently corrupted negative cases; verify unchanged gate, workflow, marker and complete-regression contracts without editing them.
+- [ ] T007 [US1-S5] Document the fixed route table and complete ordinary/targeted/full patch examples in `docs/ci/test-strategy.md`; retain specs evidence's validator coverage, existing scheduled regression and the later 221 hosted measurement boundary.
+- [ ] T008 [US1-S5] Run the exact frozen-base factory output/hygiene preflight before the unchanged full handoff gate and again before return. Commit compact real before/after selections, independent expectations, identity hashes, gate/negative-control results and honestly labelled timing availability in `specs/228-pr-test-routing-recognizes-bounded-changes/artifacts/us1-evidence.md`; keep full logs outside the patch and claim no hosted performance or activation.

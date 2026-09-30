@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
 - 220-hosted-partitions-prove-complete-execution
 - 229-planning-only-changes-run-planning-checks

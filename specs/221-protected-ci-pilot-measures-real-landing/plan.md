@@ -31,6 +31,18 @@ interfaces before preparing the concrete pilot packet. The whole epic joins acce
 219, 220 and corrected 224. Source/inventory/workflow changes invalidate affected
 pilot proof; the final release cannot turn a serial rollback into speed completion.
 
+## Accepted routing and planning prerequisites
+
+The separately approved228 routing correction is a whole-epic landing
+prerequisite alongside accepted227 and229. Before dispatch recheck the actual
+landed selector, policy digest and exact inventories; use that policy in the
+activation preparation. Preserve229's bounded planning exception and full
+runtime fallback. Do not reconstruct the old full-test fallback for every
+planning change, claim selection counts prove hosted latency, or freeze pilot
+evidence before the final228 policy is accepted. This prerequisite changes no
+221 story criteria, thresholds, internal edge, implementation write or pilot
+authority. Actual activation, pilot and retention retain their existing gates.
+
 ## US1: approach, ownership and checks
 
 The Operator-approved 227 correction is a whole-epic landing prerequisite.
