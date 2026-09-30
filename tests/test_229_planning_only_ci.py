@@ -100,7 +100,8 @@ def _new_fixture(tmp_path: Path) -> Fixture:
     _git(root, "config", "user.email", "factory@example.invalid")
     _git(root, "config", "user.name", "Factory Fixture")
     _git(root, "add", ".")
-    _run_local_git(root, "commit", "-m", "base")
+    if _run_local_git(root, "status", "--porcelain", "--untracked-files=normal").strip():
+        _run_local_git(root, "commit", "-m", "base")
     return Fixture(root, _git(root, "rev-parse", "HEAD"), "", "")
 
 
@@ -143,7 +144,14 @@ def _planning_change(
     update_hash: bool = True,
 ) -> str:
     plan = fixture.root / TRIO_DIR / "plan.md"
-    plan.write_text(plan.read_text(encoding="utf-8") + "Revised in a disposable history.\n", encoding="utf-8")
+    plan_text = plan.read_text(encoding="utf-8")
+    plan_text = plan_text.replace(
+        "tests/test_185_required_ci_headroom.py:26",
+        "tests/test_185_required_ci_headroom.py:29",
+    )
+    plan.write_text(
+        plan_text + "Revised in a disposable history.\n", encoding="utf-8"
+    )
     if update_hash:
         _update_dag_hash(fixture.root)
     return _commit(fixture.root, "planning")
