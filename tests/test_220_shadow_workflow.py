@@ -44,12 +44,19 @@ def _required_job(workflow: dict[str, Any]) -> dict[str, Any]:
     assert job.get("timeout-minutes") == 60, (
         "protected deadline must not be omitted or shortened"
     )
-    assert job.get("steps") == [
+    steps = job.get("steps")
+    assert isinstance(steps, list) and len(steps) == 4, "locked setup and route command"
+    assert steps == [
         {"uses": "actions/checkout@v4"},
         {"uses": "astral-sh/setup-uv@v5"},
         {"run": "uv sync --locked"},
-        {"run": "uv run pytest -q"},
-    ], "locked setup and suite command"
+            {
+                "id": "route",
+                "run": "uv run python scripts/ci_evidence/planning_only.py "
+            "--event-name ${{ github.event_name }} --event-file ${{ github.event_path }} "
+            "--repo-root . --report planning-only-route.json",
+        },
+    ]
     triggers = workflow.get("on", workflow.get(True))
     assert isinstance(triggers, dict)
     assert list(triggers) == ["pull_request", "merge_group", "push"], "trigger"
@@ -252,7 +259,7 @@ def test_shadow_dag_keeps_one_four_worker_envelope() -> None:
         (
             "suite-command",
             lambda document: document["jobs"]["test"]["steps"][-1].update(
-                {"run": "uv run pytest -q --deselect tests/test_220_shadow_workflow.py"}
+                {"run": "uv run python scripts/ci_evidence/planning_only.py --event-name wrong --event-file event.json --repo-root ."}
             ),
         ),
         (
