@@ -47,3 +47,27 @@ incomplete, foreign, unexpected-skip or xfail evidence yields `HOLD`.
 regression with `contents: read`. It retains raw inputs, verdict and hashes for
 30 days; PASS grants no release authority. PR/merge checks stay unchanged until
 221 activates routine admission; 222 consumes exact-candidate complete evidence.
+
+## Planning-only required route
+
+An operator-approved exception lets the unchanged `test` job run
+`scripts/ci_evidence/planning_only.py` on PR, native merge-group and protected
+push events. The closed allowlist is one feature's `spec.md`, `plan.md`, or
+`tasks.md`; `docs/operator-release-2026-09-19/release-packages.json`,
+`release-dag.json`, and a direct Markdown planning document in that same release
+directory. Renames/deletions, executable or type changes, mode changes,
+symlinks, unknown paths, code, tests, helpers, standards, manifest, lock or
+configuration file selects—the literal, unfiltered `uv run pytest -q` fallback.
+
+The router binds the event's explicit base/source/tested identities to the checked
+checkout, requiring full Git history so the base remains available, and reads a
+complete NUL-delimited Git diff; no diff or no identity permits no exception.
+Before routing, the required workflow executes its bounded 229 integrity phase.
+Planning content uses the supported validator, task-aware derivation, content
+fingerprints, corpus/release reconciliation, cross-epic dependency and graph-edge
+comparison, and schedule projections. A required control missing content, hash,
+count, dependency, landed-story identity or schedule ordering and failing full
+`pytest` runs fails `test`, never circularly passes through a green fallback.
+Evidence records the event, commits, complete changed paths, selected checks,
+child exit status and observed duration without an avoided-time claim. The shadow
+workflow remains optional and disabled.
