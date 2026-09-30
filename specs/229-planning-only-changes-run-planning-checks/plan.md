@@ -2,12 +2,16 @@
 
 ## Declared target and observed problem
 
-Refinement checkout: `/home/admin/ergane-ops/0.7/worktrees/229-early-checkpoint-recovery`,
+Refinement checkout: `/home/admin/ergane-ops/0.7/worktrees/229-affected-trio-recovery`,
 based on protected `ergane-buildout` at
-`4d615b670e5bed43f5e5e6183bf5130000ebe3c6`. The factory target remains
+`d4c8555a37e483adc6989e8a83f87be8c9b69ea5`. The factory target remains
 `/home/admin/code/ergane-roadmap-target`. Active `ergane.yaml` keeps the full
 local `uv run pytest -q` gate, its 1800-second limit, standards and output-first
 verification. This story changes only the hosted planning exception.
+
+The current reuse source is the third-stop archive in the final section below.
+Earlier saved trees are historical recovery evidence. The affected unselected
+trio control must pass before the rest of the quick checkpoint or broad tests.
 
 PR721 changed only 227's plan and its release-DAG plan hash. Its full PR and
 merge-group runs each took approximately 37 minutes, followed by another full
@@ -442,3 +446,97 @@ stories:
       reason: 220-US4 owns D-063;229 appends the approved bounded successor before221 and222. Reconcile the next unused decision at dispatch.
     open_questions: []
 ```
+
+
+## Third-stop recovery: a corpus entry is not a validated trio
+
+This is the same US1, US1-S1–S5, FR-001–006 and task set. The third recovery
+was stopped through the supported control while its unchanged draft had begun
+broad pytest. It is terminal KILLED, with no verification or implementation PR.
+The real release positive and count, round, hash, matrix, capacity, declared
+edge, derived node identity and both job-skip refusals passed independently.
+Those are a passing subset, not a completed checkpoint.
+
+The remaining reproduced failure is in the actual rendered workflow route:
+adding only `specs/997-private-incomplete-trio/spec.md`, with ready frontmatter
+and no plan or tasks, returned planning PASS/exit0. The supported `validate_spec`
+on that same directory returned FAIL. Package/DAG counts and hashes remained
+valid, and the negative preserved the passing candidate's Git parent identity.
+The proof is
+`/home/admin/ergane-ops/0.7/229-recovery-independent-review/provisional-additional-62fb3486f279-parent-bound/proof.json`.
+The complete review and clean stop are
+`/home/admin/ergane-ops/0.7/229-recovery-independent-review/third-attempt-quick-review.json`
+and
+`/home/admin/ergane-ops/0.7/229-recovery-independent-review/prestop-draft-62fb3486f279/terminal-proof.json`.
+
+**A corpus entry is not trio proof.** In the stopped `_validate_release`, the
+call to `_validate_trio` sits inside the selected DAG epic loop. The added
+unselected directory enters `entries` through its frontmatter, so the later
+`spec_dir in entries` and corpus-reference checks pass without invoking its
+supported validator. `_affected_spec_dirs` already identifies the directory;
+the validation placement loses it. Validate every affected directory directly
+with the supported validator before selected-release metadata handling. Task-
+aware derivation and complete/malformed trio checks govern outside the selected
+14 as well. Keep package-specific counts/hashes/node reconciliation conditional
+on actual package membership; do not invent DAG metadata for unselected trios,
+add them to the release, or repair this by collecting the runtime suite.
+
+Prove this control first: a supported-validator PASS complete unselected trio
+must pass the actual route, then missing plan/tasks, malformed complete content
+and a relevant deletion must specifically refuse. Also reproduce the new
+incomplete-directory case above against the corrected command. Keep real roots,
+actual library calls and one-input corruptions. Then pass every other required
+real-corpus/event/workflow refusal before development collection, unfiltered
+pytest or the independent pipeline. The separate mandatory integrity step is
+allowed, but its actual removal, failure, skip and masked exit must refuse;
+listing a check or reusing an old proof is not executing it.
+
+**A refusal still needs its execution evidence.** The same stopped bytes wrote
+failed planning reports without the available checked tree, elapsed duration
+or return code; an identity-unavailable fallback wrote the actual child status
+and duration but omitted the supplied event name. FR-006 applies to failure as
+well as success. Preserve known event/checkout identity, distinguish unavailable
+base/source/path information explicitly, and record actual selected/failed
+checks, status and duration on each exit path. Do not replace executed checks
+with an empty `planned_checks` list. These omissions and their exact reports
+are retained in `third-attempt-quick-review.json` above. Use recording-child
+failure controls to prove the reports and exit propagation without another full
+suite. Keep the mandatory workflow integrity phase's actual command and outcome
+in the final execution evidence.
+
+**Keep event identity valid while testing content.** Early private mutations
+appended a second commit while their push `before` still named the older base;
+the stopped router took identity fallback before it reached the malformed
+release input. Those outcomes do not prove content refusals. The amended
+candidate controls preserved the original base parent, passed the real
+positive, and obtained specific count/order/hash refusals. Their fixture guide
+is
+`/home/admin/ergane-ops/0.7/229-recovery-independent-review/provisional-cli-parent-bound-62fb3486f279-27899301/proof.json`.
+Use real provider fields and actual Git relationships for each event. Retain
+legitimate native/push source-checkout equality and one-parent native groups;
+PR source and tested merge remain distinct. A timeout or unrelated refusal
+cannot satisfy a negative, and old immutable probes must not be reported as a
+fresh pass of changed code.
+
+**Reuse the current seven files; keep the declared eight Writes.** The supported
+archive is commit `5a32a6e16d1a3302d63184c7581fe6f9c8718990`, tree
+`1f83c255116fa64dd0b1adb88a6fbd517c5c633d`, parent `d4c8555a`, retained
+locally and on origin at
+`refs/heads/archive/factory/229-planning-only-changes-run-planning-checks/us1/5a32a6e16d1a`.
+The current router hash is
+`62fb3486f279970b423e250cf1c633196584ab40afc11ef8a00d0feffb52916d`.
+Reuse only the seven implementation/test/documentation files named in
+`/home/admin/ergane-ops/0.7/229-recovery-independent-review/prestop-draft-62fb3486f279/manifest.json`,
+also copied under that directory's `source/`. This supersedes the older f404
+and eecc reuse advice. Preserve all current protected planning inputs and
+`.gitignore`; regenerate the approved eighth evidence file truthfully.
+The archive also changed `.gitignore` to ignore `/.cache/`: that ninth path is
+outside the declared Writes and must not be carried into this recovery. Put
+fixture/cache/report output in provider temp or existing ignored scratch,
+without a production bypass or a weaker dirty-input check.
+
+The seven-file seed diff is 77,462 bytes against its exact base; the stopped
+nine-file archive was 80,537 bytes. These are measured source sizes, not a new
+budget or evidence of acceptance. Share compact real fixtures and retain all
+compatible controls. Keep the unchanged 98,304-byte refusal, full gate, judge,
+independent pipeline, checksum-verified actionlint and final hygiene checks.
