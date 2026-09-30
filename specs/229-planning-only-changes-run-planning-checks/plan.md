@@ -2,9 +2,9 @@
 
 ## Declared target and observed problem
 
-Refinement checkout: `/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci`,
+Refinement checkout: `/home/admin/ergane-ops/0.7/worktrees/229-real-release-recovery`,
 based on protected `ergane-buildout` at
-`3f8581b0b25ac92b4f412a7324ebacf35945e7fb`. The factory target remains
+`6f9644f0428776998f7b73c667eb6e6be0d275ca`. The factory target remains
 `/home/admin/code/ergane-roadmap-target`. Active `ergane.yaml` keeps the full
 local `uv run pytest -q` gate, its 1800-second limit, standards and output-first
 verification. This story changes only the hosted planning exception.
@@ -154,18 +154,145 @@ No dependency on unadopted 228 or the held 221 pilot is introduced. Admission
 adds only 229-US1; 221 must consume accepted 229 before its broader workflow
 activation. Worker refresh remains supported, exact-head and empty-floor only.
 
+## First-return recovery: prove the real input before the expensive gate
+
+This clarifies existing US1-S1/S2/S3/S4/S5 and FR-001/003/004/005/006. The
+first returned candidate reported 98 focused and 8,091 full tests passing, yet
+its unchanged router SHA-256
+`ada0f279838ff2f11c4a4321867ecfa1b4de88d4ceff519ba881103251b2fa04`
+failed the real declarations and approved stale input. The Operator stopped
+that run; its returned bytes and bounded executable probes are retained under
+`/home/admin/ergane-ops/0.7/229-independent-review/`. No criterion, task, story
+number, scope, gate, model or output ceiling changes in this recovery.
+
+The source symbols in that return were `_validate_release`,
+`_run_planning_validation`, `_reconcile_corpus`, `_event_identity` and
+`_route_report`. Reuse validated existing work when recovering; replace its
+incorrect checks rather than adding a second validator or a generic engine.
+The immutable returned tree is `f4048663ace13878d1926781bf375af68d851ed5`,
+preserved in the read-only Operator review snapshot
+`/home/admin/ergane-ops/0.7/229-independent-review/attempt1-returned`; its
+`attempt1-returned-snapshot.json` manifest in the parent directory pins all
+eight file hashes and the exact base. The implementer may reuse the seven
+implementation/test/documentation files from that snapshot, then correct and
+verify them. Keep the current protected planning inputs; regenerate the
+evidence artifact against this recovery's actual base and candidate. Neither
+old passing tests nor the rejected evidence confer acceptance. Any eventual
+official salvage/archive used as the source must match these pinned bytes.
+The roughly 86-KiB return leaves little room: keep compact fixtures/evidence and
+recheck the actual assembled patch at 98,304 bytes. Preserve every compatible
+old control and the required two-route workflow.
+
+### Required first checkpoint: a real positive and independent corruptions
+
+Before any unfiltered suite or expensive independent pipeline, execute the
+actual command from the proposed workflow against a disposable Git history
+containing the committed release declaration shape and its real trios. A valid
+plan-only edit with its exact DAG hash update must pass for raw PR merge,
+merge-group and protected-push events. The PR must have distinct source and
+synthetic tested commits. Preserve the actual fields and scheduling layouts;
+a two-story toy with invented metadata is insufficient to prove this boundary.
+Use existing pure parsing/derivation and compact shared fixtures to keep these
+controls bounded. Record this checkpoint's commands, identities, positive and
+negative verdicts, and observed duration before proceeding to the full gate.
+A negative must start from the passing positive, change one relevant input,
+and assert its specific refusal; unrelated baseline errors cannot satisfy it.
+
+Concrete protected input at this refinement has 14 feature areas, 42 selected
+stories, 163 scenarios and 248 task rows. It preserves 30 accepted stories and
+12 remaining stories while 33 stories are physically landed. Read the actual
+`release-packages.json`, DAG `admission`, `runtime_holds` and source documents;
+physical landing and acceptance are separate facts. Do not rewrite these files
+to fit a broken checker or manufacture acceptance by summing `state: landed`.
+Parse actual criteria with `factory.verify.criteria.parse_spec` (also used by
+`factory/spec/layers.py`) and derive task-aware nodes with the existing library.
+Reconcile per-epic and aggregate scenario/task counts from actual documents,
+not from story cardinality or placeholder values. Require complete trio hashes
+and unique package/epic/story identity before reducing them into maps.
+
+Validate the actual schedule shapes: per-epic `schedules`, top-level
+`schedules`, `schedule_matrix` with keys such as `1x2` and `2x2`, and
+`remaining_schedule_matrix`. The first dimension is the epic capacity; the
+second is each epic's story capacity. Global groups use story labels such as
+`198-US1`; local rows use node IDs such as `us1`. Check each projection's own
+membership, duplicates, predecessor order and capacity. Complete schedules
+cover the selected 42 once; remaining schedules cover the declared remaining
+12, including the three physically landed 220 stories whose acceptance is
+held. Include declared cross-epic dependencies as well as pass/merge edges.
+These are structural checks, not a forecast or an acceptance authority.
+
+### Independently reproduced defects to refuse
+
+1. **A valid real declaration was rejected.** A newline-only 229 plan edit
+   with a correctly recomputed DAG `trio_sha256.plan.md` passed the supported
+   trio validator and derivation but the returned CLI exited 2. Its release
+   checker compared scenarios to `None`, tasks to story count, accepted to
+   physical landings, and treated every `1xN`/`2xN` matrix key as malformed.
+   This exact valid shape must pass before the negative mutations are credited.
+2. **A changed existing trio is not dangling.** The same real positive was
+   also refused because 227 and 221 reference the changed-but-present 229
+   directory. `_reconcile_corpus` marked any dependency in `affected` as
+   dangling without checking existence. Preserve valid present references;
+   refuse genuinely missing/incomplete trios and unreconciled deletions, and
+   execute an actual corpus cycle check. Add distinct present, missing and
+   cyclic controls rather than accepting an always-red corpus baseline.
+3. **A referenced trio requires release reconciliation even when the DAG file
+   is untouched.** A newline-only edit to 222's plan left its declared DAG hash
+   stale, yet the actual returned CLI selected planning and exited 0 with no
+   release check. Select release reconciliation from actual package/DAG
+   references to affected trios as well as from changed release paths. The
+   unchanged-DAG stale-hash mutation must specifically refuse after a matching
+   hash positive passes; never repair the declaration silently in the checker.
+4. **Caller SHA agreement is not proof of the checkout.** With a clean actual
+   Git HEAD containing an additional `factory/review_probe_marker.txt`, a raw
+   push event and all CLI SHA arguments naming an older available planning
+   commit still exited 0 and omitted the actual code path. Bind the available
+   event identities to the repository's actual `HEAD` commit and tree; comparing
+   two supplied SHA trees only proves the arguments agree. Execute this stale
+   actual-checkout negative for the rendered command and all relevant event
+   shapes; uncertain identity must execute the full fallback, with its result
+   propagated. Preserve legitimate native/push source-checkout equality and PR
+   source-tested distinction.
+5. **The job-level skip must be refused.** Keep the required job always
+   created/executed. Independently mutate `jobs.test.if` to false as well as
+   step-level conditions, masked exits, missing/replaced commands and removed
+   fallback. Run the actual compatible policy functions on the mutation, not
+   just an ad-hoc equality assertion written inside the negative test.
+
+Keep the already-declared bounded router/workflow integrity controls in the
+planning route, alongside validation of the changed real content. Keep their
+execution finite: a route test must not recursively start its own full test
+file. Use explicit recording-child fixtures or a separate bounded check phase;
+do not introduce a production flag or ambient environment bypass that can omit
+the required checks. The exception
+must never collect or run the full runtime suite. Record selected commands,
+actual child exit statuses and durations for both planning and full fallback;
+the first return wrote its full-route report before the child ran with an empty
+`checks` list. Final evidence must show the actual outcome and retain failure
+propagation, candidate/tree/event identity, advisories and skipped semantic
+judgment. Use a bounded recording child fixture for fallback failure controls,
+not repeated full suites. Current permissions, event triggers, locked setup,
+timeout and dormant shadow content remain protected.
+
+Only after these real positives and independent negatives pass: checksum-verified
+actionlint, preserved/new focused controls, frozen-base output/hygiene, unchanged
+full factory gate and independent pipeline, then final output/actionlint checks
+and compact truthful evidence. The Operator replays these boundaries against
+the exact returned bytes before any landing credit. Hosted timing still needs
+a genuine planning-only follow-up after protected implementation.
+
 ## Refinement Record
 
 ```yaml
 version: 1
-reviewed_revision: 3f8581b0b25ac92b4f412a7324ebacf35945e7fb
+reviewed_revision: 6f9644f0428776998f7b73c667eb6e6be0d275ca
 stories:
   US1:
     tests:
     - path: tests/test_229_planning_only_ci.py
       status: new
       disposition: add
-      assertion: Real Git histories, raw PR/native/push event shapes, actual workflow commands and small real trios prove planning-only execution, complete-path classification, exact candidate identity, corpus/DAG integrity and independently corrupted fallback/failure controls.
+      assertion: Real Git histories, raw PR/native/push events and rendered commands prove a passing actual release-declaration positive before independent hash/count/schedule/corpus/actual-HEAD/job-skip corruptions; preserve complete paths, fallback outcomes and every compatible existing control.
       decision: Explicit Operator approval on 2026-09-29 for specs/229-planning-only-changes-run-planning-checks/spec.md US1.
     - path: tests/test_185_required_ci_headroom.py
       status: existing
