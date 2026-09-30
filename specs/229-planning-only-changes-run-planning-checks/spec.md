@@ -1,5 +1,8 @@
 ---
-state: ready
+state: landed
+# Attested landed 2026-09-30: US1 7b9317f7ce5722e6841684f1e12eff51afd2a440 (#728).
+# Required PR/native checks and independent replay passed; factory PASS
+# explicitly records judge UNAVAILABLE (ReadTimeout), not judge approval.
 depends_on_landed:
 - 219-validator-optimization-preserves-fresh-evidence
 - 220-hosted-partitions-prove-complete-execution

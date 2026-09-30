@@ -29,8 +29,8 @@ Inspected interfaces (symbols govern over line hints):
 - `factory/workgraph/delta.py:48` — `fingerprint_for` supplies story-content identity; do not invent a looser criteria comparison.
 - `scripts/ci_evidence/test_lanes.py:411` — `_event_pairs` accepts existing selector shapes but does not handle protected-push before/after; its PR head must not be confused with the tested synthetic merge checkout.
 - `scripts/ci_evidence/test_lanes.py:440` — `select` always includes routine tests and is not this planning-only exception. Preserve its schema, markers, six families and 228's separate routing scope.
-- `tests/test_185_required_ci_headroom.py:26` — `_protected_workflow_surface` currently requires exactly four serial steps; only that incompatible equality is superseded, not its timeout or trigger protections.
-- `tests/test_220_shadow_workflow.py:45` — `_required_job` repeats the exact-step equality; `_shadow_policy` preserves the dormant job graph and permissions.
+- `tests/test_185_required_ci_headroom.py:29` — `_protected_workflow_surface` currently requires exactly four serial steps; only that incompatible equality is superseded, not its timeout or trigger protections.
+- `tests/test_220_shadow_workflow.py:40` — `_required_job` repeats the exact-step equality; `_shadow_policy` preserves the dormant job graph and permissions.
 - `.github/workflows/test.yml` owns the real required job and its event bindings.
 
 ## US1: one bounded route through the existing required job
