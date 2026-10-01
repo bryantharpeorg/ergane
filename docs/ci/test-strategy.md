@@ -36,6 +36,31 @@ policy digest. Routine always runs; known validator/image paths add that categor
 Missing, malformed, stale, ambiguous, unknown or governing inputs select all
 extended work. Outputs are fixed JSON booleans and family IDs.
 
+```text
+factory/mergequeue/*.py, factory/notify/*.py, factory/usage/*.py,
+tests/test_*.py                                  -> routine
+factory/{mergequeue,notify,usage}/__init__.py,
+factory/{mergequeue,usage}/models.py,
+factory/usage/litellm_client.py                  -> validator
+specs/**, existing validator paths               -> validator
+Dockerfile, container/**, existing image tests   -> container
+policy/selector/CI workflow, pyproject, lock,
+other configuration or unclassified path         -> complete fallback
+```
+
+A basename star is direct-only: `tests/test_new.py` is routine, while
+`tests/helpers/test_new.py` and a nested `factory/mergequeue/conftest.py` remain
+fallbacks. The selector takes both names of every deletion and rename
+(`--no-renames`), unions all affected route classes, and lets exact
+validator/image/shared-package matches override the matching routine rule. Thus a
+merge-queue, notify, or usage source/test/docs patch is routine-only; a shared
+model or package-init patch adds validator; evidence under `specs/` keeps that
+same family; an image patch adds container; a governing or unknown path (including
+root/nested conftest and helpers) adds all extended families. A merge-group event
+uses the same exact native checkout binding as a pull-request event. This is only
+a candidate selector, not PR activation: complete regression remains the release
+contract.
+
 Complete qualification runs unfiltered `uv run pytest -q` with the explicit
 `scripts.ci_evidence.test_lanes` plugin, results and JUnit options shown in the
 workflow. Retain terminal text and the real exit status. `verify` reconciles
