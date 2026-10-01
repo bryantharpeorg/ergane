@@ -434,7 +434,22 @@ def _commit_available(repo: Path, revision: str) -> bool:
 
 
 def _matches(path: str, patterns: list[str]) -> bool:
-    return any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns)
+    """Match routing patterns; one basename star never crosses directories."""
+    for pattern in patterns:
+        star = pattern.find("*")
+        if star >= 0:
+            template = Path(pattern)
+            name = template.name
+            if "*" in name and "/" not in name and not pattern.endswith("/**"):
+                parent = template.parent.as_posix()
+                actual = Path(path)
+                if actual.parent.as_posix() == parent and "/" not in actual.name:
+                    if fnmatch.fnmatchcase(actual.name, name):
+                        return True
+                continue
+        if fnmatch.fnmatchcase(path, pattern):
+            return True
+    return False
 
 
 def select(
@@ -472,7 +487,9 @@ def select(
         try:
             changed = [
                 line
-                for line in _git(repo, "diff", "--name-only", base, head).splitlines()
+                for line in _git(
+                    repo, "diff", "--name-only", "--no-renames", base, head
+                ).splitlines()
                 if line
             ]
         except Refusal:
@@ -496,11 +513,12 @@ def select(
             selected_classes.update(matches - {"routine_only"})
     if fail_closed:
         selected_classes = {"validator_corpus", "container_image"}
-    selected_families = []
-    for family in policy["families"]:
-        categories = set(family["markers"]) - {"extended_regression"}
-        if fail_closed or categories & selected_classes:
-            selected_families.append(family["id"])
+    selected_families = {
+        family["id"]
+        for family in policy["families"]
+        if fail_closed
+        or (set(family["markers"]) - {"extended_regression"}) & selected_classes
+    }
     document = {
         "schema": SELECTION_SCHEMA,
         "repository": str(repo),
@@ -514,7 +532,7 @@ def select(
         "run_all_extended": fail_closed,
         "run_validator_corpus": fail_closed or "validator_corpus" in selected_classes,
         "run_container_image": fail_closed or "container_image" in selected_classes,
-        "selected_families": sorted(selected_families),
+        "selected_families": [family["id"] for family in policy["families"] if family["id"] in selected_families],
         "identity_verified": not fail_closed,
         "reasons": reasons,
     }

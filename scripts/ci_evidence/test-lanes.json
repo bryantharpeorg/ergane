@@ -78,9 +78,9 @@
   ],
   "path_routing": {
     "all_extended": ["pyproject.toml", "uv.lock", "scripts/ci_evidence/test-lanes.json", "scripts/ci_evidence/test_lanes.py", "tests/test_219_test_lanes.py", ".github/workflows/regression.yml", ".github/workflows/release.yml", "tests/test_218_profile_validator.py", "scripts/ci_evidence/profile_validator.py"],
-    "validator_corpus": ["factory/roadmap/**", "factory/spec/**", "scripts/ci_evidence/compare_validator.py", "tests/test_219_validator_parity.py", "tests/test_219_validator_freshness.py", "tests/test_089_validate_checks_fixes.py", "tests/test_102_unprovable_criteria.py", "tests/test_133_us4_corpus_parity.py", "specs/**"],
+    "validator_corpus": ["factory/roadmap/**", "factory/spec/**", "scripts/ci_evidence/compare_validator.py", "tests/test_219_validator_parity.py", "tests/test_219_validator_freshness.py", "tests/test_089_validate_checks_fixes.py", "tests/test_102_unprovable_criteria.py", "tests/test_133_us4_corpus_parity.py", "specs/**", "factory/mergequeue/__init__.py", "factory/mergequeue/models.py", "factory/notify/__init__.py", "factory/usage/__init__.py", "factory/usage/litellm_client.py", "factory/usage/models.py"],
     "container_image": ["Dockerfile", "container/**", "tests/test_container_image_builds.py"],
-    "routine_only": ["docs/**", "README.md"]
+    "routine_only": ["docs/**", "README.md", "factory/mergequeue/*.py", "factory/notify/*.py", "factory/usage/*.py", "tests/test_*.py"]
   },
   "expected_live_skips": {
     "tests/test_live_capacity.py::": {"reasons": ["live capacity read needs a Temporal server at", "live capacity read needs a reachable Temporal namespace"], "environment": "Declared Temporal endpoint or namespace is unavailable."},
