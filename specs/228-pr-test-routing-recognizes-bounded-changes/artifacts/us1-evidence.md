@@ -71,15 +71,16 @@ Focused development controls used:
 uv run pytest -q tests/test_228_pr_test_routing.py tests/test_219_test_lanes.py tests/test_220_partition_inventory.py
 ```
 
-Their local result was `137 passed in 96.31s`. The unchanged declared full gate
+Their local result was `137 passed in 90.07s`. The unchanged declared full gate
 used:
 
 ```bash
 uv run pytest -q
 ```
 
-passed locally twice: after the complete code/controls/evidence draft at
-`8210 passed, 58 skipped, 25 warnings in 1438.30s`, and after adding this gate
-record at `8210 passed, 58 skipped, 25 warnings in 1436.91s`. Those are local
+passed locally twice: after the complete controls/evidence draft with the initial
+execution-output assertion at `8210 passed, 58 skipped, 25 warnings in 1435.51s`,
+and after strengthening that test to bind its actual output plus the policy-family
+order at `8210 passed, 58 skipped, 25 warnings in 1440.75s`. Those are local
 complete-suite durations only. Neither is staged-route time, hosted PR latency, a
 delivery ratio, runner-minutes, or evidence for 221.

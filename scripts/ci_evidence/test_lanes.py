@@ -513,12 +513,12 @@ def select(
             selected_classes.update(matches - {"routine_only"})
     if fail_closed:
         selected_classes = {"validator_corpus", "container_image"}
-    selected_families = sorted({
+    selected_families = {
         family["id"]
         for family in policy["families"]
         if fail_closed
         or (set(family["markers"]) - {"extended_regression"}) & selected_classes
-    })
+    }
     document = {
         "schema": SELECTION_SCHEMA,
         "repository": str(repo),
@@ -532,7 +532,7 @@ def select(
         "run_all_extended": fail_closed,
         "run_validator_corpus": fail_closed or "validator_corpus" in selected_classes,
         "run_container_image": fail_closed or "container_image" in selected_classes,
-        "selected_families": sorted(selected_families),
+        "selected_families": [family["id"] for family in policy["families"] if family["id"] in selected_families],
         "identity_verified": not fail_closed,
         "reasons": reasons,
     }

@@ -303,10 +303,19 @@ def test_new_direct_routine_test_executes(tmp_path: Path) -> None:
         capture_output=True, text=True, cwd=tmp_path,
     )
     assert process.returncode == 0, process.stdout + process.stderr
-    assert "test_new_direct" in process.stdout
+    assert "tests/test_228_new_direct.py ." in process.stdout
+    assert "1 passed" in process.stdout
 
 
 def test_family_definitions_are_unchanged() -> None:
     policy = json.loads(POLICY.read_text(encoding="utf-8"))
-    expected = json.loads((REPO / "scripts/ci_evidence/test-lanes.json").read_text(encoding="utf-8"))["families"]
-    assert policy["families"] == expected
+    expected = [
+        "219-full-corpus-members",
+        "218-full-profiler",
+        "089-real-corpus",
+        "102-real-corpus",
+        "133-real-corpus-parity",
+        "container-real-images",
+    ]
+    assert [family["id"] for family in policy["families"]] == expected
+    assert all("extended_regression" in family["markers"] for family in policy["families"])
