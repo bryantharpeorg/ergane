@@ -5,7 +5,7 @@
 Target repository: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean`.
 Specs root: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean/specs`.
 Approved protected planning source: this directory. The inspected accepted buildout is
-`c7d7ff2221a046b36f602c7edff5796fd61dcdd1`. Recheck the exact target before any
+`f0ced9ac75849e321080733bd23fad09b325c707`. Recheck the exact target before any
 approved dispatch; do not use the dirty primary Operator checkout as a target.
 `ergane.yaml` retains unfiltered `uv run pytest -q`, the 1800-second local gate
 deadline, the declared constitution and output-first
@@ -77,20 +77,56 @@ shadow bytes, dependency order, disabled opt-in, pins, deadlines, permissions
 and the four-worker envelope. Run a passing unmutated workflow first, then
 prove each original negative mutation rejects its specific changed binding;
 negative tests passing because an unrelated old base assertion fails is not
-valid evidence. This one extra test-file allowance requires operator feedback
-because the earlier approved write list excluded other test writes. The
-private proposal is preparation until that feedback is recorded.
+valid evidence. The user approved this one extra test-file allowance on
+2026-10-01; the exact grant is
+`/home/admin/ergane-ops/0.7/230-existing220-test-allowance-approval-20261001.json`.
+Keep that allowance limited to the required-job tuple and route mutation locators;
+all assertions and shadow guards remain binding.
 
 Fresh reconstruction must preserve the returned behavior that independently
 passed, correct both contradiction failures, and carry these requirements into
 all committed controls. The immutable private return projection is evidence,
 not an accepted/public factory source commit. Never use it as the dispatch base.
 
+The second actual implementation, full GLM5.3 run
+`01a0f5a3-9b73-7586-805e-3c7b55cc136c`, is also unaccepted. Its immutable return
+and frozen independent review are in
+`/home/admin/ergane-ops/0.7/230-recovery-proposal-20260930/returned-review-01a0f5a3/`.
+The native/push contradictions now reject correctly and all 23 original220
+controls pass. However, only 26 of 27 independent real-route cases pass:
+`missing-checkout-input` removes the actual option/value pair and the CLI exits2
+in argparse before running the full fallback or writing a report. This violates
+the unchanged US1-S2/FR-002 missing-proof requirement and FR-004/FR-005 evidence
+contracts; it is a bounded correction inside T001/T003/T005/T006.
+The Operator requested supported kill; exact terminal and formal gate evidence
+must be reconciled separately before redispatch. No local review is acceptance.
+
+The returned test renderer replaced a missing option with `--checked-out=`.
+That supplies an empty argument and never exercises an absent option. The real
+workflow also left the checkout expression unquoted, so an empty Actions output
+leaves a flag without a value. Both input forms require conservative full tests,
+their exact child status, and the route report. Preserve the other26 passing
+independent behaviors, current full stream forwarding and all220 guards.
+The preserved return is private evidence, never an accepted dispatch base.
+
 ## US1 implementation
 
 Add one explicit router input for the checkout step's exact commit. Bind it
 from `${{ steps.checkout.outputs.commit }}` in the actual required route
-command, keeping checkout id and existing full-history setup. For PR events
+command, keeping checkout id and existing full-history setup. Absence of the
+checkout option must reach the conservative identity/fallback boundary rather
+than argparse's required-option failure; use an optional empty/default input.
+Quote the actual checkout expression so an empty workflow output remains one
+empty argument. Preserve the workflow's exact declared input, not a guessed SHA.
+Render the actual committed command faithfully with shell-aware argument parsing
+(for example `shlex.split`) in the existing229 and new230 real-CLI helpers.
+Do not rewrite missing input to an equals-form option, strip quote characters
+with plain `.split()`, or fabricate a value. Independently test both a truly
+omitted option/value pair and the actual workflow rendered with empty checkout
+output. Both must run literal full pytest, preserve child failure/status and
+write the report. Precisely align the quoted command expectation in185/220/229;
+the already approved tuple allowance covers this exact binding, not other guards.
+For PR events
 with missing/null merge metadata, require all of: exact 40-character available
 base/source/input commit objects; actual HEAD equals the supplied commit; clean
 worktree and tree; distinct source and tested merge; exactly two parents in the
@@ -175,6 +211,7 @@ Operator does not run an extra unfiltered suite.
 
 ## Named traps
 
+- **Missing arguments must reach fallback**: an absent checkout option and an empty checkout output rendered from the real workflow are different inputs. Argparse must not bypass full tests/report for missing proof. Quote the workflow expression, parse its rendered command faithfully, and commit both real CLI cases; a helper that manufactures `--checked-out=` hides the observed defect.
 - **Missing metadata is not proof by itself**: absent/null merge metadata only permits the exception when the separately supplied exact tested commit has complete independent Git proof. Wrong/missing proof still requires full tests.
 - **Source and checkout have different domains**: preserve distinct PR source/synthetic merge and legitimate equal-value merge-group/push fields. Equality cannot hide argument/variable substitution.
 - **Failure must survive a report step**: a child failure remains failure, upload is always-run evidence only, and no `|| true`, continue-on-error, absent route or skipped integrity can create approval.
@@ -188,7 +225,7 @@ Operator does not run an extra unfiltered suite.
 
 ```yaml
 version: 1
-reviewed_revision: c7d7ff2221a046b36f602c7edff5796fd61dcdd1
+reviewed_revision: f0ced9ac75849e321080733bd23fad09b325c707
 stories:
   US1:
     tests:
