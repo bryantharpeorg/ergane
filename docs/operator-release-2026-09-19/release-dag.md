@@ -1,3 +1,31 @@
+# Ergane0.7 required-CI230 attestation and228 readiness
+
+At exact protected `28521150c49cb972957a25217196b0b62f58fb14`,230-US1 has factory/full gate,judge,required
+head/native,protected-tree and actual hosted route-report proof. This approved
+planning union retains all43 predecessor stories and adds exactly230-US1:
+16specs/44stories/174scenarios/266tasks,36accepted and8remaining.230 is attested;
+228's approved1story/5scenarios/8tasks and implementation scope are unchanged.
+
+The user requires230 before228 implementation.228 now records that whole-epic
+prerequisite and current target/anchors;221 already requires228. Measured hosted
+test-speed work follows228,then the separately approved231 clock repair unless
+demonstrated urgency.222 still requires complete final regression and all owning
+callers. RequiredCI identity proof does not pass221's900s/0.70/1.20 thresholds.
+
+All16 library validators and44 task-aware fingerprints/graphs are reconciled;
+all43 predecessor criteria/tasks remain unchanged. All12complete/remaining
+schedule audits pass:2×2 models have25full and
+6remaining rounds. Equal-duration models are not ETAs or
+dispatch permission. The exact protected planning router's release reconciliation
+passes locally without runtime pytest. Review: `/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/review.json`.
+
+Fresh protected planning adoption,empty-floor worker readiness and normal
+derivation precede approved228 dispatch. The full original Operator goal,prior
+scope/admission/deferred history and all authority boundaries remain preserved.
+Activation,real pilot,retention,promotion,tags and publication remain separate.
+
+## Historical admission records — retained
+
 # Ergane0.7 approved228 routing adoption and227 attestation
 
 ## Current adoption — September30
