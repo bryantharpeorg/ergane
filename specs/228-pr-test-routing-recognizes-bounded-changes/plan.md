@@ -2,10 +2,10 @@
 
 ## Declared roots and current source
 
-Private refinement root: `/home/admin/ergane-ops/0.7/worktrees/230-attestation-228-ready-28521150`.
+Private refinement root: `/home/admin/ergane-ops/0.7/228-v41-retry-refinement-523b85b-20261001`.
 Factory target: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean`.
 Specs root for actual factory derivation: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean/specs`.
-This planning refinement was reviewed against accepted `28521150c49cb972957a25217196b0b62f58fb14`. 230 is protected and independently verified. Normal protection of this
+This planning refinement was reviewed against accepted `b53a6fc5e792ab7a2b1469a24e648fe5c53bf8cf`. 230 is protected and independently verified. Normal protection of this
 planning metadata precedes fresh derivation; verify the final accepted base,
 cited symbols and input digests again before dispatch.
 Preserve the unrelated original target and its unknown persona modification.
@@ -51,6 +51,33 @@ actual source/full pipeline/head/native/protected evidence is proven. Preserve
 all43 prior selected identities, all landed fingerprints/tasks and the recorded
 deferred selection/history. Planning counts, booleans and local fixtures cannot
 prove221's hosted thresholds or authorize its pilot.
+
+## Retained factory return and fresh recovery
+
+**Trap — preserve the reviewed return while rebuilding a fresh base.** The
+stopped factory run retained generated source
+`f00f4cf184752b32a1bc6183d1db5ab833de5cca`, tree
+`9f5f569421b2b7222a2e50c5a5b61bf5ad514ba6`. Its five declared output files
+passed the independent routing matrix, inventory controls, local full gate and
+current PR738 head checks. Its judge was unavailable, so these are historical
+observations and grant no acceptance or verification reuse for the new run.
+Read the retained source through git objects before rebuilding; reuse its
+five scoped outputs where compatible with the fresh accepted base. The
+implementer owns that restoration and its current evidence. Preserve the
+fresh base's persona configuration, this refined plan and every unchanged
+existing owner. Never restore the entire old tree or copy its old persona file.
+Do not repair the separate scorer catalog or proc-read test races in this story.
+
+A supported node reset may archive the old worktree and pin. The saved object
+and private bundle preserve the generated return; do not fabricate a sidecar
+or assume ensure() rebases a still-current recorded pin. The Operator must
+finish protected configuration adoption, prove an empty floor, and refresh to
+the exact accepted worker before fresh derivation and preflight. The user
+approved the existing DeepSeek V4.1 Flash judge for one next228 run only, after
+a real known-bad canary passed. Its normal gate, input ceilings, independent
+model families and null fallback remain intact; Kimi restoration precedes221.
+No old gate/judge row, canary finding or green PR head substitutes for this
+run's actual available judge and native/protected landing evidence.
 
 ## US1: bounded routing amendment
 
@@ -160,7 +187,7 @@ executed by this review. Structural PASS cannot claim those capabilities.
 
 ```yaml
 version: 1
-reviewed_revision: 28521150c49cb972957a25217196b0b62f58fb14
+reviewed_revision: b53a6fc5e792ab7a2b1469a24e648fe5c53bf8cf
 stories:
   US1:
     tests:
