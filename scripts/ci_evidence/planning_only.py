@@ -35,6 +35,10 @@ def _run(arguments: Sequence[str], *, cwd: Path) -> subprocess.CompletedProcess[
     return subprocess.run(arguments, cwd=cwd, text=True, capture_output=True, check=False)
 
 
+def _run_inherit(arguments: Sequence[str], *, cwd: Path) -> subprocess.CompletedProcess[str | None]:
+    return subprocess.run(arguments, cwd=cwd, text=True, check=False)
+
+
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -54,6 +58,7 @@ def _event_identity(
     event_name: str,
     event_data: Mapping[str, Any],
     repo_root: Path,
+    checked_out_input: str,
 ) -> dict[str, str]:
     SHA_RE = re.compile(r"^[0-9a-f]{40}$")
     try:
@@ -61,23 +66,37 @@ def _event_identity(
             pull_request = event_data["pull_request"]
             base = pull_request["base"]["sha"]
             source = pull_request["head"]["sha"]
-            tested = pull_request["merge_commit_sha"]
+            event_tested = pull_request.get("merge_commit_sha")
         elif event_name == "merge_group":
             merge_group = event_data["merge_group"]
             base = merge_group["base_sha"]
-            tested = source = merge_group["head_sha"]
+            event_tested = source = merge_group["head_sha"]
         elif event_name == "push":
             base = event_data["before"]
-            tested = source = event_data["after"]
+            event_tested = source = event_data["after"]
         else:
             raise ValueError(f"unsupported CI event {event_name}")
     except (KeyError, TypeError) as error:
         raise ValueError(f"event shape is not exact for {event_name}: {error}") from error
-    identities = (base, source, tested)
-    if not all(isinstance(value, str) for value in identities):
+    identities = (base, source, event_tested)
+    if not all(isinstance(value, str) for value in identities if value is not None):
         raise ValueError("event identity requires exact SHA strings")
-    if any(not SHA_RE.match(value) for value in identities):
+    if any(not SHA_RE.match(value) for value in identities if value is not None):
         raise ValueError("event identity requires 40-character commit SHAs")
+    if not isinstance(checked_out_input, str) or not SHA_RE.match(checked_out_input):
+        raise ValueError("checked-out identity requires an exact 40-character commit SHA")
+    if event_tested is None:
+        if event_name != "pull_request":
+            raise ValueError(f"event identity requires a tested commit for {event_name}")
+        tested = checked_out_input
+    else:
+        if checked_out_input != event_tested:
+            raise ValueError(
+                "checked-out input "
+                f"{checked_out_input} contradicts tested commit {event_tested}"
+            )
+        tested = event_tested
+    identities = (base, source, tested)
     if len({base, tested}) != 2:
         raise ValueError("event base and tested commits must be distinct")
     for value in identities:
@@ -118,10 +137,14 @@ def _assert_merge_parents(
     require_min_two_parents: bool = False,
 ) -> None:
     parents = _git(repo_root, "rev-list", "--parents", "-n1", tested).split()
+    if require_source:
+        if len(parents) != 3:
+            raise ValueError("tested merge must have exactly two parents")
+        if parents[1:] != [base, source]:
+            raise ValueError("tested merge does not declare exact base/source parent order")
+        return
     if base not in parents:
         raise ValueError("tested merge does not declare the base parent")
-    if require_source and (source is None or source not in parents):
-        raise ValueError("PR source is not the declared parent of tested merge")
     if require_min_two_parents and len(parents) < 2:
         raise ValueError("native merge-group head is not a synthetic merge")
 
@@ -187,6 +210,7 @@ def _changed_paths_for_event(
     event_name: str,
     event_file: Path,
     repo_root: Path,
+    checked_out: str,
 ) -> tuple[dict[str, str], list[str]]:
     try:
         event_data = json.loads(event_file.read_text(encoding="utf-8"))
@@ -205,7 +229,7 @@ def _changed_paths_for_event(
         raise ValueError("event payload does not include before/after")
     elif event_name in ("pull_request", "merge_group") and key not in event_data:
         raise ValueError(f"event payload does not include {key}")
-    identity = _event_identity(event_name, event_data, repo_root)
+    identity = _event_identity(event_name, event_data, repo_root, checked_out)
     try:
         paths = _changed_paths(repo_root, identity["base"], identity["tested"])
     except RuntimeError as error:
@@ -847,7 +871,7 @@ def _fallback_check(
 ) -> int:
     argv = list(_fallback_command())
     start = time.monotonic()
-    child = _run(argv, cwd=repo_root)
+    child = _run_inherit(argv, cwd=repo_root)
     duration = time.monotonic() - start
     report: dict[str, Any] = {
         "route": "full_pytest",
@@ -944,6 +968,7 @@ def _route_with_identity(
     event_name: str,
     event_file: Path,
     repo_root: Path,
+    checked_out: str,
     report_path: Path,
 ) -> int:
     report: dict[str, Any] = {
@@ -961,6 +986,7 @@ def _route_with_identity(
             event_name,
             event_file,
             repo_root,
+            checked_out,
         )
     except _RouteIdentityFailure as error:
         report["reason"] = f"identity unavailable: {error}"
@@ -1052,12 +1078,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--event-name", required=True)
     parser.add_argument("--event-file", required=True, type=Path)
     parser.add_argument("--repo-root", type=Path, default=Path("."))
+    parser.add_argument("--checked-out", required=True)
     parser.add_argument("--report", required=True)
     args = parser.parse_args(argv)
     return _route_with_identity(
         event_name=args.event_name,
         event_file=args.event_file,
         repo_root=args.repo_root.resolve(),
+        checked_out=args.checked_out,
         report_path=args.report,
     )
 

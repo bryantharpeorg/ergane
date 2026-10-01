@@ -59,15 +59,26 @@ directory. Renames/deletions, executable or type changes, mode changes,
 symlinks, unknown paths, code, tests, helpers, standards, manifest, lock or
 configuration file selects—the literal, unfiltered `uv run pytest -q` fallback.
 
-The router binds the event's explicit base/source/tested identities to the checked
-checkout, requiring full Git history so the base remains available, and reads a
-complete NUL-delimited Git diff; no diff or no identity permits no exception.
+The router receives the checkout step's exact commit as an explicit input. A PR
+with absent or null merge metadata may use planning checks only when that input,
+the actual clean checkout/tree, the complete base/source/tested commit objects and
+the ordered two-parent base/source merge proof all agree. A present merge SHA,
+native merge-group head and protected-push head must agree with the same input;
+contradictions and uncertain identity retain the unchanged fallback. The router
+reads a complete NUL-delimited Git diff; no diff or no identity permits no
+exception.
 Before routing, the required workflow executes its bounded 229 integrity phase.
 Planning content uses the supported validator, task-aware derivation, content
 fingerprints, corpus/release reconciliation, cross-epic dependency and graph-edge
 comparison, and schedule projections. A required control missing content, hash,
 count, dependency, landed-story identity or schedule ordering and failing full
 `pytest` runs fails `test`, never circularly passes through a green fallback.
-Evidence records the event, commits, complete changed paths, selected checks,
-child exit status and observed duration without an avoided-time claim. The shadow
-workflow remains optional and disabled.
+The fallback remains literal `uv run pytest -q`; it forwards the child's normal
+stdout/stderr and preserves its exact status. Evidence records the event,
+commits, complete changed paths, selected checks, child exit status and observed
+duration without raw events, environment values or an avoided-time claim. An
+always-run pinned upload preserves that machine-readable report for successful and
+failed routes under a run/attempt/job-specific name for seven days, and missing
+evidence fails the required job. The shadow workflow remains optional and
+disabled; local fixtures do not establish hosted route qualification or a later
+pilot threshold.

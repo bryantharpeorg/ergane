@@ -251,9 +251,12 @@ def _event_file(path: Path, shape: str, fixture: Fixture) -> Path:
 
 def _command_for(tmp_path: Path, fixture: Fixture, event_name: str, event_file: Path) -> list[str]:
     document = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    step = document["jobs"]["test"]["steps"][-1]
+    step = next(step for step in document["jobs"]["test"]["steps"] if step.get("id") == "route")
     rendered = step["run"].replace("${{ github.event_name }}", event_name)
     rendered = rendered.replace("${{ github.event_path }}", str(event_file))
+    rendered = rendered.replace(
+        "${{ steps.checkout.outputs.commit }}", fixture.tested
+    )
     argv = rendered.split()
     assert argv[-4:] == ["--repo-root", ".", "--report", "planning-only-route.json"], argv
     argv[-1] = str(tmp_path / "report.json")
@@ -312,9 +315,10 @@ def test_required_sources_one_always_existent_route_command(tmp_path: Path) -> N
     job = document["jobs"]["test"]
     assert "if" not in job
     assert job["timeout-minutes"] == 60
-    command = job["steps"][-1]["run"]
+    command = next(step for step in job["steps"] if step.get("id") == "route")["run"]
     assert "scripts/ci_evidence/planning_only.py" in command
     assert "repo-root ." in command and "report planning-only-route.json" in command
+    assert "--checked-out ${{ steps.checkout.outputs.commit }}" in command
 
 
 @pytest.mark.parametrize("event_name", ["pull_request", "merge_group", "push"])

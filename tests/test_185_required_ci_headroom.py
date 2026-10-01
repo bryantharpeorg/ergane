@@ -13,9 +13,11 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
 SHADOW_JOBS = ("serial-control", "collect", "partition", "shadow-result")
+UPLOAD_SHA = "ea165f8d65b6e75b540449e92b4886f43607fa02"
 ROUTE_COMMAND = (
     "uv run python scripts/ci_evidence/planning_only.py "
     "--event-name ${{ github.event_name }} --event-file ${{ github.event_path }} "
+    "--checked-out ${{ steps.checkout.outputs.commit }} "
     "--repo-root . --report planning-only-route.json"
 )
 
@@ -47,27 +49,59 @@ def _protected_workflow_surface(workflow: dict[str, Any]) -> None:
     assert triggers["merge_group"] is None
     assert triggers["push"] == {"branches": ["ergane-buildout", "main"]}
     steps = job.get("steps")
-    assert isinstance(steps, list) and len(steps) == 5, "locked setup and route command"
+    assert isinstance(steps, list), "locked setup, route and evidence upload"
     checkout = next(step for step in steps if step.get("id") == "checkout")
     assert checkout.get("with", {}).get("fetch-depth") == 0, (
         "checkout must fetch complete event identities"
     )
-    integrity = next(step for step in steps if step.get("id") == "integrity")
+    integrity = next(
+        (step for step in steps if step.get("id") == "integrity"), None
+    )
+    assert integrity is not None, (
+        "required integrity phase cannot be missing, masked, or replaced"
+    )
     assert integrity.get("run") == (
         "uv run pytest -q tests/test_229_planning_only_ci.py"
     ), "required integrity phase cannot be missing, masked, or replaced"
-    route_step = steps[-1]
+    route_step = next((step for step in steps if step.get("id") == "route"), None)
+    assert route_step is not None, "required route step exists"
     assert route_step.get("id") == "route", "required route step exists"
     assert route_step.get("if") is None, "required route step cannot be skipped"
     assert route_step.get("continue-on-error") is not True, "exit masking refused"
     assert route_step.get("run") == ROUTE_COMMAND, "exact two-route command"
+    upload_step = next(
+        (step for step in steps if step.get("id") == "route-evidence"), None
+    )
+    assert upload_step is not None, "required route evidence upload exists"
+    assert len(steps) == 6, "locked setup, route and evidence upload"
+    assert upload_step.get("if") == "always()", "route evidence upload must always run"
+    assert upload_step.get("uses") == f"actions/upload-artifact@{UPLOAD_SHA}", (
+        "route evidence upload action must remain pinned"
+    )
+    assert upload_step.get("with") == {
+        "name": "ergane-route-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+        "path": "planning-only-route.json",
+        "retention-days": 7,
+        "if-no-files-found": "error",
+    }, "route evidence upload must be exact, durable, and fail on missing evidence"
     assert steps == [
         {"id": "checkout", "uses": "actions/checkout@v4", "with": {"fetch-depth": 0}},
         {"uses": "astral-sh/setup-uv@v5"},
         {"run": "uv sync --locked"},
         {"id": "integrity", "run": "uv run pytest -q tests/test_229_planning_only_ci.py"},
         {"id": "route", "run": ROUTE_COMMAND},
-    ]
+        {
+            "id": "route-evidence",
+            "if": "always()",
+            "uses": f"actions/upload-artifact@{UPLOAD_SHA}",
+            "with": {
+                "name": "ergane-route-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+                "path": "planning-only-route.json",
+                "retention-days": 7,
+                "if-no-files-found": "error",
+            },
+        },
+    ], "locked setup, route and evidence upload"
     assert "if" not in job, "job-level skip is prohibited"
     assert workflow.get("permissions") == {"contents": "read", "actions": "write"}, (
         "workflow permissions"
@@ -112,26 +146,38 @@ def test_policy_refuses_a_thirty_minute_controlled_workflow(tmp_path: Path) -> N
         ),
         (
             "step-skip",
-            lambda document: document["jobs"]["test"]["steps"][-1].update(
+            lambda document: next(
+                step for step in document["jobs"]["test"]["steps"] if step.get("id") == "route"
+            ).update(
                 {"if": "false"}
             ),
             "required route step cannot be skipped",
         ),
         (
             "route-missing",
-            lambda document: document["jobs"]["test"]["steps"].pop(),
-            "locked setup and route command",
+            lambda document: document["jobs"]["test"]["steps"].pop(
+                next(
+                    index
+                    for index, step in enumerate(document["jobs"]["test"]["steps"])
+                    if step.get("id") == "route"
+                )
+            ),
+            "required route step exists",
         ),
         (
             "command-replaced",
-            lambda document: document["jobs"]["test"]["steps"][-1].update(
+            lambda document: next(
+                step for step in document["jobs"]["test"]["steps"] if step.get("id") == "route"
+            ).update(
                 {"run": "uv run pytest -q"}
             ),
             "exact two-route command",
         ),
         (
             "exit-masked",
-            lambda document: document["jobs"]["test"]["steps"][-1].update(
+            lambda document: next(
+                step for step in document["jobs"]["test"]["steps"] if step.get("id") == "route"
+            ).update(
                 {"run": ROUTE_COMMAND + " || true"}
             ),
             "exact two-route command",
@@ -139,12 +185,12 @@ def test_policy_refuses_a_thirty_minute_controlled_workflow(tmp_path: Path) -> N
         (
             "lock-removed",
             lambda document: document["jobs"]["test"]["steps"].pop(2),
-            "locked setup and route command",
+            "locked setup, route and evidence upload",
         ),
         (
             "integrity-missing",
             lambda document: document["jobs"]["test"]["steps"].pop(3),
-            "locked setup and route command",
+            "required integrity phase cannot be missing, masked, or replaced",
         ),
         (
             "integrity-masked",
