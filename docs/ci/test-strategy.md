@@ -60,14 +60,25 @@ symlinks, unknown paths, code, tests, helpers, standards, manifest, lock or
 configuration file selects—the literal, unfiltered `uv run pytest -q` fallback.
 
 The router binds the event's explicit base/source/tested identities to the checked
-checkout, requiring full Git history so the base remains available, and reads a
-complete NUL-delimited Git diff; no diff or no identity permits no exception.
+checkout's exact `${{ steps.checkout.outputs.commit }}` SHA, requiring full Git
+history so the base remains available, and reads a complete NUL-delimited Git
+diff. For an opened PR with missing or null merge metadata, the supplied checkout
+must be an available commit, match actual HEAD, have a clean worktree/tree, be
+distinct from source, and have exactly two parents in base-then-source order.
+A present merge SHA must agree with the supplied checkout and actual HEAD. Any
+missing, malformed, stale, contradictory, dirty, unavailable or incomplete proof
+retains the full fallback. No diff or no identity permits no exception.
 Before routing, the required workflow executes its bounded 229 integrity phase.
 Planning content uses the supported validator, task-aware derivation, content
 fingerprints, corpus/release reconciliation, cross-epic dependency and graph-edge
 comparison, and schedule projections. A required control missing content, hash,
 count, dependency, landed-story identity or schedule ordering and failing full
-`pytest` runs fails `test`, never circularly passes through a green fallback.
+`pytest` runs fails `test`, never circularly passes through a green fallback. The
+fallback forwards the child's stdout/stderr through normal process streams and
+preserves its literal command and exit status. The required job always uploads
+the machine-readable route report with run/attempt/job-specific naming and
+seven-day retention; a missing report or upload error cannot mask failure.
 Evidence records the event, commits, complete changed paths, selected checks,
-child exit status and observed duration without an avoided-time claim. The shadow
-workflow remains optional and disabled.
+child exit status and observed duration without dumping environment values, raw
+event payloads or an avoided-time claim. The shadow workflow remains optional
+and disabled.

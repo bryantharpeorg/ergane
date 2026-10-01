@@ -54,14 +54,28 @@ def _event_identity(
     event_name: str,
     event_data: Mapping[str, Any],
     repo_root: Path,
+    tested_input: str | None,
 ) -> dict[str, str]:
     SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+    if not isinstance(tested_input, str) or not SHA_RE.match(tested_input):
+        raise ValueError("tested checkout input requires a 40-character commit SHA")
+    if _run(
+        ["git", "-C", str(repo_root), "cat-file", "-e", f"{tested_input}^{{commit}}"],
+        cwd=repo_root,
+    ).returncode:
+        raise ValueError("tested checkout input references an unavailable commit")
     try:
         if event_name == "pull_request":
             pull_request = event_data["pull_request"]
             base = pull_request["base"]["sha"]
             source = pull_request["head"]["sha"]
-            tested = pull_request["merge_commit_sha"]
+            event_merge = pull_request.get("merge_commit_sha")
+            if event_merge is not None:
+                if not isinstance(event_merge, str) or not SHA_RE.match(event_merge):
+                    raise ValueError("PR merge metadata requires a 40-character SHA")
+                if event_merge != tested_input:
+                    raise ValueError("PR merge metadata contradicts checkout input")
+            tested = tested_input
         elif event_name == "merge_group":
             merge_group = event_data["merge_group"]
             base = merge_group["base_sha"]
@@ -94,7 +108,14 @@ def _event_identity(
     if event_name == "pull_request":
         if source == tested:
             raise ValueError("PR source equals synthetic tested merge")
-        _assert_merge_parents(repo_root, tested, source, base, require_source=True)
+        _assert_merge_parents(
+            repo_root,
+            tested,
+            source,
+            base,
+            require_source=True,
+            require_ordered_two_parents=True,
+        )
     elif event_name == "push":
         _assert_merge_parents(repo_root, tested, None, base)
     elif event_name == "merge_group":
@@ -116,6 +137,7 @@ def _assert_merge_parents(
     base: str,
     require_source: bool = False,
     require_min_two_parents: bool = False,
+    require_ordered_two_parents: bool = False,
 ) -> None:
     parents = _git(repo_root, "rev-list", "--parents", "-n1", tested).split()
     if base not in parents:
@@ -124,6 +146,8 @@ def _assert_merge_parents(
         raise ValueError("PR source is not the declared parent of tested merge")
     if require_min_two_parents and len(parents) < 2:
         raise ValueError("native merge-group head is not a synthetic merge")
+    if require_ordered_two_parents and parents[1:] != [base, source]:
+        raise ValueError("PR tested merge parents are not ordered base then source")
 
 
 def _changed_paths(repo_root: Path, base: str, tested: str) -> list[str]:
@@ -187,6 +211,7 @@ def _changed_paths_for_event(
     event_name: str,
     event_file: Path,
     repo_root: Path,
+    tested_commit: str | None,
 ) -> tuple[dict[str, str], list[str]]:
     try:
         event_data = json.loads(event_file.read_text(encoding="utf-8"))
@@ -205,7 +230,7 @@ def _changed_paths_for_event(
         raise ValueError("event payload does not include before/after")
     elif event_name in ("pull_request", "merge_group") and key not in event_data:
         raise ValueError(f"event payload does not include {key}")
-    identity = _event_identity(event_name, event_data, repo_root)
+    identity = _event_identity(event_name, event_data, repo_root, tested_commit)
     try:
         paths = _changed_paths(repo_root, identity["base"], identity["tested"])
     except RuntimeError as error:
@@ -836,6 +861,10 @@ def _fallback_command() -> list[str]:
     return ["uv", "run", "pytest", "-q"]
 
 
+def _fallback_run(argv: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(argv, cwd=cwd, text=True, check=False)
+
+
 def _fallback_check(
     repo_root: Path,
     *,
@@ -847,7 +876,7 @@ def _fallback_check(
 ) -> int:
     argv = list(_fallback_command())
     start = time.monotonic()
-    child = _run(argv, cwd=repo_root)
+    child = _fallback_run(argv, repo_root)
     duration = time.monotonic() - start
     report: dict[str, Any] = {
         "route": "full_pytest",
@@ -945,6 +974,7 @@ def _route_with_identity(
     event_file: Path,
     repo_root: Path,
     report_path: Path,
+    tested_commit: str | None = None,
 ) -> int:
     report: dict[str, Any] = {
         "route": "unknown",
@@ -961,6 +991,7 @@ def _route_with_identity(
             event_name,
             event_file,
             repo_root,
+            tested_commit,
         )
     except _RouteIdentityFailure as error:
         report["reason"] = f"identity unavailable: {error}"
@@ -1051,6 +1082,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="required CI planning-only route")
     parser.add_argument("--event-name", required=True)
     parser.add_argument("--event-file", required=True, type=Path)
+    parser.add_argument("--tested-commit")
     parser.add_argument("--repo-root", type=Path, default=Path("."))
     parser.add_argument("--report", required=True)
     args = parser.parse_args(argv)
@@ -1059,6 +1091,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         event_file=args.event_file,
         repo_root=args.repo_root.resolve(),
         report_path=args.report,
+        tested_commit=args.tested_commit,
     )
 
 
