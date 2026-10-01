@@ -62,6 +62,13 @@ configuration file selects—the literal, unfiltered `uv run pytest -q` fallback
 The router binds the event's explicit base/source/tested identities to the checked
 checkout, requiring full Git history so the base remains available, and reads a
 complete NUL-delimited Git diff; no diff or no identity permits no exception.
+For opened PRs whose event omits or nulls `merge_commit_sha`, the router accepts the
+exception only when the workflow supplies the exact checkout commit, that commit and
+its base/source are available, actual HEAD and the worktree/tree match, and the tested
+merge has exactly the declared base then source parents. A present merge SHA and every
+native merge-group/push identity must agree with the supplied checkout. Missing,
+stale, malformed, contradictory, dirty, untracked, wrong-parent or source-substituted
+proof retains the unchanged literal `uv run pytest -q` fallback and its reason.
 Before routing, the required workflow executes its bounded 229 integrity phase.
 Planning content uses the supported validator, task-aware derivation, content
 fingerprints, corpus/release reconciliation, cross-epic dependency and graph-edge
@@ -70,4 +77,8 @@ count, dependency, landed-story identity or schedule ordering and failing full
 `pytest` runs fails `test`, never circularly passes through a green fallback.
 Evidence records the event, commits, complete changed paths, selected checks,
 child exit status and observed duration without an avoided-time claim. The shadow
-workflow remains optional and disabled.
+workflow remains optional and disabled. The required route's stdout and stderr forward
+the fallback child's real output without changing its status, and an always-run pinned
+upload preserves the machine-readable route report for successful and failed routes with
+seven-day retention. A missing report or upload failure cannot turn a failed test into
+success, and this local evidence is not a claim about a hosted failure or qualification.

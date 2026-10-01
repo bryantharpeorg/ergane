@@ -45,7 +45,7 @@ def _required_job(workflow: dict[str, Any]) -> dict[str, Any]:
         "protected deadline must not be omitted or shortened"
     )
     steps = job.get("steps")
-    assert isinstance(steps, list) and len(steps) == 5, "locked setup and route command"
+    assert isinstance(steps, list) and len(steps) == 6, "locked setup, route and report upload"
     assert steps == [
         {"id": "checkout", "uses": "actions/checkout@v4", "with": {"fetch-depth": 0}},
         {"uses": "astral-sh/setup-uv@v5"},
@@ -55,7 +55,22 @@ def _required_job(workflow: dict[str, Any]) -> dict[str, Any]:
             "id": "route",
             "run": "uv run python scripts/ci_evidence/planning_only.py "
             "--event-name ${{ github.event_name }} --event-file ${{ github.event_path }} "
+            '--checked-out "${{ steps.checkout.outputs.commit }}" '
             "--repo-root . --report planning-only-route.json",
+        },
+        {
+            "id": "upload-route-report",
+            "if": "always()",
+            "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+            "with": {
+                "name": (
+                    "ergane-230-route-"
+                    "${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}"
+                ),
+                "path": "planning-only-route.json",
+                "retention-days": 7,
+                "if-no-files-found": "error",
+            },
         },
     ]
     triggers = workflow.get("on", workflow.get(True))
@@ -283,17 +298,29 @@ def test_shadow_dag_keeps_one_four_worker_envelope() -> None:
         ),
         (
             "step-skip",
-            lambda document: document["jobs"]["test"]["steps"][-1].update({"if": "false"}),
+            lambda document: next(
+                step
+                for step in document["jobs"]["test"]["steps"]
+                if step.get("id") == "route"
+            ).update({"if": "false"}),
         ),
         (
             "exit-masked",
-            lambda document: document["jobs"]["test"]["steps"][-1].update(
+            lambda document: next(
+                step
+                for step in document["jobs"]["test"]["steps"]
+                if step.get("id") == "route"
+            ).update(
                 {"run": "uv run pytest -q || true"}
             ),
         ),
         (
             "suite-command",
-            lambda document: document["jobs"]["test"]["steps"][-1].update(
+            lambda document: next(
+                step
+                for step in document["jobs"]["test"]["steps"]
+                if step.get("id") == "route"
+            ).update(
                 {"run": "uv run python scripts/ci_evidence/planning_only.py --event-name wrong --event-file event.json --repo-root ."}
             ),
         ),
