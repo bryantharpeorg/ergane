@@ -35,6 +35,10 @@ def _run(arguments: Sequence[str], *, cwd: Path) -> subprocess.CompletedProcess[
     return subprocess.run(arguments, cwd=cwd, text=True, capture_output=True, check=False)
 
 
+def _run_child(arguments: Sequence[str], *, cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(arguments, cwd=cwd, text=True, check=False)
+
+
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -54,47 +58,106 @@ def _event_identity(
     event_name: str,
     event_data: Mapping[str, Any],
     repo_root: Path,
+    checkout_input: str,
 ) -> dict[str, str]:
     SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+    identity = {
+        "event_name": event_name,
+        "base": "unknown",
+        "source": "unknown",
+        "tested": "unknown",
+        "checked_out": "unknown",
+        "checked_tree": "unknown",
+        "checkout_input": checkout_input,
+    }
     try:
         if event_name == "pull_request":
             pull_request = event_data["pull_request"]
             base = pull_request["base"]["sha"]
             source = pull_request["head"]["sha"]
-            tested = pull_request["merge_commit_sha"]
+            event_tested = pull_request.get("merge_commit_sha")
         elif event_name == "merge_group":
             merge_group = event_data["merge_group"]
             base = merge_group["base_sha"]
             tested = source = merge_group["head_sha"]
+            event_tested = tested
         elif event_name == "push":
             base = event_data["before"]
             tested = source = event_data["after"]
+            event_tested = tested
         else:
             raise ValueError(f"unsupported CI event {event_name}")
     except (KeyError, TypeError) as error:
         raise ValueError(f"event shape is not exact for {event_name}: {error}") from error
-    identities = (base, source, tested)
-    if not all(isinstance(value, str) for value in identities):
-        raise ValueError("event identity requires exact SHA strings")
-    if any(not SHA_RE.match(value) for value in identities):
-        raise ValueError("event identity requires 40-character commit SHAs")
-    if len({base, tested}) != 2:
-        raise ValueError("event base and tested commits must be distinct")
-    for value in identities:
-        if _run(["git", "-C", str(repo_root), "cat-file", "-e", f"{value}^{{commit}}"], cwd=repo_root).returncode:
-            raise ValueError("event identity references an unavailable commit")
+
+    def refuse(message: str, **available: str) -> None:
+        raise _RouteIdentityFailure(message, identity={**identity, **available})
+
+    def exact_commit(value: Any, label: str) -> str:
+        if not isinstance(value, str) or not SHA_RE.match(value):
+            refuse(f"{label} requires an exact 40-character commit SHA")
+        assert isinstance(value, str)
+        return value
+
+    def available_commit(value: str, label: str) -> None:
+        if _run(
+            ["git", "-C", str(repo_root), "cat-file", "-e", f"{value}^{{commit}}"],
+            cwd=repo_root,
+        ).returncode:
+            refuse(f"{label} references an unavailable commit")
+
+    base = exact_commit(base, "event base commit")
+    source = exact_commit(source, "event source commit")
+    identity.update({"base": base, "source": source})
     checked_out = _git(repo_root, "rev-parse", "HEAD").strip()
     checked_tree = _git(repo_root, "rev-parse", "HEAD^{tree}").strip()
-    if checked_out != tested:
-        raise ValueError(
-            f"checked-out commit {checked_out} does not equal tested commit {tested}"
-        )
-    if _git(repo_root, "status", "--porcelain=v1", "--untracked-files=normal").strip():
-        raise ValueError("checked-out worktree is dirty or has untracked input")
+    identity.update({"checked_out": checked_out, "checked_tree": checked_tree})
+    available_commit(base, "event base commit")
+    available_commit(source, "event source commit")
+
+    checkout_input = exact_commit(checkout_input, "checked-out input")
+    identity["checkout_input"] = checkout_input
+    available_commit(checkout_input, "checked-out input")
+
     if event_name == "pull_request":
-        if source == tested:
-            raise ValueError("PR source equals synthetic tested merge")
-        _assert_merge_parents(repo_root, tested, source, base, require_source=True)
+        if event_tested is None:
+            tested = checkout_input
+        else:
+            tested = exact_commit(event_tested, "event merge commit")
+            identity["tested"] = tested
+            available_commit(tested, "event merge commit")
+            if checkout_input != tested:
+                refuse("checked-out input contradicts the event merge commit")
+    else:
+        tested = exact_commit(event_tested, "event tested commit")
+        identity["tested"] = tested
+        available_commit(tested, "event tested commit")
+        if checkout_input != tested:
+            refuse("checked-out input contradicts the event tested commit")
+
+    identity["tested"] = tested
+    if len({base, tested}) != 2:
+        refuse("event base and tested commits must be distinct")
+    if event_name == "pull_request" and source == tested:
+        refuse("PR source equals synthetic tested merge")
+
+    if checked_out != checkout_input:
+        refuse("actual Git HEAD contradicts the checked-out input")
+    if _git(repo_root, "status", "--porcelain=v1", "--untracked-files=normal").strip():
+        refuse("checked-out worktree is dirty or has untracked input")
+
+    if event_name == "pull_request":
+        try:
+            _assert_merge_parents(
+                repo_root,
+                tested,
+                source,
+                base,
+                require_source=True,
+                exact_parents=True,
+            )
+        except ValueError as error:
+            refuse(str(error))
     elif event_name == "push":
         _assert_merge_parents(repo_root, tested, None, base)
     elif event_name == "merge_group":
@@ -106,6 +169,7 @@ def _event_identity(
         "tested": tested,
         "checked_out": checked_out,
         "checked_tree": checked_tree,
+        "checkout_input": checkout_input,
     }
 
 
@@ -116,8 +180,11 @@ def _assert_merge_parents(
     base: str,
     require_source: bool = False,
     require_min_two_parents: bool = False,
+    exact_parents: bool = False,
 ) -> None:
     parents = _git(repo_root, "rev-list", "--parents", "-n1", tested).split()
+    if exact_parents and (len(parents) != 3 or parents[1:] != [base, source]):
+        raise ValueError("tested merge parents are not the exact ordered base/source pair")
     if base not in parents:
         raise ValueError("tested merge does not declare the base parent")
     if require_source and (source is None or source not in parents):
@@ -187,6 +254,7 @@ def _changed_paths_for_event(
     event_name: str,
     event_file: Path,
     repo_root: Path,
+    checkout_input: str,
 ) -> tuple[dict[str, str], list[str]]:
     try:
         event_data = json.loads(event_file.read_text(encoding="utf-8"))
@@ -205,7 +273,7 @@ def _changed_paths_for_event(
         raise ValueError("event payload does not include before/after")
     elif event_name in ("pull_request", "merge_group") and key not in event_data:
         raise ValueError(f"event payload does not include {key}")
-    identity = _event_identity(event_name, event_data, repo_root)
+    identity = _event_identity(event_name, event_data, repo_root, checkout_input)
     try:
         paths = _changed_paths(repo_root, identity["base"], identity["tested"])
     except RuntimeError as error:
@@ -847,7 +915,7 @@ def _fallback_check(
 ) -> int:
     argv = list(_fallback_command())
     start = time.monotonic()
-    child = _run(argv, cwd=repo_root)
+    child = _run_child(argv, cwd=repo_root)
     duration = time.monotonic() - start
     report: dict[str, Any] = {
         "route": "full_pytest",
@@ -868,6 +936,7 @@ def _fallback_check(
                 "source_commit": identity["source"],
                 "tested_commit": identity["tested"],
                 "checked_commit": identity["checked_out"],
+                "checkout_input": identity["checkout_input"],
                 "checked_tree": identity["checked_tree"],
                 "changed_paths": sorted(set(paths or [])),
                 "changed_paths_status": "available" if paths else "unavailable",
@@ -886,6 +955,7 @@ def _fallback_check(
                 "source_commit": "unknown",
                 "tested_commit": "unknown",
                 "checked_commit": checked_commit,
+                "checkout_input": "unknown",
                 "checked_tree": checked_tree,
                 "changed_paths": sorted(set(paths or [])),
                 "changed_paths_status": "unavailable",
@@ -921,6 +991,7 @@ def _planning_check(
         "source_commit": identity["source"],
         "tested_commit": identity["tested"],
         "checked_commit": identity["checked_out"],
+        "checkout_input": identity["checkout_input"],
         "checked_tree": identity["checked_tree"],
         "changed_paths": sorted(set(paths)),
         "executed_checks": executed_checks,
@@ -945,6 +1016,7 @@ def _route_with_identity(
     event_file: Path,
     repo_root: Path,
     report_path: Path,
+    checkout_input: str,
 ) -> int:
     report: dict[str, Any] = {
         "route": "unknown",
@@ -961,6 +1033,7 @@ def _route_with_identity(
             event_name,
             event_file,
             repo_root,
+            checkout_input,
         )
     except _RouteIdentityFailure as error:
         report["reason"] = f"identity unavailable: {error}"
@@ -1016,6 +1089,7 @@ def _route_with_identity(
             "source_commit": identity["source"],
             "tested_commit": identity["tested"],
             "checked_commit": identity["checked_out"],
+            "checkout_input": identity["checkout_input"],
             "changed_paths": sorted(set(paths)),
         }
     )
@@ -1052,6 +1126,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--event-name", required=True)
     parser.add_argument("--event-file", required=True, type=Path)
     parser.add_argument("--repo-root", type=Path, default=Path("."))
+    parser.add_argument("--checked-out", default="")
     parser.add_argument("--report", required=True)
     args = parser.parse_args(argv)
     return _route_with_identity(
@@ -1059,6 +1134,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         event_file=args.event_file,
         repo_root=args.repo_root.resolve(),
         report_path=args.report,
+        checkout_input=args.checked_out,
     )
 
 

@@ -31,8 +31,17 @@ jobs:
           uv run python scripts/ci_evidence/planning_only.py
           --event-name ${{ github.event_name }}
           --event-file ${{ github.event_path }}
+          --checked-out "${{ steps.checkout.outputs.commit }}"
           --repo-root .
           --report planning-only-route.json
+      - id: upload-route-report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ergane-230-route-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          path: planning-only-route.json
+          retention-days: 7
+          if-no-files-found: error
 
   serial-control:
     if: vars.CI_SHADOW_QUALIFICATION == 'enabled'

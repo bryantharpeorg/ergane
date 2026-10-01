@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -249,12 +250,24 @@ def _event_file(path: Path, shape: str, fixture: Fixture) -> Path:
     return output
 
 
-def _command_for(tmp_path: Path, fixture: Fixture, event_name: str, event_file: Path) -> list[str]:
+def _command_for(
+    tmp_path: Path,
+    fixture: Fixture,
+    event_name: str,
+    event_file: Path,
+    *,
+    checked_out: str | None = None,
+) -> list[str]:
     document = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    step = document["jobs"]["test"]["steps"][-1]
+    step = next(step for step in document["jobs"]["test"]["steps"] if step.get("id") == "route")
     rendered = step["run"].replace("${{ github.event_name }}", event_name)
     rendered = rendered.replace("${{ github.event_path }}", str(event_file))
-    argv = rendered.split()
+    rendered = rendered.replace(
+        "${{ steps.checkout.outputs.commit }}", "__ROUTER_CHECKOUT__"
+    )
+    argv = shlex.split(rendered)
+    checkout_index = argv.index("--checked-out")
+    argv[checkout_index + 1] = fixture.tested if checked_out is None else checked_out
     assert argv[-4:] == ["--repo-root", ".", "--report", "planning-only-route.json"], argv
     argv[-1] = str(tmp_path / "report.json")
     return [
@@ -287,12 +300,19 @@ def _route(
     event_file: Path,
     *,
     env: Mapping[str, str],
+    checked_out: str | None = None,
 ) -> RouteResult:
     environment = dict(env)
     environment["PYTHONPATH"] = os.pathsep.join([str(fixture.root), environment["PYTHONPATH"]])
-    print("COMMAND", [_command_for(tmp_path, fixture, event_name, event_file)])
+    print("COMMAND", [_command_for(tmp_path, fixture, event_name, event_file, checked_out=checked_out)])
     process = subprocess.run(
-        _command_for(tmp_path, fixture, event_name, event_file),
+        _command_for(
+            tmp_path,
+            fixture,
+            event_name,
+            event_file,
+            checked_out=checked_out,
+        ),
         cwd=str(fixture.root),
         capture_output=True,
         text=True,
@@ -312,8 +332,10 @@ def test_required_sources_one_always_existent_route_command(tmp_path: Path) -> N
     job = document["jobs"]["test"]
     assert "if" not in job
     assert job["timeout-minutes"] == 60
-    command = job["steps"][-1]["run"]
+    route = next(step for step in job["steps"] if step.get("id") == "route")
+    command = route["run"]
     assert "scripts/ci_evidence/planning_only.py" in command
+    assert '--checked-out "${{ steps.checkout.outputs.commit }}"' in command
     assert "repo-root ." in command and "report planning-only-route.json" in command
 
 
@@ -436,7 +458,12 @@ def test_uncertain_or_mixed_input_uses_full_fallback(
             "empty-diff": "unavailable",
         }.get(mutation, "available")
         assert result.report["changed_paths_status"] == expected_path_status
-        if mutation in {"empty-diff", "stale-checkout", "dirty-worktree"}:
+        if mutation in {"stale-checkout", "dirty-worktree"}:
+            assert result.report["base_commit"] == fixture.base
+            assert result.report["source_commit"] == fixture.tested
+            assert result.report["tested_commit"] == fixture.tested
+            assert result.report["checkout_input"] == fixture.tested
+        elif mutation == "empty-diff":
             assert result.report["base_commit"] == "unknown"
             assert result.report["source_commit"] == "unknown"
             assert result.report["tested_commit"] == "unknown"
@@ -479,9 +506,11 @@ def test_zero_or_invalid_event_identity_falls_back(tmp_path: Path, event_name: s
     assert result.report["route"] == "full_pytest"
     assert result.report["event_name"] == event_name
     assert "identity unavailable" in result.report["reason"]
-    assert result.report["base_commit"] == "unknown"
-    assert result.report["source_commit"] == "unknown"
+    assert result.report["base_commit"] == "0" * 40
+    expected_source = fixture.source if event_name == "pull_request" else fixture.tested
+    assert result.report["source_commit"] == expected_source
     assert result.report["tested_commit"] == "unknown"
+    assert result.report["checkout_input"] == fixture.tested
     assert result.report["checked_commit"] == fixture.tested
     assert result.report["checked_tree"] == _git(fixture.root, "rev-parse", "HEAD^{tree}")
     assert result.report["changed_paths_status"] == "unavailable"
