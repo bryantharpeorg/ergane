@@ -62,3 +62,24 @@ Renaming a governing input into a direct-looking routine path supplied both old
 and new names and stayed complete; renaming it into a nested directory stayed
 complete. Deleting a shared model and adding an ordinary routine sibling stayed
 validator-only.
+
+## Gate results
+
+Focused development controls used:
+
+```bash
+uv run pytest -q tests/test_228_pr_test_routing.py tests/test_219_test_lanes.py tests/test_220_partition_inventory.py
+```
+
+Their local result was `137 passed in 96.31s`. The unchanged declared full gate
+used:
+
+```bash
+uv run pytest -q
+```
+
+passed locally twice: after the complete code/controls/evidence draft at
+`8210 passed, 58 skipped, 25 warnings in 1438.30s`, and after adding this gate
+record at `8210 passed, 58 skipped, 25 warnings in 1436.91s`. Those are local
+complete-suite durations only. Neither is staged-route time, hosted PR latency, a
+delivery ratio, runner-minutes, or evidence for 221.
