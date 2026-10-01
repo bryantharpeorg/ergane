@@ -4,6 +4,7 @@ depends_on_landed:
 - 219-validator-optimization-preserves-fresh-evidence
 - 229-planning-only-changes-run-planning-checks
 - 227-hosted-shadow-execution-preserves-job-identity
+- 230-required-ci-proves-opened-pr-identity-and-keeps-failures
 ---
 
 # Ordinary PR changes select their required test coverage

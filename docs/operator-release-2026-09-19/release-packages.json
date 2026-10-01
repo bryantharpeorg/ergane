@@ -1,10 +1,10 @@
 {
   "release": "0.7",
   "selection_status": "approved",
-  "approved_at": "2026-09-29T16:25:24Z",
-  "feature_areas": 15,
-  "stories": 43,
-  "accepted_stories": 35,
+  "approved_at": "2026-09-30T22:15:40.786596+00:00",
+  "feature_areas": 16,
+  "stories": 44,
+  "accepted_stories": 36,
   "remaining_stories": 8,
   "scope_history": [
     {
@@ -127,6 +127,16 @@
       "accepted_stories": 35,
       "adoption_record": "/home/admin/ergane-ops/0.7/228-adoption-approval-20260929.json",
       "reason": "Previously approved228 adopted into the newer229-inclusive selection after exact227 acceptance;all42prior identities preserved."
+    },
+    {
+      "specs": 16,
+      "stories": 44,
+      "status": "approved",
+      "approved_at": "2026-09-30T22:15:40.786596+00:00",
+      "observed_at": "2026-10-01T08:47:26.900268+00:00",
+      "accepted_stories": 36,
+      "adoption_record": "/home/admin/ergane-ops/0.7/230-correction-approval-20260930.json",
+      "reason": "Approved230 added and attested after exact protected delivery;all43 predecessor selected identities preserved;228 next."
     }
   ],
   "packages": [
@@ -189,6 +199,11 @@
       "id": "227",
       "directory": "227-hosted-shadow-execution-preserves-job-identity",
       "label": "Corrective \u2014 Hosted shadow execution preserves job identity"
+    },
+    {
+      "id": "230",
+      "directory": "230-required-ci-proves-opened-pr-identity-and-keeps-failures",
+      "label": "Corrective \u2014 Required CI proves checkout and preserves failure evidence"
     },
     {
       "id": "228",
@@ -328,11 +343,11 @@
     ]
   },
   "authorization_boundaries": [
-    "Existing explicitSeptember29 approval adopts routing-only228-US1 after accepted227;current union preserves229 and every prior selected identity.",
-    "Selected15specs/43stories/168scenarios/256tasks;dated acceptance snapshot35accepted/35physically landed,8remain. Planning readiness is separate from implementation and dispatch.",
-    "228 waits accepted227/219/229;221 additionally waits accepted228;222 and all internal story graphs,criteria,tasks and thresholds remain unchanged.",
-    "Ordinary sanitized planning and approved228 factory dispatch use unchanged output98304,full local gate,judge,native queue and normal implementer;no shadow activation,pilot,model,routing,credential,protection or release grant.",
-    "Two activeepics/two stories perepic are ceilings;larger schedule models grant no capacity. Existing shared-write producers remain merge-ordered."
+    "Approved230 added after exact factory/head/native/protected proof;230 is attested;228 implementation remains a separate fresh dispatch.",
+    "Selected16specs/44stories/174scenarios/266tasks;36proven accepted including230,8remain;original full Operator goal and deferred/history preserved.",
+    "Required order accepted230\u2192228\u2192221 measuredtestspeed\u2192231 unless demonstrated urgency;222 final qualification remains complete.",
+    "All43 prior identities and all criteria/tasks/internal story graphs preserved;228 root/anchor/whole-epic ordering refinement only;no implementation changes.",
+    "Twoactiveepics/twonodes;normal gate/judge/output98304;no shadow activation,pilot,retention,protection,model,service,credential,promotion,tag or publication grant."
   ],
   "prior_selection": {
     "selection_status": "approved",
@@ -341,7 +356,7 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "228_approved_pending_protected_planning_adoption",
+  "refinement_status": "230_attestation_228_readiness_pending_protected_adoption",
   "refinement_source": "specs/228-pr-test-routing-recognizes-bounded-changes/plan.md",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
@@ -385,6 +400,23 @@
       ],
       "refinement_status": "229_approved_pending_protected_planning_landing",
       "refinement_source": "specs/229-planning-only-changes-run-planning-checks/plan.md"
+    },
+    {
+      "selection_status": "approved",
+      "approved_at": "2026-09-29T16:25:24Z",
+      "feature_areas": 15,
+      "stories": 43,
+      "accepted_stories": 35,
+      "remaining_stories": 8,
+      "authorization_boundaries": [
+        "Existing explicitSeptember29 approval adopts routing-only228-US1 after accepted227;current union preserves229 and every prior selected identity.",
+        "Selected15specs/43stories/168scenarios/256tasks;dated acceptance snapshot35accepted/35physically landed,8remain. Planning readiness is separate from implementation and dispatch.",
+        "228 waits accepted227/219/229;221 additionally waits accepted228;222 and all internal story graphs,criteria,tasks and thresholds remain unchanged.",
+        "Ordinary sanitized planning and approved228 factory dispatch use unchanged output98304,full local gate,judge,native queue and normal implementer;no shadow activation,pilot,model,routing,credential,protection or release grant.",
+        "Two activeepics/two stories perepic are ceilings;larger schedule models grant no capacity. Existing shared-write producers remain merge-ordered."
+      ],
+      "refinement_status": "228_approved_pending_protected_planning_adoption",
+      "refinement_source": "specs/228-pr-test-routing-recognizes-bounded-changes/plan.md"
     }
   ]
 }

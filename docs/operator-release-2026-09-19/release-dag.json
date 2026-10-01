@@ -1,6 +1,6 @@
 {
   "release": "0.7",
-  "checked_revision": "282b2d0e7b3b179bfa92eef9cc8e6222e1a54f86",
+  "checked_revision": "28521150c49cb972957a25217196b0b62f58fb14",
   "node_id_bound_review": {
     "approved_at": "2026-09-27T00:37:16Z",
     "reviewed_revision": "948542ec1f6b9385faac341388fe60cc23629f36",
@@ -9,13 +9,13 @@
     "operator_report_sha256": "25cecf130dccc57742d3e2432ea1894020199b7918eb77374235cd5a81b66f7f",
     "validation": "220 passes actual validation. All 12 keyed node/dependency graphs and the other 11 trios are unchanged. Eleven validators pass; 219 retains nine stale-anchor refusals reproduced identically on the accepted baseline, held for its separate post-US3 planning reconciliation. Historical admission evidence below is not a fresh all-spec PASS. Structural checks are not semantic, readiness or protected-landing approval."
   },
-  "planning_status": "228_approved_pending_protected_planning_adoption",
+  "planning_status": "230_attestation_228_readiness_pending_protected_adoption",
   "admission": {
-    "approved_at": "2026-09-29T16:25:24Z",
-    "selected_specs": 15,
-    "selected_stories": 43,
-    "accepted_specs": 12,
-    "accepted_stories": 35,
+    "approved_at": "2026-09-30T22:15:40.786596+00:00",
+    "selected_specs": 16,
+    "selected_stories": 44,
+    "accepted_specs": 13,
+    "accepted_stories": 36,
     "remaining_specs": 3,
     "remaining_stories": 8,
     "deferred_to_0_8": {
@@ -23,24 +23,24 @@
       "stories": 46
     },
     "boundaries": [
-      "Existing explicitSeptember29 approval adopts routing-only228-US1 after accepted227;current union preserves229 and every prior selected identity.",
-      "Selected15specs/43stories/168scenarios/256tasks;dated acceptance snapshot35accepted/35physically landed,8remain. Planning readiness is separate from implementation and dispatch.",
-      "228 waits accepted227/219/229;221 additionally waits accepted228;222 and all internal story graphs,criteria,tasks and thresholds remain unchanged.",
-      "Ordinary sanitized planning and approved228 factory dispatch use unchanged output98304,full local gate,judge,native queue and normal implementer;no shadow activation,pilot,model,routing,credential,protection or release grant.",
-      "Two activeepics/two stories perepic are ceilings;larger schedule models grant no capacity. Existing shared-write producers remain merge-ordered."
+      "Approved230 added after exact factory/head/native/protected proof;230 is attested;228 implementation remains a separate fresh dispatch.",
+      "Selected16specs/44stories/174scenarios/266tasks;36proven accepted including230,8remain;original full Operator goal and deferred/history preserved.",
+      "Required order accepted230\u2192228\u2192221 measuredtestspeed\u2192231 unless demonstrated urgency;222 final qualification remains complete.",
+      "All43 prior identities and all criteria/tasks/internal story graphs preserved;228 root/anchor/whole-epic ordering refinement only;no implementation changes.",
+      "Twoactiveepics/twonodes;normal gate/judge/output98304;no shadow activation,pilot,retention,protection,model,service,credential,promotion,tag or publication grant."
     ],
     "status": "approved_pending_protected_landing",
-    "acceptance_observed_at": "2026-09-30T19:55:58.294724+00:00",
-    "source_ref": "/home/admin/ergane-ops/0.7/228-adoption-approval-20260929.json"
+    "acceptance_observed_at": "2026-10-01T08:47:26.900268+00:00",
+    "source_ref": "/home/admin/ergane-ops/0.7/230-correction-approval-20260930.json"
   },
   "pending_questions": [],
-  "feature_areas": 15,
-  "core_epics": 15,
-  "stories": 43,
-  "scenarios": 168,
-  "tasks": 256,
-  "epic_stages": 9,
-  "dependency_rounds": 24,
+  "feature_areas": 16,
+  "core_epics": 16,
+  "stories": 44,
+  "scenarios": 174,
+  "tasks": 266,
+  "epic_stages": 10,
+  "dependency_rounds": 25,
   "epics": [
     {
       "id": "198",
@@ -1158,38 +1158,36 @@
       ]
     },
     {
-      "id": "228",
-      "label": "Corrective \u2014 Ordinary PR changes select required coverage",
-      "directory": "228-pr-test-routing-recognizes-bounded-changes",
-      "state": "ready",
+      "id": "230",
+      "label": "Corrective \u2014 Required CI proves checkout and preserves failure evidence",
+      "directory": "230-required-ci-proves-opened-pr-identity-and-keeps-failures",
+      "state": "landed",
       "depends_on_landed": [
-        "219-validator-optimization-preserves-fresh-evidence",
-        "229-planning-only-changes-run-planning-checks",
-        "227-hosted-shadow-execution-preserves-job-identity"
+        "220-hosted-partitions-prove-complete-execution",
+        "227-hosted-shadow-execution-preserves-job-identity",
+        "229-planning-only-changes-run-planning-checks"
       ],
-      "operational_dependencies": [
-        "227"
-      ],
+      "operational_dependencies": [],
       "dependencies": [
-        "219",
-        "229",
-        "227"
+        "220",
+        "227",
+        "229"
       ],
-      "spec_url": "../../specs/228-pr-test-routing-recognizes-bounded-changes/spec.md",
+      "spec_url": "../../specs/230-required-ci-proves-opened-pr-identity-and-keeps-failures/spec.md",
       "nodes": [
         {
           "id": "us1",
           "depends_on": [],
           "depends_on_merged": [],
-          "title": "Ordinary PR changes select required coverage without unnecessary full-suite fallback"
+          "title": "An exact opened PR can use planning checks and a failed fallback stays diagnosable"
         }
       ],
-      "scenarios": 5,
-      "tasks": 8,
+      "scenarios": 6,
+      "tasks": 10,
       "trio_sha256": {
-        "spec.md": "05b6517b145fe6e1249a46181e1b26e9cb0b4a71969245f1480fe9cdb199f7c9",
-        "plan.md": "ba90e86d6904196f4fab63811131f5fc1e97932234541e2c8b625740c9024ff2",
-        "tasks.md": "41e40aee2f814a4fe84be37163f71e8255bbfda7474a19a4d834c56ac001dbda"
+        "spec.md": "593d3462eeae6c0a73ff41ab375f963adf2580466003c3f2596d8e14ac5fa53a",
+        "plan.md": "5beb0cf4c4c1df089777d51620ddf2bc09750d86dbc816ace93f4da1f316c3e0",
+        "tasks.md": "23c73e0204099bfb9e81e0df66437e126c7ea1e8cecb954b662ee122fccb1998"
       },
       "schedules": {
         "1": [
@@ -1217,6 +1215,70 @@
       "rank": 7,
       "display_dependencies": [
         "227"
+      ]
+    },
+    {
+      "id": "228",
+      "label": "Corrective \u2014 Ordinary PR changes select required coverage",
+      "directory": "228-pr-test-routing-recognizes-bounded-changes",
+      "state": "ready",
+      "depends_on_landed": [
+        "219-validator-optimization-preserves-fresh-evidence",
+        "229-planning-only-changes-run-planning-checks",
+        "227-hosted-shadow-execution-preserves-job-identity",
+        "230-required-ci-proves-opened-pr-identity-and-keeps-failures"
+      ],
+      "operational_dependencies": [
+        "227"
+      ],
+      "dependencies": [
+        "219",
+        "229",
+        "227",
+        "230"
+      ],
+      "spec_url": "../../specs/228-pr-test-routing-recognizes-bounded-changes/spec.md",
+      "nodes": [
+        {
+          "id": "us1",
+          "depends_on": [],
+          "depends_on_merged": [],
+          "title": "Ordinary PR changes select required coverage without unnecessary full-suite fallback"
+        }
+      ],
+      "scenarios": 5,
+      "tasks": 8,
+      "trio_sha256": {
+        "spec.md": "f37c5931d28544296a9b6214fe94481b6f0d8c6989bc3916ee1151af7a98fa3f",
+        "plan.md": "39ad4c42eda585ca3f16fb8a44090a0ece3ec9ffb9f2a654761d145298b8353d",
+        "tasks.md": "41e40aee2f814a4fe84be37163f71e8255bbfda7474a19a4d834c56ac001dbda"
+      },
+      "schedules": {
+        "1": [
+          [
+            "us1"
+          ]
+        ],
+        "2": [
+          [
+            "us1"
+          ]
+        ],
+        "3": [
+          [
+            "us1"
+          ]
+        ],
+        "4": [
+          [
+            "us1"
+          ]
+        ]
+      },
+      "dependency_rounds": 1,
+      "rank": 8,
+      "display_dependencies": [
+        "230"
       ]
     },
     {
@@ -1313,7 +1375,7 @@
         ]
       },
       "dependency_rounds": 2,
-      "rank": 8,
+      "rank": 9,
       "display_dependencies": [
         "224",
         "228"
@@ -1437,7 +1499,7 @@
         ]
       },
       "dependency_rounds": 3,
-      "rank": 9,
+      "rank": 10,
       "display_dependencies": [
         "202",
         "221"
@@ -1755,9 +1817,9 @@
         "round": 20,
         "groups": [
           {
-            "epic": "228",
+            "epic": "230",
             "stories": [
-              "228-US1"
+              "230-US1"
             ]
           }
         ]
@@ -1766,9 +1828,9 @@
         "round": 21,
         "groups": [
           {
-            "epic": "221",
+            "epic": "228",
             "stories": [
-              "221-US1"
+              "228-US1"
             ]
           }
         ]
@@ -1779,7 +1841,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -1790,7 +1852,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
@@ -1799,9 +1861,9 @@
         "round": 24,
         "groups": [
           {
-            "epic": "222",
+            "epic": "221",
             "stories": [
-              "222-US1"
+              "221-US3"
             ]
           }
         ]
@@ -1812,7 +1874,7 @@
           {
             "epic": "222",
             "stories": [
-              "222-US2"
+              "222-US1"
             ]
           }
         ]
@@ -1823,13 +1885,24 @@
           {
             "epic": "222",
             "stories": [
-              "222-US3"
+              "222-US2"
             ]
           }
         ]
       },
       {
         "round": 27,
+        "groups": [
+          {
+            "epic": "222",
+            "stories": [
+              "222-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 28,
         "groups": [
           {
             "epic": "222",
@@ -2130,6 +2203,17 @@
         "round": 19,
         "groups": [
           {
+            "epic": "230",
+            "stories": [
+              "230-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 20,
+        "groups": [
+          {
             "epic": "228",
             "stories": [
               "228-US1"
@@ -2138,7 +2222,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "221",
@@ -2150,7 +2234,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "221",
@@ -2161,7 +2245,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -2172,7 +2256,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 24,
         "groups": [
           {
             "epic": "222",
@@ -2184,7 +2268,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 25,
         "groups": [
           {
             "epic": "222",
@@ -2485,6 +2569,17 @@
         "round": 19,
         "groups": [
           {
+            "epic": "230",
+            "stories": [
+              "230-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 20,
+        "groups": [
+          {
             "epic": "228",
             "stories": [
               "228-US1"
@@ -2493,7 +2588,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "221",
@@ -2505,7 +2600,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "221",
@@ -2516,7 +2611,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -2527,7 +2622,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 24,
         "groups": [
           {
             "epic": "222",
@@ -2539,7 +2634,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 25,
         "groups": [
           {
             "epic": "222",
@@ -2840,6 +2935,17 @@
         "round": 19,
         "groups": [
           {
+            "epic": "230",
+            "stories": [
+              "230-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 20,
+        "groups": [
+          {
             "epic": "228",
             "stories": [
               "228-US1"
@@ -2848,7 +2954,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "221",
@@ -2860,7 +2966,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "221",
@@ -2871,7 +2977,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -2882,7 +2988,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 24,
         "groups": [
           {
             "epic": "222",
@@ -2894,7 +3000,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 25,
         "groups": [
           {
             "epic": "222",
@@ -3253,6 +3359,17 @@
         "round": 32,
         "groups": [
           {
+            "epic": "230",
+            "stories": [
+              "230-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 33,
+        "groups": [
+          {
             "epic": "224",
             "stories": [
               "224-US1"
@@ -3261,7 +3378,7 @@
         ]
       },
       {
-        "round": 33,
+        "round": 34,
         "groups": [
           {
             "epic": "228",
@@ -3272,7 +3389,7 @@
         ]
       },
       {
-        "round": 34,
+        "round": 35,
         "groups": [
           {
             "epic": "202",
@@ -3283,7 +3400,7 @@
         ]
       },
       {
-        "round": 35,
+        "round": 36,
         "groups": [
           {
             "epic": "202",
@@ -3294,7 +3411,7 @@
         ]
       },
       {
-        "round": 36,
+        "round": 37,
         "groups": [
           {
             "epic": "202",
@@ -3305,7 +3422,7 @@
         ]
       },
       {
-        "round": 37,
+        "round": 38,
         "groups": [
           {
             "epic": "221",
@@ -3316,7 +3433,7 @@
         ]
       },
       {
-        "round": 38,
+        "round": 39,
         "groups": [
           {
             "epic": "221",
@@ -3327,7 +3444,7 @@
         ]
       },
       {
-        "round": 39,
+        "round": 40,
         "groups": [
           {
             "epic": "221",
@@ -3338,7 +3455,7 @@
         ]
       },
       {
-        "round": 40,
+        "round": 41,
         "groups": [
           {
             "epic": "222",
@@ -3349,7 +3466,7 @@
         ]
       },
       {
-        "round": 41,
+        "round": 42,
         "groups": [
           {
             "epic": "222",
@@ -3360,7 +3477,7 @@
         ]
       },
       {
-        "round": 42,
+        "round": 43,
         "groups": [
           {
             "epic": "222",
@@ -3371,7 +3488,7 @@
         ]
       },
       {
-        "round": 43,
+        "round": 44,
         "groups": [
           {
             "epic": "222",
@@ -3708,6 +3825,17 @@
         "round": 30,
         "groups": [
           {
+            "epic": "230",
+            "stories": [
+              "230-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 31,
+        "groups": [
+          {
             "epic": "224",
             "stories": [
               "224-US1"
@@ -3716,7 +3844,7 @@
         ]
       },
       {
-        "round": 31,
+        "round": 32,
         "groups": [
           {
             "epic": "228",
@@ -3727,7 +3855,7 @@
         ]
       },
       {
-        "round": 32,
+        "round": 33,
         "groups": [
           {
             "epic": "202",
@@ -3739,7 +3867,7 @@
         ]
       },
       {
-        "round": 33,
+        "round": 34,
         "groups": [
           {
             "epic": "202",
@@ -3750,7 +3878,7 @@
         ]
       },
       {
-        "round": 34,
+        "round": 35,
         "groups": [
           {
             "epic": "221",
@@ -3762,7 +3890,7 @@
         ]
       },
       {
-        "round": 35,
+        "round": 36,
         "groups": [
           {
             "epic": "221",
@@ -3773,7 +3901,7 @@
         ]
       },
       {
-        "round": 36,
+        "round": 37,
         "groups": [
           {
             "epic": "222",
@@ -3784,7 +3912,7 @@
         ]
       },
       {
-        "round": 37,
+        "round": 38,
         "groups": [
           {
             "epic": "222",
@@ -3796,7 +3924,7 @@
         ]
       },
       {
-        "round": 38,
+        "round": 39,
         "groups": [
           {
             "epic": "222",
@@ -4133,6 +4261,17 @@
         "round": 30,
         "groups": [
           {
+            "epic": "230",
+            "stories": [
+              "230-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 31,
+        "groups": [
+          {
             "epic": "224",
             "stories": [
               "224-US1"
@@ -4141,7 +4280,7 @@
         ]
       },
       {
-        "round": 31,
+        "round": 32,
         "groups": [
           {
             "epic": "228",
@@ -4152,7 +4291,7 @@
         ]
       },
       {
-        "round": 32,
+        "round": 33,
         "groups": [
           {
             "epic": "202",
@@ -4164,7 +4303,7 @@
         ]
       },
       {
-        "round": 33,
+        "round": 34,
         "groups": [
           {
             "epic": "202",
@@ -4175,7 +4314,7 @@
         ]
       },
       {
-        "round": 34,
+        "round": 35,
         "groups": [
           {
             "epic": "221",
@@ -4187,7 +4326,7 @@
         ]
       },
       {
-        "round": 35,
+        "round": 36,
         "groups": [
           {
             "epic": "221",
@@ -4198,7 +4337,7 @@
         ]
       },
       {
-        "round": 36,
+        "round": 37,
         "groups": [
           {
             "epic": "222",
@@ -4209,7 +4348,7 @@
         ]
       },
       {
-        "round": 37,
+        "round": 38,
         "groups": [
           {
             "epic": "222",
@@ -4221,7 +4360,7 @@
         ]
       },
       {
-        "round": 38,
+        "round": 39,
         "groups": [
           {
             "epic": "222",
@@ -4558,6 +4697,17 @@
         "round": 30,
         "groups": [
           {
+            "epic": "230",
+            "stories": [
+              "230-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 31,
+        "groups": [
+          {
             "epic": "224",
             "stories": [
               "224-US1"
@@ -4566,7 +4716,7 @@
         ]
       },
       {
-        "round": 31,
+        "round": 32,
         "groups": [
           {
             "epic": "228",
@@ -4577,7 +4727,7 @@
         ]
       },
       {
-        "round": 32,
+        "round": 33,
         "groups": [
           {
             "epic": "202",
@@ -4589,7 +4739,7 @@
         ]
       },
       {
-        "round": 33,
+        "round": 34,
         "groups": [
           {
             "epic": "202",
@@ -4600,7 +4750,7 @@
         ]
       },
       {
-        "round": 34,
+        "round": 35,
         "groups": [
           {
             "epic": "221",
@@ -4612,7 +4762,7 @@
         ]
       },
       {
-        "round": 35,
+        "round": 36,
         "groups": [
           {
             "epic": "221",
@@ -4623,7 +4773,7 @@
         ]
       },
       {
-        "round": 36,
+        "round": 37,
         "groups": [
           {
             "epic": "222",
@@ -4634,7 +4784,7 @@
         ]
       },
       {
-        "round": 37,
+        "round": 38,
         "groups": [
           {
             "epic": "222",
@@ -4646,7 +4796,7 @@
         ]
       },
       {
-        "round": 38,
+        "round": 39,
         "groups": [
           {
             "epic": "222",
@@ -4967,9 +5117,9 @@
         "round": 20,
         "groups": [
           {
-            "epic": "228",
+            "epic": "230",
             "stories": [
-              "228-US1"
+              "230-US1"
             ]
           }
         ]
@@ -4978,9 +5128,9 @@
         "round": 21,
         "groups": [
           {
-            "epic": "221",
+            "epic": "228",
             "stories": [
-              "221-US1"
+              "228-US1"
             ]
           }
         ]
@@ -4991,7 +5141,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US2"
+              "221-US1"
             ]
           }
         ]
@@ -5002,7 +5152,7 @@
           {
             "epic": "221",
             "stories": [
-              "221-US3"
+              "221-US2"
             ]
           }
         ]
@@ -5011,9 +5161,9 @@
         "round": 24,
         "groups": [
           {
-            "epic": "222",
+            "epic": "221",
             "stories": [
-              "222-US1"
+              "221-US3"
             ]
           }
         ]
@@ -5024,7 +5174,7 @@
           {
             "epic": "222",
             "stories": [
-              "222-US2"
+              "222-US1"
             ]
           }
         ]
@@ -5035,13 +5185,24 @@
           {
             "epic": "222",
             "stories": [
-              "222-US3"
+              "222-US2"
             ]
           }
         ]
       },
       {
         "round": 27,
+        "groups": [
+          {
+            "epic": "222",
+            "stories": [
+              "222-US3"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 28,
         "groups": [
           {
             "epic": "222",
@@ -5342,6 +5503,17 @@
         "round": 19,
         "groups": [
           {
+            "epic": "230",
+            "stories": [
+              "230-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 20,
+        "groups": [
+          {
             "epic": "228",
             "stories": [
               "228-US1"
@@ -5350,7 +5522,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "221",
@@ -5362,7 +5534,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "221",
@@ -5373,7 +5545,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -5384,7 +5556,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 24,
         "groups": [
           {
             "epic": "222",
@@ -5396,7 +5568,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 25,
         "groups": [
           {
             "epic": "222",
@@ -5697,6 +5869,17 @@
         "round": 19,
         "groups": [
           {
+            "epic": "230",
+            "stories": [
+              "230-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 20,
+        "groups": [
+          {
             "epic": "228",
             "stories": [
               "228-US1"
@@ -5705,7 +5888,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "221",
@@ -5717,7 +5900,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "221",
@@ -5728,7 +5911,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -5739,7 +5922,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 24,
         "groups": [
           {
             "epic": "222",
@@ -5751,7 +5934,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 25,
         "groups": [
           {
             "epic": "222",
@@ -6052,6 +6235,17 @@
         "round": 19,
         "groups": [
           {
+            "epic": "230",
+            "stories": [
+              "230-US1"
+            ]
+          }
+        ]
+      },
+      {
+        "round": 20,
+        "groups": [
+          {
             "epic": "228",
             "stories": [
               "228-US1"
@@ -6060,7 +6254,7 @@
         ]
       },
       {
-        "round": 20,
+        "round": 21,
         "groups": [
           {
             "epic": "221",
@@ -6072,7 +6266,7 @@
         ]
       },
       {
-        "round": 21,
+        "round": 22,
         "groups": [
           {
             "epic": "221",
@@ -6083,7 +6277,7 @@
         ]
       },
       {
-        "round": 22,
+        "round": 23,
         "groups": [
           {
             "epic": "222",
@@ -6094,7 +6288,7 @@
         ]
       },
       {
-        "round": 23,
+        "round": 24,
         "groups": [
           {
             "epic": "222",
@@ -6106,7 +6300,7 @@
         ]
       },
       {
-        "round": 24,
+        "round": 25,
         "groups": [
           {
             "epic": "222",
@@ -6445,11 +6639,11 @@
     "stories_per_epic": 2
   },
   "comparison": {
-    "previous_rounds": 23,
-    "planned_rounds": 24,
-    "round_reduction_pct": -4.3,
+    "previous_rounds": 24,
+    "planned_rounds": 25,
+    "round_reduction_pct": -4.2,
     "rounds_by_builder_count": {
-      "1": 8,
+      "1": 9,
       "2": 14,
       "3": 1,
       "4": 1
@@ -6457,13 +6651,867 @@
     "multi_epic_rounds": 14
   },
   "runtime_holds": [
+    "Approved230 added after exact factory/head/native/protected proof;230 is attested;228 implementation remains a separate fresh dispatch.",
+    "Selected16specs/44stories/174scenarios/266tasks;36proven accepted including230,8remain;original full Operator goal and deferred/history preserved.",
+    "Required order accepted230\u2192228\u2192221 measuredtestspeed\u2192231 unless demonstrated urgency;222 final qualification remains complete.",
+    "All43 prior identities and all criteria/tasks/internal story graphs preserved;228 root/anchor/whole-epic ordering refinement only;no implementation changes.",
+    "Twoactiveepics/twonodes;normal gate/judge/output98304;no shadow activation,pilot,retention,protection,model,service,credential,promotion,tag or publication grant."
+  ],
+  "validation": {
+    "command": "Actual library validators/task-aware derive/all44 fingerprints and12complete/remaining schedules on exact protected230 base.",
+    "evidence_directory": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150",
+    "operator_report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/review.json",
+    "semantic_review": "Structural/deterministic Operator review;semantic and legacy skips retained.",
+    "specs": [
+      {
+        "id": "198",
+        "trio_sha256": {
+          "spec.md": "a807ccd26412bc4d519774f0e89700992539f8e08e41324d33ad5b6f0737713e",
+          "plan.md": "dfbf21828cc4d0e378faf9b5abbe33b5920386656d3fad6e6956678ee44601ce",
+          "tasks.md": "5efdfb8d6210ebe1588980bf14ddb5ab2947af259a80e344e0f36757d486b532"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/198-validate.json",
+          "report_sha256": "b8ecfa37de7979631bab8e0e7aae09470cc990068c1162b27b59d8ec21ac6c37",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "legacy absence: refinement record not checked"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 3,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "201",
+        "trio_sha256": {
+          "spec.md": "80a4bcb3d7daa0a4acb2299436cec2cb940971015c3bee323a1b474a63e1748e",
+          "plan.md": "1a200163239f01250c2898890a1f1c3d0f87dc1e5d1bf9690e50f27104b87ad5",
+          "tasks.md": "bbd31337a3a72df1ebb22e2510a953cf596ff6bc4eff4622c695ea02e25a8c23"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/201-validate.json",
+          "report_sha256": "b8ecfa37de7979631bab8e0e7aae09470cc990068c1162b27b59d8ec21ac6c37",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "legacy absence: refinement record not checked"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 4,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "195",
+        "trio_sha256": {
+          "spec.md": "6e2a7bd1aec9b375795c6e438cecb21fbe1913c85921abcb8e8694ec908eb5c2",
+          "plan.md": "dae16980282ee25d65451aa6375bf5665abe727630a1463875ff408cc48b398c",
+          "tasks.md": "74191b2c737946d3ffc183eb7e1e3489f079232ac2c94d525c7bd8933c18136c"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/195-validate.json",
+          "report_sha256": "b8ecfa37de7979631bab8e0e7aae09470cc990068c1162b27b59d8ec21ac6c37",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "legacy absence: refinement record not checked"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 6,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "202",
+        "trio_sha256": {
+          "spec.md": "78df020876ceedc80c513e22b7d03cd141c7c8b64738672a9c51acbfb14e26f7",
+          "plan.md": "b1659d1235f34f13dc95c61c30edd389974cb1bc8aca8ab1f8ddb548836d14da",
+          "tasks.md": "04675e9d19a015ded46987489d7578d2191e4b590f6a4b6d62605250a23fdd86"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/202-validate.json",
+          "report_sha256": "b8ecfa37de7979631bab8e0e7aae09470cc990068c1162b27b59d8ec21ac6c37",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "legacy absence: refinement record not checked"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 3,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "205",
+        "trio_sha256": {
+          "spec.md": "3e9b5b1ee7c89dd4f3441e7aff533cd60f013fd73619c68b6224f27340ca0aa5",
+          "plan.md": "dc8b89013ff9133ef52e3afb8d8c8450442e90f8471a2e3142fafae2bb4d9d31",
+          "tasks.md": "95f577962ca0ffb3a6878fe1073d674d3165b76fbf8b0317200d8c5b7dd4a89c"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/205-validate.json",
+          "report_sha256": "b8ecfa37de7979631bab8e0e7aae09470cc990068c1162b27b59d8ec21ac6c37",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "legacy absence: refinement record not checked"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 4,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "218",
+        "trio_sha256": {
+          "spec.md": "cd7a45bde996cc0876234d28763471f96ef164346c144d8455604157aeea826a",
+          "plan.md": "bfb28d7bcba53ece49d14a7a6d750bc60f9c5235d5a5120b85dfcb5341d9647d",
+          "tasks.md": "43f61670f4887a0271f02c66d852a74a44fe508cc27a702fee561e3c72ae9a18"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/218-validate.json",
+          "report_sha256": "26433e7b0324bc75a06d373f592c70a55dcc26c75ab6325c5fe7a73b77557a05",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 3,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "223",
+        "trio_sha256": {
+          "spec.md": "a76b6265b7f4d3a57382a3348e7d6f077a10a303c33a5513019e7d9b6bacfb80",
+          "plan.md": "feca98877b3f4719d5209edfb6b95a4034a8bc8d7665d8db7c5cabdbd8324449",
+          "tasks.md": "6c8719a14227a570c5fc16db6388e0e4432b405216f3f44fa57a52151abfa939"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/223-validate.json",
+          "report_sha256": "c7dc34b8337b872e6796f9f297aeaad0210769067c673d1f2bf6b4fb5bb708d5",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:9: `factory/workgraph/models.py:253` line 253 is blank in `factory/workgraph/models.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:16: `factory/workgraph/cli.py:299` line 299 is blank in `factory/workgraph/cli.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:18: `factory/workgraph/cli.py:715` line 715 is blank in `factory/workgraph/cli.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:20: `factory/cli/nouns/build.py:280` line 280 is blank in `factory/cli/nouns/build.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:25: `factory/workgraph/preflight.py:299` line 299 is blank in `factory/workgraph/preflight.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:9: factory/workgraph/models.py:253 cites `WorkGraph` which actually occupies lines 255-280",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:11: factory/workgraph/models.py:638 cites `validate_workgraph` which actually occupies lines 659-745",
+              "severity": "advisory"
+            }
+          ],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 1,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "219",
+        "trio_sha256": {
+          "spec.md": "5abdad887336e5cd5ca1778ff461b1a3611b3d39eb57b2b3e5048fe19d8590fd",
+          "plan.md": "84ae9f0b4d0ab3096e3e854e61a22ebc36607815ce41507169685a557e16152d",
+          "tasks.md": "69e33823adf187428c20ffcc681e6db769ac6cc2687ba511bd62ca2203f70999"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/219-validate.json",
+          "report_sha256": "a9231b9edc0dc7798849d88fe23313595e39a50e7947a89c188e8f2b791648f0",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:217: tests/test_219_validator_parity.py:130 cites `test_full_corpus_member` which actually occupies lines 132-147",
+              "severity": "advisory"
+            }
+          ],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 4,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "224",
+        "trio_sha256": {
+          "spec.md": "9a19723a4b48bc57b1e1395cdb4e3d3ddf85f419dc9c7e480ecfbadda9087fcd",
+          "plan.md": "1733e037e7bc64ea339f98d8bd1ca7d4ae4bfcd6471c7656ddb3e5cd67b8c4e4",
+          "tasks.md": "ae9ee5d263f578a50cfc29f0753e0a9b38a369a1aadd91205d4f9b4e9e4ec0e5"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/224-validate.json",
+          "report_sha256": "26433e7b0324bc75a06d373f592c70a55dcc26c75ab6325c5fe7a73b77557a05",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 1,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "220",
+        "trio_sha256": {
+          "spec.md": "3aba6668d4ca007e260a60daf765d046c976235698d9fbbc526bd38c936721a0",
+          "plan.md": "75dea9cdaa8ab669b7d0553ebe4acfe214b3b5522e285396176853738d2d45ab",
+          "tasks.md": "74bbdc348e41da7bd7959efb72390f891ef21319ae7d3f1a8e45461e93706f7d"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/220-validate.json",
+          "report_sha256": "26433e7b0324bc75a06d373f592c70a55dcc26c75ab6325c5fe7a73b77557a05",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 4,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "229",
+        "trio_sha256": {
+          "spec.md": "9172f596dbce89c5759083d604fb81bfd26bfac24d03c32e91e9dcdfbc378b47",
+          "plan.md": "2d9370004673e9e4a60d5509bbe593e387da5fb73ec52e05de3032f71cbce3d3",
+          "tasks.md": "a73ae814470a02565166b014a3b58abcf7da9f9bfad487ad7f5e759a34b8ea70"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/229-validate.json",
+          "report_sha256": "b4f41292cc00d4ef2d469ec07948ae6fe93c92c75e5de5730772b84bbc7b6d71",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:32: tests/test_185_required_ci_headroom.py:29 cites `_protected_workflow_surface` which actually occupies lines 44-97",
+              "severity": "advisory"
+            }
+          ],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 1,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "227",
+        "trio_sha256": {
+          "spec.md": "bf9de319166989bcb8a0ba11bf5a58f67e338929c72d43e46494e3f97d8dd6e4",
+          "plan.md": "c8d1734e9add20daaec2a8f81881fab4eb2e0f78774f64b18d26463150ea8f98",
+          "tasks.md": "d51cb237fa8268a8abdf4759655cd57b82c51ea0738535828cdecf8389080467"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/227-validate.json",
+          "report_sha256": "26433e7b0324bc75a06d373f592c70a55dcc26c75ab6325c5fe7a73b77557a05",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 1,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "230",
+        "trio_sha256": {
+          "spec.md": "593d3462eeae6c0a73ff41ab375f963adf2580466003c3f2596d8e14ac5fa53a",
+          "plan.md": "5beb0cf4c4c1df089777d51620ddf2bc09750d86dbc816ace93f4da1f316c3e0",
+          "tasks.md": "23c73e0204099bfb9e81e0df66437e126c7ea1e8cecb954b662ee122fccb1998"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/230-validate.json",
+          "report_sha256": "f528124a8b1e74013592254c674dc1efa15f0d2da7b70a489a56275b7ac41df0",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:31: `tests/test_229_planning_only_ci.py:227` line 227 is blank in `tests/test_229_planning_only_ci.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "anchor_resolution",
+              "message": "plan.md:32: `tests/test_229_planning_only_ci.py:252` line 252 is blank in `tests/test_229_planning_only_ci.py`",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:25: scripts/ci_evidence/planning_only.py:53 cites `_event_identity` which actually occupies lines 57-173",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:26: scripts/ci_evidence/planning_only.py:112 cites `_assert_merge_parents` which actually occupies lines 176-193",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:27: scripts/ci_evidence/planning_only.py:942 cites `_route_with_identity` which actually occupies lines 1013-1121",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:28: scripts/ci_evidence/planning_only.py:839 cites `_fallback_check` which actually occupies lines 907-966",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:29: scripts/ci_evidence/planning_only.py:899 cites `_planning_check` which actually occupies lines 969-1010",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:30: tests/test_185_required_ci_headroom.py:29 cites `_protected_workflow_surface` which actually occupies lines 44-97",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:31: tests/test_229_planning_only_ci.py:227 cites `_event_file` which actually occupies lines 228-250",
+              "severity": "advisory"
+            },
+            {
+              "layer": "symbol_anchors",
+              "message": "plan.md:32: tests/test_229_planning_only_ci.py:252 cites `_command_for` which actually occupies lines 253-279",
+              "severity": "advisory"
+            }
+          ],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 1,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "228",
+        "trio_sha256": {
+          "spec.md": "f37c5931d28544296a9b6214fe94481b6f0d8c6989bc3916ee1151af7a98fa3f",
+          "plan.md": "39ad4c42eda585ca3f16fb8a44090a0ece3ec9ffb9f2a654761d145298b8353d",
+          "tasks.md": "41e40aee2f814a4fe84be37163f71e8255bbfda7474a19a4d834c56ac001dbda"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/228-validate.json",
+          "report_sha256": "26433e7b0324bc75a06d373f592c70a55dcc26c75ab6325c5fe7a73b77557a05",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 1,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "221",
+        "trio_sha256": {
+          "spec.md": "85086d2cd981e34c179c77f417602fd9ea85c6e6fcd604632552c0ce3baf5ee0",
+          "plan.md": "77c36558df11b43aec6eda9c78e448162b563fbca89790868432593f81d5cc78",
+          "tasks.md": "cf4e8a10652d294f4da2448128f7879f41848d908e96e078daea121ea82110e8"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/221-validate.json",
+          "report_sha256": "26433e7b0324bc75a06d373f592c70a55dcc26c75ab6325c5fe7a73b77557a05",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 3,
+          "inferred_edges": []
+        }
+      },
+      {
+        "id": "222",
+        "trio_sha256": {
+          "spec.md": "01f7a5fb83ca2b00f7e6cee6e22233cb47708bde458dc47845698b1e07f50dca",
+          "plan.md": "bb9236aecb8a914c30a0c104461a5cb9290dedccb6569a8dedaa6d14bd1d2fb9",
+          "tasks.md": "bac4f3676147b2d59772a89f0c80d9989afd12ae8b37753c723ffb1e77608f82"
+        },
+        "validate": {
+          "source": "factory.spec.composition.validate_spec;all12layers",
+          "report": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/222-validate.json",
+          "report_sha256": "26433e7b0324bc75a06d373f592c70a55dcc26c75ab6325c5fe7a73b77557a05",
+          "verdict": "pass",
+          "refusals": [],
+          "advisories": [],
+          "skipped": [
+            {
+              "layer": "refinement_record",
+              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
+            }
+          ]
+        },
+        "task_dependency_projection": {
+          "source": "actual task-aware derive_workgraph in memory",
+          "nodes": 4,
+          "inferred_edges": []
+        }
+      }
+    ]
+  },
+  "assumptions": [
+    "Equal-duration projections are not ETAs or capacity grants.",
+    "Remaining schedules exclude35 ledger115 accepted identities plus exactly proven230-US1;ledger adoption follows this protected planning change.",
+    "Actual hosted230 route reports establish identity/full fallback,not221 latency thresholds or real pilot.",
+    "Original scope/goal and deferred history remain preserved;release authority stays separate."
+  ],
+  "source_kind": "approved planning trios with exact hashes; protected landing pending",
+  "prior_admission": {
+    "approved_at": "2026-09-25T11:44:05Z",
+    "selected_specs": 12,
+    "selected_stories": 38,
+    "accepted_specs": 7,
+    "accepted_stories": 25,
+    "remaining_specs": 5,
+    "remaining_stories": 13,
+    "deferred_to_0_8": {
+      "specs": 23,
+      "stories": 46
+    },
+    "boundaries": [
+      "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
+      "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
+      "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
+      "Hosted shadow execution remains separately approval-gated.",
+      "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
+      "Release identity, promotion, tagging, and publication remain separately approval-gated.",
+      "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
+    ]
+  },
+  "refinement": {
+    "authorized_scope": "User adopted the continuation on September 26; automatic US3 dispatch waits for accepted US2, protected planning landing and fresh preflight. No restricted authority expanded.",
+    "previous_checked_revision": "d7d6ccb382c782324bf48caacee7e4d4e6631b5d",
+    "previous_admission_boundaries": [
+      "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
+      "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
+      "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
+      "Hosted shadow execution remains separately approval-gated.",
+      "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
+      "Release identity, promotion, tagging, and publication remain separately approval-gated.",
+      "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
+    ],
+    "previous_total_rounds_2x2": 24,
+    "previous_remaining_rounds_2x2": 11,
+    "prior_story_count": 38,
+    "performance_acceptance": {
+      "median_pr_to_merge_seconds_max": 900,
+      "median_delivery_ratio_max": 0.7,
+      "runner_minutes_ratio_max": 1.2,
+      "minimum_matched_successful_pairs": 5,
+      "active_concurrent_ci_required": true
+    },
+    "cross_spec_write_audit": [
+      {
+        "path": "scripts/ci_evidence/delivery.py",
+        "writers": [
+          "218-US2",
+          "224-US1"
+        ],
+        "ordered": true
+      },
+      {
+        "path": "docs/decisions.md",
+        "writers": [
+          "220-US4",
+          "222-US3"
+        ],
+        "ordered": true
+      }
+    ],
+    "accepted_us2": {
+      "commit": "d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad",
+      "tree": "5711597e9fe6b5671f572c7986dada09ac45c9d9",
+      "observed_at": "2026-09-26T19:41:20Z",
+      "pr": 688
+    },
+    "historical_comparison_accepted_stories": 25,
+    "remaining_schedule_accepted_stories": 36,
+    "post_us3_proposal": {
+      "accepted_us3": "339c9dcd93b01a2edbf11b3f41072ec964584786",
+      "reviewed_base": "c26e98fb9340945a6326f8cb003fc5f75ccab744",
+      "timing_analysis": "/home/admin/ergane-ops/0.7/219-us4-post-us3-analysis.json",
+      "accepted_stories": 27,
+      "prior_approved_stories": 39,
+      "approved_stories": 40,
+      "actual_task_named_path_audit": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/review.json"
+    },
+    "planning_only_229": {
+      "reviewed_base": "3f8581b0b25ac92b4f412a7324ebacf35945e7fb",
+      "approval_record": "/home/admin/ergane-ops/0.7/planning-only-ci-approval-20260929.json",
+      "accepted_stories": 30,
+      "prior_approved_stories": 41,
+      "approved_stories": 42,
+      "review": "/home/admin/ergane-ops/0.7/229-admission-review/review.json",
+      "priority": "229 then227 recovery then separately approved228;221 held"
+    },
+    "first_return_recovery_229": {
+      "observed_at": "2026-09-30T00:49:46.414074+00:00",
+      "reviewed_base": "6f9644f0428776998f7b73c667eb6e6be0d275ca",
+      "scope_change": false,
+      "criteria_and_tasks_changed": false,
+      "review": "/home/admin/ergane-ops/0.7/229-independent-review/attempt1-review.json",
+      "next": "Actual real-declaration positives and isolated corruptions must pass before any unfiltered suite; unchanged gate/output/native protections.",
+      "returned_tree": "f4048663ace13878d1926781bf375af68d851ed5"
+    },
+    "third_stop_recovery_229": {
+      "protected_base": "d4c8555a37e483adc6989e8a83f87be8c9b69ea5",
+      "stopped_run": "01a0f103-9e27-7808-8654-fff3ba43124a",
+      "archive_commit": "5a32a6e16d1a3302d63184c7581fe6f9c8718990",
+      "archive_tree": "1f83c255116fa64dd0b1adb88a6fbd517c5c633d",
+      "source_router_sha256": "62fb3486f279970b423e250cf1c633196584ab40afc11ef8a00d0feffb52916d",
+      "counterexample": "/home/admin/ergane-ops/0.7/229-recovery-independent-review/third-attempt-quick-review.json",
+      "scope": "SameUS1/scenarios/FR1-6/tasks/gates/model/output98304; seven-file reuse only, preserve protected.gitignore; no acceptance."
+    },
+    "remaining_schedule_accepted_stories_history": 35,
+    "routing_228_adoption": {
+      "reviewed_base": "282b2d0e7b3b179bfa92eef9cc8e6222e1a54f86",
+      "approval_record": "/home/admin/ergane-ops/0.7/228-adoption-approval-20260929.json",
+      "acceptance_227_and220": "/home/admin/ergane-ops/0.7/227-220-acceptance-reconciliation-20260930.json",
+      "review": "/home/admin/ergane-ops/0.7/228-adoption-review-282b2d0e/review.json",
+      "previous_selected_stories": 42,
+      "selected_stories": 43,
+      "accepted_stories": 35,
+      "order": "accepted229/227 then228 then221 then222",
+      "criteria_and_tasks_changed": false
+    },
+    "required_ci_230_attestation": {
+      "reviewed_base": "28521150c49cb972957a25217196b0b62f58fb14",
+      "approval_record": "/home/admin/ergane-ops/0.7/230-correction-approval-20260930.json",
+      "protected_230_proof": "/home/admin/ergane-ops/0.7/230-recovery-proposal-20260930/returned-review-01a0f60a/pr735-landing-proof.json",
+      "review": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150/review.json",
+      "previous_selected_stories": 43,
+      "selected_stories": 44,
+      "accepted_stories": 36,
+      "order": "accepted230 then228 then221speed;231later",
+      "criteria_and_tasks_changed": false
+    }
+  },
+  "proposal": {
+    "status": "approved_pending_protected_planning_acceptance",
+    "observed_at": "2026-10-01T08:47:26.900268+00:00",
+    "selected_specs": 16,
+    "selected_stories": 44,
+    "accepted_stories": 36,
+    "remaining_stories": 8,
+    "added_story": "230-US1",
+    "prior_landed_selection_stories": 43,
+    "approved_at": "2026-09-30T22:15:40.786596+00:00",
+    "approval_record": "/home/admin/ergane-ops/0.7/230-correction-approval-20260930.json",
+    "boundaries": [
+      "Approved230 added after exact factory/head/native/protected proof;230 is attested;228 implementation remains a separate fresh dispatch.",
+      "Selected16specs/44stories/174scenarios/266tasks;36proven accepted including230,8remain;original full Operator goal and deferred/history preserved.",
+      "Required order accepted230\u2192228\u2192221 measuredtestspeed\u2192231 unless demonstrated urgency;222 final qualification remains complete.",
+      "All43 prior identities and all criteria/tasks/internal story graphs preserved;228 root/anchor/whole-epic ordering refinement only;no implementation changes.",
+      "Twoactiveepics/twonodes;normal gate/judge/output98304;no shadow activation,pilot,retention,protection,model,service,credential,promotion,tag or publication grant."
+    ],
+    "progress_source": "/home/admin/ergane-ops/0.7/release-progress.json",
+    "progress_revision": 115
+  },
+  "admission_history": [
+    {
+      "approved_at": "2026-09-26T19:22:21Z",
+      "selected_specs": 12,
+      "selected_stories": 39,
+      "accepted_specs": 7,
+      "accepted_stories": 26,
+      "remaining_specs": 5,
+      "remaining_stories": 13,
+      "deferred_to_0_8": {
+        "specs": 23,
+        "stories": 46
+      },
+      "boundaries": [
+        "User-approved September 26 continuation: protected planning landing and fresh preflight precede automatic US3-only dispatch after accepted US2; no compiled attempt, active verification, runtime capacity or restricted authority changes in this planning patch.",
+        "219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.",
+        "After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.",
+        "224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.",
+        "Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.",
+        "Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.",
+        "Release identity, promotion, tagging, publication and deferred 225 remain unchanged."
+      ],
+      "status": "approved",
+      "acceptance_observed_at": "2026-09-26T19:41:20Z"
+    },
+    {
+      "approved_at": "2026-09-27T10:57:59Z",
+      "selected_specs": 12,
+      "selected_stories": 40,
+      "accepted_specs": 7,
+      "accepted_stories": 27,
+      "remaining_specs": 5,
+      "remaining_stories": 13,
+      "deferred_to_0_8": {
+        "specs": 23,
+        "stories": 46
+      },
+      "boundaries": [
+        "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
+        "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
+        "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
+        "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
+        "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
+        "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
+        "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
+        "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here."
+      ],
+      "status": "approved",
+      "acceptance_observed_at": null,
+      "source_ref": "/home/admin/ergane-ops/0.7/219-us4-execution-approval-20260927-1058.json"
+    },
+    {
+      "approved_at": "2026-09-28T22:28:00Z",
+      "selected_specs": 13,
+      "selected_stories": 41,
+      "accepted_specs": 9,
+      "accepted_stories": 30,
+      "remaining_specs": 4,
+      "remaining_stories": 11,
+      "deferred_to_0_8": {
+        "specs": 23,
+        "stories": 46
+      },
+      "boundaries": [
+        "Explicit September 28 user approval admits one new227-US1 correction for hosted command quoting, independent per-job runner attribution and the hosted serial child deadline; protected planning landing and fresh preflight precede normal implementer dispatch.",
+        "Selected scope is13specs/41stories. Existing30 accepted story identities are unchanged; this approval creates no acceptance credit.220-US2/US3/US4 have implementation landings but readiness is held for correction.",
+        "227 waits for attested220.221 additionally waits for accepted and attested227. Existing221 story criteria, thresholds, writes and internal edges remain unchanged.",
+        "Use the current normal implementer persona and unchanged factory output/gate/judge/native-merge protections; no model, routing, worker-capacity or refusal-ceiling change is authorized.",
+        "Shadow activation, real protected pilot, keep-active, release identity, promotion, tags and publication still require separate approval. No credential, permission, required-context or ruleset change."
+      ],
+      "status": "approved",
+      "acceptance_observed_at": "2026-09-28T22:17:12Z",
+      "source_ref": "/home/admin/ergane-ops/0.7/227-correction-approval.json"
+    },
+    {
+      "approved_at": "2026-09-29T21:29:47.390666+00:00",
+      "selected_specs": 14,
+      "selected_stories": 42,
+      "accepted_specs": 9,
+      "accepted_stories": 30,
+      "remaining_specs": 5,
+      "remaining_stories": 12,
+      "deferred_to_0_8": {
+        "specs": 23,
+        "stories": 46
+      },
+      "boundaries": [
+        "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
+        "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
+        "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
+        "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
+        "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
+        "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
+      ],
+      "status": "approved_pending_protected_landing",
+      "acceptance_observed_at": null,
+      "source_ref": "/home/admin/ergane-ops/0.7/planning-only-ci-approval-20260929.json"
+    },
+    {
+      "approved_at": "2026-09-29T16:25:24Z",
+      "selected_specs": 15,
+      "selected_stories": 43,
+      "accepted_specs": 12,
+      "accepted_stories": 35,
+      "remaining_specs": 3,
+      "remaining_stories": 8,
+      "deferred_to_0_8": {
+        "specs": 23,
+        "stories": 46
+      },
+      "boundaries": [
+        "Existing explicitSeptember29 approval adopts routing-only228-US1 after accepted227;current union preserves229 and every prior selected identity.",
+        "Selected15specs/43stories/168scenarios/256tasks;dated acceptance snapshot35accepted/35physically landed,8remain. Planning readiness is separate from implementation and dispatch.",
+        "228 waits accepted227/219/229;221 additionally waits accepted228;222 and all internal story graphs,criteria,tasks and thresholds remain unchanged.",
+        "Ordinary sanitized planning and approved228 factory dispatch use unchanged output98304,full local gate,judge,native queue and normal implementer;no shadow activation,pilot,model,routing,credential,protection or release grant.",
+        "Two activeepics/two stories perepic are ceilings;larger schedule models grant no capacity. Existing shared-write producers remain merge-ordered."
+      ],
+      "status": "approved_pending_protected_landing",
+      "acceptance_observed_at": "2026-09-30T19:55:58.294724+00:00",
+      "source_ref": "/home/admin/ergane-ops/0.7/228-adoption-approval-20260929.json"
+    }
+  ],
+  "prior_planning_status": "228_approved_pending_protected_planning_adoption",
+  "prior_runtime_holds": [
     "Existing explicitSeptember29 approval adopts routing-only228-US1 after accepted227;current union preserves229 and every prior selected identity.",
     "Selected15specs/43stories/168scenarios/256tasks;dated acceptance snapshot35accepted/35physically landed,8remain. Planning readiness is separate from implementation and dispatch.",
     "228 waits accepted227/219/229;221 additionally waits accepted228;222 and all internal story graphs,criteria,tasks and thresholds remain unchanged.",
     "Ordinary sanitized planning and approved228 factory dispatch use unchanged output98304,full local gate,judge,native queue and normal implementer;no shadow activation,pilot,model,routing,credential,protection or release grant.",
     "Two activeepics/two stories perepic are ceilings;larger schedule models grant no capacity. Existing shared-write producers remain merge-ordered."
   ],
-  "validation": {
+  "prior_assumptions": [
+    "Equal-duration planning projections are not elapsed-time forecasts or dispatch permission.",
+    "Remaining schedules exclude exactly35accepted identities from ledger114 at protected282b2d0e;no220 acceptance hold remains.",
+    "Approval was granted before229;adoption uses the current15/43union and immutable prior scope history.",
+    "Shadow activation,pilot,retention,promotion,tags and publication remain separate decisions."
+  ],
+  "prior_proposal": {
+    "status": "approved_pending_protected_planning_acceptance",
+    "observed_at": "2026-09-30T19:55:58.294724+00:00",
+    "selected_specs": 15,
+    "selected_stories": 43,
+    "accepted_stories": 35,
+    "remaining_stories": 8,
+    "added_story": "228-US1",
+    "prior_landed_selection_stories": 42,
+    "approved_at": "2026-09-29T16:25:24Z",
+    "approval_record": "/home/admin/ergane-ops/0.7/228-adoption-approval-20260929.json",
+    "boundaries": [
+      "Existing explicitSeptember29 approval adopts routing-only228-US1 after accepted227;current union preserves229 and every prior selected identity.",
+      "Selected15specs/43stories/168scenarios/256tasks;dated acceptance snapshot35accepted/35physically landed,8remain. Planning readiness is separate from implementation and dispatch.",
+      "228 waits accepted227/219/229;221 additionally waits accepted228;222 and all internal story graphs,criteria,tasks and thresholds remain unchanged.",
+      "Ordinary sanitized planning and approved228 factory dispatch use unchanged output98304,full local gate,judge,native queue and normal implementer;no shadow activation,pilot,model,routing,credential,protection or release grant.",
+      "Two activeepics/two stories perepic are ceilings;larger schedule models grant no capacity. Existing shared-write producers remain merge-ordered."
+    ],
+    "progress_source": "/home/admin/ergane-ops/0.7/release-progress.json",
+    "progress_revision": 114
+  },
+  "prior_validation": {
     "command": "Actual library validate_spec,task-aware derive,all43fingerprints and12complete/remaining schedule audits on accepted282b2d0e.",
     "evidence_directory": "/home/admin/ergane-ops/0.7/228-adoption-review-282b2d0e",
     "operator_report": "/home/admin/ergane-ops/0.7/228-adoption-review-282b2d0e/review.json",
@@ -6912,922 +7960,6 @@
         },
         "task_dependency_projection": {
           "source": "actual task-aware derive_workgraph in memory",
-          "nodes": 4,
-          "inferred_edges": []
-        }
-      }
-    ]
-  },
-  "assumptions": [
-    "Equal-duration planning projections are not elapsed-time forecasts or dispatch permission.",
-    "Remaining schedules exclude exactly35accepted identities from ledger114 at protected282b2d0e;no220 acceptance hold remains.",
-    "Approval was granted before229;adoption uses the current15/43union and immutable prior scope history.",
-    "Shadow activation,pilot,retention,promotion,tags and publication remain separate decisions."
-  ],
-  "source_kind": "approved planning trios with exact hashes; protected landing pending",
-  "prior_admission": {
-    "approved_at": "2026-09-25T11:44:05Z",
-    "selected_specs": 12,
-    "selected_stories": 38,
-    "accepted_specs": 7,
-    "accepted_stories": 25,
-    "remaining_specs": 5,
-    "remaining_stories": 13,
-    "deferred_to_0_8": {
-      "specs": 23,
-      "stories": 46
-    },
-    "boundaries": [
-      "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
-      "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
-      "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
-      "Hosted shadow execution remains separately approval-gated.",
-      "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
-      "Release identity, promotion, tagging, and publication remain separately approval-gated.",
-      "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
-    ]
-  },
-  "refinement": {
-    "authorized_scope": "User adopted the continuation on September 26; automatic US3 dispatch waits for accepted US2, protected planning landing and fresh preflight. No restricted authority expanded.",
-    "previous_checked_revision": "d7d6ccb382c782324bf48caacee7e4d4e6631b5d",
-    "previous_admission_boundaries": [
-      "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
-      "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
-      "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
-      "Hosted shadow execution remains separately approval-gated.",
-      "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
-      "Release identity, promotion, tagging, and publication remain separately approval-gated.",
-      "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
-    ],
-    "previous_total_rounds_2x2": 24,
-    "previous_remaining_rounds_2x2": 11,
-    "prior_story_count": 38,
-    "performance_acceptance": {
-      "median_pr_to_merge_seconds_max": 900,
-      "median_delivery_ratio_max": 0.7,
-      "runner_minutes_ratio_max": 1.2,
-      "minimum_matched_successful_pairs": 5,
-      "active_concurrent_ci_required": true
-    },
-    "cross_spec_write_audit": [
-      {
-        "path": "scripts/ci_evidence/delivery.py",
-        "writers": [
-          "218-US2",
-          "224-US1"
-        ],
-        "ordered": true
-      },
-      {
-        "path": "docs/decisions.md",
-        "writers": [
-          "220-US4",
-          "222-US3"
-        ],
-        "ordered": true
-      }
-    ],
-    "accepted_us2": {
-      "commit": "d13dedf47aecbdb7707d4b650ccbfe4c5556e9ad",
-      "tree": "5711597e9fe6b5671f572c7986dada09ac45c9d9",
-      "observed_at": "2026-09-26T19:41:20Z",
-      "pr": 688
-    },
-    "historical_comparison_accepted_stories": 25,
-    "remaining_schedule_accepted_stories": 35,
-    "post_us3_proposal": {
-      "accepted_us3": "339c9dcd93b01a2edbf11b3f41072ec964584786",
-      "reviewed_base": "c26e98fb9340945a6326f8cb003fc5f75ccab744",
-      "timing_analysis": "/home/admin/ergane-ops/0.7/219-us4-post-us3-analysis.json",
-      "accepted_stories": 27,
-      "prior_approved_stories": 39,
-      "approved_stories": 40,
-      "actual_task_named_path_audit": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/review.json"
-    },
-    "planning_only_229": {
-      "reviewed_base": "3f8581b0b25ac92b4f412a7324ebacf35945e7fb",
-      "approval_record": "/home/admin/ergane-ops/0.7/planning-only-ci-approval-20260929.json",
-      "accepted_stories": 30,
-      "prior_approved_stories": 41,
-      "approved_stories": 42,
-      "review": "/home/admin/ergane-ops/0.7/229-admission-review/review.json",
-      "priority": "229 then227 recovery then separately approved228;221 held"
-    },
-    "first_return_recovery_229": {
-      "observed_at": "2026-09-30T00:49:46.414074+00:00",
-      "reviewed_base": "6f9644f0428776998f7b73c667eb6e6be0d275ca",
-      "scope_change": false,
-      "criteria_and_tasks_changed": false,
-      "review": "/home/admin/ergane-ops/0.7/229-independent-review/attempt1-review.json",
-      "next": "Actual real-declaration positives and isolated corruptions must pass before any unfiltered suite; unchanged gate/output/native protections.",
-      "returned_tree": "f4048663ace13878d1926781bf375af68d851ed5"
-    },
-    "third_stop_recovery_229": {
-      "protected_base": "d4c8555a37e483adc6989e8a83f87be8c9b69ea5",
-      "stopped_run": "01a0f103-9e27-7808-8654-fff3ba43124a",
-      "archive_commit": "5a32a6e16d1a3302d63184c7581fe6f9c8718990",
-      "archive_tree": "1f83c255116fa64dd0b1adb88a6fbd517c5c633d",
-      "source_router_sha256": "62fb3486f279970b423e250cf1c633196584ab40afc11ef8a00d0feffb52916d",
-      "counterexample": "/home/admin/ergane-ops/0.7/229-recovery-independent-review/third-attempt-quick-review.json",
-      "scope": "SameUS1/scenarios/FR1-6/tasks/gates/model/output98304; seven-file reuse only, preserve protected.gitignore; no acceptance."
-    },
-    "remaining_schedule_accepted_stories_history": 26,
-    "routing_228_adoption": {
-      "reviewed_base": "282b2d0e7b3b179bfa92eef9cc8e6222e1a54f86",
-      "approval_record": "/home/admin/ergane-ops/0.7/228-adoption-approval-20260929.json",
-      "acceptance_227_and220": "/home/admin/ergane-ops/0.7/227-220-acceptance-reconciliation-20260930.json",
-      "review": "/home/admin/ergane-ops/0.7/228-adoption-review-282b2d0e/review.json",
-      "previous_selected_stories": 42,
-      "selected_stories": 43,
-      "accepted_stories": 35,
-      "order": "accepted229/227 then228 then221 then222",
-      "criteria_and_tasks_changed": false
-    }
-  },
-  "proposal": {
-    "status": "approved_pending_protected_planning_acceptance",
-    "observed_at": "2026-09-30T19:55:58.294724+00:00",
-    "selected_specs": 15,
-    "selected_stories": 43,
-    "accepted_stories": 35,
-    "remaining_stories": 8,
-    "added_story": "228-US1",
-    "prior_landed_selection_stories": 42,
-    "approved_at": "2026-09-29T16:25:24Z",
-    "approval_record": "/home/admin/ergane-ops/0.7/228-adoption-approval-20260929.json",
-    "boundaries": [
-      "Existing explicitSeptember29 approval adopts routing-only228-US1 after accepted227;current union preserves229 and every prior selected identity.",
-      "Selected15specs/43stories/168scenarios/256tasks;dated acceptance snapshot35accepted/35physically landed,8remain. Planning readiness is separate from implementation and dispatch.",
-      "228 waits accepted227/219/229;221 additionally waits accepted228;222 and all internal story graphs,criteria,tasks and thresholds remain unchanged.",
-      "Ordinary sanitized planning and approved228 factory dispatch use unchanged output98304,full local gate,judge,native queue and normal implementer;no shadow activation,pilot,model,routing,credential,protection or release grant.",
-      "Two activeepics/two stories perepic are ceilings;larger schedule models grant no capacity. Existing shared-write producers remain merge-ordered."
-    ],
-    "progress_source": "/home/admin/ergane-ops/0.7/release-progress.json",
-    "progress_revision": 114
-  },
-  "admission_history": [
-    {
-      "approved_at": "2026-09-26T19:22:21Z",
-      "selected_specs": 12,
-      "selected_stories": 39,
-      "accepted_specs": 7,
-      "accepted_stories": 26,
-      "remaining_specs": 5,
-      "remaining_stories": 13,
-      "deferred_to_0_8": {
-        "specs": 23,
-        "stories": 46
-      },
-      "boundaries": [
-        "User-approved September 26 continuation: protected planning landing and fresh preflight precede automatic US3-only dispatch after accepted US2; no compiled attempt, active verification, runtime capacity or restricted authority changes in this planning patch.",
-        "219-US1/US2 fingerprints and task slices remain unchanged. New US3 follows the accepted US2 landing; a fresh delta must select only US3 with its predecessors satisfied.",
-        "After adoption, 220 can consume accepted 218 independently of 219; the two-active-epic/two-story ceilings and sole Operator scheduling remain.",
-        "224 retains its accepted-219 prerequisite. 221 joins accepted 219, 220 and 224; disjoint 221-US1/US2 precede their US3 integration.",
-        "Hosted shadow, protected pilot, keep-active and rollback application retain their separate authority boundaries.",
-        "Final 222 qualification requires active concurrent PR/merge-group checks, median PR-to-merge <=900 seconds, complete-delivery ratio <=0.70, cost ratio <=1.20 and retention authority.",
-        "Release identity, promotion, tagging, publication and deferred 225 remain unchanged."
-      ],
-      "status": "approved",
-      "acceptance_observed_at": "2026-09-26T19:41:20Z"
-    },
-    {
-      "approved_at": "2026-09-27T10:57:59Z",
-      "selected_specs": 12,
-      "selected_stories": 40,
-      "accepted_specs": 7,
-      "accepted_stories": 27,
-      "remaining_specs": 5,
-      "remaining_stories": 13,
-      "deferred_to_0_8": {
-        "specs": 23,
-        "stories": 46
-      },
-      "boundaries": [
-        "Explicit September 27 approval adopts separate219-US4 and coordinated221/222 contracts. Protected planning acceptance and a fresh US4-only delta precede conditional automatic dispatch.",
-        "Approved selection is12specs/40stories; accepted credit remains27 and13 remain. The landed39-story manifest stays authoritative until this planning patch passes protection.",
-        "US1-US3 fingerprints/task slices and accepted evidence remain unchanged. US4 alone follows accepted US3; the original draft and dated US3-only continuation remain preserved.",
-        "219 attestation follows acceptedUS4;224 waits for attested219.221 consumes accepted219/220/224;222 requires complete exact-candidate regression.",
-        "220 keeps its accepted218 prerequisite. Accepted PR694 supplies the128KiB UTF-8 node-ID bound; all other limits and all existing IDs/controls remain unchanged.",
-        "Two active epics and two stories per epic remain ceilings. Larger comparison tables grant no capacity. Shared baseline-ref concurrency hazard still prevents unqualified concurrent factory dispatch.",
-        "US4 dispatch requires qualified dedicated-factory-owner GPT-5.6 Sol/xhigh, the approved three-producing-attempt allowance and safe supported worker readiness. No new GLM dispatch.",
-        "No required-CI activation, escalation answer, credential login/arbitrary refresh, pilot/keep-active/rollback application, promotion, tags or publication is authorized here."
-      ],
-      "status": "approved",
-      "acceptance_observed_at": null,
-      "source_ref": "/home/admin/ergane-ops/0.7/219-us4-execution-approval-20260927-1058.json"
-    },
-    {
-      "approved_at": "2026-09-28T22:28:00Z",
-      "selected_specs": 13,
-      "selected_stories": 41,
-      "accepted_specs": 9,
-      "accepted_stories": 30,
-      "remaining_specs": 4,
-      "remaining_stories": 11,
-      "deferred_to_0_8": {
-        "specs": 23,
-        "stories": 46
-      },
-      "boundaries": [
-        "Explicit September 28 user approval admits one new227-US1 correction for hosted command quoting, independent per-job runner attribution and the hosted serial child deadline; protected planning landing and fresh preflight precede normal implementer dispatch.",
-        "Selected scope is13specs/41stories. Existing30 accepted story identities are unchanged; this approval creates no acceptance credit.220-US2/US3/US4 have implementation landings but readiness is held for correction.",
-        "227 waits for attested220.221 additionally waits for accepted and attested227. Existing221 story criteria, thresholds, writes and internal edges remain unchanged.",
-        "Use the current normal implementer persona and unchanged factory output/gate/judge/native-merge protections; no model, routing, worker-capacity or refusal-ceiling change is authorized.",
-        "Shadow activation, real protected pilot, keep-active, release identity, promotion, tags and publication still require separate approval. No credential, permission, required-context or ruleset change."
-      ],
-      "status": "approved",
-      "acceptance_observed_at": "2026-09-28T22:17:12Z",
-      "source_ref": "/home/admin/ergane-ops/0.7/227-correction-approval.json"
-    },
-    {
-      "approved_at": "2026-09-29T21:29:47.390666+00:00",
-      "selected_specs": 14,
-      "selected_stories": 42,
-      "accepted_specs": 9,
-      "accepted_stories": 30,
-      "remaining_specs": 5,
-      "remaining_stories": 12,
-      "deferred_to_0_8": {
-        "specs": 23,
-        "stories": 46
-      },
-      "boundaries": [
-        "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
-        "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
-        "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
-        "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
-        "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
-        "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
-      ],
-      "status": "approved_pending_protected_landing",
-      "acceptance_observed_at": null,
-      "source_ref": "/home/admin/ergane-ops/0.7/planning-only-ci-approval-20260929.json"
-    }
-  ],
-  "prior_planning_status": "229_same_story_affected_unselected_trio_recovery_pending_protected_landing",
-  "prior_runtime_holds": [
-    "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
-    "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
-    "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
-    "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
-    "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
-    "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
-  ],
-  "prior_assumptions": [
-    "Selected42 includes only new229; prior41 and dated admission history preserved. Prior approved228 remains a later separate adoption.",
-    "Remaining schedules exclude exactly30 accepted story identities from ledger revision103; three physical220 landings remain acceptance-held.",
-    "Schedules are equal-duration dependency/capacity projections, not timing claims or dispatch permission.",
-    "Actual task-aware graph and frontmatter govern; added229 precedes227 and221. Existing223-to219 operational dependency retained.",
-    "Required hosted planning exception only; local factory gates and complete release regression unchanged. Bootstrap planning still uses current hosted checks."
-  ],
-  "prior_proposal": {
-    "status": "approved_pending_protected_planning_acceptance",
-    "observed_at": "2026-09-29T21:47:15.737755+00:00",
-    "selected_specs": 14,
-    "selected_stories": 42,
-    "accepted_stories": 30,
-    "remaining_stories": 12,
-    "added_story": "229-US1",
-    "prior_landed_selection_stories": 41,
-    "approved_at": "2026-09-29T21:29:47.390666+00:00",
-    "approval_record": "/home/admin/ergane-ops/0.7/planning-only-ci-approval-20260929.json",
-    "boundaries": [
-      "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
-      "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
-      "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
-      "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
-      "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
-      "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
-    ],
-    "progress_source": "/home/admin/ergane-ops/0.7/release-progress.json",
-    "progress_revision": 103
-  },
-  "prior_validation": {
-    "command": "Actual spec validate and task-aware derive for refined229;13 unchanged trio records preserved from the protected base.",
-    "evidence_directory": "/home/admin/ergane-ops/0.7/229-recovery-review",
-    "operator_report": "/home/admin/ergane-ops/0.7/229-recovery-review/review.json",
-    "semantic_review": "Refined229 deterministic report is fresh;13 unchanged dated records retained. Semantic correctness remains explicitly unreviewed.",
-    "specs": [
-      {
-        "id": "198",
-        "trio_sha256": {
-          "spec.md": "a807ccd26412bc4d519774f0e89700992539f8e08e41324d33ad5b6f0737713e",
-          "plan.md": "dfbf21828cc4d0e378faf9b5abbe33b5920386656d3fad6e6956678ee44601ce",
-          "tasks.md": "5efdfb8d6210ebe1588980bf14ddb5ab2947af259a80e344e0f36757d486b532"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/198-refinement-reconciles-instructions-tests-and-shared-ownership",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/198-validate.json",
-          "report_sha256": "dcc8f4a4b17a72ddb6f0920994d54cfa0488f6800cbf578c98b31be55581b012",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "legacy absence: refinement record not checked"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 3,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "201",
-        "trio_sha256": {
-          "spec.md": "80a4bcb3d7daa0a4acb2299436cec2cb940971015c3bee323a1b474a63e1748e",
-          "plan.md": "1a200163239f01250c2898890a1f1c3d0f87dc1e5d1bf9690e50f27104b87ad5",
-          "tasks.md": "bbd31337a3a72df1ebb22e2510a953cf596ff6bc4eff4622c695ea02e25a8c23"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/201-runtime-bindings-and-readiness-evidence-are-reusable",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/201-validate.json",
-          "report_sha256": "a39cee47b10496c6f2148be06d80d2d5b183c870ef33480ba0c046ee5e44aa5b",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "legacy absence: refinement record not checked"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 4,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "195",
-        "trio_sha256": {
-          "spec.md": "6e2a7bd1aec9b375795c6e438cecb21fbe1913c85921abcb8e8694ec908eb5c2",
-          "plan.md": "dae16980282ee25d65451aa6375bf5665abe727630a1463875ff408cc48b398c",
-          "tasks.md": "74191b2c737946d3ffc183eb7e1e3489f079232ac2c94d525c7bd8933c18136c"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/195-a-launch-proves-its-runtime-policy-and-capabilities",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/195-validate.json",
-          "report_sha256": "9f1d2d934847ea8b597bf0311c217f6500493f64383c34af05f7004b261d9744",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "legacy absence: refinement record not checked"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 6,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "202",
-        "trio_sha256": {
-          "spec.md": "78df020876ceedc80c513e22b7d03cd141c7c8b64738672a9c51acbfb14e26f7",
-          "plan.md": "b1659d1235f34f13dc95c61c30edd389974cb1bc8aca8ab1f8ddb548836d14da",
-          "tasks.md": "04675e9d19a015ded46987489d7578d2191e4b590f6a4b6d62605250a23fdd86"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/202-batch-records-and-quiet-observation-have-durable-identity",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/202-validate.json",
-          "report_sha256": "aaf1e9125166ed19a719ff4bdc6a3b8913cb1ba30aa0949797cf521fc14b7f31",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "legacy absence: refinement record not checked"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 3,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "205",
-        "trio_sha256": {
-          "spec.md": "3e9b5b1ee7c89dd4f3441e7aff533cd60f013fd73619c68b6224f27340ca0aa5",
-          "plan.md": "dc8b89013ff9133ef52e3afb8d8c8450442e90f8471a2e3142fafae2bb4d9d31",
-          "tasks.md": "95f577962ca0ffb3a6878fe1073d674d3165b76fbf8b0317200d8c5b7dd4a89c"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/205-operator-context-and-memory-retain-scope-and-provenance",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/205-validate.json",
-          "report_sha256": "8de6b2a2f667299c835145dab06b43832c222b43f087324978d6d1f6875d9a0f",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "legacy absence: refinement record not checked"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 4,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "218",
-        "trio_sha256": {
-          "spec.md": "cd7a45bde996cc0876234d28763471f96ef164346c144d8455604157aeea826a",
-          "plan.md": "bfb28d7bcba53ece49d14a7a6d750bc60f9c5235d5a5120b85dfcb5341d9647d",
-          "tasks.md": "43f61670f4887a0271f02c66d852a74a44fe508cc27a702fee561e3c72ae9a18"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/218-ci-evidence-measures-complete-delivery",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/218-validate.json",
-          "report_sha256": "f904d7ed5c5f6684adae1551291479857a14a13f5e2dc2d62bd3c69282b02b1e",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 3,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "223",
-        "trio_sha256": {
-          "spec.md": "a76b6265b7f4d3a57382a3348e7d6f077a10a303c33a5513019e7d9b6bacfb80",
-          "plan.md": "feca98877b3f4719d5209edfb6b95a4034a8bc8d7665d8db7c5cabdbd8324449",
-          "tasks.md": "6c8719a14227a570c5fc16db6388e0e4432b405216f3f44fa57a52151abfa939"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/223-delta-preflight-preserves-complete-refinement-coverage",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/223-validate.json",
-          "report_sha256": "8db3376629897495310c78075d825a58035c1c642f9bfbac2b6d6392b6961dbe",
-          "findings": [
-            {
-              "layer": "anchor_resolution",
-              "message": "plan.md:9: `factory/workgraph/models.py:253` line 253 is blank in `factory/workgraph/models.py`",
-              "severity": "advisory"
-            },
-            {
-              "layer": "anchor_resolution",
-              "message": "plan.md:16: `factory/workgraph/cli.py:299` line 299 is blank in `factory/workgraph/cli.py`",
-              "severity": "advisory"
-            },
-            {
-              "layer": "anchor_resolution",
-              "message": "plan.md:18: `factory/workgraph/cli.py:715` line 715 is blank in `factory/workgraph/cli.py`",
-              "severity": "advisory"
-            },
-            {
-              "layer": "anchor_resolution",
-              "message": "plan.md:20: `factory/cli/nouns/build.py:280` line 280 is blank in `factory/cli/nouns/build.py`",
-              "severity": "advisory"
-            },
-            {
-              "layer": "anchor_resolution",
-              "message": "plan.md:25: `factory/workgraph/preflight.py:299` line 299 is blank in `factory/workgraph/preflight.py`",
-              "severity": "advisory"
-            },
-            {
-              "layer": "symbol_anchors",
-              "message": "plan.md:9: factory/workgraph/models.py:253 cites `WorkGraph` which actually occupies lines 255-280",
-              "severity": "advisory"
-            },
-            {
-              "layer": "symbol_anchors",
-              "message": "plan.md:11: factory/workgraph/models.py:638 cites `validate_workgraph` which actually occupies lines 659-745",
-              "severity": "advisory"
-            }
-          ],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 1,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "219",
-        "trio_sha256": {
-          "spec.md": "e2a2c68936c1a533ddc22f1a67306cf665981f69855528a90a9c80070d0b2464",
-          "plan.md": "40a8c843e162b5d1e985626a06bb623a50599e135078609fcd5ae6762c1cb4e4",
-          "tasks.md": "69e33823adf187428c20ffcc681e6db769ac6cc2687ba511bd62ca2203f70999"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/219-validator-optimization-preserves-fresh-evidence",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/219-validate.json",
-          "report_sha256": "e563a443fcff03fc44eebb3df049d1299ad0dcf52eef3fe02a32528a4a54a7b5",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 4,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "224",
-        "trio_sha256": {
-          "spec.md": "4deb42f8e2a7cd9829994c4797b2f5d5cbf47bedab1ff1c5eca53469011a215e",
-          "plan.md": "55f347d6735d0884b1acd853d95c3311329b0fa853c62c845c38df98fe32ac7d",
-          "tasks.md": "ae9ee5d263f578a50cfc29f0753e0a9b38a369a1aadd91205d4f9b4e9e4ec0e5"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/224-delivery-accounting-preserves-timing-and-cost",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/224-validate.json",
-          "report_sha256": "d586bfaaa1ec120b7774e9b530ca490912459dec6efe05936192c4bba6a104be",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 1,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "220",
-        "trio_sha256": {
-          "spec.md": "2a9ecf70e493dbebb70e277ad607378f706ff9e4eb09ad8dbccf0cc82b3c0f2a",
-          "plan.md": "a9221004a172f7a0202e31ffb451415ac45b1944d550439e8128d59032ff6b44",
-          "tasks.md": "74bbdc348e41da7bd7959efb72390f891ef21319ae7d3f1a8e45461e93706f7d"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/220-hosted-partitions-prove-complete-execution",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/220-validate.json",
-          "report_sha256": "e10cb7362c21ea02b3c01c8a5bc3eefe5708d0dd93f5e42c13b022fe8b91b5c8",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 4,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "229",
-        "trio_sha256": {
-          "spec.md": "ff248887ec627952a400bbb021da0c6339dbca00c4456c7639b1ef1b554c40f5",
-          "plan.md": "0afc292d76fc417c6475375f5f894be8cb34dc1d1b0b7df8915f08c455ea8805",
-          "tasks.md": "a73ae814470a02565166b014a3b58abcf7da9f9bfad487ad7f5e759a34b8ea70"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/ergane-ops/0.7/worktrees/229-affected-trio-recovery/specs/229-planning-only-changes-run-planning-checks",
-            "--target-repo",
-            "/home/admin/ergane-ops/0.7/worktrees/229-affected-trio-recovery",
-            "--specs-root",
-            "/home/admin/ergane-ops/0.7/worktrees/229-affected-trio-recovery/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/229-affected-trio-review/229-validate.json",
-          "report_sha256": "bf066077ddab97383a024e56e7149018d21347ca3b94546c72c332ab25c6e010",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 1,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "227",
-        "trio_sha256": {
-          "spec.md": "032ea7532342ae523ed63b464be523b1ac00ea184223d2bf59ca904b651644c6",
-          "plan.md": "b42d9b5ac560098fe44d36923dac69bff8aaee20a3f464930fb5cc4dcf0e9cbe",
-          "tasks.md": "d51cb237fa8268a8abdf4759655cd57b82c51ea0738535828cdecf8389080467"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs/227-hosted-shadow-execution-preserves-job-identity",
-            "--target-repo",
-            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci",
-            "--specs-root",
-            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/229-admission-review/227-validate.json",
-          "report_sha256": "dd59f62c5b4cc902b742476b9262467c2eef5d4de6692c3b091daf5f40b1adf9",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 1,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "221",
-        "trio_sha256": {
-          "spec.md": "f1b4e29a5971826aad730ce96f9303ead45c6eaaf73050de3212a62914382b47",
-          "plan.md": "7b42010a329d548b8c62a132c17eb4d6ae9875e798784a56ba9b10b0851acbb7",
-          "tasks.md": "cf4e8a10652d294f4da2448128f7879f41848d908e96e078daea121ea82110e8"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs/221-protected-ci-pilot-measures-real-landing",
-            "--target-repo",
-            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci",
-            "--specs-root",
-            "/home/admin/ergane-ops/0.7/worktrees/229-planning-only-ci/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/229-admission-review/221-validate.json",
-          "report_sha256": "68e6acd2cf22ce7461223a1caa50e1da6c25a0cca0e314ff33efd0e15ac319c6",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
-          "nodes": 3,
-          "inferred_edges": []
-        }
-      },
-      {
-        "id": "222",
-        "trio_sha256": {
-          "spec.md": "01f7a5fb83ca2b00f7e6cee6e22233cb47708bde458dc47845698b1e07f50dca",
-          "plan.md": "4e325bdefd007128a284d92015572251491e4f1530738884c6e7c244d6f75b3f",
-          "tasks.md": "bac4f3676147b2d59772a89f0c80d9989afd12ae8b37753c723ffb1e77608f82"
-        },
-        "validate": {
-          "argv": [
-            "/home/admin/code/ergane-roadmap-target/.venv/bin/python",
-            "-B",
-            "-m",
-            "factory.cli.main",
-            "spec",
-            "validate",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs/222-smaller-0-7-candidate-has-bounded-qualification",
-            "--target-repo",
-            "/home/admin/.codex/worktrees/f3f9/ergane",
-            "--specs-root",
-            "/home/admin/.codex/worktrees/f3f9/ergane/specs",
-            "--json"
-          ],
-          "exit_code": 0,
-          "report": "/home/admin/ergane-ops/0.7/219-us4-admission-review-7pmowlx_/222-validate.json",
-          "report_sha256": "c6033ac51d8ef312564071cf4e17b08a57ff7840d5acc888f74aa5853c9599e4",
-          "findings": [],
-          "information": [],
-          "skipped": [
-            {
-              "layer": "refinement_record",
-              "reason": "semantic correctness not reviewed; record completeness is not semantic approval"
-            }
-          ],
-          "warnings": [],
-          "all_provable": true
-        },
-        "task_dependency_projection": {
-          "source": "factory.workgraph.derive.derive_workgraph in memory",
           "nodes": 4,
           "inferred_edges": []
         }

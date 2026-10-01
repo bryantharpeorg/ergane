@@ -2,14 +2,15 @@
 
 ## Declared roots and current source
 
-Refinement target: `/home/admin/ergane-ops/0.7/worktrees/227-attestation-228-adoption-282b2d0e`.
-Specs root: `/home/admin/ergane-ops/0.7/worktrees/227-attestation-228-adoption-282b2d0e/specs`.
-This isolated planning checkout starts at accepted buildout
-`282b2d0e7b3b179bfa92eef9cc8e6222e1a54f86`; the factory's eventual target remains
-`/home/admin/code/ergane-roadmap-target`. Active `ergane.yaml` declares
-`uv run pytest -q`, the 1800-second local limit, the constitution and output-first
-verification. Legacy `factory.yaml` contains the same full gate but lacks the
-active timeout/output policy; it is not the source of a new gate.
+Private refinement root: `/home/admin/ergane-ops/0.7/worktrees/230-attestation-228-ready-28521150`.
+Factory target: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean`.
+Specs root for actual factory derivation: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean/specs`.
+This planning refinement was reviewed against accepted `28521150c49cb972957a25217196b0b62f58fb14`. 230 is protected and independently verified. Normal protection of this
+planning metadata precedes fresh derivation; verify the final accepted base,
+cited symbols and input digests again before dispatch.
+Preserve the unrelated original target and its unknown persona modification.
+Active `ergane.yaml` retains literal `uv run pytest -q`, the 1800-second local
+limit, the constitution, output-first verification and normal judge.
 
 Inspected sources (symbols govern over line hints):
 
@@ -24,41 +25,32 @@ Inspected sources (symbols govern over line hints):
 - `factory/cli/main.py:54` — `_discover_nouns_with_failures` loads noun modules; shared CLI/import infrastructure remains conservative.
 - `docs/ci/test-strategy.md` documents fresh inventory and complete regression. `.github/workflows/regression.yml` already declares weekly Monday 04:23 UTC regression plus manual/reusable execution; declaration is not proof a run occurred.
 
-## Adoption after accepted227
+## Protected adoption and dispatch after230
 
-227-US1 is accepted at protected `282b2d0e7b3b179bfa92eef9cc8e6222e1a54f86`.
-This planning adoption adds the separately approved228 to the current selection;
-it grants no hosted activation or pilot authority. The selector, policy and
-inventory inputs are unchanged from the prospective100a04ef review. Frontmatter
-requires accepted227 and229 before dispatch; preserve their workflow and policy
-bytes. The approved story criteria and tasks remain unchanged.
+228's approved planning trio was adopted through protected PR731, preserving
+accepted227/229 and the current15-spec/43-story selection. The user then
+required corrective230 before228 implementation. Require whole-epic accepted230
+alongside the existing219/227/229 prerequisites; preserve every228 criterion,
+task, internal edge and its five implementation writes. This refresh grants no
+hosted activation, real pilot, performance threshold or wider routing scope.
 
-**Trap — ordinary routing must retain accepted229.** The current strategy
-already documents the separately approved D-064 planning-only exception.
-Preserve that complete section, the required workflow, planning router and
-229/185 policy controls while documenting the bounded ordinary-code table.
-228 changes only its five declared paths. Do not replace the strategy file
-with the old430f23e2 version or reinterpret D-063 as requiring full runtime
-coverage for proven planning content. Conversely,229 does not activate the
-ordinary selector or221's pilot; selection-count reductions are not hosted
-latency qualification.
+**Trap — preserve the accepted required CI route.**230 adds the exact quoted
+checkout input, full fallback stream/status forwarding and always-run pinned
+route-report upload. Preserve its actual workflow/router and185/229/230 controls
+and all220 dormant shadow bytes.228 changes only its declared selector/policy,
+new routing controls, strategy additions and compact story evidence. Retain the
+complete D-064 planning-only section and230 identity/evidence documentation when
+editing the shared strategy file. Do not use an older strategy snapshot, edit
+the required workflow, or claim the ordinary selector already runs in hosted CI.
 
-The observed PR729 opened-event null merge SHA and its slow head check belong
-to the separate planning-route identity boundary. Do not widen228 to alter
-`scripts/ci_evidence/planning_only.py`, its required job or its fallback.
-Preserve current ambiguous-input refusals and the existing external schema.
-Actual native and protected-push timings from metadataPR729 are observations
-of that path, not evidence that228's ordinary routes executed on a hosted job.
-
-**Trap — adopt the approved addition into the current release.** The protected
-predecessor selection contains14 specs/42 stories including229, and omits228.
-The earlier228 approval's14/42 count described its older proposed selection.
-Adopt the union after accepted227:15 specs/43 stories, preserving all current
-selected identities and229. Rebuild hashes, task/scenario counts, graph edges
-and schedule projections from actual sources. Add228 to221's prerequisites
-without changing landed story criteria. Keep historical admission evidence as
-history; do not transplant the old release files or carry unrelated dirty
-`tests/test_218_profile_validator.py` from the approved drafting checkout.
+**Trap — selection metadata is the current approved union.** After exact230
+protected acceptance, the sole Operator reconciles its addition/attestation and
+230→228→221 ordering through normal planning admission. The approved union is
+16 specs/44 stories/174 scenarios/266 tasks, with36 accepted only once230's
+actual source/full pipeline/head/native/protected evidence is proven. Preserve
+all43 prior selected identities, all landed fingerprints/tasks and the recorded
+deferred selection/history. Planning counts, booleans and local fixtures cannot
+prove221's hosted thresholds or authorize its pilot.
 
 ## US1: bounded routing amendment
 
@@ -123,8 +115,8 @@ pass unchanged; no other production/test writes are assumed.
 **Sizing**: roughly 8–20 KiB for policy/selector and focused tests, plus a few KiB
 of compact evidence. Reuse small fixtures; do not copy the full inventory harness
 or raw logs. Revisit decomposition if this becomes a dependency engine or an
-independent test-performance repair. The 98,304-byte refusal is an emergency
-bound, not a target. Run the attempt's exact `ergane check output` invocation
+independent test-performance repair. Prefer total assembled output below65,536 bytes;98,304 remains the
+hard refusal. The refusal is an emergency bound, not a target. Run the attempt's exact `ergane check output` invocation
 with its frozen base, scope and ceiling before the complete handoff suite and
 again before return. Raw git bytes are not that measurement. Retain every
 required test and negative control.
@@ -143,15 +135,13 @@ Any existing timing observation names its real revision, policy, environment
 and boundary; unavailable timings stay unknown. Do not divide serial time by
 four and label it observed hosted time. Full logs remain outside the patch.
 
-This September 29 user request selects routing-only planning for 0.7. Add 228 to
-the planning selection and as a prerequisite of 221; keep accepted 219 evidence
-unchanged. 227 and 228 have disjoint implementation writes and neither depends on
-the other; this grants no dispatch. 221 consumes 219's selector with 228's
-landed routing amendment and freezes its new digest before qualification and
-the real pilot. Its 900-second, 0.70 and 1.20 thresholds remain unchanged.
-222 uses that exact policy and complete regression. Local factory/handoff gates,
-serial pushes, schedules, worker refresh and hosted/release activation are out
-of scope. No decision-log write is needed for this bounded policy refinement.
+The approved routing-only228 is already selected for0.7; implementation waits
+accepted230.221 consumes the accepted219 selector amended by228, freezes its
+new policy digest and proves actual hosted workloads before its real pilot.
+Its900-second,0.70 and1.20 thresholds remain unchanged;222 requires the exact
+policy and complete candidate regression. The local full gate, serial push
+coverage, schedules, worker envelope and hosted/release activation remain
+outside this story. No decision-log write is required for this refinement.
 
 ## Named traps and capability evidence
 
@@ -170,7 +160,7 @@ executed by this review. Structural PASS cannot claim those capabilities.
 
 ```yaml
 version: 1
-reviewed_revision: 282b2d0e7b3b179bfa92eef9cc8e6222e1a54f86
+reviewed_revision: 28521150c49cb972957a25217196b0b62f58fb14
 stories:
   US1:
     tests:
@@ -192,7 +182,7 @@ stories:
     - path: tests/test_185_required_ci_headroom.py
       status: existing
       disposition: preserve
-      assertion: Preserve accepted229 policy byte-for-byte; required test retains its planning/full route, triggers, locked setup, 60-minute deadline and missing/masked/short-deadline controls.
+      assertion: Preserve the accepted230/229 policy byte-for-byte; required test retains exact checkout and report evidence, planning/full route, triggers, locked setup,60-minute deadline and every existing refusal guard.
       decision: Preserve historical D-063 with approved D-064; no workflow or185 policy edit.
     preserved_behavior:
     - Every routine test executes; six extended families, markers, measured metadata, assertions and skip permissions remain unchanged.
