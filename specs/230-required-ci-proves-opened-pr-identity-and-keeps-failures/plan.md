@@ -5,15 +5,20 @@
 Target repository: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean`.
 Specs root: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean/specs`.
 Approved protected planning source: this directory. The inspected accepted buildout is
-`0e773d12c7a1864495d16397e1ee8ee98b2145ae`. Recheck the exact target before any
+`c7d7ff2221a046b36f602c7edff5796fd61dcdd1`. Recheck the exact target before any
 approved dispatch; do not use the dirty primary Operator checkout as a target.
 `ergane.yaml` retains unfiltered `uv run pytest -q`, the 1800-second local gate
-deadline, the declared constitution, normal implementer routing and output-first
+deadline, the declared constitution and output-first
 verification. The first approved private-source start was refused before any attempt by the
 existing pinned-base spec revision guard. Standing sanitized planning-PR
 authority admits this same trio first; fresh normal dispatch follows exact
 protected admission, empty-floor and accepted-worker readiness. No guard,
-factory engine, routing or acceptance criterion changes are authorized.
+factory engine or acceptance criterion changes are authorized. The user separately
+authorized the next230 retry to select the existing `closer` persona resolving to
+`ollama-cloud/glm-5.3`, recorded in
+`/home/admin/ergane-ops/0.7/230-glm53-retry-approval-20261001.json`.
+Select it in the fresh compiled graph; do not edit `personas.yaml`, the judge,
+fallback, skills, gateway, timeout or shared services.
 
 Inspected reuse boundaries (symbols govern over line hints):
 
@@ -25,6 +30,7 @@ Inspected reuse boundaries (symbols govern over line hints):
 - `tests/test_185_required_ci_headroom.py:29` — `_protected_workflow_surface` pins five required steps and the route as the last step; it needs a precise new expected surface.
 - `tests/test_229_planning_only_ci.py:227` — `_event_file` currently synthesizes opened events with a non-null merge SHA.
 - `tests/test_229_planning_only_ci.py:252` — `_command_for` reads the last step and renders event inputs; preserve real command execution while resolving the route by id.
+- `tests/test_220_shadow_workflow.py:48` — `_required_job` duplicates the exact five-step required surface; align its expected tuple with the approved checkout input and report upload, preserving all assertions. Its `step-skip`, `exit-masked` and `suite-command` mutations at lines285–300 must resolve the actual route by id, not the new final upload.
 - `factory/activities/agent_activities.py:1169` — `load_prompt_sources` reads the graph's declared specs root independently of the target repo. This source-read boundary is supported; `prove_spec_revision` separately requires the exact tracked spec blob in the accepted base, so normal protected planning admission precedes this dispatch.
 
 `.github/workflows/test.yml` already has checkout id `checkout` with full
@@ -49,6 +55,36 @@ at the accepted fallback seam. GitHub's stored PR-open repository event omits
 `merge_commit_sha`; replaying that shape produces the exact missing-field
 refusal. That feed is not Actions event.json. Never claim that it proves the
 hosted fallback reason or the hidden failed test.
+
+## Returned attempt rejection and bounded resubmission
+
+The first actual implementation ran in workflow run
+`01a0f4f4-9b24-7bf7-9228-83ce8d264db0` on the exact inspected base.
+It is unaccepted and terminal KILLED; no factory PR or landing was produced.
+Its independently preserved return and 27-case real Git/CLI review are indexed
+in `/home/admin/ergane-ops/0.7/230-recovery-proposal-20260930/returned-review-01a0f4f4/`.
+Two controls fail: native and protected-push events silently ignore a valid,
+available but contradictory supplied checkout SHA. Compare that supplied value
+with the event identity before replacing any variable; every event domain must
+reject contradiction under the already approved US1-S2/FR-003 contract.
+
+A bounded existing-file replay independently produced three failures and
+20 passes in `tests/test_220_shadow_workflow.py`. The three positive failures
+are the duplicated old required-job expected tuple. Align only this existing
+file's exact required surface and route mutation locators with the already
+approved230 workflow change. Preserve all test cases and assertions, dormant
+shadow bytes, dependency order, disabled opt-in, pins, deadlines, permissions
+and the four-worker envelope. Run a passing unmutated workflow first, then
+prove each original negative mutation rejects its specific changed binding;
+negative tests passing because an unrelated old base assertion fails is not
+valid evidence. This one extra test-file allowance requires operator feedback
+because the earlier approved write list excluded other test writes. The
+private proposal is preparation until that feedback is recorded.
+
+Fresh reconstruction must preserve the returned behavior that independently
+passed, correct both contradiction failures, and carry these requirements into
+all committed controls. The immutable private return projection is evidence,
+not an accepted/public factory source commit. Never use it as the dispatch base.
 
 ## US1 implementation
 
@@ -82,7 +118,7 @@ artifact naming. It uploads the route report only, not the environment, raw
 event or dependency cache. Required job/route must remain unconditional;
 upload cannot mask test failure. Preserve all dormant shadow-job bytes.
 
-Keep each existing 185/229 control and independent mutation. Amend only its
+Keep each existing 185/229/220 workflow control and independent mutation. Amend only its
 expected route/input and exact upload surface. Resolve the route by its stable
 id rather than assuming it is the final step. Mutation cases still deliberately
 alter/remove the route, integrity/setup, deadline or new checkout/upload proof;
@@ -110,8 +146,8 @@ Git-blob guard. Adding the new trio changes corpus cardinality. Align only
 resulting corpus count, preserving every assertion and profiling the complete
 corpus. Determine that number against the real dispatch base; do not transplant
 the older211/212 snapshot. This is admission metadata, not a profiler rewrite.
-The inspected accepted parent has212 complete spec trios; this new230
-planning admission makes213. Normal dispatch starts only after that trio is
+The inspected accepted parent has212 spec directories containing spec.md; this new230
+planning admission makes213 such directories. Normal dispatch starts only after that trio is
 protected; preserve and verify the resulting213 count snapshot without
 altering assertions. Recount against the real accepted dispatch base.
 The final dispatch hash record is
@@ -121,7 +157,7 @@ performs that reconciliation after actual protected landing.
 
 **Writes**: `scripts/ci_evidence/planning_only.py`, `.github/workflows/test.yml`,
 `tests/test_185_required_ci_headroom.py`, `tests/test_229_planning_only_ci.py`,
-`tests/test_230_required_ci_evidence.py`, the one count snapshot in
+`tests/test_220_shadow_workflow.py`, `tests/test_230_required_ci_evidence.py`, the one count snapshot in
 `tests/test_218_profile_validator.py`, `docs/ci/test-strategy.md`, the exact
 new trio and its `artifacts/us1-evidence.md`. No other production/test writes.
 
@@ -132,7 +168,7 @@ preflight before the full gate and again before return; raw diff bytes are not
 the configured assembled measurement.
 
 **Development checks**:
-`uv run pytest -q tests/test_230_required_ci_evidence.py tests/test_229_planning_only_ci.py tests/test_185_required_ci_headroom.py`.
+`uv run pytest -q tests/test_230_required_ci_evidence.py tests/test_229_planning_only_ci.py tests/test_185_required_ci_headroom.py tests/test_220_shadow_workflow.py`.
 Then pinned actionlint on the real workflow, unchanged declared full handoff
 gate and independent pipeline. Operator review uses bounded real controls;
 Operator does not run an extra unfiltered suite.
@@ -143,6 +179,8 @@ Operator does not run an extra unfiltered suite.
 - **Source and checkout have different domains**: preserve distinct PR source/synthetic merge and legitimate equal-value merge-group/push fields. Equality cannot hide argument/variable substitution.
 - **Failure must survive a report step**: a child failure remains failure, upload is always-run evidence only, and no `|| true`, continue-on-error, absent route or skipped integrity can create approval.
 - **Fixtures are not hosted observation**: the stored repository event is not Actions event.json; the seeded failing test is not PR731's hidden failure. Preserve both limits in committed evidence.
+- **Contradictory inputs survive every event domain**: native/push event identity must agree with the separately supplied checkout before any reassignment. A valid available wrong commit is still contradiction, even when actual HEAD matches the event.
+- **A negative needs a valid positive baseline**: preserve220's exact policy and all mutation cases; first prove the new unmutated required workflow passes, then mutate the route by id. An unrelated stale base expectation cannot stand in for the intended rejection.
 - **Existing guards are part of the change**: the five-step/last-step controls cannot be deleted or replaced with lenient checks. Precisely pin the new checkout input and upload while retaining every prior negative protection.
 - **Source reads do not prove dispatch admission**: `load_prompt_sources` reads private roots, but `prove_spec_revision` also requires the exact tracked spec blob in the pinned accepted base. The observed private run stopped at attempt0. Admit this unchanged approved trio through the normal protected planning route before fresh dispatch; preserve exact source hashes and every guard. No acceptance or 228/221 dispatch follows from a local structural pass.
 
@@ -150,7 +188,7 @@ Operator does not run an extra unfiltered suite.
 
 ```yaml
 version: 1
-reviewed_revision: 0e773d12c7a1864495d16397e1ee8ee98b2145ae
+reviewed_revision: c7d7ff2221a046b36f602c7edff5796fd61dcdd1
 stories:
   US1:
     tests:
@@ -169,6 +207,11 @@ stories:
       disposition: replace
       assertion: Exactly pin the amended route command, checkout expression and pinned always-run report upload while retaining all job/setup/deadline/permission/shadow and failure-mutation protections.
       decision: This approved exception extends accepted D-064 proof/evidence only; D-063/D-064, gate identity and historical control contracts remain intact.
+    - path: tests/test_220_shadow_workflow.py
+      status: existing
+      disposition: replace
+      assertion: Precisely pin the already approved checkout input and always-run report upload; preserve every original shadow assertion and independently reject route-specific mutations after the unmutated policy passes.
+      decision: Bounded resubmission adds this single existing test file after explicit operator feedback; no new criterion, gate relaxation, test deletion or shadow activation.
     - path: tests/test_218_profile_validator.py
       status: existing
       disposition: preserve
@@ -177,10 +220,10 @@ stories:
     preserved_behavior:
     - Required test identity, all event triggers, locked setup, full checkout history, 60-minute job deadline, permissions and dormant shadow protections remain intact.
     - Code/tests/configuration/unknown/mixed or uncertain identity retain literal unfiltered uv run pytest -q and exact failure propagation.
-    - Planning validation, immutable landed story fingerprints, all existing criteria, ordinary selector, full local gate, normal personas and output98304 ceiling are unchanged.
+    - Planning validation, immutable landed story fingerprints, all existing criteria, ordinary selector, full local gate and output98304 ceiling are unchanged; only the separately approved next230 graph persona selects existing closer/full GLM5.3.
     checks:
       development:
-      - uv run pytest -q tests/test_230_required_ci_evidence.py tests/test_229_planning_only_ci.py tests/test_185_required_ci_headroom.py
+      - uv run pytest -q tests/test_230_required_ci_evidence.py tests/test_229_planning_only_ci.py tests/test_185_required_ci_headroom.py tests/test_220_shadow_workflow.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
@@ -190,6 +233,7 @@ stories:
     - .github/workflows/test.yml
     - tests/test_185_required_ci_headroom.py
     - tests/test_229_planning_only_ci.py
+    - tests/test_220_shadow_workflow.py
     - tests/test_230_required_ci_evidence.py
     - tests/test_218_profile_validator.py
     - docs/ci/test-strategy.md
@@ -208,6 +252,11 @@ stories:
       other_story: US1
       disposition: merge_order
       reason: Accepted227 precedes this approved correction; its dormant shadow job implementation remains unchanged.
+    - path: tests/test_220_shadow_workflow.py
+      other_spec: 220-hosted-partitions-prove-complete-execution
+      other_story: US4
+      disposition: merge_order
+      reason: Accepted220 precedes this230 correction; align only its duplicate required-job expectation and route mutation locator while preserving every shadow contract.
     - path: docs/ci/test-strategy.md
       other_spec: 229-planning-only-changes-run-planning-checks
       other_story: US1

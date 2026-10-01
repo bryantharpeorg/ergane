@@ -1,6 +1,7 @@
 ---
 state: ready
 depends_on_landed:
+- 220-hosted-partitions-prove-complete-execution
 - 227-hosted-shadow-execution-preserves-job-identity
 - 229-planning-only-changes-run-planning-checks
 ---
