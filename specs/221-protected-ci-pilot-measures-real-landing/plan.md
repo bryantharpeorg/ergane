@@ -2,8 +2,8 @@
 
 ## Source and architecture
 
-Rechecked cited source and line anchors against accepted post759 base
-`1ba95510d21cb783498654adb207556cbe002326` and its actual tree `bf75d984bf364a7ab2b3b84aa911255f947d7ca7`.
+Rechecked cited source and line anchors against accepted post761 base
+`70effb3b5af2e4ba45bc98609bdd43e99d39d392` and its actual tree `156138b4dc0a5501d27c473cddf7f35170a5e5f0`.
 228 implementation and attestation are proven in the private source audit.
 Kimi restoration is accepted and deployed with all effective history preserved.
 The exact accepted-base inventory is freshly collected; protected planning
@@ -273,7 +273,106 @@ are unchanged. Exercise the real controls before the long handoff gate.
 
 ### Current US2 recovery source and precedence
 
-The sole next recovery seed is `59f1ceb0b80c32b679cc7f0f567065b2e18f2655` (closed, unmerged PR760), preserved
+The sole next recovery seed is `e9cba6e3a54ee24f290717c0d62a6092957cf469` (closed, unmerged
+PR762), preserved locally and on origin as `archive/factory/221-protected-ci-pilot-measures-real-landing/us2/e9cba6e3a54e`.
+Restore only the five declared US2 paths on the next actual accepted base,
+correct the six mechanisms below, and replace its evidence with freshly
+executed, attributed results. Its parent is `70effb3b5af2e4ba45bc98609bdd43e99d39d392`; all five source hashes
+match the captured final return and the independent controls. Every older
+recovery source and restoration declaration later in this plan is historical
+and superseded by this section. Preserve all inherited named traps and
+controls without restoring several seed generations. Current source/history:
+`/home/admin/ergane-ops/0.7/221-US2-recovery-after759-20261002/terminal-US2-recovery-source-proof.json`;
+`/home/admin/ergane-ops/0.7/221-US2-recovery-after759-20261002/verification-after-supported-stop-history-proof.json`.
+All 16 current verification records and every table are preserved; the prior
+15 records/tables and original 14-record projection are unchanged.
+
+Preserve the source's proved improvements: active route choice executes no
+serial fallback; route outputs cross the declared route-to-collector
+dependency; runtime pushes execute one real serial child and retain applicable
+pinned always uploads; actual failed serial children propagate exit1 and
+their evidence; all four actual serial policy baselines and exact inverse
+pass. Older observations of duplicate serial execution or missing route
+outputs describe superseded sources. Do not reintroduce them.
+
+Retain US2-S1 through S4, FR003/FR004, all five Writes, criteria, tasks, the
+full graph and dependencies, accepted US1 at
+`ae2677baef0543be32d552b48584dc086906dce6`, all gates, preferred65,536/hard98,304
+complete input/output limits, at mostfour hosted workers and the 60-minute
+queue bound. Normal registry/routing applies unless the user separately
+approves the prepared one-run221 fullGLM5.3 trial; that dispatch-only grant
+would leave Kimi, null judge fallback, gates and this scope unchanged. This
+planning feedback supplies no model grant. US3 still waits for US2's proven
+merge. Live workflow/policy changes, activation, pilot, retention and release
+publication retain their separate approval boundaries.
+
+**Trap — Accepted event pairs are tuples; the emitted chain must use valid real identity.** Both genuine rawPR(two-parent testedcheckout/distinctsource) and native(single-parent head) execute event0/select0/plan2: selection event pair is ambiguous or stale. The frozen_event_identity still requires scalar head in a set of(base,head)tuples.
+
+Use the accepted singleton tuple-pair contract without weakening identities or bypassing the actual emitted event command. Prove the literal event/select/plan/four-worker/artifactrestore/preflight/aggregate chain with complete16-node collection and11-selected/5-deselected unchanged-lock PR envelope before identity/collection/phase/skip/xfail/dependency corruptions count.
+
+Executed final-source evidence: `/home/admin/ergane-ops/0.7/221-US2-recovery-after759-20261002/US2-final-generated-controls-1/proof.json`.
+
+**Trap — Stage dispatch must handle the actual complete220 policy entrypoint.** The real_shadow_policy active positive fails only declared jobs may shadow, after the staged_required_job helper returns. Actual185/229/230 active positives pass.
+
+Emit the inert stage-aware forward patch for the real complete220 owner; preserve all strict shadow/parity checks on its original branch. First prove all four real active positives, freshly reprove the intended positive before every mutation, and restore allfive original files byte-for-byte. No negative credit from a broken positive.
+
+Executed final-source evidence: `/home/admin/ergane-ops/0.7/221-US2-recovery-after759-20261002/US2-final-generated-controls-1/proof.json`.
+
+**Trap — Planning-only route decisions must control artifact consumers and expensive work.** Real accepted planning validation returns planning_checks/pass for rawPR/native and bothpushbranches. PR/native still admit downloads from skipped collector/worker producers. Bothplanning pushes still execute the serial child.
+
+Preserve the explicitly approved229 bounded planning exception on all three eventtypes. On a proved planning-only route, requiredtest must consume truthful route status/evidence without requesting active-only artifacts, restoring skippedworkers or running serial pytest. Runtimepushes remain fullserial once; activePR/native remain atmostfourworkers and requiredaggregate.
+
+Executed final-source evidence: `/home/admin/ergane-ops/0.7/221-US2-recovery-after759-20261002/US2-final-routing-branches-1/proof.json`.
+
+**Trap — Failed planning verdicts cannot become successful producer exits.** A source with deliberately staleplan hash yields actual planning_checks/fail. Emitted route exits0; bothpush serial children pass and all literal producer commands exit0. No actual hostedjob result was claimed.
+
+Propagate the actual planning-validator failure through the route and sole requiredtest; preserve pinned always evidence and fail-closed upstream dependency status. Do not forge verdicts or erase refusal.
+
+Executed final-source evidence: `/home/admin/ergane-ops/0.7/221-US2-recovery-after759-20261002/US2-final-routing-branches-1/proof.json`.
+
+**Trap — Identity refusal must include the complete fallback work, with truthful unavailable identity.** Malformed rawPR/native identities correctly choose full_pytest, but the generated serial recorder receives empty github.event.after source/event input and exits2 before any child packet. Recorder invocation is not child execution.
+
+Execute the real full fallback exactlyonce under unknown identity, include all extended work and preserve actual child streams/status plus explicit unavailable readings. Do not manufacture a valid sourceSHA, bypass routing owners, or count an unexecuted child as complete verification.
+
+Executed final-source evidence: `/home/admin/ergane-ops/0.7/221-US2-recovery-after759-20261002/US2-final-routing-branches-1/proof.json`.
+
+**Trap — Complete judge input, including actual gate evidence, must fit the unchanged hard ceiling.** Rawdiff92637; assembleddiff92930; completepregatecontent99648; truncatedflagfalse; hard98304, alreadyover1344 beforegate evidence.
+
+Reduce committed code/tests/evidence overhead without dropping requirements or controls. Measure the entire actual factory diff plus criteria/standards and actual gate-bearing system/user content before the long gate and on finalreturn. Preferred65536, hard98304; a nontruncated flag or greenjudge does not waive a larger complete input.
+
+Executed final-source evidence: `/home/admin/ergane-ops/0.7/221-US2-recovery-after759-20261002/US2-final-return-1/proof.json`.
+
+The tuple-pair counterexample is at line338 of the archived PR762 file
+`scripts/ci_evidence/prepare_activation.py`, one of the declared US2 outputs.
+The accepted
+owner is `scripts/ci_evidence/test_lanes.py:411` (`_event_pairs`); the complete
+220 policy entrypoint is `tests/test_220_shadow_workflow.py:90` (`_shadow_policy`).
+Do not bypass the actual emitted event command because it exits0 while
+recording unavailable identity: valid emitted event/select/plan must carry the
+real tuple identity through the whole generated chain. Declared GitHub outputs
+are job-local and consumers may use only explicit direct dependencies.
+
+Actual terminal row16 records full `uv run pytest -q` PASS and available Kimi
+PASS with `truncated_input=false`. Pure assembly using that row's actual gate
+objects measures100,103 bytes, exceeding98,304 by1,799 even though its flag is
+false. It proves assembly metadata and stored outcomes, not a backend receipt
+or correctness. Capture and enforce complete final gate-bearing content;
+green flags cannot waive its hard ceiling. Formal evidence:
+`/home/admin/ergane-ops/0.7/221-US2-recovery-after759-20261002/final-complete-gate-derived-input-proof.json`.
+
+The controls execute private small repositories. Hosted actions, locked hosted
+setup, the complete Ergane suite, successful matched pilot pairs and measured
+speed are separate proofs. Prove a valid complete generated chain before its
+collection/phase/identity corruptions count, and all four complete activated
+policy positives before individual mutations count. Each mutation starts from
+its freshly proved intended positive. Recorder invocation alone is not child
+execution: require actual child completion/status/packet on fallback routes.
+All failed, rejected, repeated and push work remains in all-attempt accounting.
+This source grants no acceptance or successful landing credit.
+
+### Historical PR760 recovery source and feedback (superseded)
+
+The historical PR760 recovery seed is `59f1ceb0b80c32b679cc7f0f567065b2e18f2655` (closed, unmerged PR760), preserved
 locally and on origin as `archive/factory/221-protected-ci-pilot-measures-real-landing/us2/59f1ceb0b80c`. Restore only the
 five declared US2 paths on the next actual accepted base, correct the defects
 below, and replace its evidence with newly attributed executed results. Its
