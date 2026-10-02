@@ -356,8 +356,8 @@
   "accepted_stories": 25,
   "remaining_stories": 13
  },
- "refinement_status": "221_US2_fullGLM_return_compact_same_scope_recovery_pending_protected_adoption",
- "refinement_source": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/review.json",
+ "refinement_status": "221_US2_improved_return_aggregate_recovery_pending_protected_adoption",
+ "refinement_source": "/home/admin/ergane-ops/0.7/221-US2-aggregate-recovery-20261002/review.json",
  "prior_authorization_boundaries": [
   "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
   "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
