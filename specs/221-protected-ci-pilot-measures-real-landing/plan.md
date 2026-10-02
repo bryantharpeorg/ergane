@@ -2,8 +2,8 @@
 
 ## Source and architecture
 
-Rechecked cited source and line anchors against accepted post763 base
-`a1599d37f0656d2b4826159bc470308002fd9bf3` and its actual tree `44d5c8f61c77623b3a8919f0e492b953558d14dc`.
+Rechecked cited source and line anchors against accepted post765 base
+`1b5ac3b1a1b69cc7319d6ae3a5499af6f5c8865f` and its actual tree `2e1dd2a150d9e174c4b2b19420e62105330699a9`.
 228 implementation and attestation are proven in the private source audit.
 Kimi restoration is accepted and deployed with all effective history preserved.
 The exact accepted-base inventory is freshly collected; protected planning
@@ -273,75 +273,31 @@ are unchanged. Exercise the real controls before the long handoff gate.
 
 ### Current terminal US2 recovery source and precedence
 
-The sole next five-file seed is `72d1f79878cbeae98272baced7441aead04b7b5c` (PR764,
-unmerged), preserved locally and on origin as `archive/factory/221-protected-ci-pilot-measures-real-landing/us2/72d1f79878cb`.
-Its accepted ancestor/base is `a1599d37f0656d2b4826159bc470308002fd9bf3`; all five captured final hashes match the actual
-committed seed. Restore only the declared US2 paths on the next actual accepted
-base, correct the five mechanisms below, and replace evidence with newly
-executed attributed results. Do not restore several historical generations.
+The sole next five-file seed is `3c0c13d76af71777b38a5c40d9c7dd6f16237cbf` (closed, unmerged PR767), archived locally and on origin as `archive/factory/221-protected-ci-pilot-measures-real-landing/us2/3c0c13d76af7`. Its actual accepted ancestor/base is `1b5ac3b1a1b69cc7319d6ae3a5499af6f5c8865f`; the complete stable final five-file hashes match this terminal commit. Restore only the declared US2 paths on the next accepted base, preserve the improvements below, correct the remaining whole-aggregate consumer failure, and replace evidence with newly attributed execution. Do not restore obsolete72d1f798 or5608ddac generations.
 
-Source/history proof: `/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/terminal-US2-recovery-source-proof.json`;
-`/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/verification-after-supported-stop-history-proof.json`.
-Native all-table history preserves all 17 current
-records, all16 prior rows/tables and the original14 projection. The current
-source-bound independent controls, not its source artifact's claims, govern
-this recovery: `/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/US2-final-generated-controls-1/proof.json`;
-`/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/US2-final-routing-complete-1/proof.json`.
-Formal outcomes and complete gate-derived assembly metadata are separately
-recorded at `/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/final-complete-gate-derived-input-proof.json`.
-Actual row17 records the complete local gate PASS in1457.426seconds and
-available Kimi PASS with truncated_input=false. Pure assembly using that row's
-actual gate objects measures104746 bytes, exceeding98304 by6442. The mandatory
-pre-gate input alone measures104291. These green outcomes grant no acceptance:
-direct policy/worker/routing failures and complete sizing remain unsatisfied.
-History, failed cost and the accepted US1 identity remain immutable.
+Source/history proof: `/home/admin/ergane-ops/0.7/221-US2-retry-after-debugger-stream-20261002/terminal-US2-recovery-source-proof.json`; `/home/admin/ergane-ops/0.7/221-US2-retry-after-debugger-stream-20261002/verification-after-supported-stop-history-proof.json`. All19 native records/tables and every18/17/16/15/14 projection are preserved. Formal row19 has verdictPASS; actual judge metadata and full gate outcomes are indexed in `/home/admin/ergane-ops/0.7/221-US2-retry-after-debugger-stream-20261002/final-complete-gate-derived-input-proof.json`. Neither a green formal outcome nor complete sizing overrides the two independently failing final aggregate controls. The adapter reports completed; the bounded raw trace ends mid-JSON, so typed turn completion is unavailable. No new transport failure is inferred. History and failed cost remain immutable.
 
-All earlier restoration instructions in the accepted plan at `a1599d37f0656d2b4826159bc470308002fd9bf3` are
-historical observations. They are superseded, not simultaneous sources to
-restore. Their evidence remains in git and the previous review indexes. Keep
-every named trap below; its text states the current invariant instead of
-repeating obsolete seed generations or claiming that old failures remain live.
+All72 independent current-source records are indexed at `/home/admin/ergane-ops/0.7/221-US2-retry-after-debugger-stream-20261002/current-return-review-index.json`:41 primary pipeline/policy controls,12 complete route controls and19 fresh-positive-backed policy mutations. Only the two PR/native whole aggregates fail. All four workers, restoration/preflight, all four activated owners,19 invalid mutations and exact inverse pass. Genuine16-node fixtures retain11selected/5deselected for PR; native real single-parent and PR distinct two-parent identities remain valid. These are private execution controls, not hosted acceptance or actual speed.
 
-US1 remains accepted at `ae2677baef0543be32d552b48584dc086906dce6`;
-US3 waits for US2's protected merge. Preserve all criteria/tasks/dependencies,
-US2-S1 through S4, FR003/FR004, five Writes, the finite ladder, full local gate,
-independent available Kimi/null fallback, protected head/native/push, and
-preferred65536/hard98304 complete output/input bounds. The user's standing
-existing-debugger/closer recovery grant is recorded at
-`/home/admin/ergane-ops/0.7/standing-debugger-closer-escalation-approval-20261002.json`.
-It changes no judge, registry/catalog, service, scope, limit or activation right.
+Earlier seed restoration instructions are superseded historical observations retained in git and prior indexes. Keep all inherited named traps as current invariants. US1 remains accepted at `ae2677baef0543be32d552b48584dc086906dce6`; US3 waits for US2 protected merge. Preserve all criteria/tasks/dependencies, US2-S1..S4, FR003/FR004, five Writes, finite ladder, full1800-second local gate, independent available Kimi/nullfallback and actual protected head/native/push. Existing debugger/closer selection is covered by `/home/admin/ergane-ops/0.7/standing-debugger-closer-escalation-approval-20261002.json`; registry, judge, providers, shared services, scope and activation rights stay separately bounded.
 
-### Five final-source corrections
+### Remaining whole-aggregate correction and proved improvements
 
-**Trap — Declared plan paths must survive the actual collector upload and worker download shape.** Final emitted collector event/select/plan succeeds with the real distinct two-parent PR identity and native single-parent identity. The genuine 16-node producer contains 11 selected and 5 deselected. Collector writes .activation/collection/plan.json, uploads .activation, and worker downloads into .activation; literal worker0 nevertheless consumes .activation/plan.json and exits1 on both events.
+**Trap — Collection inventory and worker records have distinct artifact owners.** Both genuine PR/native unedited pipelines complete event/select/plan, all four worker commands, artifact restoration and required preflight. The final literal aggregate exits2: collector --output .activation/collection emits collection/inventory.json, and uploaded/downloaded .activation retains that directory. _aggregate reads binding beside args.plan correctly but reads inventory from work_root/inventory.json, which the declared producer never supplies. Selection exists at root, with its collection-owned sealed copy; worker evidence belongs to work_root/worker-N.
 
-Reconcile literal producer output, exact upload root, download destination and every worker/aggregate consumer. Execute the unedited emitted commands and artifact transfers through all four workers and whole aggregate for genuine PR and native positives before any corruption earns credit. A direct helper API call, renamed private file or fabricated worker report cannot substitute for this chain.
+Reinspect _plan, _aggregate and _validate_worker in the actual archived seed. Resolve collection inventory/selection/binding from their actual source-bound plan/collector ownership while preserving the worker evidence root and exact template paths. Do not globally move work_root into collection and lose four workers; do not fabricate, rename, copy an undeclared fixture inventory, reseal records or substitute a nearby API call. Run the entire unedited generated PR/native command and upload/download chain with separate job lifetimes. Require successful final aggregate, exact selected/deselected complement and worker phases/status/lane/source/event/run/attempt binding. From a freshly passing whole chain, independently corrupt missing/failed/skipped/cancelled jobs, artifacts, collection/phase/summary/status, skip/xfail and identity. Prior aggregate failure grants no negative credit. Add owning-boundary regression coverage in the existing Writes before the long full gate. Preserve all proved route/policy/worker/sizing fixes.
 
-Source-bound executed proof: `/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/US2-final-generated-controls-1/proof.json`.
+**Trap — Declared plan paths must survive the actual collector upload and worker download shape.** Both actual final PR/native event/select/plan producers and all four literal worker commands now pass. Worker restore and required preflight also pass. Preserve collection/plan.json and four disjoint worker roots through exact declared transfer shapes; the remaining aggregate inventory consumer defect below is distinct.
 
-**Trap — Complete220 policy stage dispatch must cover the outer entrypoint.** All four serial baselines and exact inverses pass; activated185/229/230 pass. The actual complete220 _shadow_policy still raises only declared jobs may shadow. Final POLICY_OWNERS patches _required_job only; its successful return does not stage-dispatch the subsequent outer _shadow_policy assertions.
+**Trap — Complete220 policy stage dispatch must cover the outer entrypoint.** The latest actual complete185/229/220/230 activated positives all pass, including the outer220 _shadow_policy. All19 fresh-positive-backed invalid mutations reject, and exact workflow/four-owner inverse plus serial positives pass. Preserve these improvements and independently reprove them for changed output.
 
-Generate reversible stage changes for the actual complete _shadow_policy entrypoint and all four owning validators. Preserve each complete serial branch. Run all four complete activated positives before individual fresh-positive-backed invalid mutations; reusing a preexisting failing220 as a negative is no proof. Apply the exact inverse and compare every original byte. Preserve job/step failure, source identity, deadlines, permissions, triggers, worker bounds and pinned evidence safeguards.
+**Trap — Every downstream artifact consumer must respect its selected route.** All12 complete route controls now match: four bounded planning positives, four required planning refusals, genuine passing truthful identity fallback, runtime-push passing and failing children. Preserve route-aware command steps and downloads; skipped workers supply no artifacts. Keep actual pinned route reports and real child status.
 
-Source-bound executed proof: `/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/US2-final-generated-controls-1/proof.json`.
+**Trap — Protected planning pushes must preserve the exception and refused required status.** Valid planning pushes on ergane-buildout/main now retain the approved229 bounded exception. Refused planning fails the required producer on both pushes as well as PR/native. Ordinary runtime push still executes exactly one full child and retains failed status/evidence. Reprove those literal producers after changes.
 
-**Trap — Every downstream artifact consumer must respect its selected route.** After actual declared route artifact restoration, valid planning PR/native route-preflight exits0, but restore-workers exits1 because workers were intentionally skipped. Full identity fallback executes its complete 16-node fixture successfully with truthful unavailable source/event identity, but the subsequent restore-workers exits1 for the same absent artifacts.
+**Trap — Complete mandatory judge context must fit even when the abridgement flag is false.** The improved final raw diff89478/assembled89771/pre-gate96489 now fits98304 with no abridgement. Assembly using actual row19 gate objects measures96944. Preserve complete mandatory criteria/system/diff/gates, preferred65536/hard98304, all controls and truthful separate backend evidence; measure the corrected final output again.
 
-Keep worker restore/collection/aggregate dependencies on the active route only, including command steps and artifact downloads. Planning-only must complete its bounded checks without workers or full pytest. Identity-refusal must execute exactly one real complete fallback child, retain its result and truthful unavailable identity, and finish successfully for a passing child without consuming nonexistent worker evidence. Test actual literal commands and declared transfer shapes; downloading the existing route report alone is allowed and is not a planning defect.
-
-Source-bound executed proof: `/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/US2-final-routing-complete-1/proof.json`.
-
-**Trap — Protected planning pushes must preserve the exception and refused required status.** PR/native planning refusals now correctly make required route-preflight exit1. Valid planning-only pushes to ergane-buildout/main still launch a complete serial child; refused planning pushes also launch that child and let the required test producer return0. Actual failed runtime-push serial children correctly retain packets and propagate1.
-
-Preserve the approved229 bounded planning exception on both protected push branches while ordinary runtime pushes retain exactly one full serial child. A failed planning verdict must fail the required test job on all supported events and must not be masked by a successful serial child. Preserve the corrected PR/native refused status and failed runtime-push evidence.
-
-Source-bound executed proof: `/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/US2-final-routing-complete-1/proof.json`.
-
-**Trap — Complete mandatory judge context must fit even when the abridgement flag is false.** Final raw factory diff97280, assembled97573, complete mandatory pre-gate content104291; hard98304 is exceeded by5987 before any actual gate evidence is added, despite truncated_input=false. The output checker only reported97573 and the source evidence incorrectly treated that as full compliance.
-
-Reduce duplication in the existing five declared outputs without dropping scope, scenarios or controls. Measure complete mandatory criteria/system/diff content and then actual gate-bearing content. Prefer65536 and never exceed98304; neither a green output check nor a false truncation flag waives that bound. Reuse accepted owners/helpers rather than cloning parsers or producing repeated fixtures; no higher ceiling, elision of required material, fake evidence or weakened gates.
-
-Source-bound executed proof: `/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/US2-final-return-1/proof.json`.
+Source-bound proofs: `/home/admin/ergane-ops/0.7/221-US2-retry-after-debugger-stream-20261002/US2-final-generated-controls-1/proof.json`; `/home/admin/ergane-ops/0.7/221-US2-retry-after-debugger-stream-20261002/US2-final-routing-complete-1/proof.json`; `/home/admin/ergane-ops/0.7/221-US2-retry-after-debugger-stream-20261002/US2-final-extended-policy-controls-1/proof.json`. Reprove changed source, full local gates, available independent Kimi and actual protected routes; no story/speed/pilot acceptance is supplied by this refinement.
 
 ### Implementation order and mandatory reuse
 
@@ -462,7 +418,7 @@ actual speed, activation, pilot, retention or release authority.
 
 **Trap — complete judge input needs its own byte budget.** Measure full assembled diff and complete gate-bearing messages afresh. Generate bulky reversible patches at runtime and keep compact committed evidence; reuse helpers and fixture scaffolding without removing controls, omitting judged material, raising bounds or truncating.
 
-**Trap — the complete returned input is larger than a green raw diff.** The current final raw97280/assembled97573 became104291 bytes before gate objects. Its evidence incorrectly used the output checker as complete compliance. Preserve complete source-bound sizing, actual available untruncated Kimi and full local gate<=1800 as separate requirements.
+**Trap — the complete returned input is larger than a green raw diff.** The earlier raw97280/assembled97573 became104291 before gate objects; current improved raw89478/assembled89771 becomes96489 pre-gate. Historical output-check compliance claims are superseded; remeasure complete final gate-bearing content. Preserve complete source-bound sizing, actual available untruncated Kimi and full local gate<=1800 as separate requirements.
 
 **Trap — passing activated policies still accept the changes they forbid.** Policies inspect their actual WORKFLOW input, exact trigger membership, deadlines, quoted source/checkout, job/step skip/error masks, exact worker conditions and bounds, and pinned always-run run-bound artifact paths. Reprove each intended valid positive before its invalid mutation; a stale/unrelated failure proves no protection.
 
@@ -566,7 +522,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: a1599d37f0656d2b4826159bc470308002fd9bf3
+reviewed_revision: 1b5ac3b1a1b69cc7319d6ae3a5499af6f5c8865f
 stories:
   US1:
     tests:
