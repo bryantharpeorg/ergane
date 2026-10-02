@@ -1,6 +1,6 @@
 {
  "release": "0.7",
- "checked_revision": "70effb3b5af2e4ba45bc98609bdd43e99d39d392",
+ "checked_revision": "a1599d37f0656d2b4826159bc470308002fd9bf3",
  "node_id_bound_review": {
   "approved_at": "2026-09-27T00:37:16Z",
   "reviewed_revision": "948542ec1f6b9385faac341388fe60cc23629f36",
@@ -9,7 +9,7 @@
   "operator_report_sha256": "25cecf130dccc57742d3e2432ea1894020199b7918eb77374235cd5a81b66f7f",
   "validation": "220 passes actual validation. All 12 keyed node/dependency graphs and the other 11 trios are unchanged. Eleven validators pass; 219 retains nine stale-anchor refusals reproduced identically on the accepted baseline, held for its separate post-US3 planning reconciliation. Historical admission evidence below is not a fresh all-spec PASS. Structural checks are not semantic, readiness or protected-landing approval."
  },
- "planning_status": "221_US2_final_return_same_scope_recovery_pending_protected_adoption",
+ "planning_status": "221_US2_fullGLM_return_compact_same_scope_recovery_pending_protected_adoption",
  "admission": {
   "approved_at": "2026-09-30T22:15:40.786596+00:00",
   "selected_specs": 16,
@@ -25,9 +25,9 @@
   "boundaries": [
    "221-US1 is accepted at ae2677 through protected implementation and partial-attestation proofs; whole221 remains ready and US2/US3 remain unaccepted.",
    "Selected16specs/44stories/174scenarios/266tasks and38accepted/6remaining are unchanged. Preserve original27/58 Operator objective and all approved/deferred history.",
-   "Recover original US2 scope from closed762 sourcee9cba6e; correct tuple event chain, complete220 stage entrypoint, planning artifact consumers/failure propagation, unknown-identity full fallback and complete hard input sizing. Preserve proved active choice/runtime push/failure improvements; protect planning, all16 history and original14/15 projections; reset/refresh/fresh US2/US3 delta;US3 waits for merge.",
+   "Recover original US2 scope from closed764 source72d1f798; reconcile actual worker plan transfer, complete220 outer stage, planning/fallback artifact consumers, protected planning-push exception/refused status and complete hard input sizing. Preserve working tuple events, complement, active choice, runtime-push failure evidence, PR/native refused status and real truthful fallback. Keep all33 inherited traps; compact obsolete seed narratives. All17 history/all16 prior/all14 legacy remain;US3 waits for merge.",
    "221 actual measured speed and separately approved bounded pilot precede approved231 then222 qualification. Activation, retention, version, promotion, tags and publication retain separate approval boundaries.",
-   "At most2 active epics/2 active nodes;all gates and65536preferred/98304hard complete output/input retained. Normal routing; one-run221 fullGLM5.3 trial requires separate explicit approval. No Operator production/test implementation."
+   "At most2 active epics/2 active nodes;all gates and65536preferred/98304hard complete output/input retained. Existing debugger/closer recovery selection is authorized by the standing failed-implementer grant; normal registry, judge, fallback and gates remain unchanged. No further model/catalog/service/scope authority or Operator production/test implementation."
   ],
   "status": "221_US1_accepted_US2_same_scope_recovery_pending_protected_adoption",
   "acceptance_observed_at": "2026-10-02T12:33:54.918812+00:00",
@@ -1331,7 +1331,7 @@
    "tasks": 18,
    "trio_sha256": {
     "spec.md": "85086d2cd981e34c179c77f417602fd9ea85c6e6fcd604632552c0ce3baf5ee0",
-    "plan.md": "1cf5a243d66641c99b93a669ca71c96f305bedf9b5b8742a19f5cd7822af9d46",
+    "plan.md": "432ff4f8ac45d854cf1657608a5bf2a5807f0dd7fc68a676f91c8de8345e6417",
     "tasks.md": "cf4e8a10652d294f4da2448128f7879f41848d908e96e078daea121ea82110e8"
    },
    "schedules": {
@@ -6592,7 +6592,7 @@
  "validation": {
   "command": "Actual16 library validators;44 unchanged story identities/tasks/full graphs and schedules;accepted-base same-scope US2 recovery reconciliation",
   "evidence_directory": "/home/admin/ergane-ops/0.7/230-attestation-228-review-28521150",
-  "operator_report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/review.json",
+  "operator_report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/review.json",
   "semantic_review": "Structural/deterministic Operator review;semantic and legacy skips retained.",
   "specs": [
    {
@@ -6604,8 +6604,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/198-validate.json",
-     "report_sha256": "60b85db3c15dd3d7f614012fce3c5bde3bfad371190be3b0c42e1d5a92f38aef",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/198-validate.json",
+     "report_sha256": "b764f4be1b3469576d09f9fbb7c4f038ad8dde9887ba7748bb58b895e4c9e01f",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -6631,8 +6631,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/201-validate.json",
-     "report_sha256": "dcd9cbededcae1576b73a7a1a8795f0bc576bf866c10f7173e2141513e1a8a3a",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/201-validate.json",
+     "report_sha256": "1a705ca5f3ee4e7873658ced0cdaef3e04fac9e51cb8a7906e5633cdc505023f",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -6658,8 +6658,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/195-validate.json",
-     "report_sha256": "f71f648804a7a74c8dd655a8ba996c30b2dca533522f316fc1da312c78a81bb3",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/195-validate.json",
+     "report_sha256": "d1e3d2d454dfef2a716de8a31b1d6e87b583f14f59605c342ef92f51a9201691",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -6685,8 +6685,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/202-validate.json",
-     "report_sha256": "8dfde01c4a2f2294eb655663f38d209c6547aff576582380ad58ddfb3dce2684",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/202-validate.json",
+     "report_sha256": "7960061f0c62970c31bd862e481e4979f6a0fe41df8d24e4a82b01cacdf2fcda",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -6712,8 +6712,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/205-validate.json",
-     "report_sha256": "67724b7f96f3854a54ccee8e9549e3ec07cb11ae8843561af9a9c7f2292a30f7",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/205-validate.json",
+     "report_sha256": "d8ae6cfc0de21529e10044d4c0b0d008db770a1972f7df83744c0f3f9e6f156f",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -6739,8 +6739,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/218-validate.json",
-     "report_sha256": "bc5df69b0ec984fc34d37fc7f4480e9dbba595bc69119ed6502b15b7f5b77485",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/218-validate.json",
+     "report_sha256": "f565d985d541c9b07f88d84d5d652438e5cb9ef980394dc289cf8996dd0b35aa",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -6766,8 +6766,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/223-validate.json",
-     "report_sha256": "080041b40b51c2b357e1ec15559875891b99701be51a711c968e6d3309e43971",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/223-validate.json",
+     "report_sha256": "eb13e0273b826a6b73b1a5e54e0ec098992de31f0085b4553d394143f0f61406",
      "verdict": "pass",
      "refusals": [],
      "advisories": [
@@ -6829,8 +6829,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/219-validate.json",
-     "report_sha256": "f05559e24d209c76a4462804f8f80f8271efe18b9d6ef94a09272d4f538bd784",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/219-validate.json",
+     "report_sha256": "e8333bb7ea751eae97f447f48950eeff2375d45042ac225cc10ebbe288e2c9a8",
      "verdict": "pass",
      "refusals": [],
      "advisories": [
@@ -6862,8 +6862,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/224-validate.json",
-     "report_sha256": "7c111cc9ecb2347256a5c8264009bd787e2fd94532c875699fde5921419f6a6d",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/224-validate.json",
+     "report_sha256": "dcd24f827fc83856bf680db2f15698429bb7be19c4160ba9a73b6442ccdf3a15",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -6889,8 +6889,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/220-validate.json",
-     "report_sha256": "eb82d0d2defbd5ca1a23a6325a5b0fc4b45d7d174e49132c073efd697ee41a9a",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/220-validate.json",
+     "report_sha256": "d6adb59676d4247daab372f45d0e7c7e6d6383bf7c6a1ab18a4c11b5e75385a3",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -6916,8 +6916,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/229-validate.json",
-     "report_sha256": "ac692e68e4e631f794dce7bdfd9e71cad5f38f77f5484b56e259c20edd9b4ffd",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/229-validate.json",
+     "report_sha256": "36478f7cf8f921c80f49d4624703c5471d91220aaeb6ecdffc4f101c62c1433e",
      "verdict": "pass",
      "refusals": [],
      "advisories": [
@@ -6949,8 +6949,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/227-validate.json",
-     "report_sha256": "3e7bf10418c34b3dcd7f53d100faee07107d869f08f3b74c2d4e83da36a66f13",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/227-validate.json",
+     "report_sha256": "938e8013fb5874aaa6635897bd318f09768fa4666f6f08771bc30c233f5b72ff",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -6976,8 +6976,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/230-validate.json",
-     "report_sha256": "1b22352c2830f37377a47ee443cc12ba0392400a285e558a9217f4749081273d",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/230-validate.json",
+     "report_sha256": "1373c96f8e2136eeea11e2a272b84bf40a3806dc93d7f6e52a1c694515e11430",
      "verdict": "pass",
      "refusals": [],
      "advisories": [
@@ -7054,8 +7054,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/228-validate.json",
-     "report_sha256": "666f20227a400cc2f06d125b4de932577babcdc49ba948aeb7474f2c36ef2a2b",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/228-validate.json",
+     "report_sha256": "11b74755e3f7202b6a19d8fb62936d51545cbd55b7182428ff199f3a25696efc",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -7076,13 +7076,13 @@
     "id": "221",
     "trio_sha256": {
      "spec.md": "85086d2cd981e34c179c77f417602fd9ea85c6e6fcd604632552c0ce3baf5ee0",
-     "plan.md": "1cf5a243d66641c99b93a669ca71c96f305bedf9b5b8742a19f5cd7822af9d46",
+     "plan.md": "432ff4f8ac45d854cf1657608a5bf2a5807f0dd7fc68a676f91c8de8345e6417",
      "tasks.md": "cf4e8a10652d294f4da2448128f7879f41848d908e96e078daea121ea82110e8"
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/221-validate.json",
-     "report_sha256": "e25706fe761b05dc7279174cee7361991607e5732ca6a42864035f5f4464173d",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/221-validate.json",
+     "report_sha256": "58f5e2589d6796706f16f625fed31969bb184d921a47b46460fa91499cfbb05d",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -7108,8 +7108,8 @@
     },
     "validate": {
      "source": "factory.spec.composition.validate_spec;all12layers",
-     "report": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/222-validate.json",
-     "report_sha256": "6ae222f0c9d2bee7597255b895927805c9e263ed1d7b581085045d25debe5369",
+     "report": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/222-validate.json",
+     "report_sha256": "929d78e8f45bb8bc6def5459331899812b26fd83a22c7d47d8e4c3c55a5fbaf1",
      "verdict": "pass",
      "refusals": [],
      "advisories": [],
@@ -7378,6 +7378,39 @@
    },
    "criteria_tasks_counts_and_graphs_changed": false,
    "review": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/review.json"
+  },
+  "221_US2_return764_debugger_recovery": {
+   "reviewed_base": "a1599d37f0656d2b4826159bc470308002fd9bf3",
+   "rejected_source": "72d1f79878cbeae98272baced7441aead04b7b5c",
+   "source_proof": "/home/admin/ergane-ops/0.7/221-US2-recovery-after761-20261002/terminal-US2-recovery-source-proof.json",
+   "feedback": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/US2-final-recovery-feedback-1/feedback.json",
+   "validation": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/US2-final-recovery-feedback-1/validate-corpus-complete.json",
+   "prior_planning_status": "221_US2_final_return_same_scope_recovery_pending_protected_adoption",
+   "prior_admission": {
+    "approved_at": "2026-09-30T22:15:40.786596+00:00",
+    "selected_specs": 16,
+    "selected_stories": 44,
+    "accepted_specs": 14,
+    "accepted_stories": 38,
+    "remaining_specs": 2,
+    "remaining_stories": 6,
+    "deferred_to_0_8": {
+     "specs": 23,
+     "stories": 46
+    },
+    "boundaries": [
+     "221-US1 is accepted at ae2677 through protected implementation and partial-attestation proofs; whole221 remains ready and US2/US3 remain unaccepted.",
+     "Selected16specs/44stories/174scenarios/266tasks and38accepted/6remaining are unchanged. Preserve original27/58 Operator objective and all approved/deferred history.",
+     "Recover original US2 scope from closed762 sourcee9cba6e; correct tuple event chain, complete220 stage entrypoint, planning artifact consumers/failure propagation, unknown-identity full fallback and complete hard input sizing. Preserve proved active choice/runtime push/failure improvements; protect planning, all16 history and original14/15 projections; reset/refresh/fresh US2/US3 delta;US3 waits for merge.",
+     "221 actual measured speed and separately approved bounded pilot precede approved231 then222 qualification. Activation, retention, version, promotion, tags and publication retain separate approval boundaries.",
+     "At most2 active epics/2 active nodes;all gates and65536preferred/98304hard complete output/input retained. Normal routing; one-run221 fullGLM5.3 trial requires separate explicit approval. No Operator production/test implementation."
+    ],
+    "status": "221_US1_accepted_US2_same_scope_recovery_pending_protected_adoption",
+    "acceptance_observed_at": "2026-10-02T12:33:54.918812+00:00",
+    "source_ref": "/home/admin/ergane-ops/0.7/230-correction-approval-20260930.json"
+   },
+   "criteria_tasks_counts_and_graphs_changed": false,
+   "review": "/home/admin/ergane-ops/0.7/221-US2-debugger-recovery-after-fullglm-20261002/review.json"
   }
  },
  "proposal": {
