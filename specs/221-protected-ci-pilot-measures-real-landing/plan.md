@@ -94,6 +94,45 @@ Match same workload, prerequisites, standard runner class/image and timing bound
 
 **Writes**: `scripts/ci_evidence/evaluate_pilot.py`, `tests/test_221_pilot_decision.py`, `specs/221-protected-ci-pilot-measures-real-landing/artifacts/us1-evidence.md`.
 
+
+**Trap — accepted accounting units and independent observations.** The first
+221-US1 return was independently exercised against literal output from the
+accepted 224 `delivery.import_cohort` producer. That producer emits each
+`pr_to_merge` interval as minutes plus authoritative `from`/`to` endpoints;
+it does not emit a `seconds` field. Five matched, sealed actual reports at
+900 seconds, 0.70 complete-delivery ratio and 1.0 recurring-cost ratio were
+incorrectly held because the evaluator requested a nonexistent field. Consume
+the actual accepted report shape and units. Preserve the boundary and endpoints;
+never manufacture an importer field or repair an export to make the consumer pass.
+Execute the accepted importer on real frozen cohort/run/event/verification
+inputs, then feed its literal reports into both the evaluator and the shipped
+CLI. Prove the passing threshold baseline before each missing/stale/over-limit
+negative. Retain the producer's all-attempt, failed/retry/shared/push cost and
+qualification separation rather than substituting handcrafted aggregate numbers.
+
+The same return also yielded PASS when one candidate PR was paired five times
+with five baseline PRs. The five-observation screen requires five distinct
+successful PRs on each side under frozen one-to-one matching. Reusing an
+observation cannot create another success. Bind each declared expected source
+revision before measurement; missing identity is unavailable and stale identity
+holds. Unknown or malformed elapsed times cannot become passing negative/zero
+values. Exercise these counterexamples from an independently passing baseline
+and report exact coverage reasons with unavailable ratios where appropriate.
+
+This feedback implements the existing US1-S1/US1-S2/US1-S3 contract. The three
+thresholds, four scenarios, tasks, write set, normal persona ladder, available
+Kimi judge, literal complete gate, diff/input ceilings, dependency graph and
+separate activation/pilot/retention authority are unchanged. The reconciled unaccepted US1 seed is commit
+`0393fa965b6707c6815dfd0a03efd30b00852cdf` (closed PR745), preserved under
+`archive/factory/221-protected-ci-pilot-measures-real-landing/us1/0393fa965b67`.
+Reuse only its two scoped implementation/test files as a recovery seed, then
+correct and prove the defects on the fresh accepted base. Preserve current
+planning/configuration and every other accepted file. The original literal
+full gate and available Kimi PASS remain historical evidence and confer no
+new acceptance. Include applicable PR745 attempts in frozen recovery-cost
+accounting; a closed, unmerged attempt cannot count as a successful landing.
+This planning draft has no implementation or pilot acceptance credit.
+
 **Excluded**: No online activation, statistical guarantee or dependency on full-release 199/217.
 
 **Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, with 64 KiB as the preferred total diff size and 96 KiB (98,304 bytes) as the hard ceiling for the complete assembled diff and judge input, including code, tests and evidence. Exceeding 64 KiB alone does not require an exception. Split before dispatch if the complete patch cannot fit within 96 KiB; never truncate evidence or drop controls. All acceptance criteria and verification gates remain required.
@@ -240,6 +279,49 @@ unfiltered. Exact-candidate complete regression is additionally mandatory for
 The future activation workflow uses serial push test; PR/merge-group path uses collect -> workers (<=4) -> test aggregate, with event guards and explicit always() result checks. Job test may contain guarded serial/aggregate steps or an equivalent single-context structure, but tests must prove exactly one unambiguous required context on each event. Make shadow and active worker paths mutually exclusive even if the old opt-in variable remains enabled. Keep collector outside the worker envelope and include its setup in the 60-minute native-queue response bound. Do not modify .github/workflows/test.yml in this story: write only an inert template and patch generator plus tests against disposable copies. Generate an accompanying policy patch replacing the shadow-stage assertion with the accepted active-stage complete-execution assertion; preserve deadline/trigger/failure negative controls. Output exact hashes and a reversible normal protected rollback; no bypass command or automatic application.
 
 **Writes**: `scripts/ci_evidence/prepare_activation.py`, `docs/ci/activation-template.yml`, `docs/ci/activation-policy.md`, `tests/test_221_activation_patch.py`, `specs/221-protected-ci-pilot-measures-real-landing/artifacts/us2-evidence.md`.
+
+
+**Trap — generated commands need a working positive execution.** An observed
+in-flight US2 draft used a shell branch spelling that rejected actual
+`collect=success` plus `worker=success`; its generated plan/worker commands used
+an argument name refused by their own parser, and its generated aggregate
+command supplied arguments its parser did not accept. The frozen draft controls
+are private observations, not final-return evidence: reconcile the returned
+source before any recovery decision. Execute every generated command from the
+actual template with legitimate frozen event/identity inputs in disposable
+copies. A string assertion that a command or the word `success` appears proves
+no runtime behavior. Prove a valid all-success path before each failure, skip,
+cancellation, missing-input, upload/download and wrong-identity negative. Keep
+PR-source and actual speculative checkout identities distinct. Collector and
+aggregate jobs must actually receive the checkout, locked environment and
+run/attempt-bound inputs their commands consume. Preserve full serial pushes,
+and ensure push-only paths satisfy their own artifact conditions.
+
+The observed envelope helper also accepted an inventory after its candidate
+tree and policy digest changed. Independently validate the actual accepted
+complete inventory/selector identity and its exact selected/deselected
+complement; matching a commit string alone does not prove provenance. Do not
+post-filter a sealed partition inventory. Execute the accepted recorder/phase
+and aggregation interfaces with real serialized outputs, including actual skip
+reasons and trusted job conclusions, rather than manufacturing a second
+execution engine or self-asserted worker success. Prepare the required inert
+stage-policy changes for all four accepted owners and prove their positive and
+negative controls before the exact inverse restoration.
+
+The stopped US2 source is now reconciled to immutable salvage commit
+`8a138493753ac281df34f596669158ada21539a0`, retained as
+`archive/factory/221-protected-ci-pilot-measures-real-landing/us2/8a138493753a`.
+Its four implementation/test/template/policy files exactly match the
+independently reproduced failures; its fifth scoped evidence artifact makes
+agent test claims, but no formal US2 gate or judge row was recorded. Restore
+only these five declared scoped files as a factory-produced seed, then
+correct and execute the actual contracts on the fresh accepted base. Replace
+the prior artifact with freshly attributed evidence; its claims confer no
+acceptance. Keep all other accepted files, configuration and planning intact.
+
+These checks clarify existing US2-S1/US2-S3/US2-S4, their shared contracts and
+the preceding stage-control section. They change no criteria, task, write set,
+worker ceiling, full gate, model, workflow activation or approval boundary.
 
 **Excluded**: No live workflow edit, ruleset write, dispatch, secret or new required check.
 
