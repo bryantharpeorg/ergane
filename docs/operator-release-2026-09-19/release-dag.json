@@ -1330,7 +1330,7 @@
    "tasks": 18,
    "trio_sha256": {
     "spec.md": "85086d2cd981e34c179c77f417602fd9ea85c6e6fcd604632552c0ce3baf5ee0",
-    "plan.md": "54af65c365b1ccb4d89ff67e9fdf9d45977739cd532032ab6353b692b806cff8",
+    "plan.md": "d7a0b4358507b3186c16e17b85dcccf3a48642257b1666946ca4261a79b187f1",
     "tasks.md": "cf4e8a10652d294f4da2448128f7879f41848d908e96e078daea121ea82110e8"
    },
    "schedules": {

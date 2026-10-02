@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors against accepted post228 base
-`b746a1f29ecf3633adceb86d52877aa9026eecf3` and its actual tree `c6a7caa4e35efc8833331dd169f533b159dc4b1b`.
+`1ab27a8e14b7a1d8898a2c8547c7bd090c84dc90` and its actual tree `beb4881144bbc6f4c9e3526127fddb144b429f8d`.
 228 implementation and attestation are proven in the private source audit.
 Kimi restoration is accepted and deployed with all effective history preserved.
 The exact accepted-base inventory is freshly collected; protected planning
@@ -189,12 +189,57 @@ Preserve all-work runner cost charging and qualification separation whenever
 there is a valid cohort; this does not discard failed attempts or change a
 threshold.
 
-This newest three-file factory return supersedes PR747 as the recovery seed.
+This prior three-file return superseded PR747; the newer PR753 source below is now the recovery seed.
 Restore only its declared evaluator, test and evidence paths; replace the
 artifact with current-base evidence after correcting and executing the real
 interfaces. Do not reuse old gate claims as fresh evidence. Charge actual
 unsuccessful PR745, PR747 and PR750 work through the declared cutoffs; none is
 a merged success. Scope, criteria, tasks, graph, models and gates are unchanged.
+
+**Trap — a missing frozen pair cannot disappear behind five successes.**
+The newest US1 return is `cc1759a03548ce9288477ec362b2c12e847d83d4`
+(closed, unmerged PR753), preserved locally and on origin as
+`archive/factory/221-protected-ci-pilot-measures-real-landing/us1/cc1759a03548`.
+It supersedes PR750 as the three-file recovery seed. Restore only the declared
+evaluator, test and evidence paths from this source onto the fresh accepted
+base. Its full gate and available Kimi judge passed, but independent actual
+command controls still contradict the frozen-cohort contract. Replace the old
+artifact with newly attributed current-base evidence.
+
+Preserve the working standalone CLI and output artifact, actual accepted224
+producer units, 899/900/901-second checks, both ratio boundaries, truthful
+missing/stale side and PR reasons, unavailable ratios for ineligible matching,
+distinct observations, all-attempt cost charging and qualification separation,
+incomplete-push HOLD, and shadow/estimate restrictions. Twenty-five independent
+controls confirm those behaviors. The accepted producer's overall unsuccessful
+total includes qualification failures; preserve its representation and the
+separate qualification section rather than changing the producer to fit an
+incorrect expected recurring-only total.
+
+The remaining counterexample begins with literal, unmodified accepted224
+producer reports for five actual passing pairs. The frozen matching manifest
+also declares pair6, expected baseline PR6 and candidate PR106 revisions.
+Neither report contains that sixth observation. The actual script names both
+unavailable observations and the missing candidate PR timing, yet drops pair6
+and returns PASS on the other five. This violates the existing rule above:
+"Missing matched successes cannot be removed to reach five." The minimum of
+five eligible pairs does not authorize erasing missing, stale or invalid
+members of the predeclared cohort. Preserve the frozen cohort and every outcome.
+Require HOLD with exact offending side/PR reasons; do not present an incomplete
+comparison as measured passing ratios. Exercise missing and stale sixth-member
+cases after a proven passing producer baseline. Run both actual standalone
+stdout argv and a separate --out invocation, asserting their equal reports;
+the --out form writes the artifact rather than also promising stdout.
+
+The private counterexample and calibrated full-scenario controls are in
+`/home/admin/ergane-ops/0.7/221-retry-after751-20261002/US1-returned-source-1/proof.json`
+and adjacent `control-calibration.json`; read them together. These are frozen
+independent observations, not new gate or pilot evidence. Preserve actual
+unsuccessful PR745/747/750/753 work through declared accounting cutoffs; none
+is a successful landing. This is original US1-S1/S3 and FR002 feedback. Scope,
+criteria, tasks, graph, thresholds, models, gates and separate pilot authority
+are unchanged. Exercise the real controls before the long handoff gate.
+
 
 **Excluded**: No online activation, statistical guarantee or dependency on full-release 199/217.
 
@@ -431,8 +476,8 @@ The actual agent received the current plan, then its stream disconnected and
 exhausted five reconnects before completion. Its four implementation, test,
 template and policy files are byte-identical to the preceding final3e seed.
 The subsequent full gate and available Kimi judge passed; they do not make
-its three literal generated commands executable. Restore this newest saved
-five-file source as the next seed, retaining the declared scope. Replace the
+its three literal generated commands executable. This was the prior five-file seed; the newer PR752 source below governs
+the next recovery, retaining the declared scope. Replace the
 old evidence artifact with newly attributed current-base results.
 
 Before the long handoff gate, execute the actual rendered collect-plan,
@@ -449,6 +494,70 @@ four stage-owner, conclusion, lineage, fresh inventory/complement, skip/xfail
 and inverse-restoration controls. All unsuccessful PR749 work remains in cost
 accounting. Its green formal row is historical evidence without acceptance.
 No model, service, execution engine, scope or gate change is authorized here.
+
+**Trap — a direct passing chain does not cross generated job boundaries.**
+The newest US2 return is `9e060b092a8a87bc43c73de43f56a0b12bbf8de0`
+(closed, unmerged PR752), preserved locally and on origin as
+`archive/factory/221-protected-ci-pilot-measures-real-landing/us2/9e060b092a8a`.
+It supersedes PR749 as the five-file recovery seed. Restore only the declared
+implementation, template, policy, test and evidence paths onto the fresh
+accepted base. Preserve its corrected generated argv and dependency-result
+preflight: three literal commands now parse, eleven dependency controls pass,
+and the accepted raw collector -> four workers -> aggregate chain executes.
+Replace the old evidence artifact with current-base, actually executed evidence.
+Its full gate and available Kimi judge passed; remaining failures below still
+prevent acceptance.
+
+A newly created required PR aggregate job guards checkout, uv setup and locked
+sync behind push-only conditions. Its real aggregate step therefore exits1
+because the module is absent. The aggregate job also downloads only worker
+artifacts: plan.json, inventory.json, selection.json and activation-binding.json
+from the collector are missing. Workers upload the contents of .activation/worker-N;
+upload-artifact strips that directory root. Downloading with merge-multiple=true
+then flattens and overwrites equal relative assignment/result/lane/record names
+instead of reconstructing the four worker-N directories consumed by aggregation.
+The passing nearby fixture used one already prepared checkout and collection
+directory for all steps, so it did not test any of those job boundaries.
+
+Correct the inert template and thin adapter in their existing writes. Each
+event-specific required job must actually receive the code, locked environment,
+collector inputs and four disjoint worker record directories its rendered
+command consumes. Retain pinned actions and source/speculative checkout/event/
+run/attempt bindings. Prove the actual rendered positive pipeline in separate
+collector, worker and aggregate directories, reproducing the declared literal
+upload/download semantics; then exercise missing setup, collector input, worker
+root and failed/skipped/cancelled job negatives. Do not substitute a shared
+directory or manually inject files omitted by the generated workflow.
+
+**Trap — the original collection complement survives sealing.**
+The literal accepted `partition.collect_inventory(repo, ("-q",))` producer on
+the genuine positive raw fixture records seven nodes. The returned _plan
+schedules five by post-filtering complete_partition.selected, keeps only the
+producer's original deselected rows, and re-seals a new partial five-node inventory.
+The two omitted profile/image nodes appear in neither executed assignments nor
+deselected evidence. Its digest is the partial replacement's digest, not the
+literal producer's complete inventory. Existing FR004 requires the exact selected
+execution envelope and its truthful complete complement. Apply the chosen
+selection through the actual accepted collection/phase seam before sealing;
+retain every collected node as selected or policy-bound deselected. Do not
+post-filter, relabel or reseal a producer export to make the consumer agree.
+Check original serialized producer fields/digest and full selected+deselected
+coverage against the actual planned and recorded execution. Use the real child
+recorders and skip reasons, actual observed status and every assigned phase once.
+
+The final-source proof is
+`/home/admin/ergane-ops/0.7/221-retry-after751-20261002/US2-returned-source-1/proof.json`;
+the real raw positive chain, cold-job replay and literal complement control
+are indexed there. Preserve all earlier four stage-owner positive/negative
+controls, actual event lineage, full serial local/protected-push gates,
+planning exception, policy/skip/xfail guards and exact inverse restoration.
+Keep shadow qualification separate from active execution; retain accepted220
+strict parity contracts and use the already inspected raw reuse seams.
+Unsuccessful PR752 work remains in all-work recovery accounting; it is not a
+successful landing or pilot pair. These are original US2-S1/S3 and FR004
+obligations, not new scope, models, services, gate changes or activation authority.
+Execute these generated-job controls before the long handoff gate.
+
 
 **Excluded**: No live workflow edit, ruleset write, dispatch, secret or new required check.
 
