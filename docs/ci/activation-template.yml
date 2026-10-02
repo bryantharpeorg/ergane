@@ -1,6 +1,19 @@
 # Inert reviewed candidate workflow.  This file is not an activated workflow.
 name: test
 
+x-checkout: &checkout
+  uses: actions/checkout@v4
+  with:
+    ref: ${{ github.sha }}
+    fetch-depth: 0
+x-upload-common: &upload-common
+  retention-days: 7
+  if-no-files-found: error
+x-actions:
+  setup-uv: &setup-uv astral-sh/setup-uv@v5
+  upload: &upload actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+  download: &download actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+
 on:
   pull_request:
   merge_group:
@@ -22,15 +35,12 @@ jobs:
       route: ${{ steps.route.outputs.route }}
     steps:
       - id: checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
+        <<: *checkout
       - id: source-head
         run: |
           echo "base=$(jq -r '.pull_request.base.sha // .merge_group.base_sha // .after // "<unavailable>"' "${{ github.event_path }}")" >> "$GITHUB_OUTPUT"
           echo "head=$(jq -r '.pull_request.head.sha // .merge_group.head_sha // .after // "<unavailable>"' "${{ github.event_path }}")" >> "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@v5
+      - uses: *setup-uv
       - run: uv sync --locked
       - id: route
         run: >-
@@ -43,12 +53,11 @@ jobs:
           && echo "route=$(jq -r '.route' planning-only-route.json)" >> "$GITHUB_OUTPUT"
       - id: upload-route-report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: *upload
         with:
+          <<: *upload-common
           name: ergane-230-route-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
           path: planning-only-route.json
-          retention-days: 7
-          if-no-files-found: error
 
   test:
     if: always()
@@ -57,11 +66,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - id: checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+        <<: *checkout
+      - uses: *setup-uv
       - run: uv sync --locked
       - id: download-route-report
         if: always() && github.event_name != 'push'
@@ -73,17 +79,16 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          if test "${{ github.event_name }}" = push; then exit 0; fi
           case '${{ needs.route.result }}' in
             success) ;;
             *) echo "required route was ${{ needs.route.result }}"; exit 1 ;;
           esac
-          if test "${{ github.event_name }}" != push; then
-            actual_route="$(jq -r '.route' .activation/route/planning-only-route.json)"
-            test "$actual_route" = '${{ needs.route.outputs.route }}'
-            jq -e '.verdict == "pass"' .activation/route/planning-only-route.json >/dev/null
-          fi
+          actual_route="$(jq -r '.route' .activation/route/planning-only-route.json)"
+          test "$actual_route" = '${{ needs.route.outputs.route }}'
+          jq -e '.verdict == "pass"' .activation/route/planning-only-route.json >/dev/null
       - id: serial
-        if: github.event_name == 'push' || needs.route.outputs.route == 'full_pytest'
+        if: github.event_name == 'push'
         env:
           SERIAL_REPOSITORY: ${{ github.workspace }}
           SERIAL_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
@@ -107,23 +112,44 @@ jobs:
           --timeout-seconds 1800
           -- -q
       - id: upload-serial
-        if: always() && github.event_name == 'push'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: >-
+          always() && github.event_name == 'push'
+        uses: *upload
         with:
+          <<: *upload-common
           name: ergane-221-serial-${{ github.run_id }}-${{ github.run_attempt }}
           path: .activation/serial
-          retention-days: 7
-          if-no-files-found: error
+      - id: fallback
+        if: >-
+          github.event_name != 'push' &&
+          needs.route.outputs.route == 'full_pytest'
+        run: >-
+          uv run python -m scripts.ci_evidence.prepare_activation fallback
+          --repo . --route-report .activation/route/planning-only-route.json
+          --output-dir .activation/fallback
+      - id: upload-fallback
+        if: >-
+          always() && github.event_name != 'push' &&
+          needs.route.outputs.route == 'full_pytest'
+        uses: *upload
+        with:
+          <<: *upload-common
+          name: ergane-221-fallback-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .activation/fallback
       - id: download-collection
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: >-
+          needs.route.outputs.route == 'active' &&
+          (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        uses: *download
         with:
           name: ergane-221-collection-${{ github.run_id }}-${{ github.run_attempt }}
           path: .activation
           merge-multiple: true
       - id: download-workers
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: >-
+          needs.route.outputs.route == 'active' &&
+          (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        uses: *download
         with:
           pattern: ergane-221-worker-${{ github.run_id }}-${{ github.run_attempt }}-*
           path: .activation/download
@@ -168,12 +194,11 @@ jobs:
           always() &&
           needs.route.outputs.route == 'active' &&
           github.event_name != 'push'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: *upload
         with:
+          <<: *upload-common
           name: ergane-221-aggregate-${{ github.run_id }}-${{ github.run_attempt }}
           path: .activation/aggregate.json
-          retention-days: 7
-          if-no-files-found: error
 
   collect:
     if: >-
@@ -185,10 +210,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - id: checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
+        <<: *checkout
       - id: source-checkout
         if: github.event_name == 'pull_request'
         uses: actions/checkout@v4
@@ -205,7 +227,7 @@ jobs:
           ref: ${{ github.event.merge_group.head_sha }}
           path: .event-source
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+      - uses: *setup-uv
       - run: uv sync --locked
       - id: event
         env:
@@ -245,12 +267,11 @@ jobs:
           --output .activation/collection
       - id: upload
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: *upload
         with:
+          <<: *upload-common
           name: ergane-221-collection-${{ github.run_id }}-${{ github.run_attempt }}
           path: .activation
-          retention-days: 7
-          if-no-files-found: error
 
   worker:
     if: >-
@@ -267,14 +288,11 @@ jobs:
     name: worker-${{ matrix.partition }}
     steps:
       - id: checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-      - uses: astral-sh/setup-uv@v5
+        <<: *checkout
+      - uses: *setup-uv
       - run: uv sync --locked
       - id: download-collection
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: *download
         with:
           name: ergane-221-collection-${{ github.run_id }}-${{ github.run_attempt }}
           path: .activation
@@ -299,9 +317,8 @@ jobs:
           --output .activation/worker-${{ matrix.partition }}
       - id: upload
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: *upload
         with:
+          <<: *upload-common
           name: ergane-221-worker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}
           path: .activation/worker-${{ matrix.partition }}
-          retention-days: 7
-          if-no-files-found: error

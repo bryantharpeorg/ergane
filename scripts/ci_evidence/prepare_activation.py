@@ -1,5 +1,3 @@
-"""Generate inert protected-activation patches and validate selected execution."""
-
 from __future__ import annotations
 
 import argparse
@@ -22,6 +20,7 @@ PROPOSAL_SCHEMA = "ergane.ci-evidence.activation-proposal/1"
 EVENT_SCHEMA = "ergane.ci-evidence.selection-event/1"
 WORKER_SCHEMA = "ergane.ci-evidence.221-worker-result/1"
 AGGREGATE_SCHEMA = "ergane.ci-evidence.221-aggregate/1"
+FALLBACK_SCHEMA = "ergane.ci-evidence.221-full-fallback/1"
 BINDING_SCHEMA = "ergane.ci-evidence.activation-binding/1"
 ARTIFACT_SCHEMA = "ergane.ci-evidence.activation-artifact-manifest/1"
 WORKFLOW_PATH = Path(".github/workflows/test.yml")
@@ -45,8 +44,7 @@ CHECKOUT_SHA = "b3ca2f5e1b5f1e77b2b0fa2c26a6d7c3b4a3a25b"
 
 
 class ActivationError(Exception):
-    """A preparation or execution input is unauthorized, foreign, or stale."""
-
+    pass
 
 def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
@@ -145,28 +143,7 @@ def _activation_policy(workflow):
 '''
 
 
-def validate_serial_route(workflow: dict[str, Any]) -> None:
-    """Require the unchanged serial route on every protected push."""
-    if not workflow or workflow.get("name") != "test":
-        raise ActivationError("the retained serial workflow is missing")
-    triggers = workflow.get("on", workflow.get(True))
-    push = (triggers or {}).get("push")
-    if push != {"branches": ["ergane-buildout", "main"]}:
-        raise ActivationError("the retained serial branches have changed")
-    steps = workflow.get("jobs", {}).get("test", {}).get("steps", [])
-    serial = next((step for step in steps if step.get("id") == "serial"), None)
-    if not isinstance(serial, dict) or serial.get("run") != "uv run pytest -q":
-        raise ActivationError("the retained serial route was not found")
-    aggregate = next((step for step in steps if step.get("id") == "aggregate"), None)
-    if not isinstance(aggregate, dict) or (
-        aggregate.get("if") != "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
-        or "github.event_name == 'push'" in aggregate.get("if", "")
-    ):
-        raise ActivationError("the active and serial stages are not mutually exclusive")
-
-
 def prepare(repo_root: Path, correctness_path: Path, output_dir: Path) -> Path:
-    """Produce exact inert forward and inverse workflow patches."""
     repo_root = repo_root.resolve()
     output_dir = output_dir.resolve()
     workflow_path = repo_root / WORKFLOW_PATH
@@ -273,7 +250,6 @@ def validate_envelope(
     selection: dict[str, Any],
     event_name: str | None = None,
 ) -> list[str]:
-    """Return the exact selected identities retained by the accepted selector."""
     if selection.get("schema") != test_lanes.SELECTION_SCHEMA:
         raise ActivationError("policy-bound selection packet is foreign")
     if inventory_document.get("schema") != test_lanes.INVENTORY_SCHEMA:
@@ -804,6 +780,7 @@ def _route(args: argparse.Namespace) -> int:
         "changed_paths": [],
         "changed_paths_status": "unavailable",
         "checkout_input": args.checked_out,
+        "identity_available": False,
     }
     try:
         identity, paths = planning_only._changed_paths_for_event(
@@ -817,6 +794,7 @@ def _route(args: argparse.Namespace) -> int:
         report["duration_seconds"] = time.monotonic() - started
         planning_only._write_report(report, report_path)
         return 0
+    report["identity_available"] = True
     if planning_only._classify(paths, "specs"):
         try:
             report.update(planning_only._planning_check(
@@ -849,63 +827,116 @@ def _route(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fallback(args: argparse.Namespace) -> int:
+    repository = Path(args.repo).resolve()
+    route = _read_json(args.route_report, "route report")
+    if route.get("route") != "full_pytest" or route.get("verdict") != "pass":
+        raise ActivationError("full fallback requires a truthful passing route report")
+    output_dir = Path(args.output_dir).resolve()
+    if output_dir.exists():
+        raise ActivationError("full-fallback output already exists")
+    output_dir.mkdir(parents=True)
+    started = time.monotonic()
+    try:
+        checkout = subprocess.check_output(
+            ["git", "-C", str(repository), "rev-parse", "HEAD"], text=True
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        checkout = "unavailable"
+    try:
+        process = subprocess.run(
+            ["uv", "run", "pytest", "-q"], cwd=repository,
+            capture_output=True, text=True, check=False,
+        )
+        exit_code, stdout, stderr = process.returncode, process.stdout, process.stderr
+    except OSError as error:
+        exit_code, stdout, stderr = 127, "", str(error)
+    (output_dir / "output.txt").write_text(stdout, encoding="utf-8")
+    (output_dir / "error.txt").write_text(stderr, encoding="utf-8")
+    _write_json(output_dir / "report.json", {
+        "schema": FALLBACK_SCHEMA,
+        "route": "full_pytest",
+        "verdict": "pass" if exit_code == 0 else "fail",
+        "reason": route.get("reason"),
+        "event_name": route.get("event_name"),
+        "identity_available": False,
+        "checkout_sha": checkout,
+        "source_head": None,
+        "event_sha": None,
+        "exit_code": exit_code,
+        "execution_count": 1,
+        "child_streams": "captured-and-restored",
+        "output_sha256": _sha256_file(output_dir / "output.txt"),
+        "error_sha256": _sha256_file(output_dir / "error.txt"),
+        "duration_seconds": time.monotonic() - started,
+    })
+    sys.stdout.write(stdout)
+    sys.stderr.write(stderr)
+    return exit_code
+
+
+def _add_arguments(parser: argparse.ArgumentParser, arguments: dict[str, dict[str, Any]]) -> None:
+    for flag, options in arguments.items():
+        parser.add_argument(flag, **options)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    path_required = {"type": Path, "required": True}
+    required = {"required": True}
     prepare_parser = commands.add_parser("prepare")
-    prepare_parser.add_argument("--base", type=Path, required=True)
-    prepare_parser.add_argument("--correctness", type=Path, required=True)
-    prepare_parser.add_argument("--output", type=Path, required=True)
+    _add_arguments(prepare_parser, {
+        "--base": path_required, "--correctness": path_required, "--output": path_required,
+    })
     event_parser = commands.add_parser("event")
-    event_parser.add_argument("--event-file", type=Path, required=True)
-    event_parser.add_argument("--event-name", required=True)
-    event_parser.add_argument("--repo", type=Path, default=Path("."))
-    event_parser.add_argument("--output", type=Path, required=True)
+    _add_arguments(event_parser, {
+        "--event-file": path_required, "--event-name": required,
+        "--repo": {"type": Path, "default": Path(".")}, "--output": path_required,
+    })
     route_parser = commands.add_parser("route")
-    route_parser.add_argument("--event-file", type=Path, required=True)
-    route_parser.add_argument("--event-name", required=True)
-    route_parser.add_argument("--repo-root", type=Path, default=Path("."))
-    route_parser.add_argument("--checked-out", required=True)
-    route_parser.add_argument("--report", required=True)
+    _add_arguments(route_parser, {
+        "--event-file": path_required, "--event-name": required,
+        "--repo-root": {"type": Path, "default": Path(".")},
+        "--checked-out": required, "--report": required,
+    })
+    fallback_parser = commands.add_parser("fallback")
+    _add_arguments(fallback_parser, {
+        "--repo": {"type": Path, "default": Path(".")},
+        "--route-report": path_required, "--output-dir": path_required,
+    })
     select_parser = commands.add_parser("select")
-    select_parser.add_argument("--repo", type=Path, required=True)
-    select_parser.add_argument("--event-json", type=Path, required=True)
-    select_parser.add_argument("--base", required=True)
-    select_parser.add_argument("--head", required=True)
-    select_parser.add_argument("--output", type=Path, required=True)
+    _add_arguments(select_parser, {
+        "--repo": path_required, "--event-json": path_required,
+        "--base": required, "--head": required, "--output": path_required,
+    })
     plan_parser = commands.add_parser("plan")
-    plan_parser.add_argument("--repo", type=Path, required=True)
-    plan_parser.add_argument("--selection", type=Path, required=True)
-    plan_parser.add_argument("--checkout-sha", required=True)
-    plan_parser.add_argument("--source-repo", type=Path, required=True)
-    plan_parser.add_argument("--source-head", required=True)
-    plan_parser.add_argument("--event-sha", required=True)
-    plan_parser.add_argument("--event-name", required=True)
-    plan_parser.add_argument("--event-file", type=Path, required=True)
-    plan_parser.add_argument("--workflow", default="test")
-    plan_parser.add_argument("--run-id", required=True)
-    plan_parser.add_argument("--run-attempt", type=int, required=True)
-    plan_parser.add_argument("--output", type=Path, required=True)
+    _add_arguments(plan_parser, {
+        "--repo": path_required, "--selection": path_required,
+        "--checkout-sha": required, "--source-repo": path_required,
+        "--source-head": required, "--event-sha": required,
+        "--event-name": required, "--event-file": path_required,
+        "--workflow": {"default": "test"}, "--run-id": required,
+        "--run-attempt": {"type": int, "required": True}, "--output": path_required,
+    })
     worker_parser = commands.add_parser("worker")
-    worker_parser.add_argument("--plan", type=Path, required=True)
-    worker_parser.add_argument("--partition-index", type=int, required=True)
-    worker_parser.add_argument("--repo", type=Path, required=True)
-    worker_parser.add_argument("--checkout-sha", required=True)
-    worker_parser.add_argument("--source-head", required=True)
-    worker_parser.add_argument("--event-sha", required=True)
-    worker_parser.add_argument("--workflow", required=True)
-    worker_parser.add_argument("--run-id", required=True)
-    worker_parser.add_argument("--run-attempt", type=int, required=True)
-    worker_parser.add_argument("--job-id", required=True)
-    worker_parser.add_argument("--runner", required=True)
-    worker_parser.add_argument("--timeout-seconds", type=float, default=1800.0)
-    worker_parser.add_argument("--output", type=Path, required=True)
+    _add_arguments(worker_parser, {
+        "--plan": path_required,
+        "--partition-index": {"type": int, "required": True},
+        "--repo": path_required, "--checkout-sha": required,
+        "--source-head": required, "--event-sha": required,
+        "--workflow": required, "--run-id": required,
+        "--run-attempt": {"type": int, "required": True},
+        "--job-id": required, "--runner": required,
+        "--timeout-seconds": {"type": float, "default": 1800.0},
+        "--output": path_required,
+    })
     aggregate_parser = commands.add_parser("aggregate")
-    aggregate_parser.add_argument("--plan", type=Path, required=True)
-    aggregate_parser.add_argument("--workers", type=int, default=4)
-    aggregate_parser.add_argument("--repo", type=Path, required=True)
-    aggregate_parser.add_argument("--work-root", type=Path, required=True)
-    aggregate_parser.add_argument("--output", type=Path, required=True)
+    _add_arguments(aggregate_parser, {
+        "--plan": path_required, "--workers": {"type": int, "default": 4},
+        "--repo": path_required, "--work-root": path_required,
+        "--output": path_required,
+    })
     return parser
 
 
@@ -919,6 +950,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "route":
         return _route(args)
+    if args.command == "fallback":
+        return _fallback(args)
     if args.command == "select":
         _read_json(args.event_json, "selection event")
         test_lanes.select(args.repo, args.event_json, args.base, args.head, args.output)

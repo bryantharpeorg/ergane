@@ -1,5 +1,3 @@
-"""Inert review, selection, execution, and rollback controls for US2."""
-
 from __future__ import annotations
 
 import json
@@ -86,6 +84,15 @@ def _git_commit(root: Path, message: str) -> str:
     return _git(root, "rev-parse", "HEAD")
 
 
+def _write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _arguments(command: str, values: dict[str, object]) -> list[str]:
+    return [command, *(part for flag, value in values.items() for part in (flag, str(value)))]
+
+
 def _prepare_policy(path: Path) -> dict[str, Any]:
     policy = json.loads(POLICY.read_text(encoding="utf-8"))
     policy["path_routing"]["validator_corpus"].append("tests/test_validator_*.py")
@@ -119,19 +126,13 @@ def _run_aggregate(
     *,
     remove: str | None = None,
 ) -> dict[str, Any]:
-    arguments = [
-        "aggregate",
-        "--plan",
-        str(review / "plan/plan.json"),
-        "--workers",
-        "4",
-        "--repo",
-        str(activation_repo.fixtures["tested_root"]),
-        "--work-root",
-        str(review),
-        "--output",
-        str(review / "aggregate.json"),
-    ]
+    arguments = _arguments("aggregate", {
+        "--plan": review / "plan/plan.json",
+        "--workers": 4,
+        "--repo": activation_repo.fixtures["tested_root"],
+        "--work-root": review,
+        "--output": review / "aggregate.json",
+    })
     process = subprocess.run(
         [sys.executable, "-m", "scripts.ci_evidence.prepare_activation", *arguments],
         cwd=activation_repo.fixtures["tested_root"],
@@ -196,7 +197,6 @@ def _rendered_command(
 def test_push_route_records_serial_producer(
     tmp_path: Path, activation_repo: types.SimpleNamespace
 ) -> None:
-    """T008: push remains serial and uploads its record."""
     head = activation_repo.fixtures["head"]
     event_file = tmp_path / "push-event.json"
     event_file.write_text(json.dumps({"after": head}), encoding="utf-8")
@@ -236,75 +236,26 @@ def activation_repo(tmp_path: Path) -> types.SimpleNamespace:
         ignore=shutil.ignore_patterns("__pycache__"),
     )
     policy = _prepare_policy(root / "scripts/ci_evidence/test-lanes.json")
-    (root / "pyproject.toml").write_text(
-        "[project]\n"
-        'name = "activation-fixture"\n'
-        'version = "0.0.0"\n'
-        'requires-python = ">=3.11"\n'
-        'dependencies = ["pytest>=9.1.1"]\n'
-        "\n"
-        "[tool.pytest.ini_options]\n"
-        'testpaths = ["tests"]\n'
-        'addopts = ""\n'
-        "markers = [\n"
-        + "\n".join(
-            f'  "{name}: fixture marker",'
-            for name in policy["lane_markers"] + policy["live_markers"]
-        )
-        + "\n]\n",
-        encoding="utf-8",
+    markers = "\n".join(
+        f'  "{name}: fixture marker",'
+        for name in policy["lane_markers"] + policy["live_markers"]
+    )
+    _write(
+        root / "pyproject.toml",
+        '[project]\nname = "activation-fixture"\nversion = "0.0.0"\n'
+        'requires-python = ">=3.11"\ndependencies = ["pytest>=9.1.1"]\n\n'
+        '[tool.pytest.ini_options]\ntestpaths = ["tests"]\naddopts = ""\n'
+        f"markers = [\n{markers}\n]\n",
     )
     for index in range(4):
-        if index == 2:
-            validator_content = (
-                "import pytest\n"
-                "def test_validator_member_2(): assert True\n"
-            )
-        else:
-            validator_content = (
-                "import pytest\n"
-                "@pytest.mark.extended_regression\n"
-                "@pytest.mark.validator_corpus\n"
-                f"def test_validator_member_{index}(): assert True\n"
-            )
-        (root / "tests" / f"test_validator_{index}.py").write_text(validator_content)
-        (root / "tests" / f"test_container_{index}.py").write_text(
-            "import pytest\n"
-            "@pytest.mark.extended_regression\n"
-            "@pytest.mark.container_image\n"
-            f'def test_container_member_{index}(): assert True\n',
-            encoding="utf-8",
-        )
-        (root / "tests" / f"test_profile_{index}.py").write_text(
-            "import pytest\n"
-            f'def test_profile_member_{index}(): assert True\n',
-            encoding="utf-8",
-        )
-    (root / "tests" / "test_profile_1.py").write_text(
-        "import pytest\n"
-        "@pytest.mark.extended_regression\n"
-        "def test_profile_member_1(): assert True\n",
-        encoding="utf-8",
-    )
-    (root / "tests" / "test_219_validator_parity.py").write_text(
-        "import pytest\n"
-        "@pytest.mark.extended_regression\n"
-        "@pytest.mark.validator_corpus\n"
-        "@pytest.mark.parametrize('value', [1])\n"
-        "def test_full_corpus_member(value): assert True\n",
-        encoding="utf-8",
-    )
-    (root / "tests" / "test_routine.py").write_text(
-        "def test_existing_routine(): assert True\n",
-        encoding="utf-8",
-    )
-    (root / "tests" / "test_live.py").write_text(
-            "import pytest\n"
-            "@pytest.mark.live_merge\n"
-            "def test_live_merge():\n"
-            "    pytest.skip('live-merge smoke needs declared sample repo and gh authentication')\n",
-        encoding="utf-8",
-    )
+        validator_markers = "" if index == 2 else "@pytest.mark.extended_regression\n@pytest.mark.validator_corpus\n"
+        _write(root / "tests" / f"test_validator_{index}.py", f"import pytest\n{validator_markers}def test_validator_member_{index}(): assert True\n")
+        _write(root / "tests" / f"test_container_{index}.py", f"import pytest\n@pytest.mark.extended_regression\n@pytest.mark.container_image\ndef test_container_member_{index}(): assert True\n")
+        _write(root / "tests" / f"test_profile_{index}.py", f"import pytest\ndef test_profile_member_{index}(): assert True\n")
+    _write(root / "tests" / "test_profile_1.py", "import pytest\n@pytest.mark.extended_regression\ndef test_profile_member_1(): assert True\n")
+    _write(root / "tests" / "test_219_validator_parity.py", "import pytest\n@pytest.mark.extended_regression\n@pytest.mark.validator_corpus\n@pytest.mark.parametrize('value', [1])\ndef test_full_corpus_member(value): assert True\n")
+    _write(root / "tests" / "test_routine.py", "def test_existing_routine(): assert True\n")
+    _write(root / "tests" / "test_live.py", "import pytest\n@pytest.mark.live_merge\ndef test_live_merge():\n    pytest.skip('live-merge smoke needs declared sample repo and gh authentication')\n")
     subprocess.run(["uv", "lock"], cwd=root, check=True, capture_output=True, text=True)
     _git_commit(root, "base")
     base = _git(root, "rev-parse", "HEAD")
@@ -376,10 +327,39 @@ def _select(
     }
 
 
+def _plan_for(
+    review: Path,
+    repo: Path,
+    fixtures: dict[str, str],
+    documents: dict[str, Any],
+    event_name: str,
+) -> dict[str, Any]:
+    native = event_name == "merge_group"
+    head = fixtures["tested_sha"] if native else fixtures["head"]
+    source = str(repo) if native else str(fixtures["source"])
+    selection = review / f"{event_name}-selection.json"
+    _write(selection, json.dumps(documents["selection"]))
+    return prepare_activation._plan(
+        types.SimpleNamespace(
+            repo=repo,
+            selection=selection,
+            checkout_sha=fixtures["tested_sha"],
+            source_repo=source,
+            source_head=head,
+            event_sha=head,
+            event_name=event_name,
+            event_file=documents["event_path"],
+            workflow="test",
+            run_id="run-1",
+            run_attempt=1,
+            output=review / f"{event_name}-plan",
+        )
+    )
+
+
 def test_event_command_accepts_real_tuple_identity(
     tmp_path: Path, activation_repo: types.SimpleNamespace
 ) -> None:
-    """The emitted event command must accept both accepted event shapes."""
     fixtures = activation_repo.fixtures
     for event_name, repository, head in (
         ("pull_request", fixtures["source"], fixtures["head"]),
@@ -420,7 +400,6 @@ def test_event_command_accepts_real_tuple_identity(
 
 
 def test_planning_route_failure_is_consumed_by_required_test(tmp_path: Path) -> None:
-    """A planning refusal must fail the sole required test, not silently pass."""
     planning = runpy.run_path(str(REPO_ROOT / "tests/test_229_planning_only_ci.py"))
     fixture = planning["_new_fixture"](tmp_path / "planning-fixture")
     fixture.source = planning["_planning_change"](fixture)
@@ -461,13 +440,29 @@ def test_planning_route_failure_is_consumed_by_required_test(tmp_path: Path) -> 
     preflight = next(
         step for step in test_job["steps"] if step.get("id") == "route-preflight"
     )
+    for step_id in ("download-collection", "download-workers"):
+        step = next(step for step in test_job["steps"] if step.get("id") == step_id)
+        assert step["if"] == (
+            "needs.route.outputs.route == 'active' && "
+            "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+        )
+    push_preflight = preflight["run"]
+    push_preflight = push_preflight.replace("${{ github.event_name }}", "push")
+    push_preflight = push_preflight.replace("${{ needs.route.result }}", "failure")
+    push_process = subprocess.run(
+        ["bash", "-c", push_preflight],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert push_process.returncode == 0, push_process.stdout + push_process.stderr
     rendered = preflight["run"]
     rendered = rendered.replace("${{ needs.route.result }}", "failure")
     rendered = rendered.replace("${{ needs.route.outputs.route }}", "planning_checks")
     process = subprocess.run(
-        rendered,
+        ["bash", "-c", rendered],
         cwd=tmp_path,
-        shell=True,
         capture_output=True,
         text=True,
         check=False,
@@ -475,10 +470,58 @@ def test_planning_route_failure_is_consumed_by_required_test(tmp_path: Path) -> 
     assert process.returncode != 0, process.stdout + process.stderr
 
 
+def test_unknown_identity_fallback_runs_one_real_child(
+    tmp_path: Path, activation_repo: types.SimpleNamespace
+) -> None:
+    fixtures = activation_repo.fixtures
+    root = Path(fixtures["tested_root"])
+    event_file = tmp_path / "malformed-event.json"
+    event_file.write_text("not json", encoding="utf-8")
+    route_report = tmp_path / "unknown-route.json"
+    assert prepare_activation._route(
+        types.SimpleNamespace(
+            event_name="pull_request",
+            event_file=event_file,
+            repo_root=root,
+            checked_out=fixtures["tested_sha"],
+            report=route_report,
+        )
+    ) == 0
+    route = prepare_activation._read_json(route_report, "route report")
+    assert route["route"] == "full_pytest"
+    assert route["identity_available"] is False
+
+    steps = yaml.safe_load(TEMPLATE.read_text(encoding="utf-8"))["jobs"]["test"]["steps"]
+    serial = next(step for step in steps if step.get("id") == "serial")
+    fallback = next(step for step in steps if step.get("id") == "fallback")
+    assert serial["if"] == "github.event_name == 'push'"
+    assert fallback["if"] == (
+        "github.event_name != 'push' && needs.route.outputs.route == 'full_pytest'"
+    )
+    report_root = root / ".activation" / "route"
+    report_root.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(route_report, report_root / "planning-only-route.json")
+    process = subprocess.run(
+        ["bash", "-c", fallback["run"]],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert process.returncode == 0, process.stdout + process.stderr
+    fallback = root / ".activation" / "fallback"
+    report = prepare_activation._read_json(fallback / "report.json", "fallback report")
+    assert report["exit_code"] == 0
+    assert report["identity_available"] is False
+    assert report["source_head"] is None
+    assert report["event_sha"] is None
+    output = (fallback / "output.txt").read_text()
+    assert "passed" in output
+
+
 def test_inert_patch_binds_exact_envelopes_and_push_routes(
     tmp_path: Path, activation_repo: types.SimpleNamespace
 ) -> Path:
-    """T007: patch preparation is inert and selection refuses foreign work."""
     review = _prepare(tmp_path)
     disposable = tmp_path / "disposable"
     disposable.mkdir()
@@ -488,15 +531,11 @@ def test_inert_patch_binds_exact_envelopes_and_push_routes(
     assert applied.returncode == 0, applied.stdout + applied.stderr
     template = yaml.safe_load((disposable / ".github/workflows/test.yml").read_text(encoding="utf-8"))
     assert list(template["jobs"]) == ["route", "test", "collect", "worker"]
-    assert template["jobs"]["route"]["outputs"]["route"] == (
-        "${{ steps.route.outputs.route }}"
-    )
-    assert template["jobs"]["route"]["outputs"]["base"] == (
-        "${{ steps.source-head.outputs.base }}"
-    )
-    assert template["jobs"]["route"]["outputs"]["head"] == (
-        "${{ steps.source-head.outputs.head }}"
-    )
+    assert template["jobs"]["route"]["outputs"] == {
+        "route": "${{ steps.route.outputs.route }}",
+        "base": "${{ steps.source-head.outputs.base }}",
+        "head": "${{ steps.source-head.outputs.head }}",
+    }
     route_command = next(
         step for step in template["jobs"]["route"]["steps"] if step.get("id") == "route"
     )["run"]
@@ -507,30 +546,21 @@ def test_inert_patch_binds_exact_envelopes_and_push_routes(
         "&& (github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     )
     assert template["jobs"]["collect"]["steps"][0]["with"]["ref"] == "${{ github.sha }}"
-    source_checkout = next(
-        step
-        for step in template["jobs"]["collect"]["steps"]
-        if step.get("id") == "source-checkout"
-    )
-    assert source_checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha }}"
+    checkout_refs = {
+        "source-checkout": "${{ github.event.pull_request.head.sha }}",
+        "source-checkout-merge-group": "${{ github.event.merge_group.head_sha }}",
+    }
+    for step_id, expected_ref in checkout_refs.items():
+        step = next(step for step in template["jobs"]["collect"]["steps"] if step.get("id") == step_id)
+        assert step["with"]["ref"] == expected_ref
     assert template["jobs"]["worker"]["strategy"]["matrix"]["partition"] == [0, 1, 2, 3]
     assert template["jobs"]["worker"]["strategy"]["max-parallel"] == 4
     assert "concurrency" not in template
-    merge_group_checkout = next(
-        step
-        for step in template["jobs"]["collect"]["steps"]
-        if step.get("id") == "source-checkout-merge-group"
-    )
-    assert merge_group_checkout["with"]["ref"] == "${{ github.event.merge_group.head_sha }}"
     assert WORKFLOW.read_bytes() == (REPO_ROOT / ".github/workflows/test.yml").read_bytes()
     assert POLICY.read_bytes() == (REPO_ROOT / "scripts/ci_evidence/test-lanes.json").read_bytes()
 
     fixtures = activation_repo.fixtures
     documents = _select(tmp_path, activation_repo.root, fixtures)
-    (review / "selection.json").write_text(
-        json.dumps(documents["selection"]),
-        encoding="utf-8",
-    )
     envelope = prepare_activation.validate_envelope(documents["inventory"], documents["selection"])
     routine = documents["inventory"]["envelopes"]["routine"]["nodeids"]
     extended = {
@@ -586,25 +616,8 @@ def test_inert_patch_binds_exact_envelopes_and_push_routes(
     assert merge_envelope == envelope
     assert merge_documents["selection"]["candidate"]["commit"] == fixtures["tested_sha"]
     assert merge_documents["selection"]["identity_verified"] is True
-    (review / "merge-selection.json").write_text(
-        json.dumps(merge_documents["selection"]),
-        encoding="utf-8",
-    )
-    merge_plan = prepare_activation._plan(
-        types.SimpleNamespace(
-            repo=activation_repo.root,
-            selection=review / "merge-selection.json",
-            checkout_sha=fixtures["tested_sha"],
-            source_repo=str(activation_repo.root),
-            source_head=fixtures["tested_sha"],
-            event_sha=fixtures["tested_sha"],
-            event_name="merge_group",
-            event_file=merge_documents["event_path"],
-            workflow="test",
-            run_id="merge-1",
-            run_attempt=1,
-            output=review / "merge-plan",
-        )
+    merge_plan = _plan_for(
+        review, activation_repo.root, fixtures, merge_documents, "merge_group"
     )
     assert set(
         nodeid
@@ -612,36 +625,24 @@ def test_inert_patch_binds_exact_envelopes_and_push_routes(
         for nodeid in entry["nodeids"]
     ) == set(envelope)
 
-    plan = prepare_activation._plan(
-        types.SimpleNamespace(
-            repo=activation_repo.root,
-            selection=review / "selection.json",
-        checkout_sha=fixtures["tested_sha"],
-            source_repo=str(fixtures["source"]),
-            source_head=fixtures["head"],
-            event_sha=fixtures["head"],
-            event_name="pull_request",
-            event_file=documents["event_path"],
-            workflow="test",
-            run_id="run-1",
-            run_attempt=1,
-            output=review / "plan",
-        )
+    _plan_for(review, activation_repo.root, fixtures, documents, "pull_request")
+    stored_plan = prepare_activation._read_json(
+        review / "pull_request-plan/plan.json", "plan"
     )
-    stored_plan = prepare_activation._read_json(review / "plan/plan.json", "plan")
     assert stored_plan["workers"] == 4
     assigned = {
         nodeid
         for entry in stored_plan["partitions"]
         for nodeid in entry["nodeids"]
     }
-    binding = prepare_activation._read_json(review / "plan/activation-binding.json", "binding")
+    binding = prepare_activation._read_json(
+        review / "pull_request-plan/activation-binding.json", "binding"
+    )
     assert assigned == set(envelope)
     assert binding["deselected_sha256"] == prepare_activation.partition._sha256(retained)
 
 
 def test_activation_is_authority_bound_and_serial_route_remains(tmp_path: Path) -> None:
-    """T008: missing authority or drift refuses without live mutation."""
     before = WORKFLOW.read_bytes()
     for name, packet in (
         ("missing-approval", _packet(approval={"status": "pending", "approved_by": "Operator"})),
@@ -668,9 +669,7 @@ def test_activation_is_authority_bound_and_serial_route_remains(tmp_path: Path) 
     aggregate = next(step for step in workflow["steps"] if step.get("id") == "aggregate")
     assert serial["run"].endswith("-- -q")
     assert "record_serial.py" in serial["run"]
-    assert serial["if"] == (
-        "github.event_name == 'push' || needs.route.outputs.route == 'full_pytest'"
-    )
+    assert serial["if"] == "github.event_name == 'push'"
     assert aggregate["run"] == (
         "uv run python -m scripts.ci_evidence.prepare_activation aggregate "
         "--plan .activation/collection/plan.json --workers 4 --repo . "
@@ -690,35 +689,21 @@ def _run_worker(
 ) -> dict[str, Any]:
     fixtures = activation_repo.fixtures
     output = review / f"worker-{index}"
-    arguments = [
-        "worker",
-        "--plan",
-        str(review / "plan/plan.json"),
-        "--partition-index",
-        str(index),
-        "--repo",
-        str(fixtures["tested_root"]),
-        "--checkout-sha",
-        fixtures["tested_sha"],
-        "--source-head",
-        fixtures["head"],
-        "--event-sha",
-        fixtures["head"],
-        "--workflow",
-        "test",
-        "--run-id",
-        "run-1",
-        "--run-attempt",
-        "1",
-        "--job-id",
-        f"worker-{index}",
-        "--runner",
-        "fixture-runner",
-        "--timeout-seconds",
-        "30",
-        "--output",
-        str(output),
-    ]
+    arguments = _arguments("worker", {
+        "--plan": review / "plan/plan.json",
+        "--partition-index": index,
+        "--repo": fixtures["tested_root"],
+        "--checkout-sha": fixtures["tested_sha"],
+        "--source-head": fixtures["head"],
+        "--event-sha": fixtures["head"],
+        "--workflow": "test",
+        "--run-id": "run-1",
+        "--run-attempt": 1,
+        "--job-id": f"worker-{index}",
+        "--runner": "fixture-runner",
+        "--timeout-seconds": 30,
+        "--output": output,
+    })
     process = subprocess.run(
         [sys.executable, "-m", "scripts.ci_evidence.prepare_activation", *arguments],
         env=os.environ
@@ -746,26 +731,13 @@ def test_pipeline_requires_four_complete_workers_and_no_cancel(
         tmp_path: Path,
         activation_repo: types.SimpleNamespace,
 ):
-    """T009: worker completion and dependency state are executable facts."""
     fixtures = activation_repo.fixtures
     review = _prepare(tmp_path)
     documents = _select(tmp_path, activation_repo.root, fixtures)
-    (review / "selection.json").write_text(json.dumps(documents["selection"]), encoding="utf-8")
-    prepare_activation._plan(
-        types.SimpleNamespace(
-            repo=activation_repo.root,
-            selection=review / "selection.json",
-            checkout_sha=fixtures["tested_sha"],
-            source_repo=str(fixtures["source"]),
-            source_head=fixtures["head"],
-            event_sha=fixtures["head"],
-            event_name="pull_request",
-            event_file=documents["event_path"],
-            workflow="test",
-            run_id="run-1",
-            run_attempt=1,
-            output=review / "plan",
-        )
+    _plan_for(review, activation_repo.root, fixtures, documents, "pull_request")
+    shutil.copytree(
+        review / "pull_request-plan",
+        review / "plan",
     )
     for artifact in ("activation-binding.json", "inventory.json", "plan.json", "selection.json"):
         shutil.copyfile(review / "plan" / artifact, review / artifact)
@@ -814,7 +786,6 @@ def test_pipeline_requires_four_complete_workers_and_no_cancel(
 
 
 def test_rollback_restores_serial_policy_without_publication_change(tmp_path: Path) -> None:
-    """T010: the inverse restores every accepted protected file byte-for-byte."""
     owned_paths = [WORKFLOW, *map(REPO_ROOT.joinpath, prepare_activation.POLICY_OWNER_PATHS)]
     original = {path: path.read_bytes() for path in owned_paths}
     policy = POLICY.read_bytes()
@@ -848,7 +819,6 @@ def test_rollback_restores_serial_policy_without_publication_change(tmp_path: Pa
 
 
 def test_policy_owners_accept_only_reviewed_active_stage(tmp_path: Path) -> None:
-    """T003: each accepted owner governs the reviewed forward stage."""
     review = _prepare(tmp_path)
     workflow = yaml.safe_load(TEMPLATE.read_text(encoding="utf-8"))
     disposable = tmp_path / "policy-owner"
