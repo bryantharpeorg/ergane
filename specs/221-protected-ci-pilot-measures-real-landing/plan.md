@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors against accepted post228 base
-`1ab27a8e14b7a1d8898a2c8547c7bd090c84dc90` and its actual tree `beb4881144bbc6f4c9e3526127fddb144b429f8d`.
+`ae2677baef0543be32d552b48584dc086906dce6` and its actual tree `bc5d57ab95ca17c76cff3f7c166ba74b7b502241`.
 228 implementation and attestation are proven in the private source audit.
 Kimi restoration is accepted and deployed with all effective history preserved.
 The exact accepted-base inventory is freshly collected; protected planning
@@ -26,6 +26,27 @@ The current workflow is `.github/workflows/test.yml`; the manifest retains
 `uv run pytest -q` and its 1800-second local boundary. New paths below are
 planned outputs, not claimed existing APIs. Standard library and existing pytest/
 PyYAML suffice; no new dependency is implicitly approved.
+
+## Partial US1 landing and remaining recovery
+
+US1's evaluator source `07123b0ea8a2980799c23b5cd0bcddbba24ce412` is present
+at protected `ae2677baef0543be32d552b48584dc086906dce6` through PR756. Its
+available Kimi PASS, literal complete local gate and 31 independent controls
+are bound to those returned bytes. Before this partial attestation is published,
+the Operator must prove all three exact head/native/full-push gates, complete
+supported terminal drain, retain the latest all-table history and adopt the
+exact protected tree. The completed implementation proof is recorded at
+`/home/admin/ergane-ops/0.7/221-retry-after754-20261002/pr756-landing-proof.json`.
+
+The full three-story spec, criteria, tasks and graph remain unchanged. The
+whole spec stays `state: ready`: US2 and US3 remain unbuilt. Historical US1
+recovery seeds below remain observations. Do not restore them as new work.
+A fresh supported delta derivation reads the actual reachable US1 attributed
+landing, retains its exact satisfied-story provenance and emits only US2/US3.
+US3 still waits for US2's merge and consumes the accepted US1 evaluator. No
+inert fixture, formal PASS or partial metadata proves actual test-speed or pilot
+completion; all measured thresholds and separate activation/retention authority
+remain required. The current US2 seed and original-scope recovery appear below.
 
 ## Private preparation and freshness
 
@@ -496,12 +517,12 @@ accounting. Its green formal row is historical evidence without acceptance.
 No model, service, execution engine, scope or gate change is authorized here.
 
 **Trap — a direct passing chain does not cross generated job boundaries.**
-The newest US2 return is `9e060b092a8a87bc43c73de43f56a0b12bbf8de0`
+The preceding US2 return is `9e060b092a8a87bc43c73de43f56a0b12bbf8de0`
 (closed, unmerged PR752), preserved locally and on origin as
 `archive/factory/221-protected-ci-pilot-measures-real-landing/us2/9e060b092a8a`.
-It supersedes PR749 as the five-file recovery seed. Restore only the declared
-implementation, template, policy, test and evidence paths onto the fresh
-accepted base. Preserve its corrected generated argv and dependency-result
+It superseded PR749 as the five-file recovery seed; the newer PR755 source
+below now governs recovery. Preserve this history and its corrected generated
+argv and dependency-result
 preflight: three literal commands now parse, eleven dependency controls pass,
 and the accepted raw collector -> four workers -> aggregate chain executes.
 Replace the old evidence artifact with current-base, actually executed evidence.
@@ -558,6 +579,93 @@ successful landing or pilot pair. These are original US2-S1/S3 and FR004
 obligations, not new scope, models, services, gate changes or activation authority.
 Execute these generated-job controls before the long handoff gate.
 
+
+**Trap — final event and generated environments must cross the whole chain.**
+The current US2 seed is immutable source
+`610686f219e9cc4182fc28b7ae8ec6e8bcdcbfb1` (closed, unmerged PR755),
+archived locally and on origin as
+`archive/factory/221-protected-ci-pilot-measures-real-landing/us2/610686f219e9`.
+It supersedes PR752 as the next five-file seed. Restore only the declared
+implementation, template, policy, test and evidence paths on the next actual
+accepted base. Replace the old evidence artifact with freshly attributed
+executed results. Its unfiltered local suite passed in 1458.71 seconds, but
+Kimi exhausted its attempts and was UNAVAILABLE. That recorded factory PASS
+confers no release acceptance, landing, activation or successful pilot pair.
+
+Retain this seed's working parser/dependency checks, genuine four-worker PR
+and native execution, separate collector/worker artifact roots and exact
+literal inventory complement. The real accepted fixture covers eleven
+selected and five deselected nodes; preserve all sixteen and the producer
+bytes, original arguments and digest. Correct the following original-scope
+failures before the long handoff gate:
+
+- The actual event CLI refuses valid raw PR and native events because it tests
+  a head string for membership in a set of `(base, head)` tuples. The actual
+  accepted `test_lanes._event_pairs` at line411 allows raw PR, raw native and
+  normalized base/head forms; `select` at line455 still requires one exact
+  matching pair, current policy digest, locally available revisions and a
+  clean pinned source checkout. Normalized shape alone is not a failure.
+  Execute the literal generated event -> select -> plan chain with legitimate
+  independently bound source and tested checkouts. Preserve raw external
+  identity and bind any permitted selector projection and its actual digest;
+  never normalize contradictory identities away or bypass event with a
+  nearby helper. Keep PR source/tested separation and native single-parent
+  lineage. Prove a valid chain before corruption controls count.
+- The generated plan step receives an empty `--source-repo`: `SOURCE_PATH`
+  exists only in earlier step environments. Bind the source checkout in the
+  actual consuming step or declared job environment and execute with only the
+  environments the template provides. Do not inject an undeclared global
+  variable in the positive fixture. Keep all generated step IDs unique; the
+  current collector repeats `source-checkout`.
+- The builder emits workflow forward/inverse patches without accompanying
+  executable policy patches. All four accepted policy owners pass the live
+  baseline, reject the proposed active positive and pass after exact inverse
+  restoration. A policy Markdown document is not that missing executable
+  patch. Prepare inert, hash-bound forward/inverse policy changes for the
+  actual four owners through this story's existing generator/template paths.
+  Recheck those owner bytes and anchors at the next accepted base. Prove each
+  valid activated positive before its intended negatives, retaining every
+  deadline, trigger, checkout/source, planning/full fallback, truthful child
+  status, exact execution and pinned always-run report protection. Restore
+  the workflow and all four policy files byte-for-byte.
+
+**Trap — push uploads need a producer on the push route.** Code inspection
+of this same final template shows push executes serial pytest, skips aggregate
+production, then always uploads `.activation/aggregate.json` with missing-file
+error. This is an inspection lead; no actual hosted push/action was executed
+for it. Execute the corrected literal generated push path and its upload
+conditions, preserving accepted230 report evidence on relevant serial,
+planning and active routes. Event booleans or an already invalid active
+positive cannot establish working uploads or negative protection.
+
+The exact final source, real PR/native event failures, selected/deselected
+complement, four-worker positives and four policy-owner/inverse results are
+indexed at
+`/home/admin/ergane-ops/0.7/221-retry-after754-20261002/draft-return-review-index.json`.
+Retain every earlier named trap and actual generated job-boundary control.
+All unsuccessful PR755 work remains in all-work runner-minute accounting.
+These obligations preserve original US2-S1 through S4 and FR004, all five
+Writes, criteria/tasks, <=4-worker ceiling, unfiltered <=1800-second local gate,
+available Kimi PASS, protected head/native/push gates, preferred65536/hard98304
+complete output/input bounds and separate activation/pilot authority.
+
+
+**Trap — complete judge input needs its own byte budget.** The actual final
+PR755 source uses 76,372 raw diff bytes and 76,665 bytes after the factory adds
+its path listing, preamble and sections. Its actual gate section adds 455 bytes;
+the complete system plus user content is 83,838 bytes, leaving 14,466 bytes
+under the existing 98,304-byte hard judge-input limit. These are gate-derived
+pure-assembly measurements bound to the final source, not backend receipt or
+an available judge verdict. The measurement proof is
+`/home/admin/ergane-ops/0.7/221-retry-after754-20261002/complete-formal-gate-derived-input-proof.json`.
+Budget the corrected source, tests, evidence, criteria, standards, gate results
+and factory assembly together before the long handoff gate. Keep bulky inert
+forward/inverse patches as hash-bound generated runtime artifacts as already
+planned; commit their generator, executable controls and compact evidence.
+Retain every required control and all five Writes. Measure both the complete
+assembled diff and complete gate-bearing judge input afresh; neither may exceed
+98,304 bytes or be truncated. The preferred 65,536-byte target and all gates,
+models, criteria, tasks and separate activation/pilot authority remain unchanged.
 
 **Excluded**: No live workflow edit, ruleset write, dispatch, secret or new required check.
 
