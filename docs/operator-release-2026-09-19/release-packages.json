@@ -4,8 +4,8 @@
  "approved_at": "2026-09-30T22:15:40.786596+00:00",
  "feature_areas": 16,
  "stories": 44,
- "accepted_stories": 37,
- "remaining_stories": 7,
+ "accepted_stories": 38,
+ "remaining_stories": 6,
  "scope_history": [
   {
    "specs": 27,
@@ -343,10 +343,11 @@
   ]
  },
  "authorization_boundaries": [
-  "228 has actual factory full gate, available DeepSeek V4.1 judge PASS, independent review and exact head/native/protected push proof; this metadata attests that landing.",
-  "Selected16specs/44stories/174scenarios/266tasks;37accepted including228,7remain; prior identities and the full original Operator goal are preserved.",
-  "Restore Kimi by protected delivery and history-preserving exact worker refresh before221 actual measured test-speed work; approved231 follows221, then222 qualification.",
-  "Two active epics/two nodes and unchanged gates/output ceilings; actual pilot, retention, promotion, tags and publication retain separate authority."
+  "221-US1 partial attestation requires exact factory/local/available Kimi/independent/head/native/full-push and protected metadata proofs; US2/US3 remain ready.",
+  "Selected16specs/44stories/174scenarios/266tasks remain unchanged; partial adoption would credit38 stories with6 remaining. Original27/58 Operator objective, approved amendments and deferred history remain preserved.",
+  "Recover original US2 scope from closed755 source610686; normal protected planning, exact history-preserving worker refresh and fresh supported delta dispatch before US3.",
+  "221 actual measured speed and separately approved bounded pilot precede approved231, then222 qualification. Activation, retention, version, promotion, tags and publication retain their separate approval boundaries.",
+  "At most2 active epics/2 active nodes, unchanged models/gates and65536preferred/98304hard complete output/input bounds; no Operator production or test implementation."
  ],
  "prior_selection": {
   "selection_status": "approved",
@@ -355,8 +356,8 @@
   "accepted_stories": 25,
   "remaining_stories": 13
  },
- "refinement_status": "228_attestation_pending_protected_adoption",
- "refinement_source": "/home/admin/ergane-ops/0.7/228-attestation-preparation-20261001/review.json",
+ "refinement_status": "221_US1_partial_attestation_US2_recovery_pending_protected_adoption",
+ "refinement_source": "/home/admin/ergane-ops/0.7/221-partial-US1-US2-planning-ae2677-20261002/review.json",
  "prior_authorization_boundaries": [
   "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
   "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
