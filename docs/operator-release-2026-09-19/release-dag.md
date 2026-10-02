@@ -1,3 +1,23 @@
+# Ergane 0.7 — 228 landing attestation
+
+228-US1 landed at protected `f497c2664519d8260bef9ee194e2288735ee6574` through PR #741. Its actual full factory
+gate, available DeepSeek V4.1 judge PASS, independent routing controls and exact
+PR-head, native merge-group and protected-push checks are recorded in
+`/home/admin/ergane-ops/0.7/228-v41-returned-01e06027-review-20261001/pr741-landing-proof.json`. This metadata attests that result.
+
+The selected union remains 16 specs / 44 stories / 174 scenarios / 266 tasks.
+37 stories are accepted and seven remain. All 44 story fingerprints, task
+documents and internal graphs are preserved. Remaining schedules remove only
+228-US1; full schedules remain unchanged. Review: `/home/admin/ergane-ops/0.7/228-attestation-preparation-20261001/review.json`.
+
+Restore Kimi through protected configuration delivery and a history-preserving
+exact worker refresh before 221's actual measured test-speed work. Approved
+231 follows 221, then 222 qualification. Pilot, retention and release actions
+retain their separate approval boundaries. The full original Operator goal
+and historical scope/admission records remain preserved.
+
+## Historical planning and admission records — retained
+
 # Ergane0.7 required-CI230 attestation and228 readiness
 
 At exact protected `28521150c49cb972957a25217196b0b62f58fb14`,230-US1 has factory/full gate,judge,required

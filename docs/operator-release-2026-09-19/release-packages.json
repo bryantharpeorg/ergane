@@ -1,422 +1,421 @@
 {
-  "release": "0.7",
-  "selection_status": "approved",
-  "approved_at": "2026-09-30T22:15:40.786596+00:00",
-  "feature_areas": 16,
-  "stories": 44,
-  "accepted_stories": 36,
-  "remaining_stories": 8,
-  "scope_history": [
-    {
-      "specs": 27,
-      "stories": 58,
-      "reason": "original approved goal text"
-    },
-    {
-      "specs": 27,
-      "stories": 59,
-      "reason": "explicitly approved corrective 201-US4"
-    },
-    {
-      "specs": 27,
-      "stories": 60,
-      "reason": "explicitly approved corrective 195-US6 split of unlanded oversized US5"
-    },
-    {
-      "specs": 27,
-      "stories": 61,
-      "reason": "explicitly approved corrective 205-US3 for nine reproduced US1/US2 acceptance failures"
-    },
-    {
-      "specs": 27,
-      "stories": 62,
-      "reason": "explicitly approved corrective 195-US7 for the reproduced Temporal ActivityInfo execution-identity defect"
-    },
-    {
-      "specs": 27,
-      "stories": 63,
-      "reason": "explicitly approved corrective 195-US8 for the reproduced executable-identity JSON-boundary defect"
-    },
-    {
-      "specs": 27,
-      "stories": 64,
-      "reason": "explicitly approved corrective 195-US9 for the reproduced versioned-deployment identity receipt defect"
-    },
-    {
-      "specs": 27,
-      "stories": 65,
-      "reason": "operator-approved split of corrective 205-US3 into local US3 and Hindsight US4"
-    },
-    {
-      "specs": 10,
-      "stories": 36,
-      "reason": "operator-approved smaller 0.7 selection: retain the completed five-spec core, admit 218-222, and preserve 22 specs/45 stories for 0.8"
-    },
-    {
-      "specs": 11,
-      "stories": 37,
-      "reason": "operator-approved corrective 223 for the reproduced delta/refinement preflight conflict blocking 219-US2"
-    },
-    {
-      "specs": 12,
-      "stories": 38,
-      "reason": "operator-approved corrective 224 for reproduced implementation-return, verification-proxy and completed-push accounting defects"
-    },
-    {
-      "specs": 12,
-      "stories": 38,
-      "reason": "operator assigned new one-story spec 225 directly to 0.8; the approved 0.7 selection remains unchanged while the deferred ledger becomes 23 specs/46 stories"
-    },
-    {
-      "specs": 12,
-      "stories": 39,
-      "status": "refinement_candidate",
-      "reason": "September 26 user-directed performance follow-up is new 219-US3, preserving the completed/in-flight US2 contract; no live admission or dispatch performed"
-    },
-    {
-      "specs": 12,
-      "stories": 39,
-      "status": "approved",
-      "approved_at": "2026-09-26T19:22:21Z",
-      "adoption_record": "219-us3-continuation-20260926",
-      "reason": "User appointed the sole Operator to adopt coordinated 219-222 planning and automatically dispatch only new 219-US3 after accepted US2 and protected planning landing; prior admissions remain historical."
-    },
-    {
-      "specs": 12,
-      "stories": 40,
-      "status": "refinement_candidate_not_admitted",
-      "reason": "User-authorized post-US3 timing/DAG/221/222 reconciliation for separate219-US4; no scope adoption, compilation or dispatch.",
-      "accepted_stories": 27,
-      "observed_at": "2026-09-27T04:13:35.573055+00:00"
-    },
-    {
-      "specs": 12,
-      "stories": 40,
-      "status": "approved",
-      "approved_at": "2026-09-27T10:57:59Z",
-      "adoption_record": "/home/admin/ergane-ops/0.7/219-us4-execution-approval-20260927-1058.json",
-      "reason": "Explicit approval to adopt US4, protected-land coordinated planning and automatically dispatch US4 alone after Sol qualification and safe supported readiness.",
-      "accepted_stories": 27,
-      "observed_at": "2026-09-27T11:05:05.590642+00:00"
-    },
-    {
-      "specs": 13,
-      "stories": 41,
-      "status": "approved",
-      "approved_at": "2026-09-28T22:28:00Z",
-      "accepted_stories": 30,
-      "adoption_record": "/home/admin/ergane-ops/0.7/227-correction-approval.json",
-      "reason": "Explicit approval for one bounded corrective hosted-shadow integration story before221; no activation, pilot, privilege or safeguard change."
-    },
-    {
-      "specs": 14,
-      "stories": 42,
-      "status": "approved",
-      "approved_at": "2026-09-29T21:29:47.390666+00:00",
-      "adoption_record": "/home/admin/ergane-ops/0.7/planning-only-ci-approval-20260929.json",
-      "reason": "Explicit approval prioritizes one planning-only CI exception story229-US1;228 remains separately approved for later reconciliation.",
-      "accepted_stories": 30,
-      "observed_at": "2026-09-29T21:47:15.737755+00:00"
-    },
-    {
-      "specs": 15,
-      "stories": 43,
-      "status": "approved",
-      "approved_at": "2026-09-29T16:25:24Z",
-      "observed_at": "2026-09-30T19:55:58.294724+00:00",
-      "accepted_stories": 35,
-      "adoption_record": "/home/admin/ergane-ops/0.7/228-adoption-approval-20260929.json",
-      "reason": "Previously approved228 adopted into the newer229-inclusive selection after exact227 acceptance;all42prior identities preserved."
-    },
-    {
-      "specs": 16,
-      "stories": 44,
-      "status": "approved",
-      "approved_at": "2026-09-30T22:15:40.786596+00:00",
-      "observed_at": "2026-10-01T08:47:26.900268+00:00",
-      "accepted_stories": 36,
-      "adoption_record": "/home/admin/ergane-ops/0.7/230-correction-approval-20260930.json",
-      "reason": "Approved230 added and attested after exact protected delivery;all43 predecessor selected identities preserved;228 next."
-    }
-  ],
+ "release": "0.7",
+ "selection_status": "approved",
+ "approved_at": "2026-09-30T22:15:40.786596+00:00",
+ "feature_areas": 16,
+ "stories": 44,
+ "accepted_stories": 37,
+ "remaining_stories": 7,
+ "scope_history": [
+  {
+   "specs": 27,
+   "stories": 58,
+   "reason": "original approved goal text"
+  },
+  {
+   "specs": 27,
+   "stories": 59,
+   "reason": "explicitly approved corrective 201-US4"
+  },
+  {
+   "specs": 27,
+   "stories": 60,
+   "reason": "explicitly approved corrective 195-US6 split of unlanded oversized US5"
+  },
+  {
+   "specs": 27,
+   "stories": 61,
+   "reason": "explicitly approved corrective 205-US3 for nine reproduced US1/US2 acceptance failures"
+  },
+  {
+   "specs": 27,
+   "stories": 62,
+   "reason": "explicitly approved corrective 195-US7 for the reproduced Temporal ActivityInfo execution-identity defect"
+  },
+  {
+   "specs": 27,
+   "stories": 63,
+   "reason": "explicitly approved corrective 195-US8 for the reproduced executable-identity JSON-boundary defect"
+  },
+  {
+   "specs": 27,
+   "stories": 64,
+   "reason": "explicitly approved corrective 195-US9 for the reproduced versioned-deployment identity receipt defect"
+  },
+  {
+   "specs": 27,
+   "stories": 65,
+   "reason": "operator-approved split of corrective 205-US3 into local US3 and Hindsight US4"
+  },
+  {
+   "specs": 10,
+   "stories": 36,
+   "reason": "operator-approved smaller 0.7 selection: retain the completed five-spec core, admit 218-222, and preserve 22 specs/45 stories for 0.8"
+  },
+  {
+   "specs": 11,
+   "stories": 37,
+   "reason": "operator-approved corrective 223 for the reproduced delta/refinement preflight conflict blocking 219-US2"
+  },
+  {
+   "specs": 12,
+   "stories": 38,
+   "reason": "operator-approved corrective 224 for reproduced implementation-return, verification-proxy and completed-push accounting defects"
+  },
+  {
+   "specs": 12,
+   "stories": 38,
+   "reason": "operator assigned new one-story spec 225 directly to 0.8; the approved 0.7 selection remains unchanged while the deferred ledger becomes 23 specs/46 stories"
+  },
+  {
+   "specs": 12,
+   "stories": 39,
+   "status": "refinement_candidate",
+   "reason": "September 26 user-directed performance follow-up is new 219-US3, preserving the completed/in-flight US2 contract; no live admission or dispatch performed"
+  },
+  {
+   "specs": 12,
+   "stories": 39,
+   "status": "approved",
+   "approved_at": "2026-09-26T19:22:21Z",
+   "adoption_record": "219-us3-continuation-20260926",
+   "reason": "User appointed the sole Operator to adopt coordinated 219-222 planning and automatically dispatch only new 219-US3 after accepted US2 and protected planning landing; prior admissions remain historical."
+  },
+  {
+   "specs": 12,
+   "stories": 40,
+   "status": "refinement_candidate_not_admitted",
+   "reason": "User-authorized post-US3 timing/DAG/221/222 reconciliation for separate219-US4; no scope adoption, compilation or dispatch.",
+   "accepted_stories": 27,
+   "observed_at": "2026-09-27T04:13:35.573055+00:00"
+  },
+  {
+   "specs": 12,
+   "stories": 40,
+   "status": "approved",
+   "approved_at": "2026-09-27T10:57:59Z",
+   "adoption_record": "/home/admin/ergane-ops/0.7/219-us4-execution-approval-20260927-1058.json",
+   "reason": "Explicit approval to adopt US4, protected-land coordinated planning and automatically dispatch US4 alone after Sol qualification and safe supported readiness.",
+   "accepted_stories": 27,
+   "observed_at": "2026-09-27T11:05:05.590642+00:00"
+  },
+  {
+   "specs": 13,
+   "stories": 41,
+   "status": "approved",
+   "approved_at": "2026-09-28T22:28:00Z",
+   "accepted_stories": 30,
+   "adoption_record": "/home/admin/ergane-ops/0.7/227-correction-approval.json",
+   "reason": "Explicit approval for one bounded corrective hosted-shadow integration story before221; no activation, pilot, privilege or safeguard change."
+  },
+  {
+   "specs": 14,
+   "stories": 42,
+   "status": "approved",
+   "approved_at": "2026-09-29T21:29:47.390666+00:00",
+   "adoption_record": "/home/admin/ergane-ops/0.7/planning-only-ci-approval-20260929.json",
+   "reason": "Explicit approval prioritizes one planning-only CI exception story229-US1;228 remains separately approved for later reconciliation.",
+   "accepted_stories": 30,
+   "observed_at": "2026-09-29T21:47:15.737755+00:00"
+  },
+  {
+   "specs": 15,
+   "stories": 43,
+   "status": "approved",
+   "approved_at": "2026-09-29T16:25:24Z",
+   "observed_at": "2026-09-30T19:55:58.294724+00:00",
+   "accepted_stories": 35,
+   "adoption_record": "/home/admin/ergane-ops/0.7/228-adoption-approval-20260929.json",
+   "reason": "Previously approved228 adopted into the newer229-inclusive selection after exact227 acceptance;all42prior identities preserved."
+  },
+  {
+   "specs": 16,
+   "stories": 44,
+   "status": "approved",
+   "approved_at": "2026-09-30T22:15:40.786596+00:00",
+   "observed_at": "2026-10-01T08:47:26.900268+00:00",
+   "accepted_stories": 36,
+   "adoption_record": "/home/admin/ergane-ops/0.7/230-correction-approval-20260930.json",
+   "reason": "Approved230 added and attested after exact protected delivery;all43 predecessor selected identities preserved;228 next."
+  }
+ ],
+ "packages": [
+  {
+   "id": "198",
+   "directory": "198-refinement-reconciles-instructions-tests-and-shared-ownership",
+   "label": "Coherent refinement and testing"
+  },
+  {
+   "id": "201",
+   "directory": "201-runtime-bindings-and-readiness-evidence-are-reusable",
+   "label": "Runtime and readiness foundations"
+  },
+  {
+   "id": "195",
+   "directory": "195-a-launch-proves-its-runtime-policy-and-capabilities",
+   "label": "Actual builder and scorer readiness"
+  },
+  {
+   "id": "202",
+   "directory": "202-batch-records-and-quiet-observation-have-durable-identity",
+   "label": "Batch records and quiet observation"
+  },
+  {
+   "id": "205",
+   "directory": "205-operator-context-and-memory-retain-scope-and-provenance",
+   "label": "Context storage and Hindsight"
+  },
+  {
+   "id": "218",
+   "directory": "218-ci-evidence-measures-complete-delivery",
+   "label": "CI-A \u2014 Complete delivery and profiling evidence"
+  },
+  {
+   "id": "223",
+   "directory": "223-delta-preflight-preserves-complete-refinement-coverage",
+   "label": "Corrective \u2014 Delta preflight preserves complete refinement coverage"
+  },
+  {
+   "id": "219",
+   "directory": "219-validator-optimization-preserves-fresh-evidence",
+   "label": "CI-B \u2014 Measured validator optimization"
+  },
+  {
+   "id": "224",
+   "directory": "224-delivery-accounting-preserves-timing-and-cost",
+   "label": "Corrective \u2014 Delivery accounting preserves timing and cost"
+  },
+  {
+   "id": "220",
+   "directory": "220-hosted-partitions-prove-complete-execution",
+   "label": "CI-C \u2014 Hosted correctness qualification"
+  },
+  {
+   "id": "229",
+   "directory": "229-planning-only-changes-run-planning-checks",
+   "label": "Corrective \u2014 Planning-only changes run planning checks"
+  },
+  {
+   "id": "227",
+   "directory": "227-hosted-shadow-execution-preserves-job-identity",
+   "label": "Corrective \u2014 Hosted shadow execution preserves job identity"
+  },
+  {
+   "id": "230",
+   "directory": "230-required-ci-proves-opened-pr-identity-and-keeps-failures",
+   "label": "Corrective \u2014 Required CI proves checkout and preserves failure evidence"
+  },
+  {
+   "id": "228",
+   "directory": "228-pr-test-routing-recognizes-bounded-changes",
+   "label": "Corrective \u2014 Ordinary PR changes select required coverage"
+  },
+  {
+   "id": "221",
+   "directory": "221-protected-ci-pilot-measures-real-landing",
+   "label": "CI-D \u2014 Protected pilot and activation preparation"
+  },
+  {
+   "id": "222",
+   "directory": "222-smaller-0-7-candidate-has-bounded-qualification",
+   "label": "Q-0.7 \u2014 Bounded smaller-release qualification"
+  }
+ ],
+ "deferred_to_0_8": {
+  "specs": 23,
+  "stories": 46,
   "packages": [
-    {
-      "id": "198",
-      "directory": "198-refinement-reconciles-instructions-tests-and-shared-ownership",
-      "label": "Coherent refinement and testing"
-    },
-    {
-      "id": "201",
-      "directory": "201-runtime-bindings-and-readiness-evidence-are-reusable",
-      "label": "Runtime and readiness foundations"
-    },
-    {
-      "id": "195",
-      "directory": "195-a-launch-proves-its-runtime-policy-and-capabilities",
-      "label": "Actual builder and scorer readiness"
-    },
-    {
-      "id": "202",
-      "directory": "202-batch-records-and-quiet-observation-have-durable-identity",
-      "label": "Batch records and quiet observation"
-    },
-    {
-      "id": "205",
-      "directory": "205-operator-context-and-memory-retain-scope-and-provenance",
-      "label": "Context storage and Hindsight"
-    },
-    {
-      "id": "218",
-      "directory": "218-ci-evidence-measures-complete-delivery",
-      "label": "CI-A \u2014 Complete delivery and profiling evidence"
-    },
-    {
-      "id": "223",
-      "directory": "223-delta-preflight-preserves-complete-refinement-coverage",
-      "label": "Corrective \u2014 Delta preflight preserves complete refinement coverage"
-    },
-    {
-      "id": "219",
-      "directory": "219-validator-optimization-preserves-fresh-evidence",
-      "label": "CI-B \u2014 Measured validator optimization"
-    },
-    {
-      "id": "224",
-      "directory": "224-delivery-accounting-preserves-timing-and-cost",
-      "label": "Corrective \u2014 Delivery accounting preserves timing and cost"
-    },
-    {
-      "id": "220",
-      "directory": "220-hosted-partitions-prove-complete-execution",
-      "label": "CI-C \u2014 Hosted correctness qualification"
-    },
-    {
-      "id": "229",
-      "directory": "229-planning-only-changes-run-planning-checks",
-      "label": "Corrective \u2014 Planning-only changes run planning checks"
-    },
-    {
-      "id": "227",
-      "directory": "227-hosted-shadow-execution-preserves-job-identity",
-      "label": "Corrective \u2014 Hosted shadow execution preserves job identity"
-    },
-    {
-      "id": "230",
-      "directory": "230-required-ci-proves-opened-pr-identity-and-keeps-failures",
-      "label": "Corrective \u2014 Required CI proves checkout and preserves failure evidence"
-    },
-    {
-      "id": "228",
-      "directory": "228-pr-test-routing-recognizes-bounded-changes",
-      "label": "Corrective \u2014 Ordinary PR changes select required coverage"
-    },
-    {
-      "id": "221",
-      "directory": "221-protected-ci-pilot-measures-real-landing",
-      "label": "CI-D \u2014 Protected pilot and activation preparation"
-    },
-    {
-      "id": "222",
-      "directory": "222-smaller-0-7-candidate-has-bounded-qualification",
-      "label": "Q-0.7 \u2014 Bounded smaller-release qualification"
-    }
-  ],
-  "deferred_to_0_8": {
-    "specs": 23,
-    "stories": 46,
-    "packages": [
-      {
-        "id": "209",
-        "directory": "209-review-candidates-and-transports-have-exact-identity",
-        "label": "Review candidate and delivery foundations"
-      },
-      {
-        "id": "217",
-        "directory": "217-qualification-inputs-and-accounting-freeze-their-evidence",
-        "label": "Qualification evidence and accounting"
-      },
-      {
-        "id": "162",
-        "directory": "162-away-mode-has-one-owner-and-an-explicit-policy",
-        "label": "Host ownership and batch lifecycle"
-      },
-      {
-        "id": "204",
-        "directory": "204-bounded-native-events-have-one-journal",
-        "label": "Event journal and native capture"
-      },
-      {
-        "id": "203",
-        "directory": "203-batch-controls-use-one-service-in-cli-and-lan",
-        "label": "CLI and LAN batch controls"
-      },
-      {
-        "id": "124",
-        "directory": "124-the-factory-emits-what-it-just-did",
-        "label": "Workflow events and isolated webhooks"
-      },
-      {
-        "id": "207",
-        "directory": "207-progress-evidence-distinguishes-loops-from-legitimate-waits",
-        "label": "Progress rules and uncertainty clock"
-      },
-      {
-        "id": "206",
-        "directory": "206-native-session-ownership-consumes-terminal-results-once",
-        "label": "Native owner and terminal results"
-      },
-      {
-        "id": "208",
-        "directory": "208-recovery-policy-and-shared-holds-preserve-authority",
-        "label": "Recovery policy and shared holds"
-      },
-      {
-        "id": "192",
-        "directory": "192-one-launch-restores-the-operators-working-context",
-        "label": "Native bindings, memory pause and delegation"
-      },
-      {
-        "id": "210",
-        "directory": "210-factory-recovery-preserves-the-original-coding-contract",
-        "label": "Preserved factory-agent recovery"
-      },
-      {
-        "id": "211",
-        "directory": "211-all-decision-channels-settle-the-same-guarded-hold",
-        "label": "Guarded decisions across channels"
-      },
-      {
-        "id": "193",
-        "directory": "193-a-live-attempt-proves-progress-or-names-its-wait",
-        "label": "Live progress consumers"
-      },
-      {
-        "id": "212",
-        "directory": "212-operator-provider-eligibility-is-qualified-and-read-only",
-        "label": "Qualified operator provider eligibility"
-      },
-      {
-        "id": "197",
-        "directory": "197-an-operator-session-survives-a-subscription-outage-without-paid-fallback",
-        "label": "Provider switching and outage continuity"
-      },
-      {
-        "id": "213",
-        "directory": "213-bounded-interpretation-produces-evidence-without-authority",
-        "label": "Bounded evidence interpretation"
-      },
-      {
-        "id": "214",
-        "directory": "214-guidance-and-factual-answers-use-current-evidence",
-        "label": "Guidance grants and factual answers"
-      },
-      {
-        "id": "215",
-        "directory": "215-operator-agent-recovery-preserves-native-owner-fences",
-        "label": "Preserved Operator-agent recovery"
-      },
-      {
-        "id": "196",
-        "directory": "196-delegated-recovery-stops-at-its-authority-and-reports-the-outcome",
-        "label": "Recovery integration and activation"
-      },
-      {
-        "id": "194",
-        "directory": "194-independent-review-stays-pending-until-it-actually-approves",
-        "label": "Pending review in all factory callers"
-      },
-      {
-        "id": "216",
-        "directory": "216-review-controls-and-activation-preserve-retained-holds",
-        "label": "Review controls and final activation"
-      },
-      {
-        "id": "199",
-        "directory": "199-the-operator-release-proves-less-waste-with-the-same-quality",
-        "label": "Combined qualification and pilot evaluation"
-      },
-      {
-        "id": "225",
-        "directory": "225-independent-diff-and-judge-budgets",
-        "label": "Independent diff admission and judge evidence budgets"
-      }
-    ]
-  },
-  "authorization_boundaries": [
-    "Approved230 added after exact factory/head/native/protected proof;230 is attested;228 implementation remains a separate fresh dispatch.",
-    "Selected16specs/44stories/174scenarios/266tasks;36proven accepted including230,8remain;original full Operator goal and deferred/history preserved.",
-    "Required order accepted230\u2192228\u2192221 measuredtestspeed\u2192231 unless demonstrated urgency;222 final qualification remains complete.",
-    "All43 prior identities and all criteria/tasks/internal story graphs preserved;228 root/anchor/whole-epic ordering refinement only;no implementation changes.",
-    "Twoactiveepics/twonodes;normal gate/judge/output98304;no shadow activation,pilot,retention,protection,model,service,credential,promotion,tag or publication grant."
-  ],
-  "prior_selection": {
-    "selection_status": "approved",
-    "approved_at": "2026-09-25T11:44:05Z",
-    "stories": 38,
-    "accepted_stories": 25,
-    "remaining_stories": 13
-  },
-  "refinement_status": "230_attestation_228_readiness_pending_protected_adoption",
-  "refinement_source": "specs/228-pr-test-routing-recognizes-bounded-changes/plan.md",
-  "prior_authorization_boundaries": [
-    "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
-    "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
-    "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
-    "Hosted shadow execution remains separately approval-gated.",
-    "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
-    "Release identity, promotion, tagging, and publication remain separately approval-gated.",
-    "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
-  ],
-  "last_approved_selection": {
-    "selection_status": "approved",
-    "approved_at": "2026-09-28T22:28:00Z",
-    "feature_areas": 13,
-    "stories": 41,
-    "accepted_stories": 30,
-    "remaining_stories": 11,
-    "authorization_boundaries": [
-      "Explicit September 28 user approval admits one new227-US1 correction for hosted command quoting, independent per-job runner attribution and the hosted serial child deadline; protected planning landing and fresh preflight precede normal implementer dispatch.",
-      "Selected scope is13specs/41stories. Existing30 accepted story identities are unchanged; this approval creates no acceptance credit.220-US2/US3/US4 have implementation landings but readiness is held for correction.",
-      "227 waits for attested220.221 additionally waits for accepted and attested227. Existing221 story criteria, thresholds, writes and internal edges remain unchanged.",
-      "Use the current normal implementer persona and unchanged factory output/gate/judge/native-merge protections; no model, routing, worker-capacity or refusal-ceiling change is authorized.",
-      "Shadow activation, real protected pilot, keep-active, release identity, promotion, tags and publication still require separate approval. No credential, permission, required-context or ruleset change."
-    ]
-  },
-  "selection_history": [
-    {
-      "selection_status": "approved",
-      "approved_at": "2026-09-29T21:29:47.390666+00:00",
-      "feature_areas": 14,
-      "stories": 42,
-      "accepted_stories": 30,
-      "remaining_stories": 12,
-      "authorization_boundaries": [
-        "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
-        "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
-        "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
-        "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
-        "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
-        "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
-      ],
-      "refinement_status": "229_approved_pending_protected_planning_landing",
-      "refinement_source": "specs/229-planning-only-changes-run-planning-checks/plan.md"
-    },
-    {
-      "selection_status": "approved",
-      "approved_at": "2026-09-29T16:25:24Z",
-      "feature_areas": 15,
-      "stories": 43,
-      "accepted_stories": 35,
-      "remaining_stories": 8,
-      "authorization_boundaries": [
-        "Existing explicitSeptember29 approval adopts routing-only228-US1 after accepted227;current union preserves229 and every prior selected identity.",
-        "Selected15specs/43stories/168scenarios/256tasks;dated acceptance snapshot35accepted/35physically landed,8remain. Planning readiness is separate from implementation and dispatch.",
-        "228 waits accepted227/219/229;221 additionally waits accepted228;222 and all internal story graphs,criteria,tasks and thresholds remain unchanged.",
-        "Ordinary sanitized planning and approved228 factory dispatch use unchanged output98304,full local gate,judge,native queue and normal implementer;no shadow activation,pilot,model,routing,credential,protection or release grant.",
-        "Two activeepics/two stories perepic are ceilings;larger schedule models grant no capacity. Existing shared-write producers remain merge-ordered."
-      ],
-      "refinement_status": "228_approved_pending_protected_planning_adoption",
-      "refinement_source": "specs/228-pr-test-routing-recognizes-bounded-changes/plan.md"
-    }
+   {
+    "id": "209",
+    "directory": "209-review-candidates-and-transports-have-exact-identity",
+    "label": "Review candidate and delivery foundations"
+   },
+   {
+    "id": "217",
+    "directory": "217-qualification-inputs-and-accounting-freeze-their-evidence",
+    "label": "Qualification evidence and accounting"
+   },
+   {
+    "id": "162",
+    "directory": "162-away-mode-has-one-owner-and-an-explicit-policy",
+    "label": "Host ownership and batch lifecycle"
+   },
+   {
+    "id": "204",
+    "directory": "204-bounded-native-events-have-one-journal",
+    "label": "Event journal and native capture"
+   },
+   {
+    "id": "203",
+    "directory": "203-batch-controls-use-one-service-in-cli-and-lan",
+    "label": "CLI and LAN batch controls"
+   },
+   {
+    "id": "124",
+    "directory": "124-the-factory-emits-what-it-just-did",
+    "label": "Workflow events and isolated webhooks"
+   },
+   {
+    "id": "207",
+    "directory": "207-progress-evidence-distinguishes-loops-from-legitimate-waits",
+    "label": "Progress rules and uncertainty clock"
+   },
+   {
+    "id": "206",
+    "directory": "206-native-session-ownership-consumes-terminal-results-once",
+    "label": "Native owner and terminal results"
+   },
+   {
+    "id": "208",
+    "directory": "208-recovery-policy-and-shared-holds-preserve-authority",
+    "label": "Recovery policy and shared holds"
+   },
+   {
+    "id": "192",
+    "directory": "192-one-launch-restores-the-operators-working-context",
+    "label": "Native bindings, memory pause and delegation"
+   },
+   {
+    "id": "210",
+    "directory": "210-factory-recovery-preserves-the-original-coding-contract",
+    "label": "Preserved factory-agent recovery"
+   },
+   {
+    "id": "211",
+    "directory": "211-all-decision-channels-settle-the-same-guarded-hold",
+    "label": "Guarded decisions across channels"
+   },
+   {
+    "id": "193",
+    "directory": "193-a-live-attempt-proves-progress-or-names-its-wait",
+    "label": "Live progress consumers"
+   },
+   {
+    "id": "212",
+    "directory": "212-operator-provider-eligibility-is-qualified-and-read-only",
+    "label": "Qualified operator provider eligibility"
+   },
+   {
+    "id": "197",
+    "directory": "197-an-operator-session-survives-a-subscription-outage-without-paid-fallback",
+    "label": "Provider switching and outage continuity"
+   },
+   {
+    "id": "213",
+    "directory": "213-bounded-interpretation-produces-evidence-without-authority",
+    "label": "Bounded evidence interpretation"
+   },
+   {
+    "id": "214",
+    "directory": "214-guidance-and-factual-answers-use-current-evidence",
+    "label": "Guidance grants and factual answers"
+   },
+   {
+    "id": "215",
+    "directory": "215-operator-agent-recovery-preserves-native-owner-fences",
+    "label": "Preserved Operator-agent recovery"
+   },
+   {
+    "id": "196",
+    "directory": "196-delegated-recovery-stops-at-its-authority-and-reports-the-outcome",
+    "label": "Recovery integration and activation"
+   },
+   {
+    "id": "194",
+    "directory": "194-independent-review-stays-pending-until-it-actually-approves",
+    "label": "Pending review in all factory callers"
+   },
+   {
+    "id": "216",
+    "directory": "216-review-controls-and-activation-preserve-retained-holds",
+    "label": "Review controls and final activation"
+   },
+   {
+    "id": "199",
+    "directory": "199-the-operator-release-proves-less-waste-with-the-same-quality",
+    "label": "Combined qualification and pilot evaluation"
+   },
+   {
+    "id": "225",
+    "directory": "225-independent-diff-and-judge-budgets",
+    "label": "Independent diff admission and judge evidence budgets"
+   }
   ]
+ },
+ "authorization_boundaries": [
+  "228 has actual factory full gate, available DeepSeek V4.1 judge PASS, independent review and exact head/native/protected push proof; this metadata attests that landing.",
+  "Selected16specs/44stories/174scenarios/266tasks;37accepted including228,7remain; prior identities and the full original Operator goal are preserved.",
+  "Restore Kimi by protected delivery and history-preserving exact worker refresh before221 actual measured test-speed work; approved231 follows221, then222 qualification.",
+  "Two active epics/two nodes and unchanged gates/output ceilings; actual pilot, retention, promotion, tags and publication retain separate authority."
+ ],
+ "prior_selection": {
+  "selection_status": "approved",
+  "approved_at": "2026-09-25T11:44:05Z",
+  "stories": 38,
+  "accepted_stories": 25,
+  "remaining_stories": 13
+ },
+ "refinement_status": "228_attestation_pending_protected_adoption",
+ "refinement_source": "/home/admin/ergane-ops/0.7/228-attestation-preparation-20261001/review.json",
+ "prior_authorization_boundaries": [
+  "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
+  "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
+  "Specs 220-222 remain held until the approved 219 recovery is complete and attested.",
+  "Hosted shadow execution remains separately approval-gated.",
+  "Protected pilot activation, retention, and rollback application remain separately approval-gated.",
+  "Release identity, promotion, tagging, and publication remain separately approval-gated.",
+  "Spec 225 is planning scope for 0.8 only; it adds no 0.7 story, dispatch, worker refresh or release count."
+ ],
+ "last_approved_selection": {
+  "selection_status": "approved",
+  "approved_at": "2026-09-28T22:28:00Z",
+  "feature_areas": 13,
+  "stories": 41,
+  "accepted_stories": 30,
+  "remaining_stories": 11,
+  "authorization_boundaries": [
+   "Explicit September 28 user approval admits one new227-US1 correction for hosted command quoting, independent per-job runner attribution and the hosted serial child deadline; protected planning landing and fresh preflight precede normal implementer dispatch.",
+   "Selected scope is13specs/41stories. Existing30 accepted story identities are unchanged; this approval creates no acceptance credit.220-US2/US3/US4 have implementation landings but readiness is held for correction.",
+   "227 waits for attested220.221 additionally waits for accepted and attested227. Existing221 story criteria, thresholds, writes and internal edges remain unchanged.",
+   "Use the current normal implementer persona and unchanged factory output/gate/judge/native-merge protections; no model, routing, worker-capacity or refusal-ceiling change is authorized.",
+   "Shadow activation, real protected pilot, keep-active, release identity, promotion, tags and publication still require separate approval. No credential, permission, required-context or ruleset change."
+  ]
+ },
+ "selection_history": [
+  {
+   "selection_status": "approved",
+   "approved_at": "2026-09-29T21:29:47.390666+00:00",
+   "feature_areas": 14,
+   "stories": 42,
+   "accepted_stories": 30,
+   "remaining_stories": 12,
+   "authorization_boundaries": [
+    "Explicit September29 approval adds one229-US1 for planning-only required CI on PR, native merge-group and protected push; required test and full fallback for code/tests/config/unknown remain.",
+    "This protected planning candidate selects14specs/42stories. Existing30 accepted and33 physical landings are unchanged.41 prior story fingerprints and all13 existing task documents are preserved.",
+    "229 is prioritized after220 protected content and before227 recovery. Never overlap227/229 workflow producers; empty-floor exact supported readiness and fresh derivation precede dispatch.",
+    "Prior separately approved228 adoption follows227 acceptance and must reconcile this newer scope;228 is not added by this patch.221 waits for accepted227/228/229 and the existing pilot approval boundary.",
+    "Unchanged normal implementer, full local gate, judge, output98304 limit and native merge protections. No shadow activation, pilot, model/routing/credential/ruleset change or release authority.",
+    "Two active epics and two stories per epic remain ceilings; larger schedule comparisons grant no capacity. Existing shared baseline-ref hazard keeps conflicting producers serialized."
+   ],
+   "refinement_status": "229_approved_pending_protected_planning_landing",
+   "refinement_source": "specs/229-planning-only-changes-run-planning-checks/plan.md"
+  },
+  {
+   "selection_status": "approved",
+   "approved_at": "2026-09-29T16:25:24Z",
+   "feature_areas": 15,
+   "stories": 43,
+   "accepted_stories": 35,
+   "remaining_stories": 8,
+   "authorization_boundaries": [
+    "Existing explicitSeptember29 approval adopts routing-only228-US1 after accepted227;current union preserves229 and every prior selected identity.",
+    "Selected15specs/43stories/168scenarios/256tasks;dated acceptance snapshot35accepted/35physically landed,8remain. Planning readiness is separate from implementation and dispatch.",
+    "228 waits accepted227/219/229;221 additionally waits accepted228;222 and all internal story graphs,criteria,tasks and thresholds remain unchanged.",
+    "Ordinary sanitized planning and approved228 factory dispatch use unchanged output98304,full local gate,judge,native queue and normal implementer;no shadow activation,pilot,model,routing,credential,protection or release grant.",
+    "Two activeepics/two stories perepic are ceilings;larger schedule models grant no capacity. Existing shared-write producers remain merge-ordered."
+   ],
+   "refinement_status": "228_approved_pending_protected_planning_adoption",
+   "refinement_source": "specs/228-pr-test-routing-recognizes-bounded-changes/plan.md"
+  }
+ ]
 }
