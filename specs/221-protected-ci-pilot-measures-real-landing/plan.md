@@ -2,8 +2,8 @@
 
 ## Source and architecture
 
-Rechecked cited source and line anchors against accepted post228 base
-`ae2677baef0543be32d552b48584dc086906dce6` and its actual tree `bc5d57ab95ca17c76cff3f7c166ba74b7b502241`.
+Rechecked cited source and line anchors against accepted post759 base
+`1ba95510d21cb783498654adb207556cbe002326` and its actual tree `bf75d984bf364a7ab2b3b84aa911255f947d7ca7`.
 228 implementation and attestation are proven in the private source audit.
 Kimi restoration is accepted and deployed with all effective history preserved.
 The exact accepted-base inventory is freshly collected; protected planning
@@ -32,10 +32,11 @@ PyYAML suffice; no new dependency is implicitly approved.
 US1's evaluator source `07123b0ea8a2980799c23b5cd0bcddbba24ce412` is present
 at protected `ae2677baef0543be32d552b48584dc086906dce6` through PR756. Its
 available Kimi PASS, literal complete local gate and 31 independent controls
-are bound to those returned bytes. Before this partial attestation is published,
-the Operator must prove all three exact head/native/full-push gates, complete
-supported terminal drain, retain the latest all-table history and adopt the
-exact protected tree. The completed implementation proof is recorded at
+are bound to those returned bytes. All three exact head/native/full-push gates,
+supported terminal drain, latest all-table preservation and adoption are proven.
+The partial attestation is accepted at protected `9fccb3602f3a49f16e1df5a15a90a5c2b6f9f480`;
+the whole221 remains ready. Its proof is
+`/home/admin/ergane-ops/0.7/221-partial-US1-US2-planning-ae2677-20261002/protected-partial-attestation-proof.json`. The completed implementation proof is recorded at
 `/home/admin/ergane-ops/0.7/221-retry-after754-20261002/pr756-landing-proof.json`.
 
 The full three-story spec, criteria, tasks and graph remain unchanged. The
@@ -269,6 +270,120 @@ are unchanged. Exercise the real controls before the long handoff gate.
 **Development checks**: `uv run pytest -q tests/test_221_pilot_decision.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
 ## US2: approach, ownership and checks
+
+### Current US2 recovery source and precedence
+
+The sole next recovery seed is `59f1ceb0b80c32b679cc7f0f567065b2e18f2655` (closed, unmerged PR760), preserved
+locally and on origin as `archive/factory/221-protected-ci-pilot-measures-real-landing/us2/59f1ceb0b80c`. Restore only the
+five declared US2 paths on the next actual accepted base, correct the defects
+below, and replace its evidence with newly attributed executed results. Its
+five hashes match the final captured source at `1ba95510d21cb783498654adb207556cbe002326`.
+All older seed/restoration instructions later in this plan are historical
+and superseded by this declaration. Retain every earlier named mechanism trap
+and required control, but do not restore multiple seed generations. The source
+and complete history proofs are
+`/home/admin/ergane-ops/0.7/221-US2-recovery-after758-20261002/terminal-US2-recovery-source-proof.json` and
+`/home/admin/ergane-ops/0.7/221-US2-recovery-after758-20261002/verification-after-supported-stop-history-proof.json`.
+
+The final primary controls and literal route/serial producer controls are
+`/home/admin/ergane-ops/0.7/221-US2-recovery-after758-20261002/US2-final-generated-controls-1/proof.json` and
+`/home/admin/ergane-ops/0.7/221-US2-recovery-after758-20261002/US2-final-route-producers-1/proof.json`. They execute private small
+repositories; no hosted setup/action, complete Ergane qualification, measured
+speed, successful pilot pair or acceptance is implied. All
+15 current verification rows and all
+tables are retained, including the original14 unchanged rows/tables.
+
+Preserve US2-S1 through S4, FR003/FR004, all five Writes, criteria and tasks,
+every inherited named trap, full graph/dependencies, accepted US1 at
+`ae2677baef0543be32d552b48584dc086906dce6`, normal GLMflash/Kimi and null
+fallback, full gates, at mostfour hosted workers, 60-minute queue bound and
+65,536 preferred/98,304 hard complete output/input ceilings. No live workflow
+or policy-owner edit, rule change, activation, pilot, retention or publication
+is authorized. Execute these exact generated-command and policy-positive
+controls before the long handoff gate.
+
+**Trap — accepted event pairs are tuples.** The returned `_event_identity`
+at line321 of the archived `scripts/ci_evidence/prepare_activation.py` asks whether a scalar head
+is in the accepted `_event_pairs` set before also checking its tuple. The
+actual accepted owner at `scripts/ci_evidence/test_lanes.py:411` returns
+`set[tuple[str, str]]`. Valid independently bound raw PR and native events
+contain the expected `(base, head)` pair but not the scalar head; both emitted
+event commands therefore exit 2 before select or plan. Do not replace the
+owner, weaken its exact singleton/locally available revision constraints,
+normalize contradictions away or bypass the emitted event command with a
+nearby helper. Execute the actual event -> select -> plan -> four workers ->
+restore/preflight -> required aggregate chain for a genuine distinct PR
+source/two-parent tested checkout and native single-parent head. Prove the
+valid chain before identity, collection, phase, skip/xfail and dependency
+corruptions count. Preserve the complete 16-node fixture and unchanged-lock
+11-selected/5-deselected envelope; changed-lock full selection remains valid.
+
+**Trap — the full policy entrypoint must handle the activated stage.**
+The emitted220 forward file routes `_required_job` into `_activation_policy`,
+but the real `_shadow_policy` at `tests/test_220_shadow_workflow.py:90` calls
+that helper and then continues through the serial/shadow-only job assertions.
+Its genuine activated positive fails with `only declared jobs may shadow`.
+Changing only the helper does not change the complete policy entrypoint.
+Emit an inert stage-aware forward policy for the real complete owner and
+preserve every strict shadow/parity assertion on its shadow branch. Keep all
+live owner files unchanged. First prove each actual185/229/220/230 activated
+positive, then reject each intended mutation with that valid positive freshly
+re-proven, and finally restore the workflow and all four files byte-for-byte.
+Do not count a mutation rejected by an already broken active baseline.
+The current source passes all four serial baselines and exact inverse, but
+only185/229/230 active positives pass; no negative-policy credit is established.
+
+**Trap — executing the retained router executes its fallback.**
+The final template unconditionally invokes accepted `planning_only.py` as
+`test.steps[id=route]`. Against valid raw PR and native identities, the literal
+command succeeds by running the complete small-repository `uv run pytest -q`
+fallback and reporting `full_pytest`, before the declared active result.
+Do not invoke that executor merely to choose active work. Use the already
+declared thin adapter and inspected classifier/check/report owners, preserving
+truthful bounded planning checks and fail-closed identity/runtime behavior.
+Execute only the intended route once; include the actual route step and its
+conditions in generated-command controls instead of testing only collect,
+worker and aggregate. No forged planning verdict or fallback monkeypatch.
+
+**Trap — push producers and applicable uploads must describe the same route.**
+On both `ergane-buildout` and `main`, the literal new template first executes
+the full fallback through `route`, then executes the full serial child again
+through the real instrumented `record_serial.py` step. Both child commands
+succeed on the small repository. It now creates a real route report and
+serial packet; do not carry forward the older claim that it has no push
+producer or that a recorder wrapper cannot implement full serial verification.
+However, its unconditional `upload-aggregate` has missing-file-as-error while
+the aggregate producer is skipped on push, so that declared upload has no
+artifact. Preserve full serial runtime pushes, the explicitly approved229
+bounded planning exception, exact per-run/attempt/job metadata, pinned always
+uploads and truthful child status. Bind each relevant serial/planning/active
+report to its actual producer and applicability; do not solve missing active
+artifacts by discarding serial evidence. Prove both push routes and planned
+planning/refusal/runtime branches from the literal declared step environments.
+Private condition/artifact checks did not execute GitHub actions or integrity
+tests; actual hosted gates remain separately required.
+
+**Trap — input sizing and runtime correctness are independent.**
+The final raw diff is86,391 bytes, assembled diff86,684, and complete pre-gate
+system-plus-user content93,402 with no pre-gate truncation. This is within the
+unchanged98,304 hard bound. Actual terminal row15 records an available Kimi PASS with `truncated_input=false`. Pure assembly using its real gate objects measures93,857 content bytes with `truncated_input=false` and gates shown. This proves the source-bound assembly and stored flags, not a backend receipt or runtime correctness. Preserve the improvement while correcting runtime/policy failures;
+the earlier oversized758 source is historical, not the current sizing result.
+Generate bulky inert artifacts at runtime and reuse compact fixture scaffolds
+without omitting evidence or controls. Include code, tests, compact evidence,
+criteria, standards, gate outputs and factory assembly in the fresh final
+measurement before the long handoff gate. A green suite or judge cannot waive
+the direct event, policy or route counterexamples.
+
+All failed/rejected work and repeated serial work remain in all-attempt cost
+accounting. No matched successful landing or pilot credit is gained. Accepted
+US1 remains at `ae2677baef0543be32d552b48584dc086906dce6`, and US3 still waits
+for a proven US2 merge. Actual measured221 speed, separately approved pilot
+and retention, approved231 and222 qualification remain outstanding.
+
+Actual terminal formal/gate-derived observations are indexed at
+`/home/admin/ergane-ops/0.7/221-US2-recovery-after758-20261002/final-complete-gate-derived-input-proof.json`; they cannot waive the direct runtime/policy counterexamples.
+
+### Preserved original approach and historical recovery observations
 
 The separate post-US3 planning continuation assigns test-cadence policy to
 219-US4, not this story. Its accepted selector and exact-node inventory are
