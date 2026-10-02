@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors against accepted post228 base
-`e641ce72b74f42fb471c9fd7a0486a1286e747d3` and its actual tree `49961c13f7940246ab550f5d61b109723449d6bc`.
+`b746a1f29ecf3633adceb86d52877aa9026eecf3` and its actual tree `c6a7caa4e35efc8833331dd169f533b159dc4b1b`.
 228 implementation and attestation are proven in the private source audit.
 Kimi restoration is accepted and deployed with all effective history preserved.
 The exact accepted-base inventory is freshly collected; protected planning
@@ -151,14 +151,50 @@ reason identities and metric availability as well as HOLD. Preserve the
 already working units, 899/900/901-second boundaries, distinctness checks,
 complete-delivery/cost limits and all-work cost qualification separation.
 
-The earlier PR745 observations above remain historical feedback. The next
-US1 seed is the newer immutable PR747 source under
+The earlier PR745 observations remain historical feedback. PR747 is a prior
+US1 seed; the newer return below supersedes its immutable source under
 `archive/factory/221-protected-ci-pilot-measures-real-landing/us1/bdbff15f7eee`.
 Restore only its declared evaluator and test files, then correct the defects
 and produce fresh evidence on the accepted base. Its green verification and
 closed PR confer no acceptance. Preserve actual unsuccessful PR745/PR747
 work in subsequent all-attempt recovery accounting; neither is a merged success.
 This refines existing US1-S3 without changing any criterion, task or write.
+
+**Trap — imported main is not the shipped command.** The newest US1
+return is `f28036d9cdbce4cbd9fc8686e5fd5fac2a5c088b` (closed, unmerged
+PR750), archived locally and on origin as
+`archive/factory/221-protected-ci-pilot-measures-real-landing/us1/f28036d9cdbc`.
+Its complete gate and available Kimi judge passed. It correctly reduced
+invalid revision cohorts to zero valid pairs and fixed the offending reason
+IDs. Preserve those improvements. However, the actual standalone script
+exited zero with no stdout, JSON or evaluation: its main function
+was never called by direct script execution. Imported-function tests bypassed
+that failure. Run the actual documented argv in a child process from a real
+passing accepted224 producer baseline; require the expected JSON and output
+artifact as well as exit status. Exercise PASS and HOLD through that same real
+entrypoint before the long handoff gate. Retain the 899/900/901-second checks,
+exact producer units and truthful evidence-kind behavior.
+
+**Trap — an invalid matching cohort has no measured ratio.** The same final
+source returned zero valid pairs and unavailable delivery ratio for all four
+missing/stale baseline/candidate revision controls, yet still reported cost
+ratio1.0. Existing matching rules require both ratios to be unavailable when
+no eligible matching cohort exists. Reuse the literal accepted224 reports
+without editing their producer representation; remove or stale one side's
+expected revisions at a time. Assert zero eligible pairs, HOLD, actual
+side/PR reason identities and unavailable delivery and cost ratios through
+both the function and actual script. Missing identity is missing, rather than
+a contradictory extra stale comparison against an absent expected revision.
+Preserve all-work runner cost charging and qualification separation whenever
+there is a valid cohort; this does not discard failed attempts or change a
+threshold.
+
+This newest three-file factory return supersedes PR747 as the recovery seed.
+Restore only its declared evaluator, test and evidence paths; replace the
+artifact with current-base evidence after correcting and executing the real
+interfaces. Do not reuse old gate claims as fresh evidence. Charge actual
+unsuccessful PR745, PR747 and PR750 work through the declared cutoffs; none is
+a merged success. Scope, criteria, tasks, graph, models and gates are unchanged.
 
 **Excluded**: No online activation, statistical guarantee or dependency on full-release 199/217.
 
@@ -368,8 +404,8 @@ positive pipeline must work before negative controls count as protection.
 Parser acceptance by itself is not full execution evidence. Preserve the
 now-working dependency success/failure/skip/cancellation/missing controls.
 
-The final return's four implementation/test/template/policy files are the
-next recovery seed. Restore only those files plus its fifth declared evidence
+The preceding final3e return's four implementation/test/template/policy files
+are a historical seed, superseded by the newer source below. Restore only those files plus its fifth declared evidence
 artifact, then replace that artifact with freshly attributed evidence. No
 formal US2 verification or judge row exists for this return; agent gate claims
 do not confer acceptance. Keep the accepted planning, configuration, live
@@ -386,6 +422,33 @@ replace the execution engine, or count live serial stage tests as proof that
 the inert active patch works. These are existing US2-S1/US2-S3/US2-S4 seams.
 Scope, criteria, tasks, models, local full gate, available judge, output/input
 ceilings, protected landing and separate activation/pilot authority stay fixed.
+
+**Trap — recover a disconnected attempt from its actual saved source.**
+The latest US2 return is `96435fdc79b5645842749944aa0a844adf5da847`
+(closed, unmerged PR749), archived locally and on origin as
+`archive/factory/221-protected-ci-pilot-measures-real-landing/us2/96435fdc79b5`.
+The actual agent received the current plan, then its stream disconnected and
+exhausted five reconnects before completion. Its four implementation, test,
+template and policy files are byte-identical to the preceding final3e seed.
+The subsequent full gate and available Kimi judge passed; they do not make
+its three literal generated commands executable. Restore this newest saved
+five-file source as the next seed, retaining the declared scope. Replace the
+old evidence artifact with newly attributed current-base results.
+
+Before the long handoff gate, execute the actual rendered collect-plan,
+worker-test and test-aggregate argv with their real environment and expression
+inputs. The first two still emit --attempt although their parser requires
+--run-attempt; the third still supplies unsupported --selection and
+--inventory. Correct the shared template/CLI contract within these existing
+paths, then execute the positive generated collector -> workers -> aggregate
+chain with actual accepted raw recorder/phase primitives and artifact transfer.
+Assert actual envelope fields, identity binding and final result; parsing,
+nearby calls or string membership alone cannot establish that chain. Prove a
+valid generated baseline before each intended negative. Preserve all earlier
+four stage-owner, conclusion, lineage, fresh inventory/complement, skip/xfail
+and inverse-restoration controls. All unsuccessful PR749 work remains in cost
+accounting. Its green formal row is historical evidence without acceptance.
+No model, service, execution engine, scope or gate change is authorized here.
 
 **Excluded**: No live workflow edit, ruleset write, dispatch, secret or new required check.
 
