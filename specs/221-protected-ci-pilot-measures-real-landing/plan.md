@@ -2,16 +2,46 @@
 
 ## Source and architecture
 
-Rechecked cited source and line anchors on accepted `ergane-buildout` at
-`c26e98fb9340945a6326f8cb003fc5f75ccab744`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
+Rechecked cited source and line anchors against accepted post228 base
+`4a81e9798bbc4a2c3b5974c5e733e56f75093013` and its actual tree `9b992e92c092e7468b8cf81255344b9c7bfd8d3d`.
+228 implementation and attestation are proven in the private source audit.
+Kimi restoration is accepted and deployed with all effective history preserved.
+The exact accepted-base inventory is freshly collected; protected planning
+admission, final accepted-worker refresh and fresh dispatch preflight follow.
 symbol names govern and line numbers remain checked hints. Existing sources:
 
 - `factory/roadmap/models.py:712` — `compute_readiness`. Reuse only its inspected responsibility.
+- `scripts/ci_evidence/test_lanes.py:330` — `inventory` is inspected at this base; retain its actual arguments and stage contract.
+- `scripts/ci_evidence/test_lanes.py:455` — `select` is inspected at this base; retain its actual arguments and stage contract.
+- `scripts/ci_evidence/test_lanes.py:687` — `verify` is inspected at this base; retain its actual arguments and stage contract.
+- `scripts/ci_evidence/partition.py:274` — `collect_inventory` is inspected at this base; retain its actual arguments and stage contract.
+- `scripts/ci_evidence/partition.py:628` — `build_plan` is inspected at this base; retain its actual arguments and stage contract.
+- `scripts/ci_evidence/partition.py:744` — `validate_plan` is inspected at this base; retain its actual arguments and stage contract.
+- `scripts/ci_evidence/run_partition.py:657` — `_check_serial` is inspected at this base; retain its actual arguments and stage contract.
+- `scripts/ci_evidence/run_partition.py:695` — `_check_record` is inspected at this base; retain its actual arguments and stage contract.
+- `scripts/ci_evidence/aggregate.py:419` — `aggregate` is inspected at this base; retain its actual arguments and stage contract.
+- `scripts/ci_evidence/delivery.py:472` — `import_cohort` is inspected at this base; retain its actual arguments and stage contract.
 
 The current workflow is `.github/workflows/test.yml`; the manifest retains
 `uv run pytest -q` and its 1800-second local boundary. New paths below are
 planned outputs, not claimed existing APIs. Standard library and existing pytest/
 PyYAML suffice; no new dependency is implicitly approved.
+
+## Private preparation and freshness
+
+This private draft reviews accepted230/228 code. Criteria, tasks, story graph,
+write sets, thresholds, full gates, sizing and authority remain unchanged. Before
+admission at the accepted Kimi restoration successor, recheck every owner and the
+final workflow/policy/lock/inventory hashes, then protect this planning source. The target is
+`/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean`; specs root is its
+`specs/`. Preserve the dirty original target. The next230 full-GLM5.3 approval
+does not change221 routing. Structural validation is not semantic approval,
+dispatch readiness, hosted correctness or measured speed.
+
+The private current-API audit and two real CLI refusal controls are indexed in
+`/home/admin/ergane-ops/0.7/221-current-api-refinement-c7d7ff22-20261001/api-contract-audit.json`.
+No test execution or activation is asserted by that audit. Retain all inherited
+named memory traps even when their memory-server source is unavailable.
 
 ## September 26 speed requirement and independent preparation
 
@@ -75,8 +105,8 @@ Match same workload, prerequisites, standard runner class/image and timing bound
 The separate post-US3 planning continuation assigns test-cadence policy to
 219-US4, not this story. Its accepted selector and exact-node inventory are
 prerequisites through the existing whole-219 landing edge. Reinspect those
-landed APIs before dispatch: they are currently proposed outputs, not available
-interfaces. US2 consumes the fixed selector result; it does not choose families,
+landed APIs before dispatch: the selector and verifier already exist;
+228 will amend routing policy before this epic starts. US2 consumes the fixed selector result; it does not choose families,
 change markers or replace the accepted policy.
 
 For each PR or native merge-group event, retain the actual speculative checkout
@@ -89,11 +119,118 @@ from evidence. Freshly collect with the selected policy through accepted 220;
 prove selected IDs equal the independently computed envelope and deselected IDs
 equal its exact complement in the complete collection. Never post-filter a sealed
 inventory or treat omitted nodes as completed. Preserve marker, skip/xfail and
-configuration bindings. Recheck 220's actual collector interface at its landing;
-its current recovery code is a lead, not a usable accepted API.
+configuration bindings. Use accepted220 partition.collect_inventory, build_plan and validate_plan
+with their inspected arguments and real selected/deselected collection. Recheck
+their exact bytes after230/228; no separate collect.py command exists.
 
 The generic 220 partition/worker/aggregate contract remains exact execution of
 its declared selection, while 221 supplies and checks the lane-policy boundary.
+
+**Trap — choosing an active route must not execute a serial fallback.**
+Accepted `scripts/ci_evidence/planning_only.py:1013` (`_route_with_identity`)
+executes `uv run pytest -q` for identity failures or non-planning paths. It is
+not a classification-only API and has no dry-run CLI. In the declared newUS2
+adapter, reuse the inspected `_changed_paths_for_event` and `_classify` owners
+for exact event/checkout lineage and the bounded planning decision. For valid
+planning-only changes, reuse `_planning_check` and the truthful report owner;
+a planning-validation refusal remains a failed required result. Other changes
+proceed to the separately qualified active collector/workers/aggregate with
+the accepted lane selection and full fail-closed envelope. Preserve local and
+push serial execution. Do not monkeypatch `_fallback_check`, forge a planning
+verdict, copy the planning engine or invoke the live router just to choose work.
+Prove the actual generated commands perform exactly their declared execution
+once, including planning refusal and identity/runtime counterexamples.
+
+**Trap — shadow parity is a qualification stage, not the active gate.**
+Accepted run_partition requires --serial-record-dir before execution. Complete
+results require a real serial control for the same checkout/source/event/
+workflow/run/attempt and equal per-node outcome signatures. Accepted aggregate
+requires its successful serial job and revalidates that parity. Preserve these
+shadow qualification APIs and every assertion. Reusing them verbatim on every
+active PR would retain serial work; it cannot be called demonstrated speed.
+Never forge a serial packet, borrow another run identity, label recurring work
+as one-time qualification or suppress the existing parity check.
+
+The declared221-US2 generator/template owns any necessary thin active-stage
+adapter within its existing new files. Reuse the accepted fresh collector,
+planner, recorder and raw-phase validation primitives; do not duplicate an
+execution engine or change220's strict shadow contract. Independently prove
+selected and complementary deselected inventories, every assigned node/phase
+once, observed child exit and terminal completeness, exact event/checkout/tree/
+policy/run/attempt identity, every expected collector/worker job conclusion,
+skip/xfail contracts and failure containment. Distinguish active gate evidence
+from complete same-tree serial/partition qualification. Mandatory pre-activation
+qualification binds the proposed policy and refuses missing/stale evidence.
+The exact reuse seam is the unchanged218 `record_serial.py` CLI plus
+run_partition's raw validation primitives: `_load_packet`, `_events_binding`,
+`_check_rows`, `_collection_facts`, `_check_session_rows`,
+`_check_assignment_rows`, `_check_identity`, `_check_process`,
+`_derive_terminal`, `_check_summary`, `_check_seal` and `_check_policy`.
+These check actual raw rows, assigned order, per-node phases, recorded and
+parent-observed status, identity, seals and skip/xfail policy. The Operator's
+private three-test recorder probe and eleven corruptions demonstrate that reuse
+at acceptedf0; they are not an active adapter or correctness qualification.
+Their index is
+`/home/admin/ergane-ops/0.7/221-current-api-refinement-c7d7ff22-20261001/raw-evidence-reuse-intended-phase-controls-f0ced9ac.json`.
+Recheck this exact seam after230/228. Compose it in the declared newUS2 file;
+do not monkeypatch `_check_serial`, make fake serial records, or claim
+`_check_record`/`aggregate` are already active-stage APIs. Bind the separately
+planned active evidence format to the same observed records and exact jobs.
+Full lane inventory/complement, event lineage, collector/worker conclusions and
+whole aggregate completeness still require independent generated-command
+controls, including failures and missing/cancelled jobs. Record all collection
+and setup work in measured cost/latency; repeated collection is not free.
+
+**Trap — raw completion alone does not prove the lane skip contract.**
+Accepted `scripts/ci_evidence/pytest_record.py:114` records node/phase/outcome and xfail metadata,
+but omits the actual skip reason. `run_partition._check_policy` enforces declared
+skip/xfail outcomes; by itself it accepts an undeclared runtime skip. Preserve
+that generic recorder and strict shadow APIs. In the same real child invocation,
+load the existing `test_lanes` pytest plugin with its actual collection/results
+options. Its `pytest_runtest_makereport` retains actual skip reasons, and
+`_result_outcomes` rejects undeclared skips, incomplete/failed phases and xfail
+under the existing219 lane contract. Reconcile both observed node/phase/outcome
+streams and their actual child identity/status; never invent a reason from a
+marker or a nearby run. Apply the lane owner to the exact assigned nodes from
+the fresh complete policy inventory. A generic declared-xfail transport must not
+broaden219's stricter qualification contract. Independently prove a valid pass
+and declared skip before real undeclared-runtime-skip and xfail negatives.
+The private four-case, one-child companion-recorder probe is indexed at
+`/home/admin/ergane-ops/0.7/221-successor-refinement-57c944e8-20261001/skip-evidence-reuse-probe.json`.
+It proves this owner seam only; final accepted APIs, every envelope, generated
+commands, jobs, cost and hosted qualification still require their own evidence.
+
+Execute generated commands on disposable repositories in US2 controls; YAML
+shape and lane booleans alone do not prove execution. Declare this as a planned
+US2 output, not an existing accepted CLI. Keep it inactive until separate pilot
+approval. If it cannot fit the declared files and assembled bound, obtain scope/
+slicing feedback before paid dispatch rather than widening writes.
+
+The current shadow DAG begins after required test and serial-control. Generated
+active gating must own collection -> at-most-four workers -> required test
+aggregate without a cycle, an upstream serial gate or overlapping active/shadow
+workers. Preserve the current live workflow byte-for-byte in this implementation;
+all future stage/policy changes belong to the inert hash-bound forward/inverse
+patches and separate activation authority.
+
+**Trap — source identity cannot replace the tested merge.** Retain raw PR source
+and actual tested checkout/tree separately. The selector requires its event pair
+and base/head to agree with that checkout. Only after complete event-specific
+lineage proof may a separately bound tested-pair projection reach its supported
+interface; never normalize contradictions away. PR two-parent proof does not
+impose that shape on a native queue squash. Execute generated-command controls
+with distinct source/tested commits and independent corruption of source,
+checkout, base, tree/lineage, event and policy. Carry accepted230 explicit input,
+truthful child failure/status and always-run pinned report evidence into relevant
+serial/planning/active paths. Preserve the planning exception without inventing
+a router dry-run option. Any adapter stays in the declared new US2 files.
+
+Enumerate actual185/229/220/230 workflow controls at the final accepted base.
+Prove the valid unmutated stage before each intended negative mutation. Inert
+active-stage policy patches must account for declared path changes and preserve
+all earlier negative protections; no live test file is rewritten here and no
+unrelated stale assertion may masquerade as a mutation rejection.
+
 No 220 prerequisite on unfinished 219 is introduced. Qualify both the complete
 selection and each routine/targeted envelope against their matched serial
 controls before activation. The local gate and both push branches remain
@@ -110,6 +247,45 @@ The future activation workflow uses serial push test; PR/merge-group path uses c
 
 **Development checks**: `uv run pytest -q tests/test_221_activation_patch.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
+## Explicit current-stage controls for US2
+
+The accepted post228 base carries four owners of workflow-stage assertions:
+`tests/test_185_required_ci_headroom.py:44` (`_protected_workflow_surface`),
+`tests/test_229_planning_only_ci.py:330` (`test_required_sources_one_always_existent_route_command`),
+`tests/test_220_shadow_workflow.py:40` (`_required_job`) and
+`tests/test_220_shadow_workflow.py:90` (`_shadow_policy`), and
+`tests/test_230_required_ci_evidence.py:418` (`_required_surface`). Recheck the
+exact final accepted bytes before generating either patch. The immutable index is
+`/home/admin/ergane-ops/0.7/221-final-refinement-4a81-20261002/stage-control-index.json`.
+It lists every test owner and parameterized mutation, not a replacement verdict.
+
+The inert forward/inverse policy patches account for all four owners. Keep the
+live files unchanged during implementation. On disposable copies, first prove
+each valid serial or proposed active baseline passes its intended stage policy;
+only then mutate it and prove the intended invariant rejects. For 185 retain
+locked setup, all triggers, the exact60-minute deadline and missing/30-minute,
+job/step skip and masking controls. For 229 retain the real planning-only route,
+exact checkout/source lineage, hashes, corpus and full-runtime fallback checks;
+its structural required-job assertion becomes event/stage-aware only in the
+inert patch. For 220 retain its strict shadow execution and same-tree parity
+controls; stage assertions may describe the separately qualified active DAG,
+with mutually exclusive shadow/active paths and at mostfour workers. For 230
+retain explicit quoted checkout input, truthful failed-child streams/status and
+always-run, pinned, per-run/attempt/job route evidence. Map active report steps
+explicitly rather than deleting these checks. Verify the inverse restores the
+original workflow and all four policy files byte-for-byte. An unrelated baseline
+failure cannot satisfy a mutation test.
+
+Assembled US2 output includes the thin adapter, template, policy, tests and compact
+evidence. Generate bulky forward/inverse patches as bounded runtime artifacts;
+source need not embed duplicate whole policies. A sizing estimate must charge
+all committed outputs and judge input together, within98304bytes. The complete
+PR/native execution envelope remains select and collect, finish collection,
+run at mostfour assigned workers, finish every worker, then requiredtest aggregate;
+serial pushes use the preserved route. Collector/worker/setup/retry work remains
+measured recurring cost. None of this establishes measured speed before real
+approved paired observations.
+
 ## US3: approach, ownership and checks
 
 The default target is the manifest-declared ergane-buildout during an explicitly coordinated Operator window. An equivalent separate protected target is an alternative requiring its own setup authorization, never an unprotected branch. Before execution bind five preselected baseline/candidate pairs (ten successful observations minimum), plus a finite max-attempt count and UTC expiry chosen in the concrete approval packet; failures consume that bound and cannot create an endless pilot. Capture actual native merge-group runs and merge timestamps after return. Fixture rehearsal demonstrates checks only. On safety failure the Operator stops new pilot work and submits the prepared rollback; if check failure prevents rollback landing, hold the queue and seek a separately approved repair through protection, never bypass. Success recommends retain; silence is not approval. D-044 stays binding.
@@ -123,6 +299,13 @@ The default target is the manifest-declared ergane-buildout during an explicitly
 **Development checks**: `uv run pytest -q tests/test_221_pilot_protocol.py`; then relevant preserved controls listed in the record. Full declared handoff gate and independent pipeline remain mandatory. Evidence records exact command, revision, output/exit and source-artifact hashes; full logs stay outside the judged diff.
 
 ## Named traps and independent review
+
+**Trap — recovery work still consumes measured cost.** Preserve actual PR737–743
+job/run/attempt records, including failed work, superseded native checks, stale
+event runs, retries and protected pushes. Freeze workload classification and
+matching before measurement; do not silently discard configuration or recovery
+work to improve a ratio. Charge each applicable actual job once through its
+declared cohort cutoff and distinguish genuinely separate qualification work.
 
 - **A truthful fallback still misses the release goal**: serial rollback preserves protection but leaves performance qualification HOLD; completed scaffolding is not active concurrent verification.
 - **Different clocks can fake an improvement**: keep PR-open-to-merge distinct from authoritative return-to-merge or matched verification-start proxy; all three thresholds apply independently.
@@ -152,7 +335,7 @@ normal protected changes; a failed gate never authorizes bypass.
 
 ```yaml
 version: 1
-reviewed_revision: c26e98fb9340945a6326f8cb003fc5f75ccab744
+reviewed_revision: 4a81e9798bbc4a2c3b5974c5e733e56f75093013
 stories:
   US1:
     tests:
@@ -216,6 +399,8 @@ stories:
         policy bytes; apply only in disposable copies. Independently prove complete routine-plus-live
         and targeted envelopes, exact policy-bound deselections, new-test routine inclusion and all-extended
         fallback on ambiguous event/revision/path identity; reject post-filtered and foreign inventories.
+        Reconcile actual raw and lane phase streams; accept a valid declared skip and reject real
+        undeclared-runtime skips and xfail under the unchanged219 lane contract.
         Preserve one required context, full serial pushes/local gate, exact inverse rollback and no live writes.
       decision: specs/221-protected-ci-pilot-measures-real-landing/spec.md US2
     - path: tests/test_184_declared_release_headroom.py
@@ -244,6 +429,27 @@ stories:
       assertion: Declared command/order/worktree remain exact; nonzero exits, hangs and termination failures
         preserve gate statuses and bounded output, and one failed gate does not hide later gates.
       decision: Existing gate contract; no weakening authorized.
+    - path: tests/test_229_planning_only_ci.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve every planning/runtime fallback, actual checkout/source identity, real CLI,
+        hash/corpus and corruption control. Enumerate its required-job structural assertion in the inert
+        active-stage policy patch; prove the valid stage baseline before each intended negative.
+      decision: Existing 229 behavior; only inert declared US2 stage alignment and exact inverse restoration.
+    - path: tests/test_220_shadow_workflow.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve strict shadow serial parity and all trigger/deadline/permissions/failure/worker-envelope
+        controls. Enumerate its required-job and DAG stage assertions in inert forward/inverse policy patches;
+        independently prove active completeness, mutual exclusion and at most four workers.
+      decision: Existing 220 behavior; only inert declared US2 stage alignment and exact inverse restoration.
+    - path: tests/test_230_required_ci_evidence.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve explicit quoted checkout input, truthful child failures/status and every always-run
+        pinned report upload control. Account for serial/planning/active evidence locations in the inert
+        stage patch; prove intended corruption refusal from a valid baseline and exact inverse restoration.
+      decision: Existing 230 behavior; only inert declared US2 stage alignment and exact inverse restoration.
     preserved_behavior:
     - Local serial test and its 1800-second declaration remain unchanged.
     - Required test context, native merge-group checks and pre-CI judge remain authoritative.
