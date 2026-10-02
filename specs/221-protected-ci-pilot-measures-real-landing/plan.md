@@ -3,7 +3,7 @@
 ## Source and architecture
 
 Rechecked cited source and line anchors against accepted post228 base
-`4a81e9798bbc4a2c3b5974c5e733e56f75093013` and its actual tree `9b992e92c092e7468b8cf81255344b9c7bfd8d3d`.
+`e641ce72b74f42fb471c9fd7a0486a1286e747d3` and its actual tree `49961c13f7940246ab550f5d61b109723449d6bc`.
 228 implementation and attestation are proven in the private source audit.
 Kimi restoration is accepted and deployed with all effective history preserved.
 The exact accepted-base inventory is freshly collected; protected planning
@@ -125,13 +125,40 @@ Kimi judge, literal complete gate, diff/input ceilings, dependency graph and
 separate activation/pilot/retention authority are unchanged. The reconciled unaccepted US1 seed is commit
 `0393fa965b6707c6815dfd0a03efd30b00852cdf` (closed PR745), preserved under
 `archive/factory/221-protected-ci-pilot-measures-real-landing/us1/0393fa965b67`.
-Reuse only its two scoped implementation/test files as a recovery seed, then
-correct and prove the defects on the fresh accepted base. Preserve current
+The newer factory return identified below supersedes this older recovery seed.
+Retain this historical source and correct the defects on the fresh accepted base. Preserve current
 planning/configuration and every other accepted file. The original literal
 full gate and available Kimi PASS remain historical evidence and confer no
 new acceptance. Include applicable PR745 attempts in frozen recovery-cost
 accounting; a closed, unmerged attempt cannot count as a successful landing.
 This planning draft has no implementation or pilot acceptance credit.
+
+**Trap — HOLD is not proof of truthful matched coverage.** The subsequent
+factory return at `bdbff15f7eeeaa0c6bd87b9b019c329c0ccb0d47` (closed,
+unmerged PR747) passed the literal complete gate and available Kimi judge.
+Independent controls began with literal accepted224 producer reports for five
+passing pairs, then removed or changed each side's frozen expected revisions.
+All four controls returned HOLD but still counted five valid pairs and reported
+delivery ratio0.70 and cost ratio1.0 from ineligible observations. Baseline
+reasons named candidate PRs101..105 instead of baseline PRs1..5. A decision
+string alone cannot prove US1-S3. Bind and validate each side's exact identity
+before admitting it to matched measurements. Count only eligible one-to-one
+pairs; with no valid matching cohort, report unavailable ratios. Name each
+coverage reason using the actual offending side and PR. Exercise missing and
+stale baseline and candidate revisions separately from a proven passing
+producer baseline through both the evaluator and real CLI; assert coverage,
+reason identities and metric availability as well as HOLD. Preserve the
+already working units, 899/900/901-second boundaries, distinctness checks,
+complete-delivery/cost limits and all-work cost qualification separation.
+
+The earlier PR745 observations above remain historical feedback. The next
+US1 seed is the newer immutable PR747 source under
+`archive/factory/221-protected-ci-pilot-measures-real-landing/us1/bdbff15f7eee`.
+Restore only its declared evaluator and test files, then correct the defects
+and produce fresh evidence on the accepted base. Its green verification and
+closed PR confer no acceptance. Preserve actual unsuccessful PR745/PR747
+work in subsequent all-attempt recovery accounting; neither is a merged success.
+This refines existing US1-S3 without changing any criterion, task or write.
 
 **Excluded**: No online activation, statistical guarantee or dependency on full-release 199/217.
 
@@ -313,15 +340,52 @@ The stopped US2 source is now reconciled to immutable salvage commit
 `archive/factory/221-protected-ci-pilot-measures-real-landing/us2/8a138493753a`.
 Its four implementation/test/template/policy files exactly match the
 independently reproduced failures; its fifth scoped evidence artifact makes
-agent test claims, but no formal US2 gate or judge row was recorded. Restore
-only these five declared scoped files as a factory-produced seed, then
-correct and execute the actual contracts on the fresh accepted base. Replace
+agent test claims, but no formal US2 gate or judge row was recorded. The newer final return identified below supersedes this older seed. Correct
+and execute the actual contracts on the fresh accepted base. Replace
 the prior artifact with freshly attributed evidence; its claims confer no
 acceptance. Keep all other accepted files, configuration and planning intact.
 
 These checks clarify existing US2-S1/US2-S3/US2-S4, their shared contracts and
 the preceding stage-control section. They change no criteria, task, write set,
 worker ceiling, full gate, model, workflow activation or approval boundary.
+
+**Trap — test the literal generated command, not a nearby invocation.**
+The later stopped US2 return is immutable commit
+`3e6f2b922573786b6876f46f7085c9593a149e83`, archived locally and on origin as
+`archive/factory/221-protected-ci-pilot-measures-real-landing/us2/3e6f2b922573`.
+Its intermediate constructor registered `--event-sha` twice and could not
+build any parser. The final source removed that duplication, but all three
+commands rendered from the actual template still failed: collect-plan and
+worker-test supplied `--attempt` while their parser required `--run-attempt`;
+test-aggregate supplied unsupported `--selection` and `--inventory`. Its tests
+passed nearby parser invocations and string assertions, bypassing these literal
+commands. Run each actual rendered step, resolve its real shell/environment
+and GitHub-expression inputs, and execute the generated collect -> workers ->
+aggregate chain in disposable fixtures using the declared locked environment,
+checkout, event-source and artifact transfer paths. The shipped template and
+CLI must share one working contract; all three positive commands and the whole
+positive pipeline must work before negative controls count as protection.
+Parser acceptance by itself is not full execution evidence. Preserve the
+now-working dependency success/failure/skip/cancellation/missing controls.
+
+The final return's four implementation/test/template/policy files are the
+next recovery seed. Restore only those files plus its fifth declared evidence
+artifact, then replace that artifact with freshly attributed evidence. No
+formal US2 verification or judge row exists for this return; agent gate claims
+do not confer acceptance. Keep the accepted planning, configuration, live
+workflow and every other file intact. The earlier8a source above remains a
+historical failure record, superseded as the next seed by this newer return.
+
+Keep the preceding real raw-recorder/phase, exact fresh inventory/complement,
+source-versus-tested lineage, trusted job conclusion, skip/xfail and four-owner
+forward/inverse stage-policy controls. A helper accepting a foreign tree alone
+does not prove a whole-pipeline false PASS: exercise the actual identity owner
+and generated path with a valid baseline before claiming that negative. Do not
+post-filter or re-seal a partial inventory, synthesize successful records,
+replace the execution engine, or count live serial stage tests as proof that
+the inert active patch works. These are existing US2-S1/US2-S3/US2-S4 seams.
+Scope, criteria, tasks, models, local full gate, available judge, output/input
+ceilings, protected landing and separate activation/pilot authority stay fixed.
 
 **Excluded**: No live workflow edit, ruleset write, dispatch, secret or new required check.
 
