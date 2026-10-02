@@ -395,7 +395,7 @@ judge:
   # known-bad-diff judge canary with a schema-valid FAIL verdict. Keep GLM 5.3
   # on the closer/debugger rungs and DeepSeek V4 Flash on architect/researcher;
   # Moonshot still judges Zhipu-authored work, so the lineage rule is unchanged.
-  model: ollama-cloud/deepseek-v4.1-flash
+  model: ollama-cloud/kimi-k2.7-code
   fallback: null
   skills: [code-review]
   write_scope: read
