@@ -667,6 +667,106 @@ assembled diff and complete gate-bearing judge input afresh; neither may exceed
 98,304 bytes or be truncated. The preferred 65,536-byte target and all gates,
 models, criteria, tasks and separate activation/pilot authority remain unchanged.
 
+**Trap — the complete returned input is larger than a green raw diff.**
+The next rejected US2 factory return is `00670248cbb970c49abbb08c2d0ba4cc52be64f3` (closed, unmerged PR758),
+preserved locally and on origin as `archive/factory/221-protected-ci-pilot-measures-real-landing/us2/00670248cbb9`. Its five declared source
+files exactly match the final return captured at accepted base
+`9fccb3602f3a49f16e1df5a15a90a5c2b6f9f480`. Restore only those five paths from this seed, then
+correct them; preserve every other accepted file. This supersedes the earlier
+PR755 seed without changing US2-S1 through S4, FR003/FR004, tasks, Writes,
+dependencies, normal routes, gates or activation authority.
+
+The exact final raw diff is 97,999 bytes; factory assembly is 98,293 bytes,
+leaving only 11 bytes below the 98,304-byte ceiling. Complete system plus user
+content before gates is 105,011 bytes, 6,707 over that same approved hard bound.
+Any nonempty gate section has at least a 395-byte prefix, so this unchanged
+assembled diff cannot be presented with gate evidence without elision. Using
+the actual stored full-gate objects, pure assembly measures 104,928 content
+bytes and `truncated_input=true`. The actual available Kimi PASS on row14 also
+records that truncation. Neither that PASS nor the successful unfiltered local
+gate (1,463.130 seconds) confers acceptance on an oversized, truncated return.
+These are source-bound, gate-derived assembly measurements and actual stored
+flags, not a claimed backend receipt. The proof is
+`/home/admin/ergane-ops/0.7/221-partial-US1-US2-planning-ae2677-20261002/final-complete-gate-derived-input-proof.json`; complete source is indexed by
+`/home/admin/ergane-ops/0.7/221-partial-US1-US2-planning-ae2677-20261002/US2-final-return-1/proof.json`.
+
+Budget all five committed files, full factory assembly, system/criteria and
+actual gate objects together before the long handoff gate. Retain every
+control. Parameterize or reuse fixture scaffolding and generate bulky inert
+patch artifacts at runtime; do not remove scenarios, omit evidence, truncate,
+increase a cap or change a model. Keep the preferred65,536/hard98,304 bounds for
+complete output and input, and measure the corrected final bytes afresh.
+
+**Trap — passing activated policies still accept the changes they forbid.**
+All four real serial baselines, all four emitted activated positives and their
+byte-for-byte workflow/policy inverses pass on this exact final source. Yet
+five primary and sixteen further independent invalid mutations are accepted,
+with the valid intended-owner positive re-proven before each mutation:
+
+- The229 replacement reads the inert template instead of its actual `WORKFLOW`
+  input. It accepts actual-workflow deadline and source-checkout corruption.
+- Missing PR and native trigger keys pass because `get(key) is None` conflates
+  absence with a declared null trigger. Preserve exact membership and values.
+- Required-job and serial/aggregate/preflight error masks pass, as do worker
+  job/step skips or masks and collector job/step masks. A worker condition with
+  an appended false branch still passes a prefix-only assertion. Preserve
+  truthful child failure and exact stage-aware execution; no job or step may
+  hide required work by skipping or `continue-on-error`.
+- Unpinned aggregate/collector/worker uploads, the wrong aggregate artifact
+  path, lost run identity and an unquoted explicit tested-checkout input pass.
+  Retain the accepted230 quoted checkout, pinned upload, actual artifact path,
+  run/attempt/job identity and always-run report protections on every relevant
+  serial/planning/active route.
+
+These are defects in the existing four-owner policy contract, not new scope.
+Make the emitted executable forward policies inspect the actual activated
+workflow and preserve the approved invariants for that stage. Tests must first
+pass each intended valid baseline, then reject its mutation, and restore the
+workflow and all four owner files byte-for-byte. Do not count unrelated or
+already invalid baseline failures as mutation protection. Keep live workflow
+and owner files unchanged; this story emits inert hash-bound forward/inverse
+patches through its existing five Writes. Final-source proofs are
+`/home/admin/ergane-ops/0.7/221-partial-US1-US2-planning-ae2677-20261002/US2-final-generated-controls-1/proof.json` and `/home/admin/ergane-ops/0.7/221-partial-US1-US2-planning-ae2677-20261002/US2-final-extended-policy-controls-1/proof.json`.
+
+**Trap — suppressing an active upload on push removes serial evidence.**
+Both literal generated push routes, for `ergane-buildout` and `main`, execute
+the full small-repository serial command successfully. Each declares zero
+permitted report uploads and produces no route report. The active-only
+aggregate upload avoids the earlier missing-aggregate push failure but does
+not preserve accepted230's serial evidence. Execute the corrected literal
+push producer and its actual upload conditions, preserving full serial runtime
+pushes and truthful report metadata. Preserve the accepted229 bounded planning
+exception and its real classifier/check/report owners on relevant routes;
+never invoke a full-fallback executor merely to choose a route. Map the real
+serial/planning/active producer to its pinned always-run upload explicitly.
+Retain one unambiguous required `test` context and the exact inverse. These
+private 16-node command controls are not hosted setup/action execution, a full
+Ergane gate, measured speed or pilot evidence. The proof is `/home/admin/ergane-ops/0.7/221-partial-US1-US2-planning-ae2677-20261002/US2-final-generated-push-controls-1/proof.json`.
+
+**Trap — retain the actual working producer chain while correcting guards.**
+The same exact final source independently passes the literal generated raw PR
+and native event/select/plan commands, all four actual workers, separate
+artifact lifetimes, restore/preflight and aggregation. Each unchanged-lock
+fixture selects11 plus deselects5 from the full16-node producer collection.
+Preserve the real raw phase/status/skip-reason records, trusted child exits,
+exact source/tested identities and complete selected/deselected complement.
+PR uses its distinct source and two-parent tested checkout; native uses its
+actual single-parent tested head. The actual consuming plan path is
+`.activation/collection/plan.json`. Provide ordinary `GITHUB_RUN_ID` and
+`GITHUB_RUN_ATTEMPT` to genuine producers. Simulate the identical absolute
+GitHub workspace with separate job artifact lifetimes; never rewrite or reseal
+producer records to repair a consumer fixture. The historical changed-lock
+native full16 fallback remains legitimate; it is not the newer unchanged-lock
+control. Keep all inherited identity, collection, planning/full fallback,
+phase/skip/xfail, dependency failure and four-worker/sixty-minute checks.
+
+All unsuccessful PR758 work remains in all-attempt recovery accounting. Its
+full gate and truncated available judge are historical observations only.
+Available untruncated Kimi PASS, the complete unfiltered local gate<=1800,
+actual protected head/native/full-push gates and later separately authorized
+activation/pilot/retention remain required. Already accepted US1 remains bound
+to `ae2677baef0543be32d552b48584dc086906dce6`; US3 still waits for US2 to merge.
+
 **Excluded**: No live workflow edit, ruleset write, dispatch, secret or new required check.
 
 **Sizing**: 20–40 KiB estimated code/tests plus up to 8 KiB compact evidence, with 64 KiB as the preferred total diff size and 96 KiB (98,304 bytes) as the hard ceiling for the complete assembled diff and judge input, including code, tests and evidence. Exceeding 64 KiB alone does not require an exception. Split before dispatch if the complete patch cannot fit within 96 KiB; never truncate evidence or drop controls. All acceptance criteria and verification gates remain required.
