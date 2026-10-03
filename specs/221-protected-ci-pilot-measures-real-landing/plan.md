@@ -560,6 +560,94 @@ does not waive the independently reproduced failures; recalled lesson
 `c42042d6-409a-4d08-b244-de4b52a6ee80` is applied here as a named trap.
 
 
+### Same-scope US3 closer recovery after the debugger return
+
+The exact four-file debugger return at accepted base
+`1dca9e4192f54e8fa41fcb59962472c6369f5154` is frozen in
+`/home/admin/ergane-ops/0.7/221-US3-protocol-recovery-20261003/US3-final-return-1/proof.json`
+and its hash-bound `scoped-source.tar`. All four declared Writes, the actual
+unchanged criteria, and the complete 68,074-byte pre-gate input were captured.
+The factory later committed the exact returned four files at `3288fc7c571657708b02a044f89613b36fbf5155`, on accepted base
+`1dca9e4192f54e8fa41fcb59962472c6369f5154`. Its checkpoint chain is `3288fc7c571657708b02a044f89613b36fbf5155`.
+Local and remote branch `archive/factory/221-protected-ci-pilot-measures-real-landing/us3/3288fc7c5716`
+preserve that source; terminal identity and all22 native records are proven in
+`/home/admin/ergane-ops/0.7/221-US3-protocol-recovery-20261003/terminal-debugger-US3-recovery-source-proof.json`.
+Use only this latest archived return as the US3 recovery seed on the fresh
+accepted base. Earlier US3 seed paragraphs describe historical generations;
+do not restore11515f869 or its ancestor. Accepted US1/US2 remain unchanged. The previous 40 named traps and every criterion remain in force.
+
+**Trap — format-valid declarations do not bind the approved evidence.**
+The actual accepted US1 evaluator and US2 inert builder were executed afresh.
+Their literal five-pair passing reports and review packet pass the returned
+US3 shipped module CLI. Fresh individual mutations then failed 17 of 51
+independent controls, bound to the exact returned four-file hashes in
+`/home/admin/ergane-ops/0.7/221-US3-protocol-recovery-20261003/US3-final-protocol-controls-1/proof.json`.
+This implements the existing US3-S1 through S4 and current plan; no story,
+criterion, ownership, threshold, protected-route or activation authority grows.
+
+- Preserve the improved bounded readers, duplicate/non-finite/unknown-field
+  refusals, real evaluator recomputation, exact three thresholds, nonzero
+  SAFETY_STOP/HOLD exits, working 3600/3601-second containment and complete
+  expired-window keep-active request. Those are genuinely working positives.
+- Join the exact inert `prepare_activation.prepare` review bytes at admission
+  and at window evaluation. The accepted producer names the serial workflow
+  digest in `baseline.workflow_sha256`, the forward patch in
+  `activation_patch.sha256`, and the inverse in `rollback_patch.sha256`.
+  Validate the declared baseline/candidate/rollback and protection snapshot
+  against the artifacts they actually identify, with all existing inert
+  authority fields remaining false. Merely validating 64 hex characters and
+  hashing an unrelated proposal cannot bind the approved change. The returned
+  `authorize` accepts individually replaced change/protection digests and an
+  unavailable review path; `evaluate_window` requests retention with those
+  same mismatches. Each negative starts from the actual joined working
+  positive. Avoid inventing producer fields or changing its accepted code.
+- Bind the complete approved cohort's one-to-one labels and baseline/candidate
+  PR identities to the actual matching manifest and evaluated reports.
+  The current code compares only the count: replacing all five approved
+  candidate PRs with different unobserved IDs still yields
+  KEEP_ACTIVE_REQUESTED from the unchanged old reports. The declared frozen
+  cohort cannot be substituted merely because it has the same size.
+- At admission, expiry equality closes the window as well as later instants.
+  Separately, ending an expired window with missing or failed evidence must
+  return structured HOLD, admission STOPPED, evidence preservation and normal
+  protected restoration, with nonzero exit. The literal observation CLI
+  indexes `evidence["paths"]` and each member before validation; absent paths
+  cause KeyError/traceback with no restoration disposition. Exercise the real
+  CLI at and after expiry with missing entire evidence and missing baseline,
+  candidate and matches paths, then the accepted evaluator's genuinely sealed
+  901-second HOLD. Invalid or unavailable evidence must not skip containment.
+  A fully passing ended window still only requests a separate keep-active
+  decision and never grants additional admission or renews authority.
+- Establish expected native merge identity from independently declared native
+  evidence, separately from worker-observed claims or PR-head results. Actual
+  immutable fixture trees were re-executed: baseline and both individual
+  changes pass, while their actual two-parent combined merge fails. The
+  returned integration consumer nevertheless accepts an individual passing
+  PR head relabelled as merge_group, since it accepts any third digest unlike
+  base/candidate. Its named evidence contains the known failing combined
+  revision. An event label and arbitrary distinct digest cannot prove that
+  expected speculative revision was tested. Let the bounded interface carry
+  the independently expected identity as needed; the private fixture's field
+  names are evidence, not a second implementation standard.
+- Define the finite-attempt accounting and stop procedure in the runbook:
+  every admitted failed/retried/rebuilt pilot attempt consumes the declared
+  finite bound; exhausted allowance stops new admission, preserves all work
+  and follows normal protected restoration. A valid maximum-attempts integer
+  alone, without the declared accounting/stop procedure, cannot bound a pilot.
+  Retain explicit candidate-checkout module commands and ordinary protected
+  rollback; a blocked rollback holds for separately approved repair.
+
+Replace evidence with executions attributed to the new attempt. Keep the four
+original Writes, all 40 inherited traps, accepted predecessor interfaces,
+full local gate <=1800 seconds, independent available Kimi with null fallback,
+complete gate-bearing judge input <=98,304 bytes and actual head/native/full
+protected-push delivery. The 64-KiB preferred input alone requires no exception.
+A formal PASS cannot waive these counterexamples. No source, fixture, inert
+proposal or implementation acceptance supplies actual speed or pilot credit.
+Existing closer selection is covered by the standing 2026-10-02 grant; registry,
+judge, provider, shared services and story scope remain unchanged.
+
+
 **Writes**: `docs/ci/pilot-runbook.md`, `scripts/ci_evidence/pilot_preflight.py`, `tests/test_221_pilot_protocol.py`, `specs/221-protected-ci-pilot-measures-real-landing/artifacts/us3-evidence.md`.
 
 **Excluded**: No real pilot in the implementation acceptance criteria; no automatic authority renewal, release action or escalation answer.
