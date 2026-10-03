@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
 - 219-validator-optimization-preserves-fresh-evidence
 - 220-hosted-partitions-prove-complete-execution
