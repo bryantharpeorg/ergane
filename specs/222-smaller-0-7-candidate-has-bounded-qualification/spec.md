@@ -8,6 +8,8 @@ depends_on_landed:
 - 205-operator-context-and-memory-retain-scope-and-provenance
 - 221-protected-ci-pilot-measures-real-landing
 - 220-hosted-partitions-prove-complete-execution
+- 234-partition-results-fit-current-suite
+- 233-generated-activation-preserves-policy-regression
 ---
 
 # Q-0.7 — Bounded smaller-release qualification

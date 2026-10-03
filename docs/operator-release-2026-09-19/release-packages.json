@@ -1,11 +1,11 @@
 {
   "release": "0.7",
   "selection_status": "approved",
-  "approved_at": "2026-09-30T22:15:40.786596+00:00",
-  "feature_areas": 16,
-  "stories": 44,
+  "approved_at": "2026-10-03T21:04:44.557721+00:00",
+  "feature_areas": 18,
+  "stories": 46,
   "accepted_stories": 40,
-  "remaining_stories": 4,
+  "remaining_stories": 6,
   "scope_history": [
     {
       "specs": 27,
@@ -137,6 +137,13 @@
       "accepted_stories": 36,
       "adoption_record": "/home/admin/ergane-ops/0.7/230-correction-approval-20260930.json",
       "reason": "Approved230 added and attested after exact protected delivery;all43 predecessor selected identities preserved;228 next."
+    },
+    {
+      "specs": 18,
+      "stories": 46,
+      "status": "approved",
+      "approved_at": "2026-10-03T21:04:44.557721+00:00",
+      "reason": "Stage B approved234 and233 corrections; prior original and selected scope preserved."
     }
   ],
   "packages": [
@@ -214,6 +221,16 @@
       "id": "221",
       "directory": "221-protected-ci-pilot-measures-real-landing",
       "label": "CI-D \u2014 Protected pilot and activation preparation"
+    },
+    {
+      "id": "234",
+      "directory": "234-partition-results-fit-current-suite",
+      "label": "Corrective \u2014 Current-suite partition evidence capacity"
+    },
+    {
+      "id": "233",
+      "directory": "233-generated-activation-preserves-policy-regression",
+      "label": "Corrective \u2014 Generated activation preserves policy regression"
     },
     {
       "id": "222",
@@ -343,11 +360,12 @@
     ]
   },
   "authorization_boundaries": [
-    "221-US1 partial attestation requires exact factory/local/available Kimi/independent/head/native/full-push and protected metadata proofs; US2/US3 remain ready.",
-    "Selected16specs/44stories/174scenarios/266tasks remain unchanged; partial adoption would credit38 stories with6 remaining. Original27/58 Operator objective, approved amendments and deferred history remain preserved.",
-    "Recover original US2 scope from closed755 source610686; normal protected planning, exact history-preserving worker refresh and fresh supported delta dispatch before US3.",
-    "221 actual measured speed and separately approved bounded pilot precede approved231, then222 qualification. Activation, retention, version, promotion, tags and publication retain their separate approval boundaries.",
-    "At most2 active epics/2 active nodes, unchanged models/gates and65536preferred/98304hard complete output/input bounds; no Operator production or test implementation."
+    "Stage B approval: protected delivery of 234 then 233, followed by independent disposable qualification. No activation or pilot authority.",
+    "All prior 44 story identities, 174 scenarios and 266 tasks remain; this admission adds two stories, 12 scenarios and 17 tasks. Accepted40; selected46; remaining6.",
+    "Complete existing gates, independent Kimi, fixed Full/Sol routing and distinct three-reservation story-specific recovery allowances remain required.",
+    "Four outer measurement workers, 14 remaining timed suite slots and 24 combined measured executor-hours; every earlier result and failure is retained.",
+    "Live activation/pilot, test cadence and production recovery policies, broader0.7, promotion, tags and publication require their separate reviews.",
+    "Approved231 remains deferred until actual221 speed; optional232 is outside this selected admission. Final222 remains held for correctness and pilot qualification."
   ],
   "prior_selection": {
     "selection_status": "approved",
@@ -356,8 +374,8 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "221_IMPLEMENTATION_PROVEN_PENDING_METADATA_PROTECTED_DELIVERY_ACTUAL_SPEED_HOLD",
-  "refinement_source": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json",
+  "refinement_status": "STAGE_B_APPROVED_PENDING_PROTECTED_ADMISSION",
+  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/approval.json",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
     "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
@@ -417,6 +435,23 @@
       ],
       "refinement_status": "228_approved_pending_protected_planning_adoption",
       "refinement_source": "specs/228-pr-test-routing-recognizes-bounded-changes/plan.md"
+    },
+    {
+      "selection_status": "approved",
+      "approved_at": "2026-09-30T22:15:40.786596+00:00",
+      "feature_areas": 16,
+      "stories": 44,
+      "accepted_stories": 40,
+      "remaining_stories": 4,
+      "authorization_boundaries": [
+        "221-US1 partial attestation requires exact factory/local/available Kimi/independent/head/native/full-push and protected metadata proofs; US2/US3 remain ready.",
+        "Selected16specs/44stories/174scenarios/266tasks remain unchanged; partial adoption would credit38 stories with6 remaining. Original27/58 Operator objective, approved amendments and deferred history remain preserved.",
+        "Recover original US2 scope from closed755 source610686; normal protected planning, exact history-preserving worker refresh and fresh supported delta dispatch before US3.",
+        "221 actual measured speed and separately approved bounded pilot precede approved231, then222 qualification. Activation, retention, version, promotion, tags and publication retain their separate approval boundaries.",
+        "At most2 active epics/2 active nodes, unchanged models/gates and65536preferred/98304hard complete output/input bounds; no Operator production or test implementation."
+      ],
+      "refinement_status": "221_IMPLEMENTATION_PROVEN_PENDING_METADATA_PROTECTED_DELIVERY_ACTUAL_SPEED_HOLD",
+      "refinement_source": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json"
     }
   ],
   "refinement": {

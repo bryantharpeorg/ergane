@@ -1,0 +1,13 @@
+# Tasks: Generated activation preserves executable CI regressions
+
+## Phase 1: User Story 1 - Activation executes preserved CI contracts in their declared stages
+
+- [ ] T001 [US1-S1] Add failing real-generator application controls in `tests/test_233_activation_stage_regression.py`; run the complete seven original modules once on the disposable activated copy with actual collection, outcomes and process exit, preserving all 160 original IDs and excluding only the new integration driver from its child command.
+- [ ] T002 [US1-S2] Pin exact reviewed serial workflow bytes in `tests/fixtures/233_serial_workflow.yml`; correct stage fixtures in185/220/227/229/230 without changing original IDs, dropping relevant assertions or concealing actual live-stage drift; prove intended negative construction and active equivalents.
+- [ ] T003 [US1-S3] Correct 221 activation/pilot fixture baseline preparation for an active checkout; keep all 24 original cases, real nonempty inert reviews, relevant hash/anchor/authority refusals and exact rollback; align generator adapters only where these owner surfaces require it.
+- [ ] T004 [US1-S4] Change only the template protected-push serial recorder1800 to 3300 inside its existing60-minute job; execute scaled successful-past-old-cutoff, actual failing and beyond-new-bound controls; retain local/native 1800, workers 1800 and queue/concurrency bounds.
+- [ ] T005 [US1-S2] [US1-S5] Independently mutate actual active workflow protection surfaces after a valid baseline; prove intended refusal for skips, exit masking, identity drift, evidence omission, dependency failure and excess/nested workers with meaningful diagnostics.
+- [ ] T006 [US1-S1] [US1-S3] [US1-S5] Apply every real inverse artifact and compare exact original patch-owned bytes; recheck real owner assertions, full inventory/contracts, selector equality and drift refusal; complete triple-stage module runs remain Operator post-return qualification.
+- [ ] T007 [US1-S6] Record compact actual final source, patch, collected-ID, process-exit and outcome identities in the declared artifact; retain raw phases outside the patch and make no live/pilot/speed/release claim.
+- [ ] T008 [US1-S6] Check exact frozen-base diff/output/hygiene, run unchanged complete handoff gates and independent pipeline with all original controls, then repeat output check before return; stop if scope, integration cost or complete input exceeds bounds.
+- [ ] T009 [US1-S6] Preserve admitted trio, prior story numbers/criteria and all normal protected delivery requirements; do not edit live workflow, selector, manifest, model/service configuration or historical acceptance; exact head/native/full-push and independent activated correctness remain Operator work.
