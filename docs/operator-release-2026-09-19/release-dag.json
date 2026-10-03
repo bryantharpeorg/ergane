@@ -9,7 +9,7 @@
     "operator_report_sha256": "25cecf130dccc57742d3e2432ea1894020199b7918eb77374235cd5a81b66f7f",
     "validation": "220 passes actual validation. All 12 keyed node/dependency graphs and the other 11 trios are unchanged. Eleven validators pass; 219 retains nine stale-anchor refusals reproduced identically on the accepted baseline, held for its separate post-US3 planning reconciliation. Historical admission evidence below is not a fresh all-spec PASS. Structural checks are not semantic, readiness or protected-landing approval."
   },
-  "planning_status": "221_IMPLEMENTATION_ATTESTATION_PENDING_PROTECTED_ADOPTION_ACTUAL_SPEED_HOLD",
+  "planning_status": "221_IMPLEMENTATION_PROVEN_PENDING_METADATA_PROTECTED_DELIVERY_ACTUAL_SPEED_HOLD",
   "admission": {
     "approved_at": "2026-09-30T22:15:40.786596+00:00",
     "selected_specs": 16,
@@ -25,14 +25,14 @@
     "boundaries": [
       "This is implementation attestation only: original221 US1/US2 and only newly proven US3;40 accepted/44 selected after exact source and metadata protected delivery. Source full-push proof is a publication prerequisite;private staging grants no acceptance credit.",
       "Selected16 specs/44 stories/174 scenarios/266 tasks and every original criterion/task/full graph remain;original27-spec/58-story Operator goal, amendments and all accepted/deferred history remain preserved.",
-      "Actual activation qualification is HOLD: native-environment serial180 PASS versus generated activation118 FAIL in seven160-case CI modules;the full8300-node activated recording is incomplete. New233 scope is prepared/unapproved and is not admitted by this attestation.",
+      "Actual activation qualification is HOLD: native-environment serial180 PASS versus generated activation118 FAIL in seven160-case CI modules;the full8300-node activated recording is incomplete. New233 corrective scope retains its separate approval and admission boundary;this attestation does not admit it.",
       "Before live activation: independently prove the corrected complete generated-candidate regression, fresh policy/node contracts and plausible benefit;then obtain separate exact target/hash/cohort/expiry/attempt/rollback pilot approval. No fixture or source PASS proves actual speed.",
       "Pilot requires at least5 matched successful actual landing pairs, median PR-created-to-merged<=900s, complete-delivery ratio<=0.70 and all-work runner cost per merged PR<=1.20. Preserve failed/retry/rebuild/push cost exactly once;qualification costs remain separate.",
       "Actual221 test-speed proof precedes approved private231,then222 final qualification. Keep-active,version,promotion,tags/publication remain separate;optional232 is excluded. All normal gates,98304 complete-input bound,independent Kimi/null fallback,finite recovery and protected delivery remain.",
       "Roadmap/dispatch remain paused. No live activation,pilot,service/model/catalog/selector change or Operator production/test implementation is authorized by these metadata files."
     ],
-    "status": "221_IMPLEMENTATION_ATTESTATION_PENDING_PROTECTED_ADOPTION_ACTUAL_SPEED_HOLD",
-    "acceptance_observed_at": null,
+    "status": "221_IMPLEMENTATION_PROVEN_PENDING_METADATA_PROTECTED_DELIVERY_ACTUAL_SPEED_HOLD",
+    "acceptance_observed_at": "2026-10-03T10:13:16.309905+00:00",
     "source_ref": "/home/admin/ergane-ops/0.7/230-correction-approval-20260930.json"
   },
   "pending_questions": [],
@@ -6499,7 +6499,7 @@
   "runtime_holds": [
     "This is implementation attestation only: original221 US1/US2 and only newly proven US3;40 accepted/44 selected after exact source and metadata protected delivery. Source full-push proof is a publication prerequisite;private staging grants no acceptance credit.",
     "Selected16 specs/44 stories/174 scenarios/266 tasks and every original criterion/task/full graph remain;original27-spec/58-story Operator goal, amendments and all accepted/deferred history remain preserved.",
-    "Actual activation qualification is HOLD: native-environment serial180 PASS versus generated activation118 FAIL in seven160-case CI modules;the full8300-node activated recording is incomplete. New233 scope is prepared/unapproved and is not admitted by this attestation.",
+    "Actual activation qualification is HOLD: native-environment serial180 PASS versus generated activation118 FAIL in seven160-case CI modules;the full8300-node activated recording is incomplete. New233 corrective scope retains its separate approval and admission boundary;this attestation does not admit it.",
     "Before live activation: independently prove the corrected complete generated-candidate regression, fresh policy/node contracts and plausible benefit;then obtain separate exact target/hash/cohort/expiry/attempt/rollback pilot approval. No fixture or source PASS proves actual speed.",
     "Pilot requires at least5 matched successful actual landing pairs, median PR-created-to-merged<=900s, complete-delivery ratio<=0.70 and all-work runner cost per merged PR<=1.20. Preserve failed/retry/rebuild/push cost exactly once;qualification costs remain separate.",
     "Actual221 test-speed proof precedes approved private231,then222 final qualification. Keep-active,version,promotion,tags/publication remain separate;optional232 is excluded. All normal gates,98304 complete-input bound,independent Kimi/null fallback,finite recovery and protected delivery remain.",
@@ -7951,7 +7951,13 @@
       "actual_speed_pilot_activation_or_release_credit": false,
       "pending233_proposal": "/home/admin/ergane-ops/0.7/233-activation-policy-correction-proposal-20261003/proposal.json",
       "233_scope_admitted": false,
-      "operator_report": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json"
+      "operator_report": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json",
+      "source_gate_proof_proven_before_publication": true,
+      "source_proof_observed_at": "2026-10-03T10:13:16.309905+00:00",
+      "implementation_proof_sha256": "1779a596880072a4de098745bb663fd08088036282703e92635ee3d8c5f74bb5",
+      "protected_push_attempt": 2,
+      "prior_failed_push_proof": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/push-US3-attempt1-failure-required-proof.json",
+      "final_metadata_review": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-final-review.json"
     }
   },
   "proposal": {

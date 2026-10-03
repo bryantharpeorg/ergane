@@ -356,7 +356,7 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "221_IMPLEMENTATION_ATTESTATION_PENDING_PROTECTED_ADOPTION_ACTUAL_SPEED_HOLD",
+  "refinement_status": "221_IMPLEMENTATION_PROVEN_PENDING_METADATA_PROTECTED_DELIVERY_ACTUAL_SPEED_HOLD",
   "refinement_source": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
@@ -714,7 +714,13 @@
       "actual_speed_pilot_activation_or_release_credit": false,
       "pending233_proposal": "/home/admin/ergane-ops/0.7/233-activation-policy-correction-proposal-20261003/proposal.json",
       "233_scope_admitted": false,
-      "operator_report": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json"
+      "operator_report": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json",
+      "source_gate_proof_proven_before_publication": true,
+      "source_proof_observed_at": "2026-10-03T10:13:16.309905+00:00",
+      "implementation_proof_sha256": "1779a596880072a4de098745bb663fd08088036282703e92635ee3d8c5f74bb5",
+      "protected_push_attempt": 2,
+      "prior_failed_push_proof": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/push-US3-attempt1-failure-required-proof.json",
+      "final_metadata_review": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-final-review.json"
     }
   }
 }
