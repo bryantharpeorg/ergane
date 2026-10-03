@@ -477,6 +477,89 @@ approved paired observations.
 
 The default target is the manifest-declared ergane-buildout during an explicitly coordinated Operator window. An equivalent separate protected target is an alternative requiring its own setup authorization, never an unprotected branch. Before execution bind five preselected baseline/candidate pairs (ten successful observations minimum), plus a finite max-attempt count and UTC expiry chosen in the concrete approval packet; failures consume that bound and cannot create an endless pilot. Capture actual native merge-group runs and merge timestamps after return. Fixture rehearsal demonstrates checks only. On safety failure the Operator stops new pilot work and submits the prepared rollback; if check failure prevents rollback landing, hold the queue and seek a separately approved repair through protection, never bypass. Success recommends retain; silence is not approval. D-044 stays binding.
 
+### Same-scope US3 recovery after the first returned implementation
+
+US1 is accepted at `ae2677baef0543be32d552b48584dc086906dce6`.
+US2's exact head, native merge-group and protected push all passed at protected
+commit `8d69d78b37696c910521cac4fc964c5c248cbd34`. The next attempt owns only
+the four US3 Writes below; predecessor implementations remain accepted inputs.
+Earlier US2 seed-restoration paragraphs describe US2 recovery, not this US3
+attempt. The failed US3 return is preserved in
+`/home/admin/ergane-ops/0.7/221-US2-aggregate-recovery-20261002/US3-final-return-1/proof.json`
+and its hash-bound four-path `scoped-source.tar`. At stop the code was uncommitted
+and worktree HEAD was the accepted base. The factory later committed the exact
+four-file return at `11515f869ee51bfbfd2749da0738f1c7c013b9bc`, with parent
+`8d69d78b37696c910521cac4fc964c5c248cbd34`. Local and remote branch
+`archive/factory/221-protected-ci-pilot-measures-real-landing/us3/11515f869ee5`
+preserve that source; the terminal identity and all 21 native records are bound
+by `/home/admin/ergane-ops/0.7/221-US2-aggregate-recovery-20261002/terminal-US3-recovery-source-proof.json`.
+Use that exact archived return as the US3 recovery seed, not its accepted base.
+
+**Trap — declared PASS fields cannot authorize retention or hide failure.**
+The first returned US3 program passed a fresh offline integration positive made
+with the actual accepted US1 evaluator and US2 inert patch builder, but failed
+16 of 28 independent controls. Source-bound reproductions are in
+`/home/admin/ergane-ops/0.7/221-US2-aggregate-recovery-20261002/US3-final-protocol-controls-1/proof.json`.
+This is an owning-boundary defect in US3-S1 through S4 and the already shared
+contracts, not a new story or permission to change their predecessors.
+
+- Start from the real accepted US1/US2 producer outputs and a complete frozen
+  five-pair positive. Join the actual inert proposal and hash-bound reports;
+  preserve their distinction from separately approved execution authority.
+  A made-up list of `{metric: any, state: PASS}` entries is not a pilot decision.
+  Independently remove either required threshold, use an unknown metric name,
+  change 900 seconds to 901 without resealing the decision, and substitute an
+  unrelated decision digest. All must HOLD/refuse. Require all three exact
+  thresholds, their actual numerical boundaries and complete matched/cost
+  evidence; use `evaluate_pilot.evaluate_pilot` on the declared inputs rather
+  than implementing a second evaluator or trusting asserted PASS states.
+  Bind the observed decision to the actual input/report bytes and inert
+  `prepare_activation.prepare` review packet; mismatching or unavailable
+  artifacts are not complete evidence.
+- Admission and end-of-window evaluation have different authority effects.
+  Expired approval refuses new work. With missing evidence or unmet thresholds,
+  evaluation of an ended or expired window must still yield HOLD with admission
+  stopped, preserved evidence and normal protected restoration required. Exercise the real CLI
+  just after expiry with missing and failing evidence; a bare parser refusal
+  with no restoration disposition does not implement US3-S4. A complete passing
+  window requests explicit keep-active authority and cannot renew itself.
+  Require the exact approved window/target/hash/cohort/protection/finite bound;
+  a packet cannot widen the declared 3600-second queue-response allowance.
+  Define the finite-attempt accounting and stop procedure in the runbook.
+- Run actual separate passing changes and their genuine combined failing
+  repository revision. Consume the expected native identity separately from
+  PR-head results and observed worker claims. Detect the combined failure and
+  each false-green, coverage-loss, wrong-revision, missing-collector and
+  3601-second queue case from a fresh valid positive. Both the pure result and
+  the literal CLI matter: SAFETY_STOP/HOLD must emit the bounded structured
+  disposition and a nonzero exit, as required by the shared command contract.
+  The prior `_emit` returned zero for every safety failure and HOLD. An output
+  saying STOPPED while its process succeeds cannot stand in for a failed gate.
+  Preserve evidence; blocked protected rollback holds for separately approved
+  repair. Never bypass protection or automatically requeue unchanged failure.
+- Reuse actual landed bounded readers instead of permissive `json.loads` on
+  arbitrary evidence: `partition._read_bytes`, `_decode_json`, `_Inputs` and
+  `_closed` are present on this accepted tree. Preserve the existing decoded
+  file/total bounds and reject duplicate keys, non-finite values, unknown
+  fields, unsafe paths and symlinks. The prior CLI accepted a duplicate schema
+  key and arbitrary authority fields. Adapt actual declared interfaces as
+  needed while preserving the required positive and refusal semantics; the
+  Operator's private fixture is evidence, not a second implementation standard.
+  New runbook documentation names `ergane.yaml` and shows executable module
+  commands from an explicit candidate checkout.
+
+Add regressions at these owning boundaries within the existing four Writes,
+replace evidence with new attributable executions, and preserve every scenario,
+task, graph edge, criterion and threshold. All 39 inherited named traps remain.
+The existing debugger/closer recovery selection is covered by the standing
+2026-10-02 approval; it does not change the registry, judge, providers or scope.
+The full 1800-second local gate, available independent Kimi with null fallback,
+complete 98,304-byte judge input ceiling and actual protected delivery remain
+required. The 64-KiB preferred size alone requires no exception. A formal PASS
+does not waive the independently reproduced failures; recalled lesson
+`c42042d6-409a-4d08-b244-de4b52a6ee80` is applied here as a named trap.
+
+
 **Writes**: `docs/ci/pilot-runbook.md`, `scripts/ci_evidence/pilot_preflight.py`, `tests/test_221_pilot_protocol.py`, `specs/221-protected-ci-pilot-measures-real-landing/artifacts/us3-evidence.md`.
 
 **Excluded**: No real pilot in the implementation acceptance criteria; no automatic authority renewal, release action or escalation answer.
