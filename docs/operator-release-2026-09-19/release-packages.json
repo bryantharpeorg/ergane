@@ -4,8 +4,8 @@
   "approved_at": "2026-09-30T22:15:40.786596+00:00",
   "feature_areas": 16,
   "stories": 44,
-  "accepted_stories": 39,
-  "remaining_stories": 5,
+  "accepted_stories": 40,
+  "remaining_stories": 4,
   "scope_history": [
     {
       "specs": 27,
@@ -356,8 +356,8 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "221_US1_US2_partial_accepted_US3_original_scope_recovery_pending_protected_adoption",
-  "refinement_source": "/home/admin/ergane-ops/0.7/221-US3-protocol-recovery-20261003/review.json",
+  "refinement_status": "221_IMPLEMENTATION_PROVEN_PENDING_METADATA_PROTECTED_DELIVERY_ACTUAL_SPEED_HOLD",
+  "refinement_source": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
     "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
@@ -455,6 +455,272 @@
       ],
       "actual_speed_pilot_or_acceptance_credit": false,
       "protected_planning_delivery_required_before_recovery_dispatch": true
+    },
+    "221_implementation_attestation_actual_speed_hold": {
+      "prepared_at": "2026-10-03T08:40:19.718057+00:00",
+      "source_commit": "19e19f9488f78cb66c5bdc4e46033da04f4ff4e3",
+      "protected_implementation_commit": "4259755a2d69b9c1511e1ffbf73197bb087dc887",
+      "implementation_proof": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-implementation-landing-proof.json",
+      "source_full_push_proof_required_before_publication": true,
+      "source_gate_proof_proven_at_staging": false,
+      "metadata_protected_delivery_required_before_ledger_credit": true,
+      "source_controls": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-final-protocol-controls-1/proof.json",
+      "control_records": 51,
+      "formal_verification": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/formal-US3-current-source-proof.json",
+      "complete_gate_derived_input_bytes": 89225,
+      "all23_native_history_required": true,
+      "prior_admission": {
+        "approved_at": "2026-09-30T22:15:40.786596+00:00",
+        "selected_specs": 16,
+        "selected_stories": 44,
+        "accepted_specs": 14,
+        "accepted_stories": 39,
+        "remaining_specs": 2,
+        "remaining_stories": 5,
+        "deferred_to_0_8": {
+          "specs": 23,
+          "stories": 46
+        },
+        "boundaries": [
+          "221-US1 is accepted at ae2677; record only proven221-US2 at8d69d78 from158 independent controls, available independent Kimi, full local gate and exact head/native/full-push proofs. Whole221 remains ready;US3 remains unaccepted.",
+          "Selected16specs/44stories/174scenarios/266tasks remain unchanged;39 accepted/5 remaining after this partial attestation. Preserve original27/58 Operator goal and all approved/deferred history.",
+          "Recover only original US3 from exact archived11515 four-file return. Actual complete joined US1/US2 positive passed but16/28 independent controls failed; formal PASS cannot waive them. Preserve all39 inherited traps plus the named protocol hazard, original four Writes and complete98304hard;all21 native rows and all prior20..14 projections remain.",
+          "221 actual measured speed and separately approved bounded pilot precede approved231 then222 qualification. Activation, retention, version, promotion, tags and publication retain separate approval boundaries.",
+          "At most2 active epics/2 active nodes;all gates and65536preferred/98304hard complete output/input retained. Existing debugger/closer recovery selection is covered by standing failed-implementer approval;registry, independent Kimi, null judge fallback and finite ladder remain unchanged. No service, scope or Operator production/test implementation authority added."
+        ],
+        "status": "221_US1_US2_partial_accepted_US3_original_scope_recovery_pending_protected_adoption",
+        "acceptance_observed_at": "2026-10-03T03:21:19.424708+00:00",
+        "source_ref": "/home/admin/ergane-ops/0.7/230-correction-approval-20260930.json"
+      },
+      "prior_runtime_holds": [
+        "221-US1 is accepted at ae2677; record only proven221-US2 at8d69d78 from158 independent controls, available independent Kimi, full local gate and exact head/native/full-push proofs. Whole221 remains ready;US3 remains unaccepted.",
+        "Selected16specs/44stories/174scenarios/266tasks remain unchanged;39 accepted/5 remaining after this partial attestation. Preserve original27/58 Operator goal and all approved/deferred history.",
+        "Recover only original US3 from exact archived11515 four-file return. Actual complete joined US1/US2 positive passed but16/28 independent controls failed; formal PASS cannot waive them. Preserve all39 inherited traps plus the named protocol hazard, original four Writes and complete98304hard;all21 native rows and all prior20..14 projections remain.",
+        "221 actual measured speed and separately approved bounded pilot precede approved231 then222 qualification. Activation, retention, version, promotion, tags and publication retain separate approval boundaries.",
+        "At most2 active epics/2 active nodes;all gates and65536preferred/98304hard complete output/input retained. Existing debugger/closer recovery selection is covered by standing failed-implementer approval;registry, independent Kimi, null judge fallback and finite ladder remain unchanged. No service, scope or Operator production/test implementation authority added."
+      ],
+      "prior_remaining_schedule_matrix": {
+        "1x1": [
+          {
+            "round": 1,
+            "groups": [
+              {
+                "epic": "221",
+                "stories": [
+                  "221-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 5,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ],
+        "1x2": [
+          {
+            "round": 1,
+            "groups": [
+              {
+                "epic": "221",
+                "stories": [
+                  "221-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2",
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ],
+        "2x1": [
+          {
+            "round": 1,
+            "groups": [
+              {
+                "epic": "221",
+                "stories": [
+                  "221-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 5,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ],
+        "2x2": [
+          {
+            "round": 1,
+            "groups": [
+              {
+                "epic": "221",
+                "stories": [
+                  "221-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 2,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2",
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "all44_criteria_tasks_graphs_and_history_preserved": true,
+      "only_newly_accepted_story": "221-US3",
+      "actual_speed_pilot_activation_or_release_credit": false,
+      "pending233_proposal": "/home/admin/ergane-ops/0.7/233-activation-policy-correction-proposal-20261003/proposal.json",
+      "233_scope_admitted": false,
+      "operator_report": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json",
+      "source_gate_proof_proven_before_publication": true,
+      "source_proof_observed_at": "2026-10-03T10:13:16.309905+00:00",
+      "implementation_proof_sha256": "1779a596880072a4de098745bb663fd08088036282703e92635ee3d8c5f74bb5",
+      "protected_push_attempt": 2,
+      "prior_failed_push_proof": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/push-US3-attempt1-failure-required-proof.json",
+      "final_metadata_review": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-final-review.json"
     }
   }
 }
