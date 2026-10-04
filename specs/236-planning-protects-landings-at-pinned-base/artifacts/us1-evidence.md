@@ -51,10 +51,101 @@ Full raw logs remain in this attempt's archive outside the judged patch. Origina
 failed/stopped attempts and their retained verification history are not credited
 as successful evidence.
 
+## Frozen source and actual command replay
+
+The implementation checkpoint is `9e65189e979fc8b3b9878532162c76d569687468`,
+tree `134a3ed071685ca0bfd117961c4e5c18bc312e5d`. The focused result above used
+these same production/test bytes; subsequent changes append only this evidence.
+
+SHA-256 source bindings:
+
+```text
+5e2dcba44d438b400bec7192d926eb799bde319807199d8d5e9c524d8f9941aa  scripts/ci_evidence/planning_only.py
+34a10d67bcf21115d38712ee407c3ce99c5383f2faf69d563f94902004a91852  tests/test_236_planning_landings_use_pinned_base.py
+77bc6948cf1b2854ad5cbe5fa62231f3951051580685caa84b2b24de415e5314  .github/workflows/test.yml
+17443243f887666ed22b743fb3ddf299322b424faf710e57ad9d1a3fb258bc17  ergane.yaml
+```
+
+A separate completed builder replay rendered the unchanged workflow command for
+all three events against six committed-history controls each. Full argv, event
+hashes, source identities, reports and Git histories are retained in the attempt
+archive (`236-executable-controls.json`, SHA-256
+`92a6a617aa8e37947dab27d0e5e60c1c238bb7f94dc41c05efeb798e72040187`).
+Its completed tool output was:
+
+```text
+18 rendered-command controls completed: 6 planning PASS, 12 named planning FAIL; unchanged refs
+```
+
+Each event passed the existing-unlanded and mixed-unlanded candidates (exit 0);
+landed FR drift, local `origin/<SHA>` branch, local `origin/<SHA>` tag and
+unreadable existing base blob returned exit 2, `planning_checks` FAIL, with
+`failed_check: supported planning validation and release reconciliation`.
+The full-fallback recording child returned 97 if invoked, so these passes and
+refusals cannot conceal a successful fallback. Full-suite completion is assessed
+separately below.
+
+One actual rendered PR invocation (working directory is its disposable fixture):
+
+```text
+uv run python /home/admin/code/ergane/.factory/transcripts/236-planning-protects-landings-at-pinned-base/us1/attempt-1/236-event-pull_request-unlanded/fixture/scripts/ci_evidence/planning_only.py --event-name pull_request --event-file /home/admin/code/ergane/.factory/transcripts/236-planning-protects-landings-at-pinned-base/us1/attempt-1/236-event-pull_request-unlanded/event/event.json --checked-out 088f0b71e092fe6d904a85c499e9f69d0cb76fa8 --repo-root . --report /home/admin/code/ergane/.factory/transcripts/236-planning-protects-landings-at-pinned-base/us1/attempt-1/236-event-pull_request-unlanded/report.json
+```
+
+Compact projections of its positive and two reproduced negative reports (tool-produced fields):
+
+```json
+{"base_commit": "9e65189e979fc8b3b9878532162c76d569687468", "checked_tree": "3d091bda6bb022e5f6ec12f4af2e729fb8262527", "failed_check": null, "reason": "exact supported planning content", "route": "planning_checks", "source_commit": "422bf6e1671c4498810d68f52fb7939f69ff53b6", "tested_commit": "088f0b71e092fe6d904a85c499e9f69d0cb76fa8", "verdict": "pass"}
+{"base_commit": "9e0007cc196507cb56cea4151879916a94d262ee", "checked_tree": "8c0fb26e96aa6fcd1b75a1ac00e15ff77a0cffae", "failed_check": "supported planning validation and release reconciliation", "reason": "planning validation refused: ambiguous landing reference for 9e0007cc196507cb56cea4151879916a94d262ee: reader resolves to 9e65189e979fc8b3b9878532162c76d569687468", "route": "planning_checks", "source_commit": "9f4a5da3663277a9a8dafa8195d5b58814801ea6", "tested_commit": "2af0c2dc0f88d1c434c7094c0641e815b06dcdeb", "verdict": "fail"}
+{"base_commit": "37d09aa8beaf6a3c32f4f4e4f9130ac7243b5f34", "checked_tree": "8c0fb26e96aa6fcd1b75a1ac00e15ff77a0cffae", "failed_check": "supported planning validation and release reconciliation", "reason": "planning validation refused: base spec unavailable for specs/222-smaller-0-7-candidate-has-bounded-qualification/spec.md: existing tree entry could not be read", "route": "planning_checks", "source_commit": "8dc4c5a083b409224a26498dee9c8b28784a0511", "tested_commit": "c737fa8233d4c1b757b4cdcd7928dd1409b16a2d", "verdict": "fail"}
+```
+
+## Actual native gate and output check
+
+The manifest was read and asserted unchanged: gate `uv run pytest -q`, timeout
+1800, pipeline `[diff_check, gates, judge]`. The complete declared native command
+was launched once at the checkpoint above. It **timed out**, with wrapper exit
+124 after 1800.0015954700066 seconds. This is a failed/incomplete native gate;
+there is no terminal pytest summary and no full-gate PASS is claimed. Inspection
+of the earlier output found no reported assertion failure; the available tail
+ended while the 230 launcher was active. That launcher's `main2` thread was
+observed waiting at `folio_wait_bit_common` (filesystem I/O). The deadline and
+all checks were retained, and the full gate was not repeated to manufacture a
+completion receipt.
+
+The bounded runner's actual terminal record (compact fields):
+
+```json
+{"command": ["uv", "run", "pytest", "-q"], "duration_seconds": 1800.0015954700066, "ended_at": "2026-10-04T20:01:11.066008+00:00", "exit_code": 124, "final_worktree_status": "", "log_sha256": "48e5d8e52bec40cf42a6a62b02993a0e210e5ace4e1d4bb93b26bc3324489eb6", "started_at": "2026-10-04T19:31:11.064360+00:00", "timed_out": true, "timeout_seconds": 1800}
+```
+
+Available actual pytest tail:
+
+```text
+tests/test_229_planning_only_ci.py::test_release_and_trio_integrity_refuses_independent_corruption[local-order-local schedule runs us3 before] PASSED [ 26%]
+tests/test_229_planning_only_ci.py::test_release_and_trio_integrity_refuses_independent_corruption[no-local-schedule-local schedules] PASSED [ 26%]
+tests/test_229_planning_only_ci.py::test_release_and_trio_integrity_refuses_independent_corruption[empty-matrix-has no schedule matrix] PASSED [ 26%]
+tests/test_230_required_ci_evidence.py::test_opened_pr_without_merge_metadata_uses_exact_checkout_proof[missing] PASSED [ 26%]
+tests/test_230_required_ci_evidence.py::test_opened_pr_without_merge_metadata_uses_exact_checkout_proof[null] PASSED [ 26%]
+tests/test_230_required_ci_evidence.py::test_present_pr_merge_sha_must_agree_with_exact_checkout_input 
+```
+
+Exact output/hygiene check, before the native command and again after it:
+
+```text
+ergane check output . --base-ref c6fdac7eb30995c55262b423c1085e97c5894cb1 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 45315
+limit_bytes: 98304
+```
+
+Both checks passed at the checkpoint's 45,315 bytes. A final exact recheck
+follows this evidence-only commit; its full output is retained in the archive.
+Native full-gate completion and independent pipeline delivery remain blocked or
+pending; focused and private command results grant no acceptance or speed credit.
+
 ## Pending receipts
 
-Exact output preflight and unchanged complete native gate have not yet completed
-at this checkpoint. Their actual results will be appended after execution.
 The independent declared pipeline (`diff_check`, `gates`, `judge`), independent
 Kimi verdict, protected head/merge-group/push delivery and genuine per-story
 attestation remain pending with their actual owners after builder return.
