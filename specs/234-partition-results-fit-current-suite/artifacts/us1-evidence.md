@@ -19,3 +19,5 @@
 - Exact output/hygiene preflight before complete gate: `PASS`; diff `22138` bytes, limit `98304`.
 - Complete declared gate (`uv run pytest -q`): `PASS`; `8249 passed, 58 skipped, 26 warnings in 1545.83s`.
 - Exact output/hygiene preflight before return: `PASS`.
+- Revalidated exact output/hygiene preflight: `PASS`; diff `22222` bytes.
+- Revalidated complete declared gate (`uv run pytest -q`): `PASS`; `8249 passed, 58 skipped, 25 warnings in 1528.88s`.
