@@ -16,7 +16,7 @@ from factory.spec.composition import validate_spec
 from factory.verify.criteria import parse_spec
 from factory.workgraph.derive import derive_workgraph
 from factory.workgraph.delta import fingerprint_for
-
+from factory.workgraph.landed import LandedFact, LandedKind, _resolve_default_head, landed_facts
 
 class _RouteIdentityFailure(RuntimeError):
     def __init__(
@@ -439,33 +439,27 @@ def _affected_spec_dirs(paths: Sequence[str], specs_root: str) -> list[str]:
     )
 
 
-def _story_keys(spec_text: str) -> list[str]:
-    return [
-        requirement.key
-        for requirement in parse_spec(spec_text)
-        if requirement.kind.name == "STORY"
-    ]
-
-
 def _validate_landed_fingerprints(
     repo_root: Path,
     base: str,
     affected_specs: Sequence[str],
     specs_root: str,
 ) -> None:
+    _assert_complete_exact_landing_history(repo_root, base)
     for spec_dir in affected_specs:
         path = f"{specs_root}/{spec_dir}/spec.md"
-        base_text = _read_git_text(repo_root, base, path)
+        base_text = _base_spec_text(repo_root, base, path)
         if base_text is None:
             continue
         tested_text = _read_git_text(repo_root, "HEAD", path)
         if tested_text is None:
             raise ValueError(f"landed story identity disappeared from {spec_dir}")
         base_keys = _story_keys(base_text)
-        tested_keys = _story_keys(tested_text)
-        for story in base_keys:
-            if story not in tested_keys:
-                raise ValueError(f"landed story identity disappeared from {spec_dir}:{story}")
+        missing = set(base_keys) - set(_story_keys(tested_text))
+        if missing:
+            raise ValueError(f"landed story identity disappeared from {spec_dir}:{min(missing)}")
+        facts = _landing_facts_at_base(repo_root, spec_dir, base, base_keys)
+        for story in facts:
             if fingerprint_for(base_text, story).digest != fingerprint_for(tested_text, story).digest:
                 raise ValueError(f"landed story identity changed in {spec_dir}:{story}")
 
@@ -886,9 +880,99 @@ def _validate_release(
     )
     _assert_acyclic(epic_dependencies, "release epics")
     _assert_acyclic(dependencies, "release")
-    _validate_landed_fingerprints(repo_root, base, affected_specs, specs_root)
     _validate_release_schedules(dag, selected_labels, dependencies)
+    _validate_landed_fingerprints(repo_root, base, affected_specs, specs_root)
     return advisories
+
+
+def _story_keys(spec_text: str) -> list[str]:
+    return [
+        requirement.key
+        for requirement in parse_spec(spec_text)
+        if requirement.kind.name == "STORY"
+    ]
+
+
+def _base_spec_text(repo_root: Path, base: str, path: str) -> str | None:
+    try:
+        text = _read_git_text(repo_root, base, path)
+        # A failed show is not proof of absence: the tree can still name an
+        # unreadable blob. Only an absent tree entry admits a new spec.
+        if text is None and _git(repo_root, "ls-tree", "-z", base, "--", path):
+            raise ValueError("existing tree entry could not be read")
+        return text
+    except Exception as error:
+        raise ValueError(f"base spec unavailable for {path}: {error}") from error
+
+
+def _assert_complete_exact_landing_history(repo_root: Path, base: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        raise ValueError("landing baseline requires an exact event base commit SHA")
+    try:
+        resolved = _git(repo_root, "rev-parse", "--verify", f"{base}^{{commit}}").strip()
+        # Use the reader's own resolver, including its preference for origin/<SHA>.
+        # Checking only the object or a few remote-tracking refs misses local
+        # branches and tags that Git resolves under that same short name.
+        reader_head = _resolve_default_head(repo_root, base, fetch=False)
+    except Exception as error:
+        raise ValueError(f"landing history unavailable for {base}: {error}") from error
+    if resolved != base:
+        raise ValueError(f"ambiguous landing reference for {base}: it resolves to {resolved}")
+    if reader_head != base:
+        raise ValueError(f"ambiguous landing reference for {base}: reader resolves to {reader_head}")
+    # Refuse conflicting aliases even if Git happened to prefer an exact one.
+    for reference in (
+        f"refs/heads/{base}", f"refs/tags/{base}", f"refs/origin/{base}",
+        f"refs/heads/origin/{base}", f"refs/tags/origin/{base}",
+        f"refs/remotes/origin/{base}", f"refs/remotes/origin/{base}/HEAD",
+    ):
+        result = _run(
+            ["git", "-C", str(repo_root), "rev-parse", "--verify", "--quiet", f"{reference}^{{commit}}"],
+            cwd=repo_root,
+        )
+        if result.returncode == 0 and result.stdout.strip() != base:
+            raise ValueError(f"ambiguous landing reference {reference}: it resolves to {result.stdout.strip()}")
+    try:
+        shallow = _git(repo_root, "rev-parse", "--is-shallow-repository").strip()
+        if shallow != "false":
+            raise ValueError(f"incomplete landing history for {base}")
+        count = _git(repo_root, "rev-list", "--count", base).strip()
+    except RuntimeError as error:
+        raise ValueError(f"landing history unavailable for {base}: {error}") from error
+    if not count.isdigit() or int(count) <= 0:
+        raise ValueError(f"landing history for {base} produced no commits")
+
+
+def _landing_facts_at_base(
+    repo_root: Path,
+    spec_dir: str,
+    base: str,
+    base_keys: Sequence[str],
+) -> dict[str, Any]:
+    try:
+        facts = landed_facts(repo_root, spec_dir, default_branch=base, fetch=False)
+    except Exception as error:
+        raise ValueError(f"landing facts unavailable for {spec_dir}: {error}") from error
+    if not isinstance(facts, dict):
+        raise ValueError(f"malformed landing identity for {spec_dir}: expected a fact mapping")
+    for story, fact in facts.items():
+        commit = getattr(fact, "commit", None)
+        if (
+            story not in base_keys
+            or not isinstance(fact, LandedFact)
+            or fact.story_key != story
+            or not isinstance(fact.kind, LandedKind)
+            or not isinstance(commit, str)
+            or not re.fullmatch(r"[0-9a-f]{40}", commit)
+        ):
+            raise ValueError(f"malformed landing identity for {spec_dir}:{story}")
+        reachable = _run(
+            ["git", "-C", str(repo_root), "merge-base", "--is-ancestor", commit, base],
+            cwd=repo_root,
+        )
+        if reachable.returncode != 0:
+            raise ValueError(f"malformed landing identity for {spec_dir}:{story}: commit is not readable base ancestry")
+    return facts
 
 
 def _write_report(report: Mapping[str, Any], path: Path) -> None:
