@@ -169,3 +169,114 @@ Kimi verdict, protected head/merge-group/push delivery and genuine per-story
 attestation remain pending with their actual owners after builder return.
 Acceptance also requires complete cost/retry/timing history. No hosted admission,
 acceptance, activation, pilot, release or speed benefit is claimed.
+
+## Completed current recovery receipts
+
+All current commands below used committed checkpoint `8e2b9b73c9392ecc51294547eb592e24c35ca8f6`,
+tree `e01001dac2e55c68004ae7906422e2a7c982bbaf`, against frozen attempt base
+`c6fdac7eb30995c55262b423c1085e97c5894cb1`. Subsequent changes append only this
+artifact. The four restored production/test/doc hashes remain fixed to `f0d0c62`;
+the original 229/230/landing test files and every earlier decision remain unchanged.
+
+```text
+5e2dcba44d438b400bec7192d926eb799bde319807199d8d5e9c524d8f9941aa  scripts/ci_evidence/planning_only.py
+34a10d67bcf21115d38712ee407c3ce99c5383f2faf69d563f94902004a91852  tests/test_236_planning_landings_use_pinned_base.py
+c806f53462aae206ad5296877fa9dc0c3825dbdbfcb0f7ed0020c669130c461c  docs/ci/test-strategy.md
+ce48c0af74f542f63820c11ebeed3d9e25c0baedceeffe6348a99f575588242c  docs/decisions.md
+77bc6948cf1b2854ad5cbe5fa62231f3951051580685caa84b2b24de415e5314  .github/workflows/test.yml
+d9228f996044e1130d8a7ff77972837d13c055e3e04219a0aaad11f8271ef977  ergane.yaml
+```
+
+The production manifest loaders completed with gate `uv run pytest -q`, timeout
+2700, watchdog basis 2700, pipeline `[diff_check, gates, judge]` and refusal 98304.
+This reads the approved next-dispatch basis; it does not mutate a running dispatch.
+
+Completed focused command and copied terminal output:
+
+```text
+uv run pytest -q tests/test_236_planning_landings_use_pinned_base.py tests/test_229_planning_only_ci.py tests/test_230_required_ci_evidence.py tests/test_landed.py
+================== 166 passed, 1 warning in 167.53s (0:02:47) ==================
+```
+
+Wrapper exit 0, duration 168.98647468397394 seconds; full-log SHA-256
+`e3023ebd9d4fd84b77321eb3ed9158d255b6da4e2687afe35997fff1fa2270d1`.
+
+The current workflow-command replay retained 18 committed Git/event histories,
+argv, event hashes and actual reports in `executable-controls.json`, SHA-256
+`4bec91cc4b90c60ce3f11f530b95adc97bb4e9372485aa62f63f94f0bf64e819`.
+For each PR, merge-group and push event, existing-unlanded and mixed-unlanded
+refinements passed (exit 0); landed FR drift, local `origin/<SHA>` branch/tag
+aliases and an unreadable existing base blob refused (exit 2). Each refusal kept
+its named failed planning check, and all before/after ref identities matched.
+The recording fallback child returned 97 if invoked; it proves route selection
+only. The copied replay output was:
+
+```text
+18 rendered-command controls completed: 6 planning PASS, 12 named planning FAIL; unchanged refs
+```
+
+One actual rendered PR argv (cwd is its disposable fixture):
+
+```text
+uv run python /home/admin/code/ergane/.factory/transcripts/236-planning-protects-landings-at-pinned-base/us1/attempt-1/recovery-2700-20261004T204543Z/event-pull_request-unlanded/fixture/scripts/ci_evidence/planning_only.py --event-name pull_request --event-file /home/admin/code/ergane/.factory/transcripts/236-planning-protects-landings-at-pinned-base/us1/attempt-1/recovery-2700-20261004T204543Z/event-pull_request-unlanded/event/event.json --checked-out 7929bfbb783113caded258f8713937e44413999b --repo-root . --report /home/admin/code/ergane/.factory/transcripts/236-planning-protects-landings-at-pinned-base/us1/attempt-1/recovery-2700-20261004T204543Z/event-pull_request-unlanded/report.json
+```
+
+Current positive and reproduced-negative report projections, copied from the
+actual completed reports:
+
+```json
+{"base_commit": "8e2b9b73c9392ecc51294547eb592e24c35ca8f6", "checked_tree": "64d3b203ad062b547fbb95426f4e13fa08806546", "failed_check": null, "reason": "exact supported planning content", "route": "planning_checks", "source_commit": "4069a06b03593e69df44c3802d2ddda441f956d7", "tested_commit": "7929bfbb783113caded258f8713937e44413999b", "verdict": "pass"}
+{"base_commit": "64ebd483511b1f1972bd06a84612287b8b5ee2ab", "checked_tree": "40c6238764fb1595de98fbdada4a3f2e9be1ddf7", "failed_check": "supported planning validation and release reconciliation", "reason": "planning validation refused: ambiguous landing reference for 64ebd483511b1f1972bd06a84612287b8b5ee2ab: reader resolves to 8e2b9b73c9392ecc51294547eb592e24c35ca8f6", "route": "planning_checks", "source_commit": "76aef790258c0f402e47aee290f8584c51842e6b", "tested_commit": "c354ff26bee1f9ee0a77cd2799791b712efde6dd", "verdict": "fail"}
+{"base_commit": "1a2104ff557237a293bcfdcda013f3ca177e401a", "checked_tree": "40c6238764fb1595de98fbdada4a3f2e9be1ddf7", "failed_check": "supported planning validation and release reconciliation", "reason": "planning validation refused: base spec unavailable for specs/222-smaller-0-7-candidate-has-bounded-qualification/spec.md: existing tree entry could not be read", "route": "planning_checks", "source_commit": "80970846f88285bb5920f466d23feb3748eb0ce5", "tested_commit": "0904a1feca6e5d4abc740398926324a909f49c86", "verdict": "fail"}
+```
+
+The complete unfiltered builder gate completed with failure, not timeout. Its
+copied pytest terminal summary was:
+
+```text
+uv run pytest -q
+FAILED tests/test_121_manifest_is_not_a_fixture.py::test_this_repositorys_node_worktree_agrees_with_the_landing_branch
+FAILED tests/test_184_declared_release_headroom.py::test_the_active_manifest_declares_release_headroom
+FAILED tests/test_184_declared_release_headroom.py::test_the_loaded_pin_schedules_the_existing_grace
+FAILED tests/test_227_hosted_shadow_execution.py::test_scaled_hosted_deadline_is_failure_with_evidence
+===== 4 failed, 8306 passed, 58 skipped, 26 warnings in 1596.22s (0:26:36) =====
+```
+
+Actual bounded-runner receipt:
+
+```json
+{"base_commit": "c6fdac7eb30995c55262b423c1085e97c5894cb1", "command": ["uv", "run", "pytest", "-q"], "duration_seconds": 1597.613725703035, "ended_at": "2026-10-04T21:16:14.707220+00:00", "exit_code": 1, "final_worktree_status": "", "log_sha256": "a382b79d90e5bbdc53680d8255972609c3c89add2de0a18a564363a4a6cefb82", "source_commit": "8e2b9b73c9392ecc51294547eb592e24c35ca8f6", "source_tree": "e01001dac2e55c68004ae7906422e2a7c982bbaf", "started_at": "2026-10-04T20:49:37.093397+00:00", "timed_out": false, "timeout_seconds": 2700}
+```
+
+The unchanged tests conflict with the separately approved timeout policy:
+`test_184_declared_release_headroom.py` observed `2700 == 1800` and actual
+heartbeat 2760 versus expected 1860; `test_227_hosted_shadow_execution.py` requires
+one active `test: 1800` line. The linked-worktree guard in
+`test_121_manifest_is_not_a_fixture.py` expects 1800 and also unconditionally
+adds a duplicate D-062 verification block to its expected manifest when the
+comparison base already contains that block. A read-only diagnostic retained
+that exact expected/candidate diff; the candidate preserves one original block.
+These three test modules are outside the declared Writes. No assertion, check,
+ref or worktree topology was changed to evade the failures, and this unchanged
+failed gate was not rerun. The five-minute authorized attempt-archive question
+ferry received no answer; policy prerequisite or explicit scope amendment remains
+a blocking operator decision.
+
+The exact output/hygiene command completed both before and after the native gate:
+
+```text
+ergane check output . --base-ref c6fdac7eb30995c55262b423c1085e97c5894cb1 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 53360
+limit_bytes: 98304
+```
+
+Full logs, receipts, diagnostic and disposable histories remain outside the patch
+at `/home/admin/code/ergane/.factory/transcripts/236-planning-protects-landings-at-pinned-base/us1/attempt-1/recovery-2700-20261004T204543Z`. The earlier exit124 at 1800 seconds remains retained above.
+A final exact output recheck follows this evidence-only commit and is retained in
+that archive. The builder gate is **FAIL**. Independent `diff_check,gates,judge`
+pipeline execution, independent Kimi PASS, protected head/merge-group/push receipts,
+genuine per-story attestation and complete cost/retry/timing history remain pending
+with their actual owners. No full-gate PASS, acceptance, speed benefit, hosted
+admission, activation, pilot or release credit is claimed.
