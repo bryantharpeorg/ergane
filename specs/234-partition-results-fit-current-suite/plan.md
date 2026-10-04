@@ -77,6 +77,106 @@ the exact accepted base, paused empty producing floor and supported worker
 before dispatch. Use the current Full/Sol/Kimi routes and a distinct finite
 story-specific Sol allowance through the existing procedure.
 
+## Supported debugger recovery after hosted failure
+
+The prior run is terminal KILLED; no acceptance was granted. Preserve
+all failed attempts and their timings. The exact final archived source is
+`f3b267c47a72899128a9fb013a0e54c682900b4e` on prior accepted base `1967c78df2934ba21e2b5b9e652dceafbfb33728`.
+Local and remote branch `codex/archive-234-us1-f3b267c47a72` preserve it.
+Source and every native verification table are proven in `/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/terminal-source-history-proof.json`.
+Restore only this story's three declared Writes from that archived source
+into the fresh accepted worktree; do not restore historical planning files.
+The standing failed-implementer recovery grant selects the existing
+debugger persona (GPT-6.1 Sol, dedicated subscription), with the original
+finite story allowance and all ordinary gates and Kimi judgment retained.
+
+**Trap — a passing first case does not mean the hanging case started.**
+PR #777, source `3fda3581e504b778b708dacb5f4a4a9643f5fc0c`, failed required
+GitHub run `37165576595`, job `111327670362`, attempt 1. The tested checkout
+was `bc85c480d3a4a739618ae46bb0a1a5e569954406`. The complete hosted suite
+reported 1 failed, 8230 passed, 76 skipped in 2738.27 seconds. The exact
+failure is:
+
+```text
+tests/test_234_partition_result_capacity.py:436
+test_large_failed_and_interrupted_results_stay_fail_closed
+interrupted_result["outcomes"]["test_generated_capacity.py::test_interrupted_control"]["setup"]
+KeyError: 'test_generated_capacity.py::test_interrupted_control'
+```
+
+Earlier assertions in this control passed: both results exceeded the old
+1 MiB ceiling; the real failed child retained its failure, the interrupted
+child retained timeout/observed exit 124 and incomplete status, and raw
+hashes and absence of complete seals were preserved. The failure must be
+repaired without removing or weakening these assertions or the intended
+hanging-node setup assertion.
+
+The returned `_interrupted_suite` appends the hanging node after 6000 cheap
+passing tests. `_run_non_success` passes the same path to `--ready-file`
+and `--arm-timeout-on`, then arms a 5-second timeout. The unchanged hook in
+`scripts/ci_evidence/pytest_record.py` touches its ready marker after the
+FIRST passing call event is fsynced. That marker does not prove that the
+last node has reached setup. Check these symbols against the fresh tree.
+
+Leading hypothesis: on the hosted runner the deadline expires before the
+last case starts. Distinguish it from missing/reordered collection and from
+lost phase writes after entry. First obtain a bounded focused reproduction
+using the real recorder/worker and retained raw evidence. A deliberately
+slowed prefix can discriminate early arming without needing an entire
+repository suite. Then use fixture-owned synchronization tied to the intended
+control reaching its execution boundary, with a bounded safety deadline.
+Use existing recorder synchronization inputs; recorder and hook production
+paths remain outside this story's Writes. Increasing an arbitrary sleep or
+removing the expected setup record does not resolve the demonstrated race.
+
+Keep the scalable evidence genuine and above the required existing limits.
+Prove collection includes the intended node, setup is durably present before
+interruption, actual non-success exit and incomplete/unsealed state survive,
+raw hashes still match, and the real aggregator refuses the result. Include
+a bounded slow-prefix regression in the existing new test module so runner
+throughput no longer determines whether the intended control is exercised.
+Re-use suitable existing fixtures without changing older test modules.
+
+**Trap — rerunning an unchanged suite is not a repair.** Attempt 2 could not
+read GitHub logs (`gh` lacked authentication), reran the unchanged complete
+local suite for 1528.88 seconds, and returned only two evidence lines. Both
+the publisher and test file were byte-identical to the hosted-failed source.
+The exact failure above and the local receipts below are provided directly;
+do not depend on external CLI authentication or change credentials. Resolve
+the focused reproduction before the required complete handoff gate. Preserve
+the normal declared handoff gate and independent native/Kimi/protected gates.
+
+**Trap — source history and claimed bytes are different facts.** Restore only
+the final archived factory return identified after stop/salvage, on the fresh
+accepted base. Preserve the old failure and test receipts as history; do not
+claim an earlier pass qualifies a revised source. The original artifact's
+oversized-input claim of 67,108,865 bytes is inaccurate: its six-byte JSON
+escape construction plus framing writes 402,653,203 bytes. Correct the factual
+measurement in the allowed artifact, or report the actual new construction
+if this same-scope test changes. Do not disguise it as a consumer-bound change.
+
+All existing scope remains fixed: one story, six scenarios, eight tasks;
+only the publisher ceiling changes from 1 MiB to 8 MiB; unchanged wire schema,
+identity checks, consumer bounds, original tests, 96 KiB judged-input limit,
+complete gates, independent Kimi judgment, protected delivery and attestation.
+The three Writes remain `scripts/ci_evidence/run_partition.py`,
+`tests/test_234_partition_result_capacity.py`, and this story's
+`artifacts/us1-evidence.md`. The separate Stage A SIGTERM failure remains an
+independent qualification hold; this repair must not be claimed to explain it.
+
+Local evidence, under
+`/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/`:
+
+- `head-failure-required-proof.json` and `head-failure-extract.json`.
+- `hosted-interruption-diagnosis-01.json` (ranked hypotheses, not a proved cause).
+- `attempt2-uncorrected-return/proof.json` and saved source/patch.
+- `attempt2-tool-observations.jsonl` (sanitized execution receipts).
+
+Recalled lessons are indexed in this recovery's
+`recall-before-refinement.json`: inspect actual assertion failures despite
+timeout labels; independently test the preserved evidence contracts; use
+fixture-owned paths without deleting unrelated shared-host state.
+
 ## Refinement Record
 
 ```yaml

@@ -1407,7 +1407,7 @@
       "tasks": 8,
       "trio_sha256": {
         "spec.md": "c8d526f90566de25a2c5deaefb7f263028a6a5d95ad780818874015066570816",
-        "plan.md": "15e4710b29c4e2104cd3d1558ca6efe7842790c4461daf3d1d59b3db26a1d0c0",
+        "plan.md": "57c2142a96bce1e58b43535c7b7c2fa3886fb672e36f542b0c04e79e0d2cb3f0",
         "tasks.md": "3f4872af0436c5fc211127941cdbb5fd57efb9bb68cf5d4c5dc08866e9b41c2b"
       },
       "schedules": {
@@ -7997,6 +7997,21 @@
         "233"
       ],
       "original44_criteria_and_tasks_preserved": true
+    },
+    "234_hosted_readiness_debugger_recovery": {
+      "recorded_at": "2026-10-04T02:23:16.243237+00:00",
+      "authority": "standing_failed_implementer_debugger_closer_escalation",
+      "terminal_seed": "f3b267c47a72899128a9fb013a0e54c682900b4e",
+      "terminal_source_and_history": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/terminal-source-history-proof.json",
+      "archived_failed_run": "01a10422-dad7-73b0-80ab-63d32d2a3149",
+      "hosted_failure_run": 37165576595,
+      "same_criteria_tasks_writes_and_gates": true,
+      "existing_persona": "debugger",
+      "existing_model": "gpt-6.1-sol",
+      "new_registry_or_scope_change": false,
+      "accepted_stories_unchanged": 40,
+      "protected_planning_required_before_dispatch": true,
+      "operator_review": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/planning-review.json"
     }
   },
   "proposal": {
