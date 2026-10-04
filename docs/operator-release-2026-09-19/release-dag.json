@@ -9,7 +9,7 @@
     "operator_report_sha256": "25cecf130dccc57742d3e2432ea1894020199b7918eb77374235cd5a81b66f7f",
     "validation": "220 passes actual validation. All 12 keyed node/dependency graphs and the other 11 trios are unchanged. Eleven validators pass; 219 retains nine stale-anchor refusals reproduced identically on the accepted baseline, held for its separate post-US3 planning reconciliation. Historical admission evidence below is not a fresh all-spec PASS. Structural checks are not semantic, readiness or protected-landing approval."
   },
-  "planning_status": "STAGE_B_234_PROVEN_PENDING_ATTESTATION_ADOPTION",
+  "planning_status": "233_S6_EVIDENCE_STAGING_CLARIFICATION_APPROVED_PENDING_PROTECTED_ADMISSION",
   "admission": {
     "approved_at": "2026-10-03T21:04:44.557721+00:00",
     "selected_specs": 18,
@@ -1474,8 +1474,8 @@
       "scenarios": 6,
       "tasks": 9,
       "trio_sha256": {
-        "spec.md": "aa9efcf80194925b9bd14079b527a11b1362f1eccca5929f18447b73bb9776d8",
-        "plan.md": "a23da020cf0e8ec065ad25e49e1fb0681405b80087877d8c18caefa5a84080bf",
+        "spec.md": "12e766fd30a17edf62bc38a8eb8f726270f86c04eaffae733196ce89337b09aa",
+        "plan.md": "ca62e721bdcc73cfdfc1cf5b65f1fa2676980eb1ab8da0db104680802df4a0f4",
         "tasks.md": "b7dcd0595ac0246221e14679024da11f33e12e377c31c93e92d8bae59e427119"
       },
       "schedules": {
@@ -8302,6 +8302,31 @@
       "original_allowance_reused_without_reset": true,
       "accepted_stories_unchanged": 41,
       "operator_report": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/planning-review.json"
+    },
+    "233_s6_evidence_staging_proposal": {
+      "prepared_at": "2026-10-04T15:30:17.686935+00:00",
+      "approval_required": true,
+      "source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/scoring-cycle-recovery-01/proposal.json",
+      "original_trio_sha256": {
+        "spec.md": "aa9efcf80194925b9bd14079b527a11b1362f1eccca5929f18447b73bb9776d8",
+        "plan.md": "a23da020cf0e8ec065ad25e49e1fb0681405b80087877d8c18caefa5a84080bf",
+        "tasks.md": "b7dcd0595ac0246221e14679024da11f33e12e377c31c93e92d8bae59e427119"
+      },
+      "original_rejected_run": "01a1071d-98f0-74ae-8d81-695d54c25702",
+      "native_row": 30,
+      "only_criteria_change": "233-US1 scenario6 evidence-stage wording; final acceptance requirements retained.",
+      "no_acceptance_or_activation_credit": true
+    },
+    "233_s6_evidence_staging_operator_approval": {
+      "granted_at": "2026-10-04T15:42:56.961534+00:00",
+      "source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/scoring-cycle-recovery-01/approval.json",
+      "source_sha256": "abdb5e0e1c06e0dab9285d534b163abb0db96e77e4dae8e6559c8d2a7289b498",
+      "approved_patch_sha256": "2b56499dedf2b98fa9ed7bb7ec40b9e7e338cc4223604e69e24da6eb9d9c6de3",
+      "only_criteria_change": "233-US1 S6 evidence-stage wording; all final gates and attestation retained.",
+      "original_Sol_used": 2,
+      "original_Sol_limit": 3,
+      "no_timeout_change": true,
+      "no_acceptance_credit": true
     }
   },
   "proposal": {

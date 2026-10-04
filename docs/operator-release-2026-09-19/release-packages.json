@@ -374,8 +374,8 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "STAGE_B_234_PROVEN_PENDING_ATTESTATION_ADOPTION",
-  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/attestation-review.json",
+  "refinement_status": "233_S6_EVIDENCE_STAGING_CLARIFICATION_APPROVED_PENDING_PROTECTED_ADMISSION",
+  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/scoring-cycle-recovery-01/proposal.json",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
     "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
@@ -1085,6 +1085,17 @@
       "original_allowance_reused_without_reset": true,
       "accepted_stories_unchanged": 41,
       "operator_report": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/planning-review.json"
+    },
+    "233_s6_evidence_staging_operator_approval": {
+      "granted_at": "2026-10-04T15:42:56.961534+00:00",
+      "source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/scoring-cycle-recovery-01/approval.json",
+      "source_sha256": "abdb5e0e1c06e0dab9285d534b163abb0db96e77e4dae8e6559c8d2a7289b498",
+      "approved_patch_sha256": "2b56499dedf2b98fa9ed7bb7ec40b9e7e338cc4223604e69e24da6eb9d9c6de3",
+      "only_criteria_change": "233-US1 S6 evidence-stage wording; all final gates and attestation retained.",
+      "original_Sol_used": 2,
+      "original_Sol_limit": 3,
+      "no_timeout_change": true,
+      "no_acceptance_credit": true
     }
   }
 }

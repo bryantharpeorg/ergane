@@ -195,6 +195,26 @@ outcomes outside the patch and archive the actual tool result while available;
 do not substitute prose for a missing completion or repeat a full gate just
 to manufacture evidence. Keep every failed development outcome.
 
+
+**Trap — judge and delivery evidence have a causal order.** Recovery run
+`01a1071d-98f0-74ae-8d81-695d54c25702` returned source
+`de6bf9ea7f58dc60b75b70b1cbc991c855040798`. Its actual native full gate passed
+8284 tests with57 skips in1767.12s, actual gate1770.3417016979656s, within the
+unchanged1800-second bound. Kimi row30 passed S1–S5 and returned RETRY only for
+S6 because its old When clause demanded the judge's own result and later
+protected head/merge-group/push checks before the factory could open a PR.
+The retry independently identified the same causal conflict. Preserve that
+rejection, both attempts, all earlier history and the original separate233
+Sol allowance without reset. The reviewed proposal clarifies only S6's evidence
+stage: return truthful available source/stage/builder evidence; the Factory and
+Operator later retain actual native/Kimi and every protected-delivery receipt
+before genuine attestation and acceptance. Never manufacture a future PASS,
+substitute old-run receipts, waive a gate, answer an Operator question, or use
+this clarification to activate a workflow. Recover only the previously reviewed
+production/test Writes from this exact retained return into a fresh accepted
+worktree; preserve the current admitted trio. No implementation repair, test
+selection, native timeout, worker ceiling or judge-route change is proposed.
+
 ## Refinement Record
 
 ```yaml
