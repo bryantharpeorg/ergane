@@ -5,6 +5,8 @@
 Base: `c92f3cc3d2100e9cbc46bb82d3eef85344d1c492`. Restored only the three
 declared Writes from the final archived return
 `f3b267c47a72899128a9fb013a0e54c682900b4e`; historical planning was not restored.
+The plan's `_build_result` citation was resolved by symbol at
+`scripts/ci_evidence/run_partition.py:738` (line hint 731 had moved).
 Current publisher SHA-256:
 `44491cc5a027937096bc5ad51839d829d18d4c86d1bcf6672fba08f060241717`.
 Current regression module SHA-256:
@@ -88,7 +90,41 @@ publisher's byte contract, not acceptance as a valid evidence document.
 
 ### Complete local handoff
 
-Complete declared gate and final output preflight pending.
+Gate source: `9126958207a2bc39bfe824fd135310a8ac96f51b` (publisher and
+regression hashes above). Command: `uv run pytest -q`; process exit 0.
+Started 2026-10-04 02:54:28 UTC; returned 03:19:56 UTC. Actual summary:
+
+```text
+8250 passed, 58 skipped, 26 warnings in 1527.28s (0:25:27)
+```
+
+All six new controls passed in the complete run, including the original
+large hanging-node setup assertion and the new bounded slow-prefix control.
+The older execution and aggregate modules were preserved byte for byte.
+
+Exact preflight command, unchanged for every measurement:
+
+```sh
+ergane check output . --base-ref c92f3cc3d2100e9cbc46bb82d3eef85344d1c492 --write-scope worktree --diff-size-limit 98304
+```
+
+Before the complete gate, process exit 0:
+
+```text
+output: PASS
+has_diff: yes
+patch_bytes: 36082
+limit_bytes: 98304
+```
+
+Final output preflight after the complete gate, process exit 0:
+
+```text
+output: PASS
+has_diff: yes
+patch_bytes: 37382
+limit_bytes: 98304
+```
 
 Large JSON, raw streams and complete logs are kept in ignored fixture-owned
 paths outside this patch.
@@ -100,6 +136,10 @@ pilot approval and make no delivery-time claim. The separate Stage A SIGTERM
 qualification hold remains independent and unexplained by this repair.
 
 ## Archived return (history only; does not qualify the revised source)
+
+The prior run was terminal KILLED and received no acceptance. Attempt 2
+reran the unchanged publisher and regression module; its timings below are
+preserved as historical receipts, not qualification of this repaired source.
 
 - Source: worktree branch `factory/234-partition-results-fit-current-suite/us1`, base `1967c78df2934ba21e2b5b9e652dceafbfb33728`.
 - Repair: `scripts/ci_evidence/run_partition.py` changes only `MAX_RESULT_BYTES` from `1048576` to `8388608`.
