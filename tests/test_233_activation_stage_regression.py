@@ -121,6 +121,7 @@ def _active_workflow_policy(workflow: dict[str, Any]) -> None:
     )
     preflight = _step(test, "preflight")["run"]
     assert "skipped|cancelled|missing|failure" in preflight, "dependency failures cannot be masked"
+    assert 'skipped|cancelled|missing|failure) echo "required dependency was $state"; exit 1 ;;' in preflight, "dependency failures cannot be masked"
     aggregate = _step(test, "aggregate")
     assert aggregate.get("continue-on-error") is not True, "exit masking is prohibited"
     assert aggregate["run"].endswith("--output .activation/aggregate.json"), "aggregate command"
@@ -452,7 +453,7 @@ def test_pinned_serial_bytes_and_excluded_ceilings_remain_exact() -> None:
         ("missing-evidence", lambda value: _job(value, "test")["steps"].remove(_step(_job(value, "test"), "upload-serial")), "mandatory serial evidence upload is missing"),
         ("five-workers", lambda value: _job(value, "worker")["strategy"].update({"matrix": {"partition": [0, 1, 2, 3, 4]}, "max-parallel": 5}), "worker envelope must be exactly four non-overlapping workers"),
         ("nested-fanout", lambda value: _step(_job(value, "worker"), "test").update({"run": _step(_job(value, "worker"), "test")["run"] + " -n 4"}), "worker command must remain a single partition execution"),
-        ("dependency-failure", lambda value: _step(_job(value, "test"), "preflight").update({"run": _step(_job(value, "test"), "preflight")["run"].replace("skipped|cancelled|missing|failure", "skipped|cancelled|missing")}), "dependency failures cannot be masked"),
+        ("dependency-failure", lambda value: _step(_job(value, "test"), "preflight").update({"run": _step(_job(value, "test"), "preflight")["run"].replace("exit 1", "exit 0")}), "dependency failures cannot be masked"),
         ("serial-deadline", lambda value: _step(_job(value, "test"), "serial").update({"run": _step(_job(value, "test"), "serial")["run"].replace("--timeout-seconds 3300", "--timeout-seconds 1800")}), "protected serial recorder deadline must be 3300"),
         ("worker-deadline", lambda value: _step(_job(value, "worker"), "test").update({"run": _step(_job(value, "worker"), "test")["run"].replace("--timeout-seconds 1800", "--timeout-seconds 1900")}), "active worker deadline must remain 1800"),
         ("trigger-drift", lambda value: value[True].pop("merge_group"), "active event triggers"),
@@ -473,6 +474,24 @@ def test_active_protection_mutations_reach_owner_diagnostics(
     controlled = copy.deepcopy(controlled)
     edit(controlled)
     with pytest.raises(AssertionError, match=re.escape(message)):
+        _active_workflow_policy(controlled)
+
+
+def test_actual_preflight_refuses_each_failed_dependency(activation_stage: ActivationStage) -> None:
+    workflow = _load_yaml(activation_stage.activated / prepare_activation.WORKFLOW_PATH)
+    _active_workflow_policy(workflow)
+    preflight = _step(_job(workflow, "test"), "preflight")["run"]
+    for collect, worker in (("success", "success"), ("failure", "success"), ("success", "failure")):
+        rendered = preflight.replace("${{ needs.collect.result }}", collect).replace("${{ needs.worker.result }}", worker)
+        process = subprocess.run(["bash", "-c", rendered], capture_output=True, text=True, check=False)
+        assert process.returncode == (0 if collect == worker == "success" else 1), process.stdout + process.stderr
+        if "failure" in (collect, worker):
+            assert "required dependency was failure" in process.stdout
+            masked = subprocess.run(["bash", "-c", rendered.replace("exit 1", "exit 0")], capture_output=True, text=True, check=False)
+            assert masked.returncode == 0, masked.stdout + masked.stderr
+    controlled = copy.deepcopy(workflow)
+    _step(_job(controlled, "test"), "preflight")["run"] = preflight.replace("exit 1", "exit 0")
+    with pytest.raises(AssertionError, match="dependency failures cannot be masked"):
         _active_workflow_policy(controlled)
 
 
