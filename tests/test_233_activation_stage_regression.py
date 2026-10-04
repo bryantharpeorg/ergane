@@ -429,7 +429,7 @@ def test_current_checkout_is_checked_on_its_actual_stage() -> None:
 def test_pinned_serial_bytes_and_excluded_ceilings_remain_exact() -> None:
     assert prepare_activation._sha256_file(SERIAL_WORKFLOW) == SERIAL_WORKFLOW_SHA256
     reviewed = subprocess.run(
-        ["git", "show", "19e19f9488f78cb66c5bdc4e46033da04f4ff4e3:.github/workflows/test.yml"],
+        ["git", "show", "3f0bc0583864ae4c8b969a17586a82bb02de2baf:.github/workflows/test.yml"],
         cwd=REPO_ROOT, capture_output=True, check=False,
     )
     assert reviewed.returncode == 0, reviewed.stderr
