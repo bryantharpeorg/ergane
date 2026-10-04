@@ -141,6 +141,64 @@ available. This draft's validator execution will be recorded separately.
 Neither this review nor a fixture replay observes implementer compliance or
 executes a client trial, factory attempt or protected admission.
 
+## Same-scope debugger recovery after independent review failure
+
+The first GLM attempt disconnected before producing a diff. The second committed
+`437307191e7df198de21882a34d74979ffffea8d` and passed all 119 focused tests, but
+independent real Git controls reproduced three fail-open cases. It was stopped
+through the supported control, with no implementation acceptance. The exact
+terminal seed is `cb26f0690a61f38dc97a5edd92f9541a48b0998e`, tree `02dc74b3519259364255699f5a9256b04e7e4f9c`, on base
+`ff546bc5d22d4ea0676601881498fc69d01715b4`. Local and remote `refs/heads/archive/factory/236-planning-protects-landings-at-pinned-base/us1/cb26f0690a61` retain that seed. All 31
+native rows, the original 30-row history and both transcripts are preserved in
+`/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/terminal-source-history-proof.json`.
+
+Restore only this story's five declared implementation Writes from that seed
+into the fresh factory worktree; retain the admitted planning files. The standing
+recovery grant selects the existing GPT-6.1 Sol debugger on its dedicated
+subscription, using this story's existing allowance (zero of three used).
+Never reset it or borrow 233's allowance (two of three used).
+
+**Trap — validating a SHA does not validate the landing reader's resolution.**
+The current preflight checks the object SHA, `refs/heads/<SHA>` and
+`refs/remotes/origin/<SHA>`, but the unchanged supported reader first resolves
+`origin/<SHA>`. In complete disposable Git histories, either
+`refs/heads/origin/<SHA>` or `refs/tags/origin/<SHA>` redirected that resolution
+to an earlier commit with no US1 landing. The guard then permitted a committed
+change to the genuinely landed US1 fingerprint. Prove that the actual supported
+reader resolves to the exact event base for every accepted input; otherwise
+refuse the ambiguous baseline. Keep the shared reader and its grammars unchanged.
+
+**Trap — unreadable existing content is not an absent new spec.** In a complete
+history with an observed US1 landing, removing the base spec's loose blob left
+the commit ancestry readable. `_read_git_text` returned None and the guard skipped
+protection, permitting a landed fingerprint change. Distinguish a truly absent
+base path from an existing but unreadable base spec, and refuse unavailable
+baseline evidence through the named planning check. Preserve legitimate new-trio
+admission and the unchanged literal full fallback.
+
+**Trap — a dirty file does not change Git HEAD.** The mixed-spec positive in the
+returned test file edits the unlanded story before calling a guard that reads
+HEAD, without committing that edit. Independently commit the candidate, prove
+its unlanded fingerprint actually differs and its landed fingerprint does not,
+then exercise the real boundary. Keep independent expected landing facts, the
+shared-requirement negative and all original 229/230/landing assertions.
+
+The executable independent control and its real outcomes are retained at
+`/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/escape-hatch-01/review_236_exact_resolution.py` and
+`/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/escape-hatch-01/review236-source437307-controls-01.json`.
+Five controls passed and three failed. Reproduce and repair those failures with
+new regressions before running the unchanged complete handoff gate. Correct the
+allowed builder evidence to report these failures truthfully and bind revised
+checks to their actual source. Native/Kimi/hosted/attestation results remain
+pending until their actual owners produce them.
+
+Scope is unchanged: US1, six scenarios, eight tasks, the original five Writes,
+existing reader, native timeout 1800, all declared gates and independent Kimi.
+The approved delivery exception retains actual full PR speculative-merge proof
+for production code and truthful omitted/cancelled duplicate statuses. No model,
+credential, runtime policy, accepted story, activation, pilot or release change
+is granted by this refinement.
+
 ## Refinement Record
 
 ```yaml

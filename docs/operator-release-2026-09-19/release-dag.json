@@ -1465,7 +1465,7 @@
       "tasks": 8,
       "trio_sha256": {
         "spec.md": "ffca9e4112fb8e056920bd96b28225a16be2bc3bfb059f42ee25d1ad9840c226",
-        "plan.md": "b4b6e52e5af5386408bceecc5a9dfd21b34d9ca696c483a8d3723e1646a5572e",
+        "plan.md": "04e943139f644953d495e08b470efdbcc26dfbff338ca503383613bdbda5089c",
         "tasks.md": "dc77f06147399c448e5d3503d9e9f782ad7fcaffafaf7afec40912e81e6c7562"
       },
       "schedules": {
@@ -8534,6 +8534,19 @@
         "235"
       ],
       "original46_trios_and_identities_preserved": true
+    },
+    "236_same_scope_debugger_recovery": {
+      "recorded_at": "2026-10-04T18:57:05.726626+00:00",
+      "terminal_source": "cb26f0690a61f38dc97a5edd92f9541a48b0998e",
+      "terminal_proof": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/terminal-source-history-proof.json",
+      "independent_failure": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/escape-hatch-01/review236-source437307-controls-01.json",
+      "same_scope_criteria_tasks_writes_and_gates": true,
+      "persona": "debugger",
+      "model": "gpt-6.1-sol",
+      "Sol_limit": 3,
+      "Sol_used": 0,
+      "original233_used": 2,
+      "accepted_stories_unchanged": 41
     }
   },
   "proposal": {

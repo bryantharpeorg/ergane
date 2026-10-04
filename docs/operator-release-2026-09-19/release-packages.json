@@ -1115,6 +1115,19 @@
       "original_allowance_reused_without_reset": true,
       "accepted_stories_unchanged": 41,
       "operator_report": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/planning-review.json"
+    },
+    "236_same_scope_debugger_recovery": {
+      "recorded_at": "2026-10-04T18:57:05.726626+00:00",
+      "terminal_source": "cb26f0690a61f38dc97a5edd92f9541a48b0998e",
+      "terminal_proof": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/terminal-source-history-proof.json",
+      "independent_failure": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/escape-hatch-01/review236-source437307-controls-01.json",
+      "same_scope_criteria_tasks_writes_and_gates": true,
+      "persona": "debugger",
+      "model": "gpt-6.1-sol",
+      "Sol_limit": 3,
+      "Sol_used": 0,
+      "original233_used": 2,
+      "accepted_stories_unchanged": 41
     }
   }
 }
