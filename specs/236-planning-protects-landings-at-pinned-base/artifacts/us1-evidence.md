@@ -280,3 +280,92 @@ pipeline execution, independent Kimi PASS, protected head/merge-group/push recei
 genuine per-story attestation and complete cost/retry/timing history remain pending
 with their actual owners. No full-gate PASS, acceptance, speed benefit, hosted
 admission, activation, pilot or release credit is claimed.
+
+
+## Completed bounded policy alignment recovery
+
+The operator's answer resolved the preceding three-test scope fork and approved
+its exact patch on the preserved `4e1cfb1` worktree. Checkpoint
+`d1df92568b3c8413ef6a3f564a8fa2f261ca6b29`, tree
+`936236048be9df9dd2fcf909fcb57706c57c8dc8`, contains that alignment in modules
+121, 184 and 227. The four feature-file hashes listed above remain fixed to
+`f0d0c62`; D-065, every earlier decision, the original 229/230/landing tests,
+the shared landing reader, workflow and standards remain preserved. The manifest
+still differs from the frozen base solely by `timeouts.test: 1800` to `2700`.
+The production loaders returned gate `uv run pytest -q`, basis 2700, heartbeat
+allowance 2760, pipeline `[diff_check, gates, judge]` and refusal 98304.
+
+Completed focused command, including every test in the three aligned modules:
+
+```text
+uv run pytest -q tests/test_121_manifest_is_not_a_fixture.py tests/test_184_declared_release_headroom.py tests/test_227_hosted_shadow_execution.py tests/test_236_planning_landings_use_pinned_base.py tests/test_229_planning_only_ci.py tests/test_230_required_ci_evidence.py tests/test_landed.py
+================= 205 passed, 2 warnings in 193.34s (0:03:13) ==================
+```
+
+Preserved failures and corrections used the same committed source. The initial
+focused run placed disk-backed temporary files inside the checkout; nested
+pytest discovered the parent configuration, so four hosted-shadow controls
+failed. A mount-bootstrap invocation then refused `/dev/null` before collection.
+The corrected focused invocation passed all 205 cases. Its emitted rendered
+PR/merge-group/push reports contain six planning passes and twelve named planning
+refusals, including branch/tag aliases and an unreadable base blob. Report bundle
+SHA-256: `b8671c10227bc39710dd458c904bf73caed2eec5ceb298ff9fe675a373c1187e`.
+
+The first complete current gate finished with 13 failures, 8297 passes and 58
+skips. Its archive-named scratch mount produced long transcript/socket paths,
+operator-home-prefix refusals and a changed nested collection node ID. All 13
+failed node IDs and their error traces remain in the raw archive. Tail-only
+progress updates missed those earlier failures; this completed receipt corrects
+them. Binding fresh owned disk storage at `/tmp` inside Bubblewrap, with
+`TMPDIR=/tmp`, made all 13 diagnostic controls pass without a source or assertion
+change. The outer host `/tmp` and retained earlier histories were untouched.
+This diagnosed configuration correction preceded the complete rerun.
+
+Copied terminal outcomes, in execution order:
+
+```text
+focused: ============ 4 failed, 201 passed, 2 warnings in 186.74s (0:03:06) =============
+focused-mounted: PermissionError: [Errno 13] Permission denied: '/dev/null'
+focused-private: ================= 205 passed, 2 warnings in 193.34s (0:03:13) ==================
+full-gate: ==== 13 failed, 8297 passed, 58 skipped, 25 warnings in 2219.00s (0:36:58) =====
+diagnosed-controls: ============================== 13 passed in 3.78s ==============================
+full-gate-standard: ========== 8310 passed, 58 skipped, 25 warnings in 2170.35s (0:36:10) ==========
+```
+
+Raw logs and exact argv/started/ended/duration/exit receipts for every row remain
+in `$ATTEMPT_ARCHIVE/policy-alignment`, with durable copies in this worktree's
+ignored `.factory-tmp/policy-alignment/receipt-backup`. The initial failed full
+gate and completed full rerun receipts are copied here:
+
+```json
+{"base_commit": "c6fdac7eb30995c55262b423c1085e97c5894cb1", "command": ["uv", "run", "pytest", "-q"], "duration_seconds": 2220.390003838984, "ended_at": "2026-10-04T22:16:14.944357+00:00", "exit_code": 1, "log_sha256": "8a01227e94e1569d5a1415f1151bc8b0ecffd854d7ed69892c7c39af15f9cf2d", "source_commit": "d1df92568b3c8413ef6a3f564a8fa2f261ca6b29", "source_tree": "936236048be9df9dd2fcf909fcb57706c57c8dc8", "started_at": "2026-10-04T21:39:14.555606+00:00", "timed_out": false, "timeout_seconds": 2700}
+{"base_commit": "c6fdac7eb30995c55262b423c1085e97c5894cb1", "command": ["uv", "run", "pytest", "-q"], "duration_seconds": 2171.720430460002, "ended_at": "2026-10-04T22:55:46.954859+00:00", "exit_code": 0, "log_sha256": "484b18548f398ac2a68c16b9d8eba51b143dd6d89eb43e73445ea24fb64a78fe", "source_commit": "d1df92568b3c8413ef6a3f564a8fa2f261ca6b29", "source_tree": "936236048be9df9dd2fcf909fcb57706c57c8dc8", "started_at": "2026-10-04T22:19:35.234237+00:00", "timed_out": false, "timeout_seconds": 2700}
+```
+
+The actual complete declared builder command was literal, unfiltered
+`uv run pytest -q`, with the approved 2700-second bound and Bubblewrap/private
+disk-backed temporary storage. It exited 0; the recorded worktree status was
+clean both before and after. Source-binding and environment-diagnosis JSON,
+failed node IDs, rendered reports and raw logs are retained alongside the receipts.
+The prior 1800-second exit124 and previous four-failure full gate remain visible
+above. The module 227 timeout-child control passed; this supplies no resolution
+or replacement receipt for the separate historical Stage A SIGTERM failure.
+
+The exact frozen-base output/hygiene command ran before both current complete
+commands and after the completed rerun:
+
+```text
+ergane check output . --base-ref c6fdac7eb30995c55262b423c1085e97c5894cb1 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 66128
+limit_bytes: 98304
+```
+
+This append is the only subsequent tracked change to the tested checkpoint.
+A final exact output recheck follows its commit; that actual receipt is retained
+in the archive and durable mirror. Builder checks are complete. Independent
+native `diff_check,gates,judge`/Kimi, actual full hosted PR speculative-merge proof,
+protected head/merge-group/push receipts, genuine per-story attestation and
+complete owner-held cost/retry/timing history remain pending. No acceptance,
+speed benefit, activation, pilot, release, promotion or publication is claimed.
