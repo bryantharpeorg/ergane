@@ -756,6 +756,21 @@
       "protected_push_attempt": 2,
       "prior_failed_push_proof": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/push-US3-attempt1-failure-required-proof.json",
       "final_metadata_review": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-final-review.json"
+    },
+    "234_hosted_readiness_debugger_recovery": {
+      "recorded_at": "2026-10-04T02:23:16.243237+00:00",
+      "authority": "standing_failed_implementer_debugger_closer_escalation",
+      "terminal_seed": "f3b267c47a72899128a9fb013a0e54c682900b4e",
+      "terminal_source_and_history": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/terminal-source-history-proof.json",
+      "archived_failed_run": "01a10422-dad7-73b0-80ab-63d32d2a3149",
+      "hosted_failure_run": 37165576595,
+      "same_criteria_tasks_writes_and_gates": true,
+      "existing_persona": "debugger",
+      "existing_model": "gpt-6.1-sol",
+      "new_registry_or_scope_change": false,
+      "accepted_stories_unchanged": 40,
+      "protected_planning_required_before_dispatch": true,
+      "operator_review": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/planning-review.json"
     }
   }
 }
