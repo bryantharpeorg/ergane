@@ -1,11 +1,11 @@
 {
   "release": "0.7",
   "selection_status": "approved",
-  "approved_at": "2026-10-03T21:04:44.557721+00:00",
-  "feature_areas": 18,
-  "stories": 46,
+  "approved_at": "2026-10-04T16:53:04.597802+00:00",
+  "feature_areas": 19,
+  "stories": 47,
   "accepted_stories": 41,
-  "remaining_stories": 5,
+  "remaining_stories": 6,
   "scope_history": [
     {
       "specs": 27,
@@ -144,6 +144,13 @@
       "status": "approved",
       "approved_at": "2026-10-03T21:04:44.557721+00:00",
       "reason": "Stage B approved234 and233 corrections; prior original and selected scope preserved."
+    },
+    {
+      "specs": 19,
+      "stories": 47,
+      "status": "approved",
+      "approved_at": "2026-10-04T16:53:04.597802+00:00",
+      "reason": "User approved236 pinned-base landed-protection correction; all original46 stories preserved."
     }
   ],
   "packages": [
@@ -226,6 +233,11 @@
       "id": "234",
       "directory": "234-partition-results-fit-current-suite",
       "label": "Corrective \u2014 Current-suite partition evidence capacity"
+    },
+    {
+      "id": "236",
+      "directory": "236-planning-protects-landings-at-pinned-base",
+      "label": "Corrective \u2014 Planning protects landings at the pinned base"
     },
     {
       "id": "233",
@@ -360,12 +372,12 @@
     ]
   },
   "authorization_boundaries": [
-    "Stage B approval: protected delivery of 234 then 233, followed by independent disposable qualification. No activation or pilot authority.",
-    "All prior 44 story identities, 174 scenarios and 266 tasks remain; this admission adds two stories, 12 scenarios and 17 tasks. Accepted40; selected46; remaining6.",
-    "Complete existing gates, independent Kimi, fixed Full/Sol routing and distinct three-reservation story-specific recovery allowances remain required.",
-    "Four outer measurement workers, 14 remaining timed suite slots and 24 combined measured executor-hours; every earlier result and failure is retained.",
-    "Live activation/pilot, test cadence and production recovery policies, broader0.7, promotion, tags and publication require their separate reviews.",
-    "Approved231 remains deferred until actual221 speed; optional232 is outside this selected admission. Final222 remains held for correctness and pilot qualification."
+    "Approved236: use canonical landing facts at the exact complete validated event base; protect every base key and genuinely landed fingerprint, allowing only otherwise valid unlanded refinement. Factory writes the five declared implementation paths.",
+    "Normal protected planning includes the new236 trio, release metadata and corpus literal215->216 only. Preserve all original46 identities and trios,186 scenarios,283 tasks and41 accepted stories; add one story,6 scenarios,8 tasks. This mixed test edit retains the complete hosted route.",
+    "Serial recovery: genuine236 acceptance, normal protected admission of exact approved233 S6, archive all dirty evidence/transcripts before supported terminal reset, safe accepted-worker/history refresh, then233 original remaining Sol reservation; genuine233 acceptance precedes approved235.",
+    "A distinct236 Sol allowance has limit3; never borrow/reset233 original2/3 or234. Keep GLM5.3Full/GPT6.1Sol/Kimi, native full-gate1800, all three protected delivery routes, true per-story attestation and complete timing/cost/retry history.",
+    "Existing14 independent qualification slots and24 combined measured executor-hours, max4 outer workers, remain. All failed runs,30 native history rows and unresolved StageA SIGTERM remain; mandatory236 gates are tracked separately, with no speed credit.",
+    "Live activation/pilot, broader0.7, keep-active, normative changes, promotion, tags and publication remain separately review-gated. Prior approved231/final222 correctness and actual pilot prerequisites remain; optional232 stays outside selection."
   ],
   "prior_selection": {
     "selection_status": "approved",
@@ -374,8 +386,8 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "STAGE_B_234_PROVEN_PENDING_ATTESTATION_ADOPTION",
-  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/attestation-review.json",
+  "refinement_status": "236_APPROVED_PENDING_PROTECTED_PLANNING_ADMISSION",
+  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/approval.json",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
     "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
@@ -452,6 +464,24 @@
       ],
       "refinement_status": "221_IMPLEMENTATION_PROVEN_PENDING_METADATA_PROTECTED_DELIVERY_ACTUAL_SPEED_HOLD",
       "refinement_source": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json"
+    },
+    {
+      "selection_status": "approved",
+      "approved_at": "2026-10-03T21:04:44.557721+00:00",
+      "feature_areas": 18,
+      "stories": 46,
+      "accepted_stories": 41,
+      "remaining_stories": 5,
+      "authorization_boundaries": [
+        "Stage B approval: protected delivery of 234 then 233, followed by independent disposable qualification. No activation or pilot authority.",
+        "All prior 44 story identities, 174 scenarios and 266 tasks remain; this admission adds two stories, 12 scenarios and 17 tasks. Accepted40; selected46; remaining6.",
+        "Complete existing gates, independent Kimi, fixed Full/Sol routing and distinct three-reservation story-specific recovery allowances remain required.",
+        "Four outer measurement workers, 14 remaining timed suite slots and 24 combined measured executor-hours; every earlier result and failure is retained.",
+        "Live activation/pilot, test cadence and production recovery policies, broader0.7, promotion, tags and publication require their separate reviews.",
+        "Approved231 remains deferred until actual221 speed; optional232 is outside this selected admission. Final222 remains held for correctness and pilot qualification."
+      ],
+      "refinement_status": "STAGE_B_234_PROVEN_PENDING_ATTESTATION_ADOPTION",
+      "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/attestation-review.json"
     }
   ],
   "refinement": {
