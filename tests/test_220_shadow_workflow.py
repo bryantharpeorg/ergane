@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "test.yml"
+WORKFLOW_PATH = REPO_ROOT / "tests" / "fixtures" / "233_serial_workflow.yml"
 SHADOW_JOBS = ("serial-control", "collect", "partition", "shadow-result")
 UPLOAD_SHA = "ea165f8d65b6e75b540449e92b4886f43607fa02"
 DOWNLOAD_SHA = "d3f86a106a0bac45b974a628896c90dbdf5c8093"

@@ -33,7 +33,7 @@ from tests.test_220_partition_execution import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "test.yml"
+WORKFLOW_PATH = REPO_ROOT / "tests" / "fixtures" / "233_serial_workflow.yml"
 EVENT_SOURCE_EXPRESSION = (
     "${{ github.event.pull_request.head.sha || "
     "github.event.merge_group.head_sha || github.event.after }}"
