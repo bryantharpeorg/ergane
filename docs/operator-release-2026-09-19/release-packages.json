@@ -1,11 +1,11 @@
 {
   "release": "0.7",
   "selection_status": "approved",
-  "approved_at": "2026-10-03T21:04:44.557721+00:00",
-  "feature_areas": 18,
-  "stories": 46,
+  "approved_at": "2026-10-04T12:38:22.762234+00:00",
+  "feature_areas": 19,
+  "stories": 47,
   "accepted_stories": 41,
-  "remaining_stories": 5,
+  "remaining_stories": 6,
   "scope_history": [
     {
       "specs": 27,
@@ -144,6 +144,13 @@
       "status": "approved",
       "approved_at": "2026-10-03T21:04:44.557721+00:00",
       "reason": "Stage B approved234 and233 corrections; prior original and selected scope preserved."
+    },
+    {
+      "specs": 19,
+      "stories": 47,
+      "status": "approved",
+      "approved_at": "2026-10-04T12:38:22.762234+00:00",
+      "reason": "User approved235 disk-backed sandbox temporary storage; preserve every prior selected story."
     }
   ],
   "packages": [
@@ -231,6 +238,11 @@
       "id": "233",
       "directory": "233-generated-activation-preserves-policy-regression",
       "label": "Corrective \u2014 Generated activation preserves policy regression"
+    },
+    {
+      "id": "235",
+      "directory": "235-sandbox-temporary-files-use-private-disk-storage",
+      "label": "Corrective \u2014 Private disk-backed sandbox temporary storage"
     },
     {
       "id": "222",
@@ -360,12 +372,12 @@
     ]
   },
   "authorization_boundaries": [
-    "Stage B approval: protected delivery of 234 then 233, followed by independent disposable qualification. No activation or pilot authority.",
-    "All prior 44 story identities, 174 scenarios and 266 tasks remain; this admission adds two stories, 12 scenarios and 17 tasks. Accepted40; selected46; remaining6.",
-    "Complete existing gates, independent Kimi, fixed Full/Sol routing and distinct three-reservation story-specific recovery allowances remain required.",
-    "Four outer measurement workers, 14 remaining timed suite slots and 24 combined measured executor-hours; every earlier result and failure is retained.",
-    "Live activation/pilot, test cadence and production recovery policies, broader0.7, promotion, tags and publication require their separate reviews.",
-    "Approved231 remains deferred until actual221 speed; optional232 is outside this selected admission. Final222 remains held for correctness and pilot qualification."
+    "Approved235: private disk-backed /tmp for each Bubblewrap agent attempt and gate, with exact confinement, preserved diagnostics and cleanup after proven process-tree termination. No hot edit of an active worker.",
+    "Delivery order: finish233, then235, then the previously approved bounded disposable qualification. Prior46 identities,186 scenarios,283 tasks and41 accepted stories remain; add one story,6 scenarios,9 tasks.",
+    "Keep complete native and hosted gates, independent Kimi, Full/Sol model routes, native speculative-merge verification, protected delivery and genuine per-story attestation.",
+    "All prior failures and verification history remain.14 timed qualification slots and24 combined measured executor-hours remain; no reset, memory-limit increase or automatic recovery-policy extension.",
+    "Live CI activation/pilot, broader0.7, keep-active, promotion, tags and publication remain separately review-gated. StageA SIGTERM failure remains unresolved; no achieved live-performance claim.",
+    "Approved231 still waits for actual221 speed; optional232 remains outside this selection. Final222 remains held for its correctness and pilot prerequisites."
   ],
   "prior_selection": {
     "selection_status": "approved",
@@ -374,8 +386,8 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "STAGE_B_234_PROVEN_PENDING_ATTESTATION_ADOPTION",
-  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/attestation-review.json",
+  "refinement_status": "235_APPROVED_PENDING_PROTECTED_PLANNING_ADMISSION",
+  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/235/approval.json",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
     "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
@@ -452,6 +464,24 @@
       ],
       "refinement_status": "221_IMPLEMENTATION_PROVEN_PENDING_METADATA_PROTECTED_DELIVERY_ACTUAL_SPEED_HOLD",
       "refinement_source": "/home/admin/ergane-ops/0.7/221-US3-closer-recovery-20261003/US3-attestation-stage-review.json"
+    },
+    {
+      "selection_status": "approved",
+      "approved_at": "2026-10-03T21:04:44.557721+00:00",
+      "feature_areas": 18,
+      "stories": 46,
+      "accepted_stories": 41,
+      "remaining_stories": 5,
+      "authorization_boundaries": [
+        "Stage B approval: protected delivery of 234 then 233, followed by independent disposable qualification. No activation or pilot authority.",
+        "All prior 44 story identities, 174 scenarios and 266 tasks remain; this admission adds two stories, 12 scenarios and 17 tasks. Accepted40; selected46; remaining6.",
+        "Complete existing gates, independent Kimi, fixed Full/Sol routing and distinct three-reservation story-specific recovery allowances remain required.",
+        "Four outer measurement workers, 14 remaining timed suite slots and 24 combined measured executor-hours; every earlier result and failure is retained.",
+        "Live activation/pilot, test cadence and production recovery policies, broader0.7, promotion, tags and publication require their separate reviews.",
+        "Approved231 remains deferred until actual221 speed; optional232 is outside this selected admission. Final222 remains held for correctness and pilot qualification."
+      ],
+      "refinement_status": "STAGE_B_234_PROVEN_PENDING_ATTESTATION_ADOPTION",
+      "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/attestation-review.json"
     }
   ],
   "refinement": {

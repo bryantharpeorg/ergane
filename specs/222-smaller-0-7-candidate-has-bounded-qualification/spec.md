@@ -10,6 +10,7 @@ depends_on_landed:
 - 220-hosted-partitions-prove-complete-execution
 - 234-partition-results-fit-current-suite
 - 233-generated-activation-preserves-policy-regression
+- 235-sandbox-temporary-files-use-private-disk-storage
 ---
 
 # Q-0.7 — Bounded smaller-release qualification
