@@ -4,8 +4,8 @@
   "approved_at": "2026-10-03T21:04:44.557721+00:00",
   "feature_areas": 18,
   "stories": 46,
-  "accepted_stories": 40,
-  "remaining_stories": 6,
+  "accepted_stories": 41,
+  "remaining_stories": 5,
   "scope_history": [
     {
       "specs": 27,
@@ -374,8 +374,8 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "STAGE_B_APPROVED_PENDING_PROTECTED_ADMISSION",
-  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/approval.json",
+  "refinement_status": "STAGE_B_234_PROVEN_PENDING_ATTESTATION_ADOPTION",
+  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/attestation-review.json",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
     "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
@@ -771,6 +771,306 @@
       "accepted_stories_unchanged": 40,
       "protected_planning_required_before_dispatch": true,
       "operator_review": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/planning-review.json"
+    },
+    "234_implementation_attestation": {
+      "prepared_at": "2026-10-04T06:14:33.765314+00:00",
+      "source_commit": "38ce5c5858693526a9c61560781e551b1e6f795c",
+      "protected_implementation_commit": "2596ee5df4c8bf9c10207f40c448ca75c6f82bdd",
+      "implementation_proof": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/implementation-landing-proof.json",
+      "implementation_proof_sha256": "c529fdaa9735f4eb25623d178ecea90e5a33c480d96f35920ed3a568b1dadea3",
+      "native_proof": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/native-verification-proof.json",
+      "prior_admission": {
+        "approved_at": "2026-10-03T21:04:44.557721+00:00",
+        "selected_specs": 18,
+        "selected_stories": 46,
+        "accepted_specs": 15,
+        "accepted_stories": 40,
+        "remaining_specs": 3,
+        "remaining_stories": 6,
+        "deferred_to_0_8": {
+          "specs": 23,
+          "stories": 46
+        },
+        "boundaries": [
+          "Stage B approval: protected delivery of 234 then 233, followed by independent disposable qualification. No activation or pilot authority.",
+          "All prior 44 story identities, 174 scenarios and 266 tasks remain; this admission adds two stories, 12 scenarios and 17 tasks. Accepted40; selected46; remaining6.",
+          "Complete existing gates, independent Kimi, fixed Full/Sol routing and distinct three-reservation story-specific recovery allowances remain required.",
+          "Four outer measurement workers, 14 remaining timed suite slots and 24 combined measured executor-hours; every earlier result and failure is retained.",
+          "Live activation/pilot, test cadence and production recovery policies, broader0.7, promotion, tags and publication require their separate reviews.",
+          "Approved231 remains deferred until actual221 speed; optional232 is outside this selected admission. Final222 remains held for correctness and pilot qualification."
+        ],
+        "status": "approved_pending_protected_landing",
+        "acceptance_observed_at": "2026-10-03T10:13:16.309905+00:00",
+        "source_ref": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/approval.json"
+      },
+      "prior_runtime_holds": [
+        "Stage B approval: protected delivery of 234 then 233, followed by independent disposable qualification. No activation or pilot authority.",
+        "All prior 44 story identities, 174 scenarios and 266 tasks remain; this admission adds two stories, 12 scenarios and 17 tasks. Accepted40; selected46; remaining6.",
+        "Complete existing gates, independent Kimi, fixed Full/Sol routing and distinct three-reservation story-specific recovery allowances remain required.",
+        "Four outer measurement workers, 14 remaining timed suite slots and 24 combined measured executor-hours; every earlier result and failure is retained.",
+        "Live activation/pilot, test cadence and production recovery policies, broader0.7, promotion, tags and publication require their separate reviews.",
+        "Approved231 remains deferred until actual221 speed; optional232 is outside this selected admission. Final222 remains held for correctness and pilot qualification."
+      ],
+      "prior_remaining_schedule_matrix": {
+        "1x1": [
+          {
+            "groups": [
+              {
+                "epic": "234",
+                "stories": [
+                  "234-US1"
+                ]
+              }
+            ],
+            "round": 1
+          },
+          {
+            "groups": [
+              {
+                "epic": "233",
+                "stories": [
+                  "233-US1"
+                ]
+              }
+            ],
+            "round": 2
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 5,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 6,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ],
+        "1x2": [
+          {
+            "groups": [
+              {
+                "epic": "234",
+                "stories": [
+                  "234-US1"
+                ]
+              }
+            ],
+            "round": 1
+          },
+          {
+            "groups": [
+              {
+                "epic": "233",
+                "stories": [
+                  "233-US1"
+                ]
+              }
+            ],
+            "round": 2
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2",
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 5,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ],
+        "2x1": [
+          {
+            "groups": [
+              {
+                "epic": "234",
+                "stories": [
+                  "234-US1"
+                ]
+              }
+            ],
+            "round": 1
+          },
+          {
+            "groups": [
+              {
+                "epic": "233",
+                "stories": [
+                  "233-US1"
+                ]
+              }
+            ],
+            "round": 2
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 5,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 6,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ],
+        "2x2": [
+          {
+            "groups": [
+              {
+                "epic": "234",
+                "stories": [
+                  "234-US1"
+                ]
+              }
+            ],
+            "round": 1
+          },
+          {
+            "groups": [
+              {
+                "epic": "233",
+                "stories": [
+                  "233-US1"
+                ]
+              }
+            ],
+            "round": 2
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2",
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 5,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "only_newly_accepted_story": "234-US1",
+      "metadata_protected_delivery_required_before_credit": true,
+      "execution_evidence": "docs/operator-release-2026-09-19/234-attestation.md",
+      "original_return_unchanged": true,
+      "actual_speed_or_pilot_credit": false,
+      "operator_report": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/attestation-review.json"
     }
   }
 }
