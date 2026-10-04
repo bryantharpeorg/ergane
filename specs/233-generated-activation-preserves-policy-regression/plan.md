@@ -136,6 +136,65 @@ remains deferred until actual 221 speed; optional 232 stays outside this scope.
 - **Shared-host evidence belongs to its owner**: compare created roots before/after and clean only those; preserve existing qualification copies and stores.
 - **Private is not admitted**: dispatch only the approved protected trio and exact accepted base with normal controls.
 
+## Supported Sol debugger recovery from the exact rejected return
+
+The prior run `01a10599-44d3-7bdc-986c-8092667d6762` is terminal KILLED,
+its activities drained, and PR781 is closed unmerged after supported reset.
+No acceptance was granted. Preserve all three attempts, native rows27-29,
+the hosted disk-full failure, every earlier failure, and their timing/cost.
+The exact source is `4b4530880365a05129cc33aafa2bdf53da838247`, tree
+`69cfecf4d0305251bce232638076632e79cf67a3`, on accepted base
+`45fb9089beb4a9e239853a9c84685538295c28c6`. It is retained locally and
+remotely as `codex/archive-233-us1-4b4530880365`; complete native-store and
+transcript preservation is indexed by the Operator recovery receipts.
+Restore only this story's declared changed Writes from that archived source
+into the fresh accepted worktree; preserve current planning files from the
+accepted base. The standing failed-implementer grant selects the existing
+GPT-6.1 Sol debugger on its dedicated subscription, with the original separate
+three-reservation233 allowance reused without reset. Criteria, Writes, tasks,
+full gates, Kimi judgment, output bounds and protected delivery remain.
+
+**Trap — the integration driver itself must run after activation.** The exact
+returned `_activation_fixture` calls real `prepare(REPO_ROOT, _packet(), ...)`.
+The packet pins the retained serial workflow hash, while `REPO_ROOT` becomes
+the actual activated checkout. A bounded reproduction imported that actual
+driver from an owned disposable copy, applied the real forward workflow and
+all four owner patches, and invoked its fixture: source returned successfully,
+active raised `ActivationError: workflow hash drift; this proposal is not
+authorized`, and exact rollback returned successfully again. The proof is
+`/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/active-driver-diagnostic-01/proof-v2.json`.
+Repair this existing requirement in the declared fixture/generator surfaces.
+The complete generated active suite includes the driver. Its nested child
+may exclude only that driver to avoid recursion; the outer gate may not.
+Keep explicit serial inert baselines, actual generated workflow protections,
+and the real generator's nonempty-patch, authority, hash and anchor refusals.
+Prove the driver fixture succeeds from both source and already-active roots,
+then retain meaningful original160-case source/active/restored execution.
+A green source suite or a template-only assertion cannot waive this failure.
+
+**Trap — owned nested test data exhausts hosted storage.** Hosted run
+37197527766/job111422361942 reported `System.IO.IOException: No space left on
+device` during the complete source suite, before logs or a route artifact
+could upload. It supplied no successful pytest summary. Its later recovery
+returned the same production/test tree. Keep that outcome separate from the
+local tmpfs memory incident and from the active-driver failure. If this story's
+integration children retain temporary fixture trees, give only those children
+explicit owned scratch roots and release those roots after proven termination
+and required diagnostic capture. Preserve live-parent/nested pytest safety,
+every original case and the literal seven-module selection. Never prune
+unrelated `/tmp`, qualification copies or shared stores; do not change
+`tests/conftest.py`, runner policy, gate selection or deadlines. The separately
+approved235 disk-storage correction is not permission for undeclared Writes.
+
+**Trap — preserve actual completed command evidence.** The attempt3 raw event
+archive reached its1MiB cap before its builder full-gate completion event.
+Final prose reports8271pass/58skip; independent native row29 instead proves
+8272pass/57skip in1676.73s, gate wrapper1678.139s, Kimi PASS. Retain this
+provenance distinction. During recovery, save compact completed local gate
+outcomes outside the patch and archive the actual tool result while available;
+do not substitute prose for a missing completion or repeat a full gate just
+to manufacture evidence. Keep every failed development outcome.
+
 ## Refinement Record
 
 ```yaml

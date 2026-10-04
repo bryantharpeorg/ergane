@@ -1071,6 +1071,20 @@
       "original_return_unchanged": true,
       "actual_speed_or_pilot_credit": false,
       "operator_report": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/234/debugger-recovery-01/attestation-review.json"
+    },
+    "233_actual_active_driver_sol_recovery": {
+      "recorded_at": "2026-10-04T13:17:07.158313+00:00",
+      "authority": "standing_failed_implementer_debugger_closer_escalation",
+      "terminal_source": "4b4530880365a05129cc33aafa2bdf53da838247",
+      "source_history": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/terminal-source-history-proof.json",
+      "active_driver_counterexample": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/active-driver-diagnostic-01/proof-v2.json",
+      "prior_run": "01a10599-44d3-7bdc-986c-8092667d6762",
+      "same_criteria_tasks_writes_gates_and_routes": true,
+      "existing_persona": "debugger",
+      "existing_model": "gpt-6.1-sol",
+      "original_allowance_reused_without_reset": true,
+      "accepted_stories_unchanged": 41,
+      "operator_report": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/planning-review.json"
     }
   }
 }
