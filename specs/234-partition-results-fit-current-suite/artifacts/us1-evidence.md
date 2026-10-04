@@ -53,7 +53,43 @@ uv run pytest -q tests/test_234_partition_result_capacity.py tests/test_220_part
 47 passed in 116.55s (0:01:56)
 ```
 
-Fresh execution receipts and the complete gate record follow below once run.
+### Fresh current-source execution receipts
+
+Receipt command: `uv run python -` with the regression module's `_lab`,
+`_worker_command`, `_worker`, `CapacityRun`, actual `_aggregate` consumer and
+executable test controls. The 6,000-test reference was recorded in full. The
+original-limit child ran the actual worker with only this runtime override:
+
+```python
+from scripts.ci_evidence import run_partition as w
+w.MAX_RESULT_BYTES = 1048576
+raise SystemExit(w.main())
+```
+
+Exit 0 for the complete receipt driver. Its tool output is pasted below.
+The `publication-byte-bound` payload is eight MiB of `A` bytes: it tests the
+publisher's byte contract, not acceptance as a valid evidence document.
+
+```jsonl
+{"control": "original-publication-bound", "exit": 2, "raw_seal": "complete", "result_exists": false, "stderr": "refusal: partition result exceeds 1048576 bytes"}
+{"aggregate": "PASS", "bytes": 3270494, "checkout_sha": "3151af768eed06f15e2f10699c7740d38ffb41f7", "control": "scalable-real-worker-and-consumer", "events_sha256": "5e2a2f05d2a9c8f017ca92bd5c6a00e45ae5a7e3fd4eae933f62a86dcbf1b29b", "exit": 0, "packet_sha256": "673981953d3a54d95f74c2f42baf3fda6d8f5aa03e98233cfe3a6ee83f7132d1", "phase_rows": 18000, "result_sha256": "6b3f67f0aec8d84f0d0b30e7ec88292c5fb2c382d6762f8300d5055f2905b5a4", "seal": "complete", "serial_events_sha256": "bb14cef6bcb09bcc8c577ee1d211b3123fa971d41627a3b01695d1fd810a5acb", "serial_packet_sha256": "0bb389248d6faa35773257937e6c32dab6e62ac38df94a2363313704499a7b70", "terminal": "complete", "tests": 6000}
+{"aggregate": "FAIL", "control": "wrong-source", "errors": ["partition 0 recorded identity mismatch: source_head is dddddddddddddddddddddddddddddddddddddddd, declared bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]}
+{"aggregate": "FAIL", "control": "missing-test", "errors": ["partition 0 missing-test-id:test_generated_capacity.py::test_generated_capacity_result_scale_005999"]}
+{"aggregate": "FAIL", "control": "foreign-assignment", "errors": ["partition 0 result assignment does not equal the trusted plan"]}
+{"bytes": 10, "control": "malformed-manifest.json", "refusal": "invalid JSON in aggregate manifest"}
+{"bytes": 67108865, "control": "oversized-manifest.json", "refusal": "aggregate manifest exceeds 67108864 bytes: /home/admin/code/ergane/.factory/worktrees/234-partition-results-fit-current-suite/us1/.cache/us1-current-receipts-02/bounds/oversized-manifest.json"}
+{"allowed_bytes": 8388608, "allowed_sha256": "b16bd32b101132fd0102461bc75ea65442c37293ac881ae953486c8ac26a7388", "control": "publication-byte-bound", "cumulative_refusal_assertion": "PASS", "oversized_bytes": 8388609, "oversized_exists": false}
+{"assertions": "PASS", "control": "publication-replay-replacement-and-failed-link", "refused_exists": false, "retained_bytes": "{\"valid-evidence\":false}\n", "retained_files": ["result.json"]}
+{"aggregate": "FAIL", "bytes": 3271192, "complete_seal": false, "control": "failed", "errors": ["partition 0 raw evidence is not complete: exit-1,call-failed:test_generated_capacity.py::test_failure_control"], "events_sha256": "5d4a2ca1e89c38cbb90a0e35a2b6ab1a9e0c855e0beb2ed9c06a815ceca2dba8", "observed_exit": 1, "packet_sha256": "e8605e2959659f0548c2df6cd6f0e8079c63d7247e6e61c50438999a068cb750", "phase_rows": 18003, "process": {"exit_code": 1, "observed": true, "observed_exit_code": 1, "status": "completed"}, "result_sha256": "e6c533419609442a4979022dbd43c10232b8d64f7329a4b8bcc4cbdfda29a30e", "terminal": "failed", "tests": 6001}
+{"aggregate": "FAIL", "bytes": 3270876, "complete_seal": false, "control": "interrupted", "errors": ["partition 0 raw evidence is not complete: process-timeout,session-absent"], "events_sha256": "0a338d56ee0d0f487682221446dbb5abcfe4e87c11ab04b50a29c7e628820c67", "observed_exit": 124, "packet_sha256": "53786f1fa1cf922d2c6f4e955d63416d5e292f403f09be1caac8b1f11c8e4e8e", "phase_rows": 18001, "process": {"exit_code": null, "observed": true, "observed_exit_code": 124, "status": "timeout"}, "result_sha256": "b173da318b4b77fe51cea8ac622652eb59d68e3b59c532ddd4d6e6d884cfef75", "terminal": "incomplete", "tests": 6001}
+{"control": "large-interruption-entry", "phase_rows_before_arming": 18001, "setup": {"duration_ms": 0.15164900105446577, "event": "phase", "mono_ns": 388493624490339, "nodeid": "test_generated_capacity.py::test_interrupted_control", "outcome": "passed", "phase": "setup"}}
+{"aggregate_refusal_assertion": "PASS", "assertions": "PASS", "collection": ["test_generated_capacity.py::test_generated_capacity_result_scale_000000", "test_generated_capacity.py::test_generated_capacity_result_scale_000001", "test_generated_capacity.py::test_generated_capacity_result_scale_000002", "test_generated_capacity.py::test_interrupted_control"], "control": "slow-prefix-after-repair", "exit": 124, "phase_rows_before_arming": 10, "prefix_call_duration_ms": 6000.281949003693, "setup_before_arming": {"duration_ms": 0.20560098346322775, "event": "phase", "mono_ns": 388511551868482, "nodeid": "test_generated_capacity.py::test_interrupted_control", "outcome": "passed", "phase": "setup"}}
+```
+
+### Complete local handoff
+
+Complete declared gate and final output preflight pending.
+
 Large JSON, raw streams and complete logs are kept in ignored fixture-owned
 paths outside this patch.
 
