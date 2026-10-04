@@ -474,7 +474,7 @@ def test_this_repositorys_node_worktree_agrees_with_the_landing_branch() -> None
 
     The check still applies to this node worktree: it must still compare the
     committed manifest with the dispatch base and refuse every other edit.
-    The 184 deadline and D-062 verification order are not unexplained
+    The 184 deadline, D-062 order and approved 236 timeout policy are not unexplained
     divergences; the test names those exact base-to-worktree changes and
     requires the refusal to identify the file, while any additional edit fails
     before that assertion.
@@ -506,15 +506,17 @@ def test_this_repositorys_node_worktree_agrees_with_the_landing_branch() -> None
         "# normal host contention instead of treating the default as a code failure.\n"
         "timeouts:\n  test: 1800\n",
     )
-    expected = expected.replace(
-        "diff_refusal_bytes: 98304\n",
-        "diff_refusal_bytes: 98304\n\n"
-        "# The output refusal is the cheap preflight, not a story budget. Run its exact\n"
-        "# size/hygiene measurement before Ergane's ~22 minute suite, then re-run it after\n"
-        "# the suite so gate-created residue cannot escape the evidence returned for\n"
-        "# judgment. Other repositories retain the schema default unless they opt in.\n"
-        "verify: [diff_check, gates, judge]\n",
-    )
+    if "\nverify: [diff_check, gates, judge]\n" not in expected:
+        expected = expected.replace(
+            "diff_refusal_bytes: 98304\n",
+            "diff_refusal_bytes: 98304\n\n"
+            "# The output refusal is the cheap preflight, not a story budget. Run its exact\n"
+            "# size/hygiene measurement before Ergane's ~22 minute suite, then re-run it after\n"
+            "# the suite so gate-created residue cannot escape the evidence returned for\n"
+            "# judgment. Other repositories retain the schema default unless they opt in.\n"
+            "verify: [diff_check, gates, judge]\n",
+        )
+    expected = expected.replace("timeouts:\n  test: 1800\n", "timeouts:\n  test: 2700\n", 1)
     assert (REPO_ROOT / MANIFEST_NAME).read_text(encoding="utf-8") == expected
     assert refusal is not None and MANIFEST_NAME in refusal
 
