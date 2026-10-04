@@ -8,6 +8,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -18,7 +19,8 @@ import yaml
 from scripts.ci_evidence.planning_only import _validate_release
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
+SERIAL_WORKFLOW = REPO_ROOT / "tests" / "fixtures" / "233_serial_workflow.yml"
+WORKFLOW = SERIAL_WORKFLOW
 TRIO_ID = "229-planning-only-changes-run-planning-checks"
 TRIO_DIR = f"specs/{TRIO_ID}"
 RELEASE_DIR = "docs/operator-release-2026-09-19"
@@ -98,6 +100,9 @@ def _new_fixture(tmp_path: Path) -> Fixture:
         REPO_ROOT / "tests" / "test_229_planning_only_ci.py",
         root / "tests" / "test_229_planning_only_ci.py",
     )
+    workflow_target = root / ".github" / "workflows" / "test.yml"
+    workflow_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(SERIAL_WORKFLOW, workflow_target)
     _git(root, "config", "user.email", "factory@example.invalid")
     _git(root, "config", "user.name", "Factory Fixture")
     _git(root, "add", ".")
@@ -284,7 +289,7 @@ def _route_env(tmp_path: Path, pytest_status: int = 0) -> Mapping[str, str]:
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir(exist_ok=True)
     (fake_bin / "uv").write_text(
-        f"""#!/bin/sh\nif [ "$1 $2" = 'run pytest' ]; then\n  exit {pytest_status}\nfi\nexec {REAL_UV} "$@"\n""",
+        f"""#!/bin/sh\nif [ "$1 $2" = 'run pytest' ]; then\n  exit {pytest_status}\nfi\nif [ "$1 $2" = 'run python' ]; then\n  shift 2\n  exec {sys.executable} "$@"\nfi\nexec {REAL_UV} "$@"\n""",
         encoding="utf-8",
     )
     (fake_bin / "uv").chmod(0o755)

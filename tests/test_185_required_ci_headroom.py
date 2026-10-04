@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REQUIRED_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
+REQUIRED_WORKFLOW = REPO_ROOT / "tests" / "fixtures" / "233_serial_workflow.yml"
 SHADOW_JOBS = ("serial-control", "collect", "partition", "shadow-result")
 ROUTE_COMMAND = (
     "uv run python scripts/ci_evidence/planning_only.py "

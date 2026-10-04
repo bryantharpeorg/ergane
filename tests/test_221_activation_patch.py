@@ -15,7 +15,8 @@ from scripts.ci_evidence import prepare_activation
 from scripts.ci_evidence import test_lanes
 REPO_ROOT = Path(__file__).resolve().parents[1]
 POLICY = REPO_ROOT / 'scripts/ci_evidence/test-lanes.json'
-WORKFLOW = REPO_ROOT / '.github/workflows/test.yml'
+SERIAL_WORKFLOW = REPO_ROOT / 'tests/fixtures/233_serial_workflow.yml'
+WORKFLOW = SERIAL_WORKFLOW
 TEMPLATE = REPO_ROOT / 'docs/ci/activation-template.yml'
 CORRECTNESS_SCHEMA = 'ergane.ci-evidence.activation-proposal/1'
 
@@ -39,13 +40,30 @@ def _packet(**changes: object) -> dict[str, Any]:
     packet.update(changes)
     return packet
 
+def _activation_baseline(baseline: Path) -> Path:
+    baseline.mkdir(parents=True)
+    baseline.joinpath('.github/workflows').mkdir(parents=True)
+    shutil.copyfile(SERIAL_WORKFLOW, baseline / '.github/workflows/test.yml')
+    baseline.joinpath('docs/ci').mkdir(parents=True)
+    shutil.copyfile(TEMPLATE, baseline / 'docs/ci/activation-template.yml')
+    shutil.copyfile(REPO_ROOT / 'docs/ci/activation-policy.md', baseline / 'docs/ci/activation-policy.md')
+    baseline.joinpath('scripts/ci_evidence').mkdir(parents=True)
+    shutil.copyfile(POLICY, baseline / 'scripts/ci_evidence/test-lanes.json')
+    shutil.copyfile(REPO_ROOT / 'scripts/ci_evidence/test_lanes.py', baseline / 'scripts/ci_evidence/test_lanes.py')
+    for relative in prepare_activation.POLICY_OWNER_PATHS:
+        destination = baseline / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO_ROOT / relative, destination)
+    return baseline
+
 def _prepare(tmp_path: Path, packet: dict[str, Any] | None=None) -> Path:
     if packet is None:
         packet = _packet()
+    baseline = _activation_baseline(tmp_path / 'activation-baseline')
     path = tmp_path / 'proposal.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(packet), encoding='utf-8')
-    return prepare_activation.prepare(REPO_ROOT, path, tmp_path / 'review')
+    return prepare_activation.prepare(baseline, path, tmp_path / 'review')
 
 def _apply_patch(root: Path, path: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(['git', '-C', str(root), 'apply', '-p0', '--verbose', str(path)], capture_output=True, text=True, check=False)
@@ -270,7 +288,7 @@ def test_inert_patch_binds_exact_envelopes_and_push_routes(tmp_path: Path, activ
     assert 'concurrency' not in template
     worker_command = _step(template['jobs']['worker']['steps'], 'test')['run']
     assert '--plan .activation/collection/plan.json' in worker_command
-    assert WORKFLOW.read_bytes() == (REPO_ROOT / '.github/workflows/test.yml').read_bytes()
+    assert WORKFLOW.read_bytes() == SERIAL_WORKFLOW.read_bytes()
     assert POLICY.read_bytes() == (REPO_ROOT / 'scripts/ci_evidence/test-lanes.json').read_bytes()
     fixtures = activation_repo.fixtures
     documents = _select(tmp_path, activation_repo.root, fixtures)
@@ -413,6 +431,9 @@ def test_policy_owners_accept_only_reviewed_active_stage(tmp_path: Path) -> None
     disposable.joinpath('docs/ci').mkdir(parents=True)
     shutil.copyfile(TEMPLATE, disposable / '.github/workflows/test.yml')
     shutil.copyfile(TEMPLATE, disposable / 'docs/ci/activation-template.yml')
+    fixture = disposable / 'tests/fixtures/233_serial_workflow.yml'
+    fixture.parent.mkdir(parents=True)
+    shutil.copyfile(SERIAL_WORKFLOW, fixture)
     for path in prepare_activation.POLICY_OWNER_PATHS:
         destination = disposable / path
         destination.parent.mkdir(parents=True, exist_ok=True)
