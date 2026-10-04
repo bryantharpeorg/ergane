@@ -1696,3 +1696,26 @@ general impact engine, dependency/credential/ruleset expansion, 228 adoption, 22
 pilot activation, release authority or shadow activation; dormant 220 controls
 remain. D-063 and historical evidence are immutable. Hosted latency claims still
 require a separate observed planning-only run.
+
+## D-065 · Planning landing facts are pinned to the event base (decided)
+
+**2026-10-04.** Planning refinement may change only stories that the supported
+landing reader finds unlanded at the event's exact validated base commit. The
+reader is reused unchanged with `fetch=False`, its reference is checked against
+that commit, and SHA-shaped local or remote refs that resolve elsewhere are
+ambiguous and refused. Shallow ancestry, unreadable commits, failed lookups and
+malformed returned identities fail the named planning check; an empty landing
+set is meaningful only after a valid history read.
+
+Every base story key must remain present. A story genuinely landed at the base
+through observed attribution, historical merge, rescue attribution or existing
+attestation keeps its criterion, implemented-requirement and Work Graph
+fingerprint even when it shares a requirement with an unlanded story. Moving
+branches, candidate-only history and candidate frontmatter cannot add or erase
+those frozen base facts. Unlanded fingerprints may be refined under the otherwise
+unchanged D-064 validator, corpus, release, graph and schedule controls.
+
+This is a planning admission correction only. It changes no landing branch,
+workflow activation, selector, shared landing library, model, credential,
+runtime policy, release authority or accepted story. Existing full fallback and
+identity controls remain immutable.
