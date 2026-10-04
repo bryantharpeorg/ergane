@@ -65,7 +65,7 @@ REFUSAL_EXIT = 2
 MAX_JSON_BYTES = 64 * 1024 * 1024
 MAX_PACKET_BYTES = 256 * 1024 * 1024
 MAX_PHASE_ROWS = 1_000_000
-MAX_RESULT_BYTES = 1024 * 1024
+MAX_RESULT_BYTES = 8 * 1024 * 1024
 # A duration is milliseconds.  This bound is far above any real phase and keeps
 # an arbitrarily large JSON integer from being converted to a float at all.
 MAX_DURATION_MS = 10 ** 15
