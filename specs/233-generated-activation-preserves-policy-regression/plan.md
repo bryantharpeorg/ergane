@@ -195,6 +195,26 @@ outcomes outside the patch and archive the actual tool result while available;
 do not substitute prose for a missing completion or repeat a full gate just
 to manufacture evidence. Keep every failed development outcome.
 
+
+**Trap — judge and delivery evidence have a causal order.** Recovery run
+`01a1071d-98f0-74ae-8d81-695d54c25702` returned source
+`de6bf9ea7f58dc60b75b70b1cbc991c855040798`. Its actual native full gate passed
+8284 tests with57 skips in1767.12s, actual gate1770.3417016979656s, within the
+unchanged1800-second bound. Kimi row30 passed S1–S5 and returned RETRY only for
+S6 because its old When clause demanded the judge's own result and later
+protected head/merge-group/push checks before the factory could open a PR.
+The retry independently identified the same causal conflict. Preserve that
+rejection, both attempts, all earlier history and the original separate233
+Sol allowance without reset. The reviewed proposal clarifies only S6's evidence
+stage: return truthful available source/stage/builder evidence; the Factory and
+Operator later retain actual native/Kimi and every protected-delivery receipt
+before genuine attestation and acceptance. Never manufacture a future PASS,
+substitute old-run receipts, waive a gate, answer an Operator question, or use
+this clarification to activate a workflow. Recover only the previously reviewed
+production/test Writes from this exact retained return into a fresh accepted
+worktree; preserve the current admitted trio. No implementation repair, test
+selection, native timeout, worker ceiling or judge-route change is proposed.
+
 ## Refinement Record
 
 ```yaml
@@ -285,3 +305,32 @@ stories:
       reason: Landed 221 US3 precedes fixture correction; criteria and runtime remain intact.
     open_questions: []
 ```
+
+
+## Current accepted-base recovery trap
+
+**Trap — replay the retained correction without replacing newer accepted policy.**
+The retained return `de6bf9ea7f58dc60b75b70b1cbc991c855040798` was based on
+`3f0bc0583864ae4c8b969a17586a82bb02de2baf`. The current accepted base includes
+the genuinely attested #236 correction and the separately approved native
+policy `ergane.yaml timeouts.test: 2700`. In the declared Write
+`tests/test_227_hosted_shadow_execution.py`, #233 changes the fixture workflow
+path near the file's beginning, while the accepted policy alignment preserves
+the test's assertion by expecting `test: 2700` near its scaled deadline control.
+Both changes are required. Merge the retained correction onto the fresh base;
+do not overwrite whole files with older return bytes. Keep the accepted 2700
+assertion and every original negative control, plus #233's declared fixture
+correction. The active partition-worker limit remains 1800 seconds and the
+hosted serial recorder remains 3300 seconds inside its existing 60-minute job.
+Do not edit `ergane.yaml`, the new #236 router, or paths outside #233 Writes.
+
+The original S6 clarification and plan content above are preserved. Historical
+1800-second native-gate and three-hosted-route statements predate the explicit
+approved policy amendments; they do not authorize reverting the accepted base.
+Use the unchanged full native command at the accepted manifest's 2700-second
+limit, independent Kimi with no fallback, the full actual PR speculative-merge
+check, actual landing and genuine attestation. The approved temporary delivery
+exception omits duplicate merge-group/push suites; it never supplies a PASS for
+an omitted or cancelled run. Its shared ten-publication cap and original expiry
+remain. No further native deadline, test selection, scope, model reservation,
+live activation, pilot, release or measured-speed permission is added here.

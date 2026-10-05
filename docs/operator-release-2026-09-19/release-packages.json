@@ -1439,6 +1439,41 @@
       "credit_requires_metadata_adoption": true,
       "actual_speed_or_pilot_credit": false,
       "operator_report": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/test-timeout-45m-01/policy-test-alignment-01/hosted-fixture-portability-01/attestation-review.json"
+    },
+    "233_approved_S6_readmission_after_genuine236_acceptance": {
+      "recorded_at": "2026-10-05T12:40:24.159060+00:00",
+      "authority": {
+        "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/scoring-cycle-recovery-01/approval.json",
+        "sha256": "abdb5e0e1c06e0dab9285d534b163abb0db96e77e4dae8e6559c8d2a7289b498"
+      },
+      "reviewed_original_proposal": {
+        "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/scoring-cycle-recovery-01/proposal.json",
+        "sha256": "768ec9bc899bcf7e017250a4c78c661af1fc70e71dda49e67c170a65db3ebc21"
+      },
+      "readmission_base": "3cf082f4d6f964aef5aece112450ec6c38ec0cff",
+      "required_236_acceptance": {
+        "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/test-timeout-45m-01/policy-test-alignment-01/hosted-fixture-portability-01/attestation-adoption-proof.json",
+        "sha256": "042ac5c0a36b5c1f9f6fb1b3a849c802d95080f87e704895f4d4f9c1b56f079b"
+      },
+      "exact_original_approved_spec_and_plan_bytes": false,
+      "actual_233_landed_facts_at_readmission_base": {},
+      "original_233_allowance_used": 2,
+      "original_233_allowance_limit": 3,
+      "all_prior_failed_outcomes_preserved": true,
+      "accepted_stories_unchanged": 42,
+      "recovery_publication_exception": {
+        "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/escape-hatch-01/approval.json",
+        "sha256": "45487524e549b765ed8464f3f27b9c94b9eb67ffbc3cb18727f0edb196889ca3"
+      },
+      "metadata_delivery_extension": {
+        "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/escape-hatch-01/metadata-extension-01/approval.json",
+        "sha256": "99ba65bd044efd5ad96ece893dbab0fdbf334262d7e697ada89f2d74942299c2"
+      },
+      "live_activation_pilot_release_or_speed_credit": false,
+      "operator_review": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/scoring-cycle-recovery-01/accepted-236-readmission-01/planning-review.json",
+      "exact_original_approved_spec_and_plan_content_preserved": true,
+      "added_current_accepted_base_merge_trap": true,
+      "current_operator_review": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/233/debugger-recovery-01/scoring-cycle-recovery-01/accepted-236-readmission-01/current-planning-review.json"
     }
   }
 }
