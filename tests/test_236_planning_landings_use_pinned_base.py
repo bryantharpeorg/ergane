@@ -276,7 +276,7 @@ def test_historical_and_rescued_landed_fingerprints_refuse_drift(
     if landing == "historical":
         _run_local_git(fixture.root, "switch", "-c", "factory/mixed/us2")
         _empty_landing(fixture, "empty node branch")
-        _run_local_git(fixture.root, "switch", "-")
+        _run_local_git(fixture.root, "switch", "--detach", fixture.base)
         _run_local_git(
             fixture.root,
             "merge",
@@ -552,6 +552,8 @@ def test_route_names_failed_landing_history_and_does_not_fallback(
         "",
         "",
     )
+    _git(shallow, "config", "user.email", "factory@example.invalid")
+    _git(shallow, "config", "user.name", "Factory Fixture")
     _refine_new_unlanded_story(shallow_fixture)
     shallow_fixture.source = _commit(shallow, "shallow planning candidate")
     shallow_fixture.tested = shallow_fixture.source
@@ -678,7 +680,7 @@ def test_every_landing_provenance_protects_every_fingerprint_component(
         if landing == "historical":
             _run_local_git(fixture.root, "switch", "-c", "factory/history/us1")
             _empty_landing(fixture, "node output")
-            _run_local_git(fixture.root, "switch", "-")
+            _run_local_git(fixture.root, "switch", "--detach", fixture.base)
             _run_local_git(fixture.root, "merge", "--no-ff", "factory/history/us1", "-m", subject)
             fixture.base = _git(fixture.root, "rev-parse", "HEAD")
         else:
