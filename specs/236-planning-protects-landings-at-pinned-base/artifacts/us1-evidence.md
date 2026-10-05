@@ -369,3 +369,151 @@ native `diff_check,gates,judge`/Kimi, actual full hosted PR speculative-merge pr
 protected head/merge-group/push receipts, genuine per-story attestation and
 complete owner-held cost/retry/timing history remain pending. No acceptance,
 speed benefit, activation, pilot, release, promotion or publication is claimed.
+
+
+## Completed fixture recovery at the pinned base
+
+The retained return `a4e455d335679b1a59ed5ab05e2811e8f23f22a6`, tree
+`c74c487a312a09fac3a696696dfb380336ad5797`, was restored at frozen base
+`c6fdac7eb30995c55262b423c1085e97c5894cb1`. Every preceding receipt above
+remains historical, including the timed-out gate and completed failed gates.
+The revised checkpoint is `c0f8dc2bf33404da3315d74730ebca3113953786`, tree
+`d7dbe16cea825b52ae581a4af3562a6eafd8caf3`. Relative to the retained return, only the two historical
+fixture returns (`switch --detach fixture.base`) and shallow clone's local
+author configuration changed. Production, policy tests, manifest, D-065 and
+other documentation remain byte-identical to that return. All earlier decisions,
+the shared reader, workflow and original 229/230/landing tests remain unchanged.
+All test names, parametrizations and assertion counts in module 236 are preserved.
+
+Revised source SHA-256 bindings:
+
+```text
+5e2dcba44d438b400bec7192d926eb799bde319807199d8d5e9c524d8f9941aa  scripts/ci_evidence/planning_only.py
+eb776b09a7c1935494a7b32a12eb506c64c04d41f4301f05a7a3a1234797f2eb  tests/test_236_planning_landings_use_pinned_base.py
+d9228f996044e1130d8a7ff77972837d13c055e3e04219a0aaad11f8271ef977  ergane.yaml
+```
+
+The production manifest loaders returned literal `uv run pytest -q`, timeout
+2700, watchdog basis 2700, refusal 98304 and `[diff_check, gates, judge]`.
+This does not change a running dispatch or authorize a model/credential change.
+No allowance was reset or borrowed; the retained original allowance is exhausted.
+
+The unchanged returned fixture bytes first reproduced the shallow-clone failure
+on a detached commit still referenced by the branch. A genuinely unreferenced
+detached commit `53b4ab39e967b7f178c3dac7ed9aa2c70dc932a0`
+(same retained tree) then reproduced all five historical setup failures and
+the shallow-clone author failure. No global Git author configuration was added.
+Every current runner set `GIT_CONFIG_GLOBAL=/dev/null` and
+`GIT_CONFIG_NOSYSTEM=1`. Bubblewrap bound this run's own ignored disk-backed
+scratch storage at `/tmp`, with `TMPDIR=/tmp`; host scratch was untouched.
+The complete raw logs, exact argv/command/event/source/timing receipts and
+retained disposable histories remain under `.factory-tmp/fixture-recovery/` outside
+the judged patch.
+
+Copied terminal outcomes, in execution order:
+
+```text
+uv run pytest -q tests/test_236_planning_landings_use_pinned_base.py -k 'historical or route_names_failed_landing_history'
+================== 1 failed, 6 passed, 52 deselected in 6.28s ==================
+================== 6 failed, 1 passed, 52 deselected in 4.07s ==================
+uv run pytest -q tests/test_236_planning_landings_use_pinned_base.py tests/test_229_planning_only_ci.py
+================== 102 passed, 1 warning in 123.15s (0:02:03) ==================
+uv run pytest -q tests/test_121_manifest_is_not_a_fixture.py tests/test_184_declared_release_headroom.py tests/test_227_hosted_shadow_execution.py tests/test_236_planning_landings_use_pinned_base.py tests/test_229_planning_only_ci.py tests/test_230_required_ci_evidence.py tests/test_landed.py
+================= 205 passed, 2 warnings in 190.62s (0:03:10) ==================
+uv run pytest -q
+===== 1 failed, 8309 passed, 58 skipped, 26 warnings in 2313.49s (0:38:33) =====
+uv run pytest -q tests/test_us3_boundary.py
+============================== 6 passed in 0.55s ===============================
+uv run pytest -q
+========== 8310 passed, 58 skipped, 25 warnings in 1973.92s (0:32:53) ==========
+```
+
+The 102 planning controls passed on genuinely unreferenced detached input
+`b48c4b8992705a94eecd1d687263dd6d803770cf` with revised tree
+`d7dbe16cea825b52ae581a4af3562a6eafd8caf3`. The 205-case branch command includes all 102 and
+the preserved 230/landing/policy controls. Source and test bytes stayed fixed
+through the complete gate.
+
+The first full command completed with one setup failure (exit 1, not timeout):
+`tests/test_us3_boundary.py::test_write_to_target_repo_working_tree_fails_and_leaves_tree_unchanged`
+could not commit its operator fixture because the local runner omitted Git
+identity. The actual trace says `Author identity unknown` and commit exit 128;
+it did not reach the boundary assertion. This was diagnosed before rerunning.
+`factory/verify/gates.py` — `BwrapGateExecutor._identity_env` already supplies
+`Ergane Gate <gate@ergane.local>` in the production gate's environment. Reading
+that unchanged method and supplying its four author/committer variables made
+all six real boundary controls pass on identical source; no global author
+configuration, source, test, assertion, deadline or manifest changed. The
+complete unfiltered rerun used that production identity. The earlier 102-case
+detached and 205-case branch commands had no author/committer environment
+injection and therefore independently proved the shallow clone's local setup.
+The failed full command's complete raw log and source/timing receipt are retained
+alongside the diagnosed control and full rerun. Completed rerun receipt:
+
+```json
+{"base_commit": "c6fdac7eb30995c55262b423c1085e97c5894cb1", "command": ["uv", "run", "pytest", "-q"], "duration_seconds": 1975.3159884490306, "ended_at": "2026-10-05T02:18:06.568000+00:00", "exit_code": 0, "log_sha256": "917690c877c304d28293ada4ceb2fa03a3b61b4f33e82e154cc5ede920f29e0f", "source_commit": "c0f8dc2bf33404da3315d74730ebca3113953786", "source_tree": "d7dbe16cea825b52ae581a4af3562a6eafd8caf3", "started_at": "2026-10-05T01:45:11.252012+00:00", "status_after": "", "status_before": "", "timed_out": false, "timeout_seconds": 2700}
+```
+
+| Current run | Exit | Seconds | Raw-log SHA-256 |
+| --- | ---: | ---: | --- |
+| detached-before | 1 | 7.337 | fb8dcd34a00ba05c124ee6c2e8c3047acc05c8ae9bf95b157314e5fd52447c75 |
+| detached-unreferenced-before | 1 | 4.529 | 45b6003bce5ed7ce01e00b2e5ba4786d5b2fc0747f6e63ed152c6e059ebdc0c1 |
+| detached-planning | 0 | 123.635 | 96c612ff1e6a698e8d9c0102e5b0161bbca41b3c285264605e4f5bd2cbcb111c |
+| branch-focused | 0 | 191.092 | 57250745613e4c9fbbeb1dd005633bd4517ba3c06d42e76b5e82891c87264f22 |
+| executable-replay | 0 | 37.858 | 53702cbedb66268d59d617b19501606fbf8be074547caec137d0ed50481107e8 |
+| full-gate | 1 | 2314.834 | d186a92360d56c52f9e4c004833a61d6c4659e635a1d93305bb99fd528a5b316 |
+| boundary-diagnosed | 0 | 0.973 | a088668f103224be5fad62da0335346e76a97245dbcf5857f2142b2b2ce59813 |
+| full-gate-native | 0 | 1975.316 | 917690c877c304d28293ada4ceb2fa03a3b61b4f33e82e154cc5ede920f29e0f |
+
+The separate replay executed actual unchanged workflow-rendered argv on 18
+committed histories, retaining the event payloads, event hashes, exact base,
+source/tested identities, reports and before/after refs in
+`executable-controls.json` (SHA-256
+`b76d0254bf1cff0934c21fbb5b795b694104ac5483814f06baec58b50ecc4170`).
+Copied replay output:
+
+```text
+18 rendered-command controls completed: 6 planning PASS, 12 named planning FAIL; unchanged refs
+```
+
+For each PR, merge-group and push event, existing-unlanded and mixed-unlanded
+refinement passed; landed FR drift, SHA-shaped origin branch/tag aliases and
+an unreadable existing base blob failed the named planning check with exit 2.
+The positives independently asserted changed unlanded fingerprints and an
+unchanged landed fingerprint for the mixed case. The fallback recording child
+would exit 97; it proves routing only. Full regression is measured by the
+separate unfiltered gate receipt above. One actual rendered PR command (cwd
+`/tmp/236-command-pull_request-unlanded/fixture`):
+
+```text
+uv run python /tmp/236-command-pull_request-unlanded/fixture/scripts/ci_evidence/planning_only.py --event-name pull_request --event-file /tmp/236-command-pull_request-unlanded/event/event.json --checked-out 58d4373751380efd085ea25739d863fb2310f8db --repo-root . --report /tmp/236-command-pull_request-unlanded/report.json
+```
+
+Copied actual PR report projections:
+
+```json
+{"base_commit": "c0f8dc2bf33404da3315d74730ebca3113953786", "checked_tree": "2117e9987150c92a2337de7649ff802b11089a29", "failed_check": null, "reason": "exact supported planning content", "route": "planning_checks", "source_commit": "932a1974be8101949512e636a326eb5d28ca9624", "tested_commit": "58d4373751380efd085ea25739d863fb2310f8db", "verdict": "pass"}
+{"base_commit": "f09067e7df568eba54bffe8a4f481e4843c58e33", "checked_tree": "1caff598d222ac0202a83b3eb322389a79f9f2b1", "failed_check": "supported planning validation and release reconciliation", "reason": "planning validation refused: ambiguous landing reference for f09067e7df568eba54bffe8a4f481e4843c58e33: reader resolves to c0f8dc2bf33404da3315d74730ebca3113953786", "route": "planning_checks", "source_commit": "31c219bdb4eda3f290b13c573fdc76df5a64f9f9", "tested_commit": "74a79d3a23456acbb7ea2c47ffd063667a06c10c", "verdict": "fail"}
+{"base_commit": "4db550ceea7d821f99b6f5094142b54c2a0c4b61", "checked_tree": "1caff598d222ac0202a83b3eb322389a79f9f2b1", "failed_check": "supported planning validation and release reconciliation", "reason": "planning validation refused: base spec unavailable for specs/222-smaller-0-7-candidate-has-bounded-qualification/spec.md: existing tree entry could not be read", "route": "planning_checks", "source_commit": "fff3527302532e1569b2a83f8808c7b92300134e", "tested_commit": "cd2479c87975a5c383800d1a0e28711e362ab929", "verdict": "fail"}
+```
+
+Exact preflight before the complete gate:
+
+```text
+ergane check output . --base-ref c6fdac7eb30995c55262b423c1085e97c5894cb1 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 72390
+limit_bytes: 98304
+```
+
+This append is the only subsequent tracked change to the tested checkpoint.
+Both preflights (before the failed full command and the diagnosed full rerun)
+returned the copied output above. The same exact output/hygiene check runs again
+after its commit immediately before return, with the actual receipt retained in ignored storage. Independent
+native `diff_check,gates,judge` and Kimi, actual full hosted PR speculative-merge
+proof for this revised tree, protected delivery receipts under the approved
+recovery lane, genuine US1 attestation and complete cost/retry/timing history
+remain pending with their actual owners. No previous hosted PASS is carried
+onto changed fixture bytes. These builder results grant no acceptance, speed,
+activation, pilot, release, promotion or publication credit.
