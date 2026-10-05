@@ -4,8 +4,8 @@
   "approved_at": "2026-10-04T16:53:04.597802+00:00",
   "feature_areas": 19,
   "stories": 47,
-  "accepted_stories": 41,
-  "remaining_stories": 6,
+  "accepted_stories": 42,
+  "remaining_stories": 5,
   "scope_history": [
     {
       "specs": 27,
@@ -386,8 +386,8 @@
     "accepted_stories": 25,
     "remaining_stories": 13
   },
-  "refinement_status": "236_APPROVED_PENDING_PROTECTED_PLANNING_ADMISSION",
-  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/approval.json",
+  "refinement_status": "236_IMPLEMENTATION_VERIFIED_METADATA_DELIVERY_PENDING",
+  "refinement_source": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/test-timeout-45m-01/policy-test-alignment-01/hosted-fixture-portability-01/attestation-review.json",
   "prior_authorization_boundaries": [
     "Corrective 223 is complete and attested; accepted 219-US1 is preserved while only 219-US2 remains in recovery.",
     "Corrective 224 dispatch follows complete and attested 219; accepted 224 is required before 221 consumes affected accounting. 220 may proceed under existing concurrency limits after 219.",
@@ -1128,6 +1128,317 @@
       "Sol_used": 0,
       "original233_used": 2,
       "accepted_stories_unchanged": 41
+    },
+    "236_implementation_attestation": {
+      "prepared_at": "2026-10-05T12:01:12.788783+00:00",
+      "source": "0066dd266527043abc4d0ee4c73e9a1381843e47",
+      "protected_implementation_commit": "20dd85d3ef6934cc4e82a52b234a3c0c92ffe1e8",
+      "implementation_landing_proof": {
+        "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/test-timeout-45m-01/policy-test-alignment-01/hosted-fixture-portability-01/implementation-landing-proof.json",
+        "sha256": "9bbb8d490c4096ed9f785f7b009f6272f43a88e1dd8cb368c144154c8d92f857"
+      },
+      "native_factory_proof": {
+        "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/test-timeout-45m-01/policy-test-alignment-01/hosted-fixture-portability-01/native-verification-proof.json",
+        "sha256": "afa515ee43e53bdb62a58ee76b8386ef45508c1b9c4e969b280a8de0c28502df"
+      },
+      "full_PR_proof": {
+        "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/test-timeout-45m-01/policy-test-alignment-01/hosted-fixture-portability-01/head-full-required-proof.json",
+        "sha256": "35786f65658b67d0dc2a1d96c2046c6c7a9dd8d26c2fd45f7c2f4b027c1ad6ab"
+      },
+      "builder_full_gate_proof": {
+        "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/test-timeout-45m-01/policy-test-alignment-01/hosted-fixture-portability-01/builder-full-gate-proof.json",
+        "sha256": "87e88e1b4bf7af570e4b74a4a963e9ad160ac1eb674853c85444b8aaa26a934e"
+      },
+      "prior_admission": {
+        "approved_at": "2026-10-04T16:53:04.597802+00:00",
+        "selected_specs": 19,
+        "selected_stories": 47,
+        "accepted_specs": 16,
+        "accepted_stories": 41,
+        "remaining_specs": 3,
+        "remaining_stories": 6,
+        "deferred_to_0_8": {
+          "specs": 23,
+          "stories": 46
+        },
+        "boundaries": [
+          "Approved236: use canonical landing facts at the exact complete validated event base; protect every base key and genuinely landed fingerprint, allowing only otherwise valid unlanded refinement. Factory writes the five declared implementation paths.",
+          "Normal protected planning includes the new236 trio, release metadata and corpus literal215->216 only. Preserve all original46 identities and trios,186 scenarios,283 tasks and41 accepted stories; add one story,6 scenarios,8 tasks. This mixed test edit retains the complete hosted route.",
+          "Serial recovery: genuine236 acceptance, normal protected admission of exact approved233 S6, archive all dirty evidence/transcripts before supported terminal reset, safe accepted-worker/history refresh, then233 original remaining Sol reservation; genuine233 acceptance precedes approved235.",
+          "A distinct236 Sol allowance has limit3; never borrow/reset233 original2/3 or234. Keep GLM5.3Full/GPT6.1Sol/Kimi, native full-gate1800, all three protected delivery routes, true per-story attestation and complete timing/cost/retry history.",
+          "Existing14 independent qualification slots and24 combined measured executor-hours, max4 outer workers, remain. All failed runs,30 native history rows and unresolved StageA SIGTERM remain; mandatory236 gates are tracked separately, with no speed credit.",
+          "Live activation/pilot, broader0.7, keep-active, normative changes, promotion, tags and publication remain separately review-gated. Prior approved231/final222 correctness and actual pilot prerequisites remain; optional232 stays outside selection."
+        ],
+        "status": "236_APPROVED_PENDING_PROTECTED_PLANNING_ADMISSION",
+        "acceptance_observed_at": "2026-10-04T06:14:05.039643+00:00",
+        "source_ref": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/approval.json"
+      },
+      "prior_runtime_holds": [
+        "Approved236: use canonical landing facts at the exact complete validated event base; protect every base key and genuinely landed fingerprint, allowing only otherwise valid unlanded refinement. Factory writes the five declared implementation paths.",
+        "Normal protected planning includes the new236 trio, release metadata and corpus literal215->216 only. Preserve all original46 identities and trios,186 scenarios,283 tasks and41 accepted stories; add one story,6 scenarios,8 tasks. This mixed test edit retains the complete hosted route.",
+        "Serial recovery: genuine236 acceptance, normal protected admission of exact approved233 S6, archive all dirty evidence/transcripts before supported terminal reset, safe accepted-worker/history refresh, then233 original remaining Sol reservation; genuine233 acceptance precedes approved235.",
+        "A distinct236 Sol allowance has limit3; never borrow/reset233 original2/3 or234. Keep GLM5.3Full/GPT6.1Sol/Kimi, native full-gate1800, all three protected delivery routes, true per-story attestation and complete timing/cost/retry history.",
+        "Existing14 independent qualification slots and24 combined measured executor-hours, max4 outer workers, remain. All failed runs,30 native history rows and unresolved StageA SIGTERM remain; mandatory236 gates are tracked separately, with no speed credit.",
+        "Live activation/pilot, broader0.7, keep-active, normative changes, promotion, tags and publication remain separately review-gated. Prior approved231/final222 correctness and actual pilot prerequisites remain; optional232 stays outside selection."
+      ],
+      "prior_remaining_schedule_matrix": {
+        "1x1": [
+          {
+            "groups": [
+              {
+                "epic": "236",
+                "stories": [
+                  "236-US1"
+                ]
+              }
+            ],
+            "round": 1
+          },
+          {
+            "groups": [
+              {
+                "epic": "233",
+                "stories": [
+                  "233-US1"
+                ]
+              }
+            ],
+            "round": 2
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 5,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 6,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ],
+        "1x2": [
+          {
+            "groups": [
+              {
+                "epic": "236",
+                "stories": [
+                  "236-US1"
+                ]
+              }
+            ],
+            "round": 1
+          },
+          {
+            "groups": [
+              {
+                "epic": "233",
+                "stories": [
+                  "233-US1"
+                ]
+              }
+            ],
+            "round": 2
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2",
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 5,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ],
+        "2x1": [
+          {
+            "groups": [
+              {
+                "epic": "236",
+                "stories": [
+                  "236-US1"
+                ]
+              }
+            ],
+            "round": 1
+          },
+          {
+            "groups": [
+              {
+                "epic": "233",
+                "stories": [
+                  "233-US1"
+                ]
+              }
+            ],
+            "round": 2
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 5,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 6,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ],
+        "2x2": [
+          {
+            "groups": [
+              {
+                "epic": "236",
+                "stories": [
+                  "236-US1"
+                ]
+              }
+            ],
+            "round": 1
+          },
+          {
+            "groups": [
+              {
+                "epic": "233",
+                "stories": [
+                  "233-US1"
+                ]
+              }
+            ],
+            "round": 2
+          },
+          {
+            "round": 3,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US1"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 4,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US2",
+                  "222-US3"
+                ]
+              }
+            ]
+          },
+          {
+            "round": 5,
+            "groups": [
+              {
+                "epic": "222",
+                "stories": [
+                  "222-US4"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "only_newly_attested_story": "236-US1",
+      "credit_requires_metadata_adoption": true,
+      "actual_speed_or_pilot_credit": false,
+      "operator_report": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/stage-b/236-admission-refinement-01/debugger-recovery-01/test-timeout-45m-01/policy-test-alignment-01/hosted-fixture-portability-01/attestation-review.json"
     }
   }
 }

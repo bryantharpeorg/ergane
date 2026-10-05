@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
 - 229-planning-only-changes-run-planning-checks
 - 230-required-ci-proves-opened-pr-identity-and-keeps-failures
