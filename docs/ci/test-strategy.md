@@ -100,6 +100,21 @@ fingerprints, corpus/release reconciliation, cross-epic dependency and graph-edg
 comparison, and schedule projections. A required control missing content, hash,
 count, dependency, landed-story identity or schedule ordering and failing full
 `pytest` runs fails `test`, never circularly passes through a green fallback.
+Landed identity is a base fact, not a statement about the candidate. The guard
+reads the supported landing reader with `fetch=False` against the event's exact
+validated base commit, checks the reader's own reference resolver (including
+local branches and tags named `origin/<SHA>`) and refuses conflicting aliases,
+shallow history, unreadable commits, failed lookups and malformed or unreachable
+returned identities before treating an empty landing set as valid. A failed
+base-spec read is absence only when the exact base tree has no such entry;
+an existing unreadable blob fails the named check, while a new trio remains
+eligible for admission.
+Every base story key remains required, but only stories actually landed at that
+base keep their criterion, implemented-requirement and Work Graph fingerprints.
+Moving branches, candidate-only attribution and candidate frontmatter cannot
+erase or add those base facts. Unavailable evidence fails the named planning
+check; it never becomes a planning PASS or an authorization to bypass the
+literal fallback contract.
 Evidence records the event, commits, complete changed paths, selected checks,
 child exit status and observed duration without an avoided-time claim. The shadow
 workflow remains optional and disabled. The required route's stdout and stderr forward

@@ -960,7 +960,7 @@ def test_scaled_hosted_deadline_is_failure_with_evidence(tmp_path: Path) -> None
     record = _step(_job(workflow, "serial-control"), "record")
     assert "--timeout-seconds 3300" in record["run"]
     _job(workflow, "serial-control")["timeout-minutes"] == 60
-    assert (REPO_ROOT / "ergane.yaml").read_text(encoding="utf-8").count("test: 1800\n") == 1
+    assert (REPO_ROOT / "ergane.yaml").read_text(encoding="utf-8").count("test: 2700\n") == 1
     assert "--timeout-seconds 1800" in _step(_job(workflow, "partition"), "worker")["run"]
 
     scaled = _load()
