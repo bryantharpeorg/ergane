@@ -88,7 +88,7 @@ def _patch(source: bytes, target: bytes, filename: str) -> bytes:
 
 def _active_policy_owner(marker: str, policy_path: Path) -> str:
     if policy_path.name == 'test_229_planning_only_ci.py':
-        return marker + "\n    document = yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))\n    if 'worker' in document['jobs']:\n        return _activation_policy(document)\n"
+        return marker + "\n    document = yaml.safe_load((REPO_ROOT / '.github/workflows/test.yml').read_text(encoding='utf-8'))\n    if 'worker' in document['jobs']:\n        return _activation_policy(document)\n"
     return marker + "\n    if 'worker' in workflow.get('jobs', {}):\n        return _activation_policy(workflow)\n"
 POLICY_HELPER = 'def _activation_policy(workflow):\n    expected = yaml.safe_load((REPO_ROOT / "docs/ci/activation-template.yml").read_text(encoding=\'utf-8\'))\n    assert workflow == expected, "activated workflow is not the reviewed hash-bound stage"\n    return workflow\n'
 

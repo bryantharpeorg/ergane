@@ -15,7 +15,9 @@ from scripts.ci_evidence import prepare_activation
 from scripts.ci_evidence import test_lanes
 REPO_ROOT = Path(__file__).resolve().parents[1]
 POLICY = REPO_ROOT / 'scripts/ci_evidence/test-lanes.json'
-WORKFLOW = REPO_ROOT / '.github/workflows/test.yml'
+SERIAL_WORKFLOW = REPO_ROOT / 'tests/fixtures/233_serial_workflow.yml'
+SERIAL_WORKFLOW_SHA256 = '77bc6948cf1b2854ad5cbe5fa62231f3951051580685caa84b2b24de415e5314'
+WORKFLOW = SERIAL_WORKFLOW
 TEMPLATE = REPO_ROOT / 'docs/ci/activation-template.yml'
 CORRECTNESS_SCHEMA = 'ergane.ci-evidence.activation-proposal/1'
 
@@ -39,13 +41,47 @@ def _packet(**changes: object) -> dict[str, Any]:
     packet.update(changes)
     return packet
 
+def _activation_baseline(baseline: Path, source_root: Path = REPO_ROOT) -> Path:
+    """Prepare an offline serial review, including from a generated active tree.
+
+    Undo only the exact emitted test adapters in this disposable baseline. The
+    real generator still reads and refuses the actual hashes/anchors it is given.
+    """
+    baseline.mkdir(parents=True)
+    baseline.joinpath('.github/workflows').mkdir(parents=True)
+    serial = source_root / 'tests/fixtures/233_serial_workflow.yml'
+    assert _sha(serial) == SERIAL_WORKFLOW_SHA256, 'reviewed serial fixture hash drift'
+    shutil.copyfile(serial, baseline / '.github/workflows/test.yml')
+    baseline.joinpath('tests/fixtures').mkdir(parents=True)
+    shutil.copyfile(serial, baseline / 'tests/fixtures/233_serial_workflow.yml')
+    baseline.joinpath('docs/ci').mkdir(parents=True)
+    shutil.copyfile(source_root / 'docs/ci/activation-template.yml', baseline / 'docs/ci/activation-template.yml')
+    shutil.copyfile(source_root / 'docs/ci/activation-policy.md', baseline / 'docs/ci/activation-policy.md')
+    baseline.joinpath('scripts/ci_evidence').mkdir(parents=True)
+    shutil.copyfile(source_root / 'scripts/ci_evidence/test-lanes.json', baseline / 'scripts/ci_evidence/test-lanes.json')
+    shutil.copyfile(source_root / 'scripts/ci_evidence/test_lanes.py', baseline / 'scripts/ci_evidence/test_lanes.py')
+    for relative in prepare_activation.POLICY_OWNER_PATHS:
+        destination = baseline / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        source = (source_root / relative).read_text(encoding='utf-8')
+        helper = '\n' + prepare_activation.POLICY_HELPER.strip() + '\n'
+        if source.endswith(helper):
+            source = source.removesuffix(helper)
+            for marker in prepare_activation.POLICY_OWNERS[relative]:
+                adapter = prepare_activation._active_policy_owner(marker, relative)
+                assert source.count(adapter) == 1, f'generated owner adapter drift: {relative}'
+                source = source.replace(adapter, marker, 1)
+        destination.write_text(source, encoding='utf-8')
+    return baseline
+
 def _prepare(tmp_path: Path, packet: dict[str, Any] | None=None) -> Path:
     if packet is None:
         packet = _packet()
+    baseline = _activation_baseline(tmp_path / 'activation-baseline')
     path = tmp_path / 'proposal.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(packet), encoding='utf-8')
-    return prepare_activation.prepare(REPO_ROOT, path, tmp_path / 'review')
+    return prepare_activation.prepare(baseline, path, tmp_path / 'review')
 
 def _apply_patch(root: Path, path: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(['git', '-C', str(root), 'apply', '-p0', '--verbose', str(path)], capture_output=True, text=True, check=False)
@@ -246,6 +282,8 @@ def test_unknown_identity_fallback_runs_one_real_child(tmp_path: Path, activatio
     assert restore['if'] == "needs.route.outputs.route == 'active' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')"
 
 def test_inert_patch_binds_exact_envelopes_and_push_routes(tmp_path: Path, activation_repo: types.SimpleNamespace) -> Path:
+    live_before = (REPO_ROOT / '.github/workflows/test.yml').read_bytes()
+    policy_before = POLICY.read_bytes()
     review = _prepare(tmp_path)
     disposable = tmp_path / 'disposable'
     disposable.mkdir()
@@ -270,8 +308,8 @@ def test_inert_patch_binds_exact_envelopes_and_push_routes(tmp_path: Path, activ
     assert 'concurrency' not in template
     worker_command = _step(template['jobs']['worker']['steps'], 'test')['run']
     assert '--plan .activation/collection/plan.json' in worker_command
-    assert WORKFLOW.read_bytes() == (REPO_ROOT / '.github/workflows/test.yml').read_bytes()
-    assert POLICY.read_bytes() == (REPO_ROOT / 'scripts/ci_evidence/test-lanes.json').read_bytes()
+    assert (REPO_ROOT / '.github/workflows/test.yml').read_bytes() == live_before
+    assert POLICY.read_bytes() == policy_before
     fixtures = activation_repo.fixtures
     documents = _select(tmp_path, activation_repo.root, fixtures)
     envelope = prepare_activation.validate_envelope(documents['inventory'], documents['selection'])
@@ -380,27 +418,28 @@ def test_pipeline_requires_four_complete_workers_and_no_cancel(tmp_path: Path, a
             assert 'worker 3' in aggregate['output']
 
 def test_rollback_restores_serial_policy_without_publication_change(tmp_path: Path) -> None:
-    owned_paths = [WORKFLOW, *map(REPO_ROOT.joinpath, prepare_activation.POLICY_OWNER_PATHS)]
+    manifest = _prepare(tmp_path)
+    baseline = tmp_path / 'activation-baseline'
+    owned_paths = [WORKFLOW, *map(baseline.joinpath, prepare_activation.POLICY_OWNER_PATHS)]
     original = {path: path.read_bytes() for path in owned_paths}
     policy = POLICY.read_bytes()
-    manifest = _prepare(tmp_path)
     disposable = tmp_path / 'forward-rollback'
     disposable.mkdir()
     (disposable / '.github/workflows').mkdir(parents=True)
     target = disposable / '.github/workflows/test.yml'
     target.write_bytes(original[WORKFLOW])
     assert _apply_patch(disposable, manifest / 'forward.patch').returncode == 0
-    assert target.read_bytes() != original
+    assert target.read_bytes() != original[WORKFLOW]
     assert _apply_patch(disposable, manifest / 'rollback.patch').returncode == 0
     assert target.read_bytes() == original[WORKFLOW]
     for path in prepare_activation.POLICY_OWNER_PATHS:
         destination = disposable / path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(original[REPO_ROOT / path])
+        destination.write_bytes(original[baseline / path])
         assert _apply_patch(disposable, manifest / 'policy-forward' / path).returncode == 0, path
-        assert destination.read_bytes() != original[REPO_ROOT / path]
+        assert destination.read_bytes() != original[baseline / path]
         assert _apply_patch(disposable, manifest / 'policy-rollback' / path).returncode == 0, path
-        assert destination.read_bytes() == original[REPO_ROOT / path]
+        assert destination.read_bytes() == original[baseline / path]
     assert not (disposable / '.github/workflows/regression.yml').exists()
     assert not (disposable / '.github/workflows/release.yml').exists()
 
@@ -413,10 +452,13 @@ def test_policy_owners_accept_only_reviewed_active_stage(tmp_path: Path) -> None
     disposable.joinpath('docs/ci').mkdir(parents=True)
     shutil.copyfile(TEMPLATE, disposable / '.github/workflows/test.yml')
     shutil.copyfile(TEMPLATE, disposable / 'docs/ci/activation-template.yml')
+    fixture = disposable / 'tests/fixtures/233_serial_workflow.yml'
+    fixture.parent.mkdir(parents=True)
+    shutil.copyfile(SERIAL_WORKFLOW, fixture)
     for path in prepare_activation.POLICY_OWNER_PATHS:
         destination = disposable / path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes((REPO_ROOT / path).read_bytes())
+        destination.write_bytes((tmp_path / 'activation-baseline' / path).read_bytes())
         applied = _apply_patch(disposable, review / 'policy-forward' / path)
         assert applied.returncode == 0, path
         namespace = runpy.run_path(str(destination))

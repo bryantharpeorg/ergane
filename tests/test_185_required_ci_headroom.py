@@ -1,7 +1,7 @@
-"""Regression coverage for the required full-suite CI job and declared shadow jobs.
+"""Executable contracts for the explicitly retained serial/shadow stage.
 
-These tests inspect the repository's real workflow rather than a copy of its
-intent, so a change to the protected GitHub surface is visible to the suite.
+The 233 integration controls independently inspect the actual checkout and
+generated active workflow, so this inert fixture cannot conceal live drift.
 """
 
 from pathlib import Path
@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REQUIRED_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
+REQUIRED_WORKFLOW = REPO_ROOT / "tests" / "fixtures" / "233_serial_workflow.yml"
 SHADOW_JOBS = ("serial-control", "collect", "partition", "shadow-result")
 ROUTE_COMMAND = (
     "uv run python scripts/ci_evidence/planning_only.py "

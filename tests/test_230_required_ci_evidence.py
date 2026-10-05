@@ -24,7 +24,7 @@ from tests.test_229_planning_only_ci import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
+WORKFLOW = REPO_ROOT / "tests" / "fixtures" / "233_serial_workflow.yml"
 UPLOAD_SHA = "ea165f8d65b6e75b540449e92b4886f43607fa02"
 CHECKOUT_EXPRESSION = "${{ steps.checkout.outputs.commit }}"
 

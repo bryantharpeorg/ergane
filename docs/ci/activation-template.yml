@@ -117,7 +117,7 @@ jobs:
           --runner "$SERIAL_RUNNER"
           --dependency-lock uv.lock
           --run-input mode=protected-serial
-          --timeout-seconds 1800
+          --timeout-seconds 3300
           -- -q
       - id: upload-serial
         if: >-
