@@ -167,8 +167,8 @@ def admitted(cell, monkeypatch):
     builder_allowance._write(allowance_dir / f'{token}.json', {'policy': policy, 'launches': [
         dict(slot=1, invocation_id=binding.producing_invocation, session_id='producing-session', reserved_at='fixture')
     ]})
-    monkeypatch.setattr(va, 'resolve_factory_root', lambda: runtime)
-    monkeypatch.setattr(aa, 'factory_root', lambda: runtime)
+    # Exercise the real tuple-returning resolver in both activity paths.
+    monkeypatch.setenv('ERGANE_ROOT', str(runtime))
     env = ActivityEnvironment()
     env.info = replace(env.info, workflow_id=binding.workflow_id, workflow_run_id=binding.run_id)
     return frozen, binding, env, runtime
