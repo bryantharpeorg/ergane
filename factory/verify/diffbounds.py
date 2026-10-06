@@ -223,3 +223,23 @@ def size_refusal(
             for section in named[:OVERSIZE_FILES_NAMED]
         ],
     )
+
+
+def complete_review_size(diff_text: str, gate_blocks: Sequence[str], grant) -> tuple[int, int]:
+    """Measure the identical UTF-8 assembly and actual formatted gate blocks.
+
+    This pure measurement grants no authority. Activities authenticate the
+    operator record before calling it; the prompt applies it again just before
+    transport. Refusal never invokes the ordinary lossy abridger.
+    """
+    from factory.verify.models import CompleteInputRefused
+    total, _ = assembled(diff_text)
+    gates = sum(len(block.encode('utf-8')) + 1 for block in gate_blocks)
+    for name in ('output_bytes', 'review_bytes', 'provider_input_bytes'):
+        if type(getattr(grant, name)) is not int or getattr(grant, name) <= 0:
+            raise CompleteInputRefused(f"complete input malformed {name}")
+    if total > grant.output_bytes or total + gates > grant.review_bytes:
+        raise CompleteInputRefused(
+            f"complete input capacity insufficient: output={total}/{grant.output_bytes}, "
+            f"diff-plus-gates={total + gates}/{grant.review_bytes}", kind="INCOMPLETE_REVIEW_INPUT")
+    return total, gates

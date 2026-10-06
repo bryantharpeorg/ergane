@@ -59,6 +59,7 @@ import httpx
 # Bound below under the names the budgeting already used, so the truncation that
 # check now stands in front of is left exactly as it was.
 from factory.verify.diffbounds import (
+    complete_review_size,
     DIFF_INPUT_LIMIT,
     DiffSection as _Section,
     count_changes as _count_changes,
@@ -68,6 +69,7 @@ from factory.verify.diffbounds import (
 from factory.attestation.models import JudgeDelivery, JudgeEvaluationRecord
 from factory.verify.judge_transport import Completion, JudgeUnavailableError
 from factory.verify.models import (
+    CompleteInputGrant, CompleteInputRefused,
     CriteriaSet,
     GateContradiction,
     GateResult,
@@ -323,6 +325,7 @@ def build_prompt(
     *,
     prior_feedback: str | None = None,
     gate_results: Sequence[GateResult] | None = None,
+    complete_input: CompleteInputGrant | None = None,
 ) -> JudgePrompt:
     """Assemble the judge's system + user messages (contracts/judge.md).
 
@@ -362,7 +365,13 @@ def build_prompt(
     gate_bytes = sum(len(block.encode("utf-8")) for block in gate_blocks) + len(
         gate_blocks
     )
-    prepared = prepare_diff(diff_text, limit=max(DIFF_INPUT_LIMIT - gate_bytes, 0))
+    limit = DIFF_INPUT_LIMIT
+    if complete_input is not None:
+        complete_review_size(diff_text, gate_blocks, complete_input)
+        limit = complete_input.review_bytes
+    prepared = prepare_diff(diff_text, limit=max(limit - gate_bytes, 0))
+    if complete_input is not None and prepared.truncated:
+        raise CompleteInputRefused("complete input assembly was clipped", kind="INCOMPLETE_REVIEW_INPUT")
 
     blocks: list[str] = [
         "# Requirements under verification",
@@ -407,7 +416,7 @@ def build_prompt(
     blocks += gate_blocks
     blocks += ["", "# Diff produced by the node", "", prepared.text]
 
-    return JudgePrompt(
+    prompt = JudgePrompt(
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": "\n".join(blocks)},
@@ -417,6 +426,25 @@ def build_prompt(
         # is a caller who supplied gate results and a prompt that shows none.
         gates_shown=bool(gate_blocks),
     )
+    if complete_input is not None:
+        full_bytes = sum(len(message['content'].encode('utf-8')) for message in prompt.messages)
+        if full_bytes > complete_input.provider_input_bytes:
+            raise CompleteInputRefused(
+                f"provider input capacity insufficient: full messages={full_bytes}/"
+                f"{complete_input.provider_input_bytes}; no bytes-to-tokens conversion",
+                kind="PROVIDER_INPUT_CAPACITY")
+    return prompt
+
+
+def complete_review_preflight(criteria, diff_text, grant, gate_results):
+    """Pure capacity check for the output activity; cannot call transport.
+
+    The same prompt assembler measures system, criteria and user content, with
+    the same gate formatter used at scoring. No model alias is a capacity claim.
+    """
+    prompt = build_prompt(criteria, diff_text, gate_results=gate_results, complete_input=grant)
+    total, gates = complete_review_size(diff_text, _gate_blocks(gate_results), grant)
+    return total, gates, sum(len(m['content'].encode('utf-8')) for m in prompt.messages)
 
 
 def _gate_blocks(gate_results: Sequence[GateResult] | None) -> list[str]:
@@ -784,6 +812,7 @@ async def run_judge(
     route: str = "gateway",
     backend: str = "litellm-chat-completions",
     reasoning_effort: str | None = None,
+    complete_input: CompleteInputGrant | None = None,
 ) -> JudgeVerdict:
     """Score `diff_text` against `criteria` with one bounded chat completion.
 
@@ -825,6 +854,7 @@ async def run_judge(
         diff_text,
         prior_feedback=prior_feedback,
         gate_results=gate_results,
+        complete_input=complete_input,
     )
 
     def persist(status, completion, *, verdict=None, feedback, parse_error=None):

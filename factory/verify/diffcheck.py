@@ -176,6 +176,7 @@ def check_output(
     base_ref: str | None = None,
     *,
     diff_size_limit: int | None = DIFF_REFUSAL_THRESHOLD,
+    strict: bool = False,
 ) -> OutputCheck:
     """Read the worktree and decide whether this node proved it did work.
 
@@ -245,7 +246,7 @@ def check_output(
     # the same assembly measured against two settings, and reading the patch
     # twice would be two chances to measure different bytes.
     patch = (
-        judge_input(worktree, base_ref)
+        judge_input(worktree, base_ref, **({"strict": True} if strict else {}))
         if scope in DIFF_SCOPES and has_diff
         else None
     )
@@ -373,7 +374,7 @@ def diff_size_refusal(
     return size_refusal(judge_input(worktree, base_ref), limit=limit)
 
 
-def judge_input(worktree: Path | str, base_ref: str | None = None) -> str:
+def judge_input(worktree: Path | str, base_ref: str | None = None, *, strict: bool = False) -> str:
     """The patch the judge would be handed, read the way `run_judge` reads it.
 
     `worktree.diff`, against the node's base, through a scratch index so the
@@ -387,7 +388,8 @@ def judge_input(worktree: Path | str, base_ref: str | None = None) -> str:
     a small one.
     """
     try:
-        return worktrees.diff(worktree, base_ref=base_ref or "HEAD")
+        return worktrees.diff(worktree, base_ref=base_ref or "HEAD",
+                              **({"strict": True} if strict else {}))
     except worktrees.WorktreeError as exc:
         raise WorktreeMissingError(
             f"git could not read the diff of the node worktree: {worktree}"

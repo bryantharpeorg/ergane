@@ -405,6 +405,27 @@ def fields_without_a_default(record: type) -> tuple[str, ...]:
 #: 049's FR-010, made enforceable instead of remembered.
 _PACKET_ATTEMPT_FIELDS = ("packet_id","evidence_id","target","epic_id","node_id","attempt","outcome")
 MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
+    # 238: kinds 1/2/3 -- explicit grant identity, authority and measured limits.
+    # Missing authority must refuse, so none of these fields may get a default.
+    "factory.verify.models.CompleteInputGrant": (
+        "target_repo", "feature", "story", "base_ref", "trio_sha256", "scope_sha256",
+        "workflow_id", "worker_revision", "producing_allowance", "producing_slot",
+        "expires_at", "output_bytes", "review_bytes", "provider_input_bytes",
+        "provider_receipt", "model_alias", "proxy_sha256",
+    ),
+    # 238: kinds 1/2 -- the exact owned authority, its location and fingerprint.
+    "factory.verify.models.FrozenCompleteInput": ("grant", "source_path", "digest"),
+    # 238: kinds 1/2 -- observed execution coordinates and its declared scope.
+    "factory.verify.models.ReviewBinding": (
+        "target_repo", "feature", "story", "base_ref", "write_scope", "workflow_id",
+        "run_id", "producing_invocation", "scoring_invocation",
+    ),
+    # 238: kinds 1/2/3 -- genuine candidate/criteria/gate identity and measurements.
+    "factory.verify.models.CompleteInputEvidence": (
+        "grant_digest", "binding", "tested_revision", "candidate_sha256", "output_bytes",
+        "review_bytes", "gate_bytes", "provider_input_bytes", "provider_receipt",
+        "criteria_sha256", "gates_sha256",
+    ),
     # 606: kind 2 — finalization without the assembled bundle would silently
     # write a different retrospective than the workflow made durable.
     "factory.activities.observability_activities.FinalizeObservabilityInput": (

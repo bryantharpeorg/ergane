@@ -1721,3 +1721,44 @@ This is a planning admission correction only. It changes no landing branch,
 workflow activation, selector, shared landing library, model, credential,
 runtime policy, release authority or accepted story. Existing full fallback and
 identity controls remain immutable.
+
+## D-066 · One finite 237 integration may reach its independent judge whole (decided)
+
+**Date**: 2026-10-05
+
+**Decision**: Authorize a separately admitted, operator-owned complete-input grant
+for US1 of the 237 integration at the exact
+`/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean` target. Its assembled
+output ceiling is at most 524288 bytes and its complete diff-plus-formatted-gates
+allowance at most 786432 bytes. Ordinary defaults remain 98304 bytes. This does
+not implement spec 225's general policy or authorize another story's exception.
+
+The grant freezes the exact feature, base, trio and write-scope fingerprints,
+workflow identity, worker revision, finite producing allowance and reservation
+slot, expiry, independent model/provider identity and separately qualified full
+message capacity receipt. Dispatch claims it durably; activity execution binds
+the actual run, producing invocation, candidate tree and complete patch digest.
+The independent scoring invocation consumes its own replay-protected record.
+Unknown worker identity, stale or conflicting inputs, expiry, replay, actual
+upstream clipping and insufficient capacity refuse. Candidate manifests and
+ambient switches cannot create authority. No source-marker string is clipping
+proof. Complete UTF-8 patch assembly and actual gate formatting are counted
+before expensive tests and again before scoring; system/criteria/user bytes are
+counted separately for provider fit, without pretending bytes are tokens.
+
+**Rationale**: The returned private 237 partial source occupied 97296 bytes while
+policy and lifecycle work remained unfinished. Raising only its output ceiling
+would permit a verdict over elided code. One finite, identity-bound integration
+exception preserves the required controls while making complete review explicit.
+The original Astra reservation remains consumed 1/1, all Sol history remains,
+and no reservation is refunded by this decision. A new producing reservation
+requires its own separate authorization.
+
+**Boundary**: This small 238 bootstrap must pass the unchanged ordinary reader,
+full serial deterministic checks and independent judgment. Large 237 use waits
+for separately reviewed acceptance, actual provider qualification and exact
+worker activation. An unavailable judge cannot supply acceptance under this
+grant; ordinary gateway outage, abridgement, route and retry behavior stays as
+it was. No deployment, protected publication, native merge-group result or
+future Kimi agreement is implied by builder evidence. The runtime, manifest,
+existing decisions, release selection and unrelated permissions are unchanged.

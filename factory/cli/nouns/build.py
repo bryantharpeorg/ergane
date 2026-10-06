@@ -948,6 +948,8 @@ def start_command(args: argparse.Namespace) -> int:
             landing_overrides=landing_overrides,
             halt_after_pass=halt_after_pass,
             packet_policy=packet_policy,
+            **({"complete_input_path": args.complete_input_grant}
+               if getattr(args, "complete_input_grant", None) else {}),
         )
     )
 
@@ -994,6 +996,7 @@ async def _start_epic(
     landing_overrides: tuple[str, ...] = (),
     halt_after_pass: bool = False,
     packet_policy: PacketPolicy = PacketPolicy(),
+    complete_input_path: str | None = None,
 ) -> int:
     client = await _connect()
 
@@ -1055,6 +1058,13 @@ async def _start_epic(
         return EXIT_USER
 
     epic_workflow_id = workflow_id(graph.epic_id)
+    complete_input = None
+    if complete_input_path is not None:
+        from factory.verify.factory_yaml import load_complete_input_grant
+        complete_input = load_complete_input_grant(
+            complete_input_path, graph, workflow_id=epic_workflow_id,
+            worker_revision=advertisement if isinstance(advertisement, str) else None,
+        )
     try:
         await client.start_workflow(
             EpicWorkflow.run,
@@ -1081,6 +1091,7 @@ async def _start_epic(
                 diff_refusal_bytes=diff_refusal_bytes,
                 packet_policy=packet_policy,
                 builder_requirements=builder_requirements,
+                complete_input=complete_input,
             ),
             id=epic_workflow_id,
             task_queue=TASK_QUEUE,
@@ -2714,6 +2725,7 @@ def add_parser(subparsers: Any) -> None:
             "(default: 1)"
         ),
     )
+    start.add_argument("--complete-input-grant", help="private operator file for the finite 237 review exception")
     add_promotion_persona_flag(start)
     # 081-US1 (FR-001): the merge queue's knobs, on the verb that starts the
     # epic they govern. Declared through the shared module so `ergane roadmap

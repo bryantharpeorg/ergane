@@ -107,6 +107,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import sys
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
@@ -252,6 +253,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from factory.versioning import workflow_versioning_behavior
     from factory.verify.models import (
+    FrozenCompleteInput, ReviewBinding, CompleteInputEvidence, CompleteInputRefused,
         UNKNOWN_BASE_REF,
         UNKNOWN_BUILDER,
         UNRESOLVED_MODEL_ALIAS,
@@ -716,6 +718,7 @@ class EpicInput:
     #: dispatched by hand — and every payload written before this story — runs
     #: today's ceiling.
     diff_refusal_bytes: int = DIFF_REFUSAL_THRESHOLD
+    complete_input: FrozenCompleteInput | None = None
     #: US2: the one host-global credential owner this epic may use. Absent
     #: means today's behaviour; present, only an effective subscription rung
     #: may acquire it.
@@ -1266,6 +1269,15 @@ class EpicWorkflow:
         resolved = await self._resolve(graph, request.config)
         allowance_tokens = tuple(sorted({item.launch_allowance for item in self._personas.values()
                                          if item.launch_allowance is not None}))
+        if request.complete_input is not None:
+            grant = request.complete_input.grant
+            if (request.worker_revision != grant.worker_revision
+                or graph.target_repo != grant.target_repo or graph.feature != grant.feature
+                or workflow.info().workflow_id != grant.workflow_id
+                or [(n.id, n.story_key) for n in graph.nodes] != [('us1', 'US1')]
+                or allowance_tokens != (grant.producing_allowance,)):
+                raise ApplicationError("complete input workflow/worker/producing authority differs",
+                    type="INVALID_COMPLETE_INPUT", non_retryable=True)
         if allowance_tokens:
             declared_owner = await workflow.execute_activity(
                 resolve_allowance_owner, AllowanceOwnerRequest(allowance_tokens, graph.target_repo), **_FAST)
@@ -3496,6 +3508,16 @@ class EpicWorkflow:
             "verification", "started", node_id=node.id, attempt=attempt,
             phase="verification", state=NodeState.VERIFYING.value,
         )
+        review_binding = None
+        if request.complete_input is not None:
+            if routing is None:
+                raise ApplicationError("complete input requires the finite producing invocation",
+                    type="INVALID_COMPLETE_INPUT", non_retryable=True)
+            review_binding = ReviewBinding(request.graph.target_repo, request.graph.feature,
+                node.story_key, prepared.base_ref, resolved.write_scope,
+                workflow.info().workflow_id, dispatch,
+                f"{dispatch}:{node.id}:{routing.persona}:launch:{self._nodes[node.id].launch_ordinal}",
+                f"{dispatch}:{node.id}:{JUDGE_PERSONA}:score:{attempt}")
         output_input = CheckOutputInput(
             worktree_path=prepared.path,
             write_scope=resolved.write_scope,
@@ -3505,13 +3527,16 @@ class EpicWorkflow:
             expected_artifacts=[],
             # 092 FR-004: the target repo's own ceiling, pinned at dispatch.
             diff_size_limit=request.diff_refusal_bytes,
+            **({'complete_input': request.complete_input, 'review_binding': review_binding,
+                'criteria': criteria} if request.complete_input is not None else {}),
         )
 
         async def run_output_check() -> OutputCheck:
             try:
                 return await workflow.execute_activity(
                     check_output,
-                    output_input,
+                    (replace(output_input, gate_results=gate_results or None)
+                     if request.complete_input is not None else output_input),
                     **_FAST,
                 )
             except Exception as error:
@@ -3572,6 +3597,8 @@ class EpicWorkflow:
         output_first = declared_output_first and workflow.patched(
             "output-first-before-gates-v1"
         )
+        if request.complete_input is not None:
+            output_first = True
         gate_results: list[GateResult] = []
         if output_first:
             output = await run_output_check()
@@ -3613,7 +3640,10 @@ class EpicWorkflow:
                 diff_text = await workflow.execute_activity(
                     read_worktree_diff,
                     ReadWorktreeDiffInput(
-                        worktree_path=prepared.path, base_ref=prepared.base_ref
+                        worktree_path=prepared.path, base_ref=prepared.base_ref,
+                        **({'complete_input': request.complete_input, 'review_binding': review_binding,
+                            'complete_evidence': output.complete_input}
+                           if request.complete_input is not None else {})
                     ),
                     **_GIT,
                 )
@@ -3642,6 +3672,8 @@ class EpicWorkflow:
                     gate_results,
                     git_evidence.attempted_commit if git_evidence is not None else "",
                     spec_revision,
+                    **({'complete_evidence': output.complete_input}
+                       if request.complete_input is not None else {}),
                 )
             except Exception as error:
                 self._observe(
@@ -3673,7 +3705,7 @@ class EpicWorkflow:
             gate_results=gate_results,
             output_check=output,
             judge=verdict,
-            require_judge_pass=self._subscription_judging and verdict is not None,
+            require_judge_pass=(self._subscription_judging or request.complete_input is not None) and verdict is not None,
             criteria_sha256=criteria.source_sha256,
             spec_ref=node.spec_ref,
             started_at=started_at,
@@ -3712,6 +3744,16 @@ class EpicWorkflow:
         )
         if provenance is not None:
             result = replace(result, provenance=provenance)
+        if request.complete_input is not None:
+            # The existing provenance column retains the scoped receipt even
+            # for readers whose OutputCheck JSON predates the new typed field.
+            result = replace(result, provenance=json.dumps({
+                'complete_input': asdict(request.complete_input),
+                'receipt': asdict(output.complete_input) if output.complete_input else None,
+                'independent_invocation': f'{dispatch}:{node.id}:{JUDGE_PERSONA}:score:{attempt}'
+                    if verdict is not None else None,
+                'judge_outcome': verdict.outcome.value if verdict is not None else None,
+            }, sort_keys=True))
 
         recorded = await workflow.execute_activity(
             record_verification,
@@ -3741,6 +3783,7 @@ class EpicWorkflow:
         gate_results: Sequence[GateResult],
         tested_revision: str,
         spec_revision: str,
+        complete_evidence: CompleteInputEvidence | None = None,
     ) -> JudgeVerdict:
         """Score the diff, on one key minted and revoked for this scoring alone.
 
@@ -3828,6 +3871,8 @@ class EpicWorkflow:
                     prior_feedback,
                     gate_results,
                     tested_revision,
+                    **({'complete_evidence': complete_evidence}
+                       if request.complete_input is not None else {}),
                 )
                 if not judge_should_be_reasked(verdict, gate_results):
                     break
@@ -3960,6 +4005,7 @@ class EpicWorkflow:
         prior_feedback: str | None,
         gate_results: Sequence[GateResult],
         tested_revision: str,
+        complete_evidence: CompleteInputEvidence | None = None,
     ) -> JudgeVerdict:
         """One judge completion, with an outage answered rather than raised.
 
@@ -3983,6 +4029,11 @@ class EpicWorkflow:
             or f"{lease.epic_id}:{lease.node_id}:{lease.attempt}:score",
             invocation_id=lease.invocation_id,
             tested_revision=tested_revision,
+            **({'complete_input': request.complete_input, 'target': request.graph.target_repo,
+                'candidate_fingerprint': hashlib.sha256(diff_text.encode()).hexdigest(),
+                'review_binding': complete_evidence.binding if complete_evidence else None,
+                'complete_evidence': complete_evidence}
+               if request.complete_input is not None else {}),
             key_alias=lease.key_alias,
             route=(
                 effective_route(judge.route, judge.agent)

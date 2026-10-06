@@ -64,7 +64,7 @@ import hashlib
 import os
 from collections.abc import Mapping
 from contextlib import closing
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -103,10 +103,12 @@ from factory.supervision.readiness_receipt import (
 from factory.verify.gates import publish_artifact_capture
 from factory.verify.git_evidence import capture_attempt_evidence as capture_git_evidence
 from factory.verify.models import (
+    FrozenCompleteInput, ReviewBinding, CompleteInputEvidence, CompleteInputRefused,
     ArtifactType,
     CriteriaSet,
     GateArtifact,
     GateResult,
+    GateStatus,
     JudgeVerdict,
     OutputCheck,
     VerificationResult,
@@ -400,6 +402,10 @@ class CheckOutputInput:
     #: the check and is still a control for tests (`diffcheck.check_output`); no
     #: manifest can spell it (`factory/verify/factory_yaml.py`).
     diff_size_limit: int | None = DIFF_REFUSAL_THRESHOLD
+    complete_input: FrozenCompleteInput | None = None
+    review_binding: ReviewBinding | None = None
+    criteria: CriteriaSet | None = None
+    gate_results: list[GateResult] | None = None
 
 
 @activity.defn
@@ -413,6 +419,11 @@ async def check_output(request: CheckOutputInput) -> OutputCheck:
     the worker could not reach this second is the workflow's retry budget to
     spend, not the ladder's.
     """
+    if request.complete_input is not None:
+        try:
+            return await asyncio.to_thread(_complete_output_check, request)
+        except CompleteInputRefused as exc:
+            raise ApplicationError(str(exc), type=exc.kind, non_retryable=True) from exc
     try:
         return await asyncio.to_thread(
             diffcheck.check_output,
@@ -426,6 +437,63 @@ async def check_output(request: CheckOutputInput) -> OutputCheck:
         # The path travels with the error: by the time an operator reads this
         # they are holding a node id, not a directory.
         raise ApplicationError(str(exc), type=WORKTREE_MISSING) from exc
+
+
+def _review_digest(value) -> str:
+    from factory.verify.factory_yaml import complete_input_bytes
+    return hashlib.sha256(complete_input_bytes(value)).hexdigest()
+
+
+def _complete_output_check(request: CheckOutputInput) -> OutputCheck:
+    from factory.verify.factory_yaml import check_complete_input, load_factory_config_with_name
+    from factory.verify.git_evidence import _tree_or_commit
+    from factory.verify.diffbounds import abridgement
+    grant = check_complete_input(request.complete_input, request.review_binding,
+        worktree_path=request.worktree_path, runtime_root=resolve_factory_root())
+    binding = request.review_binding
+    if request.base_ref != binding.base_ref or request.write_scope != binding.write_scope:
+        raise CompleteInputRefused("complete input output reader base/scope differs")
+    if request.diff_size_limit != DIFF_REFUSAL_THRESHOLD:
+        raise CompleteInputRefused("complete input conflicts with the ordinary output declaration")
+    criteria = request.criteria
+    if criteria is None or criteria.feature != grant.feature:
+        raise CompleteInputRefused("complete input criteria identity is absent or foreign")
+    source = Path(request.worktree_path) / 'specs' / grant.feature / 'spec.md'
+    actual = load_criteria(source, feature=grant.feature, spec_ref=criteria.spec_ref,
+        requirement_keys=[r.key for r in criteria.requirements])
+    if (actual.requirements != criteria.requirements or actual.source_sha256 != criteria.source_sha256
+        or 'US1' not in [r.key for r in criteria.requirements]):
+        raise CompleteInputRefused("complete input snapshotted criteria changed")
+    patch = diffcheck.judge_input(request.worktree_path, request.base_ref, strict=True)
+    revision = _tree_or_commit(Path(request.worktree_path), 'worktree')
+    candidate = {'tested_revision': revision, 'candidate_sha256': hashlib.sha256(patch.encode()).hexdigest()}
+    check_complete_input(request.complete_input, binding, worktree_path=request.worktree_path,
+        candidate=candidate, runtime_root=resolve_factory_root())
+    measured_gates = request.gate_results
+    if measured_gates is None:
+        config, _ = load_factory_config_with_name(request.worktree_path)
+        # Same production formatting, with conservative maximum-width permitted
+        # tails before gates exist. Final output replaces this with actual blocks.
+        measured_gates = [GateResult(name, command, GateStatus.FAIL, -2147483648, 0,
+            'x' * (32768 - 4 * judge.GATE_OUTPUT_TAIL_LIMIT)
+            + '😀' * judge.GATE_OUTPUT_TAIL_LIMIT) for name, command in config.gates.items()]
+    total, gate_bytes, full_bytes = judge.complete_review_preflight(
+        criteria, patch, grant, measured_gates)
+    result = diffcheck.check_output(request.worktree_path, request.write_scope,
+        request.expected_artifacts, request.base_ref, diff_size_limit=grant.output_bytes,
+        strict=True)
+    evidence = CompleteInputEvidence(request.complete_input.digest, binding, revision,
+        candidate['candidate_sha256'], total, total + gate_bytes, gate_bytes, full_bytes,
+        grant.provider_receipt, _review_digest(asdict(criteria)),
+        _review_digest([asdict(g) for g in measured_gates]))
+    if (hashlib.sha256(diffcheck.judge_input(request.worktree_path, request.base_ref,
+            strict=True).encode()).hexdigest() != evidence.candidate_sha256
+        or _tree_or_commit(Path(request.worktree_path), 'worktree') != revision):
+        raise CompleteInputRefused("complete input candidate changed during output preflight")
+    check_complete_input(request.complete_input, binding, runtime_root=resolve_factory_root(),
+        review=asdict(evidence))
+    return replace(result, abridgement=abridgement(patch, limit=grant.review_bytes - gate_bytes),
+        complete_input=evidence)
 
 
 # --- operator-question detection (008-US1) ----------------------------------
@@ -517,6 +585,9 @@ class RunJudgeInput:
     target: str = "legacy"
     candidate_fingerprint: str = ""
     scoring_requirements: dict[str, Any] | None = None
+    complete_input: FrozenCompleteInput | None = None
+    review_binding: ReviewBinding | None = None
+    complete_evidence: CompleteInputEvidence | None = None
 
 
 @activity.defn
@@ -533,6 +604,34 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
     falling back to a gates-only verdict is `compose_result`'s decision to make
     after the workflow's retry budget is spent, not this activity's.
     """
+    if request.complete_input is not None:
+        from factory.verify.factory_yaml import check_complete_input
+        try:
+            proof = request.complete_evidence
+            if proof is None or proof.grant_digest != request.complete_input.digest:
+                raise CompleteInputRefused("complete input output proof is absent or foreign")
+            grant = check_complete_input(request.complete_input, request.review_binding,
+                runtime_root=resolve_factory_root())
+            if (proof.binding != request.review_binding
+                or request.target != grant.target_repo
+                or request.candidate_fingerprint != proof.candidate_sha256
+                or proof.tested_revision != request.tested_revision
+                or proof.candidate_sha256 != hashlib.sha256(request.diff_text.encode()).hexdigest()
+                or proof.criteria_sha256 != _review_digest(asdict(request.criteria))
+                or proof.gates_sha256 != _review_digest([asdict(g) for g in request.gate_results])):
+                raise CompleteInputRefused("complete input candidate/criteria/gates/tested revision differs")
+            if (request.model_alias != grant.model_alias
+                or hashlib.sha256(request.proxy_url.encode()).hexdigest() != grant.proxy_sha256
+                or request.route != 'gateway' or request.backend != 'litellm-chat-completions'
+                or request.invocation_id != proof.binding.scoring_invocation):
+                raise CompleteInputRefused("complete input independent provider/invocation differs")
+            judge.complete_review_preflight(request.criteria, request.diff_text, grant, request.gate_results)
+            check_complete_input(request.complete_input, request.review_binding,
+                candidate={'tested_revision': proof.tested_revision, 'candidate_sha256': proof.candidate_sha256},
+                invocation=f'{request.invocation_id}:{request.judge_attempt}', runtime_root=resolve_factory_root(),
+                review=asdict(proof))
+        except CompleteInputRefused as exc:
+            raise ApplicationError(str(exc), type=exc.kind, non_retryable=True) from exc
     if request.scoring_requirements is not None:
         receipt = _check_scoring_requirements(request)
         _record_scoring_receipt(receipt)
@@ -574,8 +673,11 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             backend=request.backend,
             reasoning_effort=request.reasoning_effort,
             timeout=request.timeout_s,
+            **({'complete_input': request.complete_input.grant} if request.complete_input is not None else {}),
             evaluation_sink=lambda record: record_scoring_evaluation(default_journal_path(), record),
         )
+    except CompleteInputRefused as exc:
+        raise ApplicationError(str(exc), type=exc.kind, non_retryable=True) from exc
     except judge.JudgeUnavailableError as exc:
         # The library already scrubbed its own message; nothing is added here
         # that was not already safe to write down (FR-009).

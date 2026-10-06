@@ -108,6 +108,23 @@ measurement. A refusal sends the work back to decomposition or measurement repai
 Raising the ceiling requires separate justification and approval; it is never the
 routine recovery path (D-062).
 
+D-066 permits one separately admitted finite exception for US1 of the 237
+integration at the exact declared Ergane buildout target. An explicit private
+operator file freezes output (at most 524288 bytes), complete diff-plus-gates
+review (at most 786432 bytes), exact target/feature/base/trio/scope, workflow,
+worker revision, producing reservation, expiry and qualified independent
+provider capacity. Activities revalidate authority and bind the actual run,
+candidate/tested revision and independent invocation. Replay, uncertainty,
+identity drift, upstream clipping and insufficient complete-input capacity
+refuse before costly verification or transport. No clipped or unavailable
+independent judgment supplies acceptance. Ordinary 98304-byte defaults remain;
+no manifest or environment switch can grant this exception. This does not refund
+237's consumed reservation or authorize another producer. The small bootstrap
+must first pass ordinary verification; actual provider qualification, protected
+acceptance and worker activation remain separate operator actions. Full message
+bytes are measured independently of the diff-plus-gates allowance and are never
+represented as a token count or an assumed provider context window.
+
 ### IX. A Governing Value Is Declared, Never Ambient
 
 When code needs a value that decides where work goes — which branch a landing targets,
@@ -237,7 +254,9 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.13.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-09-28 (2.13.0 —
+**Version**: 2.14.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-05 (2.14.0 —
+D-066: one separately admitted finite 237 complete-input exception with actual
+worker/run/candidate/invocation binding and no ordinary-policy expansion. 2.13.0 —
 D-062: Principle VIII makes the size refusal an emergency safeguard rather than a
 story budget; requires comfortable pre-dispatch decomposition, preserves required
 tests and negative controls, and requires the factory-identical output/hygiene check

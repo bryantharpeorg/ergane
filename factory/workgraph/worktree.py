@@ -1574,7 +1574,8 @@ def _default_branch(repo: Path) -> str:
         return _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
 
 
-def diff(worktree: Path | str, *, base_ref: str, limit: int = DIFF_READ_LIMIT) -> str:
+def diff(worktree: Path | str, *, base_ref: str, limit: int = DIFF_READ_LIMIT,
+         strict: bool = False) -> str:
     """Everything the attempt changed, as one patch — what 002's judge scores.
 
     Worktree-vs-`base_ref` — the ref the node branched from, not HEAD (D-027).
@@ -1611,8 +1612,22 @@ def diff(worktree: Path | str, *, base_ref: str, limit: int = DIFF_READ_LIMIT) -
         index = {"GIT_INDEX_FILE": str(Path(scratch) / "index")}
         _git(path, "read-tree", base_ref, env_extra=index)
         _git(path, "add", "-A", env_extra=index)
-        patch = _git(path, "diff", "--cached", base_ref, env_extra=index)
+        if strict:
+            from factory.verify.models import CompleteInputRefused
+            raw = _git_bytes(path, "diff", "--cached", base_ref, env_extra=index)
+            if len(raw) > limit:
+                raise CompleteInputRefused(
+                    f"raw patch {len(raw)} bytes exceeds upstream read limit {limit}; complete read refused",
+                    kind="INCOMPLETE_OUTPUT")
+            try:
+                patch = raw.decode('utf-8')
+            except UnicodeDecodeError as exc:
+                raise CompleteInputRefused("complete patch is not UTF-8", kind="INCOMPLETE_OUTPUT") from exc
+        else:
+            patch = _git(path, "diff", "--cached", base_ref, env_extra=index)
 
+    if strict:
+        return patch
     return _clip(patch, limit)
 
 
@@ -2122,9 +2137,9 @@ def _git(
     return completed.stdout
 
 
-def _git_bytes(cwd: Path, *args: str) -> bytes:
+def _git_bytes(cwd: Path, *args: str, env_extra: dict[str, str] | None = None) -> bytes:
     """Run one read-only git command, returning its stdout as bytes."""
-    env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"}
+    env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | (env_extra or {})
     try:
         completed = subprocess.run(
             ["git", "-C", str(cwd), *args],

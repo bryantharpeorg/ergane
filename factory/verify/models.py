@@ -692,6 +692,7 @@ class OutputCheck:
     hygiene_violations: list[HygieneViolation] = field(default_factory=list)
     size_refusal: DiffSizeRefusal | None = None
     abridgement: DiffAbridgement | None = None
+    complete_input: CompleteInputEvidence | None = None
 
 
 # Judge entities -------------------------------------------------------------
@@ -1557,3 +1558,76 @@ class QuestionRecord:
     resolution: str | None = None
     answer_text: str | None = None
     resolved_at: str | None = None
+
+
+class CompleteInputRefused(ValueError):
+    """An invalid grant or incomplete input can never supply a verdict."""
+
+    def __init__(self, message: str, *, kind: str = "INVALID_COMPLETE_INPUT"):
+        super().__init__(message)
+        self.kind = kind
+
+
+@dataclass(frozen=True)
+class CompleteInputGrant:
+    """Operator qualification for one 237 execution; never a manifest setting.
+
+    provider_input_bytes is an independently qualified UTF-8 message envelope,
+    not a token count or an inferred model context window. Its receipt must be
+    supplied by the operator after provider qualification.
+    """
+
+    target_repo: str
+    feature: str
+    story: str
+    base_ref: str
+    trio_sha256: str
+    scope_sha256: str
+    workflow_id: str
+    worker_revision: str
+    producing_allowance: str
+    producing_slot: int
+    expires_at: int
+    output_bytes: int
+    review_bytes: int
+    provider_input_bytes: int
+    provider_receipt: str
+    model_alias: str
+    proxy_sha256: str
+
+
+@dataclass(frozen=True)
+class FrozenCompleteInput:
+    grant: CompleteInputGrant
+    source_path: str
+    digest: str
+
+
+@dataclass(frozen=True)
+class ReviewBinding:
+    """Observed execution identity supplied by the workflow, checked by activities."""
+
+    target_repo: str
+    feature: str
+    story: str
+    base_ref: str
+    write_scope: str
+    workflow_id: str
+    run_id: str
+    producing_invocation: str
+    scoring_invocation: str
+
+
+@dataclass(frozen=True)
+class CompleteInputEvidence:
+    grant_digest: str
+    binding: ReviewBinding
+    tested_revision: str
+    candidate_sha256: str
+    output_bytes: int
+    review_bytes: int
+    gate_bytes: int
+    provider_input_bytes: int
+    provider_receipt: str
+    criteria_sha256: str
+    gates_sha256: str

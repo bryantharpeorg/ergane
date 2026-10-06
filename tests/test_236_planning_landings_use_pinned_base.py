@@ -23,7 +23,7 @@ from tests.test_229_planning_only_ci import (
     _event_file,
     _git,
     _merge_into_tested,
-    _new_fixture,
+    _new_fixture as _clone_fixture,
     _route,
     _route_env,
     _run_local_git,
@@ -51,6 +51,27 @@ def _update_spec_hash(root: Path, directory: str) -> None:
     dag_path.write_text(
         json.dumps(dag, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
+
+
+def _new_fixture(tmp_path: Path) -> Fixture:
+    """Give these controls explicit pre-landing history and state."""
+    fixture = _clone_fixture(tmp_path)
+    # Retain current source bytes and historical objects for shallow controls,
+    # but do not inherit real story landings as ancestors of the test baseline.
+    _run_local_git(fixture.root, "checkout", "--orphan", "planning-fixture-base")
+    for directory in (NEW_TRIO, ATTESTED_TRIO, MIXED_TRIO):
+        path = fixture.root / "specs" / directory / "spec.md"
+        text = path.read_text(encoding="utf-8")
+        frontmatter, separator, body = text[4:].partition("\n---\n")
+        assert text.startswith("---\n") and separator
+        frontmatter, count = re.subn(
+            r"(?m)^state: (?:ready|landed)$", "state: ready", frontmatter
+        )
+        assert count == 1
+        path.write_text("---\n" + frontmatter + separator + body, encoding="utf-8")
+        _update_spec_hash(fixture.root, directory)
+    _base_commit(fixture, "explicit pre-landing planning fixture")
+    return fixture
 
 
 def _replace_spec_text(root: Path, directory: str, old: str, new: str) -> None:

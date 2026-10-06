@@ -1599,3 +1599,183 @@ def _main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     sys.exit(_main(sys.argv[1:]))
+
+
+# This reader is deliberately separate from the manifest parser. Candidate
+# configuration and environment switches cannot create complete-review authority.
+COMPLETE_INPUT_TARGET = "/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean"
+
+
+def complete_input_bytes(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def complete_trio_fingerprint(directory: Path) -> str:
+    import hashlib
+    return hashlib.sha256(complete_input_bytes({
+        name: hashlib.sha256((directory / name).read_bytes()).hexdigest()
+        for name in ("spec.md", "plan.md", "tasks.md")
+    })).hexdigest()
+
+
+def validate_complete_input(grant) -> None:
+    """Closed finite policy, also checked after deserialization."""
+    import time
+    from factory.verify.models import CompleteInputGrant, CompleteInputRefused
+    if not isinstance(grant, CompleteInputGrant):
+        raise CompleteInputRefused("complete input grant has an invalid shape")
+    integers = {"producing_slot": (1, 3), "expires_at": (1, 2**53),
+                "output_bytes": (98304, 524288), "review_bytes": (98304, 786432),
+                "provider_input_bytes": (1, 2**31)}
+    for key, (low, high) in integers.items():
+        value = getattr(grant, key)
+        if type(value) is not int or not low <= value <= high:
+            raise CompleteInputRefused(f"complete input {key} must be an integer in {low}..{high}")
+    for key in set(dataclasses.asdict(grant)) - set(integers):
+        value = getattr(grant, key)
+        if not isinstance(value, str) or not value or len(value) > 4096:
+            raise CompleteInputRefused(f"complete input {key} is absent or malformed")
+    for key in ("base_ref", "worker_revision", "trio_sha256", "scope_sha256",
+                "producing_allowance", "provider_receipt", "proxy_sha256"):
+        size = 40 if key in ("base_ref", "worker_revision") else 64
+        if re.fullmatch(r"[0-9a-f]{%d}" % size, getattr(grant, key)) is None:
+            raise CompleteInputRefused(f"complete input {key} is not a full digest")
+    if (grant.target_repo != COMPLETE_INPUT_TARGET or grant.story != "US1"
+        or not re.fullmatch(r"237-[a-z0-9-]+", grant.feature)):
+        raise CompleteInputRefused("complete input is restricted to the exact 237 target and US1")
+    if grant.review_bytes < grant.output_bytes:
+        raise CompleteInputRefused("complete input review allowance is below its output allowance")
+    if grant.expires_at <= time.time():
+        raise CompleteInputRefused("complete input grant expired")
+
+
+def _complete_input_file(path: Path, target: str, worktree: str = "") -> dict:
+    from factory.workgraph.builder_allowance import _private, _read
+    from factory.verify.models import CompleteInputRefused
+    if not path.is_absolute() or str(path.resolve()) != str(path):
+        raise CompleteInputRefused("complete input source must be a canonical absolute file")
+    if any(path.is_relative_to(Path(root).resolve()) for root in (target, worktree) if root):
+        raise CompleteInputRefused("complete input authority must remain outside the candidate and target")
+    _private(path.parent, directory=True)
+    return _read(path)
+
+
+def load_complete_input_grant(path, graph, *, workflow_id, worker_revision):
+    """Explicit dispatch claim. An uncertain start consumes it; never refund."""
+    import hashlib
+    from factory.locking import exclusive_lock
+    from factory.workgraph.builder_allowance import _write
+    from factory.verify.models import CompleteInputGrant, CompleteInputRefused, FrozenCompleteInput
+    try:
+        path = Path(path)
+        grant = CompleteInputGrant(**_complete_input_file(path, graph.target_repo))
+        validate_complete_input(grant)
+        if not worker_revision or grant.worker_revision != worker_revision:
+            raise CompleteInputRefused("complete input worker revision is unknown or stale")
+        if (graph.target_repo != grant.target_repo or graph.feature != grant.feature
+            or workflow_id != grant.workflow_id
+            or [(n.id, n.story_key) for n in graph.nodes] != [("us1", "US1")]):
+            raise CompleteInputRefused("complete input dispatch identity differs from the grant")
+        if complete_trio_fingerprint(Path(graph.specs_root) / graph.feature) != grant.trio_sha256:
+            raise CompleteInputRefused("complete input trio fingerprint changed")
+        token = hashlib.sha256(complete_input_bytes(dataclasses.asdict(grant))).hexdigest()
+        state = path.with_suffix('.use.json')
+        with exclusive_lock(state, timeout_s=5):
+            if state.exists() or state.is_symlink():
+                raise CompleteInputRefused("complete input dispatch replay refused")
+            _write(state, {"grant_digest": token, "run_id": "", "candidate": None, "invocations": [], "review": None})
+        return FrozenCompleteInput(grant, str(path), token)
+    except CompleteInputRefused:
+        raise
+    except (OSError, ValueError, TypeError) as error:
+        raise CompleteInputRefused(f"complete input operator file refused: {error}") from error
+
+
+def check_complete_input(frozen, binding, *, worktree_path="", candidate=None,
+                         invocation="", runtime_root=None, review=None):
+    """Re-read operator authority and actual worker/run/reservation on every use.
+
+    The durable first-use candidate cannot drift between preflight, gates and
+    scoring. Each independent invocation is consumed before transport; activity
+    redelivery is a refusal, not a second unrecorded model call.
+    """
+    import hashlib
+    from temporalio import activity
+    from factory.locking import exclusive_lock
+    from factory.supervision.worker_readiness import current_worker_boot_identity
+    from factory.workgraph.builder_allowance import _read, _write, read_allowance
+    from factory.verify.models import CompleteInputRefused, FrozenCompleteInput, ReviewBinding
+    try:
+        if not isinstance(frozen, FrozenCompleteInput) or not isinstance(binding, ReviewBinding):
+            raise CompleteInputRefused("complete input execution binding is absent")
+        grant = frozen.grant
+        validate_complete_input(grant)
+        path = Path(frozen.source_path)
+        document = _complete_input_file(path, grant.target_repo, worktree_path)
+        if (document != dataclasses.asdict(grant)
+            or hashlib.sha256(complete_input_bytes(document)).hexdigest() != frozen.digest):
+            raise CompleteInputRefused("complete input grant changed after dispatch")
+        info = activity.info()
+        if (not info.workflow_id or not info.workflow_run_id
+            or binding.workflow_id != info.workflow_id or binding.run_id != info.workflow_run_id
+            or grant.workflow_id != info.workflow_id):
+            raise CompleteInputRefused("complete input workflow/run identity differs")
+        if current_worker_boot_identity().boot_identity != grant.worker_revision:
+            raise CompleteInputRefused("complete input actual worker revision is unknown or stale")
+        if (binding.target_repo != grant.target_repo or binding.feature != grant.feature
+            or binding.story != grant.story or binding.base_ref != grant.base_ref
+            or hashlib.sha256(binding.write_scope.encode()).hexdigest() != grant.scope_sha256):
+            raise CompleteInputRefused("complete input target/feature/story/base/scope identity differs")
+        if not re.fullmatch(re.escape(binding.run_id) + r":us1:judge:score:[1-9][0-9]*",
+                            binding.scoring_invocation):
+            raise CompleteInputRefused("complete input independent invocation is absent or foreign")
+        if not binding.producing_invocation.startswith(f"{binding.run_id}:us1:"):
+            raise CompleteInputRefused("complete input producing invocation differs from the run")
+        if runtime_root is None:
+            raise CompleteInputRefused("complete input producing reservation owner is unavailable")
+        allowance = read_allowance(runtime_root, grant.producing_allowance)
+        if allowance['policy']['target_repo'] != grant.target_repo:
+            raise CompleteInputRefused("complete input producing reservation target differs")
+        rows = allowance['launches']
+        if (len(rows) < grant.producing_slot
+            or rows[grant.producing_slot - 1]['invocation_id'] != binding.producing_invocation):
+            raise CompleteInputRefused("complete input finite producing reservation is absent or foreign")
+        if worktree_path:
+            from factory.workgraph.worktree import _git
+            common = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+            if _git(Path(worktree_path), *common).strip() != _git(Path(grant.target_repo), *common).strip():
+                raise CompleteInputRefused("complete input worktree belongs to a foreign target")
+            if complete_trio_fingerprint(Path(worktree_path) / 'specs' / grant.feature) != grant.trio_sha256:
+                raise CompleteInputRefused("complete input candidate trio fingerprint changed")
+        state_path = path.with_suffix('.use.json')
+        with exclusive_lock(state_path, timeout_s=5):
+            state = _read(state_path)
+            if (set(state) != {'grant_digest', 'run_id', 'candidate', 'invocations', 'review'}
+                or state['grant_digest'] != frozen.digest
+                or state['run_id'] not in ('', binding.run_id)
+                or not isinstance(state['invocations'], list)
+                or any(not isinstance(v, str) for v in state['invocations'])):
+                raise CompleteInputRefused("complete input run replay or invalid dispatch claim")
+            state['run_id'] = binding.run_id
+            if candidate is not None:
+                if state['candidate'] not in (None, candidate):
+                    raise CompleteInputRefused("complete input candidate/tested revision changed")
+                state['candidate'] = candidate
+            if review is not None:
+                if state['review'] is not None and state['review']['binding'] != review['binding']:
+                    raise CompleteInputRefused("complete input preflight invocation binding changed")
+                if invocation and state['review'] != review:
+                    raise CompleteInputRefused("complete input review receipt differs from final output")
+                if state['invocations'] and state['review'] != review:
+                    raise CompleteInputRefused("complete input review changed after independent invocation")
+                state['review'] = review
+            if invocation:
+                if state['candidate'] is None or invocation in state['invocations']:
+                    raise CompleteInputRefused("complete input independent invocation replay refused")
+                state['invocations'].append(invocation)
+            _write(state_path, state)
+        return grant
+    except CompleteInputRefused:
+        raise
+    except (OSError, ValueError, TypeError, RuntimeError, KeyError) as error:
+        raise CompleteInputRefused(f"complete input authority unavailable: {error}") from error

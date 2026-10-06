@@ -71,6 +71,8 @@ from typing import Any, Awaitable, Callable
 from temporalio import activity
 from temporalio.exceptions import ApplicationError, CancelledError
 
+from factory.verify.models import FrozenCompleteInput, ReviewBinding, CompleteInputEvidence, CompleteInputRefused
+
 from factory.activities.usage_activities import open_client
 from factory.activities.notify_activities import ferry_read_answer, ferry_send_question
 from factory.config import ConfigError, Persona, load_personas
@@ -927,6 +929,9 @@ class ReadWorktreeDiffInput:
 
     worktree_path: str
     base_ref: str
+    complete_input: FrozenCompleteInput | None = None
+    review_binding: ReviewBinding | None = None
+    complete_evidence: CompleteInputEvidence | None = None
 
 
 @activity.defn
@@ -945,6 +950,29 @@ async def read_worktree_diff(request: ReadWorktreeDiffInput) -> str:
     Runs in a worker thread: a patch over a large repository owns the wall clock
     for as long as git takes.
     """
+    if request.complete_input is not None:
+        from factory.verify.factory_yaml import check_complete_input
+        from factory.verify.git_evidence import _tree_or_commit
+        import hashlib
+        try:
+            check_complete_input(request.complete_input, request.review_binding,
+                worktree_path=request.worktree_path, runtime_root=factory_root())
+            if request.review_binding.base_ref != request.base_ref or request.complete_evidence is None:
+                raise CompleteInputRefused("complete input diff read proof/base is absent or foreign")
+            patch = await asyncio.to_thread(worktrees.diff, request.worktree_path,
+                base_ref=request.base_ref, strict=True)
+            proof = request.complete_evidence
+            revision = await asyncio.to_thread(_tree_or_commit, Path(request.worktree_path), 'worktree')
+            if (proof.grant_digest != request.complete_input.digest
+                or proof.binding != request.review_binding or proof.tested_revision != revision
+                or proof.candidate_sha256 != hashlib.sha256(patch.encode()).hexdigest()):
+                raise CompleteInputRefused("complete input candidate changed before diff read")
+            check_complete_input(request.complete_input, request.review_binding,
+                candidate={'tested_revision': revision, 'candidate_sha256': proof.candidate_sha256},
+                runtime_root=factory_root())
+            return patch
+        except CompleteInputRefused as exc:
+            raise ApplicationError(str(exc), type=exc.kind, non_retryable=True) from exc
     try:
         return await asyncio.to_thread(
             worktrees.diff, request.worktree_path, base_ref=request.base_ref
