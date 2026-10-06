@@ -439,3 +439,130 @@ def test_strict_utf8_preserves_crlf_and_refuses_invalid_encoding(cell):
     (cell.root / 'code.py').write_bytes(b'after\xff\n')
     with pytest.raises(CompleteInputRefused, match='UTF-8'):
         diffcheck.judge_input(cell.root, cell.base, strict=True)
+
+
+async def dispatched_prompt(cell, monkeypatch, request, *, recovery, patches):
+    """Run the production attempt path up to its serialized agent boundary."""
+    from unittest.mock import AsyncMock
+    from factory.workgraph import workflow as wm
+    from factory.workgraph.models import NodeRecord, ResolvedNode, ResolvedPersona
+    from factory.mergequeue.models import Landing, ObservedOutcome, QueueOutcome
+    from factory.usage.models import KeyLease
+
+    class AgentBoundaryReached(Exception):
+        pass
+
+    engine = wm.EpicWorkflow()
+    prepared = worktree.PreparedWorktree(str(cell.root), 'fixture', cell.base)
+    criteria = criteria_for(cell)
+    record = NodeRecord('us1', 'fixture', prepared=prepared, criteria=criteria)
+    record.landing = Landing('us1', 'fixture', outcomes=(
+        ObservedOutcome('2026-10-06T00:00:00Z', QueueOutcome.CHECKS_FAILED),))
+    engine._nodes['us1'] = record
+    builder = ResolvedPersona('implementer', 'builder-fixture', ['builder-fixture'],
+        agent='fixture', route='gateway')
+    engine._personas['implementer'] = builder
+    engine._teardown = AsyncMock()
+    monkeypatch.setattr(wm, '_now', lambda: '2026-10-06T00:00:00Z')
+    monkeypatch.setattr(wm.workflow, 'info', lambda: SimpleNamespace(
+        workflow_id=cell.grant.workflow_id, run_id='run-237'))
+    monkeypatch.setattr(wm.workflow, 'uuid4', lambda: 'fixture-session')
+    patch_calls = []
+    def patched(name):
+        patch_calls.append(name)
+        return name in patches
+    monkeypatch.setattr(wm.workflow, 'patched', patched)
+
+    async def execute(fn, value, **kwargs):
+        value = await roundtrip(value)
+        if fn == wm.snapshot_criteria:
+            return criteria
+        if fn == wm.prepare_worktree:
+            return prepared
+        if fn == wm.issue_attempt_key:
+            return KeyLease('fixture', 'alias', 'us1', cell.graph.epic_id, 1,
+                'implementer', cell.graph.nodes[0].spec_ref, 'now')
+        raise AssertionError(fn)
+    monkeypatch.setattr(wm.workflow, 'execute_activity', execute)
+    contexts = []
+    async def attempt(record, lease, context):
+        contexts.append(await roundtrip(context))
+        raise AgentBoundaryReached()
+    engine._attempt = attempt
+    sources = aa.PromptSources(
+        (cell.root / 'specs' / cell.graph.feature / 'spec.md').read_text(),
+        'fixture plan', '## Phase 1: User Story 1\n\n- [ ] T001 [US1] fixture task')
+    resolved = ResolvedNode(cell.graph.nodes[0], 'builder-fixture', [], 'worktree', 100)
+    request = await roundtrip(request)
+    with pytest.raises(AgentBoundaryReached):
+        if recovery:
+            await engine._recovery_attempt(cell.graph, request, resolved, sources,
+                builder, prepared, 'implementer', ())
+        else:
+            await engine._run_node(resolved, request, sources, builder)
+    assert len(contexts) == 1
+    engine._teardown.assert_awaited_once()
+    assert request.diff_refusal_bytes == request.builder_requirements['diff_bound']
+    return contexts[0].prompt, patch_calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('recovery', [False, True], ids=['node', 'recovery'])
+@pytest.mark.parametrize('ordinary,granted,patches,expected', [
+    (98304, None, {'attempt-output-preflight-v1'}, 98304),
+    (32768, None, {'attempt-output-preflight-v1'}, 32768),
+    (98304, 524288, {'attempt-output-preflight-v1', 'attempt-granted-output-preflight-v1'}, 524288),
+    (98304, 262144, {'attempt-output-preflight-v1', 'attempt-granted-output-preflight-v1'}, 262144),
+    # Histories without the new marker retain their original prompt bytes.
+    (98304, 524288, {'attempt-output-preflight-v1'}, 98304),
+    (98304, 524288, set(), None),
+], ids=['ordinary', 'declared-ordinary', 'granted', 'finite-grant', 'legacy-grant', 'legacy-no-command'])
+async def test_production_attempt_prompt_bound(cell, monkeypatch, recovery,
+        ordinary, granted, patches, expected):
+    frozen = None
+    if granted is not None:
+        cell.grant = replace(cell.grant, output_bytes=granted)
+        cell.path.write_text(json.dumps(asdict(cell.grant)))
+        frozen = factory_yaml.load_complete_input_grant(cell.path, cell.graph,
+            workflow_id=cell.grant.workflow_id, worker_revision=cell.grant.worker_revision)
+    request = EpicInput(cell.graph, '', complete_input=frozen, diff_refusal_bytes=ordinary,
+        builder_requirements={'diff_bound': ordinary})
+    prompt, patch_calls = await dispatched_prompt(cell, monkeypatch, request,
+        recovery=recovery, patches=patches)
+    prefix = f'ergane check output . --base-ref {cell.base} --write-scope worktree --diff-size-limit '
+    if expected is None:
+        assert 'ergane check output' not in prompt
+        assert 'attempt-granted-output-preflight-v1' not in patch_calls
+    else:
+        assert prefix + str(expected) + '\n' in prompt
+        assert prompt.count('--diff-size-limit') == 1
+    if frozen is None:
+        assert 'attempt-granted-output-preflight-v1' not in patch_calls
+    if expected == granted:
+        assert prefix + str(ordinary) + '\n' not in prompt
+    assert ('## Landing rejection' in prompt) == recovery
+
+
+@pytest.mark.asyncio
+async def test_granted_prompt_and_serialized_native_limit_remain_separate(cell, monkeypatch):
+    frozen, binding, env, runtime = admitted(cell, monkeypatch)
+    # This is the genuine resolver tuple, not the old Path-returning stub.
+    assert va.resolve_factory_root()[0] == runtime
+    patch = large_patch(cell)
+    assert 98304 < len(patch.encode()) < frozen.grant.output_bytes
+    criteria = criteria_for(cell)
+    request = await roundtrip(va.CheckOutputInput(str(cell.root), 'worktree', cell.base,
+        complete_input=frozen, review_binding=binding, criteria=criteria))
+    assert request.diff_size_limit == 98304
+    positive = await env.run(va.check_output, request)
+    assert positive.passed and positive.complete_input is not None
+    assert not positive.abridgement.abridged
+    prompt, _ = await dispatched_prompt(cell, monkeypatch,
+        EpicInput(cell.graph, '', complete_input=frozen, builder_requirements={'diff_bound': 98304}),
+        recovery=False,
+        patches={'attempt-output-preflight-v1', 'attempt-granted-output-preflight-v1'})
+    assert '--diff-size-limit 524288\n' in prompt
+    # Reproduce the rejected operator payload only after a valid native baseline.
+    with pytest.raises(ApplicationError, match='ordinary output declaration') as raised:
+        await env.run(va.check_output, await roundtrip(replace(request, diff_size_limit=524288)))
+    assert raised.value.type == 'INVALID_COMPLETE_INPUT'
