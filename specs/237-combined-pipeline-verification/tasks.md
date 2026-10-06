@@ -2,7 +2,7 @@
 
 ## Phase 1: User Story 1 - One integration with complete verification
 
-- [ ] T001 [US1-S1] Reuse retained 36c76ffd integration and its b514 history, preserve all original 160 stage and 102 planning controls, historical 233 artifact, raw failures/timeouts and exact inverse; change only declared owners.
+- [ ] T001 [US1-S1] Reuse the exact retained return pinned in the fresh admission, including the c647c383 checkpoint and its 36c76ffd/b514 history, preserve all original 160 stage and 102 planning controls, historical 233 artifact, raw failures/timeouts and exact inverse; change only declared owners.
 - [ ] T002 [US1-S5] Carry the exact five-call reader repair in `factory/activities/verify_activities.py`; retain all assertions in `tests/test_238_complete_review_input.py` with real root resolution. The Operator must qualify the separately approved temporary worker before admission.
 - [ ] T003 [US1-S9] Implement provenance-bound duration ingestion in `scripts/ci_evidence/timing_history.py` and its tests; reuse original recorder phase streams, preserve old bindings, conservative unknowns and separate local/hosted observations.
 - [ ] T004 [US1-S2] [US1-S9] Update `scripts/ci_evidence/partition.py`, `scripts/ci_evidence/groups.json` and `scripts/ci_evidence/parallel_gate.py` for deterministic duration-balanced functional groups and explicit host-local/external conflicts; prove the two whole stage-driver moves before adoption.
@@ -16,3 +16,5 @@
 - [ ] T012 [US1-S10] [US1-S11] Implement `scripts/ci_evidence/qualification_pair.py`, its controls, and the dedicated `.github/workflows/pipeline-qualification.yml` branch trigger. Require exact local-serial proof; collect/plan precedes concurrent serial and eight parallel VMs; aggregate follows both and independently audits full identities/phases/outcomes/cost.
 - [ ] T013 [US1-S7] Freeze honest available builder evidence in the 237 artifact before the local serial preflight, mark future evidence pending, and retain subsequent serial/native/Kimi/hosted receipts externally so the candidate commit stays identical through the pair. Return for independent full native verification/judgment; later attestation remains separate.
 - [ ] T014 [US1-S8] Prepare the two-cell hosted comparison and full cost/time ledger under the approved resource/accounting policy and standing operational delegation. Preserve all historical costs, no automatic expansion, genuine five-pair pilot criteria and separate live activation/pilot/235/release boundaries. Halt after approved stages.
+
+- [ ] T015 [US1-S2] Repair the diagnosed roadmap query test synchronization in `tests/test_131_us3_roadmap_skips_a_built_spec.py`: wait with a finite bound for the real completed scheduling pass, preserve all four result assertions and all other tests, retain the failed full builder and diagnostic proposal, then require fresh complete parallel and final serial verification.
