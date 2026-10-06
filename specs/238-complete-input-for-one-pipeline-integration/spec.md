@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
 - 236-planning-protects-landings-at-pinned-base
 ---

@@ -1,0 +1,97 @@
+---
+state: ready
+depends_on_landed:
+- 218-ci-evidence-measures-complete-delivery
+- 219-validator-optimization-preserves-fresh-evidence
+- 220-hosted-partitions-prove-complete-execution
+- 221-protected-ci-pilot-measures-real-landing
+- 227-hosted-shadow-execution-preserves-job-identity
+- 229-planning-only-changes-run-planning-checks
+- 230-required-ci-proves-opened-pr-identity-and-keeps-failures
+- 234-partition-results-fit-current-suite
+- 236-planning-protects-landings-at-pinned-base
+- 238-complete-input-for-one-pipeline-integration
+---
+
+# One complete pipeline verification integration
+
+## Scope and assumptions
+
+The Operator requests one coherent integration change covering the remaining
+pipeline fixes and acceleration. Sandbox work is deferred. The one-time
+change-size exception does not allow dropped tests, hidden failures, missing
+review input, reused verdicts or fabricated acceptance. This revised private continuation is usable only after genuinely accepted238, reviewed exact worker activation, its separate one-reservation grant and actual source/host/input admission. The earlier private237 grant is exhausted1/1. The template itself confers no model, protected publication, activation or pilot authority.
+
+The integration absorbs the unlanded 233 correction and the reviewed 236 fixture
+repair, adds full parallel builder/native verification and extends the complete
+hosted parallel path to protected pushes. Preserve original accepted story
+identities and history. Any changed local/push policy supersedes the earlier
+retained-serial policy explicitly; legacy fixtures continue to prove their own
+historical contracts. Ordinary model routes, judge independence, declared
+runtime, dependencies, selection policy and release scope stay intact.
+
+## User Scenarios & Testing
+
+### User Story 1 - One integration makes complete pipeline verification parallel (Priority: P1)
+
+As an Operator, I can review and qualify all known pipeline corrections together
+and deliver one complete change, with the actual builder, native verifier and
+protected GitHub paths executing every required test in bounded parallel work.
+
+**Independent Test**: Exercise the complete combined candidate and exact inverse
+in isolated Git fixtures. Run the original 160 CI cases in source, active and
+restored stages and all 102 planning controls with current and future-landed
+history. Compare each full four-worker raw outcome union to that exact fixture's
+fresh full serial reference. Invoke the real consumer and observe actual exits.
+Exercise the local command through the real declared gate backend. Separately
+bind the genuine protected PR, native merge-group and push receipts after return.
+
+**Acceptance Scenarios**:
+
+1. **Given** the retained 233 source and reviewed 236 history fixture correction, **When** combined source, generated-active and restored fixtures execute their original controls, **Then** all 160 original stage IDs and 102 planning IDs retain meaningful assertions, the planning baseline is explicitly pre-landing even with future-landed objects, every inverse restores its owned bytes, and no new skip, xfail or missing-layout exception conceals a regression.
+2. **Given** an exact combined checkout, lock and complete inventory, **When** the new full parallel local command runs through the declared gate backend, **Then** at most four workers execute a disjoint exhaustive inventory with complete raw phases and observed exits, the real aggregate consumes their documents, and the result refuses a failed, absent, stale, foreign, repeated or incomplete worker without silently running a reduced suite.
+3. **Given** the concrete combined activation template and preserved planning-only policy, **When** rendered PR, native merge-group and protected-push jobs run or their dependency failures are exercised, **Then** the sole required test context checks the exact tested revision, every required selected or full-push test is accounted for, ambiguous routing requires complete coverage, no skipped or cancelled dependency supplies success, and serial legacy assertions remain as explicit fixtures while new assertions enforce the reviewed full parallel policy.
+4. **Given** bounded worker resources and actual process identities, **When** cancellation, failure, timeout, producer loss and normal completion are exercised, **Then** every owned child terminates or is attributable, actual raw failure/timeout evidence and all costs are retained, unrelated host state is preserved, no nested four-worker fanout escapes the bound, and a recurring unexplained SIGTERM failure holds rollout.
+5. **Given** a combined patch that may exceed the ordinary 96 KiB output/input limits, **When** its exact factory-assembled diff and independent review input are checked under the one-time exception, **Then** every changed byte and required committed evidence is reviewed without elision, the exception is bound to this integration only, ordinary defaults and hygiene protections remain, the actual deployed activity and prompt reader receive the frozen finite allowance only for the exact authorized integration, any upstream read clipping refuses, and insufficient complete input yields a clear hold rather than an abridged acceptance.
+6. **Given** concrete candidate, prior source, owner and selector identities, **When** forward/inverse and deliberate identity/hash/protection drift controls run, **Then** complete patch ownership and exact rollback are checked, the original selector and accepted history remain immutable, all original node/phase/skip contracts are independently audited, and invalid control construction cannot count as a protection refusal.
+7. **Given** the final assembled integration return and evidence available before the judge, **When** complete handoff gates and independent verification evaluate it, **Then** the committed artifact truthfully binds its available exact-source outcomes, marks later native/judge/hosted/attestation results pending, includes no invented acceptance or timing, and the Operator later requires genuine complete native, independent Kimi and distinct protected-delivery records before accepting this integration.
+8. **Given** complete cold qualification and a separately authorized live cohort, **When** real delivery timing and cost/retry records are evaluated, **Then** the report distinguishes qualification from execution authority, preserves all 14 comparison slots and warm controls, requires actual matched-story landing evidence for speed claims, keeps sandboxing deferred until speed is proven, and performs no broader release or publication action.
+
+## Functional Requirements
+
+- **FR-001**: The implementation MUST preserve and integrate the original 233 stage contracts and the reviewed 236 planning fixture controls without manufacturing acceptance for either historical attempt.
+- **FR-002**: The implementation MUST add complete bounded local parallel verification usable by builder and independent native gates in the existing declared runtime, with fresh exact-source evidence and exhaustive raw-outcome verification.
+- **FR-003**: The implementation MUST prepare a complete protected workflow and explicit successor policy for parallel PR/native-merge/full-push verification, preserving required context, planning protection, ambiguity/full-fallback and dependency refusals.
+- **FR-004**: The implementation MUST enforce actual four-worker/resource/lifecycle ownership, independent supervisor conclusions, complete failure retention and cost attribution without hidden retries or nested fanout.
+- **FR-005**: The implementation MUST support only the requested integration's identity-bound finite size exception through its actual dispatch/workflow/activity/prompt boundaries, with complete independent review input, explicit upstream-read and deployed-reader checks, and unchanged ordinary defaults/hygiene; candidate configuration alone, incomplete input or truncated review cannot pass.
+- **FR-006**: The implementation MUST preserve complete forward/inverse ownership, exact source imports, original selector and every prior node/phase/skip contract, with meaningful drift and refusal controls.
+- **FR-007**: The implementation MUST bind complete truthful builder/native/judge/protected delivery and genuine integration attestation at their actual evidence stages; it MUST NOT credit an unrun or neighboring source.
+- **FR-008**: The implementation MUST preserve all original comparison budgets and pilot/keep-active requirements, consolidate implementation delivery, and prove pipeline speed before sandboxing or broader release work.
+
+## Work Graph
+
+```yaml
+US1:
+  depends_on: []
+  implements:
+  - FR-001
+  - FR-002
+  - FR-003
+  - FR-004
+  - FR-005
+  - FR-006
+  - FR-007
+  - FR-008
+```
+
+## Evidence stage and authority
+
+This is one prospective integration story and one implementation PR. The draft
+does not declare the old 233 story accepted. Before admission, the Operator must
+explicitly reconcile the unlanded dependency/scope replacement, exact changed
+paths, full review-input mechanism, finite producing allowance and supported
+paused-run transition. Before publication or activation, actual corrected-source
+qualification and concrete target/protection/expiry/rollback authority are
+required. The original five-pair pilot, independent judgment and genuine
+attestation remain mandatory. No extra comparison, publication or model slot is
+inferred from consolidation.
