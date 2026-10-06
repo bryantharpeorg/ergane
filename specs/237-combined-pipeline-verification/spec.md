@@ -71,7 +71,7 @@ bind the genuine protected PR, native merge-group and push receipts after return
 - **FR-005**: The implementation MUST support only the requested integration's identity-bound finite size exception through its actual dispatch/workflow/activity/prompt boundaries, with complete independent review input, explicit upstream-read and deployed-reader checks, and unchanged ordinary defaults/hygiene; candidate configuration alone, incomplete input or truncated review cannot pass.
 - **FR-006**: The implementation MUST preserve complete forward/inverse ownership, exact source imports, original selector and every prior node/phase/skip contract, with meaningful drift and refusal controls.
 - **FR-007**: The implementation MUST bind complete truthful builder/native/judge/protected delivery and genuine integration attestation at their actual evidence stages; it MUST NOT credit an unrun or neighboring source.
-- **FR-008**: The implementation MUST retain the eighteen-cell and twenty-four measured-executor-hour ceilings, historical costs, and five-pair pilot/keep-active criteria. The proposed successor qualification replaces repeated serial baselines with one local correctness preflight plus one two-cell hosted pair, with an explicit nine-job/eighteen-CPU peak exception. No changed policy takes effect without the concrete consolidated approval.
+- **FR-008**: The implementation MUST retain the eighteen-cell and twenty-four measured-executor-hour ceilings, historical costs, and five-pair pilot/keep-active criteria. The approved successor qualification replaces repeated serial baselines with one local correctness preflight plus one two-cell hosted pair, with an explicit nine-job/eighteen-CPU peak exception. The current admission MUST bind the concrete consolidated approval and standing operational delegation.
 
 - **FR-009**: The implementation MUST provide provenance-bound timing hints, deterministic duration-balanced functional groups, conservative unknowns and explicit host-local/external conflict scope. Optimize or use an explicitly witnessed isolated corpus split for the long parity module while preserving all original IDs, assertions, baseline and actual CLI channels.
 - **FR-010**: The implementation MUST enforce the local full serial PASS prerequisite and one concurrent hosted serial/eight-job-parallel comparison on frozen source, dependencies, runtime and environment policy, including failure retention and truthful resource/cost accounting. Routine complete builder/native/PR/merge-group/protected-push gates remain parallel; sixteen hosted jobs are refused under this proposal.
@@ -98,12 +98,14 @@ US1:
 
 ## Evidence stage and authority
 
-This is one prospective integration story and one implementation PR. The draft
-does not declare the old 233 story accepted. Before admission, the Operator must
-explicitly reconcile the unlanded dependency/scope replacement, exact changed
-paths, full review-input mechanism, finite producing allowance and supported
-paused-run transition. Before publication or activation, actual corrected-source
-qualification and concrete target/protection/expiry/rollback authority are
-required. The original five-pair pilot, independent judgment and genuine
-attestation remain mandatory. Operational delegation manages invocation records and protected corrective delivery;
-aggregate comparison/cost ceilings and separate live activation/release decisions remain.
+This is one prospective integration story and one implementation PR; it does not
+declare the old 233 story accepted. Before admission, the Operator must reconcile
+the approved dependency/scope replacement, changed paths, complete review-input
+mechanism, fresh invocation record and source-bound worker admission. Standing
+operational delegation covers necessary same-scope refinement, diagnosed retries,
+receipt renewal, protected corrective delivery and the bounded hosted comparison
+after exact local full serial and independent native/judge prerequisites pass.
+Actual live CI/protection activation requires a separate concrete decision naming
+target, expiry and rollback. The original five-pair pilot, independent judgment,
+genuine attestation and aggregate comparison/cost ceilings remain mandatory;
+broader roadmap, pilot/go-live and release decisions stay with the user.
