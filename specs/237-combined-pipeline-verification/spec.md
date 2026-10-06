@@ -18,9 +18,9 @@ depends_on_landed:
 ## Scope and assumptions
 
 The Operator requests one coherent integration change covering the remaining
-pipeline fixes and acceleration. Sandbox work is deferred. This private trio is a proposed refinement, not an admission, dispatch or approval. The one-time
+pipeline fixes and acceleration. Sandbox work is deferred. This trio defines the approved recovery scope; the current Operator admission receipt supplies source-bound execution authority. The one-time
 change-size exception does not allow dropped tests, hidden failures, missing
-review input, reused verdicts or fabricated acceptance. This revised private continuation is usable only after genuinely accepted238, reviewed exact worker activation, its separate one-reservation grant and actual source/host/input admission. The earlier private237 grant is exhausted1/1. The template itself confers no model, protected publication, activation or pilot authority.
+review input, reused verdicts or fabricated acceptance. This continuation requires genuinely accepted238, the reviewed exact worker and actual source/host/input admission. Prior consumed grant records remain unchanged. The user delegated Astra relaunch counts, scheduling, receipt renewal, diagnosed retries, same-scope corrective delivery and bounded qualification; live CI activation, pilot, broader roadmap and release decisions remain separate.
 
 The integration absorbs the unlanded 233 correction and the reviewed 236 fixture
 repair, adds full parallel builder/native verification and extends the complete
@@ -59,8 +59,8 @@ bind the genuine protected PR, native merge-group and push receipts after return
 8. **Given** complete cold qualification and a separately authorized live cohort, **When** real delivery timing and cost/retry records are evaluated, **Then** the report distinguishes qualification from execution authority, retains all four consumed comparison cells, allocates two of the fourteen remaining cells to the hosted pair, explicitly retires repeated full serial and warm baselines, requires actual matched-story landing evidence for speed claims, keeps sandboxing deferred until speed is proven, and performs no broader release or publication action.
 
 9. **Given** raw complete or partial historical phase records with their original source and runner identities, **When** timing hints are built and functional groups are scheduled, **Then** setup/call/teardown costs and uncertainty are represented truthfully, incomplete totals are never zero, historical bindings remain immutable, and fresh source/lock/inventory evidence alone can establish a current PASS.
-10. **Given** a frozen final candidate whose full parallel development checks passed, **When** its local agent runs the complete serial suite, **Then** a complete exact-candidate PASS with fresh inventory, phases and actual exits is mandatory before any hosted submission; failed, missing, stale or changed-source evidence refuses submission, and no automatic full-suite retry is authorized.
-11. **Given** that local PASS and complete independent native/judge evidence, **When** a separately authorized qualification ref starts the hosted comparison, **Then** one full serial arm and one full eight-job parallel arm execute concurrently on separate matched VMs, both freshly collect the full inventory, the parallel arm does not wait for serial timings, and a final consumer verifies exhaustive disjoint coverage, matching phase/skip/xfail outcomes, actual exits, timing and total cost; the comparison is not a p95, warm-cache or delivery-cohort claim.
+10. **Given** a frozen final candidate whose full parallel development checks passed, **When** its local agent runs the complete serial suite, **Then** a complete exact-candidate PASS with fresh inventory, phases and actual exits is mandatory before any hosted submission; failed, missing, stale or changed-source evidence refuses submission, and any rerun follows a diagnosed fix or transient cause while preserving every failed result and its cost.
+11. **Given** that local PASS and complete independent native/judge evidence, **When** a qualification ref authorized under the standing delegation starts the hosted comparison, **Then** one full serial arm and one full eight-job parallel arm execute concurrently on separate matched VMs, both freshly collect the full inventory, the parallel arm does not wait for serial timings, and a final consumer verifies exhaustive disjoint coverage, matching phase/skip/xfail outcomes, actual exits, timing and total cost; the comparison is not a p95, warm-cache or delivery-cohort claim.
 
 ## Functional Requirements
 
@@ -105,5 +105,5 @@ paths, full review-input mechanism, finite producing allowance and supported
 paused-run transition. Before publication or activation, actual corrected-source
 qualification and concrete target/protection/expiry/rollback authority are
 required. The original five-pair pilot, independent judgment and genuine
-attestation remain mandatory. No extra comparison, publication or model slot is
-inferred from consolidation.
+attestation remain mandatory. Operational delegation manages invocation records and protected corrective delivery;
+aggregate comparison/cost ceilings and separate live activation/release decisions remain.
