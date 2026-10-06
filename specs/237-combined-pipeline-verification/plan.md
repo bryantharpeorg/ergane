@@ -1,14 +1,16 @@
 # Plan: One consolidated scheduling, reader and qualification recovery
 
-This plan defines the bounded 237 recovery. Execution authority is supplied by the current Operator admission receipt, not by this document. Before implementation, read `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean/.factory/operator-admissions/237-delegated-recovery-20261006-01/admission.json` through the read-only canonical target mount. The receipt must name this workflow, its dispatch-pinned base and trio, the declared implementation scope, the current invocation admission, the complete-input grant, and both the consolidated scope/D-068 approval and the standing operational-delegation receipt. Verify the linked receipt hashes and identities. The user removed Astra launch-count quotas and delegated scheduling, receipt renewal, diagnosed retries, necessary same-scope files and protected corrective delivery. Preserve old consumption records. An absent or mismatched receipt is a handoff defect; do not reuse an older consumed grant. The operator must prove this file is readable from the actual agent boundary before starting the model.
+This plan defines the bounded 237 recovery. Execution authority is supplied by the current Operator admission receipt, not by this document. Before implementation, read `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean/.factory/operator-admissions/237-delegated-recovery-20261006-02/admission.json` through the read-only canonical target mount. The receipt must name this workflow, its dispatch-pinned base and trio, the declared implementation scope, the current invocation admission, the complete-input grant, and both the consolidated scope/D-068 approval and the standing operational-delegation receipt. Verify the linked receipt hashes and identities. The user removed Astra launch-count quotas and delegated scheduling, receipt renewal, diagnosed retries, necessary same-scope files and protected corrective delivery. Preserve old consumption records. An absent or mismatched receipt is a handoff defect; do not reuse an older consumed grant. The operator must prove this file is readable from the actual agent boundary before starting the model.
 
 ## Fixed source and reader recovery
 
-Canonical target: /home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean, branch ergane-buildout, base equal to the dispatch-pinned landed commit in the admission receipt. Reuse the incomplete return 36c76ffd611b50106bf85ae0dbf0f51bff27252c, which preserves the earlier b514b16eea9ee9883f68735663eb5d9c56c4202f source and exact reader repair. Keep the newly landed spec/plan/tasks unchanged; import only the declared implementation owners from the retained return, never its older trio. Preserve all failed/timed-out evidence. The 8,497-test observation is a historical inventory; collect the final candidate afresh and preserve every original node ID, marker, skip/xfail policy and assertion.
+Canonical target: /home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean, branch ergane-buildout, base equal to the dispatch-pinned landed commit in the admission receipt. Reuse the exact retained implementation commit and reference named by the fresh admission receipt. The preceding delegated invocation reached checkpoint c647c383bd3bbd07327123466a97ba7262f83cb4, preserving the 36c76ffd611b50106bf85ae0dbf0f51bff27252c and earlier b514b16eea9ee9883f68735663eb5d9c56c4202f work, exact reader repair, scheduling/profile fixes and recorded development outcomes. The Operator must bind the actual final retained return; do not restart from an older incomplete seed. Keep the newly landed spec/plan/tasks unchanged; import only the declared implementation owners from the retained return, never its older trio. Preserve all failed/timed-out evidence. The 8,497-test observation is a historical inventory; collect the final candidate afresh and preserve every original node ID, marker, skip/xfail policy and assertion.
 
 Temporary reader source 99c59d0af0cf6fa5bd3bcfee729eea4f6beee0aa, tree 5eb91cf27479d8d4c3d0b69b35676ec7b71bd4d9, parent/rollback 4a1e53a1b1504e3a87547656e5ce0f87bc31d918. Keep exactly the five verify_activities runtime-root tuple selections and real-resolver test helper; all 43 reader controls retain their bodies/assertions. Its 302 focused checks are already recorded, not a standalone full/native/Kimi acceptance. Do not rerun unchanged focused checks. The consolidated approval covers this exact temporary reader; the Operator uses supported versioned deployment under the standing delegation. Verify physical checkout/tree, full revision, process identity and both queue registrations; never edit the running checkout. Roll back after owned work drains, preserving pending native reads; restore Sol routing only after the actual producer and its lease end.
 
 ## Dispatch handoff traps
+
+**Trap — a corpus row is not a completed scheduling pass.** The full parallel builder on c647c383 exposed `tests/test_131_us3_roadmap_skips_a_built_spec.py::test_query_agrees_with_the_pass_about_a_built_spec`: it queries when corpus rows first appear, before the asynchronous landed-status activity completes. The original four assertions about dispatchability, rendered state, landed truth and observed provenance must remain. Add a finite completion barrier for the real scheduling pass before querying its cached answer; preserve the real Temporal workflow and every other test in this module. The isolated proposed barrier passed one diagnostic control, which is not full qualification. Preserve the failed full run and its costs, prove the synchronization correction, and repeat the complete final-source gates. This is a same-scope test-fixture correction; no roadmap production behavior, skip, xfail or weakened assertion is authorized.
 
 The previous dispatch supplied a valid 524288-byte output grant but generated a 98304-byte mandatory builder check. The Operator must derive both the frozen builder requirement and the actual prompt command from the validated grant. The ordinary manifest default stays 98304. This grant changes neither hygiene checks nor the need for complete independent review.
 
@@ -143,6 +145,11 @@ stories:
       assertion: One-time integration size exception retains complete independent review input and ordinary defaults;
         elision or foreign scope holds.
       decision: spec.md:FR-005
+    - path: tests/test_131_us3_roadmap_skips_a_built_spec.py
+      status: existing
+      disposition: preserve
+      assertion: Await the real completed scheduling pass with a finite bound before querying its cached landed answer; preserve all four original result assertions, every other test, and real Temporal behavior. No skip, xfail, swallowed timeout or altered production behavior.
+      decision: spec.md:FR-002
     - path: tests/test_190_us3_governance.py
       status: existing
       disposition: preserve
@@ -277,6 +284,7 @@ stories:
       - uv run pytest -q tests/test_219_corpus_batches.py tests/test_220_partition_inventory.py tests/test_220_partition_execution.py
         tests/test_220_aggregate_evidence.py tests/test_234_partition_result_capacity.py
       - uv run pytest -q tests/test_237_timing_history.py tests/test_237_hosted_profiles.py tests/test_237_qualification_pair.py
+      - uv run pytest -q tests/test_131_us3_roadmap_skips_a_built_spec.py
       - Actual owned-process serial-versus-concurrent heavy-module isolation and all original stage/planning/reader
         controls before the final freeze.
       handoff: declared_gates
@@ -313,6 +321,7 @@ stories:
     - tests/test_237_complete_review_input.py
     - specs/233-generated-activation-preserves-policy-regression/artifacts/us1-evidence.md
     - specs/237-combined-pipeline-verification/artifacts/us1-evidence.md
+    - tests/test_131_us3_roadmap_skips_a_built_spec.py
     - tests/test_190_us3_governance.py
     - tests/test_218_profile_validator.py
     - scripts/ci_evidence/groups.json
