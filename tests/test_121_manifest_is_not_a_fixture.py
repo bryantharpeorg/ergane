@@ -517,6 +517,12 @@ def test_this_repositorys_node_worktree_agrees_with_the_landing_branch() -> None
             "verify: [diff_check, gates, judge]\n",
         )
     expected = expected.replace("timeouts:\n  test: 1800\n", "timeouts:\n  test: 2700\n", 1)
+    # 237 FR-003: the exact authorized successor command is the only new delta.
+    expected = expected.replace(
+        '  test: "uv run pytest -q"\n',
+        '  test: "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400"\n',
+        1,
+    )
     assert (REPO_ROOT / MANIFEST_NAME).read_text(encoding="utf-8") == expected
     assert refusal is not None and MANIFEST_NAME in refusal
 
@@ -660,10 +666,13 @@ def _classify_live_assertion(line: str) -> str | None:
     if re.search(r"\b\w+Config\(", stripped):
         return "asserts the operator's config against a constructed frozen value (FR-002)"
 
+    # 237 FR-003 supersedes the declared serial command; historical fixtures
+    # retain that fact, while the live command is this exact bounded successor.
     ALLOWED_FACTS = (
         ".specify/memory/constitution.md",
         "ergane-buildout",
         "uv run pytest -q",
+        "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400",
     )
     for literal in ALLOWED_FACTS:
         if literal in stripped:

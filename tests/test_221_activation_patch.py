@@ -15,8 +15,338 @@ from scripts.ci_evidence import prepare_activation
 from scripts.ci_evidence import test_lanes
 REPO_ROOT = Path(__file__).resolve().parents[1]
 POLICY = REPO_ROOT / 'scripts/ci_evidence/test-lanes.json'
-WORKFLOW = REPO_ROOT / '.github/workflows/test.yml'
+SERIAL_WORKFLOW = REPO_ROOT / 'tests/fixtures/233_serial_workflow.yml'
+SERIAL_WORKFLOW_SHA256 = '77bc6948cf1b2854ad5cbe5fa62231f3951051580685caa84b2b24de415e5314'
+WORKFLOW = SERIAL_WORKFLOW
 TEMPLATE = REPO_ROOT / 'docs/ci/activation-template.yml'
+# Literal pre-237 activation fixture; FR-003 successor assertions live in test_237.
+LEGACY_TEMPLATE = r"""# Inert reviewed candidate workflow.  This file is not an activated workflow.
+name: test
+
+x-checkout: &checkout
+  uses: actions/checkout@v4
+  with:
+    ref: ${{ github.sha }}
+    fetch-depth: 0
+x-upload-common: &upload-common
+  retention-days: 7
+  if-no-files-found: error
+x-actions:
+  setup-uv: &setup-uv astral-sh/setup-uv@v5
+  upload: &upload actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+  download: &download actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+x-conditions:
+  active: &active >-
+    always() && needs.route.outputs.route == 'active' &&
+    (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+  pr-native-active: &pr-native-active >-
+    needs.route.outputs.route == 'active' &&
+    (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [ergane-buildout, main]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  route:
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      base: ${{ steps.source-head.outputs.base }}
+      head: ${{ steps.source-head.outputs.head }}
+      route: ${{ steps.route.outputs.route }}
+    steps:
+      - id: checkout
+        <<: *checkout
+      - id: source-head
+        run: |
+          echo "base=$(jq -r '.pull_request.base.sha // .merge_group.base_sha // .after // "<unavailable>"' "${{ github.event_path }}")" >> "$GITHUB_OUTPUT"
+          echo "head=$(jq -r '.pull_request.head.sha // .merge_group.head_sha // .after // "<unavailable>"' "${{ github.event_path }}")" >> "$GITHUB_OUTPUT"
+      - uses: *setup-uv
+      - run: uv sync --locked
+      - id: route
+        run: >-
+          uv run python -m scripts.ci_evidence.prepare_activation route
+          --event-name ${{ github.event_name }}
+          --event-file ${{ github.event_path }}
+          --repo-root .
+          --checked-out '${{ steps.checkout.outputs.commit }}'
+          --report planning-only-route.json
+          && echo "route=$(jq -r '.route' planning-only-route.json)" >> "$GITHUB_OUTPUT"
+      - id: upload-route-report
+        if: always()
+        uses: *upload
+        with:
+          <<: *upload-common
+          name: ergane-230-route-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+          path: planning-only-route.json
+
+  test:
+    if: always()
+    needs: [route, collect, worker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - id: checkout
+        <<: *checkout
+      - uses: *setup-uv
+      - run: uv sync --locked
+      - id: download-route-report
+        if: always()
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ergane-230-route-${{ github.run_id }}-${{ github.run_attempt }}-route
+          path: .activation/route
+      - id: route-preflight
+        if: always()
+        run: |
+          set -euo pipefail
+          case '${{ needs.route.result }}' in
+            success) ;;
+            *) echo "required route was ${{ needs.route.result }}"; exit 1 ;;
+          esac
+          actual_route="$(jq -r '.route' .activation/route/planning-only-route.json)"
+          test "$actual_route" = '${{ needs.route.outputs.route }}'
+          jq -e '.verdict == "pass"' .activation/route/planning-only-route.json >/dev/null
+      - id: serial
+        if: >-
+          github.event_name == 'push' &&
+          needs.route.outputs.route == 'full_pytest'
+        env:
+          SERIAL_REPOSITORY: ${{ github.workspace }}
+          SERIAL_CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
+          SERIAL_SOURCE_HEAD: ${{ github.event.after }}
+          SERIAL_EVENT_SHA: ${{ github.event.after }}
+          SERIAL_RUNNER: ${{ runner.name || runner.os }}
+        run: >-
+          uv run python scripts/ci_evidence/record_serial.py
+          --record-dir .activation/serial
+          --repo "$SERIAL_REPOSITORY"
+          --checkout-sha "$SERIAL_CHECKOUT_SHA"
+          --source-head "$SERIAL_SOURCE_HEAD"
+          --event-sha "$SERIAL_EVENT_SHA"
+          --workflow test
+          --run-id ${{ github.run_id }}
+          --attempt ${{ github.run_attempt }}
+          --job-id test
+          --runner "$SERIAL_RUNNER"
+          --dependency-lock uv.lock
+          --run-input mode=protected-serial
+          --timeout-seconds 3300
+          -- -q
+      - id: upload-serial
+        if: >-
+          always() && github.event_name == 'push' &&
+          needs.route.outputs.route == 'full_pytest'
+        uses: *upload
+        with:
+          <<: *upload-common
+          name: ergane-221-serial-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .activation/serial
+      - id: fallback
+        if: >-
+          github.event_name != 'push' &&
+          needs.route.outputs.route == 'full_pytest'
+        run: >-
+          uv run python -m scripts.ci_evidence.prepare_activation fallback
+          --repo . --route-report .activation/route/planning-only-route.json
+          --output-dir .activation/fallback
+      - id: upload-fallback
+        if: >-
+          always() && github.event_name != 'push' &&
+          needs.route.outputs.route == 'full_pytest'
+        uses: *upload
+        with:
+          <<: *upload-common
+          name: ergane-221-fallback-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .activation/fallback
+      - id: download-collection
+        if: *pr-native-active
+        uses: *download
+        with:
+          name: ergane-221-collection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .activation
+          merge-multiple: true
+      - id: download-workers
+        if: *pr-native-active
+        uses: *download
+        with:
+          pattern: ergane-221-worker-${{ github.run_id }}-${{ github.run_attempt }}-*
+          path: .activation/download
+          merge-multiple: false
+      - id: restore-workers
+        if: *pr-native-active
+        run: |
+          set -euo pipefail
+          mkdir -p .activation
+          for partition in 0 1 2 3; do
+            mv ".activation/download/ergane-221-worker-${{ github.run_id }}-${{ github.run_attempt }}-${partition}" ".activation/worker-${partition}"
+          done
+      - id: preflight
+        if: >-
+          github.event_name != 'push' &&
+          needs.route.outputs.route == 'active'
+        run: |
+          set -euo pipefail
+          for state in \
+            '${{ needs.collect.result }}' \
+            '${{ needs.worker.result }}'
+          do
+            case "$state" in
+              success) ;;
+              skipped|cancelled|missing|failure) echo "required dependency was $state"; exit 1 ;;
+              *) echo "required dependency was $state"; exit 1 ;;
+            esac
+          done
+      - id: aggregate
+        if: >-
+          github.event_name != 'push' &&
+          needs.route.outputs.route == 'active'
+        run: >-
+          uv run python -m scripts.ci_evidence.prepare_activation aggregate
+          --plan .activation/collection/plan.json
+          --workers 4
+          --repo .
+          --work-root .activation
+          --output .activation/aggregate.json
+      - id: upload-aggregate
+        if: >-
+          always() &&
+          needs.route.outputs.route == 'active' &&
+          github.event_name != 'push'
+        uses: *upload
+        with:
+          <<: *upload-common
+          name: ergane-221-aggregate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .activation/aggregate.json
+
+  collect:
+    if: *active
+    needs: [route]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - id: checkout
+        <<: *checkout
+      - id: source-checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: .event-source
+          fetch-depth: 0
+      - id: source-checkout-merge-group
+        if: github.event_name == 'merge_group'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.merge_group.head_sha }}
+          path: .event-source
+          fetch-depth: 0
+      - uses: *setup-uv
+      - run: uv sync --locked
+      - id: event
+        env:
+          SOURCE_PATH: ${{ github.workspace }}/.event-source
+        run: >-
+          uv run python -m scripts.ci_evidence.prepare_activation event
+          --event-file ${{ github.event_path }}
+          --event-name ${{ github.event_name }}
+          --repo "$SOURCE_PATH"
+          --output .activation/event.json
+      - id: select
+        env:
+          SOURCE_PATH: ${{ github.workspace }}/.event-source
+        run: >-
+          uv run python -m scripts.ci_evidence.prepare_activation select
+          --repo "$SOURCE_PATH"
+          --event-json .activation/event.json
+          --base "${{ needs.route.outputs.base }}"
+          --head "${{ needs.route.outputs.head }}"
+          --output .activation/selection.json
+      - id: plan
+        env:
+          SOURCE_PATH: ${{ github.workspace }}/.event-source
+        run: >-
+          uv run python -m scripts.ci_evidence.prepare_activation plan
+          --repo .
+          --selection .activation/selection.json
+          --checkout-sha "${{ steps.checkout.outputs.commit }}"
+          --source-repo "$SOURCE_PATH"
+          --source-head "${{ needs.route.outputs.head }}"
+          --event-sha "${{ needs.route.outputs.head }}"
+          --event-name ${{ github.event_name }}
+          --event-file .activation/event.json
+          --workflow test
+          --run-id ${{ github.run_id }}
+          --run-attempt ${{ github.run_attempt }}
+          --output .activation/collection
+      - id: upload
+        if: always()
+        uses: *upload
+        with:
+          <<: *upload-common
+          name: ergane-221-collection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .activation
+
+  worker:
+    if: >-
+      github.event_name == 'pull_request' ||
+      github.event_name == 'merge_group'
+    needs: [collect]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        partition: [0, 1, 2, 3]
+    name: worker-${{ matrix.partition }}
+    steps:
+      - id: checkout
+        <<: *checkout
+      - uses: *setup-uv
+      - run: uv sync --locked
+      - id: download-collection
+        uses: *download
+        with:
+          name: ergane-221-collection-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .activation
+          merge-multiple: true
+      - id: test
+        env:
+          SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+        run: >-
+          uv run python -m scripts.ci_evidence.prepare_activation worker
+          --plan .activation/collection/plan.json
+          --partition-index ${{ matrix.partition }}
+          --repo .
+          --checkout-sha "${{ steps.checkout.outputs.commit }}"
+          --source-head "$SOURCE_HEAD"
+          --event-sha "$SOURCE_HEAD"
+          --workflow test
+          --run-id ${{ github.run_id }}
+          --run-attempt ${{ github.run_attempt }}
+          --job-id worker-${{ matrix.partition }}
+          --runner "${{ runner.name || runner.os }}"
+          --timeout-seconds 1800
+          --output .activation/worker-${{ matrix.partition }}
+      - id: upload
+        if: always()
+        uses: *upload
+        with:
+          <<: *upload-common
+          name: ergane-221-worker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}
+          path: .activation/worker-${{ matrix.partition }}
+"""
 CORRECTNESS_SCHEMA = 'ergane.ci-evidence.activation-proposal/1'
 
 def _sha(path: Path) -> str:
@@ -39,13 +369,47 @@ def _packet(**changes: object) -> dict[str, Any]:
     packet.update(changes)
     return packet
 
+def _activation_baseline(baseline: Path, source_root: Path = REPO_ROOT, *, template_text: str = LEGACY_TEMPLATE) -> Path:
+    """Prepare an offline serial review, including from a generated active tree.
+
+    Undo only the exact emitted test adapters in this disposable baseline. The
+    real generator still reads and refuses the actual hashes/anchors it is given.
+    """
+    baseline.mkdir(parents=True)
+    baseline.joinpath('.github/workflows').mkdir(parents=True)
+    serial = source_root / 'tests/fixtures/233_serial_workflow.yml'
+    assert _sha(serial) == SERIAL_WORKFLOW_SHA256, 'reviewed serial fixture hash drift'
+    shutil.copyfile(serial, baseline / '.github/workflows/test.yml')
+    baseline.joinpath('tests/fixtures').mkdir(parents=True)
+    shutil.copyfile(serial, baseline / 'tests/fixtures/233_serial_workflow.yml')
+    baseline.joinpath('docs/ci').mkdir(parents=True)
+    (baseline / 'docs/ci/activation-template.yml').write_text(template_text, encoding='utf-8')
+    shutil.copyfile(source_root / 'docs/ci/activation-policy.md', baseline / 'docs/ci/activation-policy.md')
+    baseline.joinpath('scripts/ci_evidence').mkdir(parents=True)
+    shutil.copyfile(source_root / 'scripts/ci_evidence/test-lanes.json', baseline / 'scripts/ci_evidence/test-lanes.json')
+    shutil.copyfile(source_root / 'scripts/ci_evidence/test_lanes.py', baseline / 'scripts/ci_evidence/test_lanes.py')
+    for relative in prepare_activation.POLICY_OWNER_PATHS:
+        destination = baseline / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        source = (source_root / relative).read_text(encoding='utf-8')
+        helper = '\n' + prepare_activation.POLICY_HELPER.strip() + '\n'
+        if source.endswith(helper):
+            source = source.removesuffix(helper)
+            for marker in prepare_activation.POLICY_OWNERS[relative]:
+                adapter = prepare_activation._active_policy_owner(marker, relative)
+                assert source.count(adapter) == 1, f'generated owner adapter drift: {relative}'
+                source = source.replace(adapter, marker, 1)
+        destination.write_text(source, encoding='utf-8')
+    return baseline
+
 def _prepare(tmp_path: Path, packet: dict[str, Any] | None=None) -> Path:
     if packet is None:
         packet = _packet()
+    baseline = _activation_baseline(tmp_path / 'activation-baseline')
     path = tmp_path / 'proposal.json'
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(packet), encoding='utf-8')
-    return prepare_activation.prepare(REPO_ROOT, path, tmp_path / 'review')
+    return prepare_activation.prepare(baseline, path, tmp_path / 'review')
 
 def _apply_patch(root: Path, path: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(['git', '-C', str(root), 'apply', '-p0', '--verbose', str(path)], capture_output=True, text=True, check=False)
@@ -102,7 +466,7 @@ def test_push_route_records_serial_producer(tmp_path: Path, activation_repo: typ
     head = activation_repo.fixtures['head']
     event_file = tmp_path / 'push-event.json'
     event_file.write_text(json.dumps({'after': head}), encoding='utf-8')
-    steps = yaml.safe_load(TEMPLATE.read_text(encoding='utf-8'))['jobs']['test']['steps']
+    steps = yaml.safe_load(LEGACY_TEMPLATE)['jobs']['test']['steps']
     serial = _step(steps, 'serial')
     process = _rendered_command(serial['run'], root=activation_repo.fixtures['tested_root'], event_name='push', event_file=event_file, sha=head, render_env=serial['env'])
     assert process.returncode == 0, process.stdout + process.stderr
@@ -121,6 +485,7 @@ def activation_repo(tmp_path: Path) -> types.SimpleNamespace:
     (root / '.gitignore').write_text('.venv/\n__pycache__/\n', encoding='utf-8')
     (root / 'tests').mkdir(parents=True)
     shutil.copytree(REPO_ROOT / 'scripts/ci_evidence', root / 'scripts/ci_evidence', ignore=shutil.ignore_patterns('__pycache__'))
+    (root / 'scripts/ci_evidence/groups.json').write_text(json.dumps({'version': 1, 'default_grouping': 'module', 'coupled_groups': [], 'corpus_splits': []}))
     policy = _prepare_policy(root / 'scripts/ci_evidence/test-lanes.json')
     markers = '\n'.join((f'  "{name}: fixture marker",' for name in policy['lane_markers'] + policy['live_markers']))
     _write(root / 'pyproject.toml', f'[project]\nname = "activation-fixture"\nversion = "0.0.0"\nrequires-python = ">=3.11"\ndependencies = ["pytest>=9.1.1"]\n\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\naddopts = ""\nmarkers = [\n{markers}\n]\n')
@@ -198,7 +563,7 @@ def test_planning_route_failure_is_consumed_by_required_test(tmp_path: Path) -> 
     failed = prepare_activation._read_json(report, 'route report')
     assert failed['route'] == 'planning_checks'
     assert failed['verdict'] == 'fail'
-    test_job = yaml.safe_load(TEMPLATE.read_text(encoding='utf-8'))['jobs']['test']
+    test_job = yaml.safe_load(LEGACY_TEMPLATE)['jobs']['test']
     preflight = _step(test_job['steps'], 'route-preflight')
     for step_id in ('download-collection', 'download-workers'):
         step = _step(test_job['steps'], step_id)
@@ -224,7 +589,7 @@ def test_unknown_identity_fallback_runs_one_real_child(tmp_path: Path, activatio
     route = prepare_activation._read_json(route_report, 'route report')
     assert route['route'] == 'full_pytest'
     assert route['identity_available'] is False
-    steps = yaml.safe_load(TEMPLATE.read_text(encoding='utf-8'))['jobs']['test']['steps']
+    steps = yaml.safe_load(LEGACY_TEMPLATE)['jobs']['test']['steps']
     serial = _step(steps, 'serial')
     fallback = _step(steps, 'fallback')
     assert serial['if'] == "github.event_name == 'push' && needs.route.outputs.route == 'full_pytest'"
@@ -246,6 +611,8 @@ def test_unknown_identity_fallback_runs_one_real_child(tmp_path: Path, activatio
     assert restore['if'] == "needs.route.outputs.route == 'active' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')"
 
 def test_inert_patch_binds_exact_envelopes_and_push_routes(tmp_path: Path, activation_repo: types.SimpleNamespace) -> Path:
+    live_before = (REPO_ROOT / '.github/workflows/test.yml').read_bytes()
+    policy_before = POLICY.read_bytes()
     review = _prepare(tmp_path)
     disposable = tmp_path / 'disposable'
     disposable.mkdir()
@@ -270,8 +637,8 @@ def test_inert_patch_binds_exact_envelopes_and_push_routes(tmp_path: Path, activ
     assert 'concurrency' not in template
     worker_command = _step(template['jobs']['worker']['steps'], 'test')['run']
     assert '--plan .activation/collection/plan.json' in worker_command
-    assert WORKFLOW.read_bytes() == (REPO_ROOT / '.github/workflows/test.yml').read_bytes()
-    assert POLICY.read_bytes() == (REPO_ROOT / 'scripts/ci_evidence/test-lanes.json').read_bytes()
+    assert (REPO_ROOT / '.github/workflows/test.yml').read_bytes() == live_before
+    assert POLICY.read_bytes() == policy_before
     fixtures = activation_repo.fixtures
     documents = _select(tmp_path, activation_repo.root, fixtures)
     envelope = prepare_activation.validate_envelope(documents['inventory'], documents['selection'])
@@ -325,7 +692,7 @@ def test_activation_is_authority_bound_and_serial_route_remains(tmp_path: Path) 
     review = _prepare(tmp_path / 'authorized')
     packet = prepare_activation._read_json(review / 'review-packet.json', 'packet')
     assert packet['authority'] == {'automatic_application': False, 'execution_authorized': False, 'live_file_edited': False, 'live_rule_edited': False, 'pilot_authorized': False}
-    template = yaml.safe_load(TEMPLATE.read_text(encoding='utf-8'))
+    template = yaml.safe_load(LEGACY_TEMPLATE)
     workflow = template['jobs']['test']
     serial = _step(workflow['steps'], 'serial')
     aggregate = _step(workflow['steps'], 'aggregate')
@@ -361,7 +728,7 @@ def test_pipeline_requires_four_complete_workers_and_no_cancel(tmp_path: Path, a
     assert all((result['process']['observed_exit_code'] == 0 for result in results))
     assert all((result['terminal_state'] == 'complete' for result in results))
     (review / 'aggregate.json').unlink()
-    template = yaml.safe_load(TEMPLATE.read_text(encoding='utf-8'))
+    template = yaml.safe_load(LEGACY_TEMPLATE)
     assert 'concurrency' not in template
     assert template.get('on', template.get(True))['merge_group'] is None
     preflight = _step(template['jobs']['test']['steps'], 'preflight')
@@ -380,43 +747,47 @@ def test_pipeline_requires_four_complete_workers_and_no_cancel(tmp_path: Path, a
             assert 'worker 3' in aggregate['output']
 
 def test_rollback_restores_serial_policy_without_publication_change(tmp_path: Path) -> None:
-    owned_paths = [WORKFLOW, *map(REPO_ROOT.joinpath, prepare_activation.POLICY_OWNER_PATHS)]
+    manifest = _prepare(tmp_path)
+    baseline = tmp_path / 'activation-baseline'
+    owned_paths = [WORKFLOW, *map(baseline.joinpath, prepare_activation.POLICY_OWNER_PATHS)]
     original = {path: path.read_bytes() for path in owned_paths}
     policy = POLICY.read_bytes()
-    manifest = _prepare(tmp_path)
     disposable = tmp_path / 'forward-rollback'
     disposable.mkdir()
     (disposable / '.github/workflows').mkdir(parents=True)
     target = disposable / '.github/workflows/test.yml'
     target.write_bytes(original[WORKFLOW])
     assert _apply_patch(disposable, manifest / 'forward.patch').returncode == 0
-    assert target.read_bytes() != original
+    assert target.read_bytes() != original[WORKFLOW]
     assert _apply_patch(disposable, manifest / 'rollback.patch').returncode == 0
     assert target.read_bytes() == original[WORKFLOW]
     for path in prepare_activation.POLICY_OWNER_PATHS:
         destination = disposable / path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(original[REPO_ROOT / path])
+        destination.write_bytes(original[baseline / path])
         assert _apply_patch(disposable, manifest / 'policy-forward' / path).returncode == 0, path
-        assert destination.read_bytes() != original[REPO_ROOT / path]
+        assert destination.read_bytes() != original[baseline / path]
         assert _apply_patch(disposable, manifest / 'policy-rollback' / path).returncode == 0, path
-        assert destination.read_bytes() == original[REPO_ROOT / path]
+        assert destination.read_bytes() == original[baseline / path]
     assert not (disposable / '.github/workflows/regression.yml').exists()
     assert not (disposable / '.github/workflows/release.yml').exists()
 
 def test_policy_owners_accept_only_reviewed_active_stage(tmp_path: Path) -> None:
     review = _prepare(tmp_path)
-    workflow = yaml.safe_load(TEMPLATE.read_text(encoding='utf-8'))
+    workflow = yaml.safe_load(LEGACY_TEMPLATE)
     disposable = tmp_path / 'policy-owner'
     disposable.mkdir()
     disposable.joinpath('.github/workflows').mkdir(parents=True)
     disposable.joinpath('docs/ci').mkdir(parents=True)
-    shutil.copyfile(TEMPLATE, disposable / '.github/workflows/test.yml')
-    shutil.copyfile(TEMPLATE, disposable / 'docs/ci/activation-template.yml')
+    (disposable / '.github/workflows/test.yml').write_text(LEGACY_TEMPLATE)
+    (disposable / 'docs/ci/activation-template.yml').write_text(LEGACY_TEMPLATE)
+    fixture = disposable / 'tests/fixtures/233_serial_workflow.yml'
+    fixture.parent.mkdir(parents=True)
+    shutil.copyfile(SERIAL_WORKFLOW, fixture)
     for path in prepare_activation.POLICY_OWNER_PATHS:
         destination = disposable / path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes((REPO_ROOT / path).read_bytes())
+        destination.write_bytes((tmp_path / 'activation-baseline' / path).read_bytes())
         applied = _apply_patch(disposable, review / 'policy-forward' / path)
         assert applied.returncode == 0, path
         namespace = runpy.run_path(str(destination))

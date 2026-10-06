@@ -125,6 +125,19 @@ acceptance and worker activation remain separate operator actions. Full message
 bytes are measured independently of the diff-plus-gates allowance and are never
 represented as a token count or an assumed provider context window.
 
+D-067 defines the 237 successor verification contract: complete fresh source,
+lock and inventory identities; exhaustive disjoint bounded parallel execution;
+independent process ownership and raw outcome auditing; and at most four outer
+allocations without nested fanout. Protected pushes and ambiguous routes require
+complete coverage; PR/native-merge selection and planning protection remain.
+Every required job must succeed on its own tested revision. Cancellation,
+producer loss, resource escape and incomplete evidence refuse; an unexplained
+SIGTERM recurrence holds adoption. Historical serial controls remain explicit
+fixtures. D-066 alone supplies the separately admitted one-time input exception;
+ordinary defaults, independent judgment and hygiene remain unchanged. No policy
+declaration supplies later native, hosted, attestation or pilot evidence, grants
+another producing reservation, or authorizes publication or sandbox work.
+
 ### IX. A Governing Value Is Declared, Never Ambient
 
 When code needs a value that decides where work goes — which branch a landing targets,
@@ -254,7 +267,9 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.14.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-05 (2.14.0 —
+**Version**: 2.15.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-06 (2.15.0 —
+D-067: complete bounded parallel verification with raw outcome and lifecycle
+proof, preserved historical fixtures and separate delivery authority. 2.14.0 —
 D-066: one separately admitted finite 237 complete-input exception with actual
 worker/run/candidate/invocation binding and no ordinary-policy expansion. 2.13.0 —
 D-062: Principle VIII makes the size refusal an emergency safeguard rather than a

@@ -17,3 +17,27 @@ run exactly four workers, and aggregate; protected pushes keep the exact
 or failed work, all workers finish first, and no `concurrency` rule can cancel a
 merge-group run. The 229 planning route, local gate, existing workflow controls,
 and publication boundaries remain unchanged.
+
+## 237 successor contract (D-067, FR-003)
+
+The preceding serial-push policy remains the explicit 221/233 historical
+fixture. The reviewed 237 candidate supersedes it: `test` remains the sole
+required context, and PR/native-merge groups retain the accepted selector and
+planning-only validation. A protected push always executes the complete suite;
+an ambiguous PR/merge route also executes the complete suite. Both use the
+bounded local parallel command, with fresh collection and raw-phase audit.
+Selection never applies to these complete routes. The selector bytes are fixed.
+
+Each required dependency must conclude success on the same checkout. A skipped,
+cancelled, absent or failed required job refuses; a planning-only PR/merge may
+omit only its deliberately unneeded execution jobs. Full job records upload on
+failure as well as success. The final context checks the full receipt against
+its actual checkout. There is no native-merge reuse of a PR result.
+
+Pilot authority schema 2 explicitly requires `full_parallel_push_protection`;
+schema 1 and its serial-push controls remain historical. The exact candidate,
+owner, inverse, target, cohort, expiry, five matched landing pairs and stop
+conditions still bind. Generating or testing this candidate authorizes neither
+protected delivery nor a live pilot. Unknown costs stay unknown; unexplained
+SIGTERM recurrence holds rollout. Sandbox work remains deferred until measured
+landing speed improves under the original thresholds and comparison budget.

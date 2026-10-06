@@ -1762,3 +1762,38 @@ grant; ordinary gateway outage, abridgement, route and retry behavior stays as
 it was. No deployment, protected publication, native merge-group result or
 future Kimi agreement is implied by builder evidence. The runtime, manifest,
 existing decisions, release selection and unrelated permissions are unchanged.
+
+## D-067 · Complete bounded parallel verification succeeds the retained serial policy (decided)
+
+**Date**: 2026-10-06
+
+**Decision**: The 237 integration prepares one full local parallel verification
+command inside the existing bwrap gate. Fresh source/lock/inventory identities,
+disjoint exhaustive assignments, independently observed process exits and raw
+setup/call/teardown outcomes are required. At most four outer allocations run;
+sequential test-owned children inherit their CPU allocation. An independent
+subreaper retains process identities, sampled aggregate resources, per-process
+address-space limits, actual costs and failures, and terminates owned children
+on cancellation, timeout, producer loss and normal completion. No reduced suite,
+hidden serial prerequisite, nested four-worker fanout or unexplained SIGTERM
+recurrence can qualify adoption. Audited coupled process/supervision modules
+run in an exclusive local allocation; hosted partitions have separate runners.
+
+`test` remains the sole required protected context. PR and native merge-group
+jobs preserve the accepted selector and planning-only checks; pushes and
+ambiguous routes require complete parallel coverage. Every required dependency
+must actually succeed for its own tested revision. Historical serial/shadow
+assertions remain explicit fixtures, with separate successor controls. Exact
+forward/inverse bytes, policy owners, selector immutability and protection drift
+refusals remain mandatory. Pilot schema 2 explicitly binds full parallel push
+protection without silently changing schema 1's serial contract.
+
+**Boundary**: This declaration grants no deployment, publication, pilot,
+attestation, producing retry or broader release. The independently reviewed
+238 reader and D-066 supply only the already admitted finite 237 input exception;
+ordinary 98304-byte defaults and all hygiene checks remain. Complete handoff,
+independent native/Kimi and distinct protected delivery evidence must bind their
+actual stages. All fourteen comparisons, four cold serial references, two warm
+serial references, original ceilings and five matched landing pairs remain.
+Costs unknown from supported evidence remain unknown. Sandbox work waits for
+measured landing speed. Earlier decisions and historical failures are unchanged.

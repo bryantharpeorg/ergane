@@ -18,6 +18,7 @@ from scripts.ci_evidence import prepare_activation
 
 
 AUTHORITY_SCHEMA = "ergane.ci-evidence.pilot-authority/1"
+PARALLEL_AUTHORITY_SCHEMA = "ergane.ci-evidence.pilot-authority/2"
 RESULT_SCHEMA = "ergane.ci-evidence.pilot-result/1"
 OBSERVATION_SCHEMA = "ergane.ci-evidence.pilot-observation/1"
 DECISION_SCHEMA = "ergane.ci-evidence.pilot-decision/1"
@@ -225,7 +226,7 @@ def _validate_authority(packet: Any) -> dict[str, Any]:
         },
         "pilot authority",
     )
-    if packet["schema"] != AUTHORITY_SCHEMA:
+    if packet["schema"] not in (AUTHORITY_SCHEMA, PARALLEL_AUTHORITY_SCHEMA):
         raise Refusal(
             f"pilot authority schema {packet['schema']!r} is not {AUTHORITY_SCHEMA!r}"
         )
@@ -277,17 +278,19 @@ def _validate_authority(packet: Any) -> dict[str, Any]:
     _string(approval["approver"], "separate Operator approval approver")
     _utc(approval["expires_at"], "separate Operator approval expiry")
 
+    push_protection = ("full_parallel_push_protection" if packet["schema"] == PARALLEL_AUTHORITY_SCHEMA
+                       else "serial_push_protection")
     protection = _fields(
         packet["protection_snapshot"],
-        {"workflow_sha256", "required_check", "serial_push_protection"},
+        {"workflow_sha256", "required_check", push_protection},
         "protection snapshot",
     )
     _digest(protection["workflow_sha256"], "protection workflow_sha256")
     if protection["required_check"] != "test":
         raise Refusal("protection snapshot must retain the test required check")
     _boolean(
-        protection["serial_push_protection"],
-        "protection snapshot serial_push_protection",
+        protection[push_protection],
+        f"protection snapshot {push_protection}",
     )
 
     cohort = _fields(
@@ -427,6 +430,10 @@ def _bind_review(
         raise ReviewBindingError(
             "execution-authority", "activation review grants an unauthorized action"
         )
+    successor = review['candidate'].get('verification_contract') == 'full-parallel-237'
+    if successor != (authority['schema'] == PARALLEL_AUTHORITY_SCHEMA):
+        raise ReviewBindingError('protection-contract-mismatch',
+                                'pilot approval and reviewed full parallel policy disagree')
     activation = _review_member(review["activation_patch"], "activation patch")
     rollback = _review_member(review["rollback_patch"], "rollback patch")
     baseline = _fields(

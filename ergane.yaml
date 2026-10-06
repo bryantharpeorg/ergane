@@ -31,7 +31,7 @@ runtime: bwrap
 # command is not installed is a FAIL, not a skip. They arrive together or not at
 # all.
 gates:
-  test: "uv run pytest -q"
+  test: "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400"
 
 # The suite measured ~1045 seconds on 2026-09-13 (PR563); leave headroom for
 # normal host contention instead of treating the default as a code failure.

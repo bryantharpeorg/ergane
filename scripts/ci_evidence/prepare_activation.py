@@ -88,7 +88,7 @@ def _patch(source: bytes, target: bytes, filename: str) -> bytes:
 
 def _active_policy_owner(marker: str, policy_path: Path) -> str:
     if policy_path.name == 'test_229_planning_only_ci.py':
-        return marker + "\n    document = yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))\n    if 'worker' in document['jobs']:\n        return _activation_policy(document)\n"
+        return marker + "\n    document = yaml.safe_load((REPO_ROOT / '.github/workflows/test.yml').read_text(encoding='utf-8'))\n    if 'worker' in document['jobs']:\n        return _activation_policy(document)\n"
     return marker + "\n    if 'worker' in workflow.get('jobs', {}):\n        return _activation_policy(workflow)\n"
 POLICY_HELPER = 'def _activation_policy(workflow):\n    expected = yaml.safe_load((REPO_ROOT / "docs/ci/activation-template.yml").read_text(encoding=\'utf-8\'))\n    assert workflow == expected, "activated workflow is not the reviewed hash-bound stage"\n    return workflow\n'
 
@@ -122,6 +122,8 @@ def prepare(repo_root: Path, correctness_path: Path, output_dir: Path) -> Path:
     if not forward or not rollback:
         raise ActivationError('a nonempty hash-bound activation patch is required')
     manifest = {'schema': PROPOSAL_SCHEMA, 'activation_patch': {'path': 'forward.patch', 'sha256': _sha256_bytes(forward)}, 'rollback_patch': {'path': 'rollback.patch', 'sha256': _sha256_bytes(rollback)}, 'policy_patches': {'forward': {path: _sha256_bytes(value) for path, value in policy_forward.items()}, 'rollback': {path: _sha256_bytes(value) for path, value in policy_rollback.items()}}, 'candidate': {'template': {'path': 'docs/ci/activation-template.yml', 'sha256': _sha256_bytes(template_bytes)}, 'policy_document': {'path': 'docs/ci/activation-policy.md', 'sha256': _sha256_bytes(policy_document_bytes)}, 'selector': {'path': 'scripts/ci_evidence/test-lanes.json', 'sha256': policy_hash}}, 'policy_owners': {policy_path.as_posix(): _sha256_bytes((repo_root / policy_path).read_bytes()) for policy_path in POLICY_OWNER_PATHS}, 'baseline': {'workflow_sha256': workflow_hash, 'policy_sha256': policy_hash}, 'approval': proposal['approval'], 'correctness': proposal['correctness'], 'plausibility': proposal['plausibility'], 'authority': {'automatic_application': False, 'execution_authorized': False, 'live_file_edited': False, 'live_rule_edited': False, 'pilot_authorized': False}}
+    if b'# verification-contract: full-parallel-237' in template_bytes:
+        manifest['candidate']['verification_contract'] = 'full-parallel-237'
     if output_dir.exists():
         prior = _read_json(output_dir / 'review-packet.json', 'prior review packet')
         if prior != manifest:
@@ -259,7 +261,7 @@ def _plan(args: argparse.Namespace) -> dict[str, Any]:
     timings_path = checkout_repository / 'activation-timings.json'
     _write_json(timings_path, timing_records)
     assignments_path = checkout_repository / 'activation-assignments.json'
-    _write_json(assignments_path, {'version': 1, 'default_grouping': 'module', 'coupled_groups': [], 'corpus_splits': []})
+    assignments_path.write_bytes((checkout_repository / 'scripts/ci_evidence/groups.json').read_bytes())
     plan = partition.build_plan(inventory=partition_inventory, timings_path=timings_path, groups_path=checkout_repository / 'activation-assignments.json', workers=4, checkout_sha=args.checkout_sha, dependency_lock_path=lock_path)
     errors = partition.validate_plan(plan=plan, inventory=partition_inventory, groups_path=checkout_repository / 'activation-assignments.json', checkout_sha=args.checkout_sha, dependency_lock_path=lock_path, timings_path=timings_path)
     if errors:
@@ -269,6 +271,8 @@ def _plan(args: argparse.Namespace) -> dict[str, Any]:
         raise ActivationError('plan output already exists')
     output_dir.mkdir(parents=True)
     binding = {'schema': BINDING_SCHEMA, 'checkout_sha': args.checkout_sha, 'source_head': args.source_head, 'event_sha': args.event_sha, 'event_name': args.event_name, 'workflow': args.workflow, 'run_id': args.run_id, 'run_attempt': args.run_attempt, 'policy_sha256': policy_digest, 'selection_sha256': _sha256_file(Path(args.selection)), 'event_sha256': selection.get('event_sha256'), 'inventory_sha256': _sha256_file(checkout_repository / 'activation-inventory.json'), 'deselected_sha256': partition._sha256(sorted((node['nodeid'] for node in partition_inventory['deselected']))), 'pytest_args_sha256': _sha256_bytes(json.dumps(list(pytest_args), sort_keys=True).encode('utf-8'))}
+    (output_dir / 'groups.json').write_bytes(assignments_path.read_bytes())
+    (output_dir / 'timings.json').write_bytes(timings_path.read_bytes())
     _write_json(output_dir / 'activation-binding.json', binding)
     _write_json(output_dir / 'inventory.json', lane_inventory)
     _write_json(output_dir / 'plan.json', plan)
@@ -283,7 +287,13 @@ def _plan_and_assignment(args: argparse.Namespace) -> tuple[dict[str, Any], dict
     if binding.get('schema') != BINDING_SCHEMA:
         raise ActivationError('activation binding is foreign')
     try:
-        partition.validate_plan(plan=plan['inventory'], inventory=plan['inventory'], groups_path=Path(args.repo) / 'activation-assignments.json', checkout_sha=args.checkout_sha, dependency_lock_path=args.repo / 'uv.lock', timings_path=args.repo / 'activation-timings.json')
+        collection_root = Path(args.plan).resolve().parent
+        fresh = partition.collect_inventory(Path(args.repo), tuple(plan['inventory']['args']))
+        errors = partition.validate_plan(plan=plan, inventory=fresh,
+            groups_path=collection_root / 'groups.json', checkout_sha=args.checkout_sha,
+            dependency_lock_path=Path(args.repo) / 'uv.lock', timings_path=collection_root / 'timings.json')
+        if errors:
+            raise ActivationError('; '.join(errors))
     except Exception as error:
         raise ActivationError(f'partition assignment is stale: {error}') from error
     partition_index = int(args.partition_index)
@@ -311,9 +321,11 @@ def _worker(args: argparse.Namespace) -> int:
     options = (('--record-dir', output / 'record'), ('--repo', repo), ('--checkout-sha', args.checkout_sha), ('--source-head', args.source_head), ('--event-sha', args.event_sha), ('--workflow', args.workflow), ('--run-id', args.run_id), ('--attempt', args.run_attempt), ('--job-id', args.job_id), ('--runner', args.runner), ('--dependency-lock', repo / 'uv.lock'), ('--run-input', f'partition={partition_index}'), ('--run-input', f'assignment_sha256={run_partition._canonical_sha256(assignment)}'), ('--timeout-seconds', args.timeout_seconds))
     command.extend((flag for pair in options for flag in (pair[0], str(pair[1]))))
     command.extend(('--', *pytest_args))
-    process = subprocess.run(command, capture_output=True, text=True, check=False)
+    from scripts.ci_evidence.parallel_gate import run_owned
+    process = run_owned(command, repo, output, args.timeout_seconds,
+        [entry for entry in plan['inventory']['selected'] if entry['nodeid'] in set(assignment)])
     record_path = output / 'record/packet.json'
-    result = {'schema': WORKER_SCHEMA, 'partition_index': partition_index, 'assignment': assignment, 'identity': {'repository': str(repo), 'checkout_sha': args.checkout_sha, 'source_head': args.source_head, 'event_sha': args.event_sha, 'workflow': args.workflow, 'run_id': args.run_id, 'run_attempt': args.run_attempt, 'runner': args.runner, 'job_id': args.job_id}, 'process': {'observed_exit_code': process.returncode}, 'trusted_job_conclusion': 'success' if process.returncode == 0 else 'failure', 'evidence_sha256': {'record': _sha256_file(record_path) if record_path.is_file() else None, 'lane_results': _sha256_file(lane_results) if lane_results.is_file() else None, 'junit': _sha256_file(junit_path) if junit_path.is_file() else None}, 'terminal_state': 'missing', 'reasons': [process.stdout[-1000:] + process.stderr[-1000:]] if process.returncode else []}
+    result = {'schema': WORKER_SCHEMA, 'partition_index': partition_index, 'assignment': assignment, 'identity': {'repository': str(repo), 'checkout_sha': args.checkout_sha, 'source_head': args.source_head, 'event_sha': args.event_sha, 'workflow': args.workflow, 'run_id': args.run_id, 'run_attempt': args.run_attempt, 'runner': args.runner, 'job_id': args.job_id}, 'process': {'observed_exit_code': process.returncode, 'observed_pid': process.pid}, 'trusted_job_conclusion': 'success' if process.returncode == 0 else 'failure', 'evidence_sha256': {'record': _sha256_file(record_path) if record_path.is_file() else None, 'lane_results': _sha256_file(lane_results) if lane_results.is_file() else None, 'junit': _sha256_file(junit_path) if junit_path.is_file() else None}, 'terminal_state': 'missing', 'reasons': [process.stdout[-1000:] + process.stderr[-1000:]] if process.returncode else []}
     if record_path.is_file():
         try:
             packet = run_partition._load_packet(output / 'record')
@@ -354,6 +366,14 @@ def _validate_worker(plan: dict[str, Any], args: argparse.Namespace, worker_inde
                 if identity.get(key) != expected:
                     fail(f'identity disagrees on {key}')
         validation_args = types.SimpleNamespace(repository=identity.get('repository') if isinstance(identity, dict) else None, checkout_sha=activation_binding['checkout_sha'], source_head=activation_binding['source_head'], event_sha=activation_binding['event_sha'], workflow=activation_binding['workflow'], run_id=activation_binding['run_id'], attempt=str(activation_binding['run_attempt']), job_id=f'worker-{worker_index}', runner=identity.get('runner') if isinstance(identity, dict) else None, dependency_lock=Path(args.repo) / 'uv.lock', partition_index=partition_index, pytest_arg=['-o', 'addopts=', '-p', 'scripts.ci_evidence.test_lanes', '--test-lanes-results', str(lane_path), '--junitxml', str(worker_root / 'lane-junit.xml')])
+        ownership = _read_json(worker_root / 'ownership.json', 'worker ownership')
+        if (ownership['watcher_pid'] != result['process'].get('observed_pid')
+                or ownership['remaining'] or ownership['reason'] != 'completed'
+                or ownership['test_tmpdir_removed'] is not True or ownership['test_tmpdir_error']
+                or ownership['test_tmpdir'] != _read_json(worker_root / 'launch.json', 'worker launch')['test_tmpdir']
+                or len(ownership['cpus']) != 1
+                or ownership['reader_path'] != str(Path(args.repo).resolve() / 'scripts/ci_evidence/parallel_gate.py')):
+            fail('independent ownership or resource evidence refused')
         packet = run_partition._load_packet(record_root)
         _, rows, _, _, _ = run_partition._events_binding(record_root, packet, label)
         run_partition._check_rows(rows)
@@ -411,6 +431,11 @@ def _aggregate(args: argparse.Namespace) -> dict[str, Any]:
     lane_inventory = _read_json(collection_root / 'inventory.json', 'inventory')
     selected = validate_envelope(lane_inventory, selection, binding.get('event_name'))
     fresh_inventory = partition.collect_inventory(repo, tuple(plan['inventory']['args']))
+    errors = partition.validate_plan(plan=plan, inventory=fresh_inventory,
+        groups_path=collection_root / 'groups.json', checkout_sha=binding['checkout_sha'],
+        dependency_lock_path=repo / 'uv.lock', timings_path=collection_root / 'timings.json')
+    if errors:
+        raise ActivationError('aggregate plan refused: ' + '; '.join(errors))
     fresh_selected = {entry['nodeid'] for entry in fresh_inventory['selected']}
     fresh_deselected = {entry['nodeid'] for entry in fresh_inventory['deselected']}
     all_inventory_ids = {node['nodeid'] for node in lane_inventory['nodes']}
@@ -521,6 +546,19 @@ def _add_arguments(parser: argparse.ArgumentParser, arguments: dict[str, dict[st
     for flag, options in arguments.items():
         parser.add_argument(flag, **options)
 
+def check_dependencies(event: str, route: str, conclusions: dict[str, str]) -> None:
+    """FR-003: every required native job must actually succeed on this event."""
+    if event not in ('pull_request', 'merge_group', 'push') or route not in ('active', 'full_pytest', 'planning_checks'):
+        raise ActivationError('unknown event or route cannot supply required success')
+    required = ['route']
+    if event == 'push' or route == 'full_pytest':
+        required.append('full')
+    elif route == 'active':
+        required.extend(('collect', 'worker'))
+    for name in required:
+        if conclusions.get(name) != 'success':
+            raise ActivationError(f'required dependency {name} was {conclusions.get(name, "missing")}')
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -529,10 +567,16 @@ def _parser() -> argparse.ArgumentParser:
     arguments = {'prepare': {'--base': path_required, '--correctness': path_required, '--output': path_required}, 'event': {'--event-file': path_required, '--event-name': required, '--repo': {'type': Path, 'default': Path('.')}, '--output': path_required}, 'route': {'--event-file': path_required, '--event-name': required, '--repo-root': {'type': Path, 'default': Path('.')}, '--checked-out': required, '--report': required}, 'fallback': {'--repo': {'type': Path, 'default': Path('.')}, '--route-report': path_required, '--output-dir': path_required}, 'select': {'--repo': path_required, '--event-json': path_required, '--base': required, '--head': required, '--output': path_required}, 'plan': {'--repo': path_required, '--selection': path_required, '--checkout-sha': required, '--source-repo': path_required, '--source-head': required, '--event-sha': required, '--event-name': required, '--event-file': path_required, '--workflow': {'default': 'test'}, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--output': path_required}, 'worker': {'--plan': path_required, '--partition-index': {'type': int, 'required': True}, '--repo': path_required, '--checkout-sha': required, '--source-head': required, '--event-sha': required, '--workflow': required, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--job-id': required, '--runner': required, '--timeout-seconds': {'type': float, 'default': 1800.0}, '--output': path_required}, 'aggregate': {'--plan': path_required, '--workers': {'type': int, 'default': 4}, '--repo': path_required, '--work-root': path_required, '--output': path_required}}
     for name, command_arguments in arguments.items():
         _add_arguments(commands.add_parser(name), command_arguments)
+    dependency_parser = commands.add_parser('dependencies')
+    for flag in ('event-name', 'route', 'route-conclusion', 'collect-conclusion', 'worker-conclusion', 'full-conclusion'):
+        dependency_parser.add_argument('--' + flag, required=True)
     return parser
 
 def main(argv: Sequence[str] | None=None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == 'dependencies':
+        check_dependencies(args.event_name, args.route, {name: getattr(args, name + '_conclusion') for name in ('route', 'collect', 'worker', 'full')})
+        return 0
     if args.command == 'prepare':
         prepare(args.base, args.correctness, args.output)
         return 0
