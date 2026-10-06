@@ -1,178 +1,63 @@
-# Plan: One complete pipeline verification integration
+# Plan: One consolidated scheduling, reader and qualification recovery
 
-## Declared roots and current evidence
+This is a private proposed refinement prepared by the accepted successor Operator. Execution remains paused. It replaces the scheduling-only proposal for review without modifying its seal, prior grants, canonical specs or runtime. The new spec changes unlanded US1 prospectively; no landed story is renumbered or attested.
 
-Target repository: `/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean`.
-Prepared reader implementation: `4a1e53a1b1504e3a87547656e5ce0f87bc31d918`. It is not yet published or accepted. Admission pins the actual accepted implementation and reviewed metadata base on `ergane-buildout` only after genuine delivery and attestation.
-Private specification corpus: this review's `specs` directory, containing
-unchanged copies of every accepted-source trio and this new draft 237 trio.
-The governing declaration is `ergane.yaml`: bwrap runtime, full pytest gate,
-2700-second timeout, 98304-byte output refusal and independent judgment.
+## Fixed source and reader recovery
 
-Current 233 full builder source `9e4c7ef0b6c50b5da7d4523dc28e1f029cf4e60e`
-failed 10 planning fixture cases with 8333 passing and 58 skipped, without
-timeout. No current native/Kimi/implementation PR followed. The last retained
-return `90bf81c914141d74b219e83fda58dd6c38fd12f3` contains the 233 work and
-truthful failure evidence. The reviewed 236 fixture wrapper preserves every
-old test function body/decorator/assertion and passes all 102 planning cases
-on current and synthetic future-landed histories. These are seed inputs and
-historical observations, never a PASS for the final integration source.
+Canonical target: /home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean, branch ergane-buildout, base 0662a44e82760b81196c4e90d4cd3514a4dd7964. Reuse returned b514b16eea9ee9883f68735663eb5d9c56c4202f and all failed/timed-out evidence. The 8,497-test observation is a historical inventory; collect the final candidate afresh and preserve every original node ID, marker, skip/xfail policy and assertion.
 
-The existing Stage A harness pins older imports and does not execute the real
-full aggregate consumer. Private prepared corrected-source readers explicitly
-pin actual imports, call that consumer and independently audit raw outcomes.
-Their syntax/import controls are not complete qualification. The historical
-SIGTERM failure and all prior costs remain retained.
+Temporary reader source 99c59d0af0cf6fa5bd3bcfee729eea4f6beee0aa, tree 5eb91cf27479d8d4c3d0b69b35676ec7b71bd4d9, parent/rollback 4a1e53a1b1504e3a87547656e5ce0f87bc31d918. Keep exactly the five verify_activities runtime-root tuple selections and real-resolver test helper; all 43 reader controls retain their bodies/assertions. Its 302 focused checks are already recorded, not a standalone full/native/Kimi acceptance. Do not rerun unchanged focused checks. Only a supported versioned deployment after explicit approval may run this unpublished worker. Verify physical checkout/tree, full revision, process identity and both queue registrations; never edit the running checkout. Roll back after owned work drains, preserving pending native reads; restore Sol routing only after the actual producer and its lease end.
 
-## Reuse and source anchors
+## Coherent implementation owners
 
-- `scripts/ci_evidence/partition.py:274` — `collect_inventory`; fresh full collection and existing policy-bound node contracts.
-- `scripts/ci_evidence/partition.py:628` — `build_plan`; existing bounded disjoint four-worker planning and groups.
-- `scripts/ci_evidence/prepare_activation.py:95` — `prepare`; complete workflow/policy-owner forward and inverse generation.
-- `scripts/ci_evidence/prepare_activation.py:298` — `_worker`; actual recorded process and raw identity/phase controls.
-- `scripts/ci_evidence/prepare_activation.py:399` — `_aggregate`; current active envelope validation, distinct from the full serial-reference qualification consumer.
-- `factory/verify/gates.py:1260` — `run_gates`; real candidate manifest execution through the declared backend. Do not replace or weaken that backend.
-- `factory/verify/diffcheck.py:377` — `judge_input`; exact factory-assembled patch for both output measurement and complete review input.
-- `factory/verify/judge.py:514` — `prepare_diff`; current truncation must never stand in for complete one-time integration review.
-- `scripts/ci_evidence/pilot_preflight.py:472` — `authorize`; current finite target/protection/cohort/expiry and rollback authorization remains independent.
+Update the partitioner, shared execution profile, timing input reader/writer, local runner, hosted runtime reader, aggregate, template and emitted workflow together. Local stays at four total CPUs and at most four outer executors. Hosted uses exactly eight standard Linux VMs, one outer executor each, all special groups included in the eight. A profile owns the expected count and matrix; consumers recompute it from sealed inputs and reject drift. Historical four-worker fixtures remain immutable examples. Sixteen is a refusal case, not an allocated tuning profile.
 
-## One integration owner
+Raw pytest phase records already exist; reuse pytest_record.py and record_serial.py unchanged. New timing_history.py reads them and emits provenance-bound scheduling hints. Include source/tree, lock, inventory/configuration, runner class, resources, schema, completion status and raw hashes. Sum setup/call/teardown and account for collection/startup separately. Keep failed-run measurements diagnostic; incomplete cases have unknown total. Use explicitly conservative group estimates for unknowns and report coverage/uncertainty. Never forge a current binding on old timings or cache a verdict. Pin hints before the hosted pair; the parallel arm cannot depend on the concurrent serial arm.
 
-US1 owns the final assembled integration. Reuse the reviewed source work and
-fixture patch rather than asking a builder to rediscover them. Preserve
-original test IDs, meaningful assertions and runtime controls. Avoid commits
-that claim 233 or 237 accepted before their actual final evidence exists.
+Whole modules are the default. Couple only proven shared resources and distinguish host-local supervision from external shared services. Use deterministic longest-duration-first assignment with stable ties and compatible groups. Inspect test_219_validator_parity.py and its corpus_run fixture first: 993.384 seconds of completed phases is a local critical-path warning. Preserve baseline 787ba8503855dca30a5b67c39feca463d0663666, original members, independent reference/candidate libraries and every required actual external CLI channel. Reuse existing batch/session interfaces; remove only demonstrably redundant owned setup. If the critical path still misses the budget, use the existing explicit corpus-split witness mechanism with separate process/store/scratch ownership and serial-versus-concurrent proof. No arbitrary count slicing or lost node IDs.
 
-Add `scripts/ci_evidence/parallel_gate.py` as a bounded full-suite command using
-existing collection, grouping, recorder and consumer code. No new dependency
-is required. It must operate in the existing bwrap gate boundary; its worker
-scratch belongs to declared writable checkout state, with exact source/lock
-and independent clone/import context. No production sandbox module, mount,
-credential scope or #235 change is included. Resource/containment proof is a
-gate for adoption; a Docker-only timing cannot establish bwrap availability.
+Move the two whole stage-driver modules (233 and 237, 53 historical nodes) out of local exclusivity only after actual concurrent isolation, sentinel and cancellation/cleanup proof. Global host supervision remains exclusive locally; isolated hosted VMs may overlap host-local groups, while shared external effects require unique namespaces or serialization. All children count toward CPU/RSS/process ownership. Keep real completion/deadline exits and raw failure artifacts.
 
-Keep at most four outer workers and account every sequential test-owned child
-within its executor allocation. Do not invoke a four-worker driver from inside
-every worker. Every complete local comparison uses a fresh exact inventory,
-declared assignments, actual supervised exits and full raw outcome audit.
-The qualification consumer requires its own exact serial reference; the live
-execution path does not create a hidden fresh serial run on every candidate.
-It derives current policy/outcomes from real records, with qualification proving
-equivalence separately. Preserve full failure and unknown-identity fallback.
+## Exact validation sequence
 
-Update the activation template, generator and exact policy owners together.
-New protected pushes require complete coverage in parallel; PR/merge groups
-retain the existing accepted selection and planning-only policy. Do not narrow
-selection, remove required test, bypass GitHub's native queue, reuse a PR verdict
-for a speculative tree or silently credit offline identities as provider facts.
-Retain explicit serial/shadow fixtures and the original 233 controls; add the
-new active equivalents before replacing assertions about the old live policy.
+1. Seal this prospective trio/ownership and rebind the proposed allowance, complete-input grant, workflow and helpers to the accepted Operator through supported identity checks. Validate all twelve library layers against the full corpus and actual target. Measure factory-assembled complete output and every independent provider message with maximum gate tails before costly runs; prior 34-path capacity proof does not approve this expanded source. Unchanged finite limits: output 524288, review 786432, provider input 800000 bytes. No elision or silent increase.
+2. Complete focused parity/isolation/timing/profile/identity/aggregate/selection/lifecycle controls. Keep all original 160 stage, 102 planning and 43 reader controls meaningful in source/active/restored conditions. Negative cases require a valid positive baseline. Run a complete parallel builder gate, resolve relevant changes, and freeze the final candidate, tested tree, source blobs, lock, inventory, group/profile, hints and environment. No further implementation mutation during final qualification.
+3. The local producing agent invokes record_serial.py directly for one full serial suite in the declared runtime, without -k/-m selection or pytest worker fanout. Test-owned subprocesses remain charged and bounded. Fresh full inventory and setup/call/teardown outcomes, actual exit 0, recorder completion and unchanged skip/xfail contracts are required. Timeout, incomplete evidence or source drift blocks GitHub submission. This is a separately identified correctness preflight, fully costed, and requires a proposed accounting-policy amendment; it is not a hidden comparison or native gate replacement.
+4. Preserve the independent full parallel native gate and real Kimi judgment. Retain an unavailable judgment truthfully. Existing permission for a narrow review-only retry/operator judgment must be checked for this exact scope before use; never create a native PASS. Freeze committed builder evidence before the local serial preflight. Store subsequent serial/native/judge/hosted receipts outside the candidate tree until the pair is complete, so every stage tests the same candidate commit. Any relevant source change invalidates affected final-source evidence; never rewrite a serial receipt to a new commit. Later attestation is a separately identified delivery artifact.
+5. After separate exact-candidate hosted-submission authority, publish one candidate to a dedicated qualification ref. The proposed pipeline-qualification.yml runs only on the explicit qualification branch; no default-branch installation or protected-branch merge is a prerequisite. Keep the ordinary test workflow's PR/merge-group/protected-push coverage. Collection/planning completes first. Then one serial VM and eight parallel VMs have the same prerequisites and start concurrently; no serial-to-parallel dependency. Aggregation waits for both. Record queue skew; insufficient overlap or runner-image mismatch makes the performance comparison inconclusive, even when correctness passes. Do not silently serialize the pair or relaunch it.
+6. Both arms use the exact candidate/lock/Python/toolchain, standard two-CPU Linux runner class, matched cold dependency-cache policy and explicit external namespaces. Record actual image versions and all setup/queue/artifact time. One outer executor per VM; fail-fast false; always retain failure artifacts. The serial arm directly invokes the full serial recorder. The aggregate independently requires equal complete inventory, disjoint parallel union, compatible setup/call/teardown and skip/xfail outcomes, real exits, trusted job status and exact run/attempt/job/assignment identities. Compare wall time and all billed runner minutes; extra machines are extra compute.
+7. Halt for protected delivery/live activation/pilot review. Genuine PR and native speculative-merge receipts, protected-push coverage and per-story attestation remain. A separately approved five matched ordinary-story cohort must establish delivery ratio <=0.70 and cost ratio <=1.20, median PR-to-merge <=15m, with assignment-to-merge objectives of about 2h median and 4–5h mean. A single pair cannot prove p95, warm behavior or the cohort. Pipeline speed precedes 235 and broader release.
 
-The requested size exception is for one integration only. Measure its full
-assembled return and bind any complete-input exception to the exact integration
-identity/source. Preserve ordinary defaults, complete hygiene/scope checks and
-independent Kimi judgment. If the current deployed reader cannot provide the
-complete input, disclose the actual bootstrap need before execution; do not
-pretend raising only `diff_refusal_bytes` solves truncation. Do not implement
-the broader 225 feature or widen unrelated model/target permissions.
+## Explicit policy replacement and finite envelope
 
-Append D-067 only after confirming accepted238 contains D-066, preserving every landed decision byte. The normative version then becomes2.15.0; align only the current-version literal in tests/test_190_us3_governance.py from2.14.0 to2.15.0 before any full suite, retaining every historical version assertion. Its normative amendment describes the full parallel verification contract; reuse accepted238 for the one-time sizing exception. Existing retained-serial 221 acceptance
-is history. Replacement tests cite this spec's FR-003 rather than weakening
-an old assertion until it becomes irrelevant. The unlanded dependency/scope
-replacement for 233 is explicit prospective planning, never an acceptance edit.
+Propose one additional Astra subscription/xhigh reservation, with no automatic launch retry, debugger/promotion cycle or full-suite retry, halt after independent return. The old 1/1 is spent. Because this adds an expanded integration and mandatory local serial preflight, propose a single 14400-second producing lifetime instead of the old unapproved 10800-second proposal. Reserve 7440 seconds for implementation/focused work, 2700 for the final parallel builder gate, 360 for serial setup, 3300 for local full serial, and 600 for evidence/return. These are hard ceilings, not predictions. Recheck remaining time before each full run; if it cannot fit, stop before spending it. Native gate stays 2700 outer/2400 inner; Kimi keeps its current 3600-second bound. No native deadline or backend change.
 
-## Private continuation target and qualified reader prerequisite
+Replace four old cold serial references, conditional later local serial baselines and two warm serial references with the local serial preflight and one hosted pair, plus targeted source/active/restored controls. Planned full serial count is two. The old eighteen-cell ceiling and four consumed cells remain: only two of the fourteen remaining cells are proposed for the hosted pair; twelve remain unallocated. The local serial has its own full-suite intent/cost entry. This classification must be approved because the old slot definition counted every full serial execution. Failures consume their intent; no refund or relabeling.
 
-The canonical delivery repository remains the explicit TARGET_REPO above.
-The proposed next producing target is the canonical delivery repository above, with an isolated factory worktree and halt-after-pass. This reconciles the reader's explicit target restriction; it does not authorize publication of the produced branch. Its code base must be genuinely accepted238,
-with exact source, reader, target, standards, owner/cache and spec fingerprints
-proved at actual admission. The new private graph has one debugger node and
-the already granted, still-unused conditional Astra subscription/xhigh reservation, rebound only to this canonical target; original237 history
-stays1/1. Automatic retries, debugger/promotion cycles and landing are disabled.
-Restore the exact baseline registry when its real producing child/lease ends.
+Routine hosted peak: eight jobs/sixteen CPUs. Paired peak: nine test jobs/eighteen CPUs; collection precedes and aggregation follows, with no unrelated producing/native workload overlapping. Both hosted arms retain a 3300-second measurement ceiling plus at most 360 seconds of setup/upload per VM. Reserve (1 local + 9 hosted) * 3660 / 3600 + 2 * 360 / 3600 = 10.366667 measured executor-hours for serial/pair/collect/aggregate. Reserve a further 2 executor-hours for focused qualification and 0.25 executor-hours for measured admission/preparation commands, with separate intents and actual charges. These are executor sums, so concurrent workers consume the focused reserve faster than wall time. Exhaustion stops work; remaining global capacity is not an automatic additional allocation. Keep the existing 24-hour measurement ceiling and historical charges. The historical subtotal reconciles to 1.6737946761733478 hours through the three recorded preparation-accounting receipts. Known history plus these reservations is 14.290461342840015 hours, leaving 9.709538657159985 hours unallocated; this is not a complete recovery-cost claim. Native/builder/producer time, child CPU time, model usage and monetary costs are separately itemized in the complete recovery ledger. Unknown costs remain unknown, never zero. Admit only when actual historical charges plus all reserved work fit; no unapproved extension.
 
-Use the entire retained237 partial source and archive, preserving actual focused
-results as development evidence only. Inspect its source/active/restored and
-raw-outcome controls; do not recreate every retained section or count old
-results as fresh final-source proof. Continue the missing policy/lifecycle/
-resource/combined work and every original160 stage and102 planning control.
-Keep coupled process/supervision tests in an audited exclusive group or proven
-isolation. Record real cancellation, timeout, producer loss and aggregate/raw
-failures. A clone or process count alone does not isolate global host state.
-The unresolved historical SIGTERM failure holds adoption on recurrence.
+Recorded expiry remains 2026-10-07T00:59:30.438299Z (October 6, 7:59:30 PM America/Chicago). No new admission after expiry. A conservative full path reservation is 4h producer + 45m native + 60m judge + 73m hosted collect/pair/aggregate + 30m deployment/return allowance + 60m explicit queue/contingency reserve = 8h28m. Queue delays beyond that reserve require a fresh admission check; they are not silently granted extra time. Latest start for that bound is 11:31:30 AM Chicago, earlier if observed queue conditions require more than the reserved hour. This is a planning condition, not authority or a promised completion. Do not extend expiry implicitly; finish allowed cleanup after owned work ends. Protected publication remains 7/10 with the prior two-operation intent consumed; unused headroom grants no 237 publication.
 
-The actual deployed old reader could not carry the whole integration. Accepted238
-and separately reviewed exact worker activation are now real prerequisites,
-not a candidate-only input change. Reuse its complete-input grant support;
-do not rewrite the bootstrap's factory production files. The proposed237 bound
-is512KiB assembled output and768KiB diff-plus-gate input, scoped to this one
-integration. Ordinary96KiB defaults remain. Actual complete provider fit,
-full system/criteria/user messages, actual gate formatting and comfortable
-remaining evidence space are checked before costly full suites and before
-judging. No elision, unavailable judge, gates-only or reused receipt passes.
-If capacity needs refinement, resolve it before expensive execution and never
-remove tests or negative controls to fit a target size.
+## Traps to carry to the implementer
 
-Private code admission does not grant protected delivery or worker activation.
-All final source/native/Kimi/protected records must be fresh on their actual
-trees. Halt after verification for review of concrete forward/inverse, target,
-protection, runtime/input, pilot and rollback evidence. The next worker and
-publication actions remain separate review boundaries.
+- Real resolver tuple: the old Path-returning stub concealed five broken callers; keep genuine resolution in tests.
+- Four is repeated policy: changing max-parallel alone leaves planner/reader/aggregate refusals.
+- Empty duration input: count balance recreates the long tail; preserve original timing provenance.
+- Longest indivisible module: more VMs cannot shorten one 16.6-minute group; require actual isolation before splitting.
+- Timeout can hide a prior assertion failure: retain every raw phase and separate correctness from scheduling, per recalled spec159 evidence.
+- Shared /tmp and inherited pytest configuration: use short owned roots, real Git resolution and before/after identity sets; never clean unrelated clones, per recalled spec184 evidence.
+- Two serial runs are exceptions: routine fallback paths must remain full parallel; no accidental serial reference per native/PR/merge job.
+- Future evidence is pending: no builder-authored native/Kimi/hosted/attestation claims, and no stale source relabeled passed.
 
-## Named traps from evidence and memory
+## Governance and authority
 
-- **Landing history is input**: a fixture cloned from the real checkout can inherit landed state and Rescue ancestry. Give planning controls an explicit pre-landing baseline while retaining historical objects; run all 102 controls on current and future-landed histories.
-- **Source import drift**: pin and inspect every actual reader/recorder/module path. An imported historical reader cannot validate a corrected-source run.
-- **Timeouts retain failures**: inspect raw phases and bounded tails for earlier assertions; retain the 10 failures and real exit separately from the absence of timeout.
-- **A Git marker is not Git identity**: ask Git for the declared repository, preserve linked-worktree plumbing and never infer valid history from `.git` existence.
-- **Shared host residue**: snapshot relevant identities and assert on after-minus-before state; do not delete unrelated files or preserved qualification clones.
-- **Circular evidence**: a builder cannot commit its future independent judgment, native delivery or attestation. Its artifact names those later stages pending.
-- **Normative version is an owned change**: update only the current2.14.0 literal to the new2.15.0 with D-067; run the full governance and strict Temporal guards before the first full suite. Preserve all43 accepted238 reader controls and their missing-field refusals.
-- **Cheap checks before expensive execution**: complete focused real-boundary controls and exact assembled output/hygiene measurement first; change known owners together before a full suite. Any later code/input change invalidates the affected proof.
-- **Parallel is not fewer tests**: enforce exact required/full unions and actual setup/call/teardown, failure/skip/xfail signatures. No hidden serial prerequisite, deselection or missing-worker success.
-- **One large diff needs complete judgment**: raising output allowance without raising/binding complete review input loses changed code. An elided input cannot qualify this integration.
-- **One PR still has different tested trees**: retain genuine PR and speculative merge-group runs and exact protected-push identity. Do not merge merely because the PR check is green.
-- **SIGTERM remains unresolved**: keep the earlier raw failure and passing focused replays; recurrence holds the arm and rollout.
-
-## Validation boundaries and scheduling
-
-Development uses focused real stage/fixture/local-runner/identity/lifecycle/
-size-input controls. Handoff is `declared_gates`; independent verification is
-`declared_pipeline`. Both must execute the complete current suite and retain
-independent judgment. A changed candidate manifest can propose the full parallel
-command only after actual declared-runtime controls qualify it.
-
-Keep every original 14 remaining comparison cell and all prior accounting.
-For the combined route, freeze corrected pre-activation and generated-active
-disposable candidates before one protected integration delivery. Run four cold
-serial references and six cold parallel/selected comparisons with their own
-identities. The source and active references are distinct. Actual candidate
-changes invalidate their dependent records. No qualification comparison may
-overlap another producing/verification workload; stage transitions must use a
-supported hold/drain and actual live floor reconciliation.
-
-After successful exact-source qualification, review the final complete forward/
-inverse, scope, target/protection, input exception, finite allowance/window and
-stop conditions together. Actual protected PR/native-merge/push checks execute
-fresh on their own tested trees. Four mandatory cold serial references remain.
-The reader bootstrap adds its own complete serial builder/native and protected
-PR/merge-group/push contexts; the old4–6 estimate no longer applies. The selected
-route has nine known slow contexts before rollout if final parallel adoption
-qualifies, or eleven if two final local checks still require serial execution.
-Two warm serial references follow rollout. Rework, source drift and any further
-worker requirements add costs; no upper time guarantee is claimed.
-
-Minimum five genuine baseline/candidate landing pairs, complete story timelines,
-usage/retry/cost records and the original keep-active thresholds remain. Hosted
-12–18-minute timing and approximately two-hour median/four-to-five-hour mean
-assignment-to-merge are separately measured goals. Sandbox work remains deferred
-until that pipeline improvement is proven.
+Preserve D-060 through D-067 bytes; append the prospective D-068 qualification/profile amendment only under approval and align the explicit current constitution/test version then. No canonical governance file is changed by this draft. The previous source spec is intentionally superseded in the new private trio, so the old trio digest/grant cannot be reused. Historical failed artifacts stay outside current acceptance. The scope record below is the complete proposed owner set, not permission to edit unrelated factory production, sandboxing, dependencies or routing defaults. User-authorized work in this chat is ownership acceptance and planning only.
 
 ## Refinement Record
 
 ```yaml
 version: 1
-reviewed_revision: 42b93e063eae30681fbd134aef64001c0fb7acd6
+reviewed_revision: 0662a44e82760b81196c4e90d4cd3514a4dd7964
 stories:
   US1:
     tests:
@@ -186,7 +71,7 @@ stories:
       status: existing
       disposition: replace
       assertion: Preserve meaningful historical shadow cases and prove the actual active required-context, identity,
-        lifecycle and four-worker policy.
+        lifecycle and explicit local/hosted profile policy.
       decision: spec.md:FR-003
     - path: tests/test_221_activation_patch.py
       status: existing
@@ -251,7 +136,8 @@ stories:
     - path: tests/test_190_us3_governance.py
       status: existing
       disposition: preserve
-      assertion: Preserve all historical/private assertions; align only the current normative version literal with the appended D-067 amendment.
+      assertion: Preserve all historical/private assertions; align only the current normative version literal with
+        the proposed appended D-068 amendment; D-067 bytes stay intact.
       decision: spec.md:FR-006
     - path: tests/test_218_profile_validator.py
       status: existing
@@ -259,6 +145,100 @@ stories:
       assertion: All existing profile/membership assertions remain; only independently recounted admitted corpus
         metadata is aligned.
       decision: spec.md:FR-006
+    - path: tests/test_184_declared_release_headroom.py
+      status: existing
+      disposition: replace
+      assertion: Keep historical serial and every deadline assertion; current command follows complete parallel
+        verification.
+      decision: spec.md:FR-003
+    - path: tests/test_factory_yaml.py
+      status: existing
+      disposition: replace
+      assertion: Keep parser/default/runtime/standards/landing assertions; current own-manifest command is parallel.
+      decision: spec.md:FR-003
+    - path: tests/test_121_manifest_is_not_a_fixture.py
+      status: existing
+      disposition: replace
+      assertion: Keep exact historical guard and invalid manifest refusals; permit only the explicitly reviewed
+        successor parallel command.
+      decision: spec.md:FR-003
+    - path: tests/test_238_complete_review_input.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve all 43 complete-input controls and their assertions; select private runtime through the
+        real resolver instead of a Path-returning stub. Exercise pre-gate/final output, complete diff read, positive
+        judge transport, replay and every refusal.
+      decision: spec.md:FR-005
+    - path: tests/test_219_validator_parity.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve original identities/assertions and prove timing provenance, exhaustive phases, bounded
+        profile, real isolation or local-serial prerequisite at this owner; missing, stale or incomplete evidence
+        refuses.
+      decision: spec.md:FR-009
+    - path: tests/test_219_corpus_batches.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve original identities/assertions and prove timing provenance, exhaustive phases, bounded
+        profile, real isolation or local-serial prerequisite at this owner; missing, stale or incomplete evidence
+        refuses.
+      decision: spec.md:FR-009
+    - path: tests/test_219_test_lanes.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve original identities/assertions and prove timing provenance, exhaustive phases, bounded
+        profile, real isolation or local-serial prerequisite at this owner; missing, stale or incomplete evidence
+        refuses.
+      decision: spec.md:FR-009
+    - path: tests/test_220_partition_inventory.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve original identities/assertions and prove timing provenance, exhaustive phases, bounded
+        profile, real isolation or local-serial prerequisite at this owner; missing, stale or incomplete evidence
+        refuses.
+      decision: spec.md:FR-010
+    - path: tests/test_220_partition_execution.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve original identities/assertions and prove timing provenance, exhaustive phases, bounded
+        profile, real isolation or local-serial prerequisite at this owner; missing, stale or incomplete evidence
+        refuses.
+      decision: spec.md:FR-010
+    - path: tests/test_220_aggregate_evidence.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve original identities/assertions and prove timing provenance, exhaustive phases, bounded
+        profile, real isolation or local-serial prerequisite at this owner; missing, stale or incomplete evidence
+        refuses.
+      decision: spec.md:FR-010
+    - path: tests/test_234_partition_result_capacity.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve original identities/assertions and prove timing provenance, exhaustive phases, bounded
+        profile, real isolation or local-serial prerequisite at this owner; missing, stale or incomplete evidence
+        refuses.
+      decision: spec.md:FR-010
+    - path: tests/test_237_timing_history.py
+      status: new
+      disposition: add
+      assertion: Preserve original identities/assertions and prove timing provenance, exhaustive phases, bounded
+        profile, real isolation or local-serial prerequisite at this owner; missing, stale or incomplete evidence
+        refuses.
+      decision: spec.md:FR-009
+    - path: tests/test_237_hosted_profiles.py
+      status: new
+      disposition: add
+      assertion: Preserve original identities/assertions and prove timing provenance, exhaustive phases, bounded
+        profile, real isolation or local-serial prerequisite at this owner; missing, stale or incomplete evidence
+        refuses.
+      decision: spec.md:FR-010
+    - path: tests/test_237_qualification_pair.py
+      status: new
+      disposition: add
+      assertion: Preserve original identities/assertions and prove timing provenance, exhaustive phases, bounded
+        profile, real isolation or local-serial prerequisite at this owner; missing, stale or incomplete evidence
+        refuses.
+      decision: spec.md:FR-010
     preserved_behavior:
     - Original accepted identities, native rows, failures, exhausted allowances and D-060 through D-066 bytes are
       immutable.
@@ -268,21 +248,36 @@ stories:
       remain.
     - Existing bwrap runtime, sandbox mounts/credential exclusions, model defaults, dependencies and no-publication
       boundaries remain.
-    - All 14 remaining comparisons and 18-slot/four-worker/24-hour ceilings plus five-pair pilot remain.
+    - The exact temporary reader repair changes five runtime-root arguments only; no grant, dispatch, provider,
+      default, payload schema, retry or worker admission rule is relaxed.
+    - Four consumed comparison cells, eighteen total cells, twenty-four measured executor-hours and genuine five-pair
+      delivery criteria remain; the proposed successor protocol must be explicitly approved.
+    - Local four-CPU limit, full native verification, declared runtime and ordinary route defaults remain; hosted
+      eight-job profile and one nine-job comparison exception are prospective.
+    - Every original 160 stage, 102 planning and 43 reader control remains meaningful; no changed skip/xfail or
+      removed assertion supplies speed.
     checks:
       development:
+      - uv run pytest -q tests/test_238_complete_review_input.py tests/test_verify_activities.py tests/test_verification_flow.py
+        tests/test_temporal_payload_shape.py tests/test_runtime_root.py
       - uv run pytest -q tests/test_237_parallel_gate.py tests/test_237_combined_pipeline.py tests/test_237_complete_review_input.py
       - uv run pytest -q tests/test_229_planning_only_ci.py tests/test_236_planning_landings_use_pinned_base.py
       - Exact assembled output/hygiene and complete review-input identity checks before the expensive suite and
         before return.
+      - uv run pytest -q tests/test_219_corpus_batches.py tests/test_220_partition_inventory.py tests/test_220_partition_execution.py
+        tests/test_220_aggregate_evidence.py tests/test_234_partition_result_capacity.py
+      - uv run pytest -q tests/test_237_timing_history.py tests/test_237_hosted_profiles.py tests/test_237_qualification_pair.py
+      - Actual owned-process serial-versus-concurrent heavy-module isolation and all original stage/planning/reader
+        controls before the final freeze.
       handoff: declared_gates
       independent: declared_pipeline
       release:
-      - Operator owns all 14 comparison cells, actual runtime/source/active/restored and consumer/lifecycle/refusal
-        proof.
-      - Operator separately binds actual protected PR/native-merge/push and genuine integration attestation.
-      - Operator owns concrete live target/protection/cohort/window/rollback approval and actual five-pair keep-active
-        evidence.
+      - Local agent full serial PASS on frozen candidate before any hosted submission; truthful phase/inventory/exit
+        and full cost record.
+      - One separately authorized concurrent hosted full serial/eight-job-parallel pair on identical frozen candidate/environment
+        policy; final independent union/outcome/cost audit.
+      - Distinct real protected PR/speculative merge/push receipts and genuine attestation, then separately authorized
+        five-pair pilot/keep-active review.
     writes:
     - scripts/ci_evidence/parallel_gate.py
     - scripts/ci_evidence/prepare_activation.py
@@ -311,42 +306,32 @@ stories:
     - tests/test_190_us3_governance.py
     - tests/test_218_profile_validator.py
     - scripts/ci_evidence/groups.json
+    - tests/test_184_declared_release_headroom.py
+    - tests/test_factory_yaml.py
+    - tests/test_121_manifest_is_not_a_fixture.py
+    - tests/test_238_complete_review_input.py
+    - factory/activities/verify_activities.py
+    - specs/237-combined-pipeline-verification/plan.md
+    - specs/237-combined-pipeline-verification/tasks.md
+    - scripts/ci_evidence/partition.py
+    - scripts/ci_evidence/aggregate.py
+    - scripts/ci_evidence/run_partition.py
+    - scripts/ci_evidence/compare_validator.py
+    - scripts/ci_evidence/timing_history.py
+    - scripts/ci_evidence/execution_profiles.py
+    - scripts/ci_evidence/qualification_pair.py
+    - .github/workflows/pipeline-qualification.yml
+    - tests/test_219_validator_parity.py
+    - tests/test_219_corpus_batches.py
+    - tests/test_219_test_lanes.py
+    - tests/test_220_partition_inventory.py
+    - tests/test_220_partition_execution.py
+    - tests/test_220_aggregate_evidence.py
+    - tests/test_234_partition_result_capacity.py
+    - tests/test_237_timing_history.py
+    - tests/test_237_hosted_profiles.py
+    - tests/test_237_qualification_pair.py
+    - specs/237-combined-pipeline-verification/spec.md
     shared_writes: []
     open_questions: []
 ```
-
-## Reader-qualified continuation amendment
-
-This supersedes only the prospective private237 execution route, preserving its
-full scope and original attempts. Reuse exact returned source
-3e99acdf6b58192a7370de75a2a83ef9b0482f41 and its complete raw archive. The actual
-one-Astra237 reservation is consumed1/1; no retry or quota reset is authorized.
-Continue from genuinely accepted238 and a separately reviewed deployed worker,
-with one new conditional Astra reservation. Reuse its qualified input support
-instead of reimplementing or candidate-only self-upgrading the reader. Bind the
-exact target/base/trio/scope/run and actual tested revision; ordinary96KiB
-defaults remain. Proposed finite exceptional output is512KiB and complete
-diff-plus-gate review capacity768KiB, with actual provider-fit proof first.
-
-Complete the remaining hosted/local/full-push adoption and real lifecycle,
-resource, cancellation, producer-loss, consumer and combined controls before
-the expensive full suite. Adopt groups only as explicitly audited policy inputs
-in scripts/ci_evidence/groups.json, preserving exhaustive inventory and actual
-isolated/exclusive execution for global-state tests. A four-process count alone
-does not prove CPU, child ownership or source isolation. Every serial-required
-test remains required; classify it explicitly instead of suppressing it.
-
-The prepared238 corpus has217 spec members and216 complete trios (004 still lacks plan/tasks);237 adds one, giving218 members and217 complete trios. Independently
-recount and align only EXPECTED_CORPUS_SIZE in tests/test_218_profile_validator.py;
-retain every membership/profile assertion. Reuse the genuine238 fixture wrapper
-without undoing it. Append the next unused successor parallel-policy decision
-(D-067 if238 genuinely appended D-066); preserve all landed decision bytes.
-
-The prior no-bootstrap4–6 estimate no longer applies to the selected route.
-Bootstrap has two serial builder/native checks and its normal protected PR,
-merge-group and push each require a fresh full serial check: five known slow
-contexts. Four cold serial comparison references remain, giving at least nine
-before rollout, or eleven if final local parallel adoption cannot qualify.
-Two warm serial references follow rollout. Failures, actual tree changes and
-additional deployment requirements add separately recorded work. No time or
-speed guarantee follows from this prospective count.
