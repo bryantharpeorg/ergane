@@ -449,7 +449,7 @@ def _complete_output_check(request: CheckOutputInput) -> OutputCheck:
     from factory.verify.git_evidence import _tree_or_commit
     from factory.verify.diffbounds import abridgement
     grant = check_complete_input(request.complete_input, request.review_binding,
-        worktree_path=request.worktree_path, runtime_root=resolve_factory_root())
+        worktree_path=request.worktree_path, runtime_root=resolve_factory_root()[0])
     binding = request.review_binding
     if request.base_ref != binding.base_ref or request.write_scope != binding.write_scope:
         raise CompleteInputRefused("complete input output reader base/scope differs")
@@ -468,7 +468,7 @@ def _complete_output_check(request: CheckOutputInput) -> OutputCheck:
     revision = _tree_or_commit(Path(request.worktree_path), 'worktree')
     candidate = {'tested_revision': revision, 'candidate_sha256': hashlib.sha256(patch.encode()).hexdigest()}
     check_complete_input(request.complete_input, binding, worktree_path=request.worktree_path,
-        candidate=candidate, runtime_root=resolve_factory_root())
+        candidate=candidate, runtime_root=resolve_factory_root()[0])
     measured_gates = request.gate_results
     if measured_gates is None:
         config, _ = load_factory_config_with_name(request.worktree_path)
@@ -490,7 +490,7 @@ def _complete_output_check(request: CheckOutputInput) -> OutputCheck:
             strict=True).encode()).hexdigest() != evidence.candidate_sha256
         or _tree_or_commit(Path(request.worktree_path), 'worktree') != revision):
         raise CompleteInputRefused("complete input candidate changed during output preflight")
-    check_complete_input(request.complete_input, binding, runtime_root=resolve_factory_root(),
+    check_complete_input(request.complete_input, binding, runtime_root=resolve_factory_root()[0],
         review=asdict(evidence))
     return replace(result, abridgement=abridgement(patch, limit=grant.review_bytes - gate_bytes),
         complete_input=evidence)
@@ -611,7 +611,7 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             if proof is None or proof.grant_digest != request.complete_input.digest:
                 raise CompleteInputRefused("complete input output proof is absent or foreign")
             grant = check_complete_input(request.complete_input, request.review_binding,
-                runtime_root=resolve_factory_root())
+                runtime_root=resolve_factory_root()[0])
             if (proof.binding != request.review_binding
                 or request.target != grant.target_repo
                 or request.candidate_fingerprint != proof.candidate_sha256
@@ -628,7 +628,7 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             judge.complete_review_preflight(request.criteria, request.diff_text, grant, request.gate_results)
             check_complete_input(request.complete_input, request.review_binding,
                 candidate={'tested_revision': proof.tested_revision, 'candidate_sha256': proof.candidate_sha256},
-                invocation=f'{request.invocation_id}:{request.judge_attempt}', runtime_root=resolve_factory_root(),
+                invocation=f'{request.invocation_id}:{request.judge_attempt}', runtime_root=resolve_factory_root()[0],
                 review=asdict(proof))
         except CompleteInputRefused as exc:
             raise ApplicationError(str(exc), type=exc.kind, non_retryable=True) from exc
