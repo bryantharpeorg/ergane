@@ -1,0 +1,31 @@
+{
+  "identity": {
+    "attempt": "1",
+    "checkout_sha": "7ca2c5774c1855e4f75a37da6916856caf6df0e7",
+    "dependency_lock": {
+      "path": "/home/admin/code/ergane/.factory/worktrees/237-workflow-context-recovery-20261007-01/us1/uv.lock",
+      "sha256": "399a2e8eb8377c4da705271519157e546bf65f9416f8635682c4da437d0fec44"
+    },
+    "event_sha": "7ca2c5774c1855e4f75a37da6916856caf6df0e7",
+    "job_id": "local-serial",
+    "repository": "/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean",
+    "run_id": "local-correctness-L08",
+    "run_inputs": {
+      "local_inventory_sha256": "d130ddf6eef1efd522ea9b156ba2cf1e0fb1248bff7aaaa0ce545383eb55d153",
+      "pytest_args": [
+        "-q"
+      ],
+      "source_sha256": "5c09e2ecc152b2a0a0baa92ce0b1bfd7eb0ac3b3a57fab29c14bd91da1da064e"
+    },
+    "runner": "declared-bwrap-four-cpu",
+    "schema": "ergane.ci-evidence.identity/1",
+    "source_head": "7ca2c5774c1855e4f75a37da6916856caf6df0e7",
+    "tool_versions": {
+      "pytest": "9.1.1",
+      "python": "3.12.3"
+    },
+    "workflow": "epic-237-workflow-context-recovery-20261007-01"
+  },
+  "schema": "ergane.ci-evidence.identity/1",
+  "utc": "2026-10-07T13:18:22.438+00:00"
+}

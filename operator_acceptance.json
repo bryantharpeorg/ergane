@@ -1,0 +1,38 @@
+{
+ "schema": "ergane.operator.transfer-acceptance/1",
+ "at": "2026-10-07T12:37:07.247161+00:00",
+ "state": "ACCEPTED",
+ "owner_task_id": "01a1165b-c338-70c3-a814-f777fcdad920",
+ "predecessor_task_id": "01a11134-f04f-71f2-a01b-725264b69b4b",
+ "user_appointment": "You are appointed as the new Ergie Prime operator. Reconcile current state, record ownership acceptance, preserve existing approvals, and continue the prepared recovery.",
+ "user_appointment_source": {
+  "thread_id": "01a1165b-c338-70c3-a814-f777fcdad920",
+  "message": "initial operator appointment 2026-10-07"
+ },
+ "transfer_authority": "EXPLICIT_CURRENT_USER_APPOINTMENT",
+ "original_handoff": {
+  "path": "/home/admin/ergane-ops/0.7/operator-handoff-20261007.txt",
+  "sha256": "5aaa563c17d1995e30c501259a5ea7369585a8f05022e300d1bc8b577550e593"
+ },
+ "prior_packet": {
+  "path": "/home/admin/ergane-ops/0.7/operator-acceptance-20261007-01a1165b/packet-before.json",
+  "sha256": "7fe7e9eaccd107b2cfa46b840dc8428a8a9037af48c060b3a3bbea003a30842d"
+ },
+ "reconciliation": {
+  "path": "/home/admin/ergane-ops/0.7/operator-acceptance-20261007-01a1165b/live-proof.json",
+  "sha256": "ad8efb4e5d7f4831cb1a183e98cf74aa3f022e57469f2defd9b52d3bb19625ca"
+ },
+ "goal": {
+  "path": "/home/admin/ergane-ops/0.7/operator-acceptance-20261007-01a1165b/successor-goal-created.json",
+  "sha256": "3449666d43a8ac3b865fab4a661c03af5c2dec9f59a89cae18320b7bfd639822"
+ },
+ "source_goal_status": "blocked",
+ "source_goal_status_ref": "/home/admin/ergane-ops/0.7/operator-handoff-20261007/source-goal-blocked.json",
+ "explicit_continuation": true,
+ "approval_owner_task_id": "01a11134-f04f-71f2-a01b-725264b69b4b",
+ "approval_receipts_changed": false,
+ "aggregate_recovery_hour_cap": null,
+ "broader_roadmap_paused": true,
+ "execution_started": false,
+ "next_action": "Rebind source-owner operational admission and staged helpers, preserve approvals and fresh complete-input proof, then continue the prepared correction."
+}

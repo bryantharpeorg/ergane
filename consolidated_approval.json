@@ -1,0 +1,105 @@
+{
+  "state": "APPROVED_BOUNDED_RECOVERY_ONLY",
+  "owner_task_id": "01a11134-f04f-71f2-a01b-725264b69b4b",
+  "user_message": "approved. proceed.",
+  "granted_at": "2026-10-06T14:13:29+00:00",
+  "proposal": {
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/proposal.json",
+    "sha256": "052b7ab5ef7c38fe6d40a9605ac6f54067a9170bf430b236f1f79269e896f13a"
+  },
+  "review_manifest": {
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/review-manifest.json",
+    "sha256": "2d4c99c70bffac4746bba19668545d6335ead1c3224db9819f4b5409f802b280"
+  },
+  "expires_at": "2026-10-07T00:59:30.438299+00:00",
+  "approved_scope": [
+    "Adopt the exact new private trio/owner set, timing/profile/qualification policy and finite accounting exception.",
+    "Temporarily activate the exact private reader, with supported worker identity qualification and exact rollback.",
+    "Grant one additional Astra subscription/xhigh reservation with proposed four-hour lifetime; initialize/claim nothing during preparation.",
+    "Authorize only implementation, local correctness preflight and independent native/judgment, then halt. A specific hosted candidate and its submission/pair remain separately reviewable after local PASS."
+  ],
+  "temporary_reader": {
+    "source": "99c59d0af0cf6fa5bd3bcfee729eea4f6beee0aa",
+    "tree": "5eb91cf27479d8d4c3d0b69b35676ec7b71bd4d9",
+    "rollback": "4a1e53a1b1504e3a87547656e5ce0f87bc31d918",
+    "focused_tests_recorded": 302,
+    "full_native_Kimi_acceptance": false
+  },
+  "resources": {
+    "local_total_cpus": 4,
+    "local_max_outer_executors": 4,
+    "hosted_parallel_jobs": 8,
+    "hosted_cpus_per_vm": 2,
+    "hosted_memory_gib_per_vm": 8,
+    "hosted_pair_test_jobs": 9,
+    "hosted_pair_allocated_cpus": 18,
+    "one_outer_executor_per_hosted_job": true,
+    "sixteen_jobs_authorized": false,
+    "producing_reservations_proposed": 1,
+    "prior_conditional_reservation_used": 1,
+    "producing_timeout_proposed_s": 14400,
+    "previous_unapproved_proposal_timeout_s": 10800,
+    "producer_time_partition_s": {
+      "implementation_and_focused": 7440,
+      "complete_parallel_builder": 2700,
+      "local_serial_setup": 360,
+      "local_serial": 3300,
+      "return_and_evidence": 600
+    },
+    "native_outer_s": 2700,
+    "native_parallel_inner_s": 2400,
+    "judge_existing_timeout_s": 3600,
+    "hosted_measurement_s_per_job": 3300,
+    "hosted_setup_upload_s_per_job": 360,
+    "pair_collect_s": 360,
+    "pair_aggregate_s": 360,
+    "automatic_launch_retries": 0,
+    "automatic_debugger_cycles": 0,
+    "automatic_promotion_cycles": 0,
+    "automatic_full_suite_retries": 0,
+    "halt_after_pass": true
+  },
+  "accounting_amendments": [
+    [
+      "Four cold serial references",
+      "One full local serial correctness preflight plus one hosted serial reference on the frozen combined candidate; targeted source/active/restored controls retain behavior."
+    ],
+    [
+      "Conditional extra builder/native serial baselines",
+      "Complete routine builder/native gates are parallel; local serial preflight is the sole planned local full-serial exception."
+    ],
+    [
+      "Two later warm serial references",
+      "Retired for this bounded qualification; report warm behavior unmeasured."
+    ],
+    [
+      "Four outer workers / sixteen comparison CPUs",
+      "Local stays four total CPUs; routine hosted eight jobs/sixteen CPUs; one concurrent pair nine test jobs/eighteen CPUs."
+    ],
+    [
+      "Every full serial run consumes a comparison cell",
+      "Proposed explicit exception: local serial is a correctness intent, fully charged; hosted serial and parallel each consume one cell. Approval required before this classification is used."
+    ],
+    [
+      "Old 34-path identity and 10,800-second producing proposal",
+      "New private 53-path trio and one proposed 14,400-second reservation; all bindings renewed to the accepted owner through supported checks."
+    ]
+  ],
+  "scope": {
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/scope.json",
+    "sha256": "b688c2bae6dcdc2f4efa644bee53f7bcf0f4083481722af25460a2e72b518967"
+  },
+  "separate_boundaries": [
+    "exact_candidate_hosted_submission_and_comparison",
+    "237_protected_publication",
+    "live_CI_activation_and_five_pair_pilot",
+    "keep_active_or_broader_resume",
+    "235_sandbox",
+    "promotion_tag_publication"
+  ],
+  "halt_after_native_and_judgment": true,
+  "hosted_submission_or_comparison_approved": false,
+  "protected_publication_or_live_activation_approved": false,
+  "prior_allowance_refund_or_expiry_extension": false,
+  "prior_approvals_preserved": true
+}

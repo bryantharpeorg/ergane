@@ -1,0 +1,42 @@
+{
+  "state": "APPROVED_STANDING_OPERATIONAL_DELEGATION",
+  "observed_at": "2026-10-06T18:59:49.156478+00:00",
+  "owner_task_id": "01a11134-f04f-71f2-a01b-725264b69b4b",
+  "user_message": "this is my approval to delegate those described needs. im resuming the goal. please update accordingly",
+  "prior_launch_count_instruction": {
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/execution-controls-review-20261006/astra-launch-count-removal.json",
+    "sha256": "3b45f53df9467bfe99783f8e18836b2ac9eeb5963540911309cc1caedf4ec17f"
+  },
+  "review": {
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/execution-controls-review-20261006/review.html",
+    "sha256": "4f55edc5b2f2e050400ceba5b5ef19a2d8f54bfc5981f860e6cd09e8ab6334c2"
+  },
+  "constraint_audit": {
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/execution-controls-review-20261006/constraint-audit.json",
+    "sha256": "c18b42a9f1fd43c00edd5cacd4b12bd6e6eb19422e39de19a68decebad4a2f87"
+  },
+  "delegated": [
+    "Manage Astra launches/relaunches without a total launch-count quota or per-launch user approval.",
+    "Manage scheduling, task-scoped receipt renewal, watchdog durations, diagnosed retries and necessary full-suite reruns.",
+    "Refine necessary files/specs/handoff within the approved recovery behavior; use normal protected corrective PRs and merge queue.",
+    "Manage measured worker allocations and bounded qualification within the existing aggregate budget; report actual cost and changed allocation.",
+    "Run the hosted qualification comparison after exact local full serial PASS and independent native/judge prerequisites, without another mechanical stage approval.",
+    "Correct mechanical review-input capacity only through verified factory code and actual complete-provider capacity evidence."
+  ],
+  "preserved": [
+    "24 measured executor-hour budget and18 comparison cells; prior4consumed cells/costs retained.",
+    "Full required tests, assertions, skip/xfail contracts, independent native/Kimi judgment and genuine speculative-merge/attestation evidence.",
+    "Local full serial PASS before hosted qualification; exact unchanged candidate identity throughout qualification.",
+    "Credential/process ownership, child cleanup, exact worker/source and complete unabridged review input.",
+    "Five matched-story pilot criteria and original assignment-to-merge success targets."
+  ],
+  "human_decisions": [
+    "Material change to product behavior, architecture, dependencies or broader roadmap scope.",
+    "Material spending beyond the aggregate envelope or a new paid service.",
+    "Live CI/protection/production-policy activation, relaxing required tests or independent judgment.",
+    "Pilot/go-live risk acceptance, broader0.7 resume, promotion, tags and release/publication."
+  ],
+  "expiry_policy": "Replace the old calendar approval expiry with standing delegation for this approved recovery. Native per-run receipts remain finite, fresh and source-bound and can be renewed by the Operator. This does not extend unrelated live deployment/publication exceptions.",
+  "publication_policy": "Normal protected corrective delivery is delegated; no special check-bypass allowance is used. A change that activates the new live CI policy still requires the separately retained go-live decision.",
+  "goal_resumed_by_user": true
+}

@@ -1,0 +1,81 @@
+{
+  "state": "APPROVED_AGGREGATE_RECOVERY_HOUR_CAP_REMOVAL",
+  "observed_at": "2026-10-07T11:42:19.204925+00:00",
+  "owner_task_id": "01a11134-f04f-71f2-a01b-725264b69b4b",
+  "user_message": "Remove the recovery budget block",
+  "scope": "The already approved pipeline recovery and its same-scope correction and qualification stages.",
+  "aggregate_measured_executor_hour_ceiling": null,
+  "aggregate_executor_hour_approval_required": false,
+  "replacement_hour_ceiling": null,
+  "standing_delegation": {
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/execution-controls-review-20261006/delegation-approval.json",
+    "sha256": "f51602732d1d8764abc680de1102632cced5d6ce34387e3d0cf1a4a0f504e4a2"
+  },
+  "prior_execution_policy": {
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/execution-controls-review-20261006/execution-policy-before-budget-removal-20261007.json",
+    "sha256": "90f485acee409d1d2dcbe956a126ede35478ea4259459a8e8f2b713ae8bba0f1"
+  },
+  "superseded_request": {
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-07/workflow-correction-01/approval-request-01.json",
+    "sha256": "1054d0081fc44ecba01f972faa609ea15dfd555fbc9c1c0aaf3ced6b82f75cc9"
+  },
+  "supersession": "Removes the 24-hour aggregate cap and the pending 29-hour amendment gate; no new aggregate hour cap is introduced. Historical approvals and costs remain immutable.",
+  "preserved": [
+    "Complete measured executor-time, model and monetary cost tracking; unavailable costs remain unknown.",
+    "18 comparison cells, including the four previously consumed cells.",
+    "Finite operator-managed per-run watchdogs, resource allocations, process ownership and cleanup.",
+    "All required tests and independent native/Kimi judgment, with local full serial PASS before hosted comparison on the same frozen source.",
+    "Live CI/protection/production activation and pilot, broader roadmap resume, promotion, tags and release/publication remain separate decisions.",
+    "Material unrelated scope or spending and new paid services remain separate decisions."
+  ],
+  "goal_observation": {
+    "status": "active",
+    "source": "get_goal",
+    "observed_at_utc": "2026-10-07 11:39:47 UTC",
+    "same_objective": true
+  },
+  "floor": {
+    "observed_at": "2026-10-07T11:42:18.407603+00:00",
+    "running": [
+      {
+        "id": "epic-capacity-closed-c84fb325",
+        "run_id": "01a1009e-fc0c-7b32-a5ab-11003b0ce97e",
+        "type": "CapacityProbeWorkflow"
+      },
+      {
+        "id": "capacity-non-epic-e825863d",
+        "run_id": "01a1009e-fbcb-7013-93d7-66709fe870fd",
+        "type": "CapacityProbeWorkflow"
+      },
+      {
+        "id": "epic-capacity-open-01491432",
+        "run_id": "01a1009e-fbad-78a4-95c4-a6acb5bc735b",
+        "type": "CapacityProbeWorkflow"
+      },
+      {
+        "id": "roadmap-specs-2026-09-13T17:00:00Z",
+        "run_id": "69eab065-d88d-4eb6-af14-28e6649469d9",
+        "type": "RoadmapWorkflow"
+      }
+    ],
+    "roadmap_paused": true
+  },
+  "landing_head": "d107fdd83490cf9069e2ff16d468d35c2bbbacc9",
+  "worker": {
+    "MainPID": "4083682",
+    "WorkingDirectory": "/home/admin/.local/state/ergane/supervision/deployments/d511a60b8312bd5c3feabef7aa4ed6caff4d19a2/tree",
+    "ActiveState": "active",
+    "SubState": "running"
+  },
+  "prior_native": {
+    "id": "epic-237-scheduling-recovery-20261007-01",
+    "status": "COMPLETED",
+    "node_state": "PASSED",
+    "verified": true
+  },
+  "cost_history": {
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-07/known-cost-update-13.json",
+    "sha256": "8b3c2dd4fdabadbf00deeb803a3902f3e14a8a49031ef8ff49275ac0879b45e3"
+  },
+  "elapsed_seconds": 1.1647445640992373
+}
