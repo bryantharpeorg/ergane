@@ -295,9 +295,12 @@ def test_hosted_environment_is_checked_before_the_suite(recorded,monkeypatch):
         'python':pair.platform.python_version(),'uv':subprocess.check_output(['uv','--version'],text=True).strip()}
     admitted = {'source':source,'environment_policy':policy}
     assert pair.snapshot(repo,'run-attempt-serial',admitted)['source']==source
-    for field,value in [('cpus',16),('python','foreign'),('dependency_cache','warm')]:
+    for field,value in [('cpus',16),('python','foreign'),('dependency_cache','warm'),('uv','foreign')]:
         changed = copy.deepcopy(admitted);changed['environment_policy'][field]=value
-        with pytest.raises(pair.Hold):pair.snapshot(repo,'run-attempt-serial',changed)
+        with pytest.raises(pair.Hold) as refused:pair.snapshot(repo,'run-attempt-serial',changed)
+        if field!='cpus':
+            assert str(refused.value)==(f'hosted environment differs before execution: {field}: '
+                f'observed={policy[field]!r}, expected={value!r}')
 
 
 def test_local_serial_requires_actual_complete_frozen_source(recorded):
@@ -453,6 +456,11 @@ def test_branch_workflow_has_one_concurrent_pair_and_always_keeps_failures(tmp_p
         }[name]
         setup = next(s for s in job['steps'] if s.get('uses','').startswith('astral-sh/setup-uv'))
         assert setup['with']['enable-cache'] is False
+        assert setup['with']['cache-local-path']=='${{ env.UV_CACHE_DIR }}'
+        diagnostic = next(s for s in job['steps'] if s.get('run')=='uv --version')
+        assert job['steps'].index(setup) < job['steps'].index(diagnostic)
+        assert all(job['steps'].index(diagnostic) < i for i,s in enumerate(job['steps'])
+            if s.get('run','').startswith(('uv sync','uv run')))
         upload = next(s for s in job['steps'] if s.get('id')=='upload')
         assert upload['if']=='always()' and upload['with']['if-no-files-found']=='error'
         assert all(not s.get('continue-on-error') for s in job['steps'])

@@ -364,7 +364,8 @@ def snapshot(repo: Path, namespace: str, admitted: dict) -> dict:
     policy = admitted['environment_policy']
     _require(platform.system()=='Linux' and policy['cpus']==2 and policy['platform']=='x86_64', 'hosted runner class differs')
     for field in ('python','uv','platform','dependency_cache','cpus'):
-        _require(result['environment'][field]==policy[field], f'hosted environment differs before execution: {field}')
+        _require(result['environment'][field]==policy[field], f'hosted environment differs before execution: {field}: '
+            f'observed={result["environment"][field]!r}, expected={policy[field]!r}')
     return result
 
 

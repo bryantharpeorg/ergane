@@ -39,6 +39,8 @@ jobs:
     - uses: astral-sh/setup-uv@v5
       with:
         enable-cache: false
+        cache-local-path: ${{ env.UV_CACHE_DIR }}
+    - run: uv --version
     - run: uv sync --locked
     - id: prerequisites
       uses: actions/checkout@v4
@@ -103,6 +105,8 @@ jobs:
     - uses: astral-sh/setup-uv@v5
       with:
         enable-cache: false
+        cache-local-path: ${{ env.UV_CACHE_DIR }}
+    - run: uv --version
     - run: uv sync --locked
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
@@ -169,6 +173,8 @@ jobs:
     - uses: astral-sh/setup-uv@v5
       with:
         enable-cache: false
+        cache-local-path: ${{ env.UV_CACHE_DIR }}
+    - run: uv --version
     - run: uv sync --locked
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
@@ -223,6 +229,8 @@ jobs:
     - uses: astral-sh/setup-uv@v5
       with:
         enable-cache: false
+        cache-local-path: ${{ env.UV_CACHE_DIR }}
+    - run: uv --version
     - run: uv sync --locked
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
