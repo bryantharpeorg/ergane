@@ -1,6 +1,7 @@
 """Real recorder inputs and fail-closed qualification prerequisites."""
 import copy
 import json
+import os
 import subprocess
 import sys
 import shutil
@@ -91,6 +92,16 @@ def prerequisite_fixture(repo, source, record, directory):
     for name,value in documents.items():
         path = directory/(name+'.json');gate.write(path,value)
         refs[name] = {'path':path.name,'sha256':pair._hash(path)}
+    # Preserve private source provenance while reading only the staged bytes.
+    refs['standing_delegation']['origin'] = '/private/fixture/delegation.json'
+    override = dict(state='APPROVED_AGGREGATE_RECOVERY_HOUR_CAP_REMOVAL',
+        owner_task_id='fixture-owner',aggregate_measured_executor_hour_ceiling=None,
+        replacement_hour_ceiling=None,aggregate_executor_hour_approval_required=False,
+        standing_delegation={'path':refs['standing_delegation']['origin'],
+            'sha256':refs['standing_delegation']['sha256']})
+    path = directory/'recovery_budget_override.json';gate.write(path,override)
+    refs['recovery_budget_override'] = {'path':path.name,'sha256':pair._hash(path),
+        'origin':'/private/fixture/override.json'}
     admission = dict(schema=pair.SCHEMA,source=source,qualification_only=True,live_activation=False,
         expires_at=time.time()+3600,owner_task_id='fixture-owner',native_dispatch='native-run',
         base_ref=base,criteria_sha256=criteria.source_sha256,judge_model='independent/fixture',
@@ -168,6 +179,46 @@ def test_real_local_proof_and_complete_admission_refuse_stale_or_unavailable(rec
         gate.write(root/'admission.json',changed)
         with pytest.raises(pair.Hold):pair.admit(repo,root,branch=pair.BRANCH)
     path.write_bytes(original);gate.write(root/'admission.json',admission)
+    override_path = root/'recovery_budget_override.json'
+    override_bytes = override_path.read_bytes()
+    override = json.loads(override_bytes)
+    reference = admission['recovery_budget_override']
+    missing = copy.deepcopy(admission);del missing['recovery_budget_override']
+    gate.write(root/'admission.json',missing)
+    with pytest.raises(pair.Hold,match='recovery_budget_override'):
+        pair.admit(repo,root,branch=pair.BRANCH)
+    for ref in (None, {}, 'self-authorized', reference|{'path':'../override.json'},
+        reference|{'path':str(override_path)}, reference|{'path':'absent.json'},
+        reference|{'path':'standing_delegation.json'}, reference|{'sha256':'f'*64},
+        reference|{'sha256':None}, reference|{'origin':None}):
+        gate.write(root/'admission.json',admission|{'recovery_budget_override':ref})
+        with pytest.raises(pair.Hold,match='recovery_budget_override'):
+            pair.admit(repo,root,branch=pair.BRANCH)
+    for change in ({'state':'PENDING'},{'owner_task_id':'foreign'},
+        {'aggregate_measured_executor_hour_ceiling':24},{'replacement_hour_ceiling':29},
+        {'aggregate_executor_hour_approval_required':True},
+        {'aggregate_executor_hour_approval_required':0}, {'standing_delegation':None},
+        {'standing_delegation':override['standing_delegation']|{'path':'/foreign/delegation'}},
+        {'standing_delegation':override['standing_delegation']|{'sha256':'f'*64}}):
+        gate.write(override_path,override|change)
+        gate.write(root/'admission.json',admission|{'recovery_budget_override':
+            reference|{'sha256':pair._hash(override_path)}})
+        with pytest.raises(pair.Hold,match='recovery_budget_override'):
+            pair.admit(repo,root,branch=pair.BRANCH)
+    for key in ('aggregate_measured_executor_hour_ceiling','replacement_hour_ceiling'):
+        changed = dict(override);del changed[key];gate.write(override_path,changed)
+        gate.write(root/'admission.json',admission|{'recovery_budget_override':
+            reference|{'sha256':pair._hash(override_path)}})
+        with pytest.raises(pair.Hold,match='recovery_budget_override'):
+            pair.admit(repo,root,branch=pair.BRANCH)
+    override_path.write_bytes(override_bytes)
+    for change in ({'origin':'/foreign/delegation'}, {'origin':None}, {'sha256':'f'*64}):
+        gate.write(root/'admission.json',admission|{'standing_delegation':
+            admission['standing_delegation']|change})
+        with pytest.raises(pair.Hold):pair.admit(repo,root,branch=pair.BRANCH)
+    gate.write(root/'admission.json',admission)
+    assert pair.admit(repo,root,branch=pair.BRANCH)['status']=='ADMITTED'
+    assert override_path.read_bytes()==override_bytes
 
 
 @pytest.mark.parametrize('replacement', ['head-tree', 'foreign-snapshot'])
@@ -318,8 +369,33 @@ def test_budget_keeps_consumed_failures_and_pair_peak():
     assert result['remaining_cells'] == 12
     assert result['pair_peak_cpus'] == 18 and result['pair_jobs'] == 9
     assert result['known_cost_usd'] is None
+    for hours in (24,29,100):
+        charges = ledger['charges']+[{'id':'failed-run','executor_hours':hours,'cost_usd':2.5}]
+        result = pair.audit_budget(ledger|{'charges':charges})
+        assert result['measured_executor_hours']==1.6737946761733478+hours
+        assert result['reserved_executor_hours']==10.366667
+        assert result['known_cost_usd'] is None and result['remaining_cells']==12
+        known = [dict(row,cost_usd=2.5) for row in charges]
+        assert pair.audit_budget(ledger|{'charges':known})['known_cost_usd']==5
+    assert pair.audit_budget(ledger|{'reserved_executor_hours':100})['reserved_executor_hours']==100
+    for value in (-1,True,None,'2',float('nan'),float('inf'),-float('inf')):
+        for field in ('executor_hours','cost_usd','reserved_executor_hours'):
+            if field=='cost_usd' and value is None: continue
+            changed = copy.deepcopy(ledger)
+            if field=='reserved_executor_hours':changed[field]=value
+            else:changed['charges'][0][field]=value
+            with pytest.raises(pair.Hold):pair.audit_budget(changed)
+    for field in ('executor_hours','cost_usd'):
+        charges = [dict(id=str(i),executor_hours=2,cost_usd=1) for i in range(2)]
+        for row in charges:row[field]=1e308
+        with pytest.raises(pair.Hold):pair.audit_budget(ledger|{'charges':charges})
+    with pytest.raises(pair.Hold):pair.audit_budget(ledger|{
+        'charges':[dict(ledger['charges'][0],executor_hours=1e308)],'reserved_executor_hours':1e308})
     for change in ({'historical_cells':[]},{'pair_cells':['C04','C05']},
-                   {'reserved_executor_hours':24},{'pair_cells':['C05']},
+                   {'charges':[]},{'charges':ledger['charges']*2},
+                   {'charges':[dict(ledger['charges'][0],executor_hours=0)]},
+                   {'pair_cells':['C05']},{'pair_cells':['C05','C05']},
+                   {'other_consumed_cells':['C07','C07']},
                    {'other_consumed_cells':[f'C{i}' for i in range(7,21)]},
                    {'unexplained_sigterm_recurrences':1}):
         with pytest.raises(pair.Hold):pair.audit_budget(ledger|change)
@@ -353,7 +429,7 @@ def test_failed_intent_is_spent_and_reruns_need_a_fresh_nonce():
     with pytest.raises(pair.Hold):pair.first_invocation([],**args)
 
 
-def test_branch_workflow_has_one_concurrent_pair_and_always_keeps_failures():
+def test_branch_workflow_has_one_concurrent_pair_and_always_keeps_failures(tmp_path):
     import yaml
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.safe_load((root/'.github/workflows/pipeline-qualification.yml').read_text())
@@ -368,6 +444,7 @@ def test_branch_workflow_has_one_concurrent_pair_and_always_keeps_failures():
     assert jobs['parallel']['strategy'] == {'fail-fast':False,'max-parallel':8,
         'matrix':{'partition':'${{ fromJSON(needs.collect.outputs.matrix) }}'}}
     assert jobs['collect']['timeout-minutes'] == jobs['aggregate']['timeout-minutes'] == 6
+    caches = set()
     for name,job in jobs.items():
         assert job['runs-on'] == 'ubuntu-latest'
         # Only the serial comparison arm has the admitted finite extension.
@@ -379,6 +456,27 @@ def test_branch_workflow_has_one_concurrent_pair_and_always_keeps_failures():
         upload = next(s for s in job['steps'] if s.get('id')=='upload')
         assert upload['if']=='always()' and upload['with']['if-no-files-found']=='error'
         assert all(not s.get('continue-on-error') for s in job['steps'])
+        assert 'UV_CACHE_DIR' not in job.get('env',{})
+        initializer = next(s for s in job['steps'] if s.get('id')=='cold-cache')
+        assert initializer['shell']=='bash'
+        position = job['steps'].index(initializer)
+        assert position < job['steps'].index(setup)
+        assert all(position < i for i,s in enumerate(job['steps']) if 'uv ' in s.get('run',''))
+        assert initializer.get('env',{}) == ({'PARTITION':'${{ matrix.partition }}'} if name=='parallel' else {})
+        for run,attempt in (('101','1'),('102','1'),('101','2')):
+            for part in (range(8) if name=='parallel' else ['single']):
+                envfile = tmp_path/'github-env';envfile.write_text('')
+                temporary = tmp_path/'runner temp'
+                environment = dict(os.environ,RUNNER_TEMP=str(temporary),GITHUB_RUN_ID=run,
+                    GITHUB_RUN_ATTEMPT=attempt,GITHUB_JOB=name,GITHUB_ENV=str(envfile),PARTITION=str(part))
+                observed = subprocess.run(['bash','--noprofile','--norc','-e','-o','pipefail','-c',
+                    initializer['run']],env=environment,capture_output=True,text=True)
+                assert observed.returncode==0,observed.stderr
+                expected = temporary/f'237-cold-{run}-{attempt}-{name}-{part}'
+                assert envfile.read_text()==f'UV_CACHE_DIR={expected}\n'
+                assert expected.is_absolute() and '$' not in str(expected)
+                assert str(expected) not in caches
+                caches.add(str(expected))
     serial = next(s for s in jobs['serial']['steps'] if s.get('id')=='record')['run']
     assert 'python scripts/ci_evidence/record_serial.py' in serial
     assert '--timeout-seconds 5400 -- -q' in serial

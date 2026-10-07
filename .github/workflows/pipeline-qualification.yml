@@ -25,14 +25,17 @@ jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 6
-    env:
-      UV_CACHE_DIR: ${{ runner.temp }}/237-cold-${{ github.run_id }}-${{ github.job }}-${{ matrix.partition }}
     steps:
     - id: checkout
       uses: actions/checkout@v4
       with:
         ref: ${{ github.sha }}
         fetch-depth: 0
+    - id: cold-cache
+      shell: bash
+      run: |
+        set -euo pipefail
+        printf 'UV_CACHE_DIR=%s/237-cold-%s-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "single" >> "$GITHUB_ENV"
     - uses: astral-sh/setup-uv@v5
       with:
         enable-cache: false
@@ -86,14 +89,17 @@ jobs:
     runs-on: ubuntu-latest
     # Admitted serial-only watchdog; parallel/native deadlines are unchanged.
     timeout-minutes: 96
-    env:
-      UV_CACHE_DIR: ${{ runner.temp }}/237-cold-${{ github.run_id }}-${{ github.job }}-${{ matrix.partition }}
     steps:
     - id: checkout
       uses: actions/checkout@v4
       with:
         ref: ${{ github.sha }}
         fetch-depth: 0
+    - id: cold-cache
+      shell: bash
+      run: |
+        set -euo pipefail
+        printf 'UV_CACHE_DIR=%s/237-cold-%s-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "single" >> "$GITHUB_ENV"
     - uses: astral-sh/setup-uv@v5
       with:
         enable-cache: false
@@ -147,14 +153,19 @@ jobs:
   parallel:
     runs-on: ubuntu-latest
     timeout-minutes: 61
-    env:
-      UV_CACHE_DIR: ${{ runner.temp }}/237-cold-${{ github.run_id }}-${{ github.job }}-${{ matrix.partition }}
     steps:
     - id: checkout
       uses: actions/checkout@v4
       with:
         ref: ${{ github.sha }}
         fetch-depth: 0
+    - id: cold-cache
+      shell: bash
+      env:
+        PARTITION: ${{ matrix.partition }}
+      run: |
+        set -euo pipefail
+        printf 'UV_CACHE_DIR=%s/237-cold-%s-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "$PARTITION" >> "$GITHUB_ENV"
     - uses: astral-sh/setup-uv@v5
       with:
         enable-cache: false
@@ -198,14 +209,17 @@ jobs:
   aggregate:
     runs-on: ubuntu-latest
     timeout-minutes: 6
-    env:
-      UV_CACHE_DIR: ${{ runner.temp }}/237-cold-${{ github.run_id }}-${{ github.job }}-${{ matrix.partition }}
     steps:
     - id: checkout
       uses: actions/checkout@v4
       with:
         ref: ${{ github.sha }}
         fetch-depth: 0
+    - id: cold-cache
+      shell: bash
+      run: |
+        set -euo pipefail
+        printf 'UV_CACHE_DIR=%s/237-cold-%s-%s-%s-%s\n' "$RUNNER_TEMP" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_JOB" "single" >> "$GITHUB_ENV"
     - uses: astral-sh/setup-uv@v5
       with:
         enable-cache: false

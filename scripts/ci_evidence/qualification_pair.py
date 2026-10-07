@@ -191,10 +191,11 @@ def audit_budget(ledger: dict) -> dict:
     _require(charges and len({r['id'] for r in charges})==len(charges), 'missing or repeated cost record')
     values = [r['executor_hours'] for r in charges]+[ledger['reserved_executor_hours']]
     _require(all(type(v) in (int,float) and math.isfinite(v) and v>=0 for v in values), 'unknown or invalid measured-hour admission')
-    _require(sum(values)<=24, 'aggregate measured-executor-hour ceiling exhausted')
+    _require(math.isfinite(sum(values)), 'nonfinite aggregate executor hours')
     _require(sum(values[:-1])>=1.6737946761733478, 'recorded historical charges were lost')
     costs = [r['cost_usd'] for r in charges]
     _require(all(v is None or (type(v) in (int,float) and math.isfinite(v) and v>=0) for v in costs), 'invalid cost')
+    _require(math.isfinite(sum(v for v in costs if v is not None)), 'nonfinite aggregate cost')
     return {'remaining_cells':18-len(cells),'measured_executor_hours':sum(values[:-1]),
         'reserved_executor_hours':values[-1], 'known_cost_usd':None if None in costs else sum(costs),
         'pair_jobs':9,'pair_peak_cpus':18,'live_cohort_authorized':False}
@@ -246,6 +247,32 @@ def admit(repo: Path, prerequisites: Path, *, branch: str) -> dict:
         approval = _read(prerequisites/admission[name]['path'])
         _require(approval.get('state')==state and approval.get('owner_task_id')==admission['owner_task_id'],
             'foreign or unapproved qualification authority')
+    # The ledger reports costs; only the separately staged authority removes
+    # the hour cap. Original host paths are provenance, never hosted read paths.
+    try:
+        reference = admission.get('recovery_budget_override')
+        _require(isinstance(reference,dict) and {'path','sha256','origin'} <= reference.keys(),
+            'recovery_budget_override reference missing or malformed')
+        delegation = admission['standing_delegation']
+        for ref in (reference,delegation):
+            _require(isinstance(ref.get('origin'),str) and Path(ref['origin']).is_absolute(),
+                'recovery_budget_override original authority path missing')
+        path = raw._contained_path(prerequisites,reference['path'],'recovery_budget_override')
+        _require(_hash(path)==reference['sha256'], 'recovery_budget_override receipt hash drift')
+        override = _read(path)
+        _require(isinstance(override,dict)
+            and override.get('state')=='APPROVED_AGGREGATE_RECOVERY_HOUR_CAP_REMOVAL'
+            and override.get('owner_task_id')==admission['owner_task_id'],
+            'recovery_budget_override authority differs')
+        _require(all(key in override and override[key] is None for key in
+            ('aggregate_measured_executor_hour_ceiling','replacement_hour_ceiling'))
+            and override.get('aggregate_executor_hour_approval_required') is False,
+            'recovery_budget_override contains a cap or approval requirement')
+        _require(override.get('standing_delegation')=={
+            'path':delegation['origin'],'sha256':delegation['sha256']},
+            'recovery_budget_override standing delegation differs')
+    except (OSError,KeyError,TypeError,ValueError,raw.Refusal,partition.PartitionError) as error:
+        raise Hold(f'recovery_budget_override refused: {error}') from error
     _require(_read(prerequisites/admission['native_source']['path'])==source, 'native tested source differs')
     from factory.verify.criteria import load_criteria
     criteria = load_criteria(repo/'specs/237-combined-pipeline-verification/spec.md',
