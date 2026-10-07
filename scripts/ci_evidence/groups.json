@@ -609,6 +609,80 @@
           "total_seconds": 989.4430017195409
         }
       }
+    },
+    {
+      "schema": "ergane.timing-history.modules/1",
+      "provenance": {
+        "source_head": "6ea5d581893969d2f386deed061ce34a1d583768",
+        "source_tree": "734df4632ffa09532f41d4fbe43b40117bc4f383",
+        "source_sha256": "0921a1920ebc1c4f8c3be69c7c06b37633ebe9a4b364834aa91588719dca8097",
+        "dependency_lock_sha256": "399a2e8eb8377c4da705271519157e546bf65f9416f8635682c4da437d0fec44",
+        "inventory_sha256": "c819f3826c90b8faa44c0856a63deeba1b041db7e77dd4446b837fe1205bfd9c",
+        "configuration_sha256": "c01aab7209258cae6e9b6fe1850b14d144eb447937671da2837986b818bc4721",
+        "runner_class": "local",
+        "resources": {
+          "cpus": 4,
+          "outer_executors": 1
+        },
+        "identity": {
+          "workflow": "local-full",
+          "run_id": "02cb3f400f894cd78dbea01af4470abc",
+          "attempt": "1",
+          "job_id": "worker-2"
+        },
+        "raw_sha256": "2e1d803c4e810a7e7e8be5a2a496e7ab0388dd3adf8ada841b04844176fd8f3f",
+        "completion": "complete",
+        "observed_exit": 0,
+        "elapsed_seconds": 791.1883313019999
+      },
+      "raw_bytes": 1652470,
+      "collection_seconds": 7.681778336000001,
+      "startup_and_other_seconds": 24.47512917107938,
+      "diagnostic": false,
+      "acceptance": "not-evidence-of-current-pass",
+      "modules": {
+        "tests/test_219_test_lanes.py": {
+          "count": 52,
+          "nodeids_sha256": "24425584d6935056b8f4d37879e12490cc8f6ed92b424d605782bf8f912f37de",
+          "observed_seconds": 225.14318432519212,
+          "total_seconds": 225.14318432519212
+        }
+      },
+      "module_selection": {
+        "kind": "explicit-scheduling-subset-of-full-compact",
+        "full_compact_sha256": "299939162949480e09c981c4cc6aa09804271e31f6726306b77da9e1bd9c206e",
+        "full_module_count": 157,
+        "selected_module_count": 1,
+        "omitted_module_count": 156,
+        "full_stream_fields_preserved": [
+          "provenance",
+          "raw_bytes",
+          "collection_seconds",
+          "startup_and_other_seconds",
+          "diagnostic",
+          "acceptance"
+        ],
+        "parent_gate_outcome": {
+          "status": "FAIL",
+          "reason": "Different partition timed out; this original worker completed successfully",
+          "receipt_sha256": "b1fdd3a7ebea88de387d9df6207bcf87c932be4054386ebbc2f34b38deab84a7"
+        },
+        "execution_context": {
+          "resources_scope": "one recorded partition executor; cpus is shared affinity capacity, not exclusive CPUs",
+          "declared_maximum_executors": 4,
+          "actual_started_executor_indices": [
+            0,
+            1,
+            2
+          ],
+          "actual_concurrent_executors_during_selected_worker": 3,
+          "selected_worker_index": 2,
+          "exclusive_worker_started": false,
+          "supervisor_sha256": "76356d0f5b85016cf22f7265f1fcbe907c3a99601d7a274bf8060c13882148a9",
+          "packet_sha256": "604258d84b634bd12b8cac055d5e4bcdb347d62c0436e808b09320c6125c103d",
+          "ownership_sha256": "06d8feabd642aa735d3e54d3e50d3d1a405572ce3aa666a26b3e8ec3853106a2"
+        }
+      }
     }
   ]
 }
