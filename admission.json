@@ -1,13 +1,13 @@
 {
   "schema": "ergane.qualification-pair/1",
-  "admission_id": "7ca2c5774c1855e4f75a37da6916856caf6df0e7",
+  "admission_id": "fd647da7b76cb6bcbed59d00c518cc575a662da6",
   "owner_task_id": "01a11134-f04f-71f2-a01b-725264b69b4b",
   "operator_task_id": "01a1165b-c338-70c3-a814-f777fcdad920",
   "approval_owner_preserved_from_original_receipts": true,
   "qualification_only": true,
   "live_activation": false,
   "source": {
-    "head": "7ca2c5774c1855e4f75a37da6916856caf6df0e7",
+    "head": "fd647da7b76cb6bcbed59d00c518cc575a662da6",
     "files": {
       ".agents/skills/away-mode/SKILL.md": [
         "100644",
@@ -211,7 +211,7 @@
       ],
       ".github/workflows/pipeline-qualification.yml": [
         "100644",
-        "02e414b22bc87b3671c30e2ad749b7c79e81e33306549b42a60ba0c822c8253f"
+        "df2c6e9a47c02f6c4758013f8897ab7d401202ca8f6e434b4dc769827e320a3c"
       ],
       ".github/workflows/regression.yml": [
         "100644",
@@ -1711,7 +1711,7 @@
       ],
       "scripts/ci_evidence/qualification_pair.py": [
         "100644",
-        "9d1c28ab093ac82179b3305b802a821ddc3c9dcd1613ecb6759f2828ef8bad58"
+        "c4c4d2152f8bc75f74d8612f45095c94d142f342a1a918454c2239a071ed2116"
       ],
       "scripts/ci_evidence/record_serial.py": [
         "100644",
@@ -7159,7 +7159,7 @@
       ],
       "tests/test_237_qualification_pair.py": [
         "100644",
-        "5c27811bde28bb32681889a09e377ec79dce5a5be3bac0d50b2afd5dabb0592a"
+        "0768b0cba67c5fa00e71effa3ea1b47b0f4fd4eaced7d5bfc8b528a6acd90b00"
       ],
       "tests/test_237_timing_history.py": [
         "100644",
@@ -8374,10 +8374,10 @@
         "399a2e8eb8377c4da705271519157e546bf65f9416f8635682c4da437d0fec44"
       ]
     },
-    "sha256": "5c09e2ecc152b2a0a0baa92ce0b1bfd7eb0ac3b3a57fab29c14bd91da1da064e"
+    "sha256": "7dcc10b4f72ddc149dcee0d1a9f42664549717f10581f788882d39db591426e4"
   },
-  "expires_at": 1791432481.3379896,
-  "native_dispatch": "01a116fb-5f3f-7829-9895-1d6a09afe6b6",
+  "expires_at": 1791443359.6647856,
+  "native_dispatch": "01a11739-cb73-7e48-83de-fa4e6ca8c4f2",
   "base_ref": "f71b78f426ee2f751e45cf9e36ba6b587ba2a81f",
   "criteria_sha256": "bc39ea573b2aa945d7e0c7592e75bc66099c13d94e37810900b42d9a82877389",
   "scenario_ids": [
@@ -8396,23 +8396,23 @@
   "judge_model": "ollama-cloud/kimi-k2.7-code",
   "ledger": {
     "comparison_cells_limit": 18,
-    "comparison_cells_consumed": 4,
+    "comparison_cells_consumed": 6,
     "pair_cells": [
-      "C05",
-      "C06"
+      "C07",
+      "C08"
     ],
     "cost_update_ref": {
-      "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/known-cost-update-24.json",
-      "sha256": "ba6a46d414a260d8f88e3cae617d01ce5c89b7c768bfa11f6ba12f7f82fc932c"
+      "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/known-cost-update-32.json",
+      "sha256": "ea350e786684aeced34cf17caadcbe16fa7eb7b5018bf2f482358b7c18f59cb5"
     },
     "charges": [
       {
-        "id": "all-measured-recovery-history-through-native-M9",
+        "id": "all-measured-recovery-history-through-native-M10",
         "source": {
-          "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/known-cost-update-24.json",
-          "sha256": "ba6a46d414a260d8f88e3cae617d01ce5c89b7c768bfa11f6ba12f7f82fc932c"
+          "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/known-cost-update-32.json",
+          "sha256": "ea350e786684aeced34cf17caadcbe16fa7eb7b5018bf2f482358b7c18f59cb5"
         },
-        "executor_hours": 22.756235272083686,
+        "executor_hours": 26.660727900820827,
         "cost_usd": null
       }
     ],
@@ -8424,23 +8424,32 @@
       "interrupted_delegated02_serial_upper_bound": 1.089736911257108,
       "interrupted_delegated03_serial_upper_bound": 0.2263888888888889,
       "new_admission_preparation": 0.04464288842194146,
-      "new_complete_parallel_builder_and_independent_native": 0,
+      "new_complete_parallel_builder_and_independent_native": 0.0,
       "new_focused_qualification": 0.027031094793813673,
-      "new_full_local_serial": 0,
+      "new_full_local_serial": 0.0,
       "prior_delegated03_unitemized_preparation": 0.07112597727268521,
       "prior_focused_commands_pending_itemization": 0.4952469851573308,
-      "unchanged_source_serial_retry_01": 0,
-      "hosted_pair_C05_C06": 4.0,
+      "unchanged_source_serial_retry_01": 0.0,
+      "hosted_pair_C05_C06": 0,
       "hosted_monitor_active": 0.25,
       "delegated08_focused_and_preparation": 0.18919923401948632,
       "failed_delegated08_judge_scheduled_to_terminal_upper_bound": 0.10074957250000001,
-      "delegated09_independent_native": 0,
-      "delegated09_focused_and_preparation": 0.09668232891579262,
+      "delegated09_independent_native": 0.0,
+      "delegated09_focused_and_preparation": 0.0898975523271171,
       "delegated09_completed_producer_scheduled_to_terminal_upper_bound": 0.040115973618295456,
-      "proposed_hosted_pair_C05_C06": 0,
+      "delegated10_parallel_builder_and_independent_native": 0.0,
+      "delegated10_full_local_serial": 0.0,
+      "delegated10_producing_active": 0.0,
+      "delegated10_focused_and_preparation": 0.08897213326917423,
+      "delegated10_completion_audit_observer_active": 0.0,
+      "delegated10_serial_completion_audit_observer_active": 0.0,
+      "delegated10_completed_producer_unitemized_active_reservation": 0.5,
+      "hosted_pair_C07_C08": 4.0,
+      "delegated10_hosted_terminal_collection": 0.2,
+      "proposed_hosted_pair_C07_C08": 0,
       "proposed_hosted_monitor": 0
     },
-    "reserved_executor_hours": 6.6309198548453425,
+    "reserved_executor_hours": 7.413107211525841,
     "cost_usd": null,
     "aggregate_measured_executor_hour_ceiling": null,
     "aggregate_executor_hour_approval_required": false,
@@ -8455,7 +8464,10 @@
       "C03",
       "C04"
     ],
-    "other_consumed_cells": [],
+    "other_consumed_cells": [
+      "C05",
+      "C06"
+    ],
     "unexplained_sigterm_recurrences": 0,
     "accepted_intermittent_signal_risk": {
       "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/execution-controls-review-20261006/signal-flake-acceptance-20261007.json",
@@ -8463,32 +8475,32 @@
     }
   },
   "environment_policy": {
-    "python": "3.12.3",
-    "uv": "uv 0.12.23",
-    "platform": "x86_64",
     "cpus": 2,
-    "dependency_cache": "cold"
+    "dependency_cache": "cold",
+    "platform": "x86_64",
+    "python": "3.12.3",
+    "uv": "uv 0.12.23 (x86_64-unknown-linux-gnu)"
   },
   "local_serial_evidence": {
     "inventory.json": {
       "path": "local-serial/inventory.json",
-      "sha256": "d130ddf6eef1efd522ea9b156ba2cf1e0fb1248bff7aaaa0ce545383eb55d153"
+      "sha256": "cbd570d7b6d33b43fd4b8077dd7144392ae11519c0801705e1b47086e011333f"
     },
     "packet.json": {
       "path": "local-serial/packet.json",
-      "sha256": "3f094835141c449252bb4eff8c617947e430ca9d39855f070641ec3f43cc9c7d"
+      "sha256": "9cd2d8724915ea84c5f6ae9e1bab955094161c1948a9a2722903ac008fd81ea7"
     },
     "events.jsonl": {
       "path": "local-serial/events.jsonl",
-      "sha256": "bcbd577898a1c00f35a914bda72e4adc6f00a0069de7f5bedf9d29dc3b71bed8"
+      "sha256": "12a23f437a74c43178840bdea2c4da22f032f4a1a3070d49aa028990c619ed9c"
     },
     "observed.json": {
       "path": "local-serial/observed.json",
-      "sha256": "dc21b28e731e7618d906ca821636234d8915da1bde2687cead11a26d4f70e62d"
+      "sha256": "ec12885b02507106e64829e1f55a8cecc4e9f78b773271c83b8e725135f3b544"
     }
   },
   "local_serial_identity": {
-    "workflow": "epic-237-workflow-context-recovery-20261007-01",
+    "workflow": "epic-237-hosted-environment-recovery-20261007-01",
     "run_id": "local-correctness-L08",
     "attempt": "1",
     "job_id": "local-serial",
@@ -8516,16 +8528,16 @@
   },
   "native_source": {
     "path": "native_source.json",
-    "sha256": "cb5d4e57dacac5b20b8319354489caebf6f7cdf63209c426491e03602e132d05",
-    "origin": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/native-full-gate-start-01/source.json"
+    "sha256": "a1fe8b5bb649825d68bc1d870ced49135cf20b1db63a6059c87f54194d110584",
+    "origin": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/native-full-gate-start-01/source.json"
   },
   "native_criteria": {
     "path": "native_criteria.json",
-    "sha256": "f01234b4ff94dcb788274837d724788d9134d3e222c1e21bda2d692ef9345271",
-    "origin": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/hosted-preparation/native-criteria.json"
+    "sha256": "a8cea31fb4fc985987a93b33c4fd906329cbd58344823c9009359ca446ac9a60",
+    "origin": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/hosted-preparation/native-criteria.json"
   },
   "native_result": {
     "path": "native_result.json",
-    "sha256": "562c30d2d25ee4b53897f75f61e422b10c51e4000cb2cb0f1499f68093b8cbdd"
+    "sha256": "1d4994eec9a4c92bee0cb2cc75483218c1ea89e9381c4587ef21a5b702f4e983"
   }
 }

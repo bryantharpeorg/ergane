@@ -1,36 +1,36 @@
 {
   "kind": "original_temporal_record_verification_input",
-  "workflow_id": "epic-237-judge-transport-recovery-20261007-01",
-  "run_id": "01a116fb-5f3f-7829-9895-1d6a09afe6b6",
+  "workflow_id": "epic-237-hosted-environment-recovery-20261007-01",
+  "run_id": "01a11739-cb73-7e48-83de-fa4e6ca8c4f2",
   "completion_observation": {
-    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/native-completed-history-observation-01.json",
-    "sha256": "78653b18b4926a5828ab7e9a224d8c8931d71dc5414e9f3350ed8055e476fd89"
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/native-completed-history-observation-01.json",
+    "sha256": "ec90931f69bc88164139dc00ca35c9c696fe4dc1234d32551b19be8518413eb8"
   },
   "history": {
-    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/native-completed-history-01.json",
-    "sha256": "70e7090ed221cc9e91684f798e687605160561526f430dc32fe60d9eaf4cc496"
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/native-completed-history-01.json",
+    "sha256": "b5c3ad54c5411489c13fd47e04876e811cef6781f2f9b44076014280032b40e3"
   },
   "scheduled_event_id": 157,
   "completed_event_id": 159,
   "payload_location": "activityTaskScheduledEventAttributes.input.payloads[0].data.result",
-  "original_result_sha256": "48f2643ed1eb319eb6deddf4a72223d42632957824693d8be766d3a605006d5a",
+  "original_result_sha256": "670ed84f3f611ea2cd1cc3c27eeac1182a63c1a2ae169a82dbd744ce9060eb2c",
   "database": "/home/admin/.local/state/ergane/supervision/deployments/d511a60b8312bd5c3feabef7aa4ed6caff4d19a2/tree/.factory/verification.db",
-  "row_id": 4,
+  "row_id": 5,
   "row_key": {
-    "epic_id": "237-judge-transport-recovery-20261007-01",
+    "epic_id": "237-hosted-environment-recovery-20261007-01",
     "node_id": "us1",
     "attempt": 1,
     "form": "PHASE",
-    "dispatch": "01a116fb-5f3f-7829-9895-1d6a09afe6b6"
+    "dispatch": "01a11739-cb73-7e48-83de-fa4e6ca8c4f2"
   },
-  "stored_row_sha256": "cb57d2b88d0b28e5145595f6253c02c3514bfa3593fb46e608a833a6615d6e7d",
-  "decoded_stored_result_sha256": "16155949aa11605ae652afa695a2da1cf9f5959b5136c29add1f71718e529ec2",
+  "stored_row_sha256": "52a8c07cebf90be2b022496cc979ece79d83005a6afe7af30b33a8235e590c66",
+  "decoded_stored_result_sha256": "275e5189984c196652872d2111feaf88f465e7f46b09fed39cfbdc12eab567cd",
   "store_reader": {
     "path": "/home/admin/.local/state/ergane/supervision/deployments/d511a60b8312bd5c3feabef7aa4ed6caff4d19a2/tree/factory/verify/store.py",
     "sha256": "e9160032b39a6c633eda57d3600a625caaad9ae240019a0f756390386c204ec2"
   },
-  "native_stored_provenance_sha256": "7e775dd5e07bac8534d70b5f1b1a4e3b4b05da905197df8dfddea5034644a54f",
-  "receipt_sha256": "cbc0ebea4cdf4aba6472ceaf35ac41bdd7dc488eb9eb0b9dcb61d9c89f779172",
+  "native_stored_provenance_sha256": "2bc40846729abd56fbce151cd8f85f665a082d49426eeebf82919b37ac454a22",
+  "receipt_sha256": "16bc062d97a84a865b62335d23bf35834afbf2d8bebf2da423a8914c20c79506",
   "criteria_drift_original_completed_and_stored_false": true,
   "comparison_exception": "output_check.complete_input is None only in comparison copy",
   "all_other_fields_equal": true,

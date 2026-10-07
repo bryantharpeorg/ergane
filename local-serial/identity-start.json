@@ -1,31 +1,31 @@
 {
   "identity": {
     "attempt": "1",
-    "checkout_sha": "7ca2c5774c1855e4f75a37da6916856caf6df0e7",
+    "checkout_sha": "fd647da7b76cb6bcbed59d00c518cc575a662da6",
     "dependency_lock": {
-      "path": "/home/admin/code/ergane/.factory/worktrees/237-workflow-context-recovery-20261007-01/us1/uv.lock",
+      "path": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/uv.lock",
       "sha256": "399a2e8eb8377c4da705271519157e546bf65f9416f8635682c4da437d0fec44"
     },
-    "event_sha": "7ca2c5774c1855e4f75a37da6916856caf6df0e7",
+    "event_sha": "fd647da7b76cb6bcbed59d00c518cc575a662da6",
     "job_id": "local-serial",
     "repository": "/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean",
     "run_id": "local-correctness-L08",
     "run_inputs": {
-      "local_inventory_sha256": "d130ddf6eef1efd522ea9b156ba2cf1e0fb1248bff7aaaa0ce545383eb55d153",
+      "local_inventory_sha256": "cbd570d7b6d33b43fd4b8077dd7144392ae11519c0801705e1b47086e011333f",
       "pytest_args": [
         "-q"
       ],
-      "source_sha256": "5c09e2ecc152b2a0a0baa92ce0b1bfd7eb0ac3b3a57fab29c14bd91da1da064e"
+      "source_sha256": "7dcc10b4f72ddc149dcee0d1a9f42664549717f10581f788882d39db591426e4"
     },
     "runner": "declared-bwrap-four-cpu",
     "schema": "ergane.ci-evidence.identity/1",
-    "source_head": "7ca2c5774c1855e4f75a37da6916856caf6df0e7",
+    "source_head": "fd647da7b76cb6bcbed59d00c518cc575a662da6",
     "tool_versions": {
       "pytest": "9.1.1",
       "python": "3.12.3"
     },
-    "workflow": "epic-237-workflow-context-recovery-20261007-01"
+    "workflow": "epic-237-hosted-environment-recovery-20261007-01"
   },
   "schema": "ergane.ci-evidence.identity/1",
-  "utc": "2026-10-07T13:18:22.438+00:00"
+  "utc": "2026-10-07T17:12:05.232+00:00"
 }

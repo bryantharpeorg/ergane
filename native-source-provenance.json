@@ -1,378 +1,378 @@
 {
   "observer": {
-    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/observer-terminal.json",
-    "sha256": "a561ddb99e47ebe95fd64a6ec1b417c80dda69e939135df56b359a331526d32f"
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/observer-terminal.json",
+    "sha256": "699609f65e70707e849e40be6ebc07782bb7dc3169b0226fb62b0f435ed2ee89"
   },
-  "native_gate_raw_path": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291",
-  "workflow_id": "epic-237-judge-transport-recovery-20261007-01",
-  "native_dispatch": "01a116fb-5f3f-7829-9895-1d6a09afe6b6",
+  "native_gate_raw_path": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003",
+  "workflow_id": "epic-237-hosted-environment-recovery-20261007-01",
+  "native_dispatch": "01a11739-cb73-7e48-83de-fa4e6ca8c4f2",
   "raw_files": {
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/timings.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/timings.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/timings.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/timings.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/timings.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/timings.json",
       "stat": [
         1160527,
-        1791387094941312257
+        1791397384948613649
       ],
-      "sha256": "35856930ec916981afcaae69770f8012dbcc288e9f1a1f9f26599276faf3886e",
+      "sha256": "34872883ffd967795ac2263b1b159a68906ad8d495cb12fe1fb91c48db1a2ff8",
       "bytes": 1160527,
-      "observed_at": "2026-10-07T15:31:35.829766+00:00"
+      "observed_at": "2026-10-07T18:23:05.329214+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/groups.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/groups.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/groups.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/groups.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/groups.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/groups.json",
       "stat": [
         43816,
-        1791387094941634850
+        1791397384948989939
       ],
       "sha256": "e98dcfc0bb8bd2498391947add154f94cef016cd802a0457a9ec04025c212352",
       "bytes": 43816,
-      "observed_at": "2026-10-07T15:31:35.829960+00:00"
+      "observed_at": "2026-10-07T18:23:05.329529+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/plan.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/plan.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/plan.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/plan.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/plan.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/plan.json",
       "stat": [
-        3905777,
-        1791387095108724799
+        3905780,
+        1791397385117451445
       ],
-      "sha256": "fa717239d3d656fc01365020973c920dbaf22f617132466eca63f860e7571fbd",
-      "bytes": 3905777,
-      "observed_at": "2026-10-07T15:31:35.836922+00:00"
+      "sha256": "3735041753cc46e3649e1cd614773a5bfb308a0bf733f6b708bb64f0c4e9be21",
+      "bytes": 3905780,
+      "observed_at": "2026-10-07T18:23:05.334911+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/supervisor-output.txt": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/supervisor-output.txt",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/supervisor-output.txt",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/supervisor-output.txt": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/supervisor-output.txt",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/supervisor-output.txt",
       "stat": [
-        165,
-        1791388852301181639
+        168,
+        1791399144585341534
       ],
-      "sha256": "a33f464c45b9b3081f7872f9aa52f2aa12a94100dbef4e399a79c5d541ca7f35",
-      "bytes": 165,
-      "observed_at": "2026-10-07T16:00:53.008348+00:00"
+      "sha256": "937bfbb6f1cd8a62d7df394cf215c26851534d9991e5fe8a35faa25863b983dc",
+      "bytes": 168,
+      "observed_at": "2026-10-07T18:52:24.874363+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/launch.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/launch.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/launch.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/launch.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/launch.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/launch.json",
       "stat": [
-        986035,
-        1791387106107723837
+        986054,
+        1791397396066947143
       ],
-      "sha256": "382030fc8723af2c35868bd1c7b73bfa0de0f88d36ffde51a5a0e157802a221f",
-      "bytes": 986035,
-      "observed_at": "2026-10-07T15:31:46.878688+00:00"
+      "sha256": "cd4d3aa8f4c26483faf59040de641a329dab21ecf1fa34e49069f89205fd74f1",
+      "bytes": 986054,
+      "observed_at": "2026-10-07T18:23:16.399244+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/supervisor-output.txt": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/supervisor-output.txt",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/supervisor-output.txt",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/supervisor-output.txt": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/supervisor-output.txt",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/supervisor-output.txt",
       "stat": [
-        165,
-        1791388297702519506
+        168,
+        1791398914888638626
       ],
-      "sha256": "ceee3250da57f097cbb1463f365935684788b83a88e5fffe77453db257a33c4e",
-      "bytes": 165,
-      "observed_at": "2026-10-07T15:51:37.912165+00:00"
+      "sha256": "e99cf9a4e3acacdd3a79bbacc6c37216ec81a53ced181fd4c415b464edcfe919",
+      "bytes": 168,
+      "observed_at": "2026-10-07T18:48:35.036798+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/launch.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/launch.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/launch.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/launch.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/launch.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/launch.json",
       "stat": [
-        685486,
-        1791387106475769313
+        891757,
+        1791397396491630256
       ],
-      "sha256": "c04da75a9491ce7ee583ec16b1f9e1f6c0e1ade0bcb9de820add0d1d3744bed1",
-      "bytes": 685486,
-      "observed_at": "2026-10-07T15:31:46.881553+00:00"
+      "sha256": "ec90a353ac5ab026abdad49c40ac8749711c985865365c68f937e3842be54457",
+      "bytes": 891757,
+      "observed_at": "2026-10-07T18:23:17.407554+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/supervisor-output.txt": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/supervisor-output.txt",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/supervisor-output.txt",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/supervisor-output.txt": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/supervisor-output.txt",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/supervisor-output.txt",
       "stat": [
-        165,
-        1791388557996297637
+        168,
+        1791398894711579188
       ],
-      "sha256": "d2027de65f93426cf9eb639bc79d6f98a1fad1f2e287f13131997f68394ba646",
-      "bytes": 165,
-      "observed_at": "2026-10-07T15:55:58.422470+00:00"
+      "sha256": "33b117c8eaa9fd7d9397506dce67d34c975eb8d11ca89cc7df154c18496306c3",
+      "bytes": 168,
+      "observed_at": "2026-10-07T18:48:14.842791+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/launch.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/launch.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/launch.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/launch.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/launch.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/launch.json",
       "stat": [
-        891734,
-        1791387106592347501
+        685509,
+        1791397396537397594
       ],
-      "sha256": "568fe9a91126040e4e0aab8e20f43986ed06e46f1413742086b102dfaabd151a",
-      "bytes": 891734,
-      "observed_at": "2026-10-07T15:31:46.884516+00:00"
+      "sha256": "4068df3229c30c4f710d80aa97599539991e743f26933d01166fbd5a60455033",
+      "bytes": 685509,
+      "observed_at": "2026-10-07T18:23:17.405626+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/identity-start.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/identity-start.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/identity-start.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/identity-start.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/identity-start.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/identity-start.json",
       "stat": [
-        377828,
-        1791387106255265481
+        377834,
+        1791397396214492667
       ],
-      "sha256": "a18366fb228e39d2c39d479b99fa48f4aa53c4e6fd5dafe9ef9c015a665bf247",
-      "bytes": 377828,
-      "observed_at": "2026-10-07T15:31:46.879699+00:00"
+      "sha256": "cdabaa31e764ae08e037d8bf81b93c5491cfece770f014ea113ee44582020aa6",
+      "bytes": 377834,
+      "observed_at": "2026-10-07T18:23:16.399931+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/artifacts/child-output.txt": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/artifacts/child-output.txt",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/artifacts/child-output.txt",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/artifacts/child-output.txt": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/artifacts/child-output.txt",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/artifacts/child-output.txt",
       "stat": [
-        36700,
-        1791388852177405523
+        32531,
+        1791399144463907823
       ],
-      "sha256": "1a4577e800aa3185576e857927bc8f58a1beb64d71a6ef95ab41a668329cb6d9",
-      "bytes": 36700,
-      "observed_at": "2026-10-07T16:00:53.012215+00:00"
+      "sha256": "867f1c6c216758cb6a6791a94e4f095fb98a2d8942cbab35573768c7f518e7e0",
+      "bytes": 32531,
+      "observed_at": "2026-10-07T18:52:24.877159+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/identity-start.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/identity-start.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/identity-start.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/events.jsonl": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/events.jsonl",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/events.jsonl",
       "stat": [
-        263995,
-        1791387106605265038
+        2715865,
+        1791399143601338435
       ],
-      "sha256": "b097251602b098b73f95732300cbf51530cb9a39157a64c471e09a8a4a37b6fd",
-      "bytes": 263995,
-      "observed_at": "2026-10-07T15:31:46.882344+00:00"
+      "sha256": "ed47e18869e14422ead828e619cba3f43ccf2736a0b9c8985cd5a1f09ee6bc27",
+      "bytes": 2715865,
+      "observed_at": "2026-10-07T18:52:23.869974+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/artifacts/child-output.txt": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/artifacts/child-output.txt",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/artifacts/child-output.txt",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/identity-start.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/identity-start.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/identity-start.json",
       "stat": [
-        10173,
-        1791388297617348196
+        264001,
+        1791397396670052919
       ],
-      "sha256": "9086c380d3abd99ba15de61ed79e64c15017732112ca8fb58f30499ad92bcca7",
-      "bytes": 10173,
-      "observed_at": "2026-10-07T15:51:37.914862+00:00"
+      "sha256": "2d3e82be65b1d9aba566c4484e2088e06f8582ec19df8ffd12c9d04099276553",
+      "bytes": 264001,
+      "observed_at": "2026-10-07T18:23:17.406112+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/identity-start.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/identity-start.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/identity-start.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/artifacts/child-output.txt": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/artifacts/child-output.txt",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/artifacts/child-output.txt",
       "stat": [
-        355852,
-        1791387106724454465
+        9358,
+        1791398894624131620
       ],
-      "sha256": "688b1e1b283d355c2ee1681e2c84915cfc1c107f8678d4e8c72d25a9569132fb",
-      "bytes": 355852,
-      "observed_at": "2026-10-07T15:31:46.885504+00:00"
+      "sha256": "9161ac58ca075c4382134a09be9a527d13484bb4ebea6a0ae89b5b4219f083f9",
+      "bytes": 9358,
+      "observed_at": "2026-10-07T18:48:14.844794+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/artifacts/child-output.txt": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/artifacts/child-output.txt",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/artifacts/child-output.txt",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/identity-start.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/identity-start.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/identity-start.json",
       "stat": [
-        12995,
-        1791388557900297349
+        355858,
+        1791397396624700430
       ],
-      "sha256": "60e1c69ccfe7f48ba7d0d002f4aa2145166fc3f41e7390021afdbf31953727a0",
-      "bytes": 12995,
-      "observed_at": "2026-10-07T15:55:58.424946+00:00"
+      "sha256": "4fd76fa6d7cc4c9b304aa50da5ebcea7afabbbd1c29edfa139b0050209784919",
+      "bytes": 355858,
+      "observed_at": "2026-10-07T18:23:17.408105+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/events.jsonl": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/events.jsonl",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/events.jsonl",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/artifacts/child-output.txt": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/artifacts/child-output.txt",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/artifacts/child-output.txt",
       "stat": [
-        2715919,
-        1791388851405336736
+        13013,
+        1791398914793174264
       ],
-      "sha256": "ee5e457daeb74fd376b1ee2ac7ccfb905910c9ff4852cb58c171b7d06be4096b",
-      "bytes": 2715919,
-      "observed_at": "2026-10-07T16:00:52.004068+00:00"
+      "sha256": "dd4413458f3149fba0e52e1652f86fa3b49e0fd10fd57213069223c5229032f5",
+      "bytes": 13013,
+      "observed_at": "2026-10-07T18:48:35.043079+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/events.jsonl": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/events.jsonl",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/events.jsonl",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/events.jsonl": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/events.jsonl",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/events.jsonl",
       "stat": [
-        1904142,
-        1791388296660304416
+        1904191,
+        1791398893676516759
       ],
-      "sha256": "2010e5211473f21fb314826d082274bbf4b87bfc8196d7d2a13905098abe6459",
-      "bytes": 1904142,
-      "observed_at": "2026-10-07T15:51:36.907459+00:00"
+      "sha256": "eaa1b80ca0146c66fa3612dc06c13d06339aa39b2197795912946cbba1ba8e0c",
+      "bytes": 1904191,
+      "observed_at": "2026-10-07T18:48:13.834439+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/events.jsonl": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/events.jsonl",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/events.jsonl",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/events.jsonl": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/events.jsonl",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/events.jsonl",
       "stat": [
-        2354374,
-        1791388557107445821
+        2354451,
+        1791398914028523332
       ],
-      "sha256": "740a43e636f8f47dbed145fbdb87188173153fea317058c8a0a1e132202b4e34",
-      "bytes": 2354374,
-      "observed_at": "2026-10-07T15:55:57.419362+00:00"
+      "sha256": "c63fb69af3f13b9d593849f4e239dc909a2cee08fcf783dbe9fba9d1c46d4023",
+      "bytes": 2354451,
+      "observed_at": "2026-10-07T18:48:35.040603+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/packet.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/packet.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/record/packet.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/packet.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/packet.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/record/packet.json",
       "stat": [
-        1529489,
-        1791388297696453567
+        1529543,
+        1791398894703294988
       ],
-      "sha256": "f38d4fde0b4dfc5347a89d4b830ccee4ec582ec52f2ce904db64392461d2108d",
-      "bytes": 1529489,
-      "observed_at": "2026-10-07T15:51:37.914548+00:00"
+      "sha256": "dd7c8d290937e08f22a401fd6aa0873e79ac8677b8a0e21e41f351130f691b65",
+      "bytes": 1529543,
+      "observed_at": "2026-10-07T18:48:14.844626+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/ownership.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/ownership.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-2/ownership.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/ownership.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/ownership.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-2/ownership.json",
       "stat": [
-        165478,
-        1791388298666522378
+        162643,
+        1791398895650985530
       ],
-      "sha256": "5f318316815bceeef2f676cddb376c9e86deec9125197fadcce782a16cfb9f72",
-      "bytes": 165478,
-      "observed_at": "2026-10-07T15:51:38.918837+00:00"
+      "sha256": "8e31b6c17d6e72d3ed73e98304544104653ab38e03cf968c832d3ceca2b3a6f9",
+      "bytes": 162643,
+      "observed_at": "2026-10-07T18:48:15.854408+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/packet.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/packet.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/record/packet.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/packet.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/packet.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/record/packet.json",
       "stat": [
-        1876515,
-        1791388557989387248
+        1876598,
+        1791398914881311725
       ],
-      "sha256": "c1eed7437f7929512256126d2be1b9ccbdde0ddf15d5b40148383978442fa10d",
-      "bytes": 1876515,
-      "observed_at": "2026-10-07T15:55:58.424691+00:00"
+      "sha256": "09bd696e2688ccee3af700939a058bffd490d021a274d024eb0918a447016cdc",
+      "bytes": 1876598,
+      "observed_at": "2026-10-07T18:48:35.042841+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/ownership.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/ownership.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-1/ownership.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/ownership.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/ownership.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-1/ownership.json",
       "stat": [
-        98248,
-        1791388560008491557
+        96164,
+        1791398916893832076
       ],
-      "sha256": "828b59e93e29a5bb1ce1815306d9b69cc2d0c9f8d655f4fd712c030627bacebb",
-      "bytes": 98248,
-      "observed_at": "2026-10-07T15:56:00.432270+00:00"
+      "sha256": "a0c0464d0b6294c14055a4cf9e1b6aa0c160d4384d25f7c9d931178cd65c3c37",
+      "bytes": 96164,
+      "observed_at": "2026-10-07T18:48:37.053579+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/packet.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/packet.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/record/packet.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/packet.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/packet.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/record/packet.json",
       "stat": [
-        2180350,
-        1791388852292181612
+        2180302,
+        1791399144576341505
       ],
-      "sha256": "b8738ba763fc7d33a1182d2d29fb7e6aacca9c8f668f49fe6f1f326584a0d227",
-      "bytes": 2180350,
-      "observed_at": "2026-10-07T16:00:53.011767+00:00"
+      "sha256": "600fd9daa7ebabeb837d45b03d503b24760678bcd57c24312a6035de089cc505",
+      "bytes": 2180302,
+      "observed_at": "2026-10-07T18:52:24.876920+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/ownership.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/ownership.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-0/ownership.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/ownership.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/ownership.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-0/ownership.json",
       "stat": [
-        274928,
-        1791388857908564194
+        273664,
+        1791399150180596430
       ],
-      "sha256": "e91fff396c5df32013d7741b00981a9a9f7491de0aa34ac3cf83df1abe4a9338",
-      "bytes": 274928,
-      "observed_at": "2026-10-07T16:00:58.031285+00:00"
+      "sha256": "8a42e7869caa5317d1b4c5aa646fc17e2544a364bdd81c93433bb8c993f9eebe",
+      "bytes": 273664,
+      "observed_at": "2026-10-07T18:52:30.918473+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/supervisor-output.txt": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/supervisor-output.txt",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/supervisor-output.txt",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/supervisor-output.txt": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/supervisor-output.txt",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/supervisor-output.txt",
       "stat": [
-        165,
-        1791388966697526030
+        168,
+        1791399258266703564
       ],
-      "sha256": "f1a3764dbaeb160a1ad773aebf8011a0da8cbf4ca761444927da6a70712cb362",
-      "bytes": 165,
-      "observed_at": "2026-10-07T16:02:47.546142+00:00"
+      "sha256": "2196dc2ab3cc959a4aeb140d8b387f2078241463b11a24545c8e25f4febcd415",
+      "bytes": 168,
+      "observed_at": "2026-10-07T18:54:18.635861+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/launch.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/launch.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/launch.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/launch.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/launch.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/launch.json",
       "stat": [
-        74973,
-        1791388860597598974
+        74994,
+        1791399152823383806
       ],
-      "sha256": "7b523fe71cf811f0623cc87c15050b17673621824b76f58443d9981785035249",
-      "bytes": 74973,
-      "observed_at": "2026-10-07T16:01:01.052491+00:00"
+      "sha256": "cd6f0f6d591be100210e61fc5798fc8d0e565ed5fe5548cae1879bdfd99354f2",
+      "bytes": 74994,
+      "observed_at": "2026-10-07T18:52:32.933312+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/identity-start.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/identity-start.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/identity-start.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/events.jsonl": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/events.jsonl",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/events.jsonl",
       "stat": [
-        28485,
-        1791388860714930335
+        210689,
+        1791399257939131438
       ],
-      "sha256": "dbcb1df20ba6a4d47076794b6d2e90f800c1170e2387eb36d71d2935c6fcfa14",
-      "bytes": 28485,
-      "observed_at": "2026-10-07T16:01:01.052929+00:00"
+      "sha256": "7221c9b0befb4ffc947b03822fb898d43fc993707bfdf1545756d3abc57f6d35",
+      "bytes": 210689,
+      "observed_at": "2026-10-07T18:54:18.636422+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/artifacts/child-output.txt": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/artifacts/child-output.txt",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/artifacts/child-output.txt",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/identity-start.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/identity-start.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/identity-start.json",
+      "stat": [
+        28491,
+        1791399152939352300
+      ],
+      "sha256": "11a3489682376662231b7fd5288a37263274ddf205ec01b975337eb71196bc75",
+      "bytes": 28491,
+      "observed_at": "2026-10-07T18:52:33.938296+00:00"
+    },
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/artifacts/child-output.txt": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/artifacts/child-output.txt",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/artifacts/child-output.txt",
       "stat": [
         976,
-        1791388966681753983
+        1791399258250874137
       ],
-      "sha256": "eb6b05238c609049b3daace14057a5f411640cfaa83737a33e739b89b7310b98",
+      "sha256": "7e525831453ac9bee22d3110a1355aafaed696648ced9fdfcc21e0b57ba671bf",
       "bytes": 976,
-      "observed_at": "2026-10-07T16:02:47.547536+00:00"
+      "observed_at": "2026-10-07T18:54:18.636818+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/events.jsonl": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/events.jsonl",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/events.jsonl",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/supervisor.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/supervisor.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/supervisor.json",
       "stat": [
-        210697,
-        1791388966409436651
+        1229324,
+        1791399258521105471
       ],
-      "sha256": "ce9ae05057003b87610d9fc63d9969560eca23c3dc849b361d63230963d579ad",
-      "bytes": 210697,
-      "observed_at": "2026-10-07T16:02:46.538994+00:00"
+      "sha256": "c39389d3388cb0318c9ae8e524cf85b559cf7fa48f9c7a59709725754c9d576b",
+      "bytes": 1229324,
+      "observed_at": "2026-10-07T18:54:18.635450+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/supervisor.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/supervisor.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/supervisor.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/ownership.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/ownership.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/ownership.json",
       "stat": [
-        1229322,
-        1791388966926526720
+        20960,
+        1791399258475673341
       ],
-      "sha256": "5504d802364360e39ddba9dc6a831263f8418bc9b161e0da4d6c8d38505a4d66",
-      "bytes": 1229322,
-      "observed_at": "2026-10-07T16:02:47.545343+00:00"
+      "sha256": "534ffb3c9dca1032e81fda3b7a53445e06abf9b50ad73367ac19a7227a7a54ac",
+      "bytes": 20960,
+      "observed_at": "2026-10-07T18:54:18.635970+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/ownership.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/ownership.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/ownership.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/packet.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/packet.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/worker-3/record/packet.json",
       "stat": [
-        21110,
-        1791388966891943864
+        174361,
+        1791399258263363409
       ],
-      "sha256": "f9612c4b967cb7c9aa5eb12d50065890b23cceba6fb9c60cf795ac7323d9f494",
-      "bytes": 21110,
-      "observed_at": "2026-10-07T16:02:47.546479+00:00"
+      "sha256": "7c3b9fbb8560ca3aee08c91278b8a0dd83c5408e37791bf441f55b52d8da5409",
+      "bytes": 174361,
+      "observed_at": "2026-10-07T18:54:18.636697+00:00"
     },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/packet.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/packet.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/worker-3/record/packet.json",
+    ".cache/parallel-c07d5fb2825c4c61afa47238e0b07003/aggregate.json": {
+      "source": "/home/admin/code/ergane/.factory/worktrees/237-hosted-environment-recovery-20261007-01/us1/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/aggregate.json",
+      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/aggregate.json",
       "stat": [
-        174363,
-        1791388966693526018
+        3935527,
+        1791399262603988035
       ],
-      "sha256": "5c4f12b45d630f5b53feff6c86e7a03bb955fff13ccdfea0a53ba32fc1afeaf2",
-      "bytes": 174363,
-      "observed_at": "2026-10-07T16:02:47.547171+00:00"
-    },
-    ".cache/parallel-25d5ee7633e945de82960ca80210c291/aggregate.json": {
-      "source": "/home/admin/code/ergane/.factory/worktrees/237-judge-transport-recovery-20261007-01/us1/.cache/parallel-25d5ee7633e945de82960ca80210c291/aggregate.json",
-      "copy": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/aggregate.json",
-      "stat": [
-        3935461,
-        1791388971023849333
-      ],
-      "sha256": "f11767b4cdffd9f97d99cda91208de86e13ad27231baffc62c0ae3d1c3f3491d",
-      "bytes": 3935461,
-      "observed_at": "2026-10-07T16:02:51.568635+00:00"
+      "sha256": "7d932e7728ef2ad8c79bd4a896fb6a290d97d1ed2e147e688957e27c626fade2",
+      "bytes": 3935527,
+      "observed_at": "2026-10-07T18:54:22.662283+00:00"
     }
   },
   "source_document": {
-    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/live-evidence-retention/worktree/.cache/parallel-25d5ee7633e945de82960ca80210c291/supervisor.json",
-    "sha256": "5504d802364360e39ddba9dc6a831263f8418bc9b161e0da4d6c8d38505a4d66"
+    "path": "/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/live-evidence-retention/worktree/.cache/parallel-c07d5fb2825c4c61afa47238e0b07003/supervisor.json",
+    "sha256": "c39389d3388cb0318c9ae8e524cf85b559cf7fa48f9c7a59709725754c9d576b"
   }
 }

@@ -3,9 +3,9 @@
   "base_ref": "f71b78f426ee2f751e45cf9e36ba6b587ba2a81f",
   "criteria_drift": false,
   "criteria_sha256": "bc39ea573b2aa945d7e0c7592e75bc66099c13d94e37810900b42d9a82877389",
-  "dispatch": "01a116fb-5f3f-7829-9895-1d6a09afe6b6",
-  "epic_id": "237-judge-transport-recovery-20261007-01",
-  "finished_at": "2026-10-07T16:04:55Z",
+  "dispatch": "01a11739-cb73-7e48-83de-fa4e6ca8c4f2",
+  "epic_id": "237-hosted-environment-recovery-20261007-01",
+  "finished_at": "2026-10-07T18:55:47Z",
   "form": "PHASE",
   "gate_contradictions": [],
   "gate_results": [
@@ -13,10 +13,10 @@
       "artifacts": [],
       "command": "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400",
       "concurrent_gates": 0,
-      "duration_s": 1886.3426023429492,
+      "duration_s": 1880.3919702760177,
       "exit_code": 0,
       "name": "test",
-      "output_tail": "parallel gate records: .cache/parallel-25d5ee7633e945de82960ca80210c291\n{\"status\": \"PASS\", \"errors\": []}\n",
+      "output_tail": "parallel gate records: .cache/parallel-c07d5fb2825c4c61afa47238e0b07003\n{\"status\": \"PASS\", \"errors\": []}\n",
       "output_truncated": false,
       "status": "PASS",
       "worktree_writes": [],
@@ -24,61 +24,61 @@
     }
   ],
   "judge": {
-    "feedback": "All eleven acceptance scenarios are satisfied by the diff and the factory test gate result.",
+    "feedback": "All acceptance scenarios are satisfied by the diff and the measured PASS gate result.",
     "findings": [
       {
         "passed": true,
-        "reasoning": "The diff adds tests/test_233_activation_stage_regression.py with EXPECTED_CASES=160 and asserts that source, generated-active and restored stages all collect and pass the same 160 stage IDs. tests/test_237_combined_pipeline.py::test_all_planning_controls_with_synthetic_future_landings asserts 102 planning nodeids, 306 phases and all passed outcomes with future-landed objects. The factory test gate PASS means these controls executed successfully.",
+        "reasoning": "The diff adds tests/test_233_activation_stage_regression.py with EXPECTED_CASES=160 and explicit source/active/restored stage controls, plus tests/test_237_combined_pipeline.py::test_successor_active_and_restored_execute_all_original_stage_ids (160 cases) and test_all_planning_controls_with_synthetic_future_landings (102 planning IDs, 306 passed phases). The gate result is PASS, so the retained 233/236 fixtures and their inverse/forward bytes are exercised without new skips or xfail concealment.",
         "scenario": "US1-S1"
       },
       {
         "passed": true,
-        "reasoning": "scripts/ci_evidence/parallel_gate.py implements a local subreaper-bound runner that builds a disjoint plan for at most 4 workers, records raw phases and parent-observed exits, and its consume() function refuses absent, foreign, stale, repeated, bad exit, truncated phase, cancelled, worker-bound, invalid-pid and cpu-budget corruptions. tests/test_237_parallel_gate.py exercises the scaled command through the real declared bwrap backend and the full refusal matrix. ergane.yaml now declares the gate as this command, and the factory test gate PASS.",
+        "reasoning": "scripts/ci_evidence/parallel_gate.py implements the local full parallel command with execution_profiles.LOCAL (4 workers), disjoint plan building, per-worker raw phase recording, and a consume() consumer that refuses absent, foreign, stale, repeated, exit, phase, cancelled, worker-bound, invalid-pid and cpu-budget corruptions. tests/test_237_parallel_gate.py exercises exhaustive real workers, raw phases, the real declared bwrap backend, and the corruption refusals. The factory gate command in ergane.yaml is changed to this command and the test gate PASSed.",
         "scenario": "US1-S2"
       },
       {
         "passed": true,
-        "reasoning": "docs/ci/activation-template.yml and .github/workflows/test.yml define route/test/collect/worker/full jobs with exact checkout-sha/source-head binding and dependency checks. scripts/ci_evidence/prepare_activation.py::check_dependencies refuses skipped/cancelled/missing/failure for the required jobs of each event/route. tests/test_237_combined_pipeline.py::test_rendered_required_context_refuses_dependency_failure exercises PR/merge-group/push routes. The historical serial fixture is preserved in tests/fixtures/233_serial_workflow.yml and the older tests (185/220/229/230) now assert the new template equality while retaining the serial fixture.",
+        "reasoning": "docs/ci/activation-template.yml and .github/workflows/test.yml define route/test/collect/worker/full jobs with exact github.sha checkout binding, source-head outputs, full_pytest for protected pushes, active for PR/merge-group, and a dependencies preflight that refuses skipped/cancelled/missing/failure for the required context. tests/test_237_combined_pipeline.py::parallel_policy and test_rendered_required_context_refuses_dependency_failure enforce the layout and dependency-failure refusal. Historical serial assertions are preserved in tests/fixtures/233_serial_workflow.yml and tests/test_233_activation_stage_regression.py.",
         "scenario": "US1-S3"
       },
       {
         "passed": true,
-        "reasoning": "parallel_gate.py::watch() sets a Linux subreaper, bounds CPU/address-space/process count, and reaps owned descendants on cancel, timeout, producer-loss and normal completion, writing ownership.json with reason, remaining processes, tmpdir cleanup and cost. tests/test_237_parallel_gate.py::test_real_owned_descendant_lifecycle_and_cpu covers normal/cancel/timeout/producer-loss and verifies remaining==[], tmpdir removed and an unrelated sentinel process preserved. Nested full fanout is refused, and qualification_pair.audit_budget requires unexplained_sigterm_recurrences==0.",
+        "reasoning": "parallel_gate.py::watch() sets a Linux child subreaper, records process identities in ownership.json, and handles SIGTERM/SIGINT cancellation, timeout, producer loss and resource limits by signalling owned descendants and reaping them. tests/test_237_parallel_gate.py::test_real_owned_descendant_lifecycle_and_cpu covers normal/cancel/timeout/producer-loss with remaining==[], tmpdir removed and an unrelated process surviving. test_nested_full_driver_refuses_before_collection prevents nested four-worker fanout. qualification_pair.py::audit_budget enforces unexplained_sigterm_recurrences==0.",
         "scenario": "US1-S4"
       },
       {
         "passed": true,
-        "reasoning": "factory/workgraph/workflow.py adds _attempt_output_limit() to use the frozen complete_input grant output_bytes for the prompt when the attempt-granted patch is active, while leaving native metadata ordinary. factory/activities/verify_activities.py updates resolve_factory_root() tuple handling. tests/test_238_complete_review_input.py verify the production prompt bound and that an ordinary 98304 output override is refused. tests/test_237_complete_review_input.py verifies the accepted 238 reader is reused and the multibyte patch reaches it. The constitution records D-066/D-067 as the separately admitted finite exception. The gate PASS.",
+        "reasoning": "factory/workgraph/workflow.py adds _attempt_output_limit() so the prompt uses the frozen complete_input grant output_bytes only when the attempt-granted-output-preflight-v1 patch is active, leaving ordinary 98304 defaults unchanged. tests/test_238_complete_review_input.py::test_production_attempt_prompt_bound and test_granted_prompt_and_serialized_native_limit_remain_separate verify the finite allowance is bound to the exact grant and that an ordinary 524288 declaration is refused. docs/decisions.md D-068 restates D-066's finite 524288/786432/800000-byte boundaries and unchanged ordinary defaults. The complete-input/judge path is exercised in tests/test_237_complete_review_input.py.",
         "scenario": "US1-S5"
       },
       {
         "passed": true,
-        "reasoning": "tests/test_237_combined_pipeline.py::test_combined_generation_owns_exact_inverse_and_rejects_real_drift exercises forward/rollback patches, restores exact bytes, and refuses workflow/selector/owner drift. tests/test_233_activation_stage_regression.py::test_exact_inverse_restores_every_patch_owned_byte verifies rollback. tests/test_237_combined_pipeline.py::test_selector_and_landed_decision_bytes_stay_immutable checks the selector and prior decisions are unchanged. scripts/ci_evidence/pilot_preflight.py requires schema-2 for the full-parallel contract and refuses serial authority reuse.",
+        "reasoning": "tests/test_237_combined_pipeline.py::test_combined_generation_owns_exact_inverse_and_rejects_real_drift checks forward/rollback patches, selector immutability and real drift refusal. tests/test_233_activation_stage_regression.py::test_exact_inverse_restores_every_patch_owned_byte verifies exact rollback. test_selector_and_landed_decision_bytes_stay_immutable pins the selector and decision history. tests/test_237_qualification_pair.py::test_original_local_evidence_refuses_corruption_after_receipt_rebinding and test_real_local_proof... treat corrupted/invalid controls as Holds, not as protection refusals.",
         "scenario": "US1-S6"
       },
       {
         "passed": true,
-        "reasoning": "specs/237-combined-pipeline-verification/artifacts/us1-evidence.md explicitly states that full parallel builder, local full serial, independent native/Kimi, hosted pair, protected delivery and attestation are pending at freeze, that no hosted work is submitted, and that no invented acceptance is claimed. scripts/ci_evidence/qualification_pair.py::compare returns performance INCONCLUSIVE when overlap/image/billing is missing and sets p95_claim/warm_cache_claim/delivery_cohort_claim to False. The gate PASS.",
+        "reasoning": "specs/237-combined-pipeline-verification/artifacts/us1-evidence.md explicitly marks full parallel builder, local serial, native/Kimi, hosted, protected delivery and attestation as pending at freeze, and states no acceptance, pilot, release or publication is authorized by builder results. qualification_pair.py::compare returns correctness PASS, performance INCONCLUSIVE, delivery_cohort 'pending', qualification_only True and live_activation False. tests/test_237_qualification_pair.py::test_comparison_needs_real_overlap... verifies no p95/warm/delivery-cohort claim is manufactured.",
         "scenario": "US1-S7"
       },
       {
         "passed": true,
-        "reasoning": "scripts/ci_evidence/qualification_pair.py::audit_budget enforces historical_cells==[C01..C04], exactly two pair cells, twelve remaining cells, live_cohort_authorized=False, and preserves prior costs. docs/decisions.md D-068 and docs/ci/activation-policy.md state the retirement of repeated full serial and warm baselines, the five-pair delivery criteria, and deferred sandbox work. The evidence artifact disclaims any release or publication action.",
+        "reasoning": "docs/decisions.md D-068 and docs/ci/activation-policy.md state the accounting replacement: four consumed cold serial references remain spent, two of fourteen remaining cells (C05/C06) are allocated to the hosted pair, twelve remain unallocated, repeated full serial and warm baselines are retired, and no p95/warm-cache/delivery-cohort or release/publication action is performed. qualification_pair.py::audit_budget enforces historical_cells==C01-C04, len(pair_cells)==2, remaining_cells==12, live_cohort_authorized False, and no aggregate cap. performance() sets p95_claim, warm_cache_claim and delivery_cohort_claim to False.",
         "scenario": "US1-S8"
       },
       {
         "passed": true,
-        "reasoning": "scripts/ci_evidence/timing_history.py ingests raw phase records with original provenance, marks partial/failed totals as unknown/diagnostic, refuses false completion, keeps historical bindings immutable, and produces conservative group estimates. tests/test_237_timing_history.py covers overhead, partial unknowns, runner-class separation, group estimates, compact module hints and invalid provenance refusal. parallel_gate.py uses historical hints only for scheduling; the PASS verdict comes from fresh source/lock/inventory collection.",
+        "reasoning": "scripts/ci_evidence/timing_history.py ingests raw phase records with original provenance, preserves setup/call/teardown costs, marks partial totals as None (never zero), keeps historical bindings immutable, and produces conservative estimates. tests/test_237_timing_history.py verifies all phases/overhead, partial unknown totals, failed diagnostics, runner-class separation, conservative group costs, compact preservation, and that historical hints do not claim current measurements. parallel_gate.py uses only fresh source/lock/inventory to establish PASS, never historical timings.",
         "scenario": "US1-S9"
       },
       {
         "passed": true,
-        "reasoning": "docs/ci/activation-policy.md mandates a complete local full serial PASS before hosted submission. scripts/ci_evidence/qualification_pair.py::admit requires hash-bound local serial evidence, matching source identity, exit 0, fresh inventory binding, and that the local serial finished before native verification. tests/test_237_qualification_pair.py::test_local_serial_requires_actual_complete_frozen_source and the corruption controls refuse stale/changed-source evidence. first_invocation() requires a fresh nonce for any rerun and treats even a failed first attempt as spent.",
+        "reasoning": "docs/ci/activation-policy.md and docs/decisions.md D-068 require a frozen candidate to pass the complete local serial correctness preflight via record_serial.py before hosted submission, and block failed/missing/stale/changed-source evidence. qualification_pair.py::admit audits the local serial packet, observed exit, source identity and local inventory hash. tests/test_237_qualification_pair.py::test_local_serial_requires_actual_complete_frozen_source and test_real_local_proof... enforce these blocks. first_invocation() requires attempt==1 and a fresh nonce for any rerun, so failed intents remain spent and reruns need diagnosed fresh admission.",
         "scenario": "US1-S10"
       },
       {
         "passed": true,
-        "reasoning": ".github/workflows/pipeline-qualification.yml has one collect job feeding a serial job and an eight-job parallel matrix (max-parallel: 8, fail-fast: false) concurrently, followed by an aggregate job that downloads both arms. Both use the same checkout/lock/cold-cache and --profile hosted-8. scripts/ci_evidence/qualification_pair.py::compare verifies nine jobs, disjoint union, matching phase/skip/xfail outcomes, actual exits, timing and cost, and explicitly denies p95/warm-cache/delivery-cohort claims. tests/test_237_hosted_profiles.py and tests/test_237_qualification_pair.py exercise the eight-worker runtime and workflow structure. The gate PASS.",
+        "reasoning": ".github/workflows/pipeline-qualification.yml defines collect, serial and parallel (max-parallel: 8 matrix) jobs that both depend only on collect, not on each other, followed by aggregate. The parallel workers use --profile hosted-8 and fresh collection. qualification_pair.py::compare checks one serial and eight parallel jobs, disjoint exhaustive union, matching phase/skip/xfail outcomes, actual exits, timing overlap, matching images, and total cost; it marks performance INCONCLUSIVE when billing/overlap is unavailable and never makes a p95/warm-cache/delivery-cohort claim. tests/test_237_hosted_profiles.py::test_full_hosted_runtime_audits_all_eight_and_static_skip and tests/test_237_qualification_pair.py::test_branch_workflow_has_one_concurrent_pair... exercise this.",
         "scenario": "US1-S11"
       }
     ],
@@ -96,31 +96,31 @@
   "output_check": {
     "abridgement": {
       "limit_bytes": 785919,
-      "total_bytes": 521677
+      "total_bytes": 522683
     },
     "artifacts_present": null,
     "complete_input": {
       "binding": {
         "base_ref": "f71b78f426ee2f751e45cf9e36ba6b587ba2a81f",
         "feature": "237-combined-pipeline-verification",
-        "producing_invocation": "01a116fb-5f3f-7829-9895-1d6a09afe6b6:us1:debugger:launch:1",
-        "run_id": "01a116fb-5f3f-7829-9895-1d6a09afe6b6",
-        "scoring_invocation": "01a116fb-5f3f-7829-9895-1d6a09afe6b6:us1:judge:score:1",
+        "producing_invocation": "01a11739-cb73-7e48-83de-fa4e6ca8c4f2:us1:debugger:launch:1",
+        "run_id": "01a11739-cb73-7e48-83de-fa4e6ca8c4f2",
+        "scoring_invocation": "01a11739-cb73-7e48-83de-fa4e6ca8c4f2:us1:judge:score:1",
         "story": "US1",
         "target_repo": "/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean",
-        "workflow_id": "epic-237-judge-transport-recovery-20261007-01",
+        "workflow_id": "epic-237-hosted-environment-recovery-20261007-01",
         "write_scope": "worktree"
       },
-      "candidate_sha256": "d7cef5a3dd8ed941a9ad36c132b7b7100ff0c41da471bb2cb464fd94b4a1476e",
-      "criteria_sha256": "b6a06e0e501934840669f9285246ab7efbc8deb340a3625300fe0adf2bf31b0c",
+      "candidate_sha256": "2b3d6bedc47471ebec1dbf16501c631887ec593483d6d692e47caf933b8bd035",
+      "criteria_sha256": "4f81111dea67246c57bf9c3283fade5b818c50c37d90c535a738446656afc7ac",
       "gate_bytes": 513,
-      "gates_sha256": "c419a22480a85126160dd2814aec72b1e27a33ab7e7c8db8e00bfd74596108dc",
-      "grant_digest": "063869937971c33f6e3f255a892ace0b44128d98eb1a8d372a3ecfa9de6259ab",
-      "output_bytes": 521677,
-      "provider_input_bytes": 535787,
+      "gates_sha256": "6659e3441ae5bf5cd197a749d68e03fa8e959b495a33ecad62385dcfe9174076",
+      "grant_digest": "19f87e121e11fc044d1474b8a0aaf9bde0510b3eee6f8dbf20dfe34f7a591d51",
+      "output_bytes": 522683,
+      "provider_input_bytes": 536793,
       "provider_receipt": "0adbde8082ca889d72cc056260512ec51abb8573d90cd8af3738d7bd77009e6c",
-      "review_bytes": 522190,
-      "tested_revision": "94cc600e177f42dd7e59eca218bde7e4ec0c070e"
+      "review_bytes": 523196,
+      "tested_revision": "06f02beaff51074d6a158f59151db90fb16b2cc8"
     },
     "expected_artifacts": [],
     "has_diff": true,
@@ -130,9 +130,9 @@
     "write_scope": "worktree"
   },
   "persona": "debugger",
-  "provenance": "{\"complete_input\": {\"digest\": \"063869937971c33f6e3f255a892ace0b44128d98eb1a8d372a3ecfa9de6259ab\", \"grant\": {\"base_ref\": \"f71b78f426ee2f751e45cf9e36ba6b587ba2a81f\", \"expires_at\": 1791473309, \"feature\": \"237-combined-pipeline-verification\", \"model_alias\": \"ollama-cloud/kimi-k2.7-code\", \"output_bytes\": 524288, \"producing_allowance\": \"518e62223f5598819ce630b0df48c58375cdd8dfae0f7a79ae7f216bd122c52d\", \"producing_slot\": 1, \"provider_input_bytes\": 800000, \"provider_receipt\": \"0adbde8082ca889d72cc056260512ec51abb8573d90cd8af3738d7bd77009e6c\", \"proxy_sha256\": \"f07d805b534ea80743fd35994d2390828984815ab05be11f2d15d50cfef46214\", \"review_bytes\": 786432, \"scope_sha256\": \"d63516bc98983230cc2f6dff6e9c746d0b15e70026f924131114fdef35c11f83\", \"story\": \"US1\", \"target_repo\": \"/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean\", \"trio_sha256\": \"d2d7ae7b901760c53d5525040687446ec23c984ccca31cc4a406bbc64e1072ef\", \"worker_revision\": \"d511a60b8312bd5c3feabef7aa4ed6caff4d19a2\", \"workflow_id\": \"epic-237-judge-transport-recovery-20261007-01\"}, \"source_path\": \"/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-09/complete-input-grant.json\"}, \"independent_invocation\": \"01a116fb-5f3f-7829-9895-1d6a09afe6b6:us1:judge:score:1\", \"judge_outcome\": \"PASS\", \"receipt\": {\"binding\": {\"base_ref\": \"f71b78f426ee2f751e45cf9e36ba6b587ba2a81f\", \"feature\": \"237-combined-pipeline-verification\", \"producing_invocation\": \"01a116fb-5f3f-7829-9895-1d6a09afe6b6:us1:debugger:launch:1\", \"run_id\": \"01a116fb-5f3f-7829-9895-1d6a09afe6b6\", \"scoring_invocation\": \"01a116fb-5f3f-7829-9895-1d6a09afe6b6:us1:judge:score:1\", \"story\": \"US1\", \"target_repo\": \"/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean\", \"workflow_id\": \"epic-237-judge-transport-recovery-20261007-01\", \"write_scope\": \"worktree\"}, \"candidate_sha256\": \"d7cef5a3dd8ed941a9ad36c132b7b7100ff0c41da471bb2cb464fd94b4a1476e\", \"criteria_sha256\": \"b6a06e0e501934840669f9285246ab7efbc8deb340a3625300fe0adf2bf31b0c\", \"gate_bytes\": 513, \"gates_sha256\": \"c419a22480a85126160dd2814aec72b1e27a33ab7e7c8db8e00bfd74596108dc\", \"grant_digest\": \"063869937971c33f6e3f255a892ace0b44128d98eb1a8d372a3ecfa9de6259ab\", \"output_bytes\": 521677, \"provider_input_bytes\": 535787, \"provider_receipt\": \"0adbde8082ca889d72cc056260512ec51abb8573d90cd8af3738d7bd77009e6c\", \"review_bytes\": 522190, \"tested_revision\": \"94cc600e177f42dd7e59eca218bde7e4ec0c070e\"}}",
+  "provenance": "{\"complete_input\": {\"digest\": \"19f87e121e11fc044d1474b8a0aaf9bde0510b3eee6f8dbf20dfe34f7a591d51\", \"grant\": {\"base_ref\": \"f71b78f426ee2f751e45cf9e36ba6b587ba2a81f\", \"expires_at\": 1791477365, \"feature\": \"237-combined-pipeline-verification\", \"model_alias\": \"ollama-cloud/kimi-k2.7-code\", \"output_bytes\": 524288, \"producing_allowance\": \"7bb65bc44f38ed6ab46bbab371fc312e6d3ddf15af5dc3e38a536ca4da02315a\", \"producing_slot\": 1, \"provider_input_bytes\": 800000, \"provider_receipt\": \"0adbde8082ca889d72cc056260512ec51abb8573d90cd8af3738d7bd77009e6c\", \"proxy_sha256\": \"f07d805b534ea80743fd35994d2390828984815ab05be11f2d15d50cfef46214\", \"review_bytes\": 786432, \"scope_sha256\": \"d63516bc98983230cc2f6dff6e9c746d0b15e70026f924131114fdef35c11f83\", \"story\": \"US1\", \"target_repo\": \"/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean\", \"trio_sha256\": \"d2d7ae7b901760c53d5525040687446ec23c984ccca31cc4a406bbc64e1072ef\", \"worker_revision\": \"d511a60b8312bd5c3feabef7aa4ed6caff4d19a2\", \"workflow_id\": \"epic-237-hosted-environment-recovery-20261007-01\"}, \"source_path\": \"/home/admin/ergane-ops/0.7/pipeline-recovery-review-20261003/237-consolidated-recovery-20261006/delegated-recovery-10/complete-input-grant.json\"}, \"independent_invocation\": \"01a11739-cb73-7e48-83de-fa4e6ca8c4f2:us1:judge:score:1\", \"judge_outcome\": \"PASS\", \"receipt\": {\"binding\": {\"base_ref\": \"f71b78f426ee2f751e45cf9e36ba6b587ba2a81f\", \"feature\": \"237-combined-pipeline-verification\", \"producing_invocation\": \"01a11739-cb73-7e48-83de-fa4e6ca8c4f2:us1:debugger:launch:1\", \"run_id\": \"01a11739-cb73-7e48-83de-fa4e6ca8c4f2\", \"scoring_invocation\": \"01a11739-cb73-7e48-83de-fa4e6ca8c4f2:us1:judge:score:1\", \"story\": \"US1\", \"target_repo\": \"/home/admin/ergane-ops/0.7/targets/ergane-buildout-230-clean\", \"workflow_id\": \"epic-237-hosted-environment-recovery-20261007-01\", \"write_scope\": \"worktree\"}, \"candidate_sha256\": \"2b3d6bedc47471ebec1dbf16501c631887ec593483d6d692e47caf933b8bd035\", \"criteria_sha256\": \"4f81111dea67246c57bf9c3283fade5b818c50c37d90c535a738446656afc7ac\", \"gate_bytes\": 513, \"gates_sha256\": \"6659e3441ae5bf5cd197a749d68e03fa8e959b495a33ecad62385dcfe9174076\", \"grant_digest\": \"19f87e121e11fc044d1474b8a0aaf9bde0510b3eee6f8dbf20dfe34f7a591d51\", \"output_bytes\": 522683, \"provider_input_bytes\": 536793, \"provider_receipt\": \"0adbde8082ca889d72cc056260512ec51abb8573d90cd8af3738d7bd77009e6c\", \"review_bytes\": 523196, \"tested_revision\": \"06f02beaff51074d6a158f59151db90fb16b2cc8\"}}",
   "route": "subscription",
   "spec_ref": "237-combined-pipeline-verification:US1",
-  "started_at": "2026-10-07T15:31:23Z",
+  "started_at": "2026-10-07T18:23:01Z",
   "verdict": "PASS"
 }
