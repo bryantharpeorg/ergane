@@ -1,0 +1,267 @@
+# Qualification only; no live protection, merge or release authority.
+name: pipeline-qualification
+run-name: qualification-${{ inputs.admission_id || github.sha }}
+'on':
+  push:
+    branches:
+    - qualification/237-combined-pipeline-verification
+  workflow_dispatch:
+    inputs:
+      admission_ref:
+        description: Immutable separately reviewed prerequisite commit
+        required: true
+        type: string
+      admission_id:
+        description: Fresh ledger intent nonce; failed intents remain spent
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: 237-qualification
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      UV_CACHE_DIR: ${{ runner.temp }}/237-cold-${{ github.run_id }}-${{ github.job }}-${{ matrix.partition }}
+    steps:
+    - id: checkout
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: false
+    - run: uv sync --locked
+    - id: prerequisites
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ inputs.admission_ref || 'qualification-evidence/237-combined-pipeline-verification' }}
+        path: .cache/qualification/prerequisites
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Bind the complete API history and prerequisites
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: 'set -euo pipefail
+
+        gh api --paginate --slurp ''repos/${{ github.repository }}/actions/workflows/pipeline-qualification.yml/runs?head_sha=${{
+        github.sha }}&per_page=100'' > .cache/qualification/runs.json
+
+        uv run python -m scripts.ci_evidence.qualification_pair admit --repo . --prerequisites .cache/qualification/prerequisites
+        --branch ''${{ github.ref_name }}'' --runs .cache/qualification/runs.json --run-id ''${{ github.run_id }}'' --attempt
+        ''${{ github.run_attempt }}'' --admission-id ''${{ inputs.admission_id || github.sha }}'' --output .cache/qualification/admitted.json
+
+        '
+    - id: plan
+      run: 'uv run python -m scripts.ci_evidence.prepare_activation full-plan --repo . --checkout-sha ''${{ github.sha }}''
+        --source-head ''${{ github.sha }}'' --event-sha ''${{ github.sha }}'' --event-name qualification --event-file ''${{
+        github.event_path }}'' --workflow pipeline-qualification --run-id ''${{ github.run_id }}'' --run-attempt ''${{ github.run_attempt
+        }}'' --profile hosted-8 --output .cache/qualification/collection
+
+        echo "matrix=$(jq -c ''.execution_profile.matrix'' .cache/qualification/collection/plan.json)" >> "$GITHUB_OUTPUT"
+
+        '
+    - id: upload
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: qualification-collection-${{ github.run_id }}-${{ github.run_attempt }}
+        # Retain hidden evidence, but never package a checkout's Git metadata.
+        path: |
+          .cache/qualification
+          !.cache/qualification/**/.git
+          !.cache/qualification/**/.git/**
+        include-hidden-files: true
+        if-no-files-found: error
+        retention-days: 14
+    if: github.ref == 'refs/heads/qualification/237-combined-pipeline-verification'
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+  serial:
+    runs-on: ubuntu-latest
+    # Admitted serial-only watchdog; parallel/native deadlines are unchanged.
+    timeout-minutes: 96
+    env:
+      UV_CACHE_DIR: ${{ runner.temp }}/237-cold-${{ github.run_id }}-${{ github.job }}-${{ matrix.partition }}
+    steps:
+    - id: checkout
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: false
+    - run: uv sync --locked
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: qualification-collection-${{ github.run_id }}-${{ github.run_attempt }}
+        path: .cache/qualification
+    - id: environment
+      run: uv run python -m scripts.ci_evidence.qualification_pair snapshot --repo . --admitted .cache/qualification/admitted.json --namespace '${{ github.run_id }}-${{
+        github.run_attempt }}-serial' --output .cache/qualification/serial-environment.json
+    - id: record
+      env:
+        ERGANE_PARALLEL_EXECUTOR: qualification-serial
+      run: 'set +e
+
+        source_digest=$(jq -r ''.source.sha256'' .cache/qualification/serial-environment.json)
+
+        uv run python scripts/ci_evidence/record_serial.py --record-dir .cache/qualification/serial --repo ''${{ github.repository
+        }}'' --checkout-sha ''${{ github.sha }}'' --source-head ''${{ github.sha }}'' --event-sha ''${{ github.sha }}'' --workflow
+        pipeline-qualification --run-id ''${{ github.run_id }}'' --attempt ''${{ github.run_attempt }}'' --job-id serial --runner
+        ''${{ runner.name }}'' --dependency-lock uv.lock --run-input "source_sha256=$source_digest" --timeout-seconds 5400
+        -- -q
+
+        observed_exit=$?
+
+        uv run python -m scripts.ci_evidence.qualification_pair finish --repo . --before .cache/qualification/serial-environment.json
+        --record .cache/qualification/serial --exit-code "$observed_exit"
+
+        finish_exit=$?
+
+        if [ "$finish_exit" -ne 0 ]; then exit "$finish_exit"; fi
+
+        exit "$observed_exit"
+
+        '
+    - id: upload
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: qualification-serial-${{ github.run_id }}-${{ github.run_attempt }}
+        path: '.cache/qualification/serial
+
+          .cache/qualification/serial-environment.json'
+        include-hidden-files: true
+        if-no-files-found: error
+        retention-days: 14
+    needs:
+    - collect
+    name: serial
+  parallel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 61
+    env:
+      UV_CACHE_DIR: ${{ runner.temp }}/237-cold-${{ github.run_id }}-${{ github.job }}-${{ matrix.partition }}
+    steps:
+    - id: checkout
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: false
+    - run: uv sync --locked
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: qualification-collection-${{ github.run_id }}-${{ github.run_attempt }}
+        path: .cache/qualification
+    - id: environment
+      run: uv run python -m scripts.ci_evidence.qualification_pair snapshot --repo . --admitted .cache/qualification/admitted.json --namespace '${{ github.run_id }}-${{
+        github.run_attempt }}-parallel-${{ matrix.partition }}' --output .cache/qualification/environment-${{ matrix.partition
+        }}.json
+    - id: record
+      run: uv run python -m scripts.ci_evidence.prepare_activation worker --plan .cache/qualification/collection/plan.json
+        --partition-index '${{ matrix.partition }}' --repo . --checkout-sha '${{ github.sha }}' --source-head '${{ github.sha
+        }}' --event-sha '${{ github.sha }}' --workflow pipeline-qualification --run-id '${{ github.run_id }}' --run-attempt
+        '${{ github.run_attempt }}' --job-id worker-${{ matrix.partition }} --runner '${{ runner.name }}' --timeout-seconds
+        3300 --profile hosted-8 --output .cache/qualification/worker-${{ matrix.partition }}
+    - if: always()
+      run: 'mkdir -p .cache/qualification/worker-${{ matrix.partition }}
+
+        cp .cache/qualification/environment-${{ matrix.partition }}.json .cache/qualification/worker-${{ matrix.partition
+        }}/environment.json'
+    - id: upload
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: qualification-worker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}
+        path: .cache/qualification/worker-${{ matrix.partition }}
+        include-hidden-files: true
+        if-no-files-found: error
+        retention-days: 14
+    needs:
+    - collect
+    name: parallel-${{ matrix.partition }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        partition: ${{ fromJSON(needs.collect.outputs.matrix) }}
+  aggregate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      UV_CACHE_DIR: ${{ runner.temp }}/237-cold-${{ github.run_id }}-${{ github.job }}-${{ matrix.partition }}
+    steps:
+    - id: checkout
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: false
+    - run: uv sync --locked
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: qualification-collection-${{ github.run_id }}-${{ github.run_attempt }}
+        path: .cache/qualification
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: qualification-serial-${{ github.run_id }}-${{ github.run_attempt }}
+        path: .cache/qualification
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        pattern: qualification-worker-${{ github.run_id }}-${{ github.run_attempt }}-*
+        path: .cache/qualification/download
+        merge-multiple: false
+    - name: Download independent job conclusions and retain failed dependency facts
+      if: always()
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: 'set -euo pipefail
+
+        mkdir -p .cache/qualification
+
+        gh api ''repos/${{ github.repository }}/actions/runs/${{ github.run_id }}'' > .cache/qualification/github-run.json
+
+        gh api --paginate --slurp ''repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt
+        }}/jobs?per_page=100'' > .cache/qualification/github-job-pages.json
+
+        jq ''{total_count: .[0].total_count, jobs: [.[].jobs[]]}'' .cache/qualification/github-job-pages.json > .cache/qualification/github-jobs.json
+
+        '
+    - id: compare
+      if: always()
+      run: "set -euo pipefail\ntest '${{ needs.collect.result }}' = success\ntest '${{ needs.serial.result }}' = success\n\
+        test '${{ needs.parallel.result }}' = success\nfor partition in $(jq -r '.execution_profile.matrix[]' .cache/qualification/collection/plan.json);\
+        \ do\n  mv \".cache/qualification/download/qualification-worker-${{ github.run_id }}-${{ github.run_attempt }}-${partition}\"\
+        \ \".cache/qualification/worker-${partition}\"\ndone\nuv run python -m scripts.ci_evidence.qualification_pair compare\
+        \ --repo . --work .cache/qualification --run .cache/qualification/github-run.json --jobs .cache/qualification/github-jobs.json\
+        \ --output .cache/qualification/comparison.json\n"
+    - id: upload
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: qualification-comparison-${{ github.run_id }}-${{ github.run_attempt }}
+        # Downloaded prerequisite checkouts obey the same boundary as collection.
+        path: |
+          .cache/qualification
+          !.cache/qualification/**/.git
+          !.cache/qualification/**/.git/**
+        include-hidden-files: true
+        if-no-files-found: error
+        retention-days: 14
+    needs:
+    - collect
+    - serial
+    - parallel
+    if: always()

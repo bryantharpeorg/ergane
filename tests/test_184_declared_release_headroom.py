@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from pathlib import Path
+import subprocess
 
 from factory.verify.factory_yaml import (
     MANIFEST_NAME,
@@ -76,7 +77,16 @@ def test_the_active_manifest_declares_release_headroom() -> None:
     root = _repository_root()
     config = load_factory_config(root / MANIFEST_NAME)
 
-    assert config.gates["test"] == "uv run pytest -q"
+    # FR-003 of 237 supersedes the active serial command, preserving its
+    # historical declaration and every existing deadline/scheduling assertion.
+    historical = subprocess.check_output([
+        "git", "show", "0662a44e82760b81196c4e90d4cd3514a4dd7964:ergane.yaml"
+    ], cwd=root, text=True)
+    from factory.verify.factory_yaml import parse_factory_config
+    assert parse_factory_config(historical).gates["test"] == "uv run pytest -q"
+    assert config.gates["test"] == (
+        "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400"
+    )
     assert config.timeouts["test"] == 2700
 
     loop_config, _, _ = load_loop_config(root)

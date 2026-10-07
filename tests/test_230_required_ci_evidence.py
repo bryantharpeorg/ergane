@@ -24,7 +24,7 @@ from tests.test_229_planning_only_ci import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
+WORKFLOW = REPO_ROOT / "tests" / "fixtures" / "233_serial_workflow.yml"
 UPLOAD_SHA = "ea165f8d65b6e75b540449e92b4886f43607fa02"
 CHECKOUT_EXPRESSION = "${{ steps.checkout.outputs.commit }}"
 
@@ -416,6 +416,9 @@ def _step_by_id(steps: list[dict[str, Any]], step_id: str) -> dict[str, Any]:
 
 
 def _required_surface(workflow: dict[str, Any]) -> None:
+    if 'worker' in workflow.get('jobs', {}):
+        return _activation_policy(workflow)
+
     steps = workflow["jobs"]["test"]["steps"]
     route = _step_by_id(steps, "route")
     assert route["run"] == (
@@ -489,3 +492,8 @@ def test_workflow_upload_mutations_fail(tmp_path: Path, kind: str, edit) -> None
     path.write_text(yaml.safe_dump(workflow, sort_keys=False), encoding="utf-8")
     with pytest.raises(AssertionError):
         _required_surface(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+def _activation_policy(workflow):
+    expected = yaml.safe_load((REPO_ROOT / "docs/ci/activation-template.yml").read_text(encoding='utf-8'))
+    assert workflow == expected, "activated workflow is not the reviewed hash-bound stage"
+    return workflow

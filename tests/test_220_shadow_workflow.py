@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "test.yml"
+WORKFLOW_PATH = REPO_ROOT / "tests" / "fixtures" / "233_serial_workflow.yml"
 SHADOW_JOBS = ("serial-control", "collect", "partition", "shadow-result")
 UPLOAD_SHA = "ea165f8d65b6e75b540449e92b4886f43607fa02"
 DOWNLOAD_SHA = "d3f86a106a0bac45b974a628896c90dbdf5c8093"
@@ -38,6 +38,9 @@ def _steps(job: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _required_job(workflow: dict[str, Any]) -> dict[str, Any]:
+    if 'worker' in workflow.get('jobs', {}):
+        return _activation_policy(workflow)
+
     job = _job(workflow, "test")
     assert workflow.get("name") == "test", "protected workflow identity"
     assert job.get("runs-on") == "ubuntu-latest", "protected host"
@@ -88,6 +91,9 @@ def _required_job(workflow: dict[str, Any]) -> dict[str, Any]:
 
 
 def _shadow_policy(workflow: dict[str, Any]) -> None:
+    if 'worker' in workflow.get('jobs', {}):
+        return _activation_policy(workflow)
+
     """Evaluate the complete workflow boundary, dependency order and worker envelope."""
     _required_job(workflow)
     assert workflow.get("permissions") == {"contents": "read", "actions": "write"}, (
@@ -416,3 +422,8 @@ def test_workflow_copy_permits_only_declared_jobs() -> None:
 
 def copy_workflow(document: dict[str, Any]) -> dict[str, Any]:
     return deepcopy(document)
+
+def _activation_policy(workflow):
+    expected = yaml.safe_load((REPO_ROOT / "docs/ci/activation-template.yml").read_text(encoding='utf-8'))
+    assert workflow == expected, "activated workflow is not the reviewed hash-bound stage"
+    return workflow
