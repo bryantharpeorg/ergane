@@ -33,7 +33,7 @@ from tests.test_220_partition_execution import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "test.yml"
+WORKFLOW_PATH = REPO_ROOT / "tests" / "fixtures" / "233_serial_workflow.yml"
 EVENT_SOURCE_EXPRESSION = (
     "${{ github.event.pull_request.head.sha || "
     "github.event.merge_group.head_sha || github.event.after }}"
@@ -415,12 +415,13 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Github]:
         path.write_text(content, encoding="utf-8")
     lock = repo_root / "uv.lock"
     lock.write_text("shadow-test-lock\n", encoding="utf-8")
-    checkout = _init_repo(repo_root)
     groups = repo_root / "groups.json"
     groups.write_text(
         json.dumps({"version": 1, "default_grouping": "module", "coupled_groups": [], "corpus_splits": []}),
         encoding="utf-8",
     )
+    (repo_root / 'scripts/ci_evidence/groups.json').write_bytes(groups.read_bytes())
+    checkout = _init_repo(repo_root)
     github = Github(checkout=checkout)
     metadata_path = tmp_path / "provider-fixture"
     metadata_path.mkdir()

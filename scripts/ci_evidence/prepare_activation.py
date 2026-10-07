@@ -12,6 +12,7 @@ from typing import Any, Sequence
 from scripts.ci_evidence import partition
 from scripts.ci_evidence import run_partition
 from scripts.ci_evidence import test_lanes
+from scripts.ci_evidence import execution_profiles, timing_history
 PROPOSAL_SCHEMA = 'ergane.ci-evidence.activation-proposal/1'
 EVENT_SCHEMA = 'ergane.ci-evidence.selection-event/1'
 WORKER_SCHEMA = 'ergane.ci-evidence.221-worker-result/1'
@@ -30,6 +31,30 @@ CHECKOUT_SHA = 'b3ca2f5e1b5f1e77b2b0fa2c26a6d7c3b4a3a25b'
 
 class ActivationError(Exception):
     pass
+
+
+def _profile(args, plan=None):
+    """Missing profile is the immutable four-worker historical fixture policy."""
+    name = getattr(args, 'profile', None)
+    try:
+        if name is None:
+            if plan is not None and ('execution_profile' in plan or plan.get('workers') != 4):
+                raise ValueError('legacy four-worker fixture received a foreign profile')
+            return None
+        allocation = execution_profiles.profile(name)
+        if name != execution_profiles.HOSTED:
+            raise ValueError('hosted runtime requires the hosted profile')
+        if plan is not None:
+            execution_profiles.validate(plan.get('execution_profile'), plan.get('workers'), expected=name)
+        return allocation
+    except ValueError as error:
+        raise ActivationError(str(error)) from error
+
+
+def _inputs(args, repo):
+    path = Path(args.output).resolve().parent / 'inputs' if getattr(args, 'profile', None) else repo
+    path.mkdir(parents=True, exist_ok=True)
+    return path
 
 def _sha256_bytes(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
@@ -88,7 +113,7 @@ def _patch(source: bytes, target: bytes, filename: str) -> bytes:
 
 def _active_policy_owner(marker: str, policy_path: Path) -> str:
     if policy_path.name == 'test_229_planning_only_ci.py':
-        return marker + "\n    document = yaml.safe_load(WORKFLOW.read_text(encoding='utf-8'))\n    if 'worker' in document['jobs']:\n        return _activation_policy(document)\n"
+        return marker + "\n    document = yaml.safe_load((REPO_ROOT / '.github/workflows/test.yml').read_text(encoding='utf-8'))\n    if 'worker' in document['jobs']:\n        return _activation_policy(document)\n"
     return marker + "\n    if 'worker' in workflow.get('jobs', {}):\n        return _activation_policy(workflow)\n"
 POLICY_HELPER = 'def _activation_policy(workflow):\n    expected = yaml.safe_load((REPO_ROOT / "docs/ci/activation-template.yml").read_text(encoding=\'utf-8\'))\n    assert workflow == expected, "activated workflow is not the reviewed hash-bound stage"\n    return workflow\n'
 
@@ -122,6 +147,8 @@ def prepare(repo_root: Path, correctness_path: Path, output_dir: Path) -> Path:
     if not forward or not rollback:
         raise ActivationError('a nonempty hash-bound activation patch is required')
     manifest = {'schema': PROPOSAL_SCHEMA, 'activation_patch': {'path': 'forward.patch', 'sha256': _sha256_bytes(forward)}, 'rollback_patch': {'path': 'rollback.patch', 'sha256': _sha256_bytes(rollback)}, 'policy_patches': {'forward': {path: _sha256_bytes(value) for path, value in policy_forward.items()}, 'rollback': {path: _sha256_bytes(value) for path, value in policy_rollback.items()}}, 'candidate': {'template': {'path': 'docs/ci/activation-template.yml', 'sha256': _sha256_bytes(template_bytes)}, 'policy_document': {'path': 'docs/ci/activation-policy.md', 'sha256': _sha256_bytes(policy_document_bytes)}, 'selector': {'path': 'scripts/ci_evidence/test-lanes.json', 'sha256': policy_hash}}, 'policy_owners': {policy_path.as_posix(): _sha256_bytes((repo_root / policy_path).read_bytes()) for policy_path in POLICY_OWNER_PATHS}, 'baseline': {'workflow_sha256': workflow_hash, 'policy_sha256': policy_hash}, 'approval': proposal['approval'], 'correctness': proposal['correctness'], 'plausibility': proposal['plausibility'], 'authority': {'automatic_application': False, 'execution_authorized': False, 'live_file_edited': False, 'live_rule_edited': False, 'pilot_authorized': False}}
+    if b'# verification-contract: full-parallel-237' in template_bytes:
+        manifest['candidate']['verification_contract'] = 'full-parallel-237'
     if output_dir.exists():
         prior = _read_json(output_dir / 'review-packet.json', 'prior review packet')
         if prior != manifest:
@@ -152,7 +179,7 @@ def _required_envelope(inventory_document: dict[str, Any], selection: dict[str, 
         selected.update((node['nodeid'] for node in inventory_document['nodes'] if node.get('family') in set(selection.get('selected_families', []))))
     return selected
 
-def validate_envelope(inventory_document: dict[str, Any], selection: dict[str, Any], event_name: str | None=None) -> list[str]:
+def validate_envelope(inventory_document: dict[str, Any], selection: dict[str, Any], event_name: str | None=None, *, full=False) -> list[str]:
     if selection.get('schema') != test_lanes.SELECTION_SCHEMA:
         raise ActivationError('policy-bound selection packet is foreign')
     if inventory_document.get('schema') != test_lanes.INVENTORY_SCHEMA:
@@ -163,7 +190,9 @@ def validate_envelope(inventory_document: dict[str, Any], selection: dict[str, A
         raise ActivationError('selection and tested identities are malformed')
     if any((not isinstance(value.get(key), str) or not value[key] for value in (selection_candidate, inventory_candidate) for key in ('commit', 'tree'))):
         raise ActivationError('selection and tested identities are malformed')
-    if event_name != 'merge_group' and selection_candidate['commit'] == inventory_candidate['commit']:
+    if full and (selection.get('run_all_extended') is not True or selection.get('identity_verified') is not False):
+        raise ActivationError('complete route cannot use a reduced selection')
+    if not full and event_name != 'merge_group' and selection_candidate['commit'] == inventory_candidate['commit']:
         raise ActivationError('PR source and tested checkout are not separately bound')
     if selection.get('policy_digest') != inventory_document.get('policy_digest'):
         raise ActivationError('policy-bound inventory policy digest is foreign')
@@ -215,6 +244,7 @@ def _event_identity(args: argparse.Namespace) -> tuple[str, str]:
     return (base, head)
 
 def _plan(args: argparse.Namespace) -> dict[str, Any]:
+    allocation = _profile(args)
     selection_repository = Path(args.source_repo).resolve()
     selection = _read_json(args.selection, 'accepted selection')
     selection_candidate = selection.get('candidate')
@@ -240,7 +270,7 @@ def _plan(args: argparse.Namespace) -> dict[str, Any]:
         ancestry = subprocess.run(['git', '-C', str(checkout_repository), 'merge-base', '--is-ancestor', str(selection.get('head')), tested_identity['commit']], capture_output=True, check=False)
         if ancestry.returncode != 0:
             raise ActivationError('non-PR tested checkout is not a descendant of source head')
-    lane_inventory = test_lanes.inventory(checkout_repository, checkout_repository / 'activation-inventory.json')
+    lane_inventory = test_lanes.inventory(checkout_repository, _inputs(args, checkout_repository) / 'activation-inventory.json')
     if selection.get('policy_digest') != lane_inventory['policy_digest']:
         raise ActivationError('selection policy digest differs from tested checkout')
     policy_digest = lane_inventory['policy_digest']
@@ -254,21 +284,40 @@ def _plan(args: argparse.Namespace) -> dict[str, Any]:
     full_ids = {node['nodeid'] for node in lane_inventory['nodes']}
     if partition_deselected != full_ids - set(selected):
         raise ActivationError('partition collection lost the accepted lane complement')
+    return _seal_plan(args, checkout_repository, partition_inventory, lane_inventory, selection)
+
+def _seal_plan(args, checkout_repository, partition_inventory, lane_inventory, selection, *, full=False):
+    allocation = _profile(args)
+    policy_digest = lane_inventory['policy_digest']
+    pytest_args = tuple(partition_inventory['args'])
+    inputs = _inputs(args, checkout_repository)
+    _write_json(inputs / 'activation-inventory.json', lane_inventory)
     lock_path = checkout_repository / 'uv.lock'
-    timing_records = {'schema_version': 1, 'binding': {'checkout_sha': args.checkout_sha, 'dependency_lock_sha256': _sha256_file(lock_path), **partition_inventory['binding']}, 'durations': {}}
-    timings_path = checkout_repository / 'activation-timings.json'
+    timing_records = timing_history.scheduling_record(timing_history.declared(checkout_repository), partition_inventory,
+        {'checkout_sha': args.checkout_sha, 'dependency_lock_sha256': _sha256_file(lock_path),
+         **partition_inventory['binding']}, runner_class='hosted')
+    timings_path = inputs / 'activation-timings.json'
     _write_json(timings_path, timing_records)
-    assignments_path = checkout_repository / 'activation-assignments.json'
-    _write_json(assignments_path, {'version': 1, 'default_grouping': 'module', 'coupled_groups': [], 'corpus_splits': []})
-    plan = partition.build_plan(inventory=partition_inventory, timings_path=timings_path, groups_path=checkout_repository / 'activation-assignments.json', workers=4, checkout_sha=args.checkout_sha, dependency_lock_path=lock_path)
-    errors = partition.validate_plan(plan=plan, inventory=partition_inventory, groups_path=checkout_repository / 'activation-assignments.json', checkout_sha=args.checkout_sha, dependency_lock_path=lock_path, timings_path=timings_path)
+    assignments_path = inputs / 'activation-assignments.json'
+    assignments_path.write_bytes((checkout_repository / 'scripts/ci_evidence/groups.json').read_bytes())
+    plan = partition.build_plan(inventory=partition_inventory, timings_path=timings_path,
+        groups_path=inputs / 'activation-assignments.json', workers=allocation['workers'] if allocation else 4,
+        profile=allocation['name'] if allocation else None, checkout_sha=args.checkout_sha, dependency_lock_path=lock_path)
+    errors = partition.validate_plan(plan=plan, inventory=partition_inventory, groups_path=inputs / 'activation-assignments.json', checkout_sha=args.checkout_sha, dependency_lock_path=lock_path, timings_path=timings_path)
     if errors:
         raise ActivationError('active plan refused: ' + '; '.join(errors))
     output_dir = Path(args.output).resolve()
     if output_dir.exists():
         raise ActivationError('plan output already exists')
     output_dir.mkdir(parents=True)
-    binding = {'schema': BINDING_SCHEMA, 'checkout_sha': args.checkout_sha, 'source_head': args.source_head, 'event_sha': args.event_sha, 'event_name': args.event_name, 'workflow': args.workflow, 'run_id': args.run_id, 'run_attempt': args.run_attempt, 'policy_sha256': policy_digest, 'selection_sha256': _sha256_file(Path(args.selection)), 'event_sha256': selection.get('event_sha256'), 'inventory_sha256': _sha256_file(checkout_repository / 'activation-inventory.json'), 'deselected_sha256': partition._sha256(sorted((node['nodeid'] for node in partition_inventory['deselected']))), 'pytest_args_sha256': _sha256_bytes(json.dumps(list(pytest_args), sort_keys=True).encode('utf-8'))}
+    binding = {'schema': BINDING_SCHEMA, 'checkout_sha': args.checkout_sha, 'source_head': args.source_head, 'event_sha': args.event_sha, 'event_name': args.event_name, 'workflow': args.workflow, 'run_id': args.run_id, 'run_attempt': args.run_attempt, 'policy_sha256': policy_digest, 'selection_sha256': _sha256_file(Path(args.selection)), 'event_sha256': selection.get('event_sha256'), 'inventory_sha256': _sha256_file(inputs / 'activation-inventory.json'), 'deselected_sha256': partition._sha256(sorted((node['nodeid'] for node in partition_inventory['deselected']))), 'pytest_args_sha256': _sha256_bytes(json.dumps(list(pytest_args), sort_keys=True).encode('utf-8'))}
+    if allocation:
+        from scripts.ci_evidence.parallel_gate import source_identity
+        binding['source'] = source_identity(checkout_repository)
+    if full:
+        binding['full'] = True
+    (output_dir / 'groups.json').write_bytes(assignments_path.read_bytes())
+    (output_dir / 'timings.json').write_bytes(timings_path.read_bytes())
     _write_json(output_dir / 'activation-binding.json', binding)
     _write_json(output_dir / 'inventory.json', lane_inventory)
     _write_json(output_dir / 'plan.json', plan)
@@ -277,13 +326,20 @@ def _plan(args: argparse.Namespace) -> dict[str, Any]:
 
 def _plan_and_assignment(args: argparse.Namespace) -> tuple[dict[str, Any], dict[str, Any], list[str], int]:
     plan = run_partition._load_plan(args.plan)
-    if plan.get('schema_version') != partition.SCHEMA_VERSION or plan.get('workers') != 4:
-        raise ActivationError('active plan must carry the four-worker schema')
+    _profile(args, plan)
+    if plan.get('schema_version') != partition.SCHEMA_VERSION:
+        raise ActivationError('active plan schema is foreign')
     binding = _read_json(Path(args.plan).resolve().parent / 'activation-binding.json', 'activation binding')
     if binding.get('schema') != BINDING_SCHEMA:
         raise ActivationError('activation binding is foreign')
     try:
-        partition.validate_plan(plan=plan['inventory'], inventory=plan['inventory'], groups_path=Path(args.repo) / 'activation-assignments.json', checkout_sha=args.checkout_sha, dependency_lock_path=args.repo / 'uv.lock', timings_path=args.repo / 'activation-timings.json')
+        collection_root = Path(args.plan).resolve().parent
+        fresh = partition.collect_inventory(Path(args.repo), tuple(plan['inventory']['args']))
+        errors = partition.validate_plan(plan=plan, inventory=fresh,
+            groups_path=collection_root / 'groups.json', checkout_sha=args.checkout_sha,
+            dependency_lock_path=Path(args.repo) / 'uv.lock', timings_path=collection_root / 'timings.json')
+        if errors:
+            raise ActivationError('; '.join(errors))
     except Exception as error:
         raise ActivationError(f'partition assignment is stale: {error}') from error
     partition_index = int(args.partition_index)
@@ -294,6 +350,29 @@ def _plan_and_assignment(args: argparse.Namespace) -> tuple[dict[str, Any], dict
     if len(set(assignment)) != len(assignment):
         raise ActivationError('the assigned active partition repeats a node id')
     return (plan, binding, assignment, partition_index)
+
+
+def _full_plan(args):
+    """Push and uncertain routes collect every test on the declared tested tree."""
+    allocation = _profile(args)
+    if allocation is None:
+        raise ActivationError('complete hosted planning requires an explicit profile')
+    repo = Path(args.repo).resolve()
+    if test_lanes.candidate_identity(repo)['commit'] != args.checkout_sha:
+        raise ActivationError('complete plan checkout drift')
+    inputs = Path(args.output).resolve().parent / 'full-inputs'
+    inputs.mkdir(parents=True, exist_ok=False)
+    lane_inventory = test_lanes.inventory(repo, inputs / 'inventory.json')
+    # Exercise the original selector's fail-closed channel without changing it.
+    args.selection = inputs / 'selection.json'
+    selection = test_lanes.select(repo, Path(args.event_file), '<unavailable>',
+        '<unavailable>', args.selection)
+    selected = validate_envelope(lane_inventory, selection, args.event_name, full=True)
+    fresh = partition.collect_inventory(repo, ('-q',))
+    if fresh['deselected'] or {e['nodeid'] for e in fresh['selected']} != set(selected):
+        raise ActivationError('complete route lost full inventory')
+    # The shared writer binds the independently collected lane document too.
+    return _seal_plan(args, repo, fresh, lane_inventory, selection, full=True)
 
 def _worker(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
@@ -310,10 +389,22 @@ def _worker(args: argparse.Namespace) -> int:
     command = [sys.executable, str(repo / 'scripts/ci_evidence/record_serial.py')]
     options = (('--record-dir', output / 'record'), ('--repo', repo), ('--checkout-sha', args.checkout_sha), ('--source-head', args.source_head), ('--event-sha', args.event_sha), ('--workflow', args.workflow), ('--run-id', args.run_id), ('--attempt', args.run_attempt), ('--job-id', args.job_id), ('--runner', args.runner), ('--dependency-lock', repo / 'uv.lock'), ('--run-input', f'partition={partition_index}'), ('--run-input', f'assignment_sha256={run_partition._canonical_sha256(assignment)}'), ('--timeout-seconds', args.timeout_seconds))
     command.extend((flag for pair in options for flag in (pair[0], str(pair[1]))))
+    if getattr(args, 'profile', None):
+        from scripts.ci_evidence.parallel_gate import source_identity
+        if source_identity(repo) != activation_binding['source']:
+            raise ActivationError('worker source differs from frozen collection')
+        command.extend(('--run-input', 'source_sha256='+activation_binding['source']['sha256']))
     command.extend(('--', *pytest_args))
-    process = subprocess.run(command, capture_output=True, text=True, check=False)
+    from scripts.ci_evidence.parallel_gate import run_owned
+    allocation = _profile(args, plan)
+    process = run_owned(command, repo, output, args.timeout_seconds,
+        [entry for entry in plan['inventory']['selected'] if entry['nodeid'] in set(assignment)],
+        cpus_per_vm=allocation['cpus_per_vm'] if allocation else 1)
+    if allocation:
+        _write_json(output / 'record/observed.json', {'exit_code': process.returncode,
+            'source_before': activation_binding['source'], 'source_after': source_identity(repo)})
     record_path = output / 'record/packet.json'
-    result = {'schema': WORKER_SCHEMA, 'partition_index': partition_index, 'assignment': assignment, 'identity': {'repository': str(repo), 'checkout_sha': args.checkout_sha, 'source_head': args.source_head, 'event_sha': args.event_sha, 'workflow': args.workflow, 'run_id': args.run_id, 'run_attempt': args.run_attempt, 'runner': args.runner, 'job_id': args.job_id}, 'process': {'observed_exit_code': process.returncode}, 'trusted_job_conclusion': 'success' if process.returncode == 0 else 'failure', 'evidence_sha256': {'record': _sha256_file(record_path) if record_path.is_file() else None, 'lane_results': _sha256_file(lane_results) if lane_results.is_file() else None, 'junit': _sha256_file(junit_path) if junit_path.is_file() else None}, 'terminal_state': 'missing', 'reasons': [process.stdout[-1000:] + process.stderr[-1000:]] if process.returncode else []}
+    result = {'schema': WORKER_SCHEMA, 'partition_index': partition_index, 'assignment': assignment, 'identity': {'repository': str(repo), 'checkout_sha': args.checkout_sha, 'source_head': args.source_head, 'event_sha': args.event_sha, 'workflow': args.workflow, 'run_id': args.run_id, 'run_attempt': args.run_attempt, 'runner': args.runner, 'job_id': args.job_id}, 'process': {'observed_exit_code': process.returncode, 'observed_pid': process.pid}, 'trusted_job_conclusion': 'success' if process.returncode == 0 else 'failure', 'evidence_sha256': {'record': _sha256_file(record_path) if record_path.is_file() else None, 'lane_results': _sha256_file(lane_results) if lane_results.is_file() else None, 'junit': _sha256_file(junit_path) if junit_path.is_file() else None}, 'terminal_state': 'missing', 'reasons': [process.stdout[-1000:] + process.stderr[-1000:]] if process.returncode else []}
     if record_path.is_file():
         try:
             packet = run_partition._load_packet(output / 'record')
@@ -354,6 +445,14 @@ def _validate_worker(plan: dict[str, Any], args: argparse.Namespace, worker_inde
                 if identity.get(key) != expected:
                     fail(f'identity disagrees on {key}')
         validation_args = types.SimpleNamespace(repository=identity.get('repository') if isinstance(identity, dict) else None, checkout_sha=activation_binding['checkout_sha'], source_head=activation_binding['source_head'], event_sha=activation_binding['event_sha'], workflow=activation_binding['workflow'], run_id=activation_binding['run_id'], attempt=str(activation_binding['run_attempt']), job_id=f'worker-{worker_index}', runner=identity.get('runner') if isinstance(identity, dict) else None, dependency_lock=Path(args.repo) / 'uv.lock', partition_index=partition_index, pytest_arg=['-o', 'addopts=', '-p', 'scripts.ci_evidence.test_lanes', '--test-lanes-results', str(lane_path), '--junitxml', str(worker_root / 'lane-junit.xml')])
+        ownership = _read_json(worker_root / 'ownership.json', 'worker ownership')
+        if (ownership['watcher_pid'] != result['process'].get('observed_pid')
+                or ownership['remaining'] or ownership['reason'] != 'completed'
+                or ownership['test_tmpdir_removed'] is not True or ownership['test_tmpdir_error']
+                or ownership['test_tmpdir'] != _read_json(worker_root / 'launch.json', 'worker launch')['test_tmpdir']
+                or len(ownership['cpus']) != (_profile(args, plan) or {'cpus_per_vm': 1})['cpus_per_vm']
+                or ownership['reader_path'] != str(Path(args.repo).resolve() / 'scripts/ci_evidence/parallel_gate.py')):
+            fail('independent ownership or resource evidence refused')
         packet = run_partition._load_packet(record_root)
         _, rows, _, _, _ = run_partition._events_binding(record_root, packet, label)
         run_partition._check_rows(rows)
@@ -390,27 +489,37 @@ def _validate_worker(plan: dict[str, Any], args: argparse.Namespace, worker_inde
             for phase in ('setup', 'call', 'teardown'):
                 raw = raw_by_node.get(nodeid, {}).get(phase)
                 lane = next((_phase for _phase in lane_results.get('phases', []) if _phase.get('nodeid') == nodeid and _phase.get('phase') == phase), None)
-                if raw is None or lane is None or raw.get('outcome') != lane.get('outcome') or (raw.get('wasxfail') != lane.get('wasxfail')):
+                if ((raw is None) != (lane is None) or
+                        (raw is not None and lane is not None and
+                         (raw.get('outcome') != lane.get('outcome') or raw.get('wasxfail') != lane.get('wasxfail')))):
                     fail(f'raw/lane disagreement for {nodeid}/{phase}')
     except (run_partition.Refusal, ActivationError, KeyError, OSError, TypeError, ValueError) as error:
         reasons.append(f'{label} record/lane evidence refused: {error}')
     return (result, reasons)
 
 def _aggregate(args: argparse.Namespace) -> dict[str, Any]:
-    if int(args.workers) != partition.MAX_WORKERS:
-        raise ActivationError('active aggregate must use exactly four workers')
+    allocation = _profile(args)
+    expected_workers = allocation['workers'] if allocation else 4
+    if type(args.workers) is not int or args.workers != expected_workers:
+        raise ActivationError('active aggregate must use exactly the declared profile workers')
     repo = Path(args.repo).resolve()
     plan_path = Path(args.plan).resolve()
     collection_root = plan_path.parent
     plan = run_partition._load_plan(plan_path)
+    _profile(args, plan)
     if plan.get('schema_version') != partition.SCHEMA_VERSION or plan.get('workers') != args.workers:
         raise ActivationError('active aggregate plan schema is foreign')
     binding = _read_json(collection_root / 'activation-binding.json', 'activation binding')
     work_root = Path(args.work_root).resolve()
     selection = _read_json(collection_root / 'selection.json', 'selection')
     lane_inventory = _read_json(collection_root / 'inventory.json', 'inventory')
-    selected = validate_envelope(lane_inventory, selection, binding.get('event_name'))
+    selected = validate_envelope(lane_inventory, selection, binding.get('event_name'), full=binding.get('full') is True)
     fresh_inventory = partition.collect_inventory(repo, tuple(plan['inventory']['args']))
+    errors = partition.validate_plan(plan=plan, inventory=fresh_inventory,
+        groups_path=collection_root / 'groups.json', checkout_sha=binding['checkout_sha'],
+        dependency_lock_path=repo / 'uv.lock', timings_path=collection_root / 'timings.json')
+    if errors:
+        raise ActivationError('aggregate plan refused: ' + '; '.join(errors))
     fresh_selected = {entry['nodeid'] for entry in fresh_inventory['selected']}
     fresh_deselected = {entry['nodeid'] for entry in fresh_inventory['deselected']}
     all_inventory_ids = {node['nodeid'] for node in lane_inventory['nodes']}
@@ -419,7 +528,7 @@ def _aggregate(args: argparse.Namespace) -> dict[str, Any]:
     if any((len(entry.get('nodeids', [])) == 0 for entry in plan['partitions'])):
         raise ActivationError('the active four-worker plan has an empty partition')
     if len(plan['partitions']) != args.workers or {entry.get('index', -1) for entry in plan['partitions']} != set(range(args.workers)):
-        raise ActivationError('active aggregate does not schedule all four workers')
+        raise ActivationError('active aggregate does not schedule all declared workers')
     assignments = {entry['index']: list(entry['nodeids']) for entry in plan['partitions']}
     planned_ids = {nodeid for assigned in assignments.values() for nodeid in assigned}
     if planned_ids != set(selected):
@@ -521,18 +630,41 @@ def _add_arguments(parser: argparse.ArgumentParser, arguments: dict[str, dict[st
     for flag, options in arguments.items():
         parser.add_argument(flag, **options)
 
+def check_dependencies(event: str, route: str, conclusions: dict[str, str]) -> None:
+    """FR-003: every required native job must actually succeed on this event."""
+    if event not in ('pull_request', 'merge_group', 'push') or route not in ('active', 'full_pytest', 'planning_checks'):
+        raise ActivationError('unknown event or route cannot supply required success')
+    required = ['route']
+    if event == 'push' or route == 'full_pytest':
+        required.extend(('collect', 'full'))
+    elif route == 'active':
+        required.extend(('collect', 'worker'))
+    for name in required:
+        if conclusions.get(name) != 'success':
+            raise ActivationError(f'required dependency {name} was {conclusions.get(name, "missing")}')
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     path_required = {'type': Path, 'required': True}
     required = {'required': True}
     arguments = {'prepare': {'--base': path_required, '--correctness': path_required, '--output': path_required}, 'event': {'--event-file': path_required, '--event-name': required, '--repo': {'type': Path, 'default': Path('.')}, '--output': path_required}, 'route': {'--event-file': path_required, '--event-name': required, '--repo-root': {'type': Path, 'default': Path('.')}, '--checked-out': required, '--report': required}, 'fallback': {'--repo': {'type': Path, 'default': Path('.')}, '--route-report': path_required, '--output-dir': path_required}, 'select': {'--repo': path_required, '--event-json': path_required, '--base': required, '--head': required, '--output': path_required}, 'plan': {'--repo': path_required, '--selection': path_required, '--checkout-sha': required, '--source-repo': path_required, '--source-head': required, '--event-sha': required, '--event-name': required, '--event-file': path_required, '--workflow': {'default': 'test'}, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--output': path_required}, 'worker': {'--plan': path_required, '--partition-index': {'type': int, 'required': True}, '--repo': path_required, '--checkout-sha': required, '--source-head': required, '--event-sha': required, '--workflow': required, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--job-id': required, '--runner': required, '--timeout-seconds': {'type': float, 'default': 1800.0}, '--output': path_required}, 'aggregate': {'--plan': path_required, '--workers': {'type': int, 'default': 4}, '--repo': path_required, '--work-root': path_required, '--output': path_required}}
+    arguments['full-plan'] = {key: value for key, value in arguments['plan'].items()
+        if key not in ('--selection', '--source-repo')}
     for name, command_arguments in arguments.items():
+        if name in ('plan', 'full-plan', 'worker', 'aggregate'):
+            command_arguments['--profile'] = {'choices': [execution_profiles.HOSTED]}
         _add_arguments(commands.add_parser(name), command_arguments)
+    dependency_parser = commands.add_parser('dependencies')
+    for flag in ('event-name', 'route', 'route-conclusion', 'collect-conclusion', 'worker-conclusion', 'full-conclusion'):
+        dependency_parser.add_argument('--' + flag, required=True)
     return parser
 
 def main(argv: Sequence[str] | None=None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == 'dependencies':
+        check_dependencies(args.event_name, args.route, {name: getattr(args, name + '_conclusion') for name in ('route', 'collect', 'worker', 'full')})
+        return 0
     if args.command == 'prepare':
         prepare(args.base, args.correctness, args.output)
         return 0
@@ -549,6 +681,9 @@ def main(argv: Sequence[str] | None=None) -> int:
         return 0
     if args.command == 'plan':
         _plan(args)
+        return 0
+    if args.command == 'full-plan':
+        _full_plan(args)
         return 0
     if args.command == 'worker':
         return _worker(args)

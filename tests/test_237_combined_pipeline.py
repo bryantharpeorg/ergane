@@ -1,0 +1,314 @@
+"""FR-003 successor policy controls, separate from the literal serial fixtures."""
+from pathlib import Path
+import copy
+import json
+import subprocess
+
+import pytest
+import yaml
+
+from scripts.ci_evidence import prepare_activation as activation
+
+ROOT = Path(__file__).resolve().parents[1]
+TEMPLATE = ROOT / 'docs/ci/activation-template.yml'
+
+
+def step(job, name):
+    return next(s for s in job['steps'] if s.get('id') == name)
+
+
+def parallel_policy(workflow):
+    assert set(workflow) == {'name', 'on', 'permissions', 'jobs'}
+    assert workflow['name'] == 'test'
+    jobs = workflow['jobs']
+    assert list(jobs) == ['route', 'test', 'collect', 'worker', 'full']
+    assert workflow.get('on', workflow.get(True)) == {
+        'pull_request': None, 'merge_group': None,
+        'push': {'branches': ['ergane-buildout', 'main']}}
+    assert 'concurrency' not in workflow
+    required = jobs['test']
+    assert required['if'] == 'always()'
+    assert required['needs'] == ['route', 'collect', 'worker', 'full']
+    assert all(not j.get('continue-on-error', False) for j in jobs.values())
+    assert all(not s.get('continue-on-error', False) for j in jobs.values() for s in j['steps'])
+    assert all(j['timeout-minutes'] <= 60 for j in jobs.values())
+    assert jobs['worker']['strategy'] == {
+        'fail-fast': False, 'max-parallel': 8,
+        'matrix': {'partition': '${{ fromJSON(needs.collect.outputs.matrix) }}'}}
+    assert jobs['full']['if'] == "always() && needs.route.result == 'success' && needs.collect.result == 'success' && (github.event_name == 'push' || needs.route.outputs.route == 'full_pytest')"
+    assert '--timeout-seconds 2400' in step(jobs['worker'], 'test')['run']
+    full = step(jobs['full'], 'test')['run']
+    assert full == step(jobs['worker'], 'test')['run']
+    assert 'prepare_activation worker' in full and '--profile hosted-8' in full
+    assert '--checkout-sha "${{ steps.checkout.outputs.commit }}"' in full
+    assert '--timeout-seconds 2400' in full
+    assert 'parallel_gate --repo' not in full
+    assert jobs['full']['strategy'] == jobs['worker']['strategy']
+    assert jobs['full']['needs'] == ['route', 'collect']
+    assert 'prepare_activation full-plan' in step(jobs['collect'], 'full-plan')['run']
+    assert '--profile hosted-8' in step(jobs['collect'], 'plan')['run']
+    assert jobs['collect']['outputs']['matrix'] == '${{ steps.matrix.outputs.matrix }}'
+    assert 'pytest -q' not in full
+    assert step(jobs['full'], 'upload')['if'] == 'always()'
+    assert step(jobs['full'], 'upload')['with']['if-no-files-found'] == 'error'
+    check = step(required, 'preflight')['run']
+    for name in ('route', 'collect', 'worker', 'full'):
+        assert '${{ needs.' + name + '.result }}' in check
+    assert 'prepare_activation dependencies' in check
+    assert '--workers 8 --profile hosted-8' in step(required, 'aggregate')['run']
+    assert 'full-receipt' not in [s.get('id') for s in required['steps']]
+    assert 'serial' not in [s.get('id') for s in required['steps']]
+    assert 'fallback' not in [s.get('id') for s in required['steps']]
+    assert '--checked-out' in step(jobs['route'], 'route')['run']
+    for name in ('collect', 'worker', 'full', 'test'):
+        checkout = step(jobs[name], 'checkout')
+        assert checkout['with']['ref'] == '${{ github.sha }}'
+        assert checkout['with']['fetch-depth'] == 0
+
+
+def test_successor_template_and_live_owners():
+    expected = yaml.safe_load(TEMPLATE.read_text())
+    parallel_policy(expected)
+    assert yaml.safe_load((ROOT / '.github/workflows/test.yml').read_text()) == expected
+    manifest = yaml.safe_load((ROOT / 'ergane.yaml').read_text())
+    assert manifest['runtime'] == 'bwrap'
+    assert manifest['gates'] == {'test': 'uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400'}
+    assert manifest['diff_refusal_bytes'] == 98304
+    assert manifest['timeouts']['test'] == 2700
+    assert manifest['verify'] == ['diff_check', 'gates', 'judge']
+
+
+@pytest.mark.parametrize('event,route,required', [
+    ('push', 'planning_checks', ['route', 'collect', 'full']),
+    ('push', 'active', ['route', 'collect', 'full']),
+    ('push', 'full_pytest', ['route', 'collect', 'full']),
+    ('pull_request', 'active', ['route', 'collect', 'worker']),
+    ('merge_group', 'active', ['route', 'collect', 'worker']),
+    ('merge_group', 'full_pytest', ['route', 'collect', 'full']),
+    ('pull_request', 'planning_checks', ['route']),
+])
+def test_rendered_required_context_refuses_dependency_failure(tmp_path, event, route, required):
+    document = yaml.safe_load(TEMPLATE.read_text())
+    command = step(document['jobs']['test'], 'preflight')['run']
+    states = dict.fromkeys(('route', 'collect', 'worker', 'full'), 'skipped')
+    states.update(dict.fromkeys(required, 'success'))
+    def invoke(values):
+        rendered = command.replace('${{ github.event_name }}', event).replace('${{ needs.route.outputs.route }}', route)
+        for name, value in values.items():
+            rendered = rendered.replace('${{ needs.' + name + '.result }}', value)
+        return subprocess.run(['bash', '-c', rendered], cwd=ROOT, capture_output=True, text=True)
+    assert invoke(states).returncode == 0
+    for name in required:
+        for failure in ('skipped', 'cancelled', 'missing', 'failure'):
+            process = invoke(states | {name: failure})
+            assert process.returncode != 0, process.stdout + process.stderr
+            assert name in process.stderr
+
+
+def test_combined_generation_owns_exact_inverse_and_rejects_real_drift(tmp_path):
+    import hashlib
+    from tests.test_221_activation_patch import _activation_baseline, _packet
+    root = _activation_baseline(tmp_path / 'source', template_text=TEMPLATE.read_text())
+    proposal = tmp_path / 'proposal.json'
+    proposal.write_text(json.dumps(_packet()))
+    review = activation.prepare(root, proposal, tmp_path / 'review')
+    manifest = json.loads((review / 'review-packet.json').read_text())
+    assert manifest['candidate']['verification_contract'] == 'full-parallel-237'
+    owners = [activation.WORKFLOW_PATH, *activation.POLICY_OWNER_PATHS]
+    original = {name: (root / name).read_bytes() for name in owners}
+    selector = (root / 'scripts/ci_evidence/test-lanes.json').read_bytes()
+    def apply(name):
+        process = subprocess.run(['git', 'apply', '-p0', str(review / name)], cwd=root,
+                                 capture_output=True, text=True)
+        assert process.returncode == 0, process.stderr
+    apply('forward.patch')
+    for name in activation.POLICY_OWNER_PATHS:
+        apply('policy-forward/' + str(name))
+    parallel_policy(yaml.safe_load((root / activation.WORKFLOW_PATH).read_text()))
+    active = {name: (root / name).read_bytes() for name in owners}
+    assert all(active[name] != original[name] for name in owners)
+    apply('rollback.patch')
+    for name in activation.POLICY_OWNER_PATHS:
+        apply('policy-rollback/' + str(name))
+    assert {name: (root / name).read_bytes() for name in owners} == original
+    assert (root / 'scripts/ci_evidence/test-lanes.json').read_bytes() == selector
+    assert activation.prepare(root, proposal, review) == review
+    for name in (activation.WORKFLOW_PATH, Path('scripts/ci_evidence/test-lanes.json')):
+        before = (root / name).read_bytes()
+        (root / name).write_bytes(before + b'\n')
+        try:
+            with pytest.raises(activation.ActivationError, match='drift'):
+                activation.prepare(root, proposal, tmp_path / ('invalid-' + name.name))
+        finally:
+            (root / name).write_bytes(before)
+    for name in activation.POLICY_OWNER_PATHS:
+        before = (root / name).read_bytes()
+        marker = activation.POLICY_OWNERS[name][0].encode()
+        assert marker in before
+        (root / name).write_bytes(before.replace(marker, b'def wrong_owner():', 1))
+        try:
+            with pytest.raises(activation.ActivationError, match='anchor'):
+                activation.prepare(root, proposal, tmp_path / ('invalid-' + name.name))
+        finally:
+            (root / name).write_bytes(before)
+
+
+def test_parallel_pilot_cannot_reuse_serial_authority(tmp_path):
+    from scripts.ci_evidence import pilot_preflight as pilot
+    from tests.test_221_activation_patch import _activation_baseline, _packet
+    from tests.test_221_pilot_protocol import _authority, _review_document
+    root = _activation_baseline(tmp_path / 'source', template_text=TEMPLATE.read_text())
+    proposal = tmp_path / 'proposal.json'
+    proposal.write_text(json.dumps(_packet()))
+    review = activation.prepare(root, proposal, tmp_path / 'review')
+    packet, raw = _review_document(review)
+    authority = _authority(review)
+    # The unchanged legacy authority remains valid as a shape, but cannot bind
+    # this genuinely generated successor. The positive control uses schema 2.
+    with pytest.raises(pilot.ReviewBindingError, match='parallel policy'):
+        pilot._bind_review(authority, packet, raw)
+    authority['schema'] = pilot.PARALLEL_AUTHORITY_SCHEMA
+    authority['protection_snapshot'].pop('serial_push_protection')
+    authority['protection_snapshot']['full_parallel_push_protection'] = True
+    assert pilot._validate_authority(authority) == authority
+    pilot._bind_review(authority, packet, raw)
+    authority['protection_snapshot']['full_parallel_push_protection'] = False
+    with pytest.raises(pilot.Refusal, match='full_parallel_push_protection'):
+        pilot._validate_authority(authority)
+
+
+def test_selector_and_landed_decision_bytes_stay_immutable():
+    base = '0662a44e82760b81196c4e90d4cd3514a4dd7964'
+    def prior(name):
+        return subprocess.check_output(['git', 'show', f'{base}:{name}'], cwd=ROOT)
+    assert (ROOT / 'scripts/ci_evidence/test-lanes.json').read_bytes() == prior('scripts/ci_evidence/test-lanes.json')
+    decisions = prior('docs/decisions.md')
+    assert b'## D-066 ' in decisions and b'## D-067 ' not in decisions
+    assert (ROOT / 'docs/decisions.md').read_bytes().startswith(decisions)
+    assert (ROOT / 'docs/decisions.md').read_text().count('## D-067 ') == 1
+
+
+def test_successor_active_and_restored_execute_all_original_stage_ids(tmp_path):
+    from tests.test_221_activation_patch import _activation_baseline, _packet
+    from tests.test_233_activation_stage_regression import (
+        _copy_repository, _git, _apply_patch, _module_process, _child_outcomes,
+        _collected_ids, EXPECTED_CASES)
+    baseline = _activation_baseline(tmp_path / 'baseline', template_text=TEMPLATE.read_text())
+    proposal = tmp_path / 'proposal.json'
+    proposal.write_text(json.dumps(_packet()))
+    review = activation.prepare(baseline, proposal, tmp_path / 'review')
+    candidate = tmp_path / 'candidate'
+    _copy_repository(candidate)
+    owned = [activation.WORKFLOW_PATH, *activation.POLICY_OWNER_PATHS]
+    original = {name: (baseline / name).read_bytes() for name in owned}
+    for name, content in original.items():
+        (candidate / name).write_bytes(content)
+    _git(candidate, 'config', 'user.name', 'Combined Fixture')
+    _git(candidate, 'config', 'user.email', 'combined@example.invalid')
+    _git(candidate, 'add', '.')
+    _git(candidate, 'commit', '-qm', 'explicit preactivation source')
+    source_ids = _collected_ids(candidate, tmp_path / 'source.log')
+    for stage, direction, policy_direction in (
+            ('active', 'forward.patch', 'policy-forward'),
+            ('restored', 'rollback.patch', 'policy-rollback')):
+        _apply_patch(candidate, review / direction)
+        for name in activation.POLICY_OWNER_PATHS:
+            _apply_patch(candidate, review / policy_direction / name)
+        if stage == 'active':
+            parallel_policy(yaml.safe_load((candidate / activation.WORKFLOW_PATH).read_text()))
+        else:
+            assert {name: (candidate / name).read_bytes() for name in owned} == original
+        _git(candidate, 'add', '.')
+        _git(candidate, 'commit', '-qm', stage)
+        process = _module_process(candidate, tmp_path / (stage + '.log'))
+        assert process.returncode == 0, process.stdout + process.stderr
+        outcomes = _child_outcomes(tmp_path / (stage + '.xml'))
+        assert len(outcomes) == EXPECTED_CASES == 160
+        assert set(outcomes) == set(source_ids)
+        assert set(outcomes.values()) == {'passed'}
+        raw = json.loads((tmp_path / (stage + '.json')).read_text())
+        assert raw['candidate']['commit'] == _git(candidate, 'rev-parse', 'HEAD').stdout.strip()
+
+
+def test_all_planning_controls_with_synthetic_future_landings(tmp_path):
+    import os
+    import sys
+    from tests.test_233_activation_stage_regression import _copy_repository, _git
+    candidate = tmp_path / 'future-history'
+    _copy_repository(candidate)
+    _git(candidate, 'config', 'user.name', 'Future History Fixture')
+    _git(candidate, 'config', 'user.email', 'future@example.invalid')
+    _git(candidate, 'add', '.')
+    _git(candidate, 'commit', '--allow-empty', '-qm', 'exact source before future landings')
+    for feature in ('236-planning-protects-landings-at-pinned-base',
+                    '233-generated-activation-preserves-policy-regression'):
+        _git(candidate, 'commit', '--allow-empty', '-qm', feature + '/us1: US1')
+    for ref in ('refs/heads/ergane-buildout', 'refs/remotes/origin/ergane-buildout'):
+        _git(candidate, 'update-ref', ref, 'HEAD')
+    report = tmp_path / 'future-phases.json'
+    process = subprocess.run([sys.executable, '-m', 'pytest', '-q',
+        'tests/test_229_planning_only_ci.py', 'tests/test_236_planning_landings_use_pinned_base.py',
+        '-p', 'scripts.ci_evidence.test_lanes', '--test-lanes-results', str(report)],
+        cwd=candidate, env=os.environ | {'PYTHONPATH': str(candidate)},
+        capture_output=True, text=True, timeout=600)
+    (tmp_path / 'future.log').write_text(process.stdout + process.stderr)
+    assert process.returncode == 0, process.stdout + process.stderr
+    results = json.loads(report.read_text())
+    assert results['closed'] and results['pytest_exit_status'] == 0
+    assert len(set(results['collected_nodeids'])) == 102
+    assert len(results['phases']) == 306
+    assert all(row['outcome'] == 'passed' and row['wasxfail'] is None for row in results['phases'])
+
+
+def test_complete_candidate_patch_has_only_owned_paths_and_exact_inverse(tmp_path):
+    from tests.test_233_activation_stage_regression import _copy_repository, _git
+    candidate = tmp_path / 'complete-candidate'
+    _copy_repository(candidate)
+    _git(candidate, 'add', '.')
+    base = '0662a44e82760b81196c4e90d4cd3514a4dd7964'
+    paths = set(_git(candidate, 'diff', '--cached', '--name-only', base).stdout.splitlines())
+    plan = (ROOT / 'specs/237-combined-pipeline-verification/plan.md').read_text()
+    record = yaml.safe_load(plan.split('```yaml\n', 1)[1].split('```', 1)[0])
+    owners = set(record['stories']['US1']['writes'])
+    # Separate explicit operator approval: omitted 184 live-command owner.
+    owners.add('tests/test_184_declared_release_headroom.py')
+    # Operator reconciled the omitted parser owner with the existing FR-003 scope.
+    owners.add('tests/test_factory_yaml.py')
+    owners.add('tests/test_121_manifest_is_not_a_fixture.py')
+    assert paths and paths <= owners, sorted(paths - owners)
+    for required in ('ergane.yaml', '.github/workflows/test.yml', 'scripts/ci_evidence/parallel_gate.py',
+                     'docs/decisions.md', '.specify/memory/constitution.md'):
+        assert required in paths
+    patch = _git(candidate, 'diff', '--cached', '--binary', base).stdout
+    inverse = tmp_path / 'complete.patch'
+    inverse.write_text(patch)
+    _git(candidate, 'apply', '--index', '--reverse', str(inverse))
+    assert _git(candidate, 'write-tree').stdout == _git(candidate, 'rev-parse', base + '^{tree}').stdout
+
+
+@pytest.mark.parametrize('mutation', ['push-route', 'worker-bound', 'skip-context', 'masked-command', 'missing-full-dependency'])
+def test_successor_policy_drift_refuses_after_valid_control(mutation):
+    workflow = yaml.safe_load(TEMPLATE.read_text())
+    parallel_policy(workflow)
+    broken = copy.deepcopy(workflow)
+    if mutation == 'push-route':
+        broken['jobs']['full']['if'] = "needs.route.outputs.route == 'active'"
+    elif mutation == 'worker-bound':
+        broken['jobs']['worker']['strategy']['max-parallel'] = 5
+    elif mutation == 'skip-context':
+        broken['jobs']['test']['if'] = 'success()'
+    elif mutation == 'masked-command':
+        step(broken['jobs']['full'], 'test')['run'] += ' || true'
+    else:
+        broken['jobs']['test']['needs'].remove('full')
+    with pytest.raises(AssertionError):
+        parallel_policy(broken)
+
+
+def test_successor_manifest_guard_keeps_unapproved_choices_refused():
+    from tests.test_121_manifest_is_not_a_fixture import _classify_live_assertion
+    for command in ('uv run pytest -q', 'uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400'):
+        assert _classify_live_assertion(f'assert config.gates["test"] == "{command}"') is None
+    for assertion in ('assert config.version == 1', 'assert config.ladder == VerificationConfig()',
+                      'assert config.gates["test"] == "true"', 'assert config.runtime == "other-runtime"'):
+        assert _classify_live_assertion(assertion) is not None

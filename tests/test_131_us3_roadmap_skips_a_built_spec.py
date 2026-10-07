@@ -67,6 +67,9 @@ async def test_query_agrees_with_the_pass_about_a_built_spec(
         str(specs_root),
         hold_specs={"epic-001-built"},
     ) as handle:
+        # The query is specified against a completed scheduling pass. A corpus
+        # row can be visible while the landed activity is still outstanding.
+        await asyncio.wait_for(handle.result(), timeout=5)
         queried: RoadmapStatus | None = None
         for _ in range(100):
             candidate = await handle.query(

@@ -19,6 +19,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
+from scripts.ci_evidence import execution_profiles
 
 SCHEMA_VERSION = 1
 MAX_WORKERS = 4
@@ -514,10 +515,11 @@ def _split_isolation(proof: object, policy_path: Path, inventory: dict, binding:
         raise PartitionError("split isolation partition executions omit or duplicate members")
 
 
-def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict, inputs: _Inputs) -> tuple[dict[str, str], bytes]:
+def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict, inputs: _Inputs,
+                 runner_class: str = 'local') -> tuple[dict[str, str], bytes]:
     raw = inputs.read(path, "group policy")
     policy = _decode_json(raw, "group policy")
-    _closed(policy, {"version"}, {"default_grouping", "coupled_groups", "corpus_splits"}, "group policy")
+    _closed(policy, {"version"}, {"default_grouping", "coupled_groups", "corpus_splits", "timing_history"}, "group policy")
     if type(policy.get("version")) is not int or policy.get("version") != 1:
         raise PartitionError("unsupported group policy version")
     default_grouping = policy.get("default_grouping", "module")
@@ -555,7 +557,10 @@ def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict,
 
     group_ids: set[str] = set()
     for declaration in coupled_groups:
-        _closed(declaration, {"id", "nodeids"}, {"reason"}, "coupled group")
+        _closed(declaration, {"id", "nodeids"}, {"reason", "scope"}, "coupled group")
+        scope = declaration.get('scope', 'external')
+        if scope not in ('host-local', 'external'):
+            raise PartitionError('unrecognized conflict scope')
         if not isinstance(declaration, dict) or not isinstance(declaration.get("id"), str):
             raise PartitionError("coupled group has no id")
         members = declaration.get("nodeids")
@@ -577,7 +582,8 @@ def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict,
             if nodeid in seen_grouped:
                 raise PartitionError(f"node id appears in more than one group: {nodeid}")
             seen_grouped.add(nodeid)
-            assignments[nodeid] = group_id
+            if scope != 'host-local' or runner_class == 'local':
+                assignments[nodeid] = group_id
     return assignments, raw
 
 
@@ -594,14 +600,28 @@ def _read_timings(path: Path, binding: dict, inputs: _Inputs) -> dict:
 
 
 def _validate_timings(value: object, binding: dict) -> dict:
-    record = _closed(value, {"schema_version", "binding", "durations"}, set(), "timing record binding")
-    if type(record["schema_version"]) is not int or record["schema_version"] != 1:
+    historical = isinstance(value, dict) and value.get('schema_version') == 2
+    record = _closed(value, {"schema_version", "binding", "durations"},
+        {'runner_class', 'history', 'estimates'} if historical else set(), "timing record binding")
+    if type(record["schema_version"]) is not int or record["schema_version"] not in (1, 2):
         raise PartitionError("unsupported timing record binding schema")
     identity = _closed(record["binding"], set(binding), set(), "timing record binding")
     for field, expected in binding.items():
         if identity[field] != expected:
             name = "dependency lock" if field == "dependency_lock_sha256" else field
             raise PartitionError(f"timing record binding does not match current {name}")
+    if historical:
+        from scripts.ci_evidence import timing_history
+        try:
+            if record['durations'] != {} or not isinstance(record['history'], list):
+                raise PartitionError('historical hints cannot claim current measured durations')
+            expected = timing_history.estimates(record['history'],
+                list(record['estimates']['durations']), runner_class=record['runner_class'])
+            if _canonical_bytes(expected) != _canonical_bytes(record['estimates']):
+                raise PartitionError('historical estimates differ from sealed observations')
+        except (KeyError, TypeError, ValueError, timing_history.Refusal) as error:
+            raise PartitionError(f'invalid historical timing hints: {error}') from error
+        return record
     return {"schema_version": 1, "binding": dict(identity),
             "durations": _validate_durations(record["durations"])}
 
@@ -633,9 +653,11 @@ def build_plan(
     workers: int,
     checkout_sha: str,
     dependency_lock_path: Path,
+    profile: str | None = None,
 ) -> dict:
     """Build one exact, disjoint plan for at most four standard workers."""
-    if type(workers) is not int or not 1 <= workers <= MAX_WORKERS:
+    allocation = _allocation(profile, workers)
+    if allocation is None and (type(workers) is not int or not 1 <= workers <= MAX_WORKERS):
         raise PartitionError(f"workers must be between 1 and {MAX_WORKERS}")
     if not isinstance(checkout_sha, str) or len(checkout_sha) != 40 or any(c not in '0123456789abcdef' for c in checkout_sha):
         raise PartitionError("checkout_sha must be a complete commit identity")
@@ -645,12 +667,22 @@ def build_plan(
     nodeids = [str(entry["nodeid"]) for entry in entries]
     lock_bytes = inputs.read(dependency_lock_path, "dependency lock")
     binding = _timing_binding(inventory, checkout_sha, lock_bytes)
-    assignments, group_bytes = _load_groups(groups_path, nodeids, inventory, binding, inputs)
+    assignments, group_bytes = _load_groups(groups_path, nodeids, inventory, binding, inputs,
+        allocation['runner_class'] if allocation else 'local')
     timing_records = _read_timings(timings_path, binding, inputs)
-    return _make_plan(inventory, entries, assignments, group_bytes, timing_records, workers, checkout_sha, lock_bytes)
+    return _make_plan(inventory, entries, assignments, group_bytes, timing_records, workers, checkout_sha, lock_bytes, allocation)
 
 
-def _make_plan(inventory, entries, assignments, group_bytes, timing_records, workers, checkout_sha, lock_bytes):
+def _allocation(name, workers):
+    if name is None:
+        return None
+    try:
+        return execution_profiles.validate(execution_profiles.profile(name), workers)
+    except ValueError as error:
+        raise PartitionError(str(error)) from error
+
+
+def _make_plan(inventory, entries, assignments, group_bytes, timing_records, workers, checkout_sha, lock_bytes, allocation=None):
     """Pure scheduling projection; validation rebuilds it from fresh inputs."""
     timings = timing_records["durations"]
     nodeids = [entry["nodeid"] for entry in entries]
@@ -664,17 +696,35 @@ def _make_plan(inventory, entries, assignments, group_bytes, timing_records, wor
         raise PartitionError("grouping produced an empty group")
 
     unknown_seconds = max(1.0, max(timings.values(), default=0.0))
+    hints = timing_records.get('estimates', {}).get('durations', {})
+    if timing_records['schema_version'] == 2:
+        if set(hints) != set(nodeids):
+            raise PartitionError('historical hints do not cover the current selection')
+        unknown_seconds = timing_records['estimates']['unknown_seconds']
+    estimates = {node: hints.get(node, unknown_seconds) for node in nodeids if node not in timings}
     weights = {
-        group_id: sum(timings.get(nodeid, unknown_seconds) for nodeid in members)
+        group_id: sum(timings[node] if node in timings else estimates[node] for node in members)
         for group_id, members in groups.items()
     }
+    if timing_records['schema_version'] == 2:
+        for group_id, members in groups.items():
+            if not group_id.startswith('split:'):
+                weights[group_id] = sum(timing_records['estimates']['module_estimates'][module]
+                    for module in {node.split('::', 1)[0] for node in members})
     if not all(math.isfinite(weight) for weight in weights.values()) or not math.isfinite(sum(weights.values())):
         raise PartitionError("group timing sums exceed finite bounds")
     ordered = sorted(groups, key=lambda group_id: (-weights[group_id], group_id))
     partition_members: list[list[str]] = [[] for _ in range(workers)]
     partition_loads = [0.0] * workers
+    exclusive = {group for group in ordered if group.startswith('coupled:exclusive-')}
+    reserve = None
+    if allocation and allocation['name'] == execution_profiles.LOCAL and exclusive:
+        # Host observers run after the concurrent wave. Do not accidentally
+        # serialize ordinary modules by packing them into that final executor.
+        reserve = min(workers - 1, len(groups) - len(exclusive))
     for group_id in ordered:
-        worker = min(range(workers), key=lambda index: (partition_loads[index], len(partition_members[index]), index))
+        eligible = ([reserve] if group_id in exclusive else range(reserve)) if reserve is not None else range(workers)
+        worker = min(eligible, key=lambda index: (partition_loads[index], len(partition_members[index]), index))
         partition_members[worker].extend(groups[group_id])
         partition_loads[worker] += weights[group_id]
 
@@ -688,7 +738,7 @@ def _make_plan(inventory, entries, assignments, group_bytes, timing_records, wor
             "nodeids": members,
             "group_ids": list(dict.fromkeys(assignments[nodeid] for nodeid in members)),
             "measured_seconds": sum(timings.get(nodeid, 0.0) for nodeid in members),
-            "estimated_seconds": sum(nodeid not in timings for nodeid in members) * unknown_seconds,
+            "estimated_seconds": partition_loads[index] - sum(timings.get(nodeid, 0) for nodeid in members),
             "planned_seconds": partition_loads[index],
             "unknown_count": sum(nodeid not in timings for nodeid in members),
         }
@@ -723,7 +773,7 @@ def _make_plan(inventory, entries, assignments, group_bytes, timing_records, wor
         "report": {
             "group_seconds": {
                 group_id: {"measured": sum(timings.get(nodeid, 0.0) for nodeid in members),
-                    "estimated": sum(nodeid not in timings for nodeid in members) * unknown_seconds,
+                    "estimated": weights[group_id] - sum(timings.get(nodeid, 0) for nodeid in members),
                     "planned": weights[group_id]}
                 for group_id, members in groups.items()
             },
@@ -738,6 +788,8 @@ def _make_plan(inventory, entries, assignments, group_bytes, timing_records, wor
             "unknown_estimate_seconds": unknown_seconds,
         },
     }
+    if allocation is not None:
+        plan['execution_profile'] = allocation
     return plan
 
 
@@ -760,7 +812,10 @@ def validate_plan(
             inputs = _Inputs(inventory=inventory, plan=plan)
         if not isinstance(plan, dict) or type(plan.get("schema_version")) is not int or plan.get("schema_version") != SCHEMA_VERSION:
             return ["unsupported plan schema"]
-        _closed(plan, {"schema_version", "workers", "binding", "inventory", "timing_records", "partitions", "report"}, set(), "plan")
+        _closed(plan, {"schema_version", "workers", "binding", "inventory", "timing_records", "partitions", "report"}, {'execution_profile'}, "plan")
+        allocation = None
+        if 'execution_profile' in plan:
+            allocation = execution_profiles.validate(plan['execution_profile'], plan['workers'])
         _validate_inventory(inventory)
         _validate_inventory(plan["inventory"])
         lock_bytes = inputs.read(dependency_lock_path, "dependency lock")
@@ -771,7 +826,7 @@ def validate_plan(
     except (PartitionError, ValueError, TypeError) as error:
         return [str(error)[:1024]]
     workers = plan.get("workers")
-    if type(workers) is not int or not 1 <= workers <= MAX_WORKERS:
+    if allocation is None and (type(workers) is not int or not 1 <= workers <= MAX_WORKERS):
         return [f"workers must be between 1 and {MAX_WORKERS}"]
     partitions = plan.get("partitions")
     if not isinstance(partitions, list) or not partitions or any(
@@ -837,7 +892,8 @@ def validate_plan(
     if binding.get("configuration_sha256") != current_inventory_binding.get("configuration_sha256"):
         errors.append("collector configuration does not match the fresh collection")
     try:
-        assignments, group_bytes = _load_groups(groups_path, nodeids, inventory, timing_binding, inputs)
+        assignments, group_bytes = _load_groups(groups_path, nodeids, inventory, timing_binding, inputs,
+            allocation['runner_class'] if allocation else 'local')
         group_digest = hashlib.sha256(group_bytes).hexdigest()
     except (OSError, PartitionError) as error:
         errors.append(str(error)[:1024])
@@ -855,7 +911,7 @@ def validate_plan(
         errors.append("plan timing digest is not internally bound")
     if not errors:
         try:
-            expected = _make_plan(inventory, inventory["selected"], assignments, group_bytes, timing_records, workers, checkout_sha, lock_bytes)
+            expected = _make_plan(inventory, inventory["selected"], assignments, group_bytes, timing_records, workers, checkout_sha, lock_bytes, allocation)
             # Byte-canonical comparison distinguishes booleans from numbers,
             # rejects extras at every level and recomputes group ownership,
             # weights, ties, order, indices and every reported metric.
@@ -876,6 +932,7 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument("--timings", type=Path, required=True)
     plan.add_argument("--groups", type=Path, required=True)
     plan.add_argument("--workers", type=int, default=MAX_WORKERS)
+    plan.add_argument('--profile', choices=(execution_profiles.LOCAL, execution_profiles.HOSTED))
     plan.add_argument("--pytest-arg", action="append", default=[])
     plan.add_argument("--output", type=Path)
     validate = commands.add_parser("validate")
@@ -923,6 +980,7 @@ def main(argv: list[str] | None = None) -> int:
                 workers=arguments.workers,
                 checkout_sha=arguments.checkout_sha,
                 dependency_lock_path=arguments.dependency_lock,
+                profile=arguments.profile,
             )
             payload = _canonical_bytes(result) + b"\n"
             if arguments.output:

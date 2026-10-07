@@ -508,7 +508,7 @@ def _make_store(tree: Path, store: Path) -> None:
         raise Refusal(f"could not initialize isolated {store} store: {process.stderr}")
 
 
-def _stage_copy(source: Path, destination: Path, work_dir: Path) -> None:
+def _stage_copy(source: Path, destination: Path, work_dir: Path, *, omit_roots=()) -> None:
     work_path = work_dir.resolve()
 
     def excluded(current: str, names: list[str]) -> set[str]:
@@ -523,7 +523,7 @@ def _stage_copy(source: Path, destination: Path, work_dir: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     for child in source.iterdir():
         if (
-            child.name in {".git", ".us2-work", ".venv", ".cache", ".pytest_cache", "__pycache__"}
+            child.name in {".git", ".us2-work", ".venv", ".cache", ".pytest_cache", "__pycache__", *omit_roots}
             or child == work_path
             or work_path.is_relative_to(child)
         ):
@@ -559,8 +559,10 @@ def _stage(
             _git(source, "read-tree", revision, env=environment)
             _git(source, "checkout-index", "--all", f"--prefix={checkout}/", env=environment)
             tree = run_dir / side
-            _stage_copy(checkout, tree, work_dir)
-            shutil.rmtree(tree / "factory")
+            # This subtree was immediately deleted before overlaying today's
+            # library. Keep the exact pinned models.py below; avoid copying the
+            # discarded baseline factory once per owned parity session.
+            _stage_copy(checkout, tree, work_dir, omit_roots=('factory',))
             _stage_copy(source / "factory", tree / "factory", work_dir)
             shutil.copy2(checkout / MODELS_SOURCE, tree / MODELS_SOURCE)
         finally:

@@ -1762,3 +1762,107 @@ grant; ordinary gateway outage, abridgement, route and retry behavior stays as
 it was. No deployment, protected publication, native merge-group result or
 future Kimi agreement is implied by builder evidence. The runtime, manifest,
 existing decisions, release selection and unrelated permissions are unchanged.
+
+## D-067 · Complete bounded parallel verification succeeds the retained serial policy (decided)
+
+**Date**: 2026-10-06
+
+**Decision**: The 237 integration prepares one full local parallel verification
+command inside the existing bwrap gate. Fresh source/lock/inventory identities,
+disjoint exhaustive assignments, independently observed process exits and raw
+setup/call/teardown outcomes are required. At most four outer allocations run;
+sequential test-owned children inherit their CPU allocation. An independent
+subreaper retains process identities, sampled aggregate resources, per-process
+address-space limits, actual costs and failures, and terminates owned children
+on cancellation, timeout, producer loss and normal completion. No reduced suite,
+hidden serial prerequisite, nested four-worker fanout or unexplained SIGTERM
+recurrence can qualify adoption. Audited coupled process/supervision modules
+run in an exclusive local allocation; hosted partitions have separate runners.
+
+`test` remains the sole required protected context. PR and native merge-group
+jobs preserve the accepted selector and planning-only checks; pushes and
+ambiguous routes require complete parallel coverage. Every required dependency
+must actually succeed for its own tested revision. Historical serial/shadow
+assertions remain explicit fixtures, with separate successor controls. Exact
+forward/inverse bytes, policy owners, selector immutability and protection drift
+refusals remain mandatory. Pilot schema 2 explicitly binds full parallel push
+protection without silently changing schema 1's serial contract.
+
+**Boundary**: This declaration grants no deployment, publication, pilot,
+attestation, producing retry or broader release. The independently reviewed
+238 reader and D-066 supply only the already admitted finite 237 input exception;
+ordinary 98304-byte defaults and all hygiene checks remain. Complete handoff,
+independent native/Kimi and distinct protected delivery evidence must bind their
+actual stages. All fourteen comparisons, four cold serial references, two warm
+serial references, original ceilings and five matched landing pairs remain.
+Costs unknown from supported evidence remain unknown. Sandbox work waits for
+measured landing speed. Earlier decisions and historical failures are unchanged.
+
+## D-068 · One admitted serial/eight-VM qualification succeeds repeated baselines (decided)
+
+**Date**: 2026-10-06
+
+**Authority**: The consolidated approval and standing operational-delegation
+receipts staged in the canonical target's
+`.factory/operator-admissions/237-delegated-recovery-20261006-01/admission.json`.
+The current admission pins workflow `epic-237-delegated-recovery-20261006-01`,
+base `36e0324f2fd9fa41dc7993800fa0cac4280178d3`, the landed trio, implementation
+owners, producing invocation and complete-input grant. The Operator, rather than
+candidate configuration, supplies and renews finite native authority. Prior
+consumed reservations and failed evidence remain spent and attributable.
+
+**Decision**: D-067's four-executor allocation remains the local maximum, with
+four total CPUs shared by every owned child. Hosted verification instead uses
+exactly eight standard two-CPU Linux VMs, one outer executor each, including
+special groups within those eight. The sealed profile owns count and matrix;
+planner, executor and consumers independently revalidate it. Sixteen jobs are
+refused. Whole modules remain the default; any split requires its actual
+independent process/store/scratch witness. Host-local conflicts need not couple
+separate VMs; external conflicts require unique namespaces or serialization.
+Historical setup/call/teardown costs retain their source, runner and raw hashes;
+partial totals are unknown and failed-run hints remain diagnostic.
+
+A frozen candidate first passes complete parallel development checks, then one
+full local serial correctness preflight through the original recorder, before
+independent full native verification and genuine Kimi agreement. A missing,
+failed, stale or changed-source serial receipt blocks hosted submission. Builder
+results cannot substitute for native or judge evidence. The qualification ref
+then admits one concurrent full serial/eight-VM pair with matched cold dependency
+policy, source, lock, Python and toolchain. Collection precedes both arms;
+parallel never waits for serial timings. Aggregation follows both, re-reading
+all raw phases, assignments, exits and independent GitHub job conclusions.
+Missing overlap, mismatched images or unavailable final billing makes the
+performance result inconclusive. No p95, warm-cache or delivery-cohort claim
+follows from this pair.
+
+**Accounting replacement**: Retire four repeated cold serial references,
+conditional later serial builder/native baselines and two warm serial references.
+The two planned full serial executions are the local correctness preflight and
+the hosted reference. Targeted source/active/restored controls retain historical
+coverage. Four consumed comparison cells remain; two of fourteen remaining
+cells belong to this pair and twelve remain unallocated. The local serial is a
+separate full-suite correctness intent, fully charged. Failures consume their
+intent without refund. Eighteen comparison cells and twenty-four measured
+executor-hours remain aggregate ceilings. The pair alone permits a nine-test-job,
+eighteen-CPU peak, with collection and aggregation outside that peak. Initial
+serial/pair/collection/aggregation reservation is 10.366667 executor-hours,
+plus 2 focused-qualification hours and 0.25 admission/preparation hours; reconcile
+actual charges before execution. The prior 1.6737946761733478-hour subtotal is
+historical and does not represent complete recovery cost. Producer/native time,
+child CPU, model usage and unavailable monetary costs remain separately recorded.
+
+**Delegation and boundary**: The standing delegation removes the aggregate Astra
+launch-count quota and old calendar launch cutoffs for this recovery. Fresh
+per-invocation admissions, receipt renewal, scheduling, diagnosed retries,
+necessary same-scope corrections, bounded qualification and normal protected
+corrective delivery are operator-managed. This does not relax the native
+2700-second outer/2400-second inner deadlines or existing 3600-second judge bound.
+D-066's finite 524288/786432/800000-byte input boundaries and ordinary 98304-byte
+defaults remain unchanged. No candidate declaration grants native acceptance.
+Live CI/protection activation, five-pair pilot acceptance, 235, broader roadmap,
+promotion and release/publication remain separate decisions. The five matched
+ordinary-story criteria remain delivery ratio <=0.70, cost ratio <=1.20, median
+PR-to-merge <=15 minutes, and assignment-to-merge objectives around two hours
+median and four–five hours mean. Genuine protected PR, native speculative merge,
+push and per-story attestation remain distinct receipts. Sandbox work waits for
+proved landing speed; unexplained SIGTERM recurrence holds rollout.
