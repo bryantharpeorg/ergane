@@ -267,7 +267,14 @@ def admit(repo: Path, prerequisites: Path, *, branch: str) -> dict:
     _require(not gate.git(repo,'status','--porcelain','--untracked-files=all').strip(), 'qualification candidate is not frozen')
     patch = diffcheck.judge_input(repo,admission['base_ref'],strict=True)
     proof = native['output_check']['complete_input']
-    _require(proof['tested_revision']==gate.git(repo,'rev-parse','HEAD^{tree}').decode().strip()
+    # Native verification snapshots through a scratch index, excluding ignored
+    # files even when force-tracked. Keep the full source binding above as well.
+    from factory.verify.git_evidence import _tree_or_commit
+    try:
+        tested_revision = _tree_or_commit(repo,'worktree')
+    except (OSError, RuntimeError) as error:
+        raise Hold(f'native candidate snapshot unavailable: {error}') from error
+    _require(proof['tested_revision']==tested_revision
         and proof['candidate_sha256']==hashlib.sha256(patch.encode()).hexdigest(), 'native tested candidate differs')
     _require(proof['criteria_sha256']==hashlib.sha256(complete_input_bytes(asdict(criteria))).hexdigest()
         and proof['gates_sha256']==hashlib.sha256(complete_input_bytes(native['gate_results'])).hexdigest(),

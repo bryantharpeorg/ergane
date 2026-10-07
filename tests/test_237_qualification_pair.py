@@ -12,6 +12,8 @@ import pytest
 
 from scripts.ci_evidence import qualification_pair as pair, parallel_gate as gate
 from tests.test_237_parallel_gate import fixture_repo, git
+from factory.verify import git_evidence
+from factory.verify.worktree_snapshot import TreeSnapshot
 
 
 def install_story(repo):
@@ -76,7 +78,7 @@ def prerequisite_fixture(repo, source, record, directory):
         SimpleNamespace(output_bytes=524288,review_bytes=786432,provider_input_bytes=800000),
         [GateResult(**g) for g in native['gate_results']])
     proof = native['output_check']['complete_input']
-    proof.update(tested_revision=git(repo,'rev-parse','HEAD^{tree}'),candidate_sha256=pair.hashlib.sha256(patch.encode()).hexdigest(),
+    proof.update(tested_revision=git_evidence._tree_or_commit(repo,'worktree'),candidate_sha256=pair.hashlib.sha256(patch.encode()).hexdigest(),
         criteria_sha256=pair.hashlib.sha256(complete_input_bytes(asdict(criteria))).hexdigest(),
         gates_sha256=pair.hashlib.sha256(complete_input_bytes(native['gate_results'])).hexdigest(),
         output_bytes=sizes[0],review_bytes=sizes[0]+sizes[1],gate_bytes=sizes[1],provider_input_bytes=sizes[2])
@@ -112,6 +114,10 @@ def recorded(tmp_path_factory):
     # These tests have no local-supervisor dependency; the serial CLI is direct.
     for index in range(8):
         (repo/f'tests/test_{index}.py').write_text('def test_owned(): assert True\n')
+    ignored = repo/'.cache/tracked-source.txt'
+    ignored.parent.mkdir()
+    ignored.write_text('force-tracked source outside the native snapshot\n')
+    git(repo,'add','-f','.cache/tracked-source.txt')
     git(repo,'add','.');git(repo,'commit','-qm','eight independent fixture modules')
     source = gate.source_identity(repo)
     inventory = gate.partition.collect_inventory(repo,('-q',))
@@ -162,6 +168,71 @@ def test_real_local_proof_and_complete_admission_refuse_stale_or_unavailable(rec
         gate.write(root/'admission.json',changed)
         with pytest.raises(pair.Hold):pair.admit(repo,root,branch=pair.BRANCH)
     path.write_bytes(original);gate.write(root/'admission.json',admission)
+
+
+@pytest.mark.parametrize('replacement', ['head-tree', 'foreign-snapshot'])
+def test_native_snapshot_admission_rejects_other_trees(recorded, tmp_path, replacement):
+    repo,source,_,serial,_ = recorded
+    root = tmp_path/'prerequisites'
+    admission = prerequisite_fixture(repo,source,serial,root)
+    native_path = root/'native_result.json'
+    native = pair._read(native_path)
+    tested = native['output_check']['complete_input']['tested_revision']
+    head_tree = git(repo,'rev-parse','HEAD^{tree}')
+    assert tested == git_evidence._tree_or_commit(repo,'worktree')
+    assert tested != head_tree
+    assert git(repo,'diff-tree','--no-commit-id','--name-status','-r',head_tree,tested) == 'D\t.cache/tracked-source.txt'
+    admitted = pair.admit(repo,root,branch=pair.BRANCH)
+    assert admitted['status'] == 'ADMITTED'
+    assert admitted['local_serial']['status'] == 'PASS'
+    assert gate.source_identity(repo) == source
+    # Rebind only this synthetic receipt so the candidate check, rather than
+    # the outer file-hash check, must reject the substituted tree.
+    native['output_check']['complete_input']['tested_revision'] = (
+        head_tree if replacement == 'head-tree' else git(repo,'rev-parse','HEAD^1^{tree}'))
+    gate.write(native_path,native)
+    admission['native_result']['sha256'] = pair._hash(native_path)
+    gate.write(root/'admission.json',admission)
+    with pytest.raises(pair.Hold,match='native tested candidate differs'):
+        pair.admit(repo,root,branch=pair.BRANCH)
+
+
+@pytest.mark.parametrize('failure', ['git-refusal', 'missing-tree', 'scratch-unavailable'])
+def test_native_snapshot_failure_holds_admission(recorded, tmp_path, monkeypatch, failure):
+    repo,source,_,serial,_ = recorded
+    root = tmp_path/'prerequisites'
+    prerequisite_fixture(repo,source,serial,root)
+    assert pair.admit(repo,root,branch=pair.BRANCH)['status'] == 'ADMITTED'
+    calls = []
+    def refuse_snapshot(worktree, *, env):
+        calls.append(worktree)
+        if failure == 'scratch-unavailable':
+            raise OSError('snapshot scratch unavailable')
+        return TreeSnapshot(error='git snapshot refused' if failure == 'git-refusal' else '')
+    monkeypatch.setattr(git_evidence,'snapshot_tree',refuse_snapshot)
+    with pytest.raises(pair.Hold,match='native candidate snapshot unavailable'):
+        pair.admit(repo,root,branch=pair.BRANCH)
+    assert calls == [repo]
+    assert gate.source_identity(repo) == source
+
+
+def test_tracked_ignored_source_drift_still_refuses_admission(recorded, tmp_path):
+    repo,source,_,serial,_ = recorded
+    root = tmp_path/'prerequisites'
+    prerequisite_fixture(repo,source,serial,root)
+    assert pair.admit(repo,root,branch=pair.BRANCH)['status'] == 'ADMITTED'
+    snapshot = git_evidence._tree_or_commit(repo,'worktree')
+    path = repo/'.cache/tracked-source.txt'
+    original = path.read_bytes()
+    try:
+        path.write_bytes(original+b'changed ignored source\n')
+        assert git_evidence._tree_or_commit(repo,'worktree') == snapshot
+        assert gate.source_identity(repo) != source
+        with pytest.raises(pair.Hold,match='qualification admission source drift'):
+            pair.admit(repo,root,branch=pair.BRANCH)
+    finally:
+        path.write_bytes(original)
+    assert gate.source_identity(repo) == source
 
 
 def test_hosted_environment_is_checked_before_the_suite(recorded,monkeypatch):
