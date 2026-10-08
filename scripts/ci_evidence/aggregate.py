@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-from scripts.ci_evidence import partition, run_partition
+from scripts.ci_evidence import partition, run_partition, execution_profiles
 
 
 SCHEMA = "ergane.ci-evidence.aggregate/1"
@@ -25,7 +25,7 @@ MANIFEST_SCHEMA_V2 = "ergane.ci-evidence.aggregate-manifest/2"
 RESULT_SCHEMA = "ergane.ci-evidence.partition-result/1"
 MAX_JSON_BYTES = 64 * 1024 * 1024
 MAX_TOTAL_BYTES = 256 * 1024 * 1024
-MAX_PARTITIONS = partition.MAX_WORKERS
+MAX_PARTITIONS = execution_profiles.profile(execution_profiles.HOSTED)['workers']
 MAX_ERRORS = 64
 
 

@@ -1,0 +1,210 @@
+"""Immutable historical phase observations, used only for scheduling estimates.
+
+The recorder and its raw schema are unchanged. Missing phases, missing process
+exits and failed runs remain visible; no historical record supplies a verdict.
+Local and hosted observations are never silently pooled or rebound to HEAD.
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import math
+from pathlib import Path
+
+from scripts.ci_evidence import partition, run_partition as raw
+
+Refusal = raw.Refusal
+SCHEMA = 'ergane.timing-history/1'
+MODULE_SCHEMA = 'ergane.timing-history.modules/1'
+FIELDS = {'source_head', 'source_tree', 'source_sha256', 'dependency_lock_sha256',
+    'inventory_sha256', 'configuration_sha256', 'runner_class', 'resources',
+    'identity', 'raw_sha256', 'completion', 'observed_exit', 'elapsed_seconds'}
+
+
+def _seconds(value, name, *, unknown=False):
+    if value is None and unknown:
+        return None
+    if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        raise Refusal(f'invalid {name}')
+    return float(value)
+
+
+def ingest(events: Path, provenance: dict) -> dict:
+    """Read a complete or partial original stream with its original identities."""
+    if set(provenance) != FIELDS:
+        raise Refusal('historical provenance fields are incomplete or unknown')
+    for name in FIELDS:
+        if name.endswith('sha256') or name in ('source_head', 'source_tree'):
+            size = 40 if name in ('source_head', 'source_tree') else 64
+            value = provenance[name]
+            if not isinstance(value, str) or len(value) != size or set(value) - set('0123456789abcdef'):
+                raise Refusal(f'invalid historical {name}')
+    if provenance['runner_class'] not in ('local', 'hosted'):
+        raise Refusal('unknown runner class')
+    resources = provenance['resources']
+    if not isinstance(resources, dict) or set(resources) != {'cpus', 'outer_executors'} or any(
+            type(v) is not int or v <= 0 for v in resources.values()):
+        raise Refusal('invalid historical resources')
+    identity = provenance['identity']
+    if not isinstance(identity, dict) or set(identity) != {'workflow', 'run_id', 'attempt', 'job_id'} or any(
+            not isinstance(v, str) or not v for v in identity.values()):
+        raise Refusal('missing historical runner identity')
+    state, exit_code = provenance['completion'], provenance['observed_exit']
+    if state not in raw.STATES or (exit_code is not None and type(exit_code) is not int):
+        raise Refusal('invalid historical completion or observed exit')
+    elapsed = _seconds(provenance['elapsed_seconds'], 'elapsed time', unknown=True)
+    rows, size, digest, _ = raw._read_events(events)
+    if digest != provenance['raw_sha256']:
+        raise Refusal('historical raw hash drift')
+    raw._check_rows(rows)
+    collection, session = raw._collection_facts(rows)
+    by_node = raw._by_node(rows)
+    if collection is not None:
+        raw._check_assignment_rows(rows, collection, collection)
+    nodes = {}
+    for node in collection or sorted(by_node):
+        phases = by_node.get(node, {})
+        observed = sum(row['duration_ms'] for row in phases.values()) / 1000
+        setup = phases.get('setup', {})
+        accounted = (set(phases) == set(raw.PHASES) or
+            (set(phases) == {'setup', 'teardown'} and setup.get('outcome') in ('skipped', 'failed')))
+        nodes[node] = {'observed_seconds': observed,
+                       'total_seconds': observed if accounted else None}
+    failed = any(row['event'] == 'collecterror' or
+        (row['event'] == 'phase' and row['outcome'] == 'failed' and not row.get('wasxfail')) for row in rows)
+    session_exit = next((r['exitstatus'] for r in rows if r['event'] == 'sessionfinish'), None)
+    if state == 'complete' and (not collection or not session or session_exit != 0 or exit_code != 0
+            or failed or any(v['total_seconds'] is None for v in nodes.values())):
+        raise Refusal('historical complete claim contradicts original phases/exit')
+    collection_seconds = next((r['duration_ms']/1000 for r in rows if r['event'] == 'collection'), None)
+    observed = sum(n['observed_seconds'] for n in nodes.values())
+    overhead = None if elapsed is None or collection_seconds is None else elapsed - observed - collection_seconds
+    if overhead is not None and overhead < -0.001:
+        raise Refusal('historical elapsed time is smaller than measured phases')
+    return {'schema': SCHEMA, 'provenance': copy.deepcopy(provenance),
+        'raw_bytes': size, 'nodes': nodes, 'collection_seconds': collection_seconds,
+        'startup_and_other_seconds': None if overhead is None else max(0, overhead),
+        'diagnostic': state != 'complete', 'acceptance': 'not-evidence-of-current-pass'}
+
+
+def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str) -> dict:
+    """Conservative estimates, with coverage rather than invented zero totals.
+
+    A diagnostic complete case can inform scheduling but remains diagnostic.
+    An interrupted case contributes its observed lower bound plus the largest
+    complete phase total (at least one second), never a false measured total.
+    """
+    if runner_class not in ('local', 'hosted'):
+        raise Refusal('unknown scheduling runner class')
+    matching = [o for o in observations if o['provenance']['runner_class'] == runner_class]
+    if any(o.get('schema') not in (SCHEMA, MODULE_SCHEMA) or o.get('acceptance') != 'not-evidence-of-current-pass' for o in observations):
+        raise Refusal('unrecognized historical observation')
+    known, partial, historical_groups = {}, {}, {}
+    for observation in matching:
+        if observation['schema'] == MODULE_SCHEMA:
+            for module, cost in observation['modules'].items():
+                members = [n for n in nodeids if n.split('::', 1)[0] == module]
+                total = _seconds(cost['total_seconds'], 'module total', unknown=True)
+                observed = _seconds(cost['observed_seconds'], 'module observed phases')
+                historical_groups[module] = max(historical_groups.get(module, 0), observed)
+                count = cost['count']
+                if type(count) is not int or count <= 0 or (total is not None and total != observed):
+                    raise Refusal('invalid historical module cost')
+                exact = raw._canonical_sha256(sorted(members)) == cost['nodeids_sha256']
+                for node in members:
+                    if total is not None and exact:
+                        known[node] = max(known.get(node, 0), total/count)
+                    else:
+                        partial[node] = max(partial.get(node, 0), observed/count)
+            continue
+        observed_groups = {}
+        for node, cost in observation['nodes'].items():
+            total = _seconds(cost['total_seconds'], 'phase total', unknown=True)
+            observed = _seconds(cost['observed_seconds'], 'observed phases')
+            module = node.split('::', 1)[0]
+            observed_groups[module] = observed_groups.get(module, 0) + observed
+            if total is not None:
+                if total != observed:
+                    raise Refusal('historical total differs from observed phases')
+                known[node] = max(known.get(node, 0), total)
+            else:
+                partial[node] = max(partial.get(node, 0), observed)
+        for module, observed in observed_groups.items():
+            historical_groups[module] = max(historical_groups.get(module, 0), observed)
+    unknown = max(1.0, *known.values()) if known else 1.0
+    durations = {node: max(known.get(node, unknown), partial[node] + unknown)
+                 if node in partial else known.get(node, unknown) for node in nodeids}
+    current_modules = {}
+    for node in nodeids:
+        current_modules.setdefault(node.split('::', 1)[0], []).append(node)
+    known_modules = sorted(module for module, members in current_modules.items()
+        if all(node in known and node not in partial for node in members))
+    unknown_group = max(60.0, *historical_groups.values()) if historical_groups else 60.0
+    # An expensive nested stage-driver case is not a per-test estimate for
+    # unrelated modules. Unknown indivisible groups get the largest observed
+    # group cost, with a separate allowance above a partial lower bound.
+    module_estimates = {module: sum(durations[n] for n in members) if module in known_modules
+        else unknown_group + historical_groups.get(module, 0)
+        for module, members in current_modules.items()}
+    return {'durations': durations, 'unknown_seconds': unknown,
+        'unknown_count': sum(node not in known or node in partial for node in nodeids),
+        'matched_observations': len(matching),
+        'diagnostic_observations': sum(o['diagnostic'] for o in matching),
+        'unknown_group_seconds': unknown_group, 'module_estimates': module_estimates,
+        'known_modules': known_modules}
+
+
+def compact(observation):
+    """Lossless module phase sums for indivisible scheduling, not phase evidence.
+
+    Raw hashes and original bindings survive. The complete raw stream remains
+    the evidence; a compact hint is never sufficient for acceptance.
+    """
+    result = copy.deepcopy(observation)
+    nodes = result.pop('nodes')
+    modules = {}
+    for module in sorted({n.split('::', 1)[0] for n in nodes}):
+        members = sorted(n for n in nodes if n.split('::', 1)[0] == module)
+        observed = sum(nodes[n]['observed_seconds'] for n in members)
+        modules[module] = {'count': len(members), 'nodeids_sha256': raw._canonical_sha256(members),
+            'observed_seconds': observed,
+            'total_seconds': observed if all(nodes[n]['total_seconds'] is not None for n in members) else None}
+    result.update(schema=MODULE_SCHEMA, modules=modules)
+    return result
+
+
+def declared(repo: Path) -> list[dict]:
+    """Optional committed hints belong to the reviewed group declaration."""
+    policy = partition._read_json(repo / 'scripts/ci_evidence/groups.json', 'group policy')
+    history = policy.get('timing_history', [])
+    if not isinstance(history, list):
+        raise Refusal('declared timing history must be a list')
+    return history
+
+
+def scheduling_record(observations, inventory, binding, *, runner_class):
+    """The current selection is bound separately from immutable old sources."""
+    nodeids = [entry['nodeid'] for entry in inventory['selected']]
+    return {'schema_version': 2, 'binding': dict(binding), 'durations': {},
+        'runner_class': runner_class, 'history': copy.deepcopy(observations),
+        'estimates': estimates(observations, nodeids, runner_class=runner_class)}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--events', type=Path, required=True)
+    parser.add_argument('--provenance', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        result = ingest(args.events, partition._read_json(args.provenance, 'historical provenance'))
+        partition._seal_output(args.output, partition._canonical_bytes(result) + b'\n')
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, Refusal, partition.PartitionError) as error:
+        print(json.dumps({'status': 'HOLD', 'error': str(error)}))
+        return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

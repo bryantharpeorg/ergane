@@ -994,6 +994,17 @@ def _output_preflight_command(
     )
 
 
+def _attempt_output_limit(request: EpicInput) -> int:
+    """Select the frozen grant for the prompt, leaving native metadata ordinary."""
+    # The grant was admitted at dispatch and remains independently revalidated
+    # by native activities. Older histories must emit their original prompt.
+    if request.complete_input is not None and workflow.patched(
+        "attempt-granted-output-preflight-v1"
+    ):
+        return request.complete_input.grant.output_bytes
+    return request.diff_refusal_bytes
+
+
 # 082-US1: an epic finishes on the code it started with. PINNED means every
 # workflow task and activity of this run is served by the worker version that
 # started it, however many newer versions become current while it builds — the
@@ -2507,7 +2518,7 @@ class EpicWorkflow:
                     _output_preflight_command(
                         base_ref=prepared.base_ref,
                         write_scope=resolved.write_scope,
-                        diff_size_limit=request.diff_refusal_bytes,
+                        diff_size_limit=_attempt_output_limit(request),
                     )
                     if workflow.patched("attempt-output-preflight-v1")
                     else None
@@ -5280,7 +5291,7 @@ class EpicWorkflow:
                 _output_preflight_command(
                     base_ref=prepared.base_ref,
                     write_scope=resolved.write_scope,
-                    diff_size_limit=request.diff_refusal_bytes,
+                    diff_size_limit=_attempt_output_limit(request),
                 )
                 if workflow.patched("attempt-output-preflight-v1")
                 else None

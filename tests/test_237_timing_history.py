@@ -1,0 +1,139 @@
+"""Historical phase costs are hints, never a current execution verdict."""
+import copy
+import hashlib
+import json
+
+import pytest
+
+from scripts.ci_evidence import timing_history as history
+from tests.test_220_partition_inventory import regression_inputs
+
+
+def sample(tmp_path, *, partial=False, failed=False):
+    ids = ['tests/test_a.py::test_one', 'tests/test_b.py::test_two']
+    rows = [dict(event='collection', nodeids=ids, duration_ms=500, mono_ns=0)]
+    for index, node in enumerate(ids):
+        for phase, ms in zip(('setup', 'call', 'teardown'), (1000, 2000, 3000)):
+            if partial and index == 1 and phase != 'setup':
+                continue
+            rows.append(dict(event='phase', phase=phase, nodeid=node,
+                outcome='failed' if failed and phase == 'call' else 'passed',
+                duration_ms=ms, mono_ns=len(rows)))
+    if not partial:
+        rows.append(dict(event='sessionfinish', exitstatus=int(failed), mono_ns=len(rows)))
+    path = tmp_path / 'events.jsonl'
+    path.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+    provenance = dict(source_head='a'*40, source_tree='b'*40,
+        source_sha256='c'*64, dependency_lock_sha256='d'*64,
+        inventory_sha256='e'*64, configuration_sha256='f'*64,
+        runner_class='local', resources={'cpus': 4, 'outer_executors': 4},
+        identity={'workflow': 'historical', 'run_id': '1', 'attempt': '1', 'job_id': '0'},
+        raw_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        completion='incomplete' if partial else 'failed' if failed else 'complete',
+        observed_exit=None if partial else int(failed), elapsed_seconds=None if partial else 14.0)
+    return path, provenance, ids
+
+
+def test_all_phases_and_overhead_keep_original_binding(tmp_path):
+    path, provenance, ids = sample(tmp_path)
+    before = copy.deepcopy(provenance), path.read_bytes()
+    result = history.ingest(path, provenance)
+    assert result['provenance'] == provenance
+    assert result['nodes'][ids[0]] == {'observed_seconds': 6.0, 'total_seconds': 6.0}
+    assert result['collection_seconds'] == .5
+    assert result['startup_and_other_seconds'] == 1.5
+    assert result['acceptance'] == 'not-evidence-of-current-pass'
+    assert (provenance, path.read_bytes()) == before
+
+
+def test_partial_total_is_unknown_and_failed_costs_are_diagnostic(tmp_path):
+    path, provenance, ids = sample(tmp_path, partial=True)
+    result = history.ingest(path, provenance)
+    assert result['nodes'][ids[1]] == {'observed_seconds': 1.0, 'total_seconds': None}
+    assert result['startup_and_other_seconds'] is None
+    assert result['diagnostic'] is True
+    hints = history.estimates([result], ids, runner_class='local')
+    assert hints['durations'][ids[1]] >= hints['unknown_seconds'] >= 6
+    assert hints['unknown_count'] == 1
+    path, provenance, ids = sample(tmp_path, failed=True)
+    assert history.ingest(path, provenance)['diagnostic'] is True
+
+
+def test_runner_classes_do_not_rebind_old_measurements(tmp_path):
+    path, provenance, ids = sample(tmp_path)
+    result = history.ingest(path, provenance)
+    hints = history.estimates([result], ids, runner_class='hosted')
+    assert hints['unknown_count'] == 2
+    assert hints['matched_observations'] == 0
+    assert result['provenance']['runner_class'] == 'local'
+
+
+def test_unknown_functional_groups_use_conservative_group_cost_not_case_count(tmp_path):
+    path, provenance, ids = sample(tmp_path)
+    result = history.compact(history.ingest(path, provenance))
+    ids += ['tests/test_small.py::test_one'] + [f'tests/test_many.py::test_{i}' for i in range(100)]
+    hints = history.estimates([result], ids, runner_class='local')
+    assert hints['module_estimates']['tests/test_small.py'] == hints['module_estimates']['tests/test_many.py']
+    assert hints['module_estimates']['tests/test_small.py'] >= 60
+    assert hints['unknown_count'] == 101
+
+
+def test_compact_module_hints_preserve_raw_binding_and_uncertainty(tmp_path):
+    path, provenance, ids = sample(tmp_path)
+    observation = history.ingest(path, provenance)
+    compact = history.compact(observation)
+    assert compact['provenance'] == observation['provenance']
+    assert compact['raw_bytes'] == path.stat().st_size
+    assert history.estimates([compact], ids, runner_class='local') == history.estimates([observation], ids, runner_class='local')
+    changed = ids + ['tests/test_a.py::test_new']
+    hints = history.estimates([compact], changed, runner_class='local')
+    assert hints['unknown_count'] == 2
+    assert hints['known_modules'] == ['tests/test_b.py']
+    assert hints['durations'][changed[-1]] > 0
+
+
+@pytest.mark.parametrize('field,value', [('raw_sha256','0'*64), ('source_tree',''),
+    ('completion','PASS'), ('observed_exit',False), ('elapsed_seconds',float('nan'))])
+def test_invalid_provenance_refuses_after_valid_control(tmp_path, field, value):
+    path, provenance, _ = sample(tmp_path)
+    history.ingest(path, provenance)
+    provenance[field] = value
+    with pytest.raises(history.Refusal):
+        history.ingest(path, provenance)
+
+
+def test_repeated_phases_and_false_completion_refuse(tmp_path):
+    path, provenance, _ = sample(tmp_path, partial=True)
+    history.ingest(path, provenance)
+    provenance['completion'] = 'complete'
+    provenance['observed_exit'] = 0
+    with pytest.raises(history.Refusal, match='complete'):
+        history.ingest(path, provenance)
+    path, provenance, _ = sample(tmp_path)
+    lines = path.read_text().splitlines()
+    path.write_text('\n'.join(lines[:-1] + [lines[-2], lines[-1]])+'\n')
+    provenance['raw_sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(history.Refusal, match='duplicate'):
+        history.ingest(path, provenance)
+
+
+def test_historical_hints_balance_without_claiming_current_measurements(regression_inputs, tmp_path):
+    from scripts.ci_evidence import partition
+    _, inventory, arguments, timings, _ = regression_inputs
+    path, provenance, _ = sample(tmp_path)
+    observation = history.ingest(path, provenance)
+    nodeids = [e['nodeid'] for e in inventory['selected']]
+    original = copy.deepcopy(observation)
+    record = history.scheduling_record([observation], inventory,
+        partition._timing_binding(inventory, arguments['checkout_sha'], arguments['dependency_lock_path'].read_bytes()),
+        runner_class='local')
+    timings.write_text(json.dumps(record))
+    plan = partition.build_plan(**arguments, workers=4, timings_path=timings)
+    assert plan['timing_records']['history'] == [original]
+    assert all(p['measured_seconds'] == 0 and p['estimated_seconds'] > 0 for p in plan['partitions'])
+    assert sorted(n for p in plan['partitions'] for n in p['nodeids']) == sorted(nodeids)
+    assert partition.validate_plan(plan=plan, **arguments, timings_path=timings) == []
+    altered = copy.deepcopy(plan)
+    altered['timing_records']['estimates']['durations'][nodeids[0]] += 99
+    assert partition.validate_plan(plan=altered, **arguments, timings_path=timings)
+    assert observation == original

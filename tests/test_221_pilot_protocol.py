@@ -60,6 +60,7 @@ def _write_document(path: Path, document: Any) -> Path:
 
 
 def _review(tmp_path: Path) -> Path:
+    """Literal schema-1 serial fixture; 237 tests bind the schema-2 successor."""
     return US2._prepare(tmp_path / "activation-review")
 
 

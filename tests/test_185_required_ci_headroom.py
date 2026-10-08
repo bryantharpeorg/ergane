@@ -1,7 +1,7 @@
-"""Regression coverage for the required full-suite CI job and declared shadow jobs.
+"""Executable contracts for the explicitly retained serial/shadow stage.
 
-These tests inspect the repository's real workflow rather than a copy of its
-intent, so a change to the protected GitHub surface is visible to the suite.
+The 233 integration controls independently inspect the actual checkout and
+generated active workflow, so this inert fixture cannot conceal live drift.
 """
 
 from pathlib import Path
@@ -11,7 +11,7 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-REQUIRED_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
+REQUIRED_WORKFLOW = REPO_ROOT / "tests" / "fixtures" / "233_serial_workflow.yml"
 SHADOW_JOBS = ("serial-control", "collect", "partition", "shadow-result")
 ROUTE_COMMAND = (
     "uv run python scripts/ci_evidence/planning_only.py "
@@ -42,6 +42,9 @@ def _load_workflow(path: Path) -> dict[str, Any]:
 
 
 def _protected_workflow_surface(workflow: dict[str, Any]) -> None:
+    if 'worker' in workflow.get('jobs', {}):
+        return _activation_policy(workflow)
+
     """Assert the protected serial job and the exact opt-in shadow job set."""
     triggers = workflow.get("on", workflow.get(True))
     assert triggers is not None, "workflow declares no triggers"
@@ -223,3 +226,8 @@ def test_policy_refuses_an_omitted_deadline_controlled_workflow(tmp_path: Path) 
         _protected_workflow_surface(_load_workflow(controlled))
 
     controlled.unlink()
+
+def _activation_policy(workflow):
+    expected = yaml.safe_load((REPO_ROOT / "docs/ci/activation-template.yml").read_text(encoding='utf-8'))
+    assert workflow == expected, "activated workflow is not the reviewed hash-bound stage"
+    return workflow

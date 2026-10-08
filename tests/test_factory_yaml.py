@@ -472,7 +472,17 @@ def test_erganes_own_manifest_loads() -> None:
     config = load_factory_config(REPO_ROOT / MANIFEST_NAME)
 
     assert config.runtime
-    assert config.gates["test"] == "uv run pytest -q"
+    # 237 FR-003 adopts the full parallel command; retain the prior declaration.
+    import subprocess
+    from factory.verify.factory_yaml import parse_factory_config
+
+    historical = subprocess.check_output(
+        ["git", "show", "0662a44e82760b81196c4e90d4cd3514a4dd7964:ergane.yaml"],
+        cwd=REPO_ROOT,
+        text=True,
+    )
+    assert parse_factory_config(historical).gates["test"] == "uv run pytest -q"
+    assert config.gates["test"] == "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400"
     assert config.standards == ".specify/memory/constitution.md"
     # 020-US1 landed the key; the operator declared it afterwards, which is the
     # only order that works — the config gate parses a node's manifest with the
