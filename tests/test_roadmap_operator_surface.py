@@ -21,53 +21,73 @@ every test here fails. The harness lives in `tests/test_roadmap_scheduler.py`
 
 from __future__ import annotations
 
+import asyncio
+import json
+import threading
 from pathlib import Path
 from typing import Any, AsyncIterator
 
 import pytest
+from temporalio.api.enums.v1 import EventType
+from temporalio.client import WorkflowHistory
 from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
-from factory.roadmap.models import LandedKind, SpecState
+from factory.roadmap.models import LandedKind, LandedStatus, SpecState
 from factory.roadmap.workflow import (
+    ParkedFinding,
+    RoadmapCarryOver,
     RoadmapInput,
     RoadmapStatus,
     RoadmapSpecStatus,
     RoadmapWorkflow,
     roadmap_workflow_id,
 )
+from factory.workgraph.workflow import TASK_QUEUE
 from factory.workgraph.workflow import EpicStatus
 
-from tests.roadmap_script import _SCRIPT, landed_status
+from tests.roadmap_script import ScriptedEpicWorkflow, _SCRIPT, landed_status
 from tests.test_roadmap_scheduler import (
+    HARNESS_REVISION,
     RoadmapWorld,
     build_corpus,
     run_roadmap,
     run_to_completion,
 )
+from tests.test_ergane_roadmap import _worker
 
 TARGET_REPO = "/srv/factory/targets/library"
 PROXY_URL = "http://litellm.test"
 
 
 @pytest.fixture
-async def env() -> AsyncIterator[WorkflowEnvironment]:
-    """Temporal with a clock the test owns (the US2 harness's `env` fixture).
+async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[WorkflowEnvironment]:
+    """The SDK-owned real Temporal dev server used by this module's tests.
 
-    A fifth copy of the fixture, which the plan tolerates (consolidation is
-    not this epic's job). Resets the scripted-epic script so one test's
-    statuses and hooks do not bleed into the next.
+    The SDK downloads and owns CLI v1.8.2, binds to loopback on an
+    OS-selected port, and does not start the UI. Startup failure is a test
+    failure. The scripted-epic state is reset before and after every test.
     """
-    environment = await WorkflowEnvironment.start_time_skipping()
-    _SCRIPT.statuses = {}
-    _SCRIPT.on_dispatch = None
-    _SCRIPT.on_complete = None
+    _reset_script()
+    monkeypatch.setenv("USER", "ergane")
+    environment = await WorkflowEnvironment.start_local(
+        ip="127.0.0.1",
+        port=None,
+        ui=False,
+        dev_server_download_version="v1.8.2",
+    )
     try:
         yield environment
     finally:
         await environment.shutdown()
-        _SCRIPT.statuses = {}
-        _SCRIPT.on_dispatch = None
-        _SCRIPT.on_complete = None
+        _reset_script()
+
+
+def _reset_script() -> None:
+    _SCRIPT.statuses = {}
+    _SCRIPT.on_dispatch = None
+    _SCRIPT.on_complete = None
+    _SCRIPT.hold = set()
 
 
 def _status_of(status: RoadmapStatus, spec_dir: str) -> RoadmapSpecStatus:
@@ -77,9 +97,509 @@ def _status_of(status: RoadmapStatus, spec_dir: str) -> RoadmapSpecStatus:
     raise AssertionError(f"{spec_dir} not in roadmap status: {status}")
 
 
+def _status_if_present(status: RoadmapStatus, spec_dir: str) -> RoadmapSpecStatus | None:
+    for spec in status.specs:
+        if spec.spec_dir == spec_dir:
+            return spec
+    return None
+
+
+async def _wait_for_promotion(
+    handle: Any,
+    spec_dir: str,
+    *,
+    empty_seen: asyncio.Event | None = None,
+    first_empty_snapshot: list[RoadmapStatus] | None = None,
+) -> RoadmapStatus:
+    while True:
+        status = await handle.query("roadmap_status", result_type=RoadmapStatus)
+        if not status.specs:
+            if first_empty_snapshot is not None and not first_empty_snapshot:
+                first_empty_snapshot.append(status)
+            if empty_seen is not None:
+                empty_seen.set()
+        matching = _status_if_present(status, spec_dir)
+        if matching is not None and matching.promoted:
+            return status
+        await asyncio.sleep(0.01)
+
+
+def _worker_with_first_corpus_read_held(
+    env: WorkflowEnvironment,
+    world: RoadmapWorld,
+    held: asyncio.Event,
+    release: threading.Event,
+) -> Any:
+    from temporalio.worker import Worker
+
+    from factory.activities.notify_activities import (
+        record_roadmap_failure,
+        reset_roadmap_failures,
+        send_escalation,
+        send_roadmap_notice,
+    )
+    from factory.activities.roadmap_activities import (
+        clone_target,
+        count_open_epics,
+        derive_spec,
+        drift_for_spec,
+        landed_for_spec,
+        onboard_target,
+        preflight_spec,
+        read_loop_config,
+        tree_revision_activity,
+    )
+    from factory.roadmap.workflow import read_corpus_activity, read_spec_text_activity
+    from tests.test_roadmap_scheduler import (
+        _BootRevisionInterceptor,
+        _HeldCorpusReadInterceptor,
+    )
+
+    return Worker(
+        env.client,
+        task_queue=TASK_QUEUE,
+        workflows=[RoadmapWorkflow, ScriptedEpicWorkflow],
+        activities=[
+            clone_target,
+            derive_spec,
+            drift_for_spec,
+            landed_for_spec,
+            preflight_spec,
+            onboard_target,
+            count_open_epics,
+            read_corpus_activity,
+            read_loop_config,
+            read_spec_text_activity,
+            tree_revision_activity,
+            record_roadmap_failure,
+            reset_roadmap_failures,
+            send_roadmap_notice,
+            send_escalation,
+        ],
+        interceptors=[
+            _BootRevisionInterceptor(HARNESS_REVISION),
+            _HeldCorpusReadInterceptor(
+                read_calls=[],
+                hold_on_call=1,
+                held=held,
+                release=release,
+                test_loop=asyncio.get_running_loop(),
+            ),
+        ],
+        workflow_runner=UnsandboxedWorkflowRunner(),
+    )
+
+
+def _roadmap_input(specs_root: str, **carry_over_kwargs: Any) -> RoadmapInput:
+    return RoadmapInput(
+        specs_root=specs_root,
+        target_repo=TARGET_REPO,
+        proxy_url=PROXY_URL,
+        max_concurrent_epics=1,
+        max_concurrent_nodes=1,
+        worker_revision=HARNESS_REVISION,
+        carry_over=RoadmapCarryOver(**carry_over_kwargs) if carry_over_kwargs else None,
+    )
+
+
+def _signal_names_before_first_task(history: Any) -> list[str]:
+    task_started = next(
+        index
+        for index, event in enumerate(history.events)
+        if event.event_type is EventType.EVENT_TYPE_WORKFLOW_TASK_STARTED
+    )
+    return [
+        event.workflow_execution_signaled_event_attributes.signal_name
+        for event in history.events[:task_started]
+        if event.event_type is EventType.EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED
+    ]
+
+
+async def _wait_for_first_task_started(handle: Any) -> Any:
+    while True:
+        history = await handle.fetch_history()
+        if any(
+            event.event_type is EventType.EVENT_TYPE_WORKFLOW_TASK_STARTED
+            for event in history.events
+        ):
+            return history
+        await asyncio.sleep(0.05)
+
+
 # ============================================================================
 # T015 — operator-surface cases (must fail before the signals/query land)
 # ============================================================================
+
+
+async def test_queued_resume_before_the_first_task_wins_over_paused_carry_over(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """A resume recorded before the worker starts is not overwritten by CAN state."""
+    specs_root = build_corpus(tmp_path, {"001-alpha": dict(state=SpecState.READY)})
+    world = RoadmapWorld()
+    world.apply()
+    try:
+        handle = await env.client.start_workflow(
+            RoadmapWorkflow.run,
+            _roadmap_input(str(specs_root), paused=True),
+            id=roadmap_workflow_id(str(specs_root)),
+            task_queue=TASK_QUEUE,
+        )
+        await handle.signal("resume_roadmap")
+        async with _worker(env, world):
+            history = await asyncio.wait_for(
+                _wait_for_first_task_started(handle), timeout=30
+            )
+            assert _signal_names_before_first_task(history) == ["resume_roadmap"]
+            final = await asyncio.wait_for(handle.result(), timeout=30)
+    finally:
+        world.restore()
+        _reset_script()
+
+    assert final.paused is False
+    assert _status_of(final, "001-alpha").landed is True
+
+
+async def test_queued_operator_signals_replay_after_carry_over_in_order(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """All five early signals retain their ordered meaning across restoration."""
+    specs_root = build_corpus(
+        tmp_path,
+        {
+            "001-carried": dict(state=SpecState.READY),
+            "002-draft": dict(state=SpecState.DRAFT),
+            "003-parked": dict(state=SpecState.READY),
+        },
+    )
+    parked = ParkedFinding(
+        spec_dir="003-parked", check="operator-park", detail="carried refusal"
+    )
+    world = RoadmapWorld()
+    world.apply()
+    try:
+        handle = await env.client.start_workflow(
+            RoadmapWorkflow.run,
+            _roadmap_input(
+                str(specs_root),
+                landed=(("001-carried", LandedStatus(True, LandedKind.OBSERVED)),),
+                parked=(parked,),
+                paused=True,
+                max_concurrent_epics=2,
+                max_concurrent_nodes=3,
+            ),
+            id=roadmap_workflow_id(str(specs_root)),
+            task_queue=TASK_QUEUE,
+        )
+        await handle.signal("pause_roadmap")
+        await handle.signal("resume_roadmap")
+        await handle.signal("promote_spec", "002-draft")
+        await handle.signal("unpark_spec", "003-parked")
+        await handle.signal("rescan")
+        async with _worker(env, world):
+            history = await asyncio.wait_for(
+                _wait_for_first_task_started(handle), timeout=30
+            )
+            assert _signal_names_before_first_task(history) == [
+                "pause_roadmap",
+                "resume_roadmap",
+                "promote_spec",
+                "unpark_spec",
+                "rescan",
+            ]
+            final = await asyncio.wait_for(handle.result(), timeout=30)
+    finally:
+        world.restore()
+        _reset_script()
+
+    assert final.paused is False
+    assert final.max_concurrent_epics == 2
+    assert final.max_concurrent_nodes == 3
+    assert _status_of(final, "001-carried").landed is True
+    assert _status_of(final, "002-draft").landed is True
+    assert _status_of(final, "002-draft").promoted is True
+    assert _status_of(final, "003-parked").landed is True
+
+
+async def test_queued_rescan_before_the_first_task_wakes_the_idle_roadmap(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """An early rescan is retained and consumed by the first idle roadmap."""
+    specs_root = build_corpus(tmp_path, {"001-draft": dict(state=SpecState.DRAFT)})
+    world = RoadmapWorld()
+    world.apply()
+    try:
+        handle = await env.client.start_workflow(
+            RoadmapWorkflow.run,
+            RoadmapInput(
+                specs_root=str(specs_root),
+                target_repo=TARGET_REPO,
+                proxy_url=PROXY_URL,
+                idle_rescan_s=3600,
+                worker_revision=HARNESS_REVISION,
+            ),
+            id=roadmap_workflow_id(str(specs_root)),
+            task_queue=TASK_QUEUE,
+        )
+        await handle.signal("rescan")
+        async with _worker(env, world):
+            initial_run_id = (await handle.describe()).run_id
+
+            async def _continued_run() -> Any:
+                while True:
+                    if (await handle.describe()).run_id != initial_run_id:
+                        return initial_run_id
+                    await asyncio.sleep(0.05)
+
+            await asyncio.wait_for(_continued_run(), timeout=30)
+            history = await env.client.get_workflow_handle(
+                roadmap_workflow_id(str(specs_root)), run_id=initial_run_id
+            ).fetch_history()
+            assert _signal_names_before_first_task(history) == ["rescan"]
+            await handle.cancel()
+    finally:
+        world.restore()
+        _reset_script()
+
+
+async def test_no_carry_early_pause_takes_effect_and_survives_restoration(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """A first-run early pause parks the roadmap without carry-over to overwrite it."""
+    specs_root = build_corpus(tmp_path, {"001-alpha": dict(state=SpecState.READY)})
+    world = RoadmapWorld()
+    world.apply()
+    try:
+        handle = await env.client.start_workflow(
+            RoadmapWorkflow.run,
+            _roadmap_input(str(specs_root)),
+            id=roadmap_workflow_id(str(specs_root)),
+            task_queue=TASK_QUEUE,
+        )
+        await handle.signal("pause_roadmap")
+        async with _worker(env, world):
+            history = await asyncio.wait_for(
+                _wait_for_first_task_started(handle), timeout=30
+            )
+            assert _signal_names_before_first_task(history) == ["pause_roadmap"]
+
+            async def _parked() -> RoadmapStatus:
+                while True:
+                    status = await handle.query(
+                        "roadmap_status", result_type=RoadmapStatus
+                    )
+                    if status.paused and status.specs:
+                        return status
+                    await asyncio.sleep(0.01)
+
+            parked = await asyncio.wait_for(_parked(), timeout=30)
+            assert parked.running == []
+            assert _status_of(parked, "001-alpha").landed is False
+            await handle.signal("resume_roadmap")
+            final = await asyncio.wait_for(handle.result(), timeout=30)
+    finally:
+        world.restore()
+        _reset_script()
+
+    assert final.paused is False
+    assert _status_of(final, "001-alpha").landed is True
+
+
+async def test_no_carry_early_promotion_dispatches_the_draft(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """A first-run early promotion is visible and dispatches without carry-over."""
+    specs_root = build_corpus(tmp_path, {"001-draft": dict(state=SpecState.DRAFT)})
+    world = RoadmapWorld()
+    world.apply()
+    try:
+        handle = await env.client.start_workflow(
+            RoadmapWorkflow.run,
+            _roadmap_input(str(specs_root)),
+            id=roadmap_workflow_id(str(specs_root)),
+            task_queue=TASK_QUEUE,
+        )
+        await handle.signal("promote_spec", "001-draft")
+        async with _worker(env, world):
+            history = await asyncio.wait_for(
+                _wait_for_first_task_started(handle), timeout=30
+            )
+            assert _signal_names_before_first_task(history) == ["promote_spec"]
+
+            promoted = await asyncio.wait_for(
+                _wait_for_promotion(handle, "001-draft"), timeout=30
+            )
+            assert _status_of(promoted, "001-draft").dispatchable is True
+            final = await asyncio.wait_for(handle.result(), timeout=30)
+    finally:
+        world.restore()
+        _reset_script()
+
+    assert _status_of(final, "001-draft").landed is True
+    assert _status_of(final, "001-draft").promoted is True
+
+
+async def test_no_carry_early_promotion_waits_for_the_first_corpus_read(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """An empty intermediate promotion query waits rather than dereferencing it."""
+    specs_root = build_corpus(tmp_path, {"001-draft": dict(state=SpecState.DRAFT)})
+    world = RoadmapWorld()
+    world.apply()
+    held = asyncio.Event()
+    release = threading.Event()
+    empty_seen = asyncio.Event()
+    first_empty_snapshot: list[RoadmapStatus] = []
+    promoted_task: asyncio.Task[RoadmapStatus] | None = None
+    try:
+        handle = await env.client.start_workflow(
+            RoadmapWorkflow.run,
+            _roadmap_input(str(specs_root)),
+            id=roadmap_workflow_id(str(specs_root)),
+            task_queue=TASK_QUEUE,
+        )
+        await handle.signal("promote_spec", "001-draft")
+        async with _worker_with_first_corpus_read_held(env, world, held, release):
+            history = await asyncio.wait_for(
+                _wait_for_first_task_started(handle), timeout=30
+            )
+            assert _signal_names_before_first_task(history) == ["promote_spec"]
+            promoted_task = asyncio.create_task(
+                _wait_for_promotion(
+                    handle,
+                    "001-draft",
+                    empty_seen=empty_seen,
+                    first_empty_snapshot=first_empty_snapshot,
+                )
+            )
+            await asyncio.wait_for(held.wait(), timeout=30)
+            await asyncio.wait_for(empty_seen.wait(), timeout=30)
+            assert first_empty_snapshot[-1].specs == []
+            assert not promoted_task.done()
+            release.set()
+            promoted = await asyncio.wait_for(promoted_task, timeout=30)
+            assert _status_of(promoted, "001-draft").dispatchable is True
+            final = await asyncio.wait_for(handle.result(), timeout=30)
+    finally:
+        release.set()
+        if promoted_task is not None:
+            promoted_task.cancel()
+            try:
+                await promoted_task
+            except asyncio.CancelledError:
+                pass
+        world.restore()
+        _reset_script()
+
+    assert _status_of(final, "001-draft").landed is True
+    assert _status_of(final, "001-draft").promoted is True
+
+
+async def test_no_carry_early_rescan_wakes_the_idle_roadmap(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """A first-run early rescan is consumed at the first idle boundary."""
+    specs_root = build_corpus(tmp_path, {"001-draft": dict(state=SpecState.DRAFT)})
+    world = RoadmapWorld()
+    world.apply()
+    try:
+        handle = await env.client.start_workflow(
+            RoadmapWorkflow.run,
+            RoadmapInput(
+                specs_root=str(specs_root),
+                target_repo=TARGET_REPO,
+                proxy_url=PROXY_URL,
+                idle_rescan_s=3600,
+                worker_revision=HARNESS_REVISION,
+            ),
+            id=roadmap_workflow_id(str(specs_root)),
+            task_queue=TASK_QUEUE,
+        )
+        await handle.signal("rescan")
+        async with _worker(env, world):
+            initial_run_id = (await handle.describe()).run_id
+
+            async def _continued_run() -> Any:
+                while True:
+                    if (await handle.describe()).run_id != initial_run_id:
+                        return initial_run_id
+                    await asyncio.sleep(0.01)
+
+            await asyncio.wait_for(_continued_run(), timeout=30)
+            history = await env.client.get_workflow_handle(
+                roadmap_workflow_id(str(specs_root)), run_id=initial_run_id
+            ).fetch_history()
+            assert _signal_names_before_first_task(history) == ["rescan"]
+            await handle.cancel()
+    finally:
+        world.restore()
+        _reset_script()
+
+
+async def test_no_early_signal_leaves_the_paused_carry_over_in_force(
+    env: WorkflowEnvironment, tmp_path: Path
+) -> None:
+    """Without a queued resume, ordinary carry-over still parks the roadmap."""
+    specs_root = build_corpus(tmp_path, {"001-alpha": dict(state=SpecState.READY)})
+    world = RoadmapWorld()
+    world.apply()
+    handle = None
+    try:
+        async with _worker(env, world):
+            handle = await env.client.start_workflow(
+                RoadmapWorkflow.run,
+                _roadmap_input(str(specs_root), paused=True),
+                id=roadmap_workflow_id(str(specs_root)),
+                task_queue=TASK_QUEUE,
+            )
+
+            async def _parked() -> RoadmapStatus:
+                while True:
+                    status = await handle.query(
+                        "roadmap_status", result_type=RoadmapStatus
+                    )
+                    if status.paused and status.specs:
+                        return status
+                    await asyncio.sleep(0.01)
+
+            parked = await asyncio.wait_for(_parked(), timeout=30)
+            assert parked.paused is True
+            assert parked.running == []
+            await handle.signal("resume_roadmap")
+            final = await asyncio.wait_for(handle.result(), timeout=30)
+    finally:
+        world.restore()
+        _reset_script()
+
+    assert final.paused is False
+    assert _status_of(final, "001-alpha").landed is True
+
+
+@pytest.mark.parametrize(
+    "fixture_name",
+    [
+        "legacy_resume_before_first_task.json",
+        "legacy_resume_after_first_task.json",
+        "legacy_pause_before_first_task_no_carry.json",
+    ],
+)
+async def test_supplied_authentic_histories_replay_deterministically(
+    fixture_name: str,
+) -> None:
+    """Both authentic pre-change histories remain replay-compatible."""
+    history_json = json.loads(
+        (
+            Path(__file__).parent
+            / "fixtures"
+            / "roadmap_signal_init"
+            / fixture_name
+        ).read_text(encoding="utf-8")
+    )
+    history = WorkflowHistory.from_json("roadmap-specs", history_json)
+    await Replayer(
+        workflows=[RoadmapWorkflow],
+        workflow_runner=UnsandboxedWorkflowRunner(),
+    ).replay_workflow(history)
 
 
 async def test_pause_roadmap_parks_dispatch_between_epics(
