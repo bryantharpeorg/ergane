@@ -330,6 +330,24 @@ def test_complete_candidate_patch_has_only_owned_paths_and_exact_inverse(tmp_pat
         'docs/operator-specs/237-delivery-skip-contract/spec.md',
         'docs/operator-specs/237-delivery-skip-contract/plan.md',
         'docs/operator-specs/237-delivery-skip-contract/tasks.md',
+        'factory/roadmap/workflow.py',
+        'tests/test_ergane_roadmap.py',
+        'tests/test_roadmap_operator_surface.py',
+        'tests/fixtures/roadmap_signal_init/legacy_resume_before_first_task.json',
+        'tests/fixtures/roadmap_signal_init/legacy_resume_after_first_task.json',
+        'docs/237-us3-roadmap-signal-initialization-evidence.md',
+        'docs/operator-specs/237-roadmap-signal-initialization/spec.md',
+        'docs/operator-specs/237-roadmap-signal-initialization/plan.md',
+        'docs/operator-specs/237-roadmap-signal-initialization/tasks.md',
+        'tests/fixtures/roadmap_signal_init/legacy_pause_before_first_task_no_carry.json',
+        'docs/237-us4-roadmap-signal-replay-evidence.md',
+        'docs/operator-specs/237-roadmap-signal-replay/spec.md',
+        'docs/operator-specs/237-roadmap-signal-replay/plan.md',
+        'docs/operator-specs/237-roadmap-signal-replay/tasks.md',
+        'docs/237-us5-roadmap-promotion-polling-evidence.md',
+        'docs/operator-specs/237-roadmap-promotion-polling/spec.md',
+        'docs/operator-specs/237-roadmap-promotion-polling/plan.md',
+        'docs/operator-specs/237-roadmap-promotion-polling/tasks.md',
     })
     assert paths and paths <= owners, sorted(paths - owners)
     required = ('ergane.yaml', '.github/workflows/test.yml', 'scripts/ci_evidence/parallel_gate.py',
@@ -340,6 +358,23 @@ def test_complete_candidate_patch_has_only_owned_paths_and_exact_inverse(tmp_pat
                 'docs/operator-specs/237-delivery-skip-contract/spec.md',
                 'docs/operator-specs/237-delivery-skip-contract/plan.md',
                 'docs/operator-specs/237-delivery-skip-contract/tasks.md')
+    required += ('factory/roadmap/workflow.py', 'tests/test_ergane_roadmap.py',
+                 'tests/test_roadmap_operator_surface.py',
+                 'tests/fixtures/roadmap_signal_init/legacy_resume_before_first_task.json',
+                 'tests/fixtures/roadmap_signal_init/legacy_resume_after_first_task.json',
+                 'docs/237-us3-roadmap-signal-initialization-evidence.md',
+                 'docs/operator-specs/237-roadmap-signal-initialization/spec.md',
+                 'docs/operator-specs/237-roadmap-signal-initialization/plan.md',
+                 'docs/operator-specs/237-roadmap-signal-initialization/tasks.md')
+    required += ('tests/fixtures/roadmap_signal_init/legacy_pause_before_first_task_no_carry.json',
+                 'docs/237-us4-roadmap-signal-replay-evidence.md',
+                 'docs/operator-specs/237-roadmap-signal-replay/spec.md',
+                 'docs/operator-specs/237-roadmap-signal-replay/plan.md',
+                 'docs/operator-specs/237-roadmap-signal-replay/tasks.md')
+    required += ('docs/237-us5-roadmap-promotion-polling-evidence.md',
+                 'docs/operator-specs/237-roadmap-promotion-polling/spec.md',
+                 'docs/operator-specs/237-roadmap-promotion-polling/plan.md',
+                 'docs/operator-specs/237-roadmap-promotion-polling/tasks.md')
     assert _complete_candidate_paths_are_owned(paths, owners, required)
     for name in required:
         assert name in paths

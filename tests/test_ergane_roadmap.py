@@ -86,9 +86,15 @@ def invoke(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Run]:
 
 @pytest.fixture
 async def env(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[WorkflowEnvironment]:
-    """Time-skipping Temporal server pointed at by the CLI's environment contract."""
+    """SDK-owned CLI v1.8.2 server pointed at by the CLI's environment contract."""
     monkeypatch.setenv(PROXY_URL_ENV, PROXY_URL)
-    environment = await WorkflowEnvironment.start_time_skipping()
+    monkeypatch.setenv("USER", "ergane")
+    environment = await WorkflowEnvironment.start_local(
+        ip="127.0.0.1",
+        port=None,
+        ui=False,
+        dev_server_download_version="v1.8.2",
+    )
     monkeypatch.setenv(
         TEMPORAL_ADDRESS_ENV, environment.client.service_client.config.target_host
     )

@@ -666,6 +666,8 @@ class RoadmapWorkflow:
         #: The last complete status, restored from the carry-over at CAN and
         #: spent by the first fresh corpus read. It is never a scheduling input.
         self._previous_status: RoadmapStatus | None = None
+        self._initializing = True
+        self._early_signals: list[Callable[[], None]] = []
 
     # --- signals and query (FR-008) -------------------------------------------
 
@@ -680,11 +682,15 @@ class RoadmapWorkflow:
         child land, then parks. Idempotent: pausing a paused roadmap is what
         an operator does when they are not sure the first one landed.
         """
+        if self._initializing:
+            self._early_signals.append(self.pause_roadmap)
         self._paused = True
 
     @workflow.signal
     def resume_roadmap(self) -> None:
         """Release the scheduler. A resume that arrives first never parks."""
+        if self._initializing:
+            self._early_signals.append(self.resume_roadmap)
         self._paused = False
 
     @workflow.signal
@@ -695,6 +701,8 @@ class RoadmapWorkflow:
         child is in flight is recorded as a flag and consumed at the next
         quiescence, where the loop re-reads before deciding whether to idle.
         """
+        if self._initializing:
+            self._early_signals.append(self.rescan)
         self._rescan_requested = True
 
     @workflow.signal
@@ -708,6 +716,10 @@ class RoadmapWorkflow:
         promotion is moot (the re-read sees the new state). Idempotent:
         promoting a spec twice is one promotion.
         """
+        if self._initializing:
+            self._early_signals.append(
+                lambda: self._promotions.__setitem__(spec_dir, None)
+            )
         self._promotions[spec_dir] = None
 
     @workflow.signal
@@ -733,6 +745,8 @@ class RoadmapWorkflow:
         next pass, a history event that replays where the recorded run had it and
         rides the carry-over.
         """
+        if self._initializing:
+            self._early_signals.append(lambda: self._parked.pop(spec_dir, None))
         self._parked.pop(spec_dir, None)
 
     @workflow.query
@@ -900,6 +914,9 @@ class RoadmapWorkflow:
 
     async def _run_inner(self, request: RoadmapInput) -> RoadmapStatus:
         """The scheduler body, separated from the failure boundary (FR-009)."""
+        replay_early_signals = workflow.patched(
+            "roadmap-early-signals-survive-carry-over"
+        )
         self._validate_input(request)
         self._max_concurrent_epics = request.max_concurrent_epics
         self._max_concurrent_nodes = request.max_concurrent_nodes
@@ -916,6 +933,15 @@ class RoadmapWorkflow:
             self._max_concurrent_epics = request.carry_over.max_concurrent_epics
             self._max_concurrent_nodes = request.carry_over.max_concurrent_nodes
             self._rescan_requested = False
+        if replay_early_signals:
+            early_signals = self._early_signals
+            self._early_signals = []
+            self._initializing = False
+            for apply_signal in early_signals:
+                apply_signal()
+        else:
+            self._early_signals = []
+            self._initializing = False
 
         # Whether any child concluded this run — the gate for continue-as-new.
         # CAN fires at quiescence only after a child has concluded, so a run
