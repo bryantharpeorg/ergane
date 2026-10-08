@@ -162,6 +162,116 @@ def test_old_gh_expectation_is_bound_to_the_existing_poller(inventory: dict) -> 
     assert reason not in nodes[new]["static_skip_reasons"]
 
 
+def test_demo_credential_skips_bind_only_to_the_existing_demo_node(
+    inventory: dict,
+) -> None:
+    from scripts.ci_evidence import test_lanes
+
+    nodeid = (
+        "tests/test_109_us2_demo_compose.py::"
+        "test_demo_project_comes_up_and_install_verify_passes_inside_it"
+    )
+    reasons = [
+        "UPSTREAM_MODEL_API_KEY is not set; cannot run live integration",
+        "GH_TOKEN is not set; cannot run live integration",
+    ]
+    policy, _ = test_lanes.load_policy(REPO)
+    entry = policy["expected_live_skips"][nodeid]
+    assert entry["reasons"] == reasons
+    assert entry["environment"]
+
+    records = copy.deepcopy(inventory["nodes"])
+    records.append({
+        "nodeid": "tests/test_109_us2_demo_compose.py::test_fixture_foreign_live_node",
+        "markers": ["live_proxy"],
+        "static_skip_reasons": [],
+    })
+    nodes = {node["nodeid"]: node for node in test_lanes.classify_records(records, policy)}
+    assert set(reasons) <= set(nodes[nodeid]["static_skip_reasons"])
+    assert nodes[nodeid]["role"] == "live"
+    assert nodes[nodeid]["live_marker"] == "live_proxy"
+    assert not any(
+        reason in node["static_skip_reasons"]
+        for reason in reasons
+        for node in nodes.values() if node["nodeid"] != nodeid
+    )
+
+
+@pytest.mark.parametrize("reason", [
+    "UPSTREAM_MODEL_API_KEY is not set; cannot run live integration",
+    "GH_TOKEN is not set; cannot run live integration",
+])
+def test_demo_credential_skips_pass_outcome_validation_with_complete_phases(
+    inventory: dict, reason: str
+) -> None:
+    from scripts.ci_evidence import test_lanes
+
+    nodeid = (
+        "tests/test_109_us2_demo_compose.py::"
+        "test_demo_project_comes_up_and_install_verify_passes_inside_it"
+    )
+    policy, _ = test_lanes.load_policy(REPO)
+    classified = test_lanes.classify_records(copy.deepcopy(inventory["nodes"]), policy)
+    nodes = [node for node in classified if node["nodeid"] == nodeid]
+    phases = _demo_phase_events(nodeid, reason)
+    failures: list[str] = []
+    assert test_lanes._result_outcomes(nodes, phases, failures) == {nodeid: "skipped"}
+    assert failures == []
+
+
+@pytest.mark.parametrize("case", [
+    "unrelated-reason",
+    "foreign-live-node",
+    "incomplete-phases",
+])
+def test_demo_credential_policy_rejects_unexpected_or_incomplete_skips(
+    inventory: dict, case: str
+) -> None:
+    from scripts.ci_evidence import test_lanes
+
+    nodeid = (
+        "tests/test_109_us2_demo_compose.py::"
+        "test_demo_project_comes_up_and_install_verify_passes_inside_it"
+    )
+    reason = (
+        "a new unrelated live prerequisite is unavailable"
+        if case == "unrelated-reason" else
+        "UPSTREAM_MODEL_API_KEY is not set; cannot run live integration"
+    )
+    policy, _ = test_lanes.load_policy(REPO)
+    records = copy.deepcopy(inventory["nodes"])
+    if case == "foreign-live-node":
+        nodeid = "tests/test_109_us2_demo_compose.py::test_fixture_foreign_live_node"
+        records.append({
+            "nodeid": nodeid,
+            "markers": ["live_proxy"],
+            "static_skip_reasons": [],
+        })
+    classified = test_lanes.classify_records(records, policy)
+    nodes = [node for node in classified if node["nodeid"] == nodeid]
+    phases = _demo_phase_events(nodeid, reason, complete=case != "incomplete-phases")
+    failures: list[str] = []
+    test_lanes._result_outcomes(nodes, phases, failures)
+    expected = (
+        f"unexpectedly skipped result for {nodeid}: {reason}"
+        if case != "incomplete-phases" else
+        f"incomplete phase results for {nodeid}"
+    )
+    assert expected in failures
+
+
+def _demo_phase_events(
+    nodeid: str, reason: str, *, complete: bool = True
+) -> list[dict]:
+    events = [
+        {"nodeid": nodeid, "phase": "setup", "outcome": "passed"},
+        {"nodeid": nodeid, "phase": "call", "outcome": "skipped", "skip_reason": reason},
+    ]
+    if complete:
+        events.append({"nodeid": nodeid, "phase": "teardown", "outcome": "passed"})
+    return events
+
+
 def test_unclassified_tests_default_to_routine_and_blanket_markers_refuse(
     inventory: dict,
 ) -> None:

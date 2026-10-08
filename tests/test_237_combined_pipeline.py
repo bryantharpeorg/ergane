@@ -17,6 +17,26 @@ def step(job, name):
     return next(s for s in job['steps'] if s.get('id') == name)
 
 
+_APPROVED_DEMO_SKIP_LINE = (
+    b'    "tests/test_109_us2_demo_compose.py::'
+    b'test_demo_project_comes_up_and_install_verify_passes_inside_it": '
+    b'{"reasons": ["UPSTREAM_MODEL_API_KEY is not set; cannot run live integration", '
+    b'"GH_TOKEN is not set; cannot run live integration"], "environment": '
+    b'"The live demo requires provider and GitHub credentials that this environment does not supply."},'
+)
+
+
+def _selector_policy_has_only_approved_demo_exception(policy, original):
+    anchor = b'  "expected_live_skips": {\n'
+    expected = original.replace(anchor, anchor + _APPROVED_DEMO_SKIP_LINE + b'\n', 1)
+    return policy == expected
+
+
+def _complete_candidate_paths_are_owned(paths, owners, required):
+    paths = set(paths)
+    return bool(paths) and paths <= set(owners) and set(required) <= paths
+
+
 def parallel_policy(workflow):
     assert set(workflow) == {'name', 'on', 'permissions', 'jobs'}
     assert workflow['name'] == 'test'
@@ -181,11 +201,40 @@ def test_selector_and_landed_decision_bytes_stay_immutable():
     base = '0662a44e82760b81196c4e90d4cd3514a4dd7964'
     def prior(name):
         return subprocess.check_output(['git', 'show', f'{base}:{name}'], cwd=ROOT)
-    assert (ROOT / 'scripts/ci_evidence/test-lanes.json').read_bytes() == prior('scripts/ci_evidence/test-lanes.json')
+    assert _selector_policy_has_only_approved_demo_exception(
+        (ROOT / 'scripts/ci_evidence/test-lanes.json').read_bytes(),
+        prior('scripts/ci_evidence/test-lanes.json'),
+    )
     decisions = prior('docs/decisions.md')
     assert b'## D-066 ' in decisions and b'## D-067 ' not in decisions
     assert (ROOT / 'docs/decisions.md').read_bytes().startswith(decisions)
     assert (ROOT / 'docs/decisions.md').read_text().count('## D-067 ') == 1
+
+
+def test_selector_guard_refuses_unrelated_wrong_reason_and_routing_policy_changes():
+    original = subprocess.check_output(
+        ['git', 'show', '0662a44e82760b81196c4e90d4cd3514a4dd7964:scripts/ci_evidence/test-lanes.json'],
+        cwd=ROOT,
+    )
+    current = (ROOT / 'scripts/ci_evidence/test-lanes.json').read_bytes()
+    unrelated = current.replace(
+        b'"tests/test_live_capacity.py::": {',
+        b'"tests/test_109_us2_demo_compose.py::test_fixture_unrelated_live_node": {"reasons": ["unrelated"], "environment": "unrelated"},\n    "tests/test_live_capacity.py::": {',
+        1,
+    )
+    wrong_reason = current.replace(
+        b'UPSTREAM_MODEL_API_KEY is not set; cannot run live integration',
+        b'UPSTREAM_MODEL_API_KEY is unavailable for the live demo',
+        1,
+    )
+    routing = current.replace(
+        b'"routine_only": ["docs/**", "README.md"',
+        b'"routine_only": ["docs/**", "unrelated/**", "README.md"',
+        1,
+    )
+    for mutated in (unrelated, wrong_reason, routing):
+        assert not _selector_policy_has_only_approved_demo_exception(mutated, original)
+    assert _selector_policy_has_only_approved_demo_exception(current, original)
 
 
 def test_successor_active_and_restored_execute_all_original_stage_ids(tmp_path):
@@ -275,15 +324,49 @@ def test_complete_candidate_patch_has_only_owned_paths_and_exact_inverse(tmp_pat
     # Operator reconciled the omitted parser owner with the existing FR-003 scope.
     owners.add('tests/test_factory_yaml.py')
     owners.add('tests/test_121_manifest_is_not_a_fixture.py')
+    owners.update({
+        'scripts/ci_evidence/test-lanes.json',
+        'docs/237-us2-live-demo-skip-contract-evidence.md',
+        'docs/operator-specs/237-delivery-skip-contract/spec.md',
+        'docs/operator-specs/237-delivery-skip-contract/plan.md',
+        'docs/operator-specs/237-delivery-skip-contract/tasks.md',
+    })
     assert paths and paths <= owners, sorted(paths - owners)
-    for required in ('ergane.yaml', '.github/workflows/test.yml', 'scripts/ci_evidence/parallel_gate.py',
-                     'docs/decisions.md', '.specify/memory/constitution.md'):
-        assert required in paths
+    required = ('ergane.yaml', '.github/workflows/test.yml', 'scripts/ci_evidence/parallel_gate.py',
+                'docs/decisions.md', '.specify/memory/constitution.md',
+                'scripts/ci_evidence/test-lanes.json', 'tests/test_219_test_lanes.py',
+                'docs/237-us2-live-demo-skip-contract-evidence.md',
+                'tests/test_237_combined_pipeline.py',
+                'docs/operator-specs/237-delivery-skip-contract/spec.md',
+                'docs/operator-specs/237-delivery-skip-contract/plan.md',
+                'docs/operator-specs/237-delivery-skip-contract/tasks.md')
+    assert _complete_candidate_paths_are_owned(paths, owners, required)
+    for name in required:
+        assert name in paths
     patch = _git(candidate, 'diff', '--cached', '--binary', base).stdout
     inverse = tmp_path / 'complete.patch'
     inverse.write_text(patch)
     _git(candidate, 'apply', '--index', '--reverse', str(inverse))
     assert _git(candidate, 'write-tree').stdout == _git(candidate, 'rev-parse', base + '^{tree}').stdout
+
+
+def test_complete_patch_guard_refuses_unapproved_path():
+    paths = {
+        'ergane.yaml', '.github/workflows/test.yml', 'scripts/ci_evidence/parallel_gate.py',
+        'docs/decisions.md', '.specify/memory/constitution.md',
+        'scripts/ci_evidence/test-lanes.json',
+        'tests/test_219_test_lanes.py',
+        'docs/237-us2-live-demo-skip-contract-evidence.md',
+        'tests/test_237_combined_pipeline.py',
+        'docs/operator-specs/237-delivery-skip-contract/spec.md',
+        'docs/operator-specs/237-delivery-skip-contract/plan.md',
+        'docs/operator-specs/237-delivery-skip-contract/tasks.md',
+    }
+    owners = set(paths)
+    assert _complete_candidate_paths_are_owned(paths, owners, paths)
+    assert not _complete_candidate_paths_are_owned(
+        paths | {'unapproved/file.py'}, owners, paths
+    )
 
 
 @pytest.mark.parametrize('mutation', ['push-route', 'worker-bound', 'skip-context', 'masked-command', 'missing-full-dependency'])
