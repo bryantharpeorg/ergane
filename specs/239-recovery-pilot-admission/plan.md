@@ -11,7 +11,7 @@ Current owners:
 - `scripts/ci_evidence/pilot_preflight.py:212` — `_validate_authority`
 - `scripts/ci_evidence/pilot_preflight.py:757` — `evaluate_window`
 - `scripts/ci_evidence/prepare_activation.py:120` — `prepare`
-- `tests/test_237_combined_pipeline.py:89` — `test_successor_template_and_live_owners`
+- `tests/test_237_combined_pipeline.py:227` — `test_successor_template_and_live_owners`
 
 ## US1 design: freeze prospective identities and bind genuine later observations
 
