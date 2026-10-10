@@ -37,6 +37,56 @@ def _complete_candidate_paths_are_owned(paths, owners, required):
     return bool(paths) and paths <= set(owners) and set(required) <= paths
 
 
+HISTORICAL_BASE = '0662a44e82760b81196c4e90d4cd3514a4dd7964'
+HISTORICAL_END = 'b2d5368624ed8cd782a2c34bff564e34f760f4de'
+
+
+def _require_historical_commit(revision: str) -> None:
+    process = subprocess.run(
+        ['git', '-C', str(ROOT), 'cat-file', '-e', f'{revision}^{{commit}}'],
+        capture_output=True, text=True, check=False,
+    )
+    if process.returncode != 0:
+        detail = (process.stderr or process.stdout).strip()
+        raise RuntimeError(f'missing pinned historical object {revision}: {detail}')
+
+
+def _historical_git_fixture(destination: Path, base: str, end: str) -> Path:
+    from tests.test_233_activation_stage_regression import _git
+    _require_historical_commit(base)
+    _require_historical_commit(end)
+    clone = subprocess.run(
+        ['git', 'clone', '--shared', '--no-checkout', str(ROOT), str(destination)],
+        capture_output=True, text=True, check=False,
+    )
+    assert clone.returncode == 0, clone.stdout + clone.stderr
+    _git(destination, 'read-tree', f'{end}^{{tree}}')
+    _git(destination, 'checkout-index', '--all', '--force')
+    _git(destination, 'add', '.')
+    expected_tree = _git(destination, 'rev-parse', f'{end}^{{tree}}').stdout.strip()
+    assert _git(destination, 'write-tree').stdout.strip() == expected_tree
+    return destination
+
+
+def _changed_paths(fixture: Path, base: str) -> set[str]:
+    from tests.test_233_activation_stage_regression import _git
+    return set(_git(fixture, 'diff', '--cached', '--name-only', base).stdout.splitlines())
+
+
+def _historical_plan_owners(fixture: Path, end: str) -> set[str]:
+    from tests.test_233_activation_stage_regression import _git
+    plan = _git(fixture, 'show', f'{end}:specs/237-combined-pipeline-verification/plan.md').stdout
+    record = yaml.safe_load(plan.split('```yaml\n', 1)[1].split('```', 1)[0])
+    return set(record['stories']['US1']['writes'])
+
+
+def _reverse_apply(fixture: Path, patch_path: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ['git', '-C', str(fixture), 'apply', '--index', '--reverse', str(patch_path)],
+        capture_output=True, text=True, check=False,
+    )
+
+
 def parallel_policy(workflow):
     assert set(workflow) == {'name', 'on', 'permissions', 'jobs'}
     assert workflow['name'] == 'test'
@@ -310,15 +360,12 @@ def test_all_planning_controls_with_synthetic_future_landings(tmp_path):
 
 
 def test_complete_candidate_patch_has_only_owned_paths_and_exact_inverse(tmp_path):
-    from tests.test_233_activation_stage_regression import _copy_repository, _git
-    candidate = tmp_path / 'complete-candidate'
-    _copy_repository(candidate)
-    _git(candidate, 'add', '.')
-    base = '0662a44e82760b81196c4e90d4cd3514a4dd7964'
-    paths = set(_git(candidate, 'diff', '--cached', '--name-only', base).stdout.splitlines())
-    plan = (ROOT / 'specs/237-combined-pipeline-verification/plan.md').read_text()
-    record = yaml.safe_load(plan.split('```yaml\n', 1)[1].split('```', 1)[0])
-    owners = set(record['stories']['US1']['writes'])
+    from tests.test_233_activation_stage_regression import _git
+    base = HISTORICAL_BASE
+    end = HISTORICAL_END
+    candidate = _historical_git_fixture(tmp_path / 'complete-candidate', base, end)
+    paths = _changed_paths(candidate, base)
+    owners = _historical_plan_owners(candidate, end)
     # Separate explicit operator approval: omitted 184 live-command owner.
     owners.add('tests/test_184_declared_release_headroom.py')
     # Operator reconciled the omitted parser owner with the existing FR-003 scope.
@@ -383,6 +430,91 @@ def test_complete_candidate_patch_has_only_owned_paths_and_exact_inverse(tmp_pat
     inverse.write_text(patch)
     _git(candidate, 'apply', '--index', '--reverse', str(inverse))
     assert _git(candidate, 'write-tree').stdout == _git(candidate, 'rev-parse', base + '^{tree}').stdout
+
+    foreign_fixture = _historical_git_fixture(tmp_path / 'foreign-inner', base, end)
+    assert _changed_paths(foreign_fixture, base) == paths
+    foreign = foreign_fixture / 'unapproved' / 'inner-future.py'
+    foreign.parent.mkdir()
+    foreign.write_text('foreign inner fixture\n')
+    _git(foreign_fixture, 'add', str(foreign))
+    foreign_paths = _changed_paths(foreign_fixture, base)
+    assert not _complete_candidate_paths_are_owned(foreign_paths, owners, required)
+    assert foreign.relative_to(foreign_fixture).as_posix() in foreign_paths - owners
+
+    missing_required_fixture = _historical_git_fixture(
+        tmp_path / 'missing-required', base, end,
+    )
+    assert _changed_paths(missing_required_fixture, base) == paths
+    _git(missing_required_fixture, 'checkout', base, '--', 'ergane.yaml')
+    missing_required_paths = _changed_paths(missing_required_fixture, base)
+    assert 'ergane.yaml' not in missing_required_paths
+    assert not _complete_candidate_paths_are_owned(
+        missing_required_paths, owners, required,
+    )
+
+    inverse_fixture = _historical_git_fixture(
+        tmp_path / 'inverse-tamper', base, end,
+    )
+    assert _changed_paths(inverse_fixture, base) == paths
+    tampered_patch_path = tmp_path / 'tampered-complete.patch'
+    patch_bytes = _git(
+        inverse_fixture, 'diff', '--cached', '--binary', base,
+    ).stdout.encode()
+    original_line = (
+        b'+  test: "uv run python -m scripts.ci_evidence.parallel_gate '
+        b'--repo . --timeout 2400"\n'
+    )
+    tampered_line = (
+        b'+  test: "uv run python -m scripts.ci_evidence.parallel_gate '
+        b'--repo . --timeout 2401"\n'
+    )
+    assert original_line in patch_bytes
+    tampered_patch_path.write_bytes(
+        patch_bytes.replace(
+            original_line,
+            tampered_line,
+            1,
+        ),
+    )
+    tampered_inverse = _reverse_apply(inverse_fixture, tampered_patch_path)
+    if tampered_inverse.returncode == 0:
+        assert _git(inverse_fixture, 'write-tree').stdout != _git(
+            inverse_fixture, 'rev-parse', base + '^{tree}',
+        ).stdout
+
+    outer_name = '.us3-outer-future-work.tmp'
+    outer = ROOT / outer_name
+    before_status = _git(
+        ROOT, 'status', '--porcelain', '--untracked-files=all',
+    ).stdout
+    outer.write_text('harmless later outer work\n')
+    try:
+        outer_fixture = _historical_git_fixture(
+            tmp_path / 'outer-isolated', base, end,
+        )
+        assert _changed_paths(outer_fixture, base) == paths
+        during_status = _git(
+            ROOT, 'status', '--porcelain', '--untracked-files=all',
+        ).stdout
+        assert set(during_status.splitlines()) - set(before_status.splitlines()) == {
+            f'?? {outer_name}',
+        }
+    finally:
+        outer.unlink()
+    after_status = _git(
+        ROOT, 'status', '--porcelain', '--untracked-files=all',
+    ).stdout
+    assert after_status == before_status
+
+    missing_revision = '0' * 40
+    for label, missing_base, missing_end in (
+        ('base', missing_revision, end),
+        ('end', base, missing_revision),
+    ):
+        missing_destination = tmp_path / f'missing-{label}'
+        with pytest.raises(RuntimeError, match='missing pinned historical object'):
+            _historical_git_fixture(missing_destination, missing_base, missing_end)
+        assert not missing_destination.exists()
 
 
 def test_complete_patch_guard_refuses_unapproved_path():
