@@ -124,3 +124,26 @@ remain separate. Five matched ordinary-story landing pairs must meet delivery
 ratio <=0.70, cost ratio <=1.20 and median PR-to-merge <=15 minutes, with assignment
 to merge around two hours median and four–five hours mean. Those decisions,
 235, broader roadmap work, promotion and release remain outside this candidate.
+
+## 239 prospective pilot admission (US1)
+
+Prospective admission is a closed receipt operation that runs before assignment.
+It freezes at least five one-to-one baseline/candidate story pairs with their
+story, criterion, trio, source-root and target identities, together with the
+inert activation review, full quality thresholds and finite start, expiry and
+per-story attempt controls. The receipt contains no real PR number and claims no
+landing.
+
+Binding is append-only. Each genuine observation carries the frozen story
+identity, assignment base/head, attempt and evidence identities, target and real
+PR/head. Failed, unfinished and rejected attempts remain in the receipt and
+consume their allowance. Replay, duplicate or foreign PRs, story or target drift,
+unrelated source advancement, missing assignment provenance, expiry and exhausted
+attempts refuse without replacing a member or issuing work.
+
+Only ten complete one-to-one bindings derive the unchanged schema-2 authority and
+schema-1 matching manifest in a closed wrapper linked to the original receipt
+hash. Final evaluation still uses the existing schema-1/2 validators, actual
+evidence and unchanged timing, delivery and cost thresholds. None of these
+operations activates CI, dispatches, answers an escalation, renews authority or
+resumes broader work.

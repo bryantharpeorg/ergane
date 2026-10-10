@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +26,11 @@ DECISION_SCHEMA = "ergane.ci-evidence.pilot-decision/1"
 WINDOW_EVIDENCE_SCHEMA = "ergane.ci-evidence.pilot-window-evidence/1"
 AUTHORITY_RESULT_SCHEMA = "ergane.ci-evidence.pilot-authority-result/1"
 SUMMARY_SCHEMA = "ergane.ci-evidence.pilot-summary/1"
+PROSPECTIVE_ADMISSION_SCHEMA = "ergane.ci-evidence.prospective-pilot-admission/1"
+PROSPECTIVE_RECEIPT_SCHEMA = "ergane.ci-evidence.prospective-pilot-receipt/1"
+PROSPECTIVE_BINDING_SCHEMA = "ergane.ci-evidence.prospective-pilot-binding/1"
+PROSPECTIVE_BINDING_RESULT_SCHEMA = "ergane.ci-evidence.prospective-pilot-binding-result/1"
+PROSPECTIVE_DERIVED_AUTHORITY_SCHEMA = "ergane.ci-evidence.prospective-derived-pilot/1"
 QUEUE_LIMIT_SECONDS = 3600
 REFUSAL_EXIT = 2
 NO_AUTOMATIC_ACTIONS = {
@@ -677,6 +683,813 @@ def contain_failure(packet: Any, observation: Any) -> dict[str, Any]:
 
 def _document_hash(document: Any) -> str:
     return hashlib.sha256(document).hexdigest()
+
+
+def _canonical_bytes(document: Any) -> bytes:
+    return json.dumps(
+        document,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _commit(value: Any, label: str) -> str:
+    if not isinstance(value, str) or len(value) not in (40, 64):
+        raise Refusal(f"{label} must be a Git object identity")
+    if any(character not in "0123456789abcdef" for character in value):
+        raise Refusal(f"{label} must be a lowercase Git object identity")
+    return value
+
+
+def _validate_prospective_declaration(packet: Any) -> dict[str, Any]:
+    packet = _fields(
+        packet,
+        {
+            "schema",
+            "target",
+            "source",
+            "changes",
+            "separate_operator_approval",
+            "protection_snapshot",
+            "quality_contract",
+            "cohort",
+            "activation_review",
+            "controls",
+        },
+        "prospective admission",
+    )
+    if packet["schema"] != PROSPECTIVE_ADMISSION_SCHEMA:
+        raise Refusal(
+            f"prospective admission schema {packet['schema']!r} "
+            f"is not {PROSPECTIVE_ADMISSION_SCHEMA!r}"
+        )
+
+    target = _fields(
+        packet["target"],
+        {"repository", "landing_branch", "protected"},
+        "prospective target",
+    )
+    _string(target["repository"], "prospective target repository")
+    _string(target["landing_branch"], "prospective target landing_branch")
+    _boolean(target["protected"], "prospective target protected")
+    if target["landing_branch"] != _declared_landing_branch():
+        raise Refusal(
+            "prospective target landing_branch must equal the "
+            "manifest-declared landing branch"
+        )
+
+    source = _fields(
+        packet["source"],
+        {"branch", "root_commit", "advancement"},
+        "prospective source",
+    )
+    _string(source["branch"], "prospective source branch")
+    _commit(source["root_commit"], "prospective source root_commit")
+    if source["advancement"] != "accepted_cohort_heads_only":
+        raise Refusal("prospective source advancement rule is not supported")
+
+    changes = _fields(
+        packet["changes"],
+        {
+            "baseline_sha256",
+            "candidate_sha256",
+            "rollback_sha256",
+            "merge_group_sha256",
+        },
+        "prospective changes",
+    )
+    for field in changes:
+        _digest(changes[field], f"prospective {field}")
+    if changes["baseline_sha256"] == changes["candidate_sha256"]:
+        raise Refusal("prospective baseline and candidate revisions must differ")
+    if changes["rollback_sha256"] == changes["candidate_sha256"]:
+        raise Refusal("prospective rollback must not restore the candidate revision")
+
+    approval = _fields(
+        packet["separate_operator_approval"],
+        {"status", "approver", "expires_at"},
+        "prospective separate Operator approval",
+    )
+    if approval["status"] != "approved":
+        raise Refusal("prospective separate Operator approval is missing or stale")
+    _string(approval["approver"], "prospective approval approver")
+    _utc(approval["expires_at"], "prospective approval expiry")
+
+    protection = _fields(
+        packet["protection_snapshot"],
+        {"workflow_sha256", "required_check", "full_parallel_push_protection"},
+        "prospective protection snapshot",
+    )
+    _digest(protection["workflow_sha256"], "prospective workflow_sha256")
+    if protection["required_check"] != "test":
+        raise Refusal("prospective protection must retain the test required check")
+    _boolean(
+        protection["full_parallel_push_protection"],
+        "prospective full_parallel_push_protection",
+    )
+
+    quality = _fields(
+        packet["quality_contract"],
+        {"evidence_kind", "min_successful_pairs", "thresholds"},
+        "prospective quality contract",
+    )
+    if quality["evidence_kind"] != "actual":
+        raise Refusal("prospective quality contract must require actual evidence")
+    minimum = _integer(
+        quality["min_successful_pairs"], "prospective minimum successful pairs", 5
+    )
+    thresholds = quality["thresholds"]
+    expected_thresholds = (
+        ("pr_open_to_merged_at", 900.0),
+        ("complete_delivery", 0.70),
+        ("runner_minutes_per_merged_pr", 1.20),
+    )
+    if not isinstance(thresholds, list) or len(thresholds) != len(expected_thresholds):
+        raise Refusal("prospective quality contract has incomplete thresholds")
+    for item, (metric, limit) in zip(thresholds, expected_thresholds, strict=True):
+        item = _fields(item, {"metric", "limit"}, "prospective threshold")
+        if item["metric"] != metric or item["limit"] != limit:
+            raise Refusal("prospective quality contract changes a pilot threshold")
+
+    cohort = _fields(
+        packet["cohort"], {"label", "pairs", "matching_rules"}, "prospective cohort"
+    )
+    _string(cohort["label"], "prospective cohort label")
+    matching_rules = _fields(
+        cohort["matching_rules"], {"one_to_one"}, "prospective matching rules"
+    )
+    _boolean(matching_rules["one_to_one"], "prospective matching one_to_one")
+    pairs = cohort["pairs"]
+    if not isinstance(pairs, list) or len(pairs) < minimum:
+        raise Refusal("prospective cohort requires the declared five story pairs")
+    labels: set[str] = set()
+    story_ids: set[str] = set()
+    for pair in pairs:
+        pair = _fields(
+            pair,
+            {"label", "baseline_story", "candidate_story"},
+            "prospective cohort pair",
+        )
+        label = _string(pair["label"], "prospective cohort pair label")
+        if label in labels:
+            raise Refusal("prospective cohort pair labels must be unique")
+        labels.add(label)
+        for side in ("baseline_story", "candidate_story"):
+            story = _fields(
+                pair[side],
+                {"story_id", "criterion_sha256", "trio_id"},
+                f"prospective {side}",
+            )
+            story_id = _string(story["story_id"], f"prospective {side} story_id")
+            if story_id in story_ids:
+                raise Refusal("prospective story identities must be one-to-one")
+            story_ids.add(story_id)
+            _digest(story["criterion_sha256"], f"prospective {side} criterion_sha256")
+            _string(story["trio_id"], f"prospective {side} trio_id")
+
+    review = _fields(
+        packet["activation_review"],
+        {"path", "review_packet_sha256"},
+        "prospective activation review",
+    )
+    _bounded_path(review["path"], "prospective activation review path")
+    _digest(review["review_packet_sha256"], "prospective review_packet_sha256")
+
+    controls = _fields(
+        packet["controls"],
+        {"starts_at", "expires_at", "max_attempts_per_story"},
+        "prospective controls",
+    )
+    starts = _utc(controls["starts_at"], "prospective control start")
+    expires = _utc(controls["expires_at"], "prospective control expiry")
+    if starts >= expires:
+        raise Refusal("prospective control start must precede expiry")
+    _integer(
+        controls["max_attempts_per_story"],
+        "prospective maximum attempts per story",
+        1,
+    )
+    if approval["expires_at"] != controls["expires_at"]:
+        raise Refusal("prospective approval and control expiry disagree")
+    return packet
+
+
+def admit_prospective(
+    packet: Any,
+    now: str,
+    review_packet: Any,
+    review_bytes: bytes,
+) -> dict[str, Any]:
+    """Freeze an assignment cohort before any real PR can exist."""
+    packet = _validate_prospective_declaration(packet)
+    _bind_review(
+        {
+            "schema": PARALLEL_AUTHORITY_SCHEMA,
+            "target": packet["target"],
+            "changes": packet["changes"],
+            "protection_snapshot": packet["protection_snapshot"],
+            "activation_review": packet["activation_review"],
+        },
+        review_packet,
+        review_bytes,
+    )
+    controls = packet["controls"]
+    current = _utc(now, "prospective admission now")
+    starts = _utc(controls["starts_at"], "prospective control start")
+    expires = _utc(controls["expires_at"], "prospective control expiry")
+    if current >= expires:
+        raise Refusal("prospective control has expired")
+    return {
+        "schema": PROSPECTIVE_RECEIPT_SCHEMA,
+        "status": "AWAITING_START" if current < starts else "AWAITING_ASSIGNMENT",
+        "receipt_sha256": hashlib.sha256(_canonical_bytes(packet)).hexdigest(),
+        "evidence_sha256": hashlib.sha256(
+            _canonical_bytes({"attempts": [], "bindings": []})
+        ).hexdigest(),
+        "frozen": packet,
+        "attempts": [],
+        "bindings": [],
+        "automatic": dict(NO_AUTOMATIC_ACTIONS),
+    }
+
+
+def _validate_prospective_receipt(value: Any) -> dict[str, Any]:
+    receipt = _fields(
+        value,
+        {
+            "schema",
+            "status",
+            "receipt_sha256",
+            "evidence_sha256",
+            "frozen",
+            "attempts",
+            "bindings",
+            "automatic",
+        },
+        "prospective receipt",
+    )
+    if receipt["schema"] != PROSPECTIVE_RECEIPT_SCHEMA:
+        raise Refusal(
+            f"prospective receipt schema {receipt['schema']!r} "
+            f"is not {PROSPECTIVE_RECEIPT_SCHEMA!r}"
+        )
+    frozen = _validate_prospective_declaration(receipt["frozen"])
+    expected = hashlib.sha256(_canonical_bytes(frozen)).hexdigest()
+    if receipt["receipt_sha256"] != expected:
+        raise Refusal("prospective receipt hash does not match its frozen cohort")
+    if receipt["status"] not in {"AWAITING_START", "AWAITING_ASSIGNMENT", "COMPLETE"}:
+        raise Refusal("prospective receipt status is unsupported")
+    if receipt["automatic"] != NO_AUTOMATIC_ACTIONS:
+        raise Refusal("prospective receipt grants an automatic action")
+    attempts = receipt["attempts"]
+    bindings = receipt["bindings"]
+    if not isinstance(attempts, list) or not isinstance(bindings, list):
+        raise Refusal("prospective receipt evidence must be lists")
+    _digest(receipt["evidence_sha256"], "prospective receipt evidence_sha256")
+    expected_evidence_hash = hashlib.sha256(
+        _canonical_bytes({"attempts": attempts, "bindings": bindings})
+    ).hexdigest()
+    if receipt["evidence_sha256"] != expected_evidence_hash:
+        raise Refusal("prospective receipt evidence hash does not match its records")
+    attempt_ids: set[str] = set()
+    evidence_ids: set[str] = set()
+    prs: set[int] = set()
+    for attempt in attempts:
+        attempt = _fields(
+            attempt,
+            {
+                "pair_label",
+                "side",
+                "story_id",
+                "assignment",
+                "attempt",
+                "pr",
+                "target_repository",
+                "observation_sha256",
+            },
+        "prospective attempt",
+        )
+        try:
+            story = _prospective_story(frozen, attempt["pair_label"], attempt["side"])
+        except Refusal as error:
+            raise Refusal("prospective attempt names a foreign story") from error
+        if attempt["story_id"] != story["story_id"]:
+            raise Refusal("prospective attempt changes a frozen story identity")
+        _string(attempt["pair_label"], "prospective attempt pair_label")
+        if attempt["side"] not in {"baseline", "candidate"}:
+            raise Refusal("prospective attempt side is unsupported")
+        _string(attempt["story_id"], "prospective attempt story_id")
+        assignment = _fields(
+            attempt["assignment"], {"id", "base_commit", "head_commit"},
+            "prospective attempt assignment",
+        )
+        _string(assignment["id"], "prospective assignment id")
+        _commit(assignment["base_commit"], "prospective assignment base_commit")
+        _commit(assignment["head_commit"], "prospective assignment head_commit")
+        attempt_record = _fields(
+            attempt["attempt"], {"id", "state", "evidence_sha256"},
+            "prospective attempt record",
+        )
+        attempt_id = _string(attempt_record["id"], "prospective attempt id")
+        if attempt_id in attempt_ids:
+            raise Refusal("prospective attempt identities are not append-only")
+        attempt_ids.add(attempt_id)
+        if attempt_record["state"] not in {"failed", "unfinished", "rejected", "bound"}:
+            raise Refusal("prospective attempt state is unsupported")
+        evidence = _digest(
+            attempt_record["evidence_sha256"], "prospective attempt evidence_sha256"
+        )
+        if evidence in evidence_ids:
+            raise Refusal("prospective attempt evidence identities are not one-to-one")
+        evidence_ids.add(evidence)
+        pr = _fields(attempt["pr"], {"number", "head_commit"}, "prospective attempt PR")
+        pr_number = _integer(pr["number"], "prospective attempt PR number", 1)
+        if pr_number in prs:
+            raise Refusal("prospective attempt PR identities are not one-to-one")
+        prs.add(pr_number)
+        _commit(pr["head_commit"], "prospective attempt PR head_commit")
+        if pr["head_commit"] != assignment["head_commit"]:
+            raise Refusal("prospective attempt PR and assignment heads disagree")
+        if attempt["target_repository"] != frozen["target"]["repository"]:
+            raise Refusal("prospective attempt names a foreign target")
+        expected_observation_hash = hashlib.sha256(
+            _canonical_bytes(
+                {
+                    key: value
+                    for key, value in attempt.items()
+                    if key != "observation_sha256"
+                }
+            )
+        ).hexdigest()
+        if attempt["observation_sha256"] != expected_observation_hash:
+            raise Refusal("prospective attempt observation hash does not match")
+    bound_stories: set[tuple[str, str]] = set()
+    for binding in bindings:
+        binding = _fields(
+            binding,
+            {
+                "pair_label",
+                "side",
+                "story_id",
+                "assignment",
+                "attempt",
+                "pr",
+                "target_repository",
+                "attempt_ids",
+                "evidence_ids",
+            },
+            "prospective binding",
+        )
+        key = (binding["pair_label"], binding["side"])
+        if key in bound_stories:
+            raise Refusal("prospective story is bound more than once")
+        bound_stories.add(key)
+        if not isinstance(binding["attempt_ids"], list) or not isinstance(
+            binding["evidence_ids"], list
+        ):
+            raise Refusal("prospective binding provenance is malformed")
+        try:
+            story = _prospective_story(frozen, binding["pair_label"], binding["side"])
+        except Refusal as error:
+            raise Refusal("prospective binding names a foreign story") from error
+        if binding["story_id"] != story["story_id"]:
+            raise Refusal("prospective binding changes a frozen story identity")
+        binding_assignment = _fields(
+            binding["assignment"], {"id", "base_commit", "head_commit"},
+            "prospective binding assignment",
+        )
+        _string(binding_assignment["id"], "prospective binding assignment id")
+        _commit(
+            binding_assignment["base_commit"],
+            "prospective binding base_commit",
+        )
+        _commit(
+            binding_assignment["head_commit"],
+            "prospective binding head_commit",
+        )
+        binding_attempt = _fields(
+            binding["attempt"], {"id", "state", "evidence_sha256"},
+            "prospective binding attempt",
+        )
+        _string(binding_attempt["id"], "prospective binding attempt id")
+        if binding_attempt["state"] != "bound":
+            raise Refusal("prospective binding does not identify a bound attempt")
+        _digest(
+            binding_attempt["evidence_sha256"],
+            "prospective binding evidence_sha256",
+        )
+        binding_pr = _fields(binding["pr"], {"number", "head_commit"}, "prospective binding PR")
+        _integer(binding_pr["number"], "prospective binding PR number", 1)
+        _commit(binding_pr["head_commit"], "prospective binding PR head_commit")
+        if binding_pr["head_commit"] != binding_assignment["head_commit"]:
+            raise Refusal("prospective binding PR and assignment heads disagree")
+        if binding["target_repository"] != frozen["target"]["repository"]:
+            raise Refusal("prospective binding names a foreign target")
+        story_attempts = [
+            attempt
+            for attempt in attempts
+            if attempt["pair_label"] == binding["pair_label"]
+            and attempt["side"] == binding["side"]
+        ]
+        if binding["attempt_ids"] != [
+            item["attempt"]["id"] for item in story_attempts
+        ] or binding["evidence_ids"] != [
+            item["attempt"]["evidence_sha256"] for item in story_attempts
+        ]:
+            raise Refusal("prospective binding omits retained attempt provenance")
+        latest_attempt = story_attempts[-1]
+        expected_binding = {
+            key: value
+            for key, value in latest_attempt.items()
+            if key != "observation_sha256"
+        }
+        if any(binding.get(key) != value for key, value in expected_binding.items()):
+            raise Refusal("prospective binding does not match its bound attempt")
+    expected_stories = {
+        (pair["label"], side)
+        for pair in frozen["cohort"]["pairs"]
+        for side in ("baseline", "candidate")
+    }
+    expected_status = "COMPLETE" if bound_stories == expected_stories else "AWAITING_ASSIGNMENT"
+    if receipt["status"] != expected_status:
+        raise Refusal("prospective receipt status disagrees with its bindings")
+    return receipt
+
+
+def _prospective_story(
+    declaration: dict[str, Any], pair_label: str, side: str
+) -> dict[str, Any]:
+    for pair in declaration["cohort"]["pairs"]:
+        if pair["label"] == pair_label:
+            return pair[f"{side}_story"]
+    raise Refusal("prospective observation names a foreign pair")
+
+
+def _source_identity_exists(source_repository: Path, commit: str) -> bool:
+    result = subprocess.run(
+        ["git", "-C", str(source_repository), "rev-parse", "--verify", f"{commit}^{{commit}}"],
+        capture_output=True,
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def _source_is_ancestor(source_repository: Path, ancestor: str, descendant: str) -> bool:
+    result = subprocess.run(
+        ["git", "-C", str(source_repository), "merge-base", "--is-ancestor", ancestor, descendant],
+        capture_output=True,
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def _binding_failures(
+    receipt: dict[str, Any],
+    observation: dict[str, Any],
+    now: str,
+    source_repository: Path,
+) -> list[str]:
+    failures: list[str] = []
+    frozen = receipt["frozen"]
+    if observation["target_repository"] != frozen["target"]["repository"]:
+        failures.append("target:mismatch")
+    try:
+        story = _prospective_story(
+            receipt["frozen"], observation["pair_label"], observation["side"]
+        )
+    except Refusal:
+        return ["story:fingerprint-mismatch"]
+    if observation["story_id"] != story["story_id"]:
+        failures.append("story:fingerprint-mismatch")
+    if not observation["assignment"]["id"]:
+        failures.append("assignment:missing-id")
+
+    current = _utc(now, "prospective binding now")
+    controls = frozen["controls"]
+    if current < _utc(controls["starts_at"], "prospective control start"):
+        failures.append("control:not-started")
+    if current >= _utc(controls["expires_at"], "prospective control expiry"):
+        failures.append("control:expired")
+
+    base = observation["assignment"]["base_commit"]
+    head = observation["assignment"]["head_commit"]
+    allowed_bases = {frozen["source"]["root_commit"]} | {
+        binding["assignment"]["head_commit"] for binding in receipt["bindings"]
+    }
+    if base not in allowed_bases:
+        failures.append("source:base-not-allowed")
+    if not _source_identity_exists(source_repository, head):
+        failures.append("source:head-missing")
+    elif not _source_is_ancestor(source_repository, base, head):
+        failures.append("source:head-not-descendant")
+
+    observation_hash = hashlib.sha256(
+        _canonical_bytes(
+            {key: value for key, value in observation.items() if key != "schema"}
+        )
+    ).hexdigest()
+    if any(
+        attempt["observation_sha256"] == observation_hash
+        for attempt in receipt["attempts"]
+    ):
+        return ["attempt:replay"]
+    pr_number = observation["pr"]["number"]
+    if any(attempt["pr"]["number"] == pr_number for attempt in receipt["attempts"]):
+        return ["pr:duplicate"]
+
+    story_attempts = [
+        attempt
+        for attempt in receipt["attempts"]
+        if attempt["pair_label"] == observation["pair_label"]
+        and attempt["side"] == observation["side"]
+    ]
+    if len(story_attempts) >= controls["max_attempts_per_story"]:
+        failures.append("attempt:allowance-exhausted")
+    if any(
+        binding["pair_label"] == observation["pair_label"]
+        and binding["side"] == observation["side"]
+        for binding in receipt["bindings"]
+    ):
+        failures.append("binding:already-bound")
+    return failures
+
+
+def _binding_refused(failures: list[str]) -> dict[str, Any]:
+    return {
+        "schema": PROSPECTIVE_BINDING_RESULT_SCHEMA,
+        "status": "REFUSED",
+        "safety_failures": sorted(set(failures)),
+        "automatic": dict(NO_AUTOMATIC_ACTIONS),
+    }
+
+
+def bind_prospective(
+    receipt: Any,
+    receipt_bytes: bytes,
+    observation: Any,
+    now: str,
+    source_repository: Path,
+) -> tuple[dict[str, Any], bytes] | dict[str, Any]:
+    """Append one genuine observation without replacing a frozen story."""
+    if not isinstance(receipt_bytes, bytes) or (
+        _canonical_bytes(receipt) != receipt_bytes
+    ):
+        return _binding_refused(["receipt:bytes-mismatch"])
+    try:
+        receipt = _validate_prospective_receipt(receipt)
+        observation = _fields(
+            observation,
+            {
+                "schema",
+                "pair_label",
+                "side",
+                "story_id",
+                "assignment",
+                "attempt",
+                "pr",
+                "target_repository",
+            },
+            "prospective binding observation",
+        )
+        if observation["schema"] != PROSPECTIVE_BINDING_SCHEMA:
+            raise Refusal("prospective binding observation schema is foreign")
+        if observation["side"] not in {"baseline", "candidate"}:
+            raise Refusal("prospective binding observation side is unsupported")
+        assignment = _fields(
+            observation["assignment"], {"id", "base_commit", "head_commit"},
+            "prospective binding assignment",
+        )
+        if not isinstance(assignment["id"], str):
+            raise Refusal("prospective binding assignment id must be a string")
+        _commit(assignment["base_commit"], "prospective binding base_commit")
+        _commit(assignment["head_commit"], "prospective binding head_commit")
+        attempt = _fields(
+            observation["attempt"], {"id", "state", "evidence_sha256"},
+            "prospective binding attempt",
+        )
+        _string(attempt["id"], "prospective binding attempt id")
+        if attempt["state"] not in {"failed", "unfinished", "rejected", "bound"}:
+            raise Refusal("prospective binding attempt state is unsupported")
+        _digest(attempt["evidence_sha256"], "prospective binding evidence_sha256")
+        pr = _fields(observation["pr"], {"number", "head_commit"}, "prospective binding PR")
+        _integer(pr["number"], "prospective binding PR number", 1)
+        _commit(pr["head_commit"], "prospective binding PR head_commit")
+        _string(observation["target_repository"], "prospective binding target repository")
+    except (Refusal, ValueError, TypeError, json.JSONDecodeError):
+        return _binding_refused(["observation:invalid"])
+
+    failures = _binding_failures(receipt, observation, now, source_repository)
+    if failures:
+        return _binding_refused(failures)
+
+    observation_without_schema = {
+        key: value for key, value in observation.items() if key != "schema"
+    }
+    observation_hash = hashlib.sha256(
+        _canonical_bytes(observation_without_schema)
+    ).hexdigest()
+    attempt_record = {
+        **observation_without_schema,
+        "observation_sha256": observation_hash,
+    }
+    attempts = [*receipt["attempts"], attempt_record]
+    story_attempts = [
+        attempt
+        for attempt in attempts
+        if attempt["pair_label"] == observation["pair_label"]
+        and attempt["side"] == observation["side"]
+    ]
+    bindings = list(receipt["bindings"])
+    if observation["attempt"]["state"] == "bound":
+        binding = {
+            key: value for key, value in observation.items() if key != "schema"
+        }
+        binding["attempt_ids"] = [item["attempt"]["id"] for item in story_attempts]
+        binding["evidence_ids"] = [
+            item["attempt"]["evidence_sha256"] for item in story_attempts
+        ]
+        bindings.append(binding)
+    expected_count = len(receipt["frozen"]["cohort"]["pairs"]) * 2
+    status = "COMPLETE" if len(bindings) == expected_count else "AWAITING_ASSIGNMENT"
+    updated = {
+        "schema": PROSPECTIVE_RECEIPT_SCHEMA,
+        "status": status,
+        "receipt_sha256": receipt["receipt_sha256"],
+        "evidence_sha256": hashlib.sha256(
+            _canonical_bytes({"attempts": attempts, "bindings": bindings})
+        ).hexdigest(),
+        "frozen": receipt["frozen"],
+        "attempts": attempts,
+        "bindings": bindings,
+        "automatic": dict(NO_AUTOMATIC_ACTIONS),
+    }
+    return updated, _canonical_bytes(updated)
+
+
+def _complete_prospective_bindings(receipt: dict[str, Any]) -> bool:
+    expected = {
+        (pair["label"], side)
+        for pair in receipt["frozen"]["cohort"]["pairs"]
+        for side in ("baseline", "candidate")
+    }
+    actual = {
+        (binding["pair_label"], binding["side"]) for binding in receipt["bindings"]
+    }
+    return actual == expected
+
+
+def derive_pilot_authority(
+    receipt: Any,
+    receipt_bytes: bytes,
+    review_packet: Any,
+    review_bytes: bytes,
+) -> dict[str, Any]:
+    """Derive the unchanged schema2 contract only from complete real bindings."""
+    if not isinstance(receipt_bytes, bytes) or (
+        _canonical_bytes(receipt) != receipt_bytes
+    ):
+        raise Refusal("prospective receipt bytes do not match the supplied packet")
+    receipt = _validate_prospective_receipt(receipt)
+    if receipt["status"] != "COMPLETE" or not _complete_prospective_bindings(receipt):
+        raise Refusal("prospective cohort is incomplete")
+    frozen = receipt["frozen"]
+    pairs: list[dict[str, Any]] = []
+    expected_revisions = {"baseline": {}, "candidate": {}}
+    bindings = {
+        (binding["pair_label"], binding["side"]): binding
+        for binding in receipt["bindings"]
+    }
+    for pair in frozen["cohort"]["pairs"]:
+        baseline = bindings[(pair["label"], "baseline")]
+        candidate = bindings[(pair["label"], "candidate")]
+        pairs.append(
+            {
+                "label": pair["label"],
+                "baseline_pr": baseline["pr"]["number"],
+                "candidate_pr": candidate["pr"]["number"],
+            }
+        )
+        expected_revisions["baseline"][str(baseline["pr"]["number"])] = baseline["pr"]["head_commit"]
+        expected_revisions["candidate"][str(candidate["pr"]["number"])] = candidate["pr"]["head_commit"]
+    authority = {
+        "schema": PARALLEL_AUTHORITY_SCHEMA,
+        "target": frozen["target"],
+        "changes": frozen["changes"],
+        "separate_operator_approval": frozen["separate_operator_approval"],
+        "protection_snapshot": frozen["protection_snapshot"],
+        "cohort": {
+            "label": frozen["cohort"]["label"],
+            "pairs": pairs,
+            "matching_rules": {
+                "one_to_one": True,
+                "successful_landings_only": True,
+            },
+        },
+        "observation_limit": {
+            "min_successful_pairs": frozen["quality_contract"]["min_successful_pairs"],
+            "max_attempts": (
+                frozen["controls"]["max_attempts_per_story"]
+                * len(frozen["cohort"]["pairs"])
+                * 2
+            ),
+            "max_queue_response_seconds": QUEUE_LIMIT_SECONDS,
+        },
+        "activation_review": frozen["activation_review"],
+        "stop_conditions": {
+            "aggregate_must_be_truthful": True,
+            "coverage_must_not_be_reduced": True,
+            "revision_must_match": True,
+            "queue_response_seconds": QUEUE_LIMIT_SECONDS,
+        },
+        "expires_at": frozen["controls"]["expires_at"],
+    }
+    _bind_review(authority, review_packet, review_bytes)
+    _validate_authority(authority)
+    matches = {
+        "schema": evaluate_pilot.MATCHES_SCHEMA,
+        "cohort": frozen["cohort"]["label"],
+        "workload": frozen["cohort"]["label"],
+        "pairs": [
+            dict(pair, boundary="implementation_return_to_merged_at") for pair in pairs
+        ],
+        "expected_revisions": expected_revisions,
+        "unsuccessful": {"baseline": [], "candidate": []},
+        "one_time_qualification": {"baseline": [], "candidate": []},
+        "matching_rules": {
+            "one_to_one": True,
+            "successful_landings_only": True,
+        },
+    }
+    return {
+        "schema": PROSPECTIVE_DERIVED_AUTHORITY_SCHEMA,
+        "prospective_receipt_sha256": receipt["receipt_sha256"],
+        "receipt": receipt,
+        "authority": authority,
+        "matches": matches,
+    }
+
+
+def evaluate_prospective_window(
+    envelope: Any,
+    reported_decision: Any,
+    evidence: Any,
+    baseline: Any,
+    candidate: Any,
+    matches: Any,
+    review_packet: Any,
+    now: str,
+    *,
+    report_bytes: dict[str, bytes | None] | None = None,
+) -> dict[str, Any]:
+    """Evaluate a prospective cohort through the unchanged final gate."""
+    envelope = _fields(
+        envelope,
+        {
+            "schema",
+            "prospective_receipt_sha256",
+            "receipt",
+            "authority",
+            "matches",
+        },
+        "prospective derived pilot",
+    )
+    if envelope["schema"] != PROSPECTIVE_DERIVED_AUTHORITY_SCHEMA:
+        raise Refusal("prospective derived pilot schema is foreign")
+    _digest(
+        envelope["prospective_receipt_sha256"],
+        "prospective derived receipt_sha256",
+    )
+    receipt = _validate_prospective_receipt(envelope["receipt"])
+    if receipt["receipt_sha256"] != envelope["prospective_receipt_sha256"]:
+        raise Refusal("prospective derived authority is not linked to its receipt")
+    if receipt["status"] != "COMPLETE" or not _complete_prospective_bindings(receipt):
+        raise Refusal("prospective derived authority has incomplete bindings")
+    _validate_authority(envelope["authority"])
+    review_bytes = None if report_bytes is None else report_bytes.get("review")
+    if isinstance(review_bytes, bytes):
+        expected_envelope = derive_pilot_authority(
+            receipt,
+            _canonical_bytes(receipt),
+            review_packet,
+            review_bytes,
+        )
+        if envelope != expected_envelope:
+            raise Refusal("prospective derived authority was substituted")
+    if matches != envelope["matches"]:
+        raise Refusal("prospective matching manifest was substituted")
+    return evaluate_window(
+        envelope["authority"],
+        reported_decision,
+        evidence,
+        baseline,
+        candidate,
+        matches,
+        review_packet,
+        now,
+        report_bytes=report_bytes,
+    )
 
 
 def _window_paths(evidence: Any, authority: dict[str, Any]) -> list[str]:
