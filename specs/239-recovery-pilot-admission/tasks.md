@@ -1,0 +1,19 @@
+# Tasks: prospective recovery pilot
+
+## Phase 1: User Story 1 - Prospective cohorts freeze stories before assignment and bind real PRs later
+
+- [ ] T007 [US1-S1] Write failing tests for closed prospective freeze semantics with independent story/target/clock and activation-review fixtures.
+- [ ] T008 [US1-S2] Implement immutable prospective receipt and append-only genuine assignment/attempt/PR/head binding; retain all failed and unfinished attempts.
+- [ ] T009 [US1-S3] Exercise duplicate/replay/substitution/expiry/drift/missing-provenance controls through the real public boundary.
+- [ ] T010 [US1-S4] Bind complete genuine observations into existing schema2/final evaluation without changing historical schemas or thresholds.
+- [ ] T011 [US1-S5] Run every affected existing pilot/activation control and exact output/hygiene before full declared_gates.
+- [ ] T012 [US1-S5] Record actual specs/239-recovery-pilot-admission/artifacts/us1-evidence.md and return for unchanged native/Kimi/protected acceptance; no live activation or dispatch.
+
+## Phase 2: User Story 2 - A serial comparison uses corrected source and preserves complete verification
+
+- [ ] T013 [US2-S1] Write failing independent complete-coverage, exact-checkout and raw-outcome controls for both explicit hosted comparison profiles.
+- [ ] T014 [US2-S2] Prepare inert canonical serial template and exact owner qualification while retaining every meaningful parallel assertion and the current live parallel workflow.
+- [ ] T015 [US2-S3] Exercise failed/missing/cancelled/skipped/substituted/foreign identity and resource controls through the actual rendered boundaries.
+- [ ] T016 [US2-S4] Generate and round-trip exact forward/inverse review in disposable corrected-source histories bound to the finite prospective cohort; never activate automatically.
+- [ ] T017 [US2-S5] Keep actual real serial/parallel qualification pending until complete local/native/Kimi prerequisites and remaining comparison cells are recorded; fixture results are not timing success.
+- [ ] T018 [US2-S6] Run full declared_gates after exact output/hygiene; record truthful specs/239-recovery-pilot-admission/artifacts/us2-evidence.md and return for unchanged native/Kimi/protected delivery.
