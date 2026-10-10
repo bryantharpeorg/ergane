@@ -25,6 +25,10 @@ _APPROVED_DEMO_SKIP_LINE = (
     b'"The live demo requires provider and GitHub credentials that this environment does not supply."},'
 )
 
+HISTORICAL_BASE = '0662a44e82760b81196c4e90d4cd3514a4dd7964'
+HISTORICAL_END = 'b2d5368624ed8cd782a2c34bff564e34f760f4de'
+HISTORICAL_PLAN = 'specs/237-combined-pipeline-verification/plan.md'
+
 
 def _selector_policy_has_only_approved_demo_exception(policy, original):
     anchor = b'  "expected_live_skips": {\n'
@@ -35,6 +39,140 @@ def _selector_policy_has_only_approved_demo_exception(policy, original):
 def _complete_candidate_paths_are_owned(paths, owners, required):
     paths = set(paths)
     return bool(paths) and paths <= set(owners) and set(required) <= paths
+
+
+def _historical_git_process(root: Path, *arguments: str):
+    return subprocess.run(
+        ['git', '-C', str(root), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _historical_git(root: Path, *arguments: str):
+    process = _historical_git_process(root, *arguments)
+    assert process.returncode == 0, process.stdout + process.stderr
+    return process
+
+
+def _historical_git_bytes(root: Path, *arguments: str):
+    process = subprocess.run(
+        ['git', '-C', str(root), *arguments],
+        capture_output=True,
+        check=False,
+    )
+    assert process.returncode == 0, process.stdout + process.stderr
+    return process.stdout
+
+
+def _historical_candidate_fixture(destination: Path, source_repository: Path = ROOT):
+    for revision in (HISTORICAL_BASE, HISTORICAL_END):
+        process = subprocess.run(
+            ['git', '-C', str(source_repository), 'cat-file', '-e', revision + '^{commit}'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert process.returncode == 0, (
+            f'missing pinned historical object {revision} in {source_repository}: '
+            + process.stderr
+        )
+    for object_spec in (
+        HISTORICAL_BASE + '^{tree}', HISTORICAL_END + '^{tree}',
+        f'{HISTORICAL_END}:{HISTORICAL_PLAN}',
+    ):
+        process = subprocess.run(
+            ['git', '-C', str(source_repository), 'cat-file', '-e', object_spec],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert process.returncode == 0, (
+            f'missing pinned historical object {object_spec} in {source_repository}: '
+            + process.stderr
+        )
+    clone = subprocess.run(
+        ['git', 'clone', '--quiet', '--shared', '--no-checkout',
+         str(source_repository), str(destination)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert clone.returncode == 0, clone.stdout + clone.stderr
+    _historical_git(destination, 'checkout', '--detach', HISTORICAL_END)
+    _historical_git(destination, 'add', '.')
+    assert _historical_git(destination, 'write-tree').stdout == _historical_git(
+        destination, 'rev-parse', HISTORICAL_END + '^{tree}'
+    ).stdout
+
+    plan = _historical_git(
+        destination, 'show', f'{HISTORICAL_END}:{HISTORICAL_PLAN}'
+    ).stdout
+    record = yaml.safe_load(plan.split('```yaml\n', 1)[1].split('```', 1)[0])
+    owners = set(record['stories']['US1']['writes'])
+    # Separate explicit operator approval: omitted 184 live-command owner.
+    owners.add('tests/test_184_declared_release_headroom.py')
+    # Operator reconciled the omitted parser owner with the existing FR-003 scope.
+    owners.add('tests/test_factory_yaml.py')
+    owners.add('tests/test_121_manifest_is_not_a_fixture.py')
+    owners.update({
+        'scripts/ci_evidence/test-lanes.json',
+        'docs/237-us2-live-demo-skip-contract-evidence.md',
+        'docs/operator-specs/237-delivery-skip-contract/spec.md',
+        'docs/operator-specs/237-delivery-skip-contract/plan.md',
+        'docs/operator-specs/237-delivery-skip-contract/tasks.md',
+        'factory/roadmap/workflow.py',
+        'tests/test_ergane_roadmap.py',
+        'tests/test_roadmap_operator_surface.py',
+        'tests/fixtures/roadmap_signal_init/legacy_resume_before_first_task.json',
+        'tests/fixtures/roadmap_signal_init/legacy_resume_after_first_task.json',
+        'docs/237-us3-roadmap-signal-initialization-evidence.md',
+        'docs/operator-specs/237-roadmap-signal-initialization/spec.md',
+        'docs/operator-specs/237-roadmap-signal-initialization/plan.md',
+        'docs/operator-specs/237-roadmap-signal-initialization/tasks.md',
+        'tests/fixtures/roadmap_signal_init/legacy_pause_before_first_task_no_carry.json',
+        'docs/237-us4-roadmap-signal-replay-evidence.md',
+        'docs/operator-specs/237-roadmap-signal-replay/spec.md',
+        'docs/operator-specs/237-roadmap-signal-replay/plan.md',
+        'docs/operator-specs/237-roadmap-signal-replay/tasks.md',
+        'docs/237-us5-roadmap-promotion-polling-evidence.md',
+        'docs/operator-specs/237-roadmap-promotion-polling/spec.md',
+        'docs/operator-specs/237-roadmap-promotion-polling/plan.md',
+        'docs/operator-specs/237-roadmap-promotion-polling/tasks.md',
+    })
+    paths = set(_historical_git(
+        destination, 'diff', '--cached', '--name-only', HISTORICAL_BASE
+    ).stdout.splitlines())
+    required = ('ergane.yaml', '.github/workflows/test.yml', 'scripts/ci_evidence/parallel_gate.py',
+                'docs/decisions.md', '.specify/memory/constitution.md',
+                'scripts/ci_evidence/test-lanes.json', 'tests/test_219_test_lanes.py',
+                'docs/237-us2-live-demo-skip-contract-evidence.md',
+                'tests/test_237_combined_pipeline.py',
+                'docs/operator-specs/237-delivery-skip-contract/spec.md',
+                'docs/operator-specs/237-delivery-skip-contract/plan.md',
+                'docs/operator-specs/237-delivery-skip-contract/tasks.md')
+    required += ('factory/roadmap/workflow.py', 'tests/test_ergane_roadmap.py',
+                 'tests/test_roadmap_operator_surface.py',
+                 'tests/fixtures/roadmap_signal_init/legacy_resume_before_first_task.json',
+                 'tests/fixtures/roadmap_signal_init/legacy_resume_after_first_task.json',
+                 'docs/237-us3-roadmap-signal-initialization-evidence.md',
+                 'docs/operator-specs/237-roadmap-signal-initialization/spec.md',
+                 'docs/operator-specs/237-roadmap-signal-initialization/plan.md',
+                 'docs/operator-specs/237-roadmap-signal-initialization/tasks.md')
+    required += ('tests/fixtures/roadmap_signal_init/legacy_pause_before_first_task_no_carry.json',
+                 'docs/237-us4-roadmap-signal-replay-evidence.md',
+                 'docs/operator-specs/237-roadmap-signal-replay/spec.md',
+                 'docs/operator-specs/237-roadmap-signal-replay/plan.md',
+                 'docs/operator-specs/237-roadmap-signal-replay/tasks.md')
+    required += ('docs/237-us5-roadmap-promotion-polling-evidence.md',
+                 'docs/operator-specs/237-roadmap-promotion-polling/spec.md',
+                 'docs/operator-specs/237-roadmap-promotion-polling/plan.md',
+                 'docs/operator-specs/237-roadmap-promotion-polling/tasks.md')
+    patch = _historical_git_bytes(
+        destination, 'diff', '--cached', '--binary', HISTORICAL_BASE
+    )
+    return destination, owners, required, paths, patch
 
 
 def parallel_policy(workflow):
@@ -310,79 +448,94 @@ def test_all_planning_controls_with_synthetic_future_landings(tmp_path):
 
 
 def test_complete_candidate_patch_has_only_owned_paths_and_exact_inverse(tmp_path):
-    from tests.test_233_activation_stage_regression import _copy_repository, _git
-    candidate = tmp_path / 'complete-candidate'
-    _copy_repository(candidate)
-    _git(candidate, 'add', '.')
-    base = '0662a44e82760b81196c4e90d4cd3514a4dd7964'
-    paths = set(_git(candidate, 'diff', '--cached', '--name-only', base).stdout.splitlines())
-    plan = (ROOT / 'specs/237-combined-pipeline-verification/plan.md').read_text()
-    record = yaml.safe_load(plan.split('```yaml\n', 1)[1].split('```', 1)[0])
-    owners = set(record['stories']['US1']['writes'])
-    # Separate explicit operator approval: omitted 184 live-command owner.
-    owners.add('tests/test_184_declared_release_headroom.py')
-    # Operator reconciled the omitted parser owner with the existing FR-003 scope.
-    owners.add('tests/test_factory_yaml.py')
-    owners.add('tests/test_121_manifest_is_not_a_fixture.py')
-    owners.update({
-        'scripts/ci_evidence/test-lanes.json',
-        'docs/237-us2-live-demo-skip-contract-evidence.md',
-        'docs/operator-specs/237-delivery-skip-contract/spec.md',
-        'docs/operator-specs/237-delivery-skip-contract/plan.md',
-        'docs/operator-specs/237-delivery-skip-contract/tasks.md',
-        'factory/roadmap/workflow.py',
-        'tests/test_ergane_roadmap.py',
-        'tests/test_roadmap_operator_surface.py',
-        'tests/fixtures/roadmap_signal_init/legacy_resume_before_first_task.json',
-        'tests/fixtures/roadmap_signal_init/legacy_resume_after_first_task.json',
-        'docs/237-us3-roadmap-signal-initialization-evidence.md',
-        'docs/operator-specs/237-roadmap-signal-initialization/spec.md',
-        'docs/operator-specs/237-roadmap-signal-initialization/plan.md',
-        'docs/operator-specs/237-roadmap-signal-initialization/tasks.md',
-        'tests/fixtures/roadmap_signal_init/legacy_pause_before_first_task_no_carry.json',
-        'docs/237-us4-roadmap-signal-replay-evidence.md',
-        'docs/operator-specs/237-roadmap-signal-replay/spec.md',
-        'docs/operator-specs/237-roadmap-signal-replay/plan.md',
-        'docs/operator-specs/237-roadmap-signal-replay/tasks.md',
-        'docs/237-us5-roadmap-promotion-polling-evidence.md',
-        'docs/operator-specs/237-roadmap-promotion-polling/spec.md',
-        'docs/operator-specs/237-roadmap-promotion-polling/plan.md',
-        'docs/operator-specs/237-roadmap-promotion-polling/tasks.md',
-    })
+    candidate, owners, required, paths, patch = _historical_candidate_fixture(
+        tmp_path / 'complete-candidate'
+    )
+    base = HISTORICAL_BASE
     assert paths and paths <= owners, sorted(paths - owners)
-    required = ('ergane.yaml', '.github/workflows/test.yml', 'scripts/ci_evidence/parallel_gate.py',
-                'docs/decisions.md', '.specify/memory/constitution.md',
-                'scripts/ci_evidence/test-lanes.json', 'tests/test_219_test_lanes.py',
-                'docs/237-us2-live-demo-skip-contract-evidence.md',
-                'tests/test_237_combined_pipeline.py',
-                'docs/operator-specs/237-delivery-skip-contract/spec.md',
-                'docs/operator-specs/237-delivery-skip-contract/plan.md',
-                'docs/operator-specs/237-delivery-skip-contract/tasks.md')
-    required += ('factory/roadmap/workflow.py', 'tests/test_ergane_roadmap.py',
-                 'tests/test_roadmap_operator_surface.py',
-                 'tests/fixtures/roadmap_signal_init/legacy_resume_before_first_task.json',
-                 'tests/fixtures/roadmap_signal_init/legacy_resume_after_first_task.json',
-                 'docs/237-us3-roadmap-signal-initialization-evidence.md',
-                 'docs/operator-specs/237-roadmap-signal-initialization/spec.md',
-                 'docs/operator-specs/237-roadmap-signal-initialization/plan.md',
-                 'docs/operator-specs/237-roadmap-signal-initialization/tasks.md')
-    required += ('tests/fixtures/roadmap_signal_init/legacy_pause_before_first_task_no_carry.json',
-                 'docs/237-us4-roadmap-signal-replay-evidence.md',
-                 'docs/operator-specs/237-roadmap-signal-replay/spec.md',
-                 'docs/operator-specs/237-roadmap-signal-replay/plan.md',
-                 'docs/operator-specs/237-roadmap-signal-replay/tasks.md')
-    required += ('docs/237-us5-roadmap-promotion-polling-evidence.md',
-                 'docs/operator-specs/237-roadmap-promotion-polling/spec.md',
-                 'docs/operator-specs/237-roadmap-promotion-polling/plan.md',
-                 'docs/operator-specs/237-roadmap-promotion-polling/tasks.md')
     assert _complete_candidate_paths_are_owned(paths, owners, required)
     for name in required:
         assert name in paths
-    patch = _git(candidate, 'diff', '--cached', '--binary', base).stdout
     inverse = tmp_path / 'complete.patch'
-    inverse.write_text(patch)
-    _git(candidate, 'apply', '--index', '--reverse', str(inverse))
-    assert _git(candidate, 'write-tree').stdout == _git(candidate, 'rev-parse', base + '^{tree}').stdout
+    inverse.write_bytes(patch)
+    _historical_git(candidate, 'apply', '--index', '--reverse', str(inverse))
+    assert _historical_git(candidate, 'write-tree').stdout == _historical_git(
+        candidate, 'rev-parse', base + '^{tree}'
+    ).stdout
+
+    foreign, _, _, foreign_paths, _ = _historical_candidate_fixture(
+        tmp_path / 'foreign-inner'
+    )
+    foreign_inner = foreign / 'unapproved' / 'inner-future.py'
+    foreign_inner.parent.mkdir()
+    foreign_inner.write_bytes(b'print("foreign inner fixture")\n')
+    _historical_git(foreign, 'add', str(foreign_inner))
+    foreign_paths = set(_historical_git(
+        foreign, 'diff', '--cached', '--name-only', base
+    ).stdout.splitlines())
+    assert 'unapproved/inner-future.py' in foreign_paths
+    assert not _complete_candidate_paths_are_owned(foreign_paths, owners, required)
+
+    missing_required, _, _, _, _ = _historical_candidate_fixture(
+        tmp_path / 'missing-required'
+    )
+    removed_required = required[0]
+    _historical_git(missing_required, 'checkout', base, '--', removed_required)
+    _historical_git(missing_required, 'add', removed_required)
+    missing_paths = set(_historical_git(
+        missing_required, 'diff', '--cached', '--name-only', base
+    ).stdout.splitlines())
+    assert removed_required not in missing_paths
+    assert not _complete_candidate_paths_are_owned(missing_paths, owners, required)
+
+    tampered_candidate, _, _, _, tamper_patch = _historical_candidate_fixture(
+        tmp_path / 'inverse-tamper'
+    )
+    tampered_patch = tmp_path / 'inverse-tamper.patch'
+    tampered_patch.write_bytes(tamper_patch.replace(b'\n+', b'\n-', 1))
+    tampered_apply = _historical_git_process(
+        tampered_candidate, 'apply', '--index', '--reverse', str(tampered_patch)
+    )
+    assert tampered_apply.returncode != 0
+
+    missing_source = tmp_path / 'missing-history-source'
+    missing_source.mkdir()
+    _historical_git(missing_source, 'init')
+    with pytest.raises(AssertionError, match='missing pinned historical object'):
+        _historical_candidate_fixture(tmp_path / 'missing-history-fixture', missing_source)
+
+    outer_source = tmp_path / 'outer-source'
+    root_status_before = _historical_git(ROOT, 'status', '--porcelain').stdout
+    subprocess.run(
+        ['git', 'clone', '--quiet', '--shared', '--no-checkout', str(ROOT), str(outer_source)],
+        check=True,
+    )
+    _historical_git(outer_source, 'read-tree', 'HEAD')
+    outer_head = _historical_git(outer_source, 'rev-parse', 'HEAD').stdout
+    outer_tree = _historical_git(outer_source, 'write-tree').stdout
+    outer_sentinel = outer_source / '.us3-outer-future-work.tmp'
+    outer_sentinel.write_bytes(b'unrelated pre-existing outer sentinel\n')
+    outer_sentinel.chmod(0o600)
+    outer_bytes = outer_sentinel.read_bytes()
+    outer_mode = outer_sentinel.stat().st_mode
+    outer_later = outer_source / '.us3-owned-later-work.tmp'
+    outer_later.write_bytes(b'harmless later outer work\n')
+    outer_later_bytes = outer_later.read_bytes()
+    outer_later_mode = outer_later.stat().st_mode
+    outer_isolated, outer_owners, outer_required, outer_paths, outer_patch = (
+        _historical_candidate_fixture(tmp_path / 'outer-isolated', outer_source)
+    )
+    assert outer_patch
+    assert _complete_candidate_paths_are_owned(outer_paths, outer_owners, outer_required)
+    assert '.us3-outer-future-work.tmp' not in outer_paths
+    assert '.us3-owned-later-work.tmp' not in outer_paths
+    assert outer_sentinel.read_bytes() == outer_bytes
+    assert outer_sentinel.stat().st_mode == outer_mode
+    assert outer_later.read_bytes() == outer_later_bytes
+    assert outer_later.stat().st_mode == outer_later_mode
+    assert _historical_git(outer_source, 'rev-parse', 'HEAD').stdout == outer_head
+    assert _historical_git(outer_source, 'write-tree').stdout == outer_tree
+    assert _historical_git(ROOT, 'status', '--porcelain').stdout == root_status_before
 
 
 def test_complete_patch_guard_refuses_unapproved_path():
