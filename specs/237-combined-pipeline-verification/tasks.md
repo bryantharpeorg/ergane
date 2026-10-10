@@ -22,3 +22,12 @@ For this successor, reuse completed integration work from exact seed `5b3607d89d
 - [ ] T015 [US1-S2] Repair the diagnosed roadmap query test synchronization in `tests/test_131_us3_roadmap_skips_a_built_spec.py`: wait with a finite bound for the real completed scheduling pass, preserve all four result assertions and all other tests, retain the failed full builder and diagnostic proposal, then require fresh complete parallel and final serial verification.
 
 - [ ] T016 [US1-S5] Execute the admitted native prompt bootstrap before another costly integration run: preserve ordinary98304 payload/reader contracts, derive the actual mandatory prompt limit from an existing frozen grant, preserve replay and all43 reader controls, return truthful focused evidence for exact narrow worker qualification, and require a fresh source-bound integration admission before full parallel/serial/native/Kimi/hosted qualification.
+
+## Phase 2: User Story 2 - The reviewed maintenance trios enter the protected repository unchanged
+
+- [ ] T017 [US2-S1] [US2-S3] Verify exact source and all sealed input hashes; copy all33 declared authored files without changing their bytes or an existing trio.
+- [ ] T018 [US2-S2] Run the existing complete-corpus assertion to expose the added-member metadata mismatch, then reconcile only its actual expected count218 to229.
+- [ ] T019 [US2-S1] [US2-S3] Run actual validation/assembly for all eleven trios and inspect declared scope, immutable story identities and unchanged release selection.
+- [ ] T020 [US2-S3] Exercise missing/changed/foreign input refusals without broadening scope or inventing a trio.
+- [ ] T021 [US2-S4] Measure exact assembled output/hygiene before complete declared_gates; preserve every actual outcome and complete independent-review input.
+- [ ] T022 [US2-S4] Record compact truthful specs/237-combined-pipeline-verification/artifacts/us2-evidence.md and return for unchanged independent native/Kimi and protected delivery; no defect implementation or pilot credit.
