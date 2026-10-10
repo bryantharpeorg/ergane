@@ -88,6 +88,19 @@ As an Operator, I can admit later reviewed work without confusing its files with
 3. **Given** missing pinned objects or unrelated outer checkout state, **When** fixture setup and teardown execute, **Then** missing history fails explicitly without falling back to live HEAD, only owned temporary state can change, and unrelated files and processes remain unchanged.
 4. **Given** this narrow correction, **When** complete builder, independent native/Kimi and protected delivery execute, **Then** truthful compact source-bound evidence retains the earlier admission failure and actual costs, later outcomes remain pending until observed, and no admission, maintenance-fix, pilot-speed, deployment or broader release completion is claimed.
 
+### User Story 4 - Measured scheduling hints let the complete declared gate finish (Priority: P1)
+
+As an Operator, I can admit the reviewed planning corpus after an independently verified scheduling-data correction, with the same complete test suite, exclusive isolation and finite gate deadline.
+
+**Independent Test**: Rebuild two compact module hints from their original sealed raw streams and process packets. Check their immutable provenance and failed-parent distinction, append only those hints to the existing nine, and execute the complete default builder command followed by independent native/Kimi and genuine protected delivery. US2 retries only after the real US4 merge.
+
+**Acceptance Scenarios**:
+
+1. **Given** the two sealed completed worker streams from the failed admission builder, **When** their provenance-bound observations are ingested and compacted through the existing library, **Then** the appended values match those raw observations exactly, original source/run/job/hash/exit/completion identities survive, the original nine history records and every grouping declaration remain unchanged, and the failed parent and incomplete worker remain explicit historical failures rather than current acceptance.
+2. **Given** only the new timing data and compact evidence, **When** the unchanged complete default builder command runs on the current protected corpus, **Then** all 8,585 original IDs retain their actual phases and skip/xfail rules, all four partitions complete successfully inside the unchanged 2,400-second limit, the exclusive group keeps its original 286 IDs and isolation, and independent native/Kimi and protected delivery remain mandatory.
+3. **Given** ordinary output and independent-review limits, **When** the timing data is appended and the final return is assembled, **Then** it stays within ordinary98,304 without rewriting old records or changing code, tests, grouping, manifest, runtime, resources or gate parameters; missing, changed, foreign or contradictory input is refused, and no old timing observation supplies a current PASS.
+4. **Given** the earlier admission attempts and this new correction, **When** compact source-bound evidence is returned, **Then** it retains the declared-command deadline failures and actual cancelled native result with truthful counts and costs, marks later outcomes pending until observed, and claims no planning admission, maintenance-fix completion, pilot speed, worker deployment or broader release acceptance.
+
 ## Functional Requirements
 
 - **FR-001**: The implementation MUST preserve and integrate the original 233 stage contracts and the reviewed 236 planning fixture controls without manufacturing acceptance for either historical attempt.
@@ -107,6 +120,9 @@ As an Operator, I can admit later reviewed work without confusing its files with
 
 - **FR-013**: The historical complete-patch ownership and exact inverse proof MUST use an owned Git fixture pinned to historical end b2d5368624ed8cd782a2c34bff564e34f760f4de and original base 0662a44e82760b81196c4e90d4cd3514a4dd7964, independent of later outer-checkout contents, and MUST refuse unavailable pinned objects without a live-HEAD fallback.
 - **FR-014**: The correction MUST preserve every original test ID, marker, meaningful owner/required-path assertion and exact binary inverse proof, prove actual hostile-inner-fixture refusals and harmless later outer-work isolation, and modify only the declared existing test plus compact truthful story evidence.
+
+- **FR-015**: A new scheduling-data correction MUST append only two source-bound complete-worker module hints rebuilt from the sealed original raw streams, preserve the original nine observations and all non-history group policy, and retain the failed parent and incomplete-worker evidence without representing either as a current PASS.
+- **FR-016**: The scheduling correction MUST preserve all current full test IDs, code and tests, exact exclusive grouping, ordinary98,304 and native2,700/inner2,400 deadlines, resources, runtime and independent/protected delivery; US2 retries only after its genuine merge and still admits the same33 byte-identical planning files and truthful corpus count.
 
 ## Work Graph
 
@@ -128,12 +144,16 @@ US1:
   - FR-010
 US2:
   depends_on: []
-  depends_on_merged: [US1, US3]
+  depends_on_merged: [US1, US3, US4]
   implements: [FR-011, FR-012]
 US3:
   depends_on: []
   depends_on_merged: [US1]
   implements: [FR-013, FR-014, FR-012]
+US4:
+  depends_on: []
+  depends_on_merged: [US1, US3]
+  implements: [FR-015, FR-016, FR-012]
 ```
 
 ## Evidence stage and authority

@@ -463,6 +463,47 @@ stories:
     - specs/237-combined-pipeline-verification/artifacts/us3-evidence.md
     shared_writes: []
     open_questions: []
+  US4:
+    tests:
+    - path: tests/test_237_timing_history.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve every existing body, ID and assertion; use existing provenance, conservative timing, exhaustive
+        partition and cancellation/cleanup controls unchanged.
+      decision: spec.md:FR-015; spec.md:FR-016
+    - path: tests/test_237_parallel_gate.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve every existing body, ID and assertion; use existing provenance, conservative timing, exhaustive
+        partition and cancellation/cleanup controls unchanged.
+      decision: spec.md:FR-015; spec.md:FR-016
+    - path: tests/test_220_partition_inventory.py
+      status: existing
+      disposition: preserve
+      assertion: Preserve every existing body, ID and assertion; use existing provenance, conservative timing, exhaustive
+        partition and cancellation/cleanup controls unchanged.
+      decision: spec.md:FR-015; spec.md:FR-016
+    preserved_behavior:
+    - US1 and US3 landed fingerprints, original nine history records and every non-history grouping value remain unchanged.
+    - All code, test bodies/IDs/markers/skip rules, manifest, runtime, dependency lock, models, resources and native2700/inner2400
+      remain unchanged.
+    - US2 criteria and FRs are unchanged; its additional US4 dependency is a real merge edge. No pilot or release
+      credit.
+    checks:
+      development:
+      - Rebuild exact source-bound compact records from sealed original raw streams; refuse missing/hash-changed/foreign/contradictory
+        input in owned temporary controls
+      - Existing timing/partition/parallel-gate controls, exact assembled ordinary output/hygiene, then complete default
+        parallel builder with original8585 IDs and raw four-partition evidence
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - Genuine protected PR, native merge-group, full protected-push raw evidence and factual native/delivery attestation
+    writes:
+    - scripts/ci_evidence/groups.json
+    - specs/237-combined-pipeline-verification/artifacts/us4-evidence.md
+    shared_writes: []
+    open_questions: []
 ```
 
 ## New recovery prerequisite: US2
@@ -522,7 +563,7 @@ Read input-manifest.json from the declared private input root, verify its exact 
 
 The first producing US2 attempt stopped on `tests/test_237_combined_pipeline.py::test_complete_candidate_patch_has_only_owned_paths_and_exact_inverse`, at the original `paths <= owners` assertion. Its archived factory commit is `09b44e0addfac4c49bc61be3cc853a1661fe8bf5`. All33 admitted files matched their sealed inputs; the only other change was the truthful218-to229 corpus count. A focused three-case diagnosis passed on protected0659da797afcfeedbf5c4dafe2b92983ca29c821, failed on that exact factory return and failed on protected source with one inert outer-fixture file. This is ambient-checkout coupling, not an admission scope error, inverse failure or timeout.
 
-The existing test at `tests/test_237_combined_pipeline.py:312` copies the live checkout with `_copy_repository` from `tests/test_233_activation_stage_regression.py:168`, stages it and compares all changes from historical0662 to a closed historical owner set. Do not edit that shared helper or keep extending the owner set for future work. Within the one declared test file, build a fresh owned temporary Git fixture from the exact accepted historical end `b2d5368624ed8cd782a2c34bff564e34f760f4de` and original base `0662a44e82760b81196c4e90d4cd3514a4dd7964`. Read historical plan ownership from that pinned end. Validate both objects explicitly, materialize their real file/mode state, and refuse absent objects without substituting current HEAD. Preserve the original historical owner additions and every required-path assertion. Preserve the complete binary patch and exact reversed index/tree equality. Keep every existing test ID and marker; extend existing bodies with actual hostile-inner-fixture controls and a harmless outer-future-work control. No new parametrized IDs, dependencies, skip, xfail or path allowlist expansion.
+The archived pre-US3 test copied the live checkout with `_copy_repository` from `tests/test_233_activation_stage_regression.py:168`, staged it and compared all changes from historical0662 to a closed historical owner set. The accepted historical-fixture proof now lives at `tests/test_237_combined_pipeline.py:450`; US4 preserves that landed correction. Do not edit that shared helper or keep extending the owner set for future work. Within the one declared test file, build a fresh owned temporary Git fixture from the exact accepted historical end `b2d5368624ed8cd782a2c34bff564e34f760f4de` and original base `0662a44e82760b81196c4e90d4cd3514a4dd7964`. Read historical plan ownership from that pinned end. Validate both objects explicitly, materialize their real file/mode state, and refuse absent objects without substituting current HEAD. Preserve the original historical owner additions and every required-path assertion. Preserve the complete binary patch and exact reversed index/tree equality. Keep every existing test ID and marker; extend existing bodies with actual hostile-inner-fixture controls and a harmless outer-future-work control. No new parametrized IDs, dependencies, skip, xfail or path allowlist expansion.
 
 Prove a good fixture before constructing each negative. Stage an actual foreign inner file and observe ownership refusal; remove a required path from the changed-path set via owned Git state and observe required-path refusal; tamper with a real inverse input and observe failure or nonmatching restored tree. Restore only owned temporary fixtures between controls. Prove later outer files cannot enter the historical patch without touching the real repository. Missing pinned history is an explicit error. The ordinary native ownership/diff review still checks the current correction and US2 admission independently; this historical test never supplies current-work acceptance.
 
@@ -546,3 +587,35 @@ The first US3 producer was stopped before full gates. Its archived factory retur
 In that owned outer clone, establish a pre-existing unrelated sentinel with independently chosen bytes and mode, including the collision filename from the failed return. Record its bytes/mode and the outer clone's HEAD and index-tree identities. Add harmless later work only inside this owned outer clone using an exclusively owned file. The historical patch must still exclude future outer work and preserve every original owner, required-path and exact inverse assertion. After fixture construction and cleanup, the pre-existing sentinel's bytes/mode and the outer HEAD/index tree must match the before identities. Status-path equality alone cannot prove content preservation. Verify actual refusal for hostile inner state as already required. All temporary fixtures are owned; the real repository and unrelated outer files/processes must remain untouched on both successful and failing paths. Preserve every existing test ID and marker.
 
 Before complete builder gates, exercise the unchanged focused test both normally and with that independently pre-existing collision file in an owned clone: the corrected test must pass and preserve the file byte-for-byte. Keep the earlier failing control and stopped attempt in truthful evidence. A successful ordinary invocation without the collision is insufficient for this trap. No full-suite run, native/Kimi, protected delivery or pilot result may be anticipated. US1, US2 and US3 criteria/fingerprints, US2's genuine US3 merge edge, ordinary98304, complete gates, one producer and one attempt per node in each fresh bounded invocation remain unchanged. No new story or selected maintenance scope is introduced.
+
+## Current recovery: US4 scheduling data before another US2 admission
+
+The fixture correction US3 is genuinely accepted at protected `bf5c3dc465a107c166a1e98940ed076b9dc32157`. The next unlanded US2 attempt is archived as `dcdbdf7709838e2ff13259d2b78c0e072573de27`. Its exact33 planning files and218-to229 test metadata were correct. Its first default builder reached2400s with two completed partitions, one incomplete and the exclusive partition unstarted. A diagnostic builder supplied actual timing-history inputs and passed all8596 IDs (8538 passed,58 skipped). A second default-command check using only the committed nine records again reached2400s: all three concurrent partitions completed,8264 passed and46 skipped across8310 IDs, leaving the286 exclusive IDs unstarted. That second check was producer-side, not independent native verification. The actual outer native run started afterward and was cancelled under the supported workflow stop and owned supervisor cancellation path; its genuine FAIL row remains recorded, with no Kimi result or US2 acceptance. No cause is an observed test assertion failure. Keep both default-command failures, the complete diagnostic run, cancelled native, usage and original archive separately identifiable.
+
+This new US4 is a data-only prerequisite, not an in-flight US2 scope override. Earlier US1/US3 instructions and landed identities remain immutable. The earlier groups-byte freeze applied to those scopes; US4 alone may append the two declared scheduling hints, preserving every original record and grouping value. US2 still cannot edit groups: it inherits the genuinely merged US4 data and admits exactly the original sealed33 files plus count metadata and its own compact note. New dispatch contains only US4 then US2, at most one producing attempt per node and one producer at a time. US1 and US3 are satisfied only by genuine existing landings. Keep ordinary GLM implementer, Sol baseline closer/debugger and Kimi no-fallback judge routing. There is no worker refresh, live policy activation, comparison-cell consumption, pilot or broader0.7 work in this correction.
+
+## US4 input and implementation
+
+Read `.operator-pilot/timings-recovery-01/manifest.json` beneath the native graph's declared read-only target repository. Verify the manifest schema/owner/source and exact hashes of all seven files. It contains only two sealed compact hints, their original raw event streams and process packets, and the failed parent supervisor. Original run is973c810f143d4a47a3bb84f6c1edcc45; source730bd14576588d6025870ed896f2fe22a0e9f2563a319703c377924c30906ded; the append set is completed workers0 and2, never incomplete worker1. The original parent remains FAIL. Do not copy these private paths or receipts into shipped evidence. Process bulk JSON through existing Python readers; do not print whole raw streams into the prompt or ordinary return.
+
+Reuse `scripts/ci_evidence/timing_history.py` ingestion/compact/declared functions unchanged. Rebuild each hint from its original raw stream and the sealed original provenance; verify complete process exit0 and all recorded phases, then require exact equality with its sealed compact record. Preserve every original source/head/tree/lock/configuration/inventory/raw/run/job/resource/completion value. Historical `acceptance: not-evidence-of-current-pass` stays literal. Only these two completed worker records are appended to `scripts/ci_evidence/groups.json` after the original nine. The incomplete worker remains retained diagnostic history externally and is not in this append set. Compact module sums retain the original provenance and phase totals; they are scheduling input, never phase evidence or a native verdict. Add no fields that imply the failed parent passed. Preserve all original history values and order and every non-history key/value, including group membership, isolation and split declarations. No removal of diagnostic old records, duration zeroing, pruning, policy changes or new algorithm.
+
+Keep the existing groups file formatting for the old data and use compact JSON lines for the two new records. The reviewed minimal data diff is67999 bytes, leaving ordinary98304 room for a <=4096-byte `specs/237-combined-pipeline-verification/artifacts/us4-evidence.md` note. A full-file pretty-print would unnecessarily exceed the envelope. Measure the actual factory-assembled complete output/hygiene before costly suites; these projected sizes are not a size waiver. No code, shipped tests, manifest, timeout, dependencies, runtime, profile, CI/workflow, constitution or decisions change.
+
+The existing unchanged timing reader is at `scripts/ci_evidence/timing_history.py`; the existing pure planner is at `scripts/ci_evidence/partition.py`; `scripts/ci_evidence/parallel_gate.py` invokes declared hints and runs the owned bounded full gate. Existing controls are `tests/test_237_timing_history.py`, `tests/test_237_parallel_gate.py` and `tests/test_220_partition_inventory.py`. Verify these current owners before using them. Exercise positive exact ingestion first; then actual hash-changed, missing/foreign and exit/completion contradiction refusals in owned temporary input copies. Run existing focused controls unchanged; write no new test code. Preserve the real library and process observations rather than inventing negative PASS evidence.
+
+## US4 validation and return
+
+The private pure scheduling projection used phase timings from the genuine completed diagnostic builder on prospective8596 source. Appending the two completed hints projects the existing8585 and admitted8596 inventories at approximately1717 and1639 phase seconds respectively, including the final exclusive phase sum. These figures exclude fresh collection, setup, cleanup, concurrency variance and changed-source effects. They are not elapsed-time promises or acceptance. All original IDs and the exact286 exclusive IDs remain in the projected plans. Fresh current evidence alone can establish a PASS.
+
+Run the unchanged exact default builder command `uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400` on US4's final coherent source, without extra CLI timing inputs, selection, smaller corpus, timeout increase or profile changes. The current pre-admission inventory is8585 IDs. Require complete actual four-partition PASS and ownership cleanup; retain original raw records. Independent native uses the same declared command and must independently pass with genuine Kimi. Protected PR, native merge-group and full push require their own genuine source-bound records and eventual delivery attachment. Future239/US2 still requires its separately specified complete parallel-builder then full local-serial order; this timing-data story does not manufacture that qualification.
+
+Keep the US4 note <=4096 bytes and source-bound to observed builder/focused outcomes. Later native, judge, hosted and attestation results stay pending until observed. Retain prior failures and unknown money. No acceptance of US2, maintenance defect implementation, pilot throughput, deployment or broader release. A relevant source change invalidates affected final-source evidence. Native stage identity comes from its actual workflow/verifier output, not a builder command's argv. An unexpected prerequisite failure must return a final line-anchored `## OPERATOR QUESTION` with evidence, choices and lean; do not merely write an archive file or sleep, and do not return an ordinary completed handoff into automatic native verification after known failure.
+
+## US2 retry traps after the genuine US4 merge
+
+- **Keep the sealed corpus unchanged**: `.operator-pilot/inputs/input-manifest.json` revision7 and SHA400b3cf3cc0dc530b0ccddb43bc05f735d8b4fee9c1d6f1128e0de7cf11daa8b remain original provenance. Its accepted-source b2 identity is historical input lineage, not a replacement for the fresh graph base containing genuine US3/US4 merges. Read and validate the actual current source and exact old input hashes; import only the same33 files and count218-to229.
+- **Default command must actually finish**: use committed US4 hints and the exact2400s command. Do not substitute the prior successful custom-history diagnostic builder. Preserve every original8585 ID plus precisely the11 corpus additions, yielding8596, and keep exclusive isolation and all native/Kimi/protected requirements.
+- **Bound evidence honestly**: the stopped return's note grew to4574 bytes, exceeding its4096 bound. The new US2 note must stay <=4096, distinguish producer/default-check/native stages and retain failures without copying raw transcripts. Original T022 and all US2 acceptance criteria remain intact.
+- **Assertion versus timeout**: remembered lesson4c38d1c7-47ec-497b-9ca9-a1d9189154b0 requires raw phases and exact completeness; all three concurrent partitions completing does not complete the unstarted exclusive group.
+- **Owned state only**: remembered lesson3157c0b3-9356-4999-ae27-ff968c118f87 requires actual source/before-after identities and cleanup only of owned temporary fixtures and processes. No ambient cleanup, live-worker edits or historical source rebinding.

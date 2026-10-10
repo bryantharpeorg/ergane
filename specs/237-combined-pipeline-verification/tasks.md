@@ -40,3 +40,12 @@ For this successor, reuse completed integration work from exact seed `5b3607d89d
 - [ ] T026 [US3-S1] [US3-S3] Prove harmless future outer-work isolation and unchanged unrelated identities using only owned temporary fixtures; never change shared copy helpers or clean ambient state.
 - [ ] T027 [US3-S4] Measure complete assembled output/review input under ordinary98304, run focused then unchanged complete parallel builder gates, and retain actual exits, phases, failures and costs.
 - [ ] T028 [US3-S4] Record compact truthful specs/237-combined-pipeline-verification/artifacts/us3-evidence.md with later results pending; return for complete independent native/Kimi and protected delivery before prerequisite acceptance. US2 releases only after the genuine US3 merge edge; no pilot credit.
+
+## Phase 4: User Story 4 - Measured scheduling hints let the complete declared gate finish
+
+- [ ] T029 [US4-S1] Verify the sealed two-record input and original failed-parent evidence; rebuild exact completed-worker module hints from real raw streams and process exits, preserving original provenance and historical failure identity.
+- [ ] T030 [US4-S1] [US4-S3] Append only the two compact records to groups.json after the unchanged nine; preserve all non-history policy, old formatting/values and every code/test/runtime/manifest byte. Keep incomplete worker1 diagnostic externally.
+- [ ] T031 [US4-S3] Run positive ingestion and real missing/hash-changed/foreign/completion-contradiction input refusals in owned copies; run existing focused timing/partition/parallel controls unchanged and measure exact ordinary98304 output/hygiene before expensive suites.
+- [ ] T032 [US4-S2] Run the complete default parallel builder command without extra timing arguments or deadline/profile changes; preserve all8585 original IDs, actual phases/exits, exclusive286 isolation and owned cleanup.
+- [ ] T033 [US4-S4] Record compact truthful <=4096-byte specs/237-combined-pipeline-verification/artifacts/us4-evidence.md retaining failed/default/diagnostic/cancelled-native distinctions, original costs and pending future evidence; return a genuine final operator question on unmet prerequisites.
+- [ ] T034 [US4-S2] [US4-S4] Return for complete independent native/Kimi and genuine protected delivery/attestation; US2 retries only after the real US4 merge, preserving unchanged criteria,33 sealed files,218-to229 metadata and <=4096-byte own note. No pilot credit.
