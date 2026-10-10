@@ -1,0 +1,279 @@
+# verification-contract: full-serial-239
+name: test
+permissions:
+  contents: read
+  actions: write
+jobs:
+  route:
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      base: ${{ steps.source-head.outputs.base }}
+      head: ${{ steps.source-head.outputs.head }}
+      route: ${{ steps.route.outputs.route }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+      id: checkout
+    - id: source-head
+      run: 'echo "base=$(jq -r ''.pull_request.base.sha // .merge_group.base_sha // .after // "<unavailable>"'' "${{ github.event_path
+        }}")" >> "$GITHUB_OUTPUT"
+
+        echo "head=$(jq -r ''.pull_request.head.sha // .merge_group.head_sha // .after // "<unavailable>"'' "${{ github.event_path
+        }}")" >> "$GITHUB_OUTPUT"
+
+        '
+    - uses: astral-sh/setup-uv@v5
+    - run: uv sync --locked
+    - id: route
+      run: uv run python -m scripts.ci_evidence.prepare_activation route --event-name ${{ github.event_name }} --event-file
+        ${{ github.event_path }} --repo-root . --checked-out '${{ steps.checkout.outputs.commit }}' --report planning-only-route.json
+        && echo "route=$(jq -r '.route' planning-only-route.json)" >> "$GITHUB_OUTPUT"
+    - id: upload-route-report
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        retention-days: 7
+        if-no-files-found: error
+        include-hidden-files: true
+        name: ergane-230-route-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        path: planning-only-route.json
+  test:
+    if: always()
+    needs:
+    - route
+    - collect
+    - worker
+    - full
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+      id: checkout
+    - uses: astral-sh/setup-uv@v5
+    - run: uv sync --locked
+    - id: download-route-report
+      if: always()
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: ergane-230-route-${{ github.run_id }}-${{ github.run_attempt }}-route
+        path: .cache/activation/route
+    - id: route-preflight
+      if: always()
+      run: "set -euo pipefail\ncase '${{ needs.route.result }}' in\n  success) ;;\n  *) echo \"required route was ${{ needs.route.result\
+        \ }}\"; exit 1 ;;\nesac\nactual_route=\"$(jq -r '.route' .cache/activation/route/planning-only-route.json)\"\ntest\
+        \ \"$actual_route\" = '${{ needs.route.outputs.route }}'\njq -e '.verdict == \"pass\"' .cache/activation/route/planning-only-route.json\
+        \ >/dev/null\n"
+    - id: download-collection
+      if: github.event_name == 'push' || needs.route.outputs.route != 'planning_checks'
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: ergane-221-collection-${{ github.run_id }}-${{ github.run_attempt }}
+        path: .cache/activation
+        merge-multiple: true
+    - id: download-workers
+      if: github.event_name == 'push' || needs.route.outputs.route != 'planning_checks'
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        pattern: ergane-221-worker-${{ github.run_id }}-${{ github.run_attempt }}-*
+        path: .cache/activation/download
+        merge-multiple: false
+    - id: restore-workers
+      if: github.event_name == 'push' || needs.route.outputs.route != 'planning_checks'
+      run: "set -euo pipefail\nmkdir -p .cache/activation\nfor partition in $(jq -r '.execution_profile.matrix[]' .cache/activation/collection/plan.json);\
+        \ do\n  mv \".cache/activation/download/ergane-221-worker-${{ github.run_id }}-${{ github.run_attempt }}-${partition}\"\
+        \ \".cache/activation/worker-${partition}\"\ndone\n"
+    - id: preflight
+      if: always()
+      run: uv run python -m scripts.ci_evidence.prepare_activation dependencies --event-name '${{ github.event_name }}' --route
+        '${{ needs.route.outputs.route }}' --route-conclusion '${{ needs.route.result }}' --collect-conclusion '${{ needs.collect.result
+        }}' --worker-conclusion '${{ needs.worker.result }}' --full-conclusion '${{ needs.full.result }}'
+    - id: aggregate
+      if: github.event_name == 'push' || needs.route.outputs.route != 'planning_checks'
+      run: uv run python -m scripts.ci_evidence.prepare_activation aggregate --plan .cache/activation/collection/plan.json
+        --workers 8 --profile hosted-8 --repo . --work-root .cache/activation --output .cache/activation/aggregate.json
+    - id: upload-aggregate
+      if: always() && (github.event_name == 'push' || needs.route.outputs.route != 'planning_checks')
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        retention-days: 7
+        if-no-files-found: error
+        include-hidden-files: true
+        name: ergane-221-aggregate-${{ github.run_id }}-${{ github.run_attempt }}
+        path: .cache/activation/aggregate.json
+  collect:
+    if: always() && needs.route.result == 'success' && (github.event_name == 'push' || needs.route.outputs.route != 'planning_checks')
+    needs:
+    - route
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+      id: checkout
+    - id: source-checkout
+      if: github.event_name == 'pull_request' && needs.route.outputs.route == 'active'
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ github.repository }}
+        ref: ${{ github.event.pull_request.head.sha }}
+        path: .cache/event-source
+        fetch-depth: 0
+    - id: source-checkout-merge-group
+      if: github.event_name == 'merge_group' && needs.route.outputs.route == 'active'
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ github.repository }}
+        ref: ${{ github.event.merge_group.head_sha }}
+        path: .cache/event-source
+        fetch-depth: 0
+    - uses: astral-sh/setup-uv@v5
+    - run: uv sync --locked
+    - id: event
+      env:
+        SOURCE_PATH: ${{ github.workspace }}/.cache/event-source
+      run: uv run python -m scripts.ci_evidence.prepare_activation event --event-file ${{ github.event_path }} --event-name
+        ${{ github.event_name }} --repo "$SOURCE_PATH" --output .cache/activation/event.json
+      if: github.event_name != 'push' && needs.route.outputs.route == 'active'
+    - id: select
+      env:
+        SOURCE_PATH: ${{ github.workspace }}/.cache/event-source
+      run: uv run python -m scripts.ci_evidence.prepare_activation select --repo "$SOURCE_PATH" --event-json .cache/activation/event.json
+        --base "${{ needs.route.outputs.base }}" --head "${{ needs.route.outputs.head }}" --output .cache/activation/selection.json
+      if: github.event_name != 'push' && needs.route.outputs.route == 'active'
+    - id: plan
+      env:
+        SOURCE_PATH: ${{ github.workspace }}/.cache/event-source
+      run: uv run python -m scripts.ci_evidence.prepare_activation plan --repo . --selection .cache/activation/selection.json
+        --checkout-sha "${{ steps.checkout.outputs.commit }}" --source-repo "$SOURCE_PATH" --source-head "${{ needs.route.outputs.head
+        }}" --event-sha "${{ needs.route.outputs.head }}" --event-name ${{ github.event_name }} --event-file .cache/activation/event.json
+        --workflow test --run-id ${{ github.run_id }} --run-attempt ${{ github.run_attempt }} --output .cache/activation/collection
+        --profile hosted-8
+      if: github.event_name != 'push' && needs.route.outputs.route == 'active'
+    - id: full-plan
+      if: github.event_name == 'push' || needs.route.outputs.route == 'full_pytest'
+      run: uv run python -m scripts.ci_evidence.prepare_activation full-plan --repo . --checkout-sha '${{ steps.checkout.outputs.commit
+        }}' --source-head '${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after
+        || steps.checkout.outputs.commit }}' --event-sha '${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha
+        || github.event.after || steps.checkout.outputs.commit }}' --event-name '${{ github.event_name }}' --event-file '${{
+        github.event_path }}' --workflow test --run-id '${{ github.run_id }}' --run-attempt '${{ github.run_attempt }}' --profile
+        hosted-8 --output .cache/activation/collection
+    - id: matrix
+      run: echo "matrix=$(jq -c '.execution_profile.matrix' .cache/activation/collection/plan.json)" >> "$GITHUB_OUTPUT"
+    - id: upload
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        retention-days: 7
+        if-no-files-found: error
+        include-hidden-files: true
+        name: ergane-221-collection-${{ github.run_id }}-${{ github.run_attempt }}
+        path: .cache/activation
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+  worker:
+    if: github.event_name != 'push' && needs.route.outputs.route == 'active'
+    needs:
+    - route
+    - collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        partition: ${{ fromJSON(needs.collect.outputs.matrix) }}
+    name: worker-${{ matrix.partition }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+      id: checkout
+    - uses: astral-sh/setup-uv@v5
+    - run: uv sync --locked
+    - id: download-collection
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: ergane-221-collection-${{ github.run_id }}-${{ github.run_attempt }}
+        path: .cache/activation
+        merge-multiple: true
+    - id: test
+      env:
+        SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after ||
+          steps.checkout.outputs.commit }}
+      run: uv run python -m scripts.ci_evidence.prepare_activation worker --plan .cache/activation/collection/plan.json --partition-index
+        ${{ matrix.partition }} --repo . --checkout-sha "${{ steps.checkout.outputs.commit }}" --source-head "$SOURCE_HEAD"
+        --event-sha "$SOURCE_HEAD" --workflow test --run-id ${{ github.run_id }} --run-attempt ${{ github.run_attempt }} --job-id
+        worker-${{ matrix.partition }} --runner "${{ runner.name || runner.os }}" --timeout-seconds 2400 --output .cache/activation/worker-${{
+        matrix.partition }} --profile hosted-8
+    - id: upload
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        retention-days: 7
+        if-no-files-found: error
+        include-hidden-files: true
+        name: ergane-221-worker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}
+        path: .cache/activation/worker-${{ matrix.partition }}
+  full:
+    if: always() && needs.route.result == 'success' && needs.collect.result == 'success' && (github.event_name == 'push' ||
+      needs.route.outputs.route == 'full_pytest')
+    needs:
+    - route
+    - collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        partition: ${{ fromJSON(needs.collect.outputs.matrix) }}
+    name: full-${{ matrix.partition }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+      id: checkout
+    - uses: astral-sh/setup-uv@v5
+    - run: uv sync --locked
+    - id: download-collection
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: ergane-221-collection-${{ github.run_id }}-${{ github.run_attempt }}
+        path: .cache/activation
+        merge-multiple: true
+    - id: test
+      env:
+        SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after ||
+          steps.checkout.outputs.commit }}
+      run: uv run python -m scripts.ci_evidence.prepare_activation worker --plan .cache/activation/collection/plan.json --partition-index
+        ${{ matrix.partition }} --repo . --checkout-sha "${{ steps.checkout.outputs.commit }}" --source-head "$SOURCE_HEAD"
+        --event-sha "$SOURCE_HEAD" --workflow test --run-id ${{ github.run_id }} --run-attempt ${{ github.run_attempt }} --job-id
+        worker-${{ matrix.partition }} --runner "${{ runner.name || runner.os }}" --timeout-seconds 2400 --output .cache/activation/worker-${{
+        matrix.partition }} --profile hosted-8
+    - id: upload
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        retention-days: 7
+        if-no-files-found: error
+        include-hidden-files: true
+        name: ergane-221-worker-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.partition }}
+        path: .cache/activation/worker-${{ matrix.partition }}
+'on':
+  pull_request: null
+  merge_group: null
+  push:
+    branches:
+    - ergane-buildout
+    - main

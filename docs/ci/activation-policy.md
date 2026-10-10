@@ -147,3 +147,34 @@ hash. Final evaluation still uses the existing schema-1/2 validators, actual
 evidence and unchanged timing, delivery and cost thresholds. None of these
 operations activates CI, dispatches, answers an escalation, renews authority or
 resumes broader work.
+
+## 239 serial comparison profile (US2)
+
+The corrected source keeps the live `full-parallel-237` workflow unchanged. The
+inert `docs/ci/pilot-serial-template.yml` changes only hosted scheduling:
+both the selected and complete matrix jobs use `max-parallel: 1` instead of `8`.
+It retains the same complete collected inventory, eight-worker partition plan,
+locked toolchain, environment, exact `${{ github.sha }}` checkout, raw worker
+artifacts, sole `test` required context, dependency refusal, PR/native
+merge-group boundary and protected-push full route.
+
+Profile validation independently checks the complete serial and parallel
+contracts, then proves their normalized workflows differ only in the two
+scheduling values. It refuses live-workflow drift, foreign profiles, unsafe
+fanout, missing exact checkout, ignored steps, missing raw uploads and changed
+boundaries. The existing parallel owner controls remain authoritative for the
+parallel profile; serial bytes never weaken them.
+
+`prepare_activation comparison` emits exact serial and parallel forward/inverse
+patches, template and policy hashes, and a closed pending-qualification packet
+bound to the prospective receipt hash, frozen source chain, target and
+protection snapshot. Applying or reversing them is restricted to disposable
+copies. No live file, rule, protected delivery, native check, independent
+Kimi judgment, hosted comparison or pilot is activated automatically.
+
+Actual serial-versus-parallel qualification remains pending. It requires the
+complete parallel builder PASS, complete local serial PASS on the same source,
+lock and inventory, unchanged native gate, independent Kimi, remaining comparison
+cells, raw outcomes, actual runner minutes and truthful unknown money. Fixture
+or focused results supply no timing success; incomplete facts remain unknown and
+inconclusive.
