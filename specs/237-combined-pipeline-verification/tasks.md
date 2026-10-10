@@ -31,4 +31,3 @@ For this successor, reuse completed integration work from exact seed `5b3607d89d
 - [ ] T020 [US2-S3] Exercise missing/changed/foreign input refusals without broadening scope or inventing a trio.
 - [ ] T021 [US2-S4] Measure exact assembled output/hygiene before complete declared_gates; preserve every actual outcome and complete independent-review input.
 - [ ] T022 [US2-S4] Record compact truthful specs/237-combined-pipeline-verification/artifacts/us2-evidence.md and return for unchanged independent native/Kimi and protected delivery; no defect implementation or pilot credit.
-
