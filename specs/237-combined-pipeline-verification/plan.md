@@ -377,4 +377,115 @@ stories:
     - specs/237-combined-pipeline-verification/spec.md
     shared_writes: []
     open_questions: []
+  US2:
+    tests:
+    - path: tests/test_218_profile_validator.py
+      status: existing
+      disposition: preserve
+      assertion: Only reconcile EXPECTED_CORPUS_SIZE218 to actual229; preserve every other byte, all assertions and measured actual member coverage. First retain the expected mismatch on new members.
+      decision: spec.md:FR-011
+    preserved_behavior:
+    - US1 criteria, all original assertions and selected42/47 release declaration remain unchanged.
+    - No runtime, CI, standards, model, sandbox or live pilot change.
+    checks:
+      development:
+      - Actual validator and prompt assembly for all eleven trios
+      - Existing complete-corpus profile assertion before and after truthful metadata reconciliation
+      - Missing, altered and foreign input refusal checks plus exact whole-patch size/hygiene
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - Genuine protected PR, native merge-group and protected-push checks; factual native attestation
+      - This prerequisite supplies no ordinary pilot throughput credit
+    writes:
+    - specs/240-findings-credential-boundaries/spec.md
+    - specs/240-findings-credential-boundaries/plan.md
+    - specs/240-findings-credential-boundaries/tasks.md
+    - specs/241-scaffold-marker-context/spec.md
+    - specs/241-scaffold-marker-context/plan.md
+    - specs/241-scaffold-marker-context/tasks.md
+    - specs/242-gateway-failure-cause/spec.md
+    - specs/242-gateway-failure-cause/plan.md
+    - specs/242-gateway-failure-cause/tasks.md
+    - specs/243-effective-gateway-endpoint/spec.md
+    - specs/243-effective-gateway-endpoint/plan.md
+    - specs/243-effective-gateway-endpoint/tasks.md
+    - specs/244-direct-probe-capability/spec.md
+    - specs/244-direct-probe-capability/plan.md
+    - specs/244-direct-probe-capability/tasks.md
+    - specs/245-live-roadmap-discovery/spec.md
+    - specs/245-live-roadmap-discovery/plan.md
+    - specs/245-live-roadmap-discovery/tasks.md
+    - specs/246-bounded-build-status/spec.md
+    - specs/246-bounded-build-status/plan.md
+    - specs/246-bounded-build-status/tasks.md
+    - specs/247-terminal-required-checks/spec.md
+    - specs/247-terminal-required-checks/plan.md
+    - specs/247-terminal-required-checks/tasks.md
+    - specs/248-unclosed-frontmatter/spec.md
+    - specs/248-unclosed-frontmatter/plan.md
+    - specs/248-unclosed-frontmatter/tasks.md
+    - specs/249-size-refusal-base/spec.md
+    - specs/249-size-refusal-base/plan.md
+    - specs/249-size-refusal-base/tasks.md
+    - specs/239-recovery-pilot-admission/spec.md
+    - specs/239-recovery-pilot-admission/plan.md
+    - specs/239-recovery-pilot-admission/tasks.md
+    - tests/test_218_profile_validator.py
+    - specs/237-combined-pipeline-verification/artifacts/us2-evidence.md
+    shared_writes: []
+    open_questions: []
 ```
+
+## New recovery prerequisite: US2
+
+The user selected the ten maintenance scopes under the preserved recovery-through-pilot approval. This new planning-admission story preserves US1 unchanged and is outside the selected47-story release and pilot throughput credit. The new trios stay private until the factory admits them together with truthful corpus metadata. The complete private manifest is available beneath the canonical target declared by this graph, at .operator-pilot/inputs/input-manifest.json. Ordinary98304 and all native/Kimi/protected gates apply; the old US1 size exception grants nothing to US2.
+
+## US2 design: admit the authored planning inputs
+
+Read input-manifest.json from the declared private input root, verify its exact source and all33 file hashes, then copy those files to their declared repository destinations byte-for-byte. All destination spec directories are new. Do not copy the private input manifest, private paths or operator approval receipts into new evidence artifacts. Count the actual corpus and reconcile only EXPECTED_CORPUS_SIZE from218 to229 in its existing test; preserve every other test byte and meaningful assertion. The prior strict corpus assertion must first expose the added-member mismatch, then pass the truthful metadata. This metadata reconciliation is factory-owned. Run the actual validator for all eleven trios; preserve skipped layers honestly. This first slice changes no runtime, CI, live policy, manifest, standards, old criteria or selected release declaration. Keep compact actual evidence; later implementation/pilot/native/hosted facts cannot be anticipated.
+
+**Writes for US2**:
+- `specs/239-recovery-pilot-admission/spec.md`
+- `specs/239-recovery-pilot-admission/plan.md`
+- `specs/239-recovery-pilot-admission/tasks.md`
+- `specs/240-findings-credential-boundaries/spec.md`
+- `specs/240-findings-credential-boundaries/plan.md`
+- `specs/240-findings-credential-boundaries/tasks.md`
+- `specs/241-scaffold-marker-context/spec.md`
+- `specs/241-scaffold-marker-context/plan.md`
+- `specs/241-scaffold-marker-context/tasks.md`
+- `specs/242-gateway-failure-cause/spec.md`
+- `specs/242-gateway-failure-cause/plan.md`
+- `specs/242-gateway-failure-cause/tasks.md`
+- `specs/243-effective-gateway-endpoint/spec.md`
+- `specs/243-effective-gateway-endpoint/plan.md`
+- `specs/243-effective-gateway-endpoint/tasks.md`
+- `specs/244-direct-probe-capability/spec.md`
+- `specs/244-direct-probe-capability/plan.md`
+- `specs/244-direct-probe-capability/tasks.md`
+- `specs/245-live-roadmap-discovery/spec.md`
+- `specs/245-live-roadmap-discovery/plan.md`
+- `specs/245-live-roadmap-discovery/tasks.md`
+- `specs/246-bounded-build-status/spec.md`
+- `specs/246-bounded-build-status/plan.md`
+- `specs/246-bounded-build-status/tasks.md`
+- `specs/247-terminal-required-checks/spec.md`
+- `specs/247-terminal-required-checks/plan.md`
+- `specs/247-terminal-required-checks/tasks.md`
+- `specs/248-unclosed-frontmatter/spec.md`
+- `specs/248-unclosed-frontmatter/plan.md`
+- `specs/248-unclosed-frontmatter/tasks.md`
+- `specs/249-size-refusal-base/spec.md`
+- `specs/249-size-refusal-base/plan.md`
+- `specs/249-size-refusal-base/tasks.md`
+- `tests/test_218_profile_validator.py`
+- `specs/237-combined-pipeline-verification/artifacts/us2-evidence.md`
+
+
+## US2 traps
+
+- **Immutable source first**: dispatch US2 only after this recovery-trio planning PR genuinely lands; the native proof must resolve this exact spec blob in the dispatch base.
+- **Preserve landed criteria**: US1 fingerprints and numbered tasks remain unchanged. The new member metadata is reconciled by this factory story, never by the Operator.
+- **No throughput credit**: this prerequisite is outside the ten pilot fixes. Keep every pre-agent failure and unknown cost.
+- **Owned fixtures**: no ambient process/file cleanup. Timeout and earlier assertion failures remain separate facts.

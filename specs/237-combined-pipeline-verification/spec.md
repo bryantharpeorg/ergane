@@ -62,6 +62,19 @@ bind the genuine protected PR, native merge-group and push receipts after return
 10. **Given** a frozen final candidate whose full parallel development checks passed, **When** its local agent runs the complete serial suite, **Then** a complete exact-candidate PASS with fresh inventory, phases and actual exits is mandatory before any hosted submission; failed, missing, stale or changed-source evidence refuses submission, and any rerun follows a diagnosed fix or transient cause while preserving every failed result and its cost.
 11. **Given** that local PASS and complete independent native/judge evidence, **When** a qualification ref authorized under the standing delegation starts the hosted comparison, **Then** one full serial arm and one full eight-job parallel arm execute concurrently on separate matched VMs, both freshly collect the full inventory, the parallel arm does not wait for serial timings, and a final consumer verifies exhaustive disjoint coverage, matching phase/skip/xfail outcomes, actual exits, timing and total cost; the comparison is not a p95, warm-cache or delivery-cohort claim.
 
+### User Story 2 - The reviewed maintenance trios enter the protected repository unchanged (Priority: P1)
+
+As an Operator, I can dispatch independently bounded maintenance work from the reviewed authored trios while existing landed identities, release scope and validator assertions remain intact.
+
+**Independent Test**: Compare every admitted trio byte-for-byte with its sealed private input and run the actual library validator plus the existing complete-corpus profile assertion. Inspect the diff for unrelated edits and use genuine unchanged native/judge/protected verification.
+
+**Acceptance Scenarios**:
+
+1. **Given** the sealed eleven private trios and exact accepted source, **When** the factory node admits their files, **Then** all33 authored files match their input hashes exactly, ten approved maintenance scopes have new immutable story identities, and no existing trio or selected release declaration is rewritten.
+2. **Given** the unchanged complete-corpus assertion, **When** the actual new corpus is counted after admission, **Then** only its expected metadata changes from218 to229 and its full enumeration, execution, result and identity assertions remain meaningful; no test is removed, weakened or skipped.
+3. **Given** an absent, modified, foreign or incomplete input or an undeclared path, **When** admission or validation runs, **Then** it refuses rather than manufacturing a missing trio, silently refining approved criteria or broadening implementation scope.
+4. **Given** the coherent returned planning candidate, **When** unchanged complete handoff, native and independent Kimi gates and actual protected delivery execute, **Then** actual evidence is preserved and no ordinary pilot, implementation of the defects, worker deployment or broader release completion is claimed.
+
 ## Functional Requirements
 
 - **FR-001**: The implementation MUST preserve and integrate the original 233 stage contracts and the reviewed 236 planning fixture controls without manufacturing acceptance for either historical attempt.
@@ -75,6 +88,9 @@ bind the genuine protected PR, native merge-group and push receipts after return
 
 - **FR-009**: The implementation MUST provide provenance-bound timing hints, deterministic duration-balanced functional groups, conservative unknowns and explicit host-local/external conflict scope. Optimize or use an explicitly witnessed isolated corpus split for the long parity module while preserving all original IDs, assertions, baseline and actual CLI channels.
 - **FR-010**: The implementation MUST enforce the local full serial PASS prerequisite and one concurrent hosted serial/eight-job-parallel comparison on frozen source, dependencies, runtime and environment policy, including failure retention and truthful resource/cost accounting. Routine complete builder/native/PR/merge-group/protected-push gates remain parallel; sixteen hosted jobs are refused under this proposal.
+
+- **FR-011**: The factory MUST admit the sealed eleven reviewed trios byte-identically, reconcile only actual corpus-count metadata218 to229, and preserve all existing meaningful test assertions and selected release declarations.
+- **FR-012**: The factory MUST preserve full independent verification, immutable native source proof, ordinary98304, actual failure/usage evidence and protected delivery; this prerequisite supplies no ordinary pilot credit or live activation authority.
 
 ## Work Graph
 
@@ -94,6 +110,10 @@ US1:
   - FR-008
   - FR-009
   - FR-010
+US2:
+  depends_on: []
+  depends_on_merged: [US1]
+  implements: [FR-011, FR-012]
 ```
 
 ## Evidence stage and authority
