@@ -75,6 +75,19 @@ As an Operator, I can dispatch independently bounded maintenance work from the r
 3. **Given** an absent, modified, foreign or incomplete input or an undeclared path, **When** admission or validation runs, **Then** it refuses rather than manufacturing a missing trio, silently refining approved criteria or broadening implementation scope.
 4. **Given** the coherent returned planning candidate, **When** unchanged complete handoff, native and independent Kimi gates and actual protected delivery execute, **Then** actual evidence is preserved and no ordinary pilot, implementation of the defects, worker deployment or broader release completion is claimed.
 
+### User Story 3 - Historical ownership proof survives later legitimate work (Priority: P1)
+
+As an Operator, I can admit later reviewed work without confusing its files with the already accepted integration, while every original ownership, required-path and exact rollback assertion remains meaningful.
+
+**Independent Test**: Reproduce the historical guard failure with the archived factory admission and one inert outer-fixture file. Exercise the original test IDs against an owned Git fixture pinned to the accepted historical integration, then prove that foreign files inside that fixture, missing required paths and inverse tampering still refuse. Run unchanged complete builder, native and independent Kimi gates and protected delivery.
+
+**Acceptance Scenarios**:
+
+1. **Given** the accepted historical integration and its exact original base, **When** the complete ownership/inverse test runs from a checkout containing later legitimate work, **Then** its owned fixture reads the pinned historical Git objects rather than ambient files, the positive original owner and required-path assertions pass, and reversing the complete binary patch restores exactly the original base tree.
+2. **Given** an owned historical fixture, **When** an unapproved file is staged inside it, a required changed path is removed from its patch or its inverse input is tampered with, **Then** the corresponding meaningful guard refuses; all original test IDs, markers, owner restrictions and required-path assertions remain intact, and no growing future-file allowlist or skip conceals the defect.
+3. **Given** missing pinned objects or unrelated outer checkout state, **When** fixture setup and teardown execute, **Then** missing history fails explicitly without falling back to live HEAD, only owned temporary state can change, and unrelated files and processes remain unchanged.
+4. **Given** this narrow correction, **When** complete builder, independent native/Kimi and protected delivery execute, **Then** truthful compact source-bound evidence retains the earlier admission failure and actual costs, later outcomes remain pending until observed, and no admission, maintenance-fix, pilot-speed, deployment or broader release completion is claimed.
+
 ## Functional Requirements
 
 - **FR-001**: The implementation MUST preserve and integrate the original 233 stage contracts and the reviewed 236 planning fixture controls without manufacturing acceptance for either historical attempt.
@@ -91,6 +104,9 @@ As an Operator, I can dispatch independently bounded maintenance work from the r
 
 - **FR-011**: The factory MUST admit the sealed eleven reviewed trios byte-identically, reconcile only actual corpus-count metadata218 to229, and preserve all existing meaningful test assertions and selected release declarations.
 - **FR-012**: The factory MUST preserve full independent verification, immutable native source proof, ordinary98304, actual failure/usage evidence and protected delivery; this prerequisite supplies no ordinary pilot credit or live activation authority.
+
+- **FR-013**: The historical complete-patch ownership and exact inverse proof MUST use an owned Git fixture pinned to historical end b2d5368624ed8cd782a2c34bff564e34f760f4de and original base 0662a44e82760b81196c4e90d4cd3514a4dd7964, independent of later outer-checkout contents, and MUST refuse unavailable pinned objects without a live-HEAD fallback.
+- **FR-014**: The correction MUST preserve every original test ID, marker, meaningful owner/required-path assertion and exact binary inverse proof, prove actual hostile-inner-fixture refusals and harmless later outer-work isolation, and modify only the declared existing test plus compact truthful story evidence.
 
 ## Work Graph
 
@@ -112,8 +128,12 @@ US1:
   - FR-010
 US2:
   depends_on: []
-  depends_on_merged: [US1]
+  depends_on_merged: [US1, US3]
   implements: [FR-011, FR-012]
+US3:
+  depends_on: []
+  depends_on_merged: [US1]
+  implements: [FR-013, FR-014, FR-012]
 ```
 
 ## Evidence stage and authority

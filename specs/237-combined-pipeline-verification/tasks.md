@@ -31,3 +31,12 @@ For this successor, reuse completed integration work from exact seed `5b3607d89d
 - [ ] T020 [US2-S3] Exercise missing/changed/foreign input refusals without broadening scope or inventing a trio.
 - [ ] T021 [US2-S4] Measure exact assembled output/hygiene before complete declared_gates; preserve every actual outcome and complete independent-review input.
 - [ ] T022 [US2-S4] Record compact truthful specs/237-combined-pipeline-verification/artifacts/us2-evidence.md and return for unchanged independent native/Kimi and protected delivery; no defect implementation or pilot credit.
+
+## Phase 3: User Story 3 - Historical ownership proof survives later legitimate work
+
+- [ ] T023 [US3-S1] Reproduce the exact failed ownership assertion with the retained factory return and harmless outer fixture, preserving earlier failure evidence; inspect pinned historical base/end objects and original owner/required-path contracts.
+- [ ] T024 [US3-S1] [US3-S3] Isolate the historical Git fixture inside the declared existing test file, pin exact historical file/mode and plan state, preserve all original positive and exact binary inverse assertions, and explicitly refuse absent objects without live-HEAD fallback.
+- [ ] T025 [US3-S2] Extend existing test bodies with good-before-bad actual foreign-inner-file, missing-required-path and inverse-tamper controls; preserve all original IDs, markers, owner restrictions and required-path assertions.
+- [ ] T026 [US3-S1] [US3-S3] Prove harmless future outer-work isolation and unchanged unrelated identities using only owned temporary fixtures; never change shared copy helpers or clean ambient state.
+- [ ] T027 [US3-S4] Measure complete assembled output/review input under ordinary98304, run focused then unchanged complete parallel builder gates, and retain actual exits, phases, failures and costs.
+- [ ] T028 [US3-S4] Record compact truthful specs/237-combined-pipeline-verification/artifacts/us3-evidence.md with later results pending; return for complete independent native/Kimi and protected delivery before prerequisite acceptance. US2 releases only after the genuine US3 merge edge; no pilot credit.
