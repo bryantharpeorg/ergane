@@ -2,16 +2,26 @@
 
 ## Frozen source and authority
 
-Reviewed source: b2d5368624ed8cd782a2c34bff564e34f760f4de. The graph declares the canonical target. Authored trios and input-manifest.json sit beneath that target's read-only .operator-pilot/inputs root. The user selected the ten maintained scopes; existing recovery-through-pilot approval and its stop conditions remain. The general roadmap is paused. Existing recovery237/US2 admits the eleven trios and truthful corpus metadata first. This feature then runs prospective US1 followed by serial-profile US2, each after genuine predecessor landing and refreshed native per-run admission.
+Recovery runtime: b2d5368624ed8cd782a2c34bff564e34f760f4de. US2 refinement reviewed against genuinely accepted US1 landing eb3b8d480ed036d95e1d9a042398094255ba154d; prior factory-produced US2 source is archived at79cba7b47ebe0d56de0cfb81626444c53b713747. US1 is already accepted; this revision changes only unlanded US2 planning. The Operator must stage a fresh immutable next-run projection without overwriting the earlier sealed corpus or its receipts. The graph declares the canonical target. Authored trios and input-manifest.json sit beneath that target's read-only .operator-pilot/inputs root. The user selected the ten maintained scopes; existing recovery-through-pilot approval and its stop conditions remain. The general roadmap is paused. Existing recovery237/US2 admits the eleven trios and truthful corpus metadata first. This feature then runs prospective US1 followed by serial-profile US2, each after genuine predecessor landing and refreshed native per-run admission.
 
 Current owners:
 
 - `tests/test_218_profile_validator.py:62` — `test_scenario_1_profile_names_named_work_and_actual_identity`
-- `scripts/ci_evidence/pilot_preflight.py:479` — `authorize`
-- `scripts/ci_evidence/pilot_preflight.py:212` — `_validate_authority`
-- `scripts/ci_evidence/pilot_preflight.py:757` — `evaluate_window`
+- `scripts/ci_evidence/pilot_preflight.py:485` — `authorize`
+- `scripts/ci_evidence/pilot_preflight.py:218` — `_validate_authority`
+- `scripts/ci_evidence/pilot_preflight.py:1570` — `evaluate_window`
 - `scripts/ci_evidence/prepare_activation.py:120` — `prepare`
 - `tests/test_237_combined_pipeline.py:227` — `test_successor_template_and_live_owners`
+
+- `scripts/ci_evidence/qualification_pair.py:84` — `audit_serial`
+- `scripts/ci_evidence/qualification_pair.py:149` — `audit_native`
+- `scripts/ci_evidence/qualification_pair.py:234` — `admit`
+- `scripts/ci_evidence/partition.py:275` — `collect_inventory`
+- `scripts/ci_evidence/record_serial.py:91` — `bind_identity`
+- `factory/verify/criteria.py:450` — `load_criteria`
+- `factory/verify/diffcheck.py:377` — `judge_input`
+- `factory/verify/judge.py:322` — `build_prompt`
+- `factory/verify/git_evidence.py:45` — `_tree_or_commit`
 
 ## US1 design: freeze prospective identities and bind genuine later observations
 
@@ -30,7 +40,9 @@ Keep the current live parallel workflow unchanged during implementation. Add an 
 **Writes for US2**:
 - `scripts/ci_evidence/prepare_activation.py`
 - `scripts/ci_evidence/pilot_preflight.py`
-- `scripts/ci_evidence/record_serial.py`
+- `scripts/ci_evidence/record_serial.py` (existing CLI; change only if a demonstrated production need remains)
+- `scripts/ci_evidence/qualification_pair.py` (add a closed current-recovery admission; preserve the historical contract)
+- `tests/test_237_qualification_pair.py` (retain all historical IDs and meaningful controls)
 - `docs/ci/pilot-serial-template.yml` (new inert material)
 - `docs/ci/activation-policy.md` (append exact comparison contract)
 - `tests/test_239_serial_comparison.py` (new)
@@ -68,3 +80,36 @@ D-067/D-068 routine parallel verification remains the ordinary contract. This fe
 Before returning the actual comparison-profile correction, finalize the complete tracked candidate, including its compact evidence note and predetermined raw-record links. Obtain complete full parallel builder PASS, then full local serial PASS on the same file/mode source identity, dependency lock and complete collected inventory, then return for the unchanged independent native gate and Kimi. A focused test, fixture result or earlier-source serial run supplies no prerequisite credit. Preserve the approved finite serial watchdog and owned-child/cleanup controls, every failure and all raw outcomes.
 
 Keep later measured receipts outside tracked source so adding timing prose cannot silently change the candidate after the matched builder/serial runs. The tracked evidence note may point to predetermined actual raw records and explain how to inspect them; it must not anticipate their success. Retain actual Git head/base and file/mode identities separately. If any tracked byte changes after either prerequisite, rerun the invalidated verification in the required order on the finalized candidate. Native/hosted acceptance remains factual and separately recorded.
+
+
+## Diagnosed US2 recovery boundary
+
+The first US2 attempt completed a genuine full builder/raw audit for8609 IDs on file/mode SHAfebe39ffcc2116b7b8547f050d210cd6282f1c83e2c43084805ddf999193ecee. Its actual serial identity omitted local_inventory_sha256, so the existing admission could never consume that run. The real recorder refuses changing that identity afterward. The Operator stopped it before native/Kimi; exact produced code, complete builder records, partial serial stream and actual canceled cost remain retained. This is missing prerequisite evidence, not a claimed test failure, native PASS or pilot result. Reuse the prior factory-produced serial-profile implementation from archive79cba7b47ebe0d56de0cfb81626444c53b713747 only after pre-dispatch input readiness proves that exact object is visible to the new attempt. Re-resolve function names after importing prior code; its Git head differs from the protected base. Do not rerun US1, edit its criteria, recycle its native evidence or overwrite old receipts.
+
+### Current native admission, without identity substitution
+
+The existing qualification_pair reader hardcodes237/US1 and its exceptional oversized-input grant. A real call with accepted239/US1 evidence refuses its genuine spec_ref. Extend the real admit/audit boundary with a closed version for this current239/US2 recovery only; retain historical schema1 behavior and every old positive/negative control. Preserve the explicit qualification branch and existing workflow topology unless a demonstrated interface requirement demands a separately refined change. No live workflow/protection edit is in this slice.
+
+Bind the actual target,239 feature,US2 node/story, immutable base, real dispatch, complete dispatched criteria/scenarios, source, lock, ordinary output check, all native gates and actual independent Kimi evidence. Re-derive the real node's requirement keys from its declared graph; reload and compare the complete criterion snapshot, not only a source-file hash or a candidate-supplied subset. Rebuild the actual candidate and ordinary judge prompt. Require the existing ordinary 98,304-byte output and combined diff/gate allowance, no hygiene/size refusal, untruncated input, gates shown and genuine agreement for every scenario. Rebuild and measure the full ordinary messages, preserving their criteria/system sections; the diff/gate allowance is not a newly invented provider-message ceiling. Do not invent the older grant/provider receipt or enlarge any ordinary limit. The legacy exceptional-input path stays strict.
+
+Native Git head, native tested tree, actual PR head, genuine protected landing and hosted checkout are distinct recorded facts. US1 itself was natively tested with Git head8445ea0bddb002934b60e1fb13c6718a5cb868cc and delivered as a different genuine landing. A new admission must preserve original native source metadata and prove exact complete file/mode/lock equality across those real boundaries, plus source-bound protected-delivery provenance for the actual hosted checkout. Never rewrite an exported native head to a later commit or accept an arbitrary unrelated head merely because a claimed hash matches. Actual raw source equality and the real current subject remain required. For fresh local-serial policy auditing, reconstruct the genuine recorded native/serial head with the verified identical produced files in an owned private source view. Keep the original exported source and packet unchanged and keep the clean hosted checkout unchanged. Reuse the strict legacy audit_serial/audit_record checks against that truthful original source view; do not relax their existing source, inventory, raw phase or identity controls globally.
+
+Hash-bind contained staged evidence and the existing current Operator's recovery-through-pilot grant plus the preserved historical delegation/budget-removal chain. Earlier approval owners and the explicitly appointed successor are real different identities; do not fabricate equality or derive authority from candidate-controlled strings. Preserve all18 comparison cells, replay/nonce/start/expiry/attempt checks, removed aggregate-hour cap, actual costs and unknown billing. This reader remains inert and cannot dispatch, claim authority, activate CI/protection, renew a pilot, answer a question or resume broader work.
+
+Exercise the real admit boundary with owned unit fixtures for the current ordinary subject and independently substituted feature/node/dispatch/base/criteria/scenario/source/tested tree/ordinary capacity/prompt/protected head/owner/receipt controls. Preserve every historical237 complete-input control. Fixtures grant no actual native or performance credit. Actual admission smoke testing uses the new story's genuine full accepted evidence after its native/Kimi/protected delivery; hosted submission remains pending until that passes.
+
+### Complete serial invocation before native return
+
+Finalize all tracked bytes first, including a compact truthful note naming fresh predetermined raw links. After complete default parallel builder PASS, use this candidate's own modules and the same uv Python/pytest toolchain to collect the complete -q inventory with no deselection. Export schema ergane.local-serial-inventory/1 with exact source, original inventory policy and UTC captured_at before recorder launch. Freeze its bytes and pass its SHA256 as --run-input local_inventory_sha256=... at first identity binding. The dependency-lock path/root and actual tool versions must agree. Importing an old worker module while merely changing cwd is insufficient: partition.collect_inventory prepends its own module root.
+
+Execute exactly full -q through the existing recorder with5400-second inner and5760-second outer bounds. Record actual pre/post source, dependency lock, the wrapper's real child return code and actual owned PID/start-tick/session/process-group identities. Write observed.json from those observations, never from a summary's claim. Record the outer timer and owned-child/temporary-root cleanup; snapshot relevant identities before execution and compare after-minus-before. On interruption preserve raw history before cleanup and terminate only the owned descendants/groups. A missing timer, uncertain cleanup, reused identity, after-launch inventory, hash drift, unexpected skip/phase gap, nonzero actual exit or unavailable independent exit refuses prerequisite credit.
+
+Independently re-read packet/events/observed/inventory through the actual library and prove all8609 inherited IDs plus declared necessary additions remain, no selectors or policy weakened, and the last builder worker finished before serial launch. Keep original Git heads/base and identical file/mode hashes separately. The full source and compact note must remain unchanged across builder, serial and subsequent independent native/Kimi. Keep later timing/exit/raw-audit receipts outside tracked source; any tracked change invalidates prerequisites and requires rerunning the sequence. Do not return to native while any required serial evidence is absent. A parallel partition recorder is not a full serial run, and uv plus its Python child are one invocation, not two successful runs.
+
+### Additional named traps
+
+- **Inventory identity cannot be repaired after launch**: first-attempt omission caused a controlled stop after a valid8609-ID builder. Export and bind before execution, not after a convenient PASS.
+- **Current evidence is not legacy evidence**:239/US2 and ordinary complete input must not be relabeled237/US1 or supplied with an invented exceptional grant.
+- **A full source hash is not every Git identity**: preserve actual native metadata and prove legitimate protected checkout provenance rather than overwriting heads or accepting unrelated history.
+- **An archive survives a canceled attempt**: preserved factory-produced code may be reused with explicit provenance; old builder results never establish new-source acceptance.
+- **Sealed archives preserve judge history**: the separate open evaluation-ID finding remains recorded; this slice does not change live judge persistence, worker code or old archives. Export each accepted actual subject before any later dispatch can reuse a legacy scoring key.
