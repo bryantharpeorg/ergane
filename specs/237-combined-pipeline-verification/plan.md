@@ -435,6 +435,34 @@ stories:
     - specs/237-combined-pipeline-verification/artifacts/us2-evidence.md
     shared_writes: []
     open_questions: []
+  US3:
+    tests:
+    - path: tests/test_237_combined_pipeline.py
+      status: existing
+      disposition: replace
+      assertion: Isolate historical ownership/inverse fixture; preserve all original IDs, markers, owners, required
+        paths and exact rollback assertions. Extend existing bodies with real foreign-inner, missing-required and
+        inverse-tamper refusals plus harmless outer-future-work control.
+      decision: spec.md:FR-013; spec.md:FR-014
+    preserved_behavior:
+    - US1 landed fingerprint and all US2 acceptance criteria and functional requirements remain unchanged; US2 gains
+      a genuine US3 merge dependency.
+    - Complete test selection, original assertions, ordinary98304, model routes, runtime and protected CI remain unchanged.
+    - Historical failures and unknown costs remain facts; this prerequisite supplies no pilot credit.
+    checks:
+      development:
+      - Fast focused reproduction followed by positive and hostile owned-Git fixture controls with before/after outer
+        identities
+      - Complete declared parallel builder suite with exhaustive raw evidence and actual exits
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - Genuine protected PR, native merge-group and protected-push gates and factual native attestation
+    writes:
+    - tests/test_237_combined_pipeline.py
+    - specs/237-combined-pipeline-verification/artifacts/us3-evidence.md
+    shared_writes: []
+    open_questions: []
 ```
 
 ## New recovery prerequisite: US2
@@ -489,3 +517,22 @@ Read input-manifest.json from the declared private input root, verify its exact 
 - **Preserve landed criteria**: US1 fingerprints and numbered tasks remain unchanged. The new member metadata is reconciled by this factory story, never by the Operator.
 - **No throughput credit**: this prerequisite is outside the ten pilot fixes. Keep every pre-agent failure and unknown cost.
 - **Owned fixtures**: no ambient process/file cleanup. Timeout and earlier assertion failures remain separate facts.
+
+## US3: isolate the historical ownership fixture before retrying US2
+
+The first producing US2 attempt stopped on `tests/test_237_combined_pipeline.py::test_complete_candidate_patch_has_only_owned_paths_and_exact_inverse`, at the original `paths <= owners` assertion. Its archived factory commit is `09b44e0addfac4c49bc61be3cc853a1661fe8bf5`. All33 admitted files matched their sealed inputs; the only other change was the truthful218-to229 corpus count. A focused three-case diagnosis passed on protected0659da797afcfeedbf5c4dafe2b92983ca29c821, failed on that exact factory return and failed on protected source with one inert outer-fixture file. This is ambient-checkout coupling, not an admission scope error, inverse failure or timeout.
+
+The existing test at `tests/test_237_combined_pipeline.py:312` copies the live checkout with `_copy_repository` from `tests/test_233_activation_stage_regression.py:168`, stages it and compares all changes from historical0662 to a closed historical owner set. Do not edit that shared helper or keep extending the owner set for future work. Within the one declared test file, build a fresh owned temporary Git fixture from the exact accepted historical end `b2d5368624ed8cd782a2c34bff564e34f760f4de` and original base `0662a44e82760b81196c4e90d4cd3514a4dd7964`. Read historical plan ownership from that pinned end. Validate both objects explicitly, materialize their real file/mode state, and refuse absent objects without substituting current HEAD. Preserve the original historical owner additions and every required-path assertion. Preserve the complete binary patch and exact reversed index/tree equality. Keep every existing test ID and marker; extend existing bodies with actual hostile-inner-fixture controls and a harmless outer-future-work control. No new parametrized IDs, dependencies, skip, xfail or path allowlist expansion.
+
+Prove a good fixture before constructing each negative. Stage an actual foreign inner file and observe ownership refusal; remove a required path from the changed-path set via owned Git state and observe required-path refusal; tamper with a real inverse input and observe failure or nonmatching restored tree. Restore only owned temporary fixtures between controls. Prove later outer files cannot enter the historical patch without touching the real repository. Missing pinned history is an explicit error. The ordinary native ownership/diff review still checks the current correction and US2 admission independently; this historical test never supplies current-work acceptance.
+
+The read-only canonical input root is `.operator-pilot/inputs` beneath this dispatch's declared target repository. Its sealed `diagnosis/ownership-guard.json` records the focused evidence and exact historical identities, bound by `input-manifest.json` revision6. These are private operator inputs; do not commit their paths, approvals or bytes as source. Use the retained archived factory object only for focused reproduction if available; it is not the accepted historical fixture endpoint. Keep evidence compact and honest at `specs/237-combined-pipeline-verification/artifacts/us3-evidence.md`; observed focused/build outcomes may be recorded, while later native, Kimi, hosted and attestation facts stay pending until actually observed. Measure exact assembled output and full review input against ordinary98304 before costly gates; US1's old size exception does not apply.
+
+US3 has a real historical US1 merge dependency. US2 additionally depends on US3 merging; do not dispatch US2 against the failing fixture. Preserve the stopped US2 dispatch and usage/verification records. A fresh two-node graph contains only US3 and US2, runs one producer at a time and permits at most one attempt per node in this invocation. Normal native and protected delivery remain mandatory; neither correction nor admission earns ordinary-pilot credit. No worker refresh, broader0.7 dispatch, bubblewrap work or publication is part of this correction.
+
+## US3 traps
+
+- **Historical fixture versus current return**: pin real historical objects and read historical owners; never hide current unauthorized source by replacing native diff ownership with a historical proof.
+- **Preserve assertion evidence**: the recalled timeout lesson (`4c38d1c7-47ec-497b-9ca9-a1d9189154b0`) requires keeping this observed assertion failure separate from later cancellation or timing. Incomplete workers are incomplete, not PASS.
+- **Owned Git state only**: the recalled fixture lesson (`3157c0b3-9356-4999-ae27-ff968c118f87`) requires before/after identities and cleanup only inside explicitly owned temporary fixtures. No ambient reset, clean, process killing or history rewrite.
+- **Immutable numbering and complete quality**: newUS3 fixes the test; unchanged-criteria US2 retries after its real merge. Preserve all original IDs and gates, failed dispatch identities, actual usage and unknown costs. This is not another throughput comparison cell.
