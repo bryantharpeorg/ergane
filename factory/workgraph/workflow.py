@@ -1905,6 +1905,7 @@ class EpicWorkflow:
         from pathlib import Path
         from factory.config import ConfigError, _build_persona
         from factory.activities.agent_activities import _resolve_node, _resolve_persona
+        from factory.workgraph.adapter import _ADAPTERS
 
         def refuse(message):
             raise ApplicationError(
@@ -1942,6 +1943,9 @@ class EpicWorkflow:
             entry = registry.get(item.node.persona)
             if entry is None:
                 refuse(f"node '{item.node.id}' persona '{item.node.persona}' is missing")
+            if entry.agent not in _ADAPTERS:
+                refuse(f"node '{item.node.id}' persona '{item.node.persona}' "
+                       f"names unavailable runner '{entry.agent}'")
             if replace(item, routing_snapshot=None) != _resolve_node(item.node, entry):
                 refuse(f"node '{item.node.id}' persona '{item.node.persona}' routing differs")
         judge = snapshot.personas.get(JUDGE_PERSONA)
@@ -2050,6 +2054,13 @@ class EpicWorkflow:
                 type=GRAPH_INVALID,
                 non_retryable=True,
             )
+        if self._recorded_routing:
+            from factory.workgraph.adapter import _ADAPTERS
+            if entry.agent not in _ADAPTERS:
+                raise ApplicationError(
+                    f"the {rung} selected persona '{persona_name}', which names "
+                    f"unavailable runner '{entry.agent}'", type=GRAPH_INVALID, non_retryable=True,
+                )
         return entry
 
     def _recorded_model_alias(self, persona_name: str) -> str:

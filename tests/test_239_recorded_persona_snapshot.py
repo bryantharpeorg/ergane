@@ -147,7 +147,7 @@ def test_completed_status_uses_exact_terminal_result_without_query(monkeypatch, 
 
 @pytest.mark.parametrize('fault', [
     'version', 'foreign-graph', 'foreign-node', 'foreign-persona', 'node-model',
-    'empty-agent', 'empty-route', 'empty-models', 'bad-effort', 'bad-allowance',
+    'empty-agent', 'empty-route', 'empty-models', 'unavailable-runner', 'bad-effort', 'bad-allowance',
     'missing-judge', 'missing-node', 'missing-scope',
 ])
 async def test_recorded_resolution_refuses_before_owner_key_or_child(
@@ -176,7 +176,7 @@ async def test_recorded_resolution_refuses_before_owner_key_or_child(
             changes = {
                 'foreign-persona': {'persona': 'foreign-persona'},
                 'empty-agent': {'agent': ''}, 'empty-route': {'route': ''},
-                'empty-models': {'models': []}, 'bad-effort': {'reasoning_effort': 'guess'},
+                'empty-models': {'models': []}, 'unavailable-runner': {'agent': 'subscription'}, 'bad-effort': {'reasoning_effort': 'guess'},
                 'bad-allowance': {'launch_allowance': 'unapproved'},
             }[fault]
             roles['implementer'] = replace(roles['implementer'], **changes)
@@ -189,13 +189,15 @@ async def test_recorded_resolution_refuses_before_owner_key_or_child(
 
 
 @pytest.mark.parametrize('selected', [False, True])
-@pytest.mark.parametrize('unavailable', ['missing', 'no-timeout', 'deterministic'])
+@pytest.mark.parametrize('unavailable', ['missing', 'no-timeout', 'deterministic', 'unavailable-runner'])
 async def test_optional_recovery_role_refuses_only_when_selected(
     env, tmp_path, monkeypatch, selected, unavailable,
 ):
     path, entries = registry_file(tmp_path, monkeypatch)
     if unavailable == 'missing':
         del entries['debugger']
+    elif unavailable == 'unavailable-runner':
+        entries['debugger'].update(agent='subscription', route='subscription', reasoning_effort=None)
     elif unavailable == 'deterministic':
         entries['debugger'] = dict(agent='none', model=None, write_scope='read', needs_worktree=False)
     else:
@@ -213,7 +215,8 @@ async def test_optional_recovery_role_refuses_only_when_selected(
     if selected:
         assert node.persona == 'debugger'
         assert 'debugger' in node.terminal_reason
-        assert ('no recorded timeout' if unavailable == 'no-timeout' else 'not in') in node.terminal_reason
+        expected = {'no-timeout': 'no recorded timeout', 'unavailable-runner': 'unavailable runner'}
+        assert expected.get(unavailable, 'not in') in node.terminal_reason
 
 
 async def test_owned_legacy_history_replays_only_under_its_original_declaration(env, tmp_path, monkeypatch):

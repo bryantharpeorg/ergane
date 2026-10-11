@@ -22,11 +22,17 @@ Captured initial regression output (`.cache/us3-red.log`):
 5 failed in 1.96s
 ```
 
-Captured focused routing/effort controls (`.cache/us3-final-controls-03.log`):
+Captured focused routing/effort controls (`.cache/us3-final-controls-04.log`):
 
 ```text
-79 passed, 15 warnings in 16.55s
+82 passed, 15 warnings in 16.80s
 ```
+
+The first full-gate invocation was deliberately cancelled for the unavailable
+executable-sentinel correction: actual exit 1 after 400.36 seconds. Its supervisor
+reports cancellation; all three owned workers report no remaining processes and
+removed test roots. `.cache/us3-full-gate-cancelled-01.observed.json` and the named
+raw root retain that outcome, without test-failure or PASS credit.
 
 Full logs/failures and subsequent measurements stay outside tracked source at
 `.cache/us3-compatibility-final.log`, `.cache/us3-output-before.log`,
