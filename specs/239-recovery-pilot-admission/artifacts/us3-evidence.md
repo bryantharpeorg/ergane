@@ -3,7 +3,8 @@
 Reuses factory-produced `1bd9fd576e667b12baf3e2859fc1bffae87a8fbf`
 (distinct salvage `8ec38c25cee9fbe7b9f2ef6fbe9a8741471abaab`), with
 T027 reader compatibility on immutable base
-`3103b9e6c174868cc1de3e1b4d50b6f54c2c6235`. Neither prior head is accepted.
+`3103b9e6c174868cc1de3e1b4d50b6f54c2c6235`. Neither prior head is accepted. Snapshot defaults represent unavailable data;
+the recorded boundary refuses missing graph/persona data before dispatch.
 The prior cancelled 400.36072870309s and failed/cancelled 873.0128688189434s
 runs remain separate external facts and provide no passing boundary.
 
@@ -22,10 +23,8 @@ real scope/refusal controls. The dynamic CLI/SDK guard sweep is preserved.
 Captured fresh intermediate output (not full/native acceptance):
 
 ```text
-53 passed, 15 warnings in 15.33s
-51 passed, 2 warnings in 1.92s
-8 passed, 53 deselected in 0.28s
-211 passed, 6 warnings in 103.46s (0:01:43)
+486 passed, 20 warnings in 120.92s (0:02:00)
+3 passed, 63 deselected in 0.20s
 ```
 
 The delivered original ten inputs match manifest SHA256
@@ -37,10 +36,17 @@ refusal. Both supported status formats consume its exact KILLED terminal result.
 The retained first Sol history also replays with its original declaration.
 These are offline reads, with zero activities/providers or native credit.
 
+Fresh first full gate on `bf31412889469a5dfe55f311b2287082e152b7ff`
+recorded the inherited RoutingSnapshot boundary-default failure before owned
+cancellation after 1613.4715800289996s (actual exit 1). All three workers
+reported no remaining processes and removed test roots. Its unchanged source,
+complete copied raw outcomes and cancellation remain under `failed-full-gate-01`; this is an
+assertion failure plus cancellation, not a timeout or passing prerequisite.
+
 Fresh receipts remain outside tracked source beneath this attempt's
 `$ATTEMPT_ARCHIVE`: `input-qualification.json`, `inventory-comparison.json`,
 `actual-replay-status-proof.json`, `reader-guard-controls.log`,
-`focused-compatibility.log`, `final-focused.log`, `source-freeze.json`,
+`post-default-focused.log`, `final-focused.log`, `source-freeze.json`,
 `output-before.log`, `capacity-before.json`, `full-gate.log`,
 `full-gate-observed.json`, `capacity-final.json`, and `output-final.log`.
 The full-gate log names the actual ignored raw root. Later outcomes do not edit

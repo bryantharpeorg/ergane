@@ -357,8 +357,8 @@ class RoutingSnapshot:
     No credential material belongs in this recorded value.
     """
 
-    graph: WorkGraph
-    personas: dict[str, ResolvedPersona]
+    graph: WorkGraph | None = None
+    personas: dict[str, ResolvedPersona] = field(default_factory=dict)
     version: int = 0
 
 

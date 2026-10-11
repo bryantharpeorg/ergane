@@ -150,6 +150,7 @@ def test_completed_status_uses_exact_terminal_result_without_query(monkeypatch, 
     'version', 'foreign-graph', 'foreign-node', 'foreign-persona', 'node-model',
     'empty-agent', 'empty-route', 'empty-models', 'unavailable-runner', 'bad-effort', 'bad-allowance',
     'missing-judge', 'missing-node', 'missing-scope',
+    'missing-graph', 'missing-personas',
 ])
 async def test_recorded_resolution_refuses_before_owner_key_or_child(
     env, tmp_path, monkeypatch, fault,
@@ -168,6 +169,10 @@ async def test_recorded_resolution_refuses_before_owner_key_or_child(
             first = replace(first, node=replace(first.node, id='foreign-node'))
         elif fault == 'node-model':
             first = replace(first, model_alias='unrecorded-model')
+        elif fault == 'missing-graph':
+            snapshot = replace(snapshot, graph=None)
+        elif fault == 'missing-personas':
+            roles = {}
         elif fault.startswith('missing-'):
             if fault == 'missing-scope':
                 roles['implementer'] = replace(roles['implementer'], write_scope=None)
@@ -483,6 +488,26 @@ def test_terminal_status_validation_does_not_invent_legacy_routing():
         'us1': {'state': 'KILLED', 'attempt': 1, 'branch': 'owned'}}}
     assert _completion_document(recorded, epic_id='owned', run_id='closed') is recorded
     assert 'persona' not in recorded['nodes']['us1'] and 'model_alias' not in recorded['nodes']['us1']
+
+
+@pytest.mark.parametrize('missing', ['graph', 'personas', 'version'])
+async def test_missing_snapshot_wire_fields_decode_as_unavailable_and_refuse(tmp_path, monkeypatch, missing):
+    from dataclasses import asdict
+    from temporalio.converter import value_to_type
+    from temporalio.exceptions import ApplicationError
+    from factory.workgraph.models import RoutingSnapshot
+    registry_file(tmp_path, monkeypatch)
+    graph = one_node()
+    resolved = await agents.resolve_graph(graph)
+    recorded = asdict(resolved[0].routing_snapshot)
+    del recorded[missing]
+    snapshot = value_to_type(RoutingSnapshot, recorded)
+    assert getattr(snapshot, missing) == {'graph': None, 'personas': {}, 'version': 0}[missing]
+    resolved[0] = replace(resolved[0], routing_snapshot=snapshot)
+    engine = EpicWorkflow()
+    monkeypatch.setattr(engine, '_read_registry', lambda: pytest.fail('incomplete snapshot fell back to live registry'))
+    with pytest.raises(ApplicationError, match='recorded routing'):
+        engine._consume_routing_snapshot(graph, VerificationConfig(), resolved, [snapshot])
 
 
 @pytest.mark.parametrize('execution', ['RUNNING', 'FAILED'])

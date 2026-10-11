@@ -1916,6 +1916,7 @@ class EpicWorkflow:
         snapshot = snapshots[0]
         if (len(snapshots) != 1 or resolved[0].routing_snapshot is not snapshot
                 or type(snapshot.version) is not int or snapshot.version != 1
+                or snapshot.graph is None
                 or asdict(snapshot.graph) != asdict(graph)):
             refuse("snapshot version/location or graph binding differs")
         if [asdict(item.node) for item in resolved] != [asdict(node) for node in graph.nodes]:
