@@ -8,6 +8,10 @@ state: ready
 
 The user approved the ten-maintenance-fix pilot workload after reviewing its baseline and prospective-admission prerequisites. Preserve that shortlist, the existing recovery-through-pilot grant, all quality gates and finite per-run controls. The selected release stays42/47 and Bubblewrap235 and broader0.7 stay deferred. These are prerequisite stories, not ordinary pilot matches, and receive no pilot throughput credit.
 
+## Current recovery amendment
+
+The explicit user-selected pilot is three fixes:240,246,249. This supersedes the historical ten-fix workload above without changing legacy five-pair tooling contracts. NewUS3 carries the complete replay correction previously proposed as250; adding250 exposed the actual230-versus229 corpus failure in PR813. Remove only its unimplemented planning trio and preserve the existing229-member test and all original assertions. US1 remains accepted; US2 waits for genuineUS3 landing and separately tested worker/replay qualification. All release counts, broader0.7/Bubblewrap holds, quality gates, finite limits and separate release approvals remain. The archived250 proposal remains in protected git and private evidence, without acceptance credit.
+
 ## User Scenarios & Testing
 
 ### User Story 1 - Prospective cohorts freeze stories before assignment and bind real PRs later (Priority: P1)
@@ -41,6 +45,20 @@ As an Operator, I can compare serial and parallel hosted execution on the same c
 
 Source identity freezes the corrected cohort root and permitted base-advancement rules before assignment. Each real assignment records its exact immutable base; only the frozen root plus previously accepted declared cohort landings and exact approved comparison-profile activation/inverse commits may advance it. Unrelated commits or changed story fingerprints refuse. Legitimate earlier cohort landings do not renew authority or expiry.
 
+### User Story 3 - Recorded persona routing survives a later operator configuration change (Priority: P1)
+
+As an Operator, I can upgrade the next run's implementer without changing an existing run's routing decisions or losing the truthful terminal status of completed work.
+
+**Independent Test**: Record a real owned Temporal history through production graph/persona resolution using injected activities with no provider calls, then replay it with changed and unavailable registry bytes. Independently verify complete node/rung/judge routing and actual attempted argv/owner/key identity. Replay the retained actual closed GLM history with its original registry and exercise completed-status JSON/human reads from its exact terminal result. No fixture or focused check supplies real factory acceptance.
+
+**Acceptance Scenarios**:
+
+1. **Given** valid independently declared node, judge and selectable recovery-role personas, **When** a new epic resolves its routing, **Then** one recorded activity snapshot freezes each applicable agent, credential route, model/fallback list, effort, timeout/context and launch allowance consistently before dispatch, without workflow filesystem or environment reads supplying routing.
+2. **Given** that recorded new history and a later changed, missing or unreadable live persona registry, **When** the workflow restarts or replays and selects a node, judge or recovery rung, **Then** it preserves the recorded routing, owner/key/allowance and actual attempt attribution with no duplicate launch or newly resolved fallback and no registry read on the new-history workflow path.
+3. **Given** malformed or incomplete recorded routing, a foreign node/persona binding or an actually selected unavailable recovery role, **When** the real resolution/dispatch boundary evaluates it, **Then** it refuses by the actual identity before an incorrect key, credential owner or child is used, preserving optional-unused-role behavior, cancellation, cleanup, finite limits and meaningful legacy controls.
+4. **Given** a completed legacy epic with its genuine recorded terminal result and a refused replay-backed status query after a model switch, **When** the supported build-status JSON and human paths read that completed execution, **Then** they report the original terminal node/model/source facts from that exact run result without guessing missing routing, altering history or silently using another run, while running, failed, missing and unavailable-result cases retain truthful existing behavior.
+5. **Given** the correction and the retained actual GLM history plus its original registry, **When** legacy compatibility and full unchanged verification execute, **Then** the real old history still replays under its original declaration, newly recorded histories prove configuration-independent replay, all original meaningful tests and native/Kimi/protected acceptance remain required, and no actual history, authority, worker or live policy is automatically rewritten or activated.
+
 ## Functional Requirements
 
 - **FR-001**: Prospective admission MUST freeze at least five one-to-one real story pairs and finite source/owner/approval/target/review/attempt/clock identities before assignment without invented PRs.
@@ -48,6 +66,11 @@ Source identity freezes the corrected cohort root and permitted base-advancement
 - **FR-003**: Existing final schema1/2 validation and pilot success thresholds MUST remain meaningful and unchanged, linked to the original prospective receipt where applicable.
 - **FR-004**: Corrected-source serial and parallel comparison profiles MUST retain complete required coverage, independent review, exact checkout/raw outcomes/protected boundaries and every original meaningful owner/failure control.
 - **FR-005**: Exact inert forward/inverse review and real bounded qualification MUST precede live activation, preserve all costs/unknowns and never grant broader work, sandbox, publication or automatic recovery actions.
+
+- **FR-006**: New epic routing MUST come from a complete typed activity/history snapshot covering node execution and applicable judge/recovery roles, preserving existing model, credential, context, timeout and finite allowance semantics.
+- **FR-007**: New-history replay MUST be independent of later live registry bytes. Legacy payloads MUST retain compatible deserialization and command order, and unavailable legacy data MUST never be fabricated or inferred from a model name.
+- **FR-008**: Completed build-status reads MUST use the genuine terminal result of the exact described completed execution when replay-backed query data is unavailable; running and unavailable outcomes MUST remain truthful and existing CLI/error contracts MUST be preserved.
+- **FR-009**: All meaningful inherited test identities/assertions, full gates, independent Kimi, native speculative merge, protected delivery, attestation and actual timing/cost/failure accounting MUST remain. This correction MUST NOT activate a worker, alter approvals or grant pilot credit.
 
 ## Work Graph
 
@@ -57,6 +80,9 @@ US1:
   implements: [FR-001, FR-002, FR-003, FR-005]
 US2:
   depends_on: []
-  depends_on_merged: [US1]
+  depends_on_merged: [US1, US3]
   implements: [FR-004, FR-005]
+US3:
+  depends_on: []
+  implements: [FR-006, FR-007, FR-008, FR-009]
 ```
