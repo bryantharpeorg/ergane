@@ -1049,6 +1049,8 @@ class EpicWorkflow:
         #: non-landing account-execution cell. False is every other target.
         self._account_execution_allowed: bool = False
         self._subscription_judging = False
+        self._recorded_judge: ResolvedPersona | None = None
+        self._recorded_routing = False
         self._scoring_requirements: dict[str, Any] | None = None
         #: 118-US2 (FR-007): the target repository this epic builds against, so
         #: the status reader can resolve the landing branch's *current* head
@@ -1319,9 +1321,13 @@ class EpicWorkflow:
         # The one persona no node names, read in the same breath as the graph and
         # under the same snapshot rule: an epic with nobody to score its stories
         # fails here, not four attempts and one spent key later.
-        judge = await workflow.execute_activity(
-            resolve_persona, ResolvePersonaInput(persona=JUDGE_PERSONA), **_FAST
-        )
+        judge = self._recorded_judge
+        if judge is None:
+            # Legacy histories recorded this separate command. Their absent
+            # agent/route facts still require the original declaration.
+            judge = await workflow.execute_activity(
+                resolve_persona, ResolvePersonaInput(persona=JUDGE_PERSONA), **_FAST
+            )
         self._subscription_judging = (
             workflow.patched("subscription-backed-judge")
             and effective_route(judge.route, judge.agent) == ROUTE_SUBSCRIPTION
@@ -1837,12 +1843,17 @@ class EpicWorkflow:
                 ) from exc
             raise
 
-        # The snapshot every attempt of this epic is built from, filled here and
-        # nowhere else (075-US1 FR-003/FR-004). One registry read answers for the
-        # whole epic: an operator editing `personas.yaml` while it runs changes
-        # the *next* epic, and a rung firing four attempts later selects from
-        # this map rather than reading the file again (trap 1 — a per-attempt
-        # read is a filesystem read on a replay path).
+        self._recorded_judge = None
+        self._recorded_routing = False
+        snapshots = [item.routing_snapshot for item in resolved
+                     if item.routing_snapshot is not None]
+        if snapshots:
+            self._consume_routing_snapshot(graph, config, resolved, snapshots)
+            return resolved
+
+        # Legacy activity payloads omitted agent/route and role routing. Only
+        # those histories require their original live declaration and separate
+        # judge command; missing facts cannot be reconstructed from an alias.
         registry = self._read_registry()
         # Node personas first. Their aliases come from the resolution the
         # activity above just did, so an ordinary attempt is routed by exactly
@@ -1883,6 +1894,79 @@ class EpicWorkflow:
                 launch_allowance=entry.launch_allowance,
             )
         return resolved
+
+    def _consume_routing_snapshot(self, graph, config, resolved, snapshots) -> None:
+        """Validate recorded identities before owner admission or key issuance.
+
+        The legacy absence above is a payload discriminator, so old histories
+        retain their exact activity sequence without a new patch command.
+        Registry validation is pure here; it reads no file or environment.
+        """
+        from pathlib import Path
+        from factory.config import ConfigError, _build_persona
+        from factory.activities.agent_activities import _resolve_node, _resolve_persona
+
+        def refuse(message):
+            raise ApplicationError(
+                f"epic '{graph.epic_id}' recorded routing: {message}",
+                type=GRAPH_INVALID, non_retryable=True,
+            )
+
+        snapshot = snapshots[0]
+        if (len(snapshots) != 1 or resolved[0].routing_snapshot is not snapshot
+                or type(snapshot.version) is not int or snapshot.version != 1
+                or asdict(snapshot.graph) != asdict(graph)):
+            refuse("snapshot version/location or graph binding differs")
+        if [asdict(item.node) for item in resolved] != [asdict(node) for node in graph.nodes]:
+            refuse("node identities differ from the declared graph")
+        registry = {}
+        for name, entry in snapshot.personas.items():
+            if (entry.persona != name or not entry.agent or not entry.route
+                    or not 1 <= len(entry.models) <= 2 or entry.models[0] != entry.model_alias
+                    or entry.write_scope is None or entry.needs_worktree is None):
+                refuse(f"persona '{name}' has incomplete or foreign routing")
+            try:
+                registry[name] = _build_persona(Path("recorded-routing"), name, {
+                    "agent": entry.agent, "route": entry.route, "model": entry.model_alias,
+                    "fallback": entry.models[1] if len(entry.models) == 2 else None,
+                    "timeout": entry.timeout_s, "context_window": entry.context_window,
+                    "reasoning_effort": entry.reasoning_effort,
+                    "launch_allowance": entry.launch_allowance,
+                    "write_scope": entry.write_scope, "needs_worktree": entry.needs_worktree,
+                })
+            except ConfigError as exc:
+                refuse(str(exc))
+            if _resolve_persona(name, registry[name], complete=True) != entry:
+                refuse(f"persona '{name}' has noncanonical routing")
+        for item in resolved:
+            entry = registry.get(item.node.persona)
+            if entry is None:
+                refuse(f"node '{item.node.id}' persona '{item.node.persona}' is missing")
+            if replace(item, routing_snapshot=None) != _resolve_node(item.node, entry):
+                refuse(f"node '{item.node.id}' persona '{item.node.persona}' routing differs")
+        judge = snapshot.personas.get(JUDGE_PERSONA)
+        if judge is None:
+            refuse(f"persona '{JUDGE_PERSONA}' is missing")
+        applicable = {node.persona for node in graph.nodes} | set(self._rung_personas(config))
+        self._personas = {name: entry for name, entry in snapshot.personas.items()
+                          if name in applicable}
+        self._recorded_judge = judge
+        self._recorded_routing = True
+
+    def _attempt_limits(self, resolved, routing) -> tuple[int, int | None]:
+        """New attempts use the selected role's recorded limits and node override."""
+        if not self._recorded_routing:
+            return resolved.timeout_s, resolved.context_window
+        timeout = resolved.node.timeout_override_s or routing.timeout_s
+        if timeout is None:
+            raise ApplicationError(
+                f"node '{resolved.node.id}' selected persona '{routing.persona}' "
+                "has no recorded timeout", type=GRAPH_INVALID, non_retryable=True,
+            )
+        return timeout, routing.context_window
+
+    def _attempt_scope(self, resolved, routing) -> str:
+        return routing.write_scope if self._recorded_routing and routing is not None else resolved.write_scope
 
     @staticmethod
     def _rung_personas(config: VerificationConfig) -> list[str]:
@@ -1987,23 +2071,12 @@ class EpicWorkflow:
         return entry.model_alias if entry is not None else UNRESOLVED_MODEL_ALIAS
 
     def _read_registry(self) -> dict[str, Persona]:
-        """Read the persona registry once, at epic start, for the snapshot.
+        """Compatibility read for legacy activity payloads only.
 
-        A workflow-side helper only: the authoritative read is `resolve_graph`'s,
-        and this recovers what a `ResolvedNode` does not carry — the `agent`
-        value, and the entries for personas no node declares but a rung may
-        select. An unreadable registry is an empty map rather than a raise, which
-        is what it has always been: `_is_subscription_node` treats an unknown
-        persona as non-subscription, and a rung that cannot be resolved fails its
-        own node by name (`_routing_for`).
-
-        **This read is workflow code touching the filesystem**, which is a
-        determinism defect that predates 075 and is filed as its own finding. It
-        is called here — once, before any attempt — and must not be called from a
-        per-attempt path, where a registry edited mid-epic would make a replay
-        disagree with the run it is replaying (trap 1). Calling it once for the
-        whole snapshot rather than once per node is why widening the snapshot
-        costs no additional reads.
+        Old history lacks runner/route and recovery entries. Replay therefore
+        requires its original registry; arbitrary current configuration is not
+        compatible. New complete snapshots never reach this filesystem read.
+        An unavailable legacy declaration retains its historical empty result.
         """
         from factory.config import load_personas
 
@@ -2430,6 +2503,15 @@ class EpicWorkflow:
 
             # 159-US2: admission is the rung's boundary. It follows the effective
             # snapshot route and returns before the attempt number is charged.
+            if self._recorded_routing:
+                record.persona = persona
+                record.model_alias = self._recorded_model_alias(persona)
+                try:
+                    self._attempt_limits(resolved, self._routing_for(persona, rung=rung))
+                except ApplicationError as exc:
+                    record.terminal_reason = str(exc)
+                    action = NextAction.KILLED
+                    break
             owner_admission = await self._acquire_codex_owner(
                 request,
                 graph,
@@ -2463,6 +2545,7 @@ class EpicWorkflow:
             record.persona = persona
             record.model_alias = self._recorded_model_alias(persona)
             routing = self._routing_for(persona, rung=rung)
+            timeout_s, context_window = self._attempt_limits(resolved, routing)
             agent = routing.agent
             # 154-US1: the route rides the same snapshot entry the agent and
             # alias do — the key, the CLI and the credential are one decision.
@@ -2517,7 +2600,7 @@ class EpicWorkflow:
                 output_check_command=(
                     _output_preflight_command(
                         base_ref=prepared.base_ref,
-                        write_scope=resolved.write_scope,
+                        write_scope=self._attempt_scope(resolved, routing),
                         diff_size_limit=_attempt_output_limit(request),
                     )
                     if workflow.patched("attempt-output-preflight-v1")
@@ -2599,8 +2682,8 @@ class EpicWorkflow:
                             reasoning_effort=routing.reasoning_effort,
                             launch_allowance=routing.launch_allowance,
                             session_id=str(workflow.uuid4()),
-                            timeout_s=resolved.timeout_s,
-                            context_window=resolved.context_window,
+                            timeout_s=timeout_s,
+                            context_window=context_window,
                             target_repo=graph.target_repo,
                             agent=agent,
                             route=route,
@@ -3308,6 +3391,10 @@ class EpicWorkflow:
             schedule_to_start_timeout=_AGENT_SCHEDULE_TO_START_TIMEOUT,
             heartbeat_timeout=_agent_heartbeat_timeout(context.timeout_s),
             retry_policy=_AGENT_RETRIES,
+            # The recorded path must finish the owned child fence before its
+            # credential bracket releases. Legacy command behavior is retained.
+            **({"cancellation_type": workflow.ActivityCancellationType.WAIT_CANCELLATION_COMPLETED}
+               if self._recorded_routing else {}),
         )
 
         await workflow.wait_condition(
@@ -3514,6 +3601,7 @@ class EpicWorkflow:
         config = request.config
         started_at = _now()
         dispatch = workflow.info().run_id
+        write_scope = self._attempt_scope(resolved, routing)
 
         self._observe(
             "verification", "started", node_id=node.id, attempt=attempt,
@@ -3525,13 +3613,13 @@ class EpicWorkflow:
                 raise ApplicationError("complete input requires the finite producing invocation",
                     type="INVALID_COMPLETE_INPUT", non_retryable=True)
             review_binding = ReviewBinding(request.graph.target_repo, request.graph.feature,
-                node.story_key, prepared.base_ref, resolved.write_scope,
+                node.story_key, prepared.base_ref, write_scope,
                 workflow.info().workflow_id, dispatch,
                 f"{dispatch}:{node.id}:{routing.persona}:launch:{self._nodes[node.id].launch_ordinal}",
                 f"{dispatch}:{node.id}:{JUDGE_PERSONA}:score:{attempt}")
         output_input = CheckOutputInput(
             worktree_path=prepared.path,
-            write_scope=resolved.write_scope,
+            write_scope=write_scope,
             # Work is measured from where the node began (D-027): the agent
             # commits as it goes, so HEAD has moved with the work.
             base_ref=prepared.base_ref,
@@ -5231,6 +5319,15 @@ class EpicWorkflow:
 
         # 159-US2: recovery follows the current effective rung before it
         # increments the attempt boundary or mints a key.
+        if self._recorded_routing:
+            record.persona = persona
+            record.model_alias = self._recorded_model_alias(persona)
+            try:
+                self._attempt_limits(resolved, self._routing_for(persona, rung=rung))
+            except ApplicationError as exc:
+                record.terminal_reason = str(exc)
+                await self._close_out(graph, node, record, Termination.KILLED, state=NodeState.KILLED)
+                return _PRE_ATTEMPT_KILL
         owner_admission = await self._acquire_codex_owner(
             request,
             graph,
@@ -5290,7 +5387,7 @@ class EpicWorkflow:
             output_check_command=(
                 _output_preflight_command(
                     base_ref=prepared.base_ref,
-                    write_scope=resolved.write_scope,
+                    write_scope=self._attempt_scope(resolved, self._personas.get(persona)),
                     diff_size_limit=_attempt_output_limit(request),
                 )
                 if workflow.patched("attempt-output-preflight-v1")
@@ -5309,6 +5406,7 @@ class EpicWorkflow:
         record.persona = persona
         record.model_alias = self._recorded_model_alias(persona)
         routing = self._routing_for(persona, rung=rung)
+        timeout_s, context_window = self._attempt_limits(resolved, routing)
         recovery_agent = routing.agent
         # 154-US1: the recovery's route, from the same one snapshot entry —
         # the credential travels with the CLI it authenticates.
@@ -5378,8 +5476,8 @@ class EpicWorkflow:
                         virtual_key=lease.key,
                         model_alias=routing.model_alias,
                         session_id=str(workflow.uuid4()),
-                        timeout_s=resolved.timeout_s,
-                        context_window=resolved.context_window,
+                        timeout_s=timeout_s,
+                        context_window=context_window,
                         target_repo=graph.target_repo,
                         agent=recovery_agent,
                         route=recovery_route,

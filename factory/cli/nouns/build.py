@@ -40,7 +40,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
-from temporalio.client import Client, WorkflowQueryFailedError, WorkflowQueryRejectedError
+from temporalio.client import Client, WorkflowFailureError, WorkflowQueryFailedError, WorkflowQueryRejectedError
 from temporalio.api.enums.v1.workflow_pb2 import PendingActivityState
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
@@ -164,7 +164,7 @@ from factory.workgraph.credential_status import (
     credential_status,
     render_credential_status,
 )
-from factory.workgraph.workflow import TASK_QUEUE, EpicInput, EpicWorkflow
+from factory.workgraph.workflow import TASK_QUEUE, EpicInput, EpicStatus, EpicWorkflow
 from factory.mergequeue.forge import (
     ForgeError,
     UnknownForgeError,
@@ -1406,57 +1406,97 @@ def _landing_head(document: Mapping[str, Any]) -> tuple[str, str] | None:
         return None
 
 
+def _completion_document(result: Any, *, epic_id: str, run_id: str) -> Mapping[str, Any]:
+    """Accept actual terminal facts; omitted legacy routing stays omitted."""
+    if not isinstance(result, Mapping):
+        raise ValueError("expected an epic status result")
+    if (result.get("epic_state") not in ("COMPLETED", "KILLED")
+            or not isinstance(result.get("nodes"), Mapping)):
+        raise ValueError("expected terminal epic state and nodes")
+    for field, expected in (("epic_id", epic_id), ("run_id", run_id)):
+        if field in result and result[field] != expected:
+            raise ValueError(f"foreign {field} in completion result")
+    for node_id, node in result["nodes"].items():
+        if (not isinstance(node_id, str) or not isinstance(node, Mapping)
+                or node.get("state") not in ("PASSED", "MERGED", "FAILED", "KILLED")
+                or type(node.get("attempt")) is not int or node["attempt"] < 0
+                or not isinstance(node.get("branch"), str)):
+            raise ValueError(f"malformed terminal node '{node_id}'")
+    from temporalio.converter import value_to_type
+    # Validate nested recorded status fields too, while returning the original
+    # mapping so legacy omissions do not become manufactured routing facts.
+    value_to_type(EpicStatus, result)
+    return result
+
+
 async def _query_status(epic_id: str, *, as_json: bool) -> int:
     client = await _connect()
     handle = client.get_workflow_handle(workflow_id(epic_id))
 
     refusal: str | None = None
-    try:
-        document = await handle.query("epic_status")
-    except QUERY_REFUSED as error:
-        # A workflow-side refusal is a degraded *reading*, not a failed command.
-        # The epic exists (the server reached it) but will not describe itself,
-        # most often because its history predates a field the query result now
-        # declares. Report the cause in place and exit 0.
-        refusal = str(error) or type(error).__name__
-        document: Mapping[str, Any] = {"nodes": {}}
-    except TRANSPORT_FAILED as error:
-        if error.status is RPCStatusCode.NOT_FOUND:
-            raise OperatorError(
-                f"no epic '{epic_id}' is running here "
-                f"({looked_for(epic_id)})"
-            ) from error
-        from factory.cli.errors import EXIT_TRANSPORT
-
-        raise OperatorError(
-            f"cannot read epic '{epic_id}': {error}", EXIT_TRANSPORT
-        ) from error
-
+    described = None
     try:
         described = await handle.describe()
         status = described.status
         if status is None:
             from factory.cli.errors import EXIT_TRANSPORT
-
             raise OperatorError(
                 f"cannot read epic '{epic_id}': no execution status reported",
                 EXIT_TRANSPORT,
             )
         execution_status = status.name
     except TRANSPORT_FAILED as error:
+        if error.status is RPCStatusCode.NOT_FOUND:
+            raise OperatorError(
+                f"no epic '{epic_id}' is running here ({looked_for(epic_id)})"
+            ) from error
         from factory.cli.errors import EXIT_TRANSPORT
-
-        raise OperatorError(
-            f"cannot read epic '{epic_id}': {error}", EXIT_TRANSPORT
-        ) from error
+        raise OperatorError(f"cannot read epic '{epic_id}': {error}", EXIT_TRANSPORT) from error
     except QUERY_REFUSED as error:
-        # The epic is reachable but would not describe itself. Degrade the
-        # execution-status reading in place rather than kill the report.
-        if refusal is None:
-            refusal = str(error) or type(error).__name__
+        refusal = str(error) or type(error).__name__
         execution_status = "unavailable"
 
-    live_spend = await _live_spend(client, handle, document)
+    document = None
+    completion_refusal = None
+    if execution_status == "COMPLETED":
+        # Describe names the execution; neither a latest-run handle nor the
+        # result API's default follow-runs behavior supplies that provenance.
+        run_id = getattr(described, "run_id", None)
+        described_id = getattr(described, "id", handle.id if hasattr(handle, "id") else None)
+        if run_id and described_id == workflow_id(epic_id):
+            handle = client.get_workflow_handle(workflow_id(epic_id), run_id=run_id)
+            try:
+                result = await handle.result(follow_runs=False)
+                document = _completion_document(result, epic_id=epic_id, run_id=run_id)
+            except (WorkflowFailureError, ValueError, TypeError, *QUERY_REFUSED) as error:
+                completion_refusal = f"completion result unavailable: {error}"
+            except TRANSPORT_FAILED as error:
+                if error.status is not RPCStatusCode.NOT_FOUND:
+                    from factory.cli.errors import EXIT_TRANSPORT
+                    raise OperatorError(
+                        f"cannot read epic '{epic_id}': {error}", EXIT_TRANSPORT
+                    ) from error
+                completion_refusal = f"completion result unavailable: {error}"
+        else:
+            completion_refusal = "completion result unavailable: exact described execution identity missing or foreign"
+
+    if document is None:
+        try:
+            document = await handle.query("epic_status")
+        except QUERY_REFUSED as error:
+            refusal = str(error) or type(error).__name__
+            if completion_refusal:
+                refusal += f"; {completion_refusal}"
+            document = {"nodes": {}}
+        except TRANSPORT_FAILED as error:
+            if error.status is RPCStatusCode.NOT_FOUND:
+                raise OperatorError(
+                    f"no epic '{epic_id}' is running here ({looked_for(epic_id)})"
+                ) from error
+            from factory.cli.errors import EXIT_TRANSPORT
+            raise OperatorError(f"cannot read epic '{epic_id}': {error}", EXIT_TRANSPORT) from error
+
+    live_spend = {} if execution_status == "COMPLETED" else await _live_spend(client, handle, document)
     landing_head = _landing_head(document)
     cli_revision = _cli_revision()
     worker_revision = document.get("worker_revision")
