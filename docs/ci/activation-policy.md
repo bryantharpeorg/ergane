@@ -147,3 +147,22 @@ hash. Final evaluation still uses the existing schema-1/2 validators, actual
 evidence and unchanged timing, delivery and cost thresholds. None of these
 operations activates CI, dispatches, answers an escalation, renews authority or
 resumes broader work.
+
+## 239 serial comparison profile (US2)
+
+The corrected source keeps the live `full-parallel-237` workflow unchanged. The
+inert `docs/ci/pilot-serial-template.yml` renders from the reviewed parallel
+bytes and changes only the selected and complete matrix values from
+`max-parallel: 8` to `1`. Both explicit profiles retain the complete inventory,
+partition plan, lock, environment, exact `${{ github.sha }}` checkout, raw
+artifacts, sole `test` required context, dependency refusal, PR/native
+merge-group boundary, and protected-push full route.
+
+Validation checks each complete profile independently and refuses live drift,
+foreign profiles, unsafe fanout, missing checkout, ignored steps, missing raw
+uploads, or changed boundaries. Review generation emits exact forward/inverse
+patches and hashes bound to the prospective receipt, frozen source chain,
+target, and protection snapshot; round-trips are disposable and activate
+nothing. Qualification remains pending until complete parallel and local-serial
+passes on one source/lock/inventory, unchanged native/Kimi, remaining cells,
+raw outcomes, runner minutes, and truthful unknown money are present.

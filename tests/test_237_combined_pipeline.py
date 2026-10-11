@@ -236,6 +236,23 @@ def test_successor_template_and_live_owners():
     assert manifest['verify'] == ['diff_check', 'gates', 'judge']
 
 
+def test_comparison_profiles_preserve_parallel_owner_and_add_serial_owner():
+    profiles = activation.validate_comparison_templates(ROOT)
+    assert profiles['serial']['max_parallel'] == 1
+    assert profiles['parallel']['max_parallel'] == 8
+    parallel = yaml.safe_load(TEMPLATE.read_text())
+    serial = yaml.safe_load(activation.render_comparison_profile(
+        'serial', TEMPLATE.read_bytes(),
+        (ROOT / 'docs/ci/pilot-serial-template.yml').read_bytes(),
+    ))
+    parallel_policy(parallel)
+    serial_with_parallel_scheduling = copy.deepcopy(serial)
+    for name in ('worker', 'full'):
+        serial_with_parallel_scheduling['jobs'][name]['strategy']['max-parallel'] = 8
+    assert serial_with_parallel_scheduling == parallel
+    assert yaml.safe_load((ROOT / '.github/workflows/test.yml').read_text()) == parallel
+
+
 @pytest.mark.parametrize('event,route,required', [
     ('push', 'planning_checks', ['route', 'collect', 'full']),
     ('push', 'active', ['route', 'collect', 'full']),

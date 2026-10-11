@@ -16,6 +16,7 @@ import json
 import math
 import os
 import platform
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -27,6 +28,17 @@ from scripts.ci_evidence import partition, run_partition as raw
 GATE = 'uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400'
 BRANCH = 'qualification/237-combined-pipeline-verification'
 SCHEMA = 'ergane.qualification-pair/1'
+CURRENT_SCHEMA = 'ergane.qualification-pair.current-ordinary/1'
+CURRENT_BRANCH = 'factory/239-recovery-pilot-admission/us2'
+CURRENT_FEATURE = '239-recovery-pilot-admission'
+CURRENT_TARGET_REPOSITORY = 'bryantharpeorg/ergane'
+CURRENT_LANDING_BRANCH = 'ergane-buildout'
+CURRENT_NODE_ID = 'us2'
+CURRENT_STORY = 'US2'
+CURRENT_SPEC_REF = f'{CURRENT_FEATURE}:{CURRENT_STORY}'
+CURRENT_REVIEW_SCHEMA = 'ergane.ci-evidence.pilot-comparison-review/1'
+CURRENT_ORDINARY_BYTES = 98304
+CURRENT_REFERENCES = ('authority','native_result','native_criteria','subject')
 
 
 class Hold(RuntimeError):
@@ -177,6 +189,70 @@ def audit_native(result: dict, admission: dict) -> None:
     _require(len(findings)==len(admission['scenario_ids']) and
         {f.get('scenario') for f in findings}==set(admission['scenario_ids']) and
         all(f.get('passed') is True for f in findings), 'independent scenario agreement incomplete')
+
+
+def _sha(value) -> bool:
+    return isinstance(value,str) and bool(re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}',value))
+
+
+def _current_criteria(repo: Path):
+    from factory.workgraph.derive import derive_workgraph
+    from factory.verify.criteria import load_criteria
+    spec = repo/'specs'/CURRENT_FEATURE/'spec.md'
+    graph = derive_workgraph(spec.read_text(),epic_id=CURRENT_FEATURE,feature=CURRENT_FEATURE,
+        specs_root=str(repo/'specs'),target_repo=CURRENT_TARGET_REPOSITORY,
+        tasks_text=(repo/'specs'/CURRENT_FEATURE/'tasks.md').read_text())
+    nodes = [node for node in graph.nodes if node.story_key==CURRENT_STORY]
+    _require(len(nodes)==1,'current work graph does not declare exactly US2')
+    node = nodes[0]
+    _require(node.id==CURRENT_NODE_ID and node.spec_ref==CURRENT_SPEC_REF
+        and node.requirement_keys==[CURRENT_STORY,'FR-004','FR-005'],
+        'current work graph requirement keys differ')
+    return load_criteria(spec,feature=CURRENT_FEATURE,spec_ref=CURRENT_SPEC_REF,
+        requirement_keys=node.requirement_keys)
+
+
+def _audit_current_native(result: dict, admission: dict) -> None:
+    _require(result.get('verdict')=='PASS' and result.get('judge_unavailable') is False
+        and result.get('criteria_drift') is False,'current native result unavailable')
+    for field,expected in {'feature':CURRENT_FEATURE,'node_id':CURRENT_NODE_ID,
+        'story':CURRENT_STORY,'spec_ref':CURRENT_SPEC_REF,
+        'dispatch':admission['native_dispatch']}.items():
+        _require(result.get(field)==expected,f'current native identity drift: {field}')
+    gates = result.get('gate_results',[])
+    _require(bool(gates) and any(g.get('name')=='test' and g.get('command')==GATE for g in gates)
+        and all(g.get('status')=='PASS' and g.get('exit_code')==0 for g in gates),'current native gates absent')
+    output = result.get('output_check',{})
+    measured = output.get('abridgement')
+    _require(output.get('passed') is True and not output.get('hygiene_violations')
+        and output.get('size_refusal') is None and isinstance(measured,dict)
+        and measured.get('limit_bytes')==CURRENT_ORDINARY_BYTES
+        and type(measured.get('total_bytes')) is int
+        and 0 < measured['total_bytes'] <= CURRENT_ORDINARY_BYTES,'current ordinary output differs')
+    _require('complete_input' not in output,'legacy complete-input grant is forbidden for current admission')
+    ordinary = output.get('ordinary_input')
+    _require(isinstance(ordinary,dict) and set(ordinary)=={
+        'tested_revision','candidate_sha256','criteria_sha256','gates_sha256',
+        'output_bytes','review_bytes','gate_bytes','provider_input_bytes','prompt_sha256'},
+        'current ordinary prompt evidence is incomplete')
+    judgment = result.get('judge') or {}
+    _require(judgment.get('outcome')=='PASS' and judgment.get('truncated_input') is False
+        and judgment.get('gates_shown') is True and judgment.get('model_alias')==admission['judge_model'],
+        'current independent judgment absent')
+    findings = judgment.get('findings',[])
+    _require(len(findings)==len(admission['scenario_ids'])
+        and {f.get('scenario') for f in findings}==set(admission['scenario_ids'])
+        and all(f.get('passed') is True for f in findings),'current independent scenario agreement incomplete')
+
+
+def _consume_current_admission(path: Path, admission_id: str) -> None:
+    document = (_read(path) if path.exists() else {'schema':'ergane.current-admission-store/1','consumed':[]})
+    consumed = document.get('consumed')
+    _require(document.get('schema')=='ergane.current-admission-store/1'
+        and isinstance(consumed,list) and admission_id not in consumed
+        and len(consumed)==len(set(consumed)),'current admission replay or malformed store')
+    consumed.append(admission_id)
+    partition._seal_output(path,partition._canonical_bytes(document)+b'\n')
 
 
 def audit_budget(ledger: dict) -> dict:
@@ -338,6 +414,132 @@ def admit(repo: Path, prerequisites: Path, *, branch: str) -> dict:
         'environment_policy':admission['environment_policy'],'admission_id':admission['admission_id']}
 
 
+def admit_current(repo: Path, prerequisites: Path, *, branch: str, base_ref: str,
+                   admissions: Path) -> dict:
+    _require(branch==CURRENT_BRANCH,'current admission is restricted to the explicit branch')
+    admission = _read(prerequisites/'admission.json')
+    source = gate.source_identity(repo)
+    required = {'schema','source','target','node','native_dispatch','base_ref',
+        'criteria_sha256','scenario_ids','judge_model','qualification_only','live_activation',
+        'hosted_comparison_authorized','expires_at','owner_task_id','admission_id','attempt',
+        'replay_nonce','local_serial_identity','local_serial_evidence','ledger',*CURRENT_REFERENCES}
+    partition._closed(admission,required,set(),'current qualification admission')
+    _require(admission['schema']==CURRENT_SCHEMA and admission['source']==source
+        and admission['base_ref']==base_ref and _sha(base_ref),'current admission source or base drift')
+    _require(admission['target']=={'repository':CURRENT_TARGET_REPOSITORY,
+        'landing_branch':CURRENT_LANDING_BRANCH,'protected':True},'current target differs')
+    _require(admission['node']=={'id':CURRENT_NODE_ID,'story':CURRENT_STORY,
+        'feature':CURRENT_FEATURE},'current admission names a foreign subject')
+    _require(admission['qualification_only'] is True and admission['live_activation'] is False
+        and admission['hosted_comparison_authorized'] is False
+        and admission['expires_at']>datetime.now(timezone.utc).timestamp()
+        and admission['attempt']==1 and bool(admission['replay_nonce']),
+        'current admission authority, expiry or replay control differs')
+    documents = {}
+    for name in CURRENT_REFERENCES:
+        reference = admission[name]
+        partition._closed(reference,{'path','sha256'},set(),'current admission reference')
+        path = raw._contained_path(prerequisites,reference['path'],name)
+        _require(path.is_file() and _hash(path)==reference['sha256'],f'current {name} receipt hash drift')
+        documents[name] = _read(path)
+    authority = documents['authority']
+    partition._closed(authority,{'schema','owner_task_id','consolidated_approval',
+        'standing_delegation','recovery_budget_override','comparison_review','permitted_base_refs'},
+        set(),'current authority')
+    expected_authority = {'schema':'ergane.current-ordinary-authority/1',
+        'owner_task_id':admission['owner_task_id'],
+        'consolidated_approval':'APPROVED_BOUNDED_RECOVERY_ONLY',
+        'standing_delegation':'APPROVED_STANDING_OPERATIONAL_DELEGATION',
+        'recovery_budget_override':{'aggregate_measured_executor_hour_ceiling':None,
+            'replacement_hour_ceiling':None,'aggregate_executor_hour_approval_required':False},
+        'comparison_review':{'schema':CURRENT_REVIEW_SCHEMA,
+            'prospective_receipt_sha256':'a'*64,'source':{'commit':base_ref},
+            'qualification':{'status':'PENDING'},'authority':{
+                'automatic_application':False,'execution_authorized':False,
+                'hosted_comparison_authorized':False,'pilot_authorized':False}},
+        'permitted_base_refs':[base_ref]}
+    _require(authority==expected_authority,'current authority, source chain or review differs')
+    criteria = _current_criteria(repo)
+    scenario_ids = [scenario.scenario_id for requirement in criteria.requirements
+                    for scenario in requirement.scenarios]
+    _require(admission['criteria_sha256']==criteria.source_sha256
+        and admission['scenario_ids']==scenario_ids,'current criteria are not the complete declared story')
+    snapshot = documents['native_criteria']
+    expected_snapshot = asdict(replace(criteria,source_path=snapshot['source_path'],
+        snapshotted_at=snapshot['snapshotted_at']))
+    _require(snapshot==json.loads(partition._canonical_bytes(expected_snapshot).decode()),
+        'current criteria snapshot differs from the declared graph')
+    subject = documents['subject']
+    partition._closed(subject,{'schema','native_git_head','files','source_sha256',
+        'dependency_lock_sha256','landing_branch','native_tested_tree','actual_pr_head',
+        'landing_commit','hosted_checkout'},set(),'current subject')
+    _require(subject['schema']=='ergane.current-ordinary-subject/1'
+        and subject['files']==source['files'] and subject['source_sha256']==source['sha256']
+        and subject['dependency_lock_sha256']==source['files']['uv.lock'][1]
+        and subject['landing_branch']==CURRENT_LANDING_BRANCH
+        and subject['native_git_head']==source['head']
+        and subject['native_git_head']==subject['actual_pr_head']==subject['landing_commit']
+        and subject['hosted_checkout']['head']==source['head']
+        and all(_sha(subject[field]) for field in ('native_git_head','native_tested_tree',
+            'actual_pr_head','landing_commit'))
+        and subject['hosted_checkout']=={'head':subject['hosted_checkout']['head'],
+            'files':source['files'],'source_sha256':source['sha256']},
+        'current native and protected source provenance differs')
+    native = documents['native_result']
+    _audit_current_native(native,admission)
+    _require(not gate.git(repo,'status','--porcelain','--untracked-files=all').strip(),
+        'current candidate is not frozen')
+    from factory.verify import diffcheck,judge
+    from factory.verify.factory_yaml import complete_input_bytes
+    from factory.verify.git_evidence import _tree_or_commit
+    from factory.verify.models import GateResult
+    output = diffcheck.check_output(repo,'worktree',base_ref=base_ref,strict=True,
+        diff_size_limit=CURRENT_ORDINARY_BYTES)
+    _require(output.passed and not output.hygiene_violations and output.size_refusal is None,
+        'current ordinary output check refused')
+    patch = diffcheck.judge_input(repo,base_ref,strict=True)
+    gates = [GateResult(**item) for item in native['gate_results']]
+    sizes = judge.complete_review_preflight(criteria,patch,
+        SimpleNamespace(output_bytes=CURRENT_ORDINARY_BYTES,review_bytes=CURRENT_ORDINARY_BYTES,
+            provider_input_bytes=2**31-1),gates)
+    prompt = judge.build_prompt(criteria,patch,gate_results=gates)
+    expected = {'tested_revision':_tree_or_commit(repo,'worktree'),
+        'candidate_sha256':hashlib.sha256(patch.encode()).hexdigest(),
+        'criteria_sha256':hashlib.sha256(complete_input_bytes(expected_snapshot)).hexdigest(),
+        'gates_sha256':hashlib.sha256(complete_input_bytes(native['gate_results'])).hexdigest(),
+        'output_bytes':sizes[0],'review_bytes':sizes[0]+sizes[1],'gate_bytes':sizes[1],
+        'provider_input_bytes':sizes[2],
+        'prompt_sha256':hashlib.sha256(complete_input_bytes(prompt.messages)).hexdigest()}
+    _require(subject['native_tested_tree']==expected['tested_revision'],
+        'current native tested tree differs from the protected subject')
+    _require(native['output_check']['ordinary_input']==expected,
+        'current ordinary prompt, candidate, criteria, gates or capacity differs')
+    references = admission['local_serial_evidence']
+    _require(isinstance(references,dict) and set(references)=={
+        'inventory.json','packet.json','events.jsonl','observed.json'},
+        'current local serial evidence references are incomplete')
+    for name,reference in references.items():
+        partition._closed(reference,{'path','sha256'},set(),'current local serial evidence')
+        _require(reference['path']==f'local-serial/{name}','current local serial evidence path differs')
+        path = raw._contained_path(prerequisites,reference['path'],'current local serial evidence')
+        _require(path.is_file() and _hash(path)==reference['sha256'],f'current local serial evidence drift: {name}')
+    serial = audit_serial(repo,prerequisites/'local-serial',source,
+        local_inventory=prerequisites/'local-serial/inventory.json')
+    _require(admission['local_serial_identity']=={
+        key:serial['identity'][key] for key in ('workflow','run_id','attempt','job_id','runner')},
+        'current local serial belongs to a foreign invocation')
+    _require(_epoch(serial['process']['utc_finished'])<=_epoch(native['started_at'])
+        <=_epoch(native['finished_at']),'current local serial did not precede native verification')
+    budget = audit_budget(admission['ledger'])
+    result = {'schema':CURRENT_SCHEMA,'status':'ADMITTED','source':source,
+        'ordinary_input':native['output_check']['ordinary_input'],
+        'local_serial':serial,'budget':budget,'qualification_status':'PENDING',
+        'live_activation':False,'hosted_comparison_authorized':False,
+        'admission_id':admission['admission_id'],'admission_sha256':_hash(prerequisites/'admission.json')}
+    _consume_current_admission(Path(admissions),admission['admission_id'])
+    return result
+
+
 def first_invocation(pages, *, source_head, admission_id, run_id, attempt):
     """A nonce belongs to the earliest actual run, including failed runs.
 
@@ -475,6 +677,14 @@ def main(argv=None):
     admission.add_argument('--run-id',type=int,required=True)
     admission.add_argument('--attempt',type=int,required=True)
     admission.add_argument('--admission-id',required=True)
+    current = commands.add_parser('admit-current')
+    current.add_argument('--repo',type=Path,required=True)
+    current.add_argument('--prerequisites',type=Path,required=True)
+    current.add_argument('--branch',required=True)
+    current.add_argument('--base-ref',required=True)
+    current.add_argument('--admissions',type=Path,required=True)
+    current.add_argument('--output',type=Path,required=True)
+    current.add_argument('--admission-id',required=True)
     capture = commands.add_parser('snapshot')
     capture.add_argument('--repo',type=Path,required=True)
     capture.add_argument('--namespace',required=True)
@@ -501,6 +711,10 @@ def main(argv=None):
             _require(result['admission_id']==args.admission_id, 'foreign qualification nonce')
             first_invocation(_read(args.runs),source_head=result['source']['head'],
                 admission_id=args.admission_id,run_id=args.run_id,attempt=args.attempt)
+        elif args.command=='admit-current':
+            result = admit_current(args.repo,args.prerequisites,branch=args.branch,
+                base_ref=args.base_ref,admissions=args.admissions)
+            _require(result['admission_id']==args.admission_id,'foreign current qualification nonce')
         elif args.command=='snapshot':
             result = snapshot(args.repo,args.namespace,_read(args.admitted))
             args.output.parent.mkdir(parents=True,exist_ok=True)
