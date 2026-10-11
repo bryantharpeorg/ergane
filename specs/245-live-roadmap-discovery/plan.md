@@ -2,14 +2,16 @@
 
 ## Reviewed source
 
-Reviewed source: b2d5368624ed8cd782a2c34bff564e34f760f4de. Recheck the actual assignment base. Counterexample: closed_bare_roadmap.
+Reviewed source: 3afee29924c66536a6a03882064b726ad2e0a1c6. Recheck the actual assignment base. Counterexample: closed_bare_roadmap.
 
 - `factory/roadmap/discovery.py:364` — `_find_bare_workflow`
 - `factory/roadmap/discovery.py:560` — `resolve_roadmap`
 
+- `factory/roadmap/discovery.py:381` — `_find_owning_schedule` (actual integration/reuse boundary).
+
 ## US1 design
 
-Distinguish closed from live bare runs at the existing discovery boundary. Keep schedule cadence/ownership facts and running bare priority. Own all fake clients and histories; do not signal or alter a live schedule.
+Inspect the status returned by the bare workflow's existing describe read before awarding live ownership. RUNNING keeps its current priority; known closed statuses continue down the same schedule/latest-run ladder. Missing or unrecognized status is unavailable information, not proof of a closed run. Retain actual schedule cadence/owner fields. The bare rung already propagates every RPCError except NOT_FOUND; schedule enumeration currently catches all RPCError as unsupported, so exercise those actual rungs too. Limit supported fallback to the meaningful NOT_FOUND/UNIMPLEMENTED cases and preserve namespace/access/transport failures rather than fabricating an empty floor. Use owned fake clients and exact lookup counters; never signal, alter or create a live schedule.
 
 **Writes**:
 - `factory/roadmap/discovery.py`

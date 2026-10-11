@@ -22,9 +22,9 @@ As an Operator, I can trust this boundary's result while its meaningful refusals
 
 **Acceptance Scenarios**:
 
-1. **Given** the declared gateway_split input/control, **When** environment and declared gateway URLs differ as in the reproduction, **Then** administration and every completion use the same effective environment-first endpoint.
-2. **Given** the declared gateway_split input/control, **When** no environment override exists, **Then** both operations use the declared endpoint while missing or unusable configuration retains an attributable failure.
-3. **Given** the declared gateway_split input/control, **When** multiple aliases, **Then** completion failures and key teardown are exercised through owned transports, every alias and cleanup belongs to that same resolved endpoint without changing model routing or leaking credentials.
+1. **Given** distinct declared and environment gateway URLs in an owned environment, **When** the actual probe issues keys and completions, **Then** administration and every completion use the same effective environment-first endpoint and corresponding credential context.
+2. **Given** no environment override or missing/unusable gateway configuration, **When** the real probe resolves its gateway, **Then** the declared endpoint is used when valid and unavailable configuration retains an attributable failure.
+3. **Given** multiple aliases and owned completion/teardown failures, **When** the complete probe runs through the real resolver and injected transports, **Then** every alias and key teardown stays on the same resolved endpoint without changing model routing, leaking credentials or globally mutating configuration.
 
 ## Functional Requirements
 

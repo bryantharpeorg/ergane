@@ -2,7 +2,7 @@
 
 ## Reviewed source
 
-Reviewed source: b2d5368624ed8cd782a2c34bff564e34f760f4de. Recheck the actual assignment base. Counterexample: size_refusal_provenance.
+Reviewed source: 3afee29924c66536a6a03882064b726ad2e0a1c6. Recheck the actual assignment base. Counterexample: size_refusal_provenance.
 
 - `factory/verify/diffcheck.py:343` — `diff_size_refusal`
 - `factory/verify/diffbounds.py:183` — `size_refusal`
@@ -10,9 +10,12 @@ Reviewed source: b2d5368624ed8cd782a2c34bff564e34f760f4de. Recheck the actual as
 - `factory/verify/store.py:1230` — `_size_refusal_to_dict`
 - `factory/verify/store.py:1244` — `_size_refusal_from_dict`
 
+- `factory/workgraph/worktree.py:1577` — `diff` (actual integration/reuse boundary).
+- `factory/cli/nouns/build.py:1574` — `attempts_command` (actual integration/reuse boundary).
+
 ## US1 design
 
-Bind provenance where the production diff actually resolves its base. Do not record an unresolved label as an immutable revision. Trace saved and displayed evidence. Keep old records explicitly unknown; extend typed boundary declarations without coercing missing facts. The private limit1 reproduction is diagnostic only.
+Resolve the measured Git base once and pass that immutable revision into the actual diff read; do not measure with a symbolic label and resolve it afterward. The existing diff reader defaults an omitted base to HEAD. Carry the real revision through DiffSizeRefusal, size/refusal serialization, exported verification evidence and the actual build-attempt human diagnostics. A missing historical field decodes explicitly unknown, never guessed from today's checkout. Cover actual distinct same-tree commits, symbolic/default base, ref movement between resolution and diff, old payload/store records and unknown provenance. Keep strict complete-review bytes and the ordinary98304 threshold unchanged; limit1 is solely the private diagnostic fixture. A short CLI rendering must not lose provenance just because abridgement reporting is a separate diagnostic. Reuse the existing Git/diff interfaces by passing the resolved SHA; a new worktree-module write requires refinement.
 
 **Writes**:
 - `factory/verify/diffcheck.py`

@@ -22,9 +22,9 @@ As an Operator, I can trust this boundary's result while its meaningful refusals
 
 **Acceptance Scenarios**:
 
-1. **Given** the declared terminal_required_check input/control, **When** the actual required test context concludes CANCELLED or TIMED_OUT, **Then** the parsed snapshot and classifier retain terminal non-success promptly instead of waiting until a stall timer.
-2. **Given** the declared terminal_required_check input/control, **When** ordinary FAILURE, **Then** in-progress, successful, absent or deliberately unneeded checks are observed, prior meaningful outcomes remain and no skipped mandatory gate is accepted.
-3. **Given** the declared terminal_required_check input/control, **When** terminal execution failure reaches rejection classification and evidence, **Then** the cause is preserved without automatically blaming story code, accepting the change or requeuing unchanged work; old typed records still decode and replay meaningfully.
+1. **Given** the actual required test context with CANCELLED or TIMED_OUT conclusion in owned forge observations, **When** the production parser, classifier and landing poller process that observation, **Then** terminal non-success and its exact context/conclusion are retained promptly before the stall timer.
+2. **Given** ordinary FAILURE, mixed assertion/execution failures, pending, success, absent and deliberately unneeded check controls, **When** the same boundary classifies and records them, **Then** meaningful prior outcomes and real assertion failures remain visible, and no skipped mandatory gate is accepted.
+3. **Given** a terminal required-check execution failure plus legacy typed/history controls, **When** the actual workflow landing consumer handles rejection and evidence, **Then** the execution cause is retained without automatically blaming story code, accepting the change or requeuing unchanged work, while old records decode and replay meaningfully.
 
 ## Functional Requirements
 

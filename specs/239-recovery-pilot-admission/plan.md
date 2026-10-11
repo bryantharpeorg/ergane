@@ -113,3 +113,21 @@ Independently re-read packet/events/observed/inventory through the actual librar
 - **A full source hash is not every Git identity**: preserve actual native metadata and prove legitimate protected checkout provenance rather than overwriting heads or accepting unrelated history.
 - **An archive survives a canceled attempt**: preserved factory-produced code may be reused with explicit provenance; old builder results never establish new-source acceptance.
 - **Sealed archives preserve judge history**: the separate open evaluation-ID finding remains recorded; this slice does not change live judge persistence, worker code or old archives. Export each accepted actual subject before any later dispatch can reuse a legacy scoring key.
+
+
+## Diagnosed retry02: inherited identities and ordinary capacity
+
+The second US2 attempt is terminal KILLED and unverified. Its actual factory-produced source is preserved at archive/factory/239-recovery-pilot-admission/us2/98de1e65c7ae, commit98de1e65c7aeeaf28647b0dc87a3e3827bee093a, with matching pre-stop files/modes. Reuse that actual current source and its provenance rather than restarting from the earlier79c archive. Partial raw results are retained externally and confer no builder, serial, native/Kimi, delivery or pilot credit.
+
+The finalized candidate collected8623 IDs with zero deselection but replaced four required inherited IDs by shorter parameter IDs. This is an inventory-identity refusal, not proof that the underlying assertions failed. Before expensive full gates, compare the actual complete collection against the sealed inherited8609-ID inventory and independently require every inherited ID, including:
+
+- `tests/test_239_serial_comparison.py::test_both_profiles_retain_complete_contracts_and_exact_checkouts[parallel-path1]`
+- `tests/test_239_serial_comparison.py::test_both_profiles_retain_complete_contracts_and_exact_checkouts[serial-path0]`
+- `tests/test_239_serial_comparison.py::test_rendered_boundaries_refuse_missing_failed_cancelled_and_skipped[parallel-path1]`
+- `tests/test_239_serial_comparison.py::test_rendered_boundaries_refuse_missing_failed_cancelled_and_skipped[serial-path0]`
+
+Restore those exact inherited parameter identities while preserving every original assertion and necessary new test. The failed attempt's replacement short IDs are not additional inherited requirements: do not manufacture8627 as a required count or preserve both old and replacement names just to inflate coverage. Retain a factual original/missing/added inventory comparison and fail before full builder launch if any inherited ID remains absent. A count alone proves nothing about membership.
+
+The archived candidate's actual source-only output check against3afee29924c66536a6a03882064b726ad2e0a1c6 measured96243 bytes under the ordinary98304 limit, with2061 bytes of source-only headroom. That PASS does not prove assembled diff-plus-gate capacity or full ordinary message completeness. Remeasure the finalized actual candidate against its fresh genuine planning base before full gates and return; retain actual combined diff/gate sizing and full ordinary messages without omission or a new ceiling/grant. Reduce avoidable duplication if needed without removing assertions, weakening identity/refusal/legacy controls or obscuring implementation. If a coherent correction cannot fit the unchanged ordinary contract, reopen refinement before an expensive run.
+
+All pilot planning in this revision precedes fresh qualification because source_identity binds every tracked/nonignored file and mode, including authored trios. The next run needs a fresh immutable projection; never overwrite sealed revision7 or reuse source-bound qualification across an unrelated planning landing. US1 remains genuinely accepted and structurally subtracted. Preserve builder -> prebound full local serial -> independent native/Kimi -> protected delivery -> actual current-subject admission -> hosted qualification order, all raw evidence, finite watchdogs, costs and unknowns.

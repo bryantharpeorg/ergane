@@ -2,14 +2,18 @@
 
 ## Reviewed source
 
-Reviewed source: b2d5368624ed8cd782a2c34bff564e34f760f4de. Recheck the actual assignment base. Counterexample: status_read_bound.
+Reviewed source: 3afee29924c66536a6a03882064b726ad2e0a1c6. Recheck the actual assignment base. Counterexample: status_read_bound.
 
 - `factory/workgraph/cli.py:810` — `_query_status`
 - `factory/cli/nouns/build.py:1409` — `_query_status`
 
+- `factory/cli/nouns/build.py:1409` — `_query_status` (actual integration/reuse boundary).
+- `factory/cli/nouns/build.py:445` — `_live_spend` (actual integration/reuse boundary).
+- `factory/workgraph/cli.py:810` — `_query_status` (actual integration/reuse boundary).
+
 ## US1 design
 
-Bound the current CLI and retained workgraph CLI using existing asyncio/Temporal timeout facilities. Keep JSON compatibility and error taxonomy. A tiny shared helper is allowed only if required to keep both boundaries consistent; declare it before use. The reproduction proves missing application containment, not a measured infinite real SDK wait.
+Cover both the current factory.cli.nouns.build status path and retained factory.workgraph.cli path. Bound connect, query and describe explicitly at the application boundary, including the additional describe inside optional live-spend acquisition. Declare finite deadlines and ensure nested optional reads cannot make the total unbounded. Preserve each surface's existing transport exit and supported query-refusal/degraded JSON and human contracts. Own fake awaitables and assert their cancellation/finally cleanup, including outer cancellation. Tests may use an injected short deadline through a declared local seam; do not wait for a long real outage or claim a measured infinite real-SDK hang. Unknown spend stays unavailable. Keep the bounded helper inside the declared existing modules; any new helper file requires refinement.
 
 **Writes**:
 - `factory/workgraph/cli.py`

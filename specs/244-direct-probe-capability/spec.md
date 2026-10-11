@@ -22,9 +22,9 @@ As an Operator, I can trust this boundary's result while its meaningful refusals
 
 **Acceptance Scenarios**:
 
-1. **Given** the declared direct_probe input/control, **When** the parser accepts the reproduced direct configuration without a gateway, **Then** the probe returns an explicit attributable direct-mode verification capability finding rather than asserting a gateway exists.
-2. **Given** the declared direct_probe input/control, **When** the public verify driver evaluates that finding, **Then** it reports that gateway key-management verification is unavailable for direct mode and does not invent a successful gateway capability or issue a gateway request.
-3. **Given** the declared direct_probe input/control, **When** ordinary supported gateway configuration, **Then** missing credentials and provider failures execute, their prior meaningful verification and cleanup contracts remain intact.
+1. **Given** the parser-accepted direct configuration with no gateway, **When** the actual LLM probe gathers verification facts, **Then** it returns an explicit attributable direct-mode capability finding rather than asserting a gateway exists.
+2. **Given** that direct-mode finding, **When** the actual public verify driver renders and evaluates it, **Then** gateway key-management verification is reported unavailable, with no successful gateway claim and no gateway or direct-provider request.
+3. **Given** ordinary supported gateway, missing-credential and provider-failure fixtures, **When** the same probe and public driver execute, **Then** their meaningful verification, failure and key-cleanup contracts remain intact.
 
 ## Functional Requirements
 

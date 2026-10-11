@@ -2,13 +2,16 @@
 
 ## Reviewed source
 
-Reviewed source: b2d5368624ed8cd782a2c34bff564e34f760f4de. Recheck the actual assignment base. Counterexample: gateway_diagnostic.
+Reviewed source: 3afee29924c66536a6a03882064b726ad2e0a1c6. Recheck the actual assignment base. Counterexample: gateway_diagnostic.
 
 - `factory/controlplane/verify.py:422` — `LLMProbe`
 
+- `factory/controlplane/verify.py:168` — `_llm_client_factory` (actual integration/reuse boundary).
+- `factory/usage/litellm_client.py:108` — `LiteLLMClient` (actual integration/reuse boundary).
+
 ## US1 design
 
-Retain a bounded sanitized body through the current failure surface, reusing existing redaction where suitable. Preserve status and key cleanup. Tests use MockTransport; no live model call is needed.
+Exercise LLMProbe.gather and its actual failure finding through httpx.MockTransport, retaining the approved HTTP503/body counterexample. Preserve the status and failed outcome while adding a bounded sanitized upstream explanation. Redact synthetic master/scoped credentials from body, exception text and URL-bearing diagnostics before rendering; preserve independent useful nonsecret text. Cover malformed JSON, HTML/nontext and oversized responses without an unbounded diagnostic. Keep success, timeout, empty/unusable completion and per-alias behavior meaningful. Exercise the issued key's existing revoke/close lifecycle on success and failure. Reuse suitable current redaction behavior; do not introduce a new provider integration or change gateway resolution as part of this fix.
 
 **Writes**:
 - `factory/controlplane/verify.py`

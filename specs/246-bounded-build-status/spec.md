@@ -22,9 +22,9 @@ As an Operator, I can trust this boundary's result while its meaningful refusals
 
 **Acceptance Scenarios**:
 
-1. **Given** the declared status_read_bound input/control, **When** an owned fake connection, **Then** query or describe never completes, each supported build-status surface terminates within its declared application-level deadline and reports the failed read with the existing transport exit contract.
-2. **Given** the declared status_read_bound input/control, **When** the workflow answers successfully or refuses its query under the existing supported contract, **Then** JSON and human facts and existing degraded-query semantics remain truthful.
-3. **Given** the declared status_read_bound input/control, **When** optional live-spend reads stall or cancellation occurs, **Then** total status waiting stays bounded, cancellation releases owned pending operations and unavailable optional figures are not invented.
+1. **Given** owned connect, query and describe operations that separately never finish, **When** each supported build-status surface executes, **Then** it terminates within a declared finite application deadline and names the failed read using its existing transport exit contract.
+2. **Given** successful workflow responses and the existing supported query-refusal contract, **When** the same JSON and human status paths run, **Then** facts and degraded-query behavior remain truthful and compatible.
+3. **Given** an owned optional live-spend read that stalls or an outer cancellation, **When** the status operation finishes or is canceled, **Then** total waiting stays bounded, owned pending operations are released, and optional unavailable figures stay unavailable.
 
 ## Functional Requirements
 
