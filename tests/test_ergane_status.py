@@ -1782,7 +1782,9 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         "_connect": set(),
         "_run_preflight": set(),
         "_live_spend": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",), ("Exception",)},
-        "_query_status": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
+        # Completed status also reads the exact run result; a failed completion
+        # is unavailable result evidence, with query/transport guards retained.
+        "_query_status": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",), ("WorkflowFailureError",)},
         # 127-US3: `why` reads the same `epic_status` query, under the same
         # pair of guards — a refused query is a degraded reading, a transport
         # failure with NOT_FOUND is the refusal US5 will split in two.
