@@ -22,9 +22,9 @@ As an Operator, I can trust this boundary's result while its meaningful refusals
 
 **Acceptance Scenarios**:
 
-1. **Given** the declared scaffold_mention input/control, **When** the actual generated scaffold retains unresolved mandatory blanks, **Then** validation still names and refuses every real blank with its document and line.
-2. **Given** the declared scaffold_mention input/control, **When** a complete trio documents or quotes the marker without declaring a blank, **Then** the scanner and actual validator do not report that documentation as unfinished work.
-3. **Given** the declared scaffold_mention input/control, **When** worked, **Then** partial and skeletal generator output plus clean text, prose and quoted/code examples are exercised, every true blank remains detectable and existing scaffold structure and coverage controls remain meaningful.
+1. **Given** the actual generated worked/partial/skeletal trio with unresolved mandatory blanks, **When** the scanner, validation library and real derive command inspect it, **Then** each real blank retains its document and line in validation's informational channel and derive refuses until the blanks are resolved; sentinel information alone does not become a new validation refusal.
+2. **Given** an otherwise complete trio that documents the marker constructed from `"ERGANE-" + "TODO" + ":"` in prose, inline quotes or a closed fenced example, **When** the same scanner, validator and derive command run, **Then** those mentions produce no unfinished-blank information or sentinel-based derive refusal.
+3. **Given** current generated mandatory-blank syntax alongside clean text, documentation examples and demonstration output, **When** owned fixtures exercise all three authored documents, **Then** every actual blank remains detectable, examples cannot suppress later real blanks, clean/demo output remains accepted and existing structure, scenario-coverage and derive controls remain meaningful.
 
 ## Functional Requirements
 

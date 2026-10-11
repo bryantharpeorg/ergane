@@ -2,14 +2,17 @@
 
 ## Reviewed source
 
-Reviewed source: b2d5368624ed8cd782a2c34bff564e34f760f4de. Recheck the actual assignment base. Counterexample: gateway_split.
+Reviewed source: 3afee29924c66536a6a03882064b726ad2e0a1c6. Recheck the actual assignment base. Counterexample: gateway_split.
 
 - `factory/controlplane/verify.py:168` — `_llm_client_factory`
 - `factory/controlplane/verify.py:422` — `LLMProbe`
 
+- `factory/usage/litellm_client.py:108` — `LiteLLMClient` (actual integration/reuse boundary).
+- `factory/controlplane/resolve.py:137` — `resolve_llm_gateway` (actual integration/reuse boundary).
+
 ## US1 design
 
-Resolve the endpoint once for the complete probe, including constrained key teardown. Preserve the established environment-first contract. Do not force configuration over environment or globally mutate process configuration.
+Resolve the effective gateway endpoint and matching credential context once for the complete LLM probe. The real LiteLLMClient.from_env is environment-first, while the existing fallback completion transport uses the declared URL; fixing only a fake admin client will miss the defect. Carry the resolved context through issue/info/spend/completion/revoke and close, across every alias and success/failure path. Use the real resolver with owned environment/config and MockTransport fixtures to assert actual request destinations, including teardown. Preserve absent-environment declared fallback, configuration failures, model aliases and credential redaction. Do not force config over environment or mutate global process configuration to make two reads agree.
 
 **Writes**:
 - `factory/controlplane/verify.py`

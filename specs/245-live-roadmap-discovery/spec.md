@@ -22,9 +22,9 @@ As an Operator, I can trust this boundary's result while its meaningful refusals
 
 **Acceptance Scenarios**:
 
-1. **Given** the declared closed_bare_roadmap input/control, **When** the bare roadmap is completed and an owning schedule exists, **Then** discovery continues to that schedule and reports its actual owner and state.
-2. **Given** the declared closed_bare_roadmap input/control, **When** the bare roadmap is running or a current schedule/run is absent, **Then** running bare priority and existing deterministic fallback/absence semantics remain correct.
-3. **Given** the declared closed_bare_roadmap input/control, **When** namespace, **Then** authorization and transport failures occur, they remain failures where required and are not fabricated as absence; supported not-found or unimplemented fallback remains explicit.
+1. **Given** a COMPLETED bare roadmap and an owning schedule in an owned fake Temporal client, **When** the actual discovery ladder resolves dispatch ownership, **Then** it continues past the closed bare run and reports the real schedule owner and state.
+2. **Given** a RUNNING bare workflow, other known closed statuses, and absent schedule/run controls, **When** the same discovery boundary executes, **Then** running bare priority and deterministic fallback/absence semantics remain correct without treating an unknown status as proven closed.
+3. **Given** owned NOT_FOUND, UNIMPLEMENTED, authorization, namespace and transport responses at their actual discovery rungs, **When** discovery handles each response, **Then** only the supported not-found or unimplemented fallbacks produce absence and genuine access/transport failures remain attributable failures.
 
 ## Functional Requirements
 

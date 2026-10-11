@@ -22,9 +22,9 @@ As an Operator, I can trust this boundary's result while its meaningful refusals
 
 **Acceptance Scenarios**:
 
-1. **Given** the declared unclosed_frontmatter input/control, **When** a spec starts a frontmatter fence without closing it, **Then** the actual frontmatter validation layer gives an attributable refusal instead of silently reporting no frontmatter problem.
-2. **Given** the declared unclosed_frontmatter input/control, **When** frontmatter is legitimately absent or correctly closed, **Then** existing accepted cases and subsequent layer checks remain intact.
-3. **Given** the declared unclosed_frontmatter input/control, **When** the roadmap reads malformed or absent frontmatter and the full validator reads bounded complete fixtures, **Then** conservative Draft behavior remains and only actually executed layers receive credit.
+1. **Given** a spec beginning with a frontmatter fence that has no closing fence, **When** the actual frontmatter validation layer reads it, **Then** it gives an attributable malformed-header refusal rather than silently reporting no frontmatter problem.
+2. **Given** legitimately absent or correctly closed frontmatter in complete owned trios, **When** the actual validator executes, **Then** existing accepted cases and subsequent layer checks remain intact.
+3. **Given** malformed and absent frontmatter read by the roadmap alongside bounded complete validator fixtures, **When** the real readers execute, **Then** conservative Draft fallback remains and only actually executed validation layers receive credit.
 
 ## Functional Requirements
 

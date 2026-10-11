@@ -22,9 +22,9 @@ As an Operator, I can trust this boundary's result while its meaningful refusals
 
 **Acceptance Scenarios**:
 
-1. **Given** the declared gateway_diagnostic input/control, **When** a mocked completion returns the reproduced HTTP503 body, **Then** the actual probe retains its meaningful bounded cause and failed outcome.
-2. **Given** the declared gateway_diagnostic input/control, **When** upstream bodies contain synthetic credentials, **Then** large text, malformed JSON, HTML or non-text bytes, diagnostics remain bounded and sanitized without exposing credentials or replacing failure with success.
-3. **Given** the declared gateway_diagnostic input/control, **When** successful completion, **Then** key lifecycle and absent response/transport failure controls execute, prior success semantics, key teardown and explicit unavailable cause remain intact.
+1. **Given** an owned gateway transport returning HTTP503 with a useful synthetic error body, **When** the actual LLM probe evaluates its completion failure, **Then** the finding stays failed and retains HTTP status and a bounded redacted upstream cause.
+2. **Given** synthetic credentials embedded in large, malformed, HTML or ordinary error responses, **When** the real failure formatter renders them, **Then** credential values stay absent, diagnostics remain bounded, and success, timeout and unusable-response controls retain their meaningful results.
+3. **Given** owned key-management and completion transports, **When** completion succeeds or fails after a key was issued, **Then** the existing teardown and per-alias attribution remain intact without a live provider call.
 
 ## Functional Requirements
 

@@ -22,9 +22,9 @@ As an Operator, I can trust this boundary's result while its meaningful refusals
 
 **Acceptance Scenarios**:
 
-1. **Given** the declared size_refusal_provenance input/control, **When** two actual distinct immutable Git bases have the same tree and produce the reproduced same size refusal, **Then** each refusal identifies the actual base used by the production diff reader.
-2. **Given** the declared size_refusal_provenance input/control, **When** a symbolic or omitted base is resolved or historical provenance is absent, **Then** the result retains the real immutable measured identity or an explicit unavailable value rather than guessing a revision.
-3. **Given** the declared size_refusal_provenance input/control, **When** refusal evidence is rendered, **Then** persisted, exported and decoded from old/new records, base provenance survives while byte measurement, ordinary98304 refusal, complete independent review and legacy unknown readings remain correct.
+1. **Given** two distinct immutable Git base commits with the same tree in an owned repository, **When** the production diff reader measures the reproduced equal size refusals, **Then** each refusal records the actual immutable base used for that measurement.
+2. **Given** symbolic or omitted bases, a ref that can move, and historical records without base provenance, **When** the measurement and legacy decode boundaries execute, **Then** the diff and recorded identity use the same resolved revision and legacy unavailable provenance stays explicitly unknown.
+3. **Given** new and legacy refusal evidence, **When** the actual persistence, export and human-rendering paths execute, **Then** base provenance survives where known while exact bytes, the ordinary98304 limit, complete independent review and legacy unknown readings remain correct.
 
 ## Functional Requirements
 
