@@ -1467,8 +1467,9 @@ async def _query_status(epic_id: str, *, as_json: bool) -> int:
             handle = client.get_workflow_handle(workflow_id(epic_id), run_id=run_id)
             try:
                 result = await handle.result(follow_runs=False)
-                document = _completion_document(result, epic_id=epic_id, run_id=run_id)
-            except (WorkflowFailureError, ValueError, TypeError, *QUERY_REFUSED) as error:
+            except WorkflowFailureError as error:
+                completion_refusal = f"completion result unavailable: {error}"
+            except QUERY_REFUSED as error:
                 completion_refusal = f"completion result unavailable: {error}"
             except TRANSPORT_FAILED as error:
                 if error.status is not RPCStatusCode.NOT_FOUND:
@@ -1477,6 +1478,11 @@ async def _query_status(epic_id: str, *, as_json: bool) -> int:
                         f"cannot read epic '{epic_id}': {error}", EXIT_TRANSPORT
                     ) from error
                 completion_refusal = f"completion result unavailable: {error}"
+            else:
+                try:
+                    document = _completion_document(result, epic_id=epic_id, run_id=run_id)
+                except (ValueError, TypeError) as error:
+                    completion_refusal = f"completion result unavailable: {error}"
         else:
             completion_refusal = "completion result unavailable: exact described execution identity missing or foreign"
 
