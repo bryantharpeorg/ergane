@@ -1,5 +1,6 @@
 from __future__ import annotations
 import argparse
+import copy
 import difflib
 import hashlib
 import json
@@ -20,14 +21,19 @@ AGGREGATE_SCHEMA = 'ergane.ci-evidence.221-aggregate/1'
 FALLBACK_SCHEMA = 'ergane.ci-evidence.221-full-fallback/1'
 BINDING_SCHEMA = 'ergane.ci-evidence.activation-binding/1'
 ARTIFACT_SCHEMA = 'ergane.ci-evidence.activation-artifact-manifest/1'
+COMPARISON_REVIEW_SCHEMA = 'ergane.ci-evidence.pilot-comparison-review/1'
+PROSPECTIVE_RECEIPT_SCHEMA = 'ergane.ci-evidence.prospective-pilot-receipt/1'
+SERIAL_TEMPLATE_SCHEMA = 'ergane.ci-evidence.pilot-serial-template/1'
 WORKFLOW_PATH = Path('.github/workflows/test.yml')
 TEMPLATE_PATH = Path('docs/ci/activation-template.yml')
+SERIAL_TEMPLATE_PATH = Path('docs/ci/pilot-serial-template.yml')
 POLICY_DOCUMENT_PATH = Path('docs/ci/activation-policy.md')
 POLICY_OWNER_PATHS = (Path('tests/test_185_required_ci_headroom.py'), Path('tests/test_229_planning_only_ci.py'), Path('tests/test_220_shadow_workflow.py'), Path('tests/test_230_required_ci_evidence.py'))
 POLICY_OWNERS = {Path('tests/test_185_required_ci_headroom.py'): ['def _protected_workflow_surface(workflow: dict[str, Any]) -> None:'], Path('tests/test_229_planning_only_ci.py'): ['def test_required_sources_one_always_existent_route_command(tmp_path: Path) -> None:'], Path('tests/test_220_shadow_workflow.py'): ['def _required_job(workflow: dict[str, Any]) -> dict[str, Any]:', 'def _shadow_policy(workflow: dict[str, Any]) -> None:'], Path('tests/test_230_required_ci_evidence.py'): ['def _required_surface(workflow: dict[str, Any]) -> None:']}
 UPLOAD_SHA = 'ea165f8d65b6e75b540449e92b4886f43607fa02'
 DOWNLOAD_SHA = 'd3f86a106a0bac45b974a628896c90dbdf5c8093'
 CHECKOUT_SHA = 'b3ca2f5e1b5f1e77b2b0fa2c26a6d7c3b4a3a25b'
+COMPARISON_TEMPLATE_PATHS = {'serial': SERIAL_TEMPLATE_PATH, 'parallel': TEMPLATE_PATH}
 
 class ActivationError(Exception):
     pass
@@ -166,6 +172,334 @@ def prepare(repo_root: Path, correctness_path: Path, output_dir: Path) -> Path:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(value)
     _write_json(output_dir / 'review-packet.json', manifest)
+    return output_dir
+
+
+def _load_workflow_document(value: bytes, description: str) -> dict[str, Any]:
+    import yaml
+
+    try:
+        document = yaml.safe_load(value)
+    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        raise ActivationError(f'cannot read {description}') from error
+    if not isinstance(document, dict):
+        raise ActivationError(f'{description} is not a mapping')
+    return document
+
+
+def _load_workflow(path: Path) -> dict[str, Any]:
+    try:
+        value = path.read_bytes()
+    except OSError as error:
+        raise ActivationError(f'cannot read workflow {path}') from error
+    return _load_workflow_document(value, f'workflow {path}')
+
+
+def render_comparison_profile(
+    profile: str, source_bytes: bytes, descriptor_bytes: bytes
+) -> bytes:
+    if profile == 'parallel':
+        return source_bytes
+    if profile != 'serial':
+        raise ActivationError(f'foreign profile {profile!r}')
+    descriptor = _load_workflow_document(descriptor_bytes, 'serial template descriptor')
+    expected = [
+        {'old': '# verification-contract: full-parallel-237',
+         'new': '# verification-contract: full-serial-239', 'count': 1},
+        {'old': 'max-parallel: 8', 'new': 'max-parallel: 1', 'count': 2},
+    ]
+    if descriptor != {'schema': SERIAL_TEMPLATE_SCHEMA, 'source': TEMPLATE_PATH.as_posix(),
+                      'replacements': expected}:
+        raise ActivationError('serial template descriptor is foreign')
+    rendered = source_bytes
+    for replacement in expected:
+        old = replacement['old'].encode()
+        if rendered.count(old) != replacement['count']:
+            raise ActivationError('serial template source no longer matches the reviewed profile')
+        rendered = rendered.replace(old, replacement['new'].encode())
+    return rendered
+
+
+def comparison_profile_bytes(repo_root: Path, profile: str) -> bytes:
+    source_bytes = (repo_root / TEMPLATE_PATH).read_bytes()
+    descriptor_bytes = (repo_root / SERIAL_TEMPLATE_PATH).read_bytes() if profile == 'serial' else b''
+    return render_comparison_profile(profile, source_bytes, descriptor_bytes)
+
+
+def _validate_profile_common(workflow: dict[str, Any]) -> None:
+    if set(workflow) != {'name', 'on', 'permissions', 'jobs'}:
+        raise ActivationError('profile workflow surface is foreign')
+    if workflow['name'] != 'test':
+        raise ActivationError('profile does not retain the sole test required context')
+    jobs = workflow['jobs']
+    if set(jobs) != {'route', 'test', 'collect', 'worker', 'full'}:
+        raise ActivationError('profile job inventory is incomplete')
+    events = workflow.get('on', workflow.get(True))
+    if events != {
+        'pull_request': None,
+        'merge_group': None,
+        'push': {'branches': ['ergane-buildout', 'main']},
+    }:
+        raise ActivationError('profile changes a protected boundary')
+    if 'concurrency' in workflow:
+        raise ActivationError('profile can cancel a required native run')
+    required = jobs['test']
+    if required['if'] != 'always()':
+        raise ActivationError('required context is not always evaluated')
+    if required['needs'] != ['route', 'collect', 'worker', 'full']:
+        raise ActivationError('required context omits a dependency')
+    preflight = _step_run(required, 'preflight')
+    for name in ('route', 'collect', 'worker', 'full'):
+        marker = '${{ needs.' + name + '.result }}'
+        if marker not in preflight:
+            raise ActivationError(f'required context omits {name} outcome')
+    if 'prepare_activation dependencies' not in preflight:
+        raise ActivationError('required context bypasses the dependency boundary')
+    for name, job in jobs.items():
+        if not isinstance(job, dict) or not isinstance(job.get('steps'), list):
+            raise ActivationError(f'{name} job has no bounded step inventory')
+        if job.get('continue-on-error', False):
+            raise ActivationError(f'{name} job can be ignored')
+        if not isinstance(job.get('timeout-minutes'), int) or job['timeout-minutes'] > 60:
+            raise ActivationError(f'{name} job changes the finite watchdog')
+        for step in job['steps']:
+            if not isinstance(step, dict) or step.get('continue-on-error', False):
+                raise ActivationError(f'{name} contains an ignorable step')
+            if step.get('uses') == f'actions/upload-artifact@{UPLOAD_SHA}':
+                if step.get('with', {}).get('if-no-files-found') != 'error':
+                    raise ActivationError(f'{name} can omit raw evidence')
+                if name in ('route', 'worker', 'full') and step.get('if') != 'always()':
+                    raise ActivationError(f'{name} does not always upload raw evidence')
+            if name != 'route' and step.get('id') == 'checkout':
+                with_value = step.get('with')
+                if with_value != {
+                    'ref': '${{ github.sha }}',
+                    'fetch-depth': 0,
+                }:
+                    raise ActivationError(f'{name} does not use the exact checkout')
+    worker_test = _step_run(jobs['worker'], 'test')
+    full_test = _step_run(jobs['full'], 'test')
+    if worker_test != full_test:
+        raise ActivationError('selected and complete routes execute different work')
+    if '--profile hosted-8' not in worker_test or '--timeout-seconds 2400' not in worker_test:
+        raise ActivationError('profile changes the shared execution identity')
+    if '--checkout-sha "${{ steps.checkout.outputs.commit }}"' not in worker_test:
+        raise ActivationError('worker does not bind its exact checkout')
+    if 'parallel_gate --repo' in worker_test or 'pytest -q' in worker_test:
+        raise ActivationError('profile replaces the complete raw worker boundary')
+    for name in ('worker', 'full'):
+        strategy = jobs[name].get('strategy')
+        if not isinstance(strategy, dict) or strategy.get('fail-fast') is not False:
+            raise ActivationError(f'{name} can cancel sibling work')
+        if strategy.get('matrix') != {
+            'partition': '${{ fromJSON(needs.collect.outputs.matrix) }}'
+        }:
+            raise ActivationError(f'{name} bypasses the collected inventory')
+        upload = _step(jobs[name], 'upload')
+        if upload.get('if') != 'always()':
+            raise ActivationError(f'{name} does not preserve raw failure outcomes')
+        if upload.get('with', {}).get('if-no-files-found') != 'error':
+            raise ActivationError(f'{name} can omit raw outcomes')
+    if jobs['full']['if'] != (
+        "always() && needs.route.result == 'success' && "
+        "needs.collect.result == 'success' && (github.event_name == 'push' || "
+        "needs.route.outputs.route == 'full_pytest')"
+    ):
+        raise ActivationError('protected pushes do not retain the complete suite')
+    if jobs['worker']['if'] != (
+        "github.event_name != 'push' && needs.route.outputs.route == 'active'"
+    ):
+        raise ActivationError('PR/native scheduling boundary is foreign')
+    if '--profile hosted-8' not in _step_run(jobs['collect'], 'plan'):
+        raise ActivationError('selected route changes the execution profile')
+    if '--profile hosted-8' not in _step_run(jobs['collect'], 'full-plan'):
+        raise ActivationError('complete route changes the execution profile')
+    if '--workers 8 --profile hosted-8' not in _step_run(required, 'aggregate'):
+        raise ActivationError('aggregate changes the raw evidence contract')
+    for name in ('collect', 'worker', 'full', 'test'):
+        setup = [step for step in jobs[name]['steps'] if step.get('run') == 'uv sync --locked']
+        if not setup:
+            raise ActivationError(f'{name} does not use the exact locked toolchain')
+
+
+def _step(job: dict[str, Any], name: str) -> dict[str, Any]:
+    try:
+        return next(step for step in job['steps'] if step.get('id') == name)
+    except StopIteration as error:
+        raise ActivationError(f'missing required step {name}') from error
+
+
+def _step_run(job: dict[str, Any], name: str) -> str:
+    step = _step(job, name)
+    if not isinstance(step.get('run'), str) or not step['run']:
+        raise ActivationError(f'step {name} has no command')
+    return step['run']
+
+
+def validate_comparison_document(workflow: dict[str, Any], profile: str) -> dict[str, Any]:
+    expected_parallel = {'serial': 1, 'parallel': 8}.get(profile)
+    if expected_parallel is None:
+        raise ActivationError(f'foreign profile {profile!r}')
+    _validate_profile_common(workflow)
+    for name in ('worker', 'full'):
+        actual = workflow['jobs'][name]['strategy'].get('max-parallel')
+        if type(actual) is not int or actual != expected_parallel:
+            raise ActivationError(
+                f'{profile} profile changes unsafe fanout: expected {expected_parallel}, got {actual!r}'
+            )
+    return {'name': profile, 'max_parallel': expected_parallel}
+
+
+def validate_comparison_templates(repo_root: Path) -> dict[str, dict[str, Any]]:
+    repo_root = Path(repo_root).resolve()
+    documents = {}
+    result = {}
+    for profile, relative in COMPARISON_TEMPLATE_PATHS.items():
+        template_bytes = comparison_profile_bytes(repo_root, profile)
+        document = _load_workflow_document(template_bytes, f'{profile} workflow template')
+        documents[profile] = document
+        result[profile] = {
+            **validate_comparison_document(document, profile),
+            'template': {'path': relative.as_posix(), 'sha256': _sha256_bytes(template_bytes)},
+        }
+    serial = copy.deepcopy(documents['serial'])
+    for name in ('worker', 'full'):
+        serial['jobs'][name]['strategy']['max-parallel'] = 8
+    if serial != documents['parallel']:
+        raise ActivationError('serial profile changes more than hosted scheduling')
+    live = _load_workflow(repo_root / WORKFLOW_PATH)
+    validate_comparison_document(live, 'parallel')
+    if (repo_root / WORKFLOW_PATH).read_bytes() != (repo_root / TEMPLATE_PATH).read_bytes():
+        raise ActivationError('live parallel workflow bytes drifted from the reviewed profile')
+    if live != documents['parallel']:
+        raise ActivationError('live parallel workflow drifted from the reviewed profile')
+    return result
+
+
+def _commit_exists(repo_root: Path, commit: str) -> bool:
+    process = subprocess.run(
+        ['git', '-C', str(repo_root), 'cat-file', '-e', commit + '^{commit}'],
+        capture_output=True,
+    )
+    return process.returncode == 0
+
+
+def _commit_is_ancestor(repo_root: Path, ancestor: str, descendant: str) -> bool:
+    process = subprocess.run(
+        ['git', '-C', str(repo_root), 'merge-base', '--is-ancestor', ancestor, descendant],
+        capture_output=True,
+    )
+    return process.returncode == 0
+
+
+def prepare_comparison(
+    repo_root: Path,
+    correctness_path: Path,
+    receipt_path: Path,
+    source_commit: str,
+    output_dir: Path,
+) -> Path:
+    """Generate inert, exact, prospective-cohort-bound comparison material."""
+    repo_root = repo_root.resolve()
+    output_dir = output_dir.resolve()
+    profiles = validate_comparison_templates(repo_root)
+    workflow_path = repo_root / WORKFLOW_PATH
+    workflow_hash = _sha256_file(workflow_path)
+    _, policy_hash = _accepted_policy_identity(repo_root)
+    proposal = _validate_proposal(
+        _read_json(correctness_path, 'comparison approval/correctness packet'),
+        workflow_hash,
+        policy_hash,
+    )
+    receipt = _read_json(receipt_path, 'prospective receipt')
+    if receipt.get('schema') != PROSPECTIVE_RECEIPT_SCHEMA:
+        raise ActivationError('comparison review requires a prospective receipt')
+    frozen = receipt.get('frozen')
+    if not isinstance(frozen, dict) or not isinstance(frozen.get('source'), dict):
+        raise ActivationError('prospective receipt has no frozen source identity')
+    if not _commit_exists(repo_root, source_commit):
+        raise ActivationError('declared source commit is unavailable')
+    if not _commit_is_ancestor(repo_root, frozen['source']['root_commit'], source_commit):
+        raise ActivationError('declared source commit is outside the frozen source chain')
+
+    patches: dict[str, dict[str, bytes]] = {'serial': {}, 'parallel': {}}
+    workflow_bytes = workflow_path.read_bytes()
+    for profile, relative in COMPARISON_TEMPLATE_PATHS.items():
+        template_bytes = comparison_profile_bytes(repo_root, profile)
+        patches[profile]['forward'] = _patch(
+            workflow_bytes, template_bytes, str(WORKFLOW_PATH)
+        )
+        patches[profile]['rollback'] = _patch(
+            template_bytes, workflow_bytes, str(WORKFLOW_PATH)
+        )
+    manifest = {
+        'schema': COMPARISON_REVIEW_SCHEMA,
+        'prospective_receipt_sha256': receipt.get('receipt_sha256'),
+        'source': {
+            'branch': frozen['source']['branch'],
+            'root_commit': frozen['source']['root_commit'],
+            'commit': source_commit,
+        },
+        'target': frozen['target'],
+        'baseline': {'workflow_sha256': workflow_hash, 'policy_sha256': policy_hash},
+        'profiles': {
+            profile: {
+                'name': profile,
+                'template': profiles[profile]['template'],
+                'scheduling': {'max_parallel': profiles[profile]['max_parallel']},
+                'forward_patch': {
+                    'path': f'{profile}-forward.patch',
+                    'sha256': _sha256_bytes(patches[profile]['forward']),
+                },
+                'rollback_patch': {
+                    'path': f'{profile}-rollback.patch',
+                    'sha256': _sha256_bytes(patches[profile]['rollback']),
+                },
+            }
+            for profile in ('serial', 'parallel')
+        },
+        'protection_snapshot': {
+            'workflow_sha256': workflow_hash,
+            'required_check': 'test',
+            'full_parallel_push_protection': True,
+        },
+        'qualification': {
+            'status': 'PENDING',
+            'required_evidence': [
+                'complete_parallel_builder_pass',
+                'complete_local_serial_pass',
+                'unchanged_native_gate',
+                'independent_kimi',
+                'remaining_comparison_cells',
+                'actual_raw_outcomes',
+                'actual_runner_minutes',
+            ],
+            'unknown_money': 'unknown',
+        },
+        'authority': {
+            'automatic_application': False,
+            'execution_authorized': False,
+            'live_file_edited': False,
+            'live_rule_edited': False,
+            'pilot_authorized': False,
+            'hosted_comparison_authorized': False,
+        },
+    }
+    if output_dir.exists():
+        prior = _read_json(output_dir / 'comparison-review.json', 'prior comparison review')
+        if prior != manifest:
+            raise ActivationError('prior comparison output disagrees with pinned input')
+        for profile in ('serial', 'parallel'):
+            for direction in ('forward', 'rollback'):
+                path = output_dir / f'{profile}-{direction}.patch'
+                if not path.is_file() or _sha256_file(path) != manifest['profiles'][profile][f'{direction}_patch']['sha256']:
+                    raise ActivationError('prior comparison patch bytes disagree with pinned input')
+        return output_dir
+    output_dir.mkdir(parents=True)
+    for profile, values in patches.items():
+        for direction, value in values.items():
+            (output_dir / f'{profile}-{direction}.patch').write_bytes(value)
+    _write_json(output_dir / 'comparison-review.json', manifest)
     return output_dir
 
 def _required_envelope(inventory_document: dict[str, Any], selection: dict[str, Any]) -> set[str]:
@@ -648,7 +982,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest='command', required=True)
     path_required = {'type': Path, 'required': True}
     required = {'required': True}
-    arguments = {'prepare': {'--base': path_required, '--correctness': path_required, '--output': path_required}, 'event': {'--event-file': path_required, '--event-name': required, '--repo': {'type': Path, 'default': Path('.')}, '--output': path_required}, 'route': {'--event-file': path_required, '--event-name': required, '--repo-root': {'type': Path, 'default': Path('.')}, '--checked-out': required, '--report': required}, 'fallback': {'--repo': {'type': Path, 'default': Path('.')}, '--route-report': path_required, '--output-dir': path_required}, 'select': {'--repo': path_required, '--event-json': path_required, '--base': required, '--head': required, '--output': path_required}, 'plan': {'--repo': path_required, '--selection': path_required, '--checkout-sha': required, '--source-repo': path_required, '--source-head': required, '--event-sha': required, '--event-name': required, '--event-file': path_required, '--workflow': {'default': 'test'}, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--output': path_required}, 'worker': {'--plan': path_required, '--partition-index': {'type': int, 'required': True}, '--repo': path_required, '--checkout-sha': required, '--source-head': required, '--event-sha': required, '--workflow': required, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--job-id': required, '--runner': required, '--timeout-seconds': {'type': float, 'default': 1800.0}, '--output': path_required}, 'aggregate': {'--plan': path_required, '--workers': {'type': int, 'default': 4}, '--repo': path_required, '--work-root': path_required, '--output': path_required}}
+    arguments = {'prepare': {'--base': path_required, '--correctness': path_required, '--output': path_required}, 'comparison': {'--repo': path_required, '--correctness': path_required, '--receipt': path_required, '--source-commit': required, '--output': path_required}, 'event': {'--event-file': path_required, '--event-name': required, '--repo': {'type': Path, 'default': Path('.')}, '--output': path_required}, 'route': {'--event-file': path_required, '--event-name': required, '--repo-root': {'type': Path, 'default': Path('.')}, '--checked-out': required, '--report': required}, 'fallback': {'--repo': {'type': Path, 'default': Path('.')}, '--route-report': path_required, '--output-dir': path_required}, 'select': {'--repo': path_required, '--event-json': path_required, '--base': required, '--head': required, '--output': path_required}, 'plan': {'--repo': path_required, '--selection': path_required, '--checkout-sha': required, '--source-repo': path_required, '--source-head': required, '--event-sha': required, '--event-name': required, '--event-file': path_required, '--workflow': {'default': 'test'}, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--output': path_required}, 'worker': {'--plan': path_required, '--partition-index': {'type': int, 'required': True}, '--repo': path_required, '--checkout-sha': required, '--source-head': required, '--event-sha': required, '--workflow': required, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--job-id': required, '--runner': required, '--timeout-seconds': {'type': float, 'default': 1800.0}, '--output': path_required}, 'aggregate': {'--plan': path_required, '--workers': {'type': int, 'default': 4}, '--repo': path_required, '--work-root': path_required, '--output': path_required}}
     arguments['full-plan'] = {key: value for key, value in arguments['plan'].items()
         if key not in ('--selection', '--source-repo')}
     for name, command_arguments in arguments.items():
@@ -667,6 +1001,11 @@ def main(argv: Sequence[str] | None=None) -> int:
         return 0
     if args.command == 'prepare':
         prepare(args.base, args.correctness, args.output)
+        return 0
+    if args.command == 'comparison':
+        prepare_comparison(
+            args.repo, args.correctness, args.receipt, args.source_commit, args.output
+        )
         return 0
     if args.command == 'event':
         _event(args)

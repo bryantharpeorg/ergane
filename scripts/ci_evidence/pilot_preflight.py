@@ -45,6 +45,27 @@ REVIEW_AUTHORITY = {
     "live_rule_edited": False,
     "pilot_authorized": False,
 }
+COMPARISON_AUTHORITY = {
+    "automatic_application": False,
+    "execution_authorized": False,
+    "live_file_edited": False,
+    "live_rule_edited": False,
+    "pilot_authorized": False,
+    "hosted_comparison_authorized": False,
+}
+PENDING_COMPARISON_QUALIFICATION = {
+    "status": "PENDING",
+    "required_evidence": [
+        "complete_parallel_builder_pass",
+        "complete_local_serial_pass",
+        "unchanged_native_gate",
+        "independent_kimi",
+        "remaining_comparison_cells",
+        "actual_raw_outcomes",
+        "actual_runner_minutes",
+    ],
+    "unknown_money": "unknown",
+}
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = REPO_ROOT / "ergane.yaml"
 
@@ -1429,6 +1450,186 @@ def derive_pilot_authority(
         "authority": authority,
         "matches": matches,
     }
+
+
+def _validate_comparison_review(packet: Any) -> dict[str, Any]:
+    review = _fields(
+        packet,
+        {
+            "schema",
+            "prospective_receipt_sha256",
+            "source",
+            "target",
+            "baseline",
+            "profiles",
+            "protection_snapshot",
+            "qualification",
+            "authority",
+        },
+        "pilot comparison review",
+    )
+    if review["schema"] != prepare_activation.COMPARISON_REVIEW_SCHEMA:
+        raise Refusal("pilot comparison review schema is foreign")
+    source = _fields(
+        review["source"], {"branch", "root_commit", "commit"}, "comparison source"
+    )
+    _string(source["branch"], "comparison source branch")
+    _commit(source["root_commit"], "comparison source root_commit")
+    _commit(source["commit"], "comparison source commit")
+    target = _fields(
+        review["target"],
+        {"repository", "landing_branch", "protected"},
+        "comparison target",
+    )
+    _string(target["repository"], "comparison target repository")
+    _string(target["landing_branch"], "comparison target landing_branch")
+    _boolean(target["protected"], "comparison target protected")
+    baseline = _fields(
+        review["baseline"],
+        {"workflow_sha256", "policy_sha256"},
+        "comparison baseline",
+    )
+    for field in ("workflow_sha256", "policy_sha256"):
+        _digest(baseline[field], f"comparison baseline {field}")
+    if set(review["profiles"]) != {"serial", "parallel"}:
+        raise Refusal("pilot comparison requires exactly the two explicit profiles")
+    for profile in ("serial", "parallel"):
+        member = _fields(
+            review["profiles"][profile],
+            {"name", "template", "scheduling", "forward_patch", "rollback_patch"},
+            f"{profile} comparison profile",
+        )
+        if member["name"] != profile:
+            raise Refusal("pilot comparison profile is substituted")
+        template = _review_member(member["template"], f"{profile} template")
+        if template["path"] != prepare_activation.COMPARISON_TEMPLATE_PATHS[profile].as_posix():
+            raise Refusal("pilot comparison template path is foreign")
+        _digest(template["sha256"], f"{profile} template sha256")
+        if member["scheduling"] != {"max_parallel": 1 if profile == "serial" else 8}:
+            raise Refusal(f"{profile} scheduling allocation is unsafe")
+        for direction in ("forward_patch", "rollback_patch"):
+            patch = _review_member(member[direction], f"{profile} {direction}")
+            _path_string(patch["path"], f"{profile} {direction} path")
+            _digest(patch["sha256"], f"{profile} {direction} sha256")
+    protection = _fields(
+        review["protection_snapshot"],
+        {"workflow_sha256", "required_check", "full_parallel_push_protection"},
+        "comparison protection snapshot",
+    )
+    _digest(protection["workflow_sha256"], "comparison workflow_sha256")
+    if protection["required_check"] != "test":
+        raise Refusal("comparison does not retain the sole required context")
+    _boolean(
+        protection["full_parallel_push_protection"],
+        "comparison full_parallel_push_protection",
+    )
+    if review["qualification"] != PENDING_COMPARISON_QUALIFICATION:
+        raise Refusal("comparison qualification is not the closed pending contract")
+    if review["authority"] != COMPARISON_AUTHORITY:
+        raise Refusal("comparison review grants an unauthorized action")
+    return review
+
+
+def _comparison_blob(
+    source_repository: Path, commit: str, path: str
+) -> bytes:
+    process = subprocess.run(
+        ["git", "-C", str(source_repository), "show", f"{commit}:{path}"],
+        capture_output=True,
+    )
+    if process.returncode != 0:
+        raise Refusal(f"source commit does not contain {path}")
+    return process.stdout
+
+
+def bind_comparison_review(
+    receipt: Any,
+    receipt_bytes: bytes,
+    review_packet: Any,
+    review_bytes: bytes,
+    source_repository: Path,
+) -> dict[str, Any]:
+    """Bind inert comparison material to the frozen prospective cohort."""
+    if not isinstance(review_bytes, bytes):
+        raise Refusal("comparison review bytes are required")
+    try:
+        decoded = json.loads(review_bytes)
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise Refusal("comparison review bytes are not JSON") from error
+    if decoded != review_packet:
+        raise Refusal("comparison review bytes do not decode to the joined packet")
+    review = _validate_comparison_review(review_packet)
+
+    if not isinstance(receipt_bytes, bytes) or (
+        _canonical_bytes(receipt) != receipt_bytes
+    ):
+        raise Refusal("comparison receipt bytes do not match the joined receipt")
+    receipt = _validate_prospective_receipt(receipt)
+    frozen = receipt["frozen"]
+    if review["prospective_receipt_sha256"] != receipt["receipt_sha256"]:
+        raise Refusal("comparison review names a foreign prospective receipt")
+    if review["source"]["branch"] != frozen["source"]["branch"]:
+        raise Refusal("comparison source branch is foreign")
+    if review["source"]["root_commit"] != frozen["source"]["root_commit"]:
+        raise Refusal("comparison source root is foreign")
+    if review["target"] != frozen["target"]:
+        raise Refusal("comparison target is foreign")
+
+    source_commit = review["source"]["commit"]
+    if not _source_identity_exists(source_repository, source_commit):
+        raise Refusal("comparison source commit is unavailable")
+    if not _source_is_ancestor(
+        source_repository, frozen["source"]["root_commit"], source_commit
+    ):
+        raise Refusal("comparison source commit is outside the frozen source chain")
+
+    workflow_bytes = _comparison_blob(
+        source_repository,
+        source_commit,
+        prepare_activation.WORKFLOW_PATH.as_posix(),
+    )
+    if _document_hash(workflow_bytes) != review["baseline"]["workflow_sha256"]:
+        raise Refusal("comparison baseline workflow hash is foreign")
+    policy_bytes = _comparison_blob(
+        source_repository,
+        source_commit,
+        "scripts/ci_evidence/test-lanes.json",
+    )
+    if _document_hash(policy_bytes) != review["baseline"]["policy_sha256"]:
+        raise Refusal("comparison policy hash is foreign")
+    source_template_bytes = _comparison_blob(
+        source_repository,
+        source_commit,
+        prepare_activation.TEMPLATE_PATH.as_posix(),
+    )
+    for profile in ("serial", "parallel"):
+        relative = prepare_activation.COMPARISON_TEMPLATE_PATHS[profile]
+        descriptor_bytes = _comparison_blob(
+            source_repository, source_commit, relative.as_posix()
+        ) if profile == "serial" else b""
+        template_bytes = prepare_activation.render_comparison_profile(
+            profile, source_template_bytes, descriptor_bytes
+        )
+        member = review["profiles"][profile]
+        if _document_hash(template_bytes) != member["template"]["sha256"]:
+            raise Refusal(f"{profile} template hash is foreign")
+        expected = {
+            "forward": prepare_activation._patch(
+                workflow_bytes, template_bytes, str(prepare_activation.WORKFLOW_PATH)
+            ),
+            "rollback": prepare_activation._patch(
+                template_bytes, workflow_bytes, str(prepare_activation.WORKFLOW_PATH)
+            ),
+        }
+        for direction, patch in expected.items():
+            expected_hash = hashlib.sha256(patch).hexdigest()
+            if expected_hash != member[f"{direction}_patch"]["sha256"]:
+                raise Refusal(f"{profile} profile patch hash is foreign")
+    if review["protection_snapshot"]["workflow_sha256"] != review["baseline"]["workflow_sha256"]:
+        raise Refusal("comparison protection snapshot does not bind the source")
+    if review["protection_snapshot"]["full_parallel_push_protection"] is not True:
+        raise Refusal("comparison does not retain full push protection")
+    return review
 
 
 def evaluate_prospective_window(

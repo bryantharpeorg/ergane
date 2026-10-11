@@ -50,6 +50,13 @@ from pathlib import Path
 
 import pytest
 
+MODULE_ROOT = Path(__file__).resolve().parents[2]
+if str(MODULE_ROOT) not in sys.path:
+    sys.path.insert(0, str(MODULE_ROOT))
+
+from scripts.ci_evidence import parallel_gate as gate
+from scripts.ci_evidence import partition
+
 SCHEMA = "ergane.ci-evidence.serial/1"
 IDENTITY_SCHEMA = "ergane.ci-evidence.identity/1"
 IDENTITY_STORE_SCHEMA = "ergane.ci-evidence.identity-store/1"
@@ -61,6 +68,10 @@ CANCELLED_EXIT = 125
 LAUNCH_ERROR_EXIT = 127
 POLL_SECONDS = 0.02
 TERMINATE_GRACE_SECONDS = 5.0
+OWNED_INNER_TIMEOUT_SECONDS = 5400.0
+OWNED_OUTER_TIMEOUT_SECONDS = 5760.0
+LOCAL_INVENTORY_SCHEMA = "ergane.local-serial-inventory/1"
+LOCAL_OBSERVED_SCHEMA = "ergane.local-serial-observed/1"
 EXCERPT_BYTES = 2048
 SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")
 IDENTITY_FIELDS = (
@@ -122,6 +133,10 @@ def _parse_args(argv=None):
     parser.add_argument("--job-id", required=True)
     parser.add_argument("--runner", required=True)
     parser.add_argument("--dependency-lock", required=True)
+    parser.add_argument("--source-repo", type=Path)
+    parser.add_argument("--owned-local-serial", action="store_true")
+    parser.add_argument("--outer-timeout-seconds", type=float,
+                        default=OWNED_OUTER_TIMEOUT_SECONDS)
     parser.add_argument("--run-input", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--identity-store")
     parser.add_argument("--redact", action="append", default=[])
@@ -147,6 +162,37 @@ def _require_sha(value: str, flag: str) -> None:
         raise Refusal(
             f"{flag} must be a 40- or 64-character lowercase hex SHA, got {value!r}"
         )
+
+
+def _validate_owned_local_serial(args) -> None:
+    if not args.owned_local_serial:
+        return
+    if args.source_repo is None or not args.source_repo.is_dir():
+        raise Refusal("--owned-local-serial requires an existing --source-repo")
+    if args.timeout_seconds != OWNED_INNER_TIMEOUT_SECONDS:
+        raise Refusal("owned local serial requires inner timeout 5400")
+    if args.outer_timeout_seconds != OWNED_OUTER_TIMEOUT_SECONDS:
+        raise Refusal("owned local serial requires outer timeout 5760")
+    if args.pytest_args != ["-q"]:
+        raise Refusal("owned local serial requires exactly the full -q inventory")
+
+
+def _export_local_inventory(repo: Path, source: dict, record_dir: Path) -> None:
+    inventory = partition.collect_inventory(repo, ("-q",))
+    if inventory["deselected"] or not inventory["selected"]:
+        raise Refusal("owned local serial inventory is incomplete")
+    if gate.source_identity(repo) != source:
+        raise Refusal("owned source changed during inventory export")
+    document = {
+        "schema": LOCAL_INVENTORY_SCHEMA,
+        "source": source,
+        "inventory": inventory,
+        "captured_at": _utc_now(),
+    }
+    _write_atomic(
+        record_dir / "inventory.json",
+        (json.dumps(document, sort_keys=True, indent=2) + "\n").encode("utf-8"),
+    )
 
 
 def _parse_pairs(pairs: list[str], flag: str) -> dict:
@@ -254,19 +300,58 @@ def _child_command(args, record_dir: Path) -> list[str]:
     ]
 
 
-def _terminate(proc: subprocess.Popen) -> bool:
-    if proc.poll() is not None:
-        return False
-    proc.send_signal(signal.SIGTERM)
+def _owned_group_present(process_group_id: int) -> bool | None:
     try:
-        proc.wait(timeout=TERMINATE_GRACE_SECONDS)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
+        os.killpg(process_group_id, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return None
     return True
 
 
-def _run_child(args, record_dir: Path) -> tuple[str, int | None]:
+def _process_identity(proc: subprocess.Popen) -> dict:
+    stat = Path(f"/proc/{proc.pid}/stat").read_text(encoding="utf-8")
+    fields = stat[stat.rfind(")") + 2 :].split()
+    return {
+        "pid": proc.pid,
+        "process_group_id": os.getpgid(proc.pid),
+        "session_id": os.getsid(proc.pid),
+        "start_ticks": int(fields[19]),
+    }
+
+
+def _owned_cleanup(process_identity: dict, before_group: bool, termination: str) -> dict:
+    return {"before_process_group_present": before_group,
+            "after_process_group_present": False,
+            "owned_process_group_id": process_identity["process_group_id"],
+            "termination": termination}
+
+
+def _terminate_owned_group(proc: subprocess.Popen, reason: str) -> str:
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=TERMINATE_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+    if _owned_group_present(proc.pid):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    if _owned_group_present(proc.pid) is not False:
+        raise Refusal("owned serial process-group cleanup is uncertain")
+    return reason
+
+
+def _run_child(args, record_dir: Path, outer_deadline_ns: int | None = None):
     artifacts_dir = record_dir / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
     output_path = artifacts_dir / "child-output.txt"
@@ -277,30 +362,74 @@ def _run_child(args, record_dir: Path) -> tuple[str, int | None]:
                 env=_child_environment(args),
                 stdout=output_handle,
                 stderr=subprocess.STDOUT,
+                start_new_session=True,
             )
         except OSError:
-            return "error", None
+            return "error", None, {"pid": None, "process_group_id": None,
+                                   "session_id": None, "start_ticks": None}, "launch-error"
+        process_identity = _process_identity(proc)
+        before_group = _owned_group_present(proc.pid)
+        if args.owned_local_serial and before_group is not True:
+            raise Refusal("owned serial process group was not observable")
+        termination = "exited"
         deadline_ns = time.monotonic_ns() + int(args.timeout_seconds * 1e9)
         armed_deadline = None
         while True:
             returncode = proc.poll()
             if returncode is not None:
-                return "completed", returncode
+                if _owned_group_present(proc.pid):
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                if _owned_group_present(proc.pid) is not False:
+                    raise Refusal("owned serial process-group cleanup is uncertain")
+                return "completed", returncode, process_identity, _owned_cleanup(
+                    process_identity, before_group is True, termination)
             now = time.monotonic_ns()
             if args.cancel_file and Path(args.cancel_file).exists():
-                if _terminate(proc):
-                    return "cancelled", None
-                continue
+                output_handle.flush()
+                os.fsync(output_handle.fileno())
+                termination = _terminate_owned_group(proc, "cancelled")
+                return "cancelled", None, process_identity, _owned_cleanup(
+                    process_identity, before_group is True, termination)
             if (
                 armed_deadline is None
                 and args.arm_timeout_on
                 and Path(args.arm_timeout_on).exists()
             ):
                 armed_deadline = now + int(args.armed_timeout_seconds * 1e9)
+            if outer_deadline_ns is not None and now >= outer_deadline_ns:
+                output_handle.flush()
+                os.fsync(output_handle.fileno())
+                termination = _terminate_owned_group(proc, "outer-timeout")
+                return "outer-timeout", None, process_identity, _owned_cleanup(
+                    process_identity, before_group is True, termination)
             if (armed_deadline is not None and now >= armed_deadline) or now >= deadline_ns:
-                _terminate(proc)
-                return "timeout", None
+                output_handle.flush()
+                os.fsync(output_handle.fileno())
+                termination = _terminate_owned_group(proc, "timeout")
+                return "timeout", None, process_identity, _owned_cleanup(
+                    process_identity, before_group is True, termination)
             time.sleep(POLL_SECONDS)
+
+
+def _write_local_observed(record_dir, args, source_before, source_after, exit_code,
+                          process_identity, cleanup):
+    document = {
+        "schema": LOCAL_OBSERVED_SCHEMA,
+        "exit_code": exit_code,
+        "source_before": source_before,
+        "source_after": source_after,
+        "bounds": {"inner_seconds": args.timeout_seconds,
+                   "outer_seconds": args.outer_timeout_seconds},
+        "process": process_identity,
+        "cleanup": cleanup,
+    }
+    _write_atomic(
+        record_dir / "observed.json",
+        (json.dumps(document, sort_keys=True, indent=2) + "\n").encode("utf-8"),
+    )
 
 
 def _read_events(events_path: Path) -> tuple[list[dict], int]:
@@ -595,6 +724,8 @@ def _exit_code(status: str, returncode: int | None) -> int:
         return returncode
     if status == "timeout":
         return TIMEOUT_EXIT
+    if status == "outer-timeout":
+        return TIMEOUT_EXIT
     if status == "cancelled":
         return CANCELLED_EXIT
     return LAUNCH_ERROR_EXIT
@@ -603,16 +734,27 @@ def _exit_code(status: str, returncode: int | None) -> int:
 def main(argv=None) -> int:
     try:
         args = _parse_args(argv)
+        _validate_owned_local_serial(args)
         if bool(args.arm_timeout_on) != bool(args.armed_timeout_seconds):
             raise Refusal(
                 "--arm-timeout-on and --armed-timeout-seconds must be declared together"
             )
+        record_dir = _prepare_record_dir(Path(args.record_dir))
+        owned_source_before = None
+        outer_deadline_ns = None
+        if args.owned_local_serial:
+            outer_deadline_ns = time.monotonic_ns() + int(args.outer_timeout_seconds * 1e9)
+            owned_source_before = gate.source_identity(args.source_repo)
+            _export_local_inventory(args.source_repo, owned_source_before, record_dir)
+            args.run_input += [
+                "local_inventory_sha256=" + _sha256_file(record_dir / "inventory.json"),
+                "source_sha256=" + owned_source_before["sha256"],
+            ]
         identity = _declared_identity(args)
         store_path = Path(args.identity_store) if args.identity_store else None
         bindings = _read_bindings(store_path)
         key = _binding_key(identity)
         bind_identity(bindings.get(key), identity)
-        record_dir = _prepare_record_dir(Path(args.record_dir))
         utc_started = _utc_now()
         _write_atomic(
             record_dir / "identity-start.json",
@@ -628,7 +770,9 @@ def main(argv=None) -> int:
         print(f"refusal: {error}", file=sys.stderr)
         return REFUSAL_EXIT
     started_mono = time.monotonic_ns()
-    status, returncode = _run_child(args, record_dir)
+    status, returncode, process_identity, cleanup = _run_child(
+        args, record_dir, outer_deadline_ns
+    )
     duration_ms = (time.monotonic_ns() - started_mono) / 1e6
     utc_finished = _utc_now()
     try:
@@ -646,6 +790,16 @@ def main(argv=None) -> int:
         print(f"refusal: finalize failed: {error}", file=sys.stderr)
         return REFUSAL_EXIT
     print(packet_path)
+    if args.owned_local_serial:
+        _write_local_observed(
+            record_dir,
+            args,
+            owned_source_before,
+            gate.source_identity(args.source_repo),
+            _exit_code(status, returncode),
+            process_identity,
+            cleanup,
+        )
     return _exit_code(status, returncode)
 
 
