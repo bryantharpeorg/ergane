@@ -303,6 +303,9 @@ class ResolvedNode:
     #: the CLI's existing behavior rather than inventing an effort default.
     reasoning_effort: str | None = None
     launch_allowance: str | None = None
+    #: Only the first node carries the common activity snapshot. None denotes
+    #: the legacy activity payload, whose absent routing remains unavailable.
+    routing_snapshot: RoutingSnapshot | None = None
 
 
 @dataclass(frozen=True)
@@ -340,6 +343,23 @@ class ResolvedPersona:
     reasoning_effort: str | None = None
     timeout_s: int | None = None
     launch_allowance: str | None = None
+    context_window: int | None = None
+    write_scope: str | None = None
+    needs_worktree: bool | None = None
+
+
+@dataclass(frozen=True)
+class RoutingSnapshot:
+    """One validated registry read, bound to the graph it resolved.
+
+    Includes independently declared roles so later rung/judge selection needs
+    no live configuration. Missing optional roles remain missing, not defaults.
+    No credential material belongs in this recorded value.
+    """
+
+    graph: WorkGraph
+    personas: dict[str, ResolvedPersona]
+    version: int = 0
 
 
 @dataclass
