@@ -65,7 +65,7 @@ def _new_fixture(tmp_path: Path) -> Fixture:
         frontmatter, separator, body = text[4:].partition("\n---\n")
         assert text.startswith("---\n") and separator
         frontmatter, count = re.subn(
-            r"(?m)^state: (?:ready|landed)$", "state: ready", frontmatter
+            r"(?m)^state: (?:ready|landed|deferred)$", "state: ready", frontmatter
         )
         assert count == 1
         path.write_text("---\n" + frontmatter + separator + body, encoding="utf-8")
