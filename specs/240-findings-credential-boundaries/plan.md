@@ -2,13 +2,13 @@
 
 ## Reviewed source and reproduction
 
-Reviewed source: 3afee29924c66536a6a03882064b726ad2e0a1c6. Recheck the actual assignment base. The approved credential_substring counterexample is `task-cleanup-queue-transition`: the current substring regex starts matching at the `sk-` inside `task-`. Private fixtures confirmed the real command refuses it; a standalone synthetic credential still refuses. No real credential is used.
+Reviewed accepted source: 94399cb530d11c7486cecb1fe1d661687193e39e (US3 runtime dd40f7923c190681d51f0d8e9ee74273a5aa5f4d is accepted and deployed). Recheck source anchors at the actual assignment base after current US4 delivery. This ordinary maintenance fix does not consume the deferred comparison/admission APIs or require a serial experiment. The approved credential_substring counterexample is `task-cleanup-queue-transition`: the current substring regex starts matching at the `sk-` inside `task-`. Private fixtures confirmed the real command refuses it; a standalone synthetic credential still refuses. No real credential is used.
 
 - `factory/cli/nouns/findings.py:5` — live noun registration imports the CLI parser.
 - `factory/cli/doctor.py:76` — live `_contains_secret` and neighboring sanitization helpers.
 - `factory/cli/doctor.py:480` — live `findings_report_command`.
 - `factory/doctor/cli.py:99` — retained `_contains_secret` and sanitization helpers.
-- `factory/doctor/cli.py:151` — retained `_report_command`.
+- `factory/doctor/cli.py:150` — retained `_report_command`.
 - `factory/doctor/store.py:167` — read-only transaction anchor: each `report` commits one finding/event transition.
 
 ## US1 design
