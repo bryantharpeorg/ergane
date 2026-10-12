@@ -9,6 +9,8 @@ import subprocess
 from pathlib import Path
 from typing import Callable
 
+from tests.test_235_disk_backed_sandbox_temp import disk_scratch  # owned storage fixture
+
 import pytest
 
 import factory.verify.toolchain as toolchain_module
@@ -23,6 +25,8 @@ from factory.workgraph.adapter import (
 )
 from factory.workgraph.confinement import (
     build_confinement_profile,
+    ConfinementRefusal,
+    MOUNT_CODE,
     preflight_confinement_profile,
 )
 from factory.workgraph.models import AttemptContext
@@ -209,6 +213,8 @@ exit 0
             process.kill()
             await process.wait()
 
+    from factory.sandbox_scratch import record_scratch, group_dead
+    assert record_scratch(process.sandbox_scratch, tree_dead=group_dead(process.pid))["status"] == "removed"
     result = {
         line.split("=", 1)[0]: line.split("=", 1)[1]
         for line in (worktree / "confinement-result.txt").read_text(encoding="utf-8").splitlines()
@@ -292,6 +298,42 @@ if [ "$1" = "--version" ]; then printf "codex-cli %s\\n" "{DECLARED_VERSION}"; e
         await task
 
     assert not _group_alive(process_group)
+    import json
+    scratch = json.loads((archive / "sandbox-scratch.jsonl").read_text())
+    assert scratch["status"] == "removed"
+    assert not Path(scratch["path"]).exists()
     assert (archive / "stdout.log").is_file()
     assert (archive / "codex-raw-status.json").is_file()
     assert (tmp_path / "factory-root" / "run" / "190" / "us2.pid").exists() is False
+
+
+def test_exact_lease_profile_detects_independent_scratch_mount_substitution(tmp_path, disk_scratch, monkeypatch):
+    from dataclasses import replace
+    from factory.sandbox_scratch import allocate_scratch
+    first, sibling = allocate_scratch(), allocate_scratch()
+    executable, _, layout = _layout(tmp_path)
+    worktree = tmp_path / "node"
+    worktree.mkdir()
+    home = tmp_path / "home"
+    home.mkdir()
+    backend = BwrapBackend(executable="codex", codex_layout=layout)
+    invocation = replace(_invocation(worktree, home, executable=executable), scratch=first)
+    try:
+        declared = build_confinement_profile(backend, invocation, layout, worker_revision=WORKER_REVISION)
+        assert build_confinement_profile(backend, invocation, layout, worker_revision=WORKER_REVISION) == declared
+        assert declared.scratch_identity == (str(first.path), *first.identity)
+        assert ("--bind-fd", str(first.fd), "/tmp") in declared.mounts
+        original = backend._build_argv
+        def substituted(invocation):
+            argv = original(invocation)
+            index = argv.index("--bind-fd")
+            argv[index + 1] = str(sibling.fd)
+            return argv
+        monkeypatch.setattr(backend, "_build_argv", substituted)
+        actual = build_confinement_profile(backend, invocation, layout, worker_revision=WORKER_REVISION)
+        assert preflight_confinement_profile(actual, declared) == (ConfinementRefusal(MOUNT_CODE, "mounts"),)
+        changed_identity = replace(declared, scratch_identity=(str(sibling.path), *sibling.identity))
+        assert preflight_confinement_profile(changed_identity, declared) == (ConfinementRefusal(MOUNT_CODE, "scratch_identity"),)
+    finally:
+        first.release(tree_dead=True)
+        sibling.release(tree_dead=True)

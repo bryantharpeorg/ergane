@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from tests.test_235_disk_backed_sandbox_temp import disk_scratch  # owned storage fixture
+
 import pytest
 
 from factory.workgraph.adapter import (

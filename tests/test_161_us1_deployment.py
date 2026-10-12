@@ -8,6 +8,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from tests.test_235_disk_backed_sandbox_temp import disk_scratch  # owned storage fixture
+
 import pytest
 
 from factory.supervision.units import (

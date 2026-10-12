@@ -166,6 +166,8 @@ import os
 import subprocess
 from pathlib import Path
 
+from tests.test_235_disk_backed_sandbox_temp import disk_scratch  # owned storage fixture
+
 import pytest
 
 from factory.verify import gates as gates_module

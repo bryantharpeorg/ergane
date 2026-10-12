@@ -28,6 +28,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from tests.test_235_disk_backed_sandbox_temp import disk_scratch  # owned storage fixture
+
 import pytest
 
 from factory.verify.gates import (

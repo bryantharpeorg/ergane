@@ -29,6 +29,7 @@ class ConfinementProfile:
     declared_version: str
     observed_version: str
     payload_facts: tuple[tuple[str, str], ...]
+    scratch_identity: tuple[str, int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ def _mount_facts(argv: Sequence[str]) -> tuple[tuple[str, str, str], ...]:
     index = 0
     while index < len(argv):
         flag = argv[index]
-        if flag in {"--ro-bind", "--bind", "--symlink"}:
+        if flag in {"--ro-bind", "--bind", "--bind-fd", "--symlink"}:
             source, destination = argv[index + 1 : index + 3]
             mounts.append((flag, source, destination))
             index += 3
@@ -98,6 +99,8 @@ def build_confinement_profile(
         declared_version=layout.declared_version,
         observed_version=layout.observed_version,
         payload_facts=layout.payload_facts,
+        scratch_identity=(str(invocation.scratch.path), *invocation.scratch.identity)
+            if invocation.scratch is not None else None,
     )
 
 
@@ -110,6 +113,7 @@ def preflight_confinement_profile(
         ("worker_revision", actual.worker_revision, declared.worker_revision, REVISION_CODE),
         ("boundary", actual.boundary, declared.boundary, CODE),
         ("mounts", actual.mounts, declared.mounts, MOUNT_CODE),
+        ("scratch_identity", actual.scratch_identity, declared.scratch_identity, MOUNT_CODE),
         ("executable", actual.executable, declared.executable, EXECUTABLE_CODE),
         (
             "install_root",

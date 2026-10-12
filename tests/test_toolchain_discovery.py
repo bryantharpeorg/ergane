@@ -97,6 +97,10 @@ import os
 import subprocess
 from pathlib import Path
 
+from tests.test_235_disk_backed_sandbox_temp import disk_scratch  # owned storage fixture
+
+import tempfile
+
 import pytest
 
 from factory.verify import gates as gates_module
@@ -162,6 +166,13 @@ class PlantedHost:
 
     def activate(self, monkeypatch: pytest.MonkeyPatch, *dirs: Path) -> None:
         """Make this the only toolchain discovery can see."""
+        # This helper is reused by real launch tests in other modules. Its
+        # fake HOME can be tmpfs, so it owns a separate disk state declaration.
+        cache = Path(__file__).resolve().parents[1] / ".cache"
+        cache.mkdir(exist_ok=True)
+        self._scratch_fixture = tempfile.TemporaryDirectory(prefix="toolchain-scratch-", dir=cache)
+        state_home = Path(self._scratch_fixture.name) / "state"
+        monkeypatch.setattr("factory.registry.resolve_state_home", lambda: state_home)
         search = list(dirs) or [self.bin_dir]
         monkeypatch.setenv("PATH", os.pathsep.join(str(entry) for entry in search))
         monkeypatch.setenv("HOME", str(self.home))
@@ -400,6 +411,10 @@ def test_the_installation_is_found_with_no_launcher_on_the_path(
         f"the gate must bind the installation it discovered: {binds}"
     )
     for source, destination in binds:
+        if destination == "/tmp":
+            from factory.sandbox_scratch import scratch_parent
+            assert source == str(scratch_parent() / "inspection-only")
+            continue
         assert not source.startswith("/home/admin"), (
             f"the gate reached for the operator's own installation at {source} "
             f"instead of the one discovery found"
@@ -440,6 +455,10 @@ def test_the_agent_sandbox_mounts_no_toolchain_from_another_home(
     allowed = (str(planted.root), "/usr", "/etc", "/proc", "/dev", "/tmp", "/bin", "/lib")
 
     for source, destination in _binds(argv):
+        if destination == "/tmp":
+            from factory.sandbox_scratch import scratch_parent
+            assert source == str(scratch_parent() / "inspection-only")
+            continue
         for path in (source, destination):
             assert path.startswith(allowed), (
                 f"the boundary mounted {path}, which no discovery on this "

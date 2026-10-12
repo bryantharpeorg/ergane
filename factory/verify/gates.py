@@ -54,7 +54,7 @@ import subprocess
 import threading
 import time
 import dataclasses
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO, Mapping, Protocol, Sequence
 
@@ -82,6 +82,7 @@ from factory.verify.models import (
     GateStatus,
     VerificationConfig,
 )
+from factory.sandbox_scratch import (ScratchLease, ScratchRefused, allocate_scratch, scratch_binds, scratch_parent, record_scratch, group_dead)
 from factory.verify.toolchain import (
     DEFAULT_AGENT_RUNNER,
     GIT,
@@ -279,6 +280,7 @@ class GateInvocation:
     cwd: Path
     timeout_s: int
     env: dict[str, str]
+    scratch: ScratchLease | None = None
 
 
 @dataclass(frozen=True)
@@ -555,7 +557,7 @@ class CacheBind:
 class BwrapGateExecutor:
     """Runs a gate inside the same bubblewrap boundary as the agent (US5).
 
-    The mount set is deliberately minimal: a read-only system tree, a tmpfs
+    The mount set is deliberately minimal: a read-only system tree, private disk
     for the gate's scratch state, the node worktree writable, the parent repo's
     `.git` writable for git plumbing, and read-only toolchain leaves. Network
     is intentionally not unshared — egress is out of scope — and the gate runs
@@ -601,58 +603,70 @@ class BwrapGateExecutor:
                 timed_out=False,
             )
 
-        # Discovery happens while the argv is assembled — of the toolchain and
-        # of the system tree alike, `SystemTreeError` being a `ToolchainError`
-        # for exactly this reason — so a host missing a tool, or holding
-        # something unmountable at a system path, is refused by name here,
-        # before the fork, instead of reaching
-        # the operator as bwrap's own `Can't find source path` from a process
-        # that has already started. Same shape as the missing-binary refusal
-        # above: a 127 outcome carrying the reason, not an exception the gate
-        # runner has no place to put.
-        try:
-            argv = self._build_argv(invocation)
-        except ToolchainError as error:
-            return ExecutionOutcome(
-                exit_code=127,
-                output=str(error),
-                duration_s=time.monotonic() - started,
-                timed_out=False,
-            )
-
-        process = subprocess.Popen(
-            argv,
-            cwd=str(invocation.cwd),
-            env=dict(invocation.env),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-
+        lease = None
+        process = None
+        drain = None
         buffer = _TailBuffer()
-        drain = threading.Thread(
-            target=_drain,
-            args=(process.stdout, buffer),
-            name=f"gate-{invocation.name}-output",
-            daemon=True,
-        )
-        drain.start()
-
         timed_out = False
+        refusal = None
+        facts = None
+        spawn_uncertain = False
         try:
-            process.wait(timeout=invocation.timeout_s)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            self._reclaim(process)
+            lease = allocate_scratch()
+            invocation = replace(invocation, scratch=lease)
+            argv = self._build_argv(invocation)
+            lease.claim()
+            try:
+                process = subprocess.Popen(
+                    argv,
+                    cwd=str(invocation.cwd),
+                    env=dict(invocation.env),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                    pass_fds=(lease.fd,),
+                )
+            except OSError:
+                raise
+            except BaseException:
+                spawn_uncertain = True
+                raise
+            drain = threading.Thread(target=_drain, args=(process.stdout, buffer),
+                                     name=f"gate-{invocation.name}-output", daemon=True)
+            drain.start()
+            try:
+                process.wait(timeout=invocation.timeout_s)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+        except (ToolchainError, OSError) as error:
+            refusal = str(error)
+        finally:
+            dead = process is None and not spawn_uncertain
+            try:
+                if process is not None:
+                    try:
+                        self._reclaim(process)
+                        deadline = time.monotonic() + self.grace_s
+                        while not group_dead(process.pid) and time.monotonic() < deadline:
+                            time.sleep(.01)
+                        dead = process.returncode is not None and group_dead(process.pid)
+                    except Exception:
+                        dead = False
+                if drain is not None:
+                    drain.join(timeout=_DRAIN_JOIN_S)
+            finally:
+                # Output has drained before cleanup; lifecycle diagnostics live
+                # in worker logs. Uncertainty is also retained in gate output.
+                facts = record_scratch(lease, tree_dead=dead)
 
-        drain.join(timeout=_DRAIN_JOIN_S)
-        duration_s = time.monotonic() - started
-
+        output = refusal if refusal is not None else buffer.text()
+        if facts is not None and facts["status"] != "removed":
+            output += "\nsandbox-scratch: " + json.dumps(facts, sort_keys=True)
         return ExecutionOutcome(
-            exit_code=None if timed_out else process.returncode,
-            output=buffer.text(),
-            duration_s=duration_s,
+            exit_code=127 if process is None else (None if timed_out else process.returncode),
+            output=output,
+            duration_s=time.monotonic() - started,
             timed_out=timed_out,
         )
 
@@ -687,19 +701,18 @@ class BwrapGateExecutor:
             # the tree above.
             "--proc", "/proc",
             "--dev", "/dev",
-            "--tmpfs", "/tmp",
         ])
 
         # Every filesystem bind is collected here and emitted by `ordered_binds`,
         # shallowest destination first, so a containing path can never overlay
         # the more specific bind inside it. Listing order below is for the
         # reader; the mount order is the helper's.
-        binds: list[tuple[str, str, str]] = []
+        binds = scratch_binds(invocation.scratch)
 
         # The parent read-only so bwrap does not create a writable intermediate
         # directory exposing sibling worktrees (trap 9); the node worktree
         # writable — only the leaf, at the same absolute path.
-        if worktree.parent not in (Path("/"),):
+        if worktree.parent not in (Path("/"), Path("/tmp")):
             binds.append(("--ro-bind", str(worktree.parent), str(worktree.parent)))
         binds.append(("--bind", str(worktree), str(worktree)))
 
@@ -734,6 +747,8 @@ class BwrapGateExecutor:
             binds.append(("--bind", cache.source, cache.dest))
 
         argv.extend(ordered_binds(binds))
+        parent = invocation.scratch.parent if invocation.scratch else scratch_parent()
+        argv.extend(["--tmpfs", str(parent)])
         argv.extend(["--chdir", str(worktree)])
 
         # A factory-owned home for the gate, writable but not the operator's.
