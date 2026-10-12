@@ -1533,7 +1533,7 @@
       "scenarios": 6,
       "tasks": 9,
       "trio_sha256": {
-        "spec.md": "12e766fd30a17edf62bc38a8eb8f726270f86c04eaffae733196ce89337b09aa",
+        "spec.md": "03eb0dbac05d84250b2e769df9850cbc50fe8bfa25a72151d3a3a7c089cb1c3c",
         "plan.md": "8d6869d449ffb364e39fd9d2bfab30740834abd408d82a48fd83cedd22a7eb1c",
         "tasks.md": "b7dcd0595ac0246221e14679024da11f33e12e377c31c93e92d8bae59e427119"
       },
@@ -1632,7 +1632,7 @@
       "scenarios": 16,
       "tasks": 24,
       "trio_sha256": {
-        "spec.md": "f7642694b0d707835a0a846968c346b822c50a2dec2d2ab651d4dc9ce3d1f6a5",
+        "spec.md": "cdc120b6ba1ad7b711ba63c02ab8c843048e023b0c44e92194adc0edc285ceae",
         "plan.md": "bb9236aecb8a914c30a0c104461a5cb9290dedccb6569a8dedaa6d14bd1d2fb9",
         "tasks.md": "bac4f3676147b2d59772a89f0c80d9989afd12ae8b37753c723ffb1e77608f82"
       },
