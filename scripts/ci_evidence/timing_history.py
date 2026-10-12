@@ -11,6 +11,7 @@ import copy
 import hashlib
 import json
 import math
+import os
 import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -104,10 +105,14 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
     matching = [o for o in observations if o['provenance']['runner_class'] == runner_class]
     if any(o.get('schema') not in (SCHEMA, MODULE_SCHEMA, JUNIT_SCHEMA) or o.get('acceptance') != 'not-evidence-of-current-pass' for o in observations):
         raise Refusal('unrecognized historical observation')
-    known, partial, historical_groups = {}, {}, {}
+    known, partial, historical_groups, split_fallbacks = {}, {}, {}, {}
     for observation in matching:
         if observation['schema'] == JUNIT_SCHEMA:
-            modules, splits = observation['modules'], observation['split_nodes']
+            prefix = observation['module_prefix']
+            if not isinstance(prefix, str):
+                raise Refusal('invalid JUnit module prefix')
+            modules = {prefix + module: cost for module, cost in observation['modules'].items()}
+            splits = {prefix + module: cases for module, cases in observation['split_nodes'].items()}
             if not isinstance(modules, dict) or not isinstance(splits, dict) or not splits.keys() <= modules.keys():
                 raise Refusal('invalid JUnit module hints')
             for module, seconds in modules.items():
@@ -115,15 +120,18 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
                 total = _seconds(seconds, 'JUnit module total')
                 members = [n for n in nodeids if n.split('::', 1)[0] == module]
                 if module in splits:
-                    cases = splits[module]
-                    if not isinstance(cases, dict) or not cases:
-                        raise Refusal('invalid JUnit split hints')
+                    cases = _expand_cases(splits[module])
                     costs = {partition._nodeid(module + '::' + case): _seconds(cost, 'JUnit case total')
                              for case, cost in cases.items() if isinstance(case, str) and case}
                     if len(costs) != len(cases) or not math.isclose(math.fsum(costs.values()), total, abs_tol=1e-9):
                         raise Refusal('JUnit split totals differ from module total')
                     for node, cost in costs.items():
                         known[node] = max(known.get(node, 0), cost)
+                    # New corpus cases inherit the largest observed case in
+                    # their own module, never an unrelated nested stage driver.
+                    # Keep them unknown: this is an estimate, not a measurement.
+                    for node in set(members) - costs.keys():
+                        split_fallbacks[node] = max(split_fallbacks.get(node, 0), 1.0, *costs.values())
                 else:
                     # A whole-module historical sum remains a scheduling hint
                     # when tests change. It does not claim current phase costs.
@@ -163,7 +171,7 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
             historical_groups[module] = max(historical_groups.get(module, 0), observed)
     unknown = max(1.0, *known.values()) if known else 1.0
     durations = {node: max(known.get(node, unknown), partial[node] + unknown)
-                 if node in partial else known.get(node, unknown) for node in nodeids}
+                 if node in partial else known.get(node, split_fallbacks.get(node, unknown)) for node in nodeids}
     current_modules = {}
     for node in nodeids:
         current_modules.setdefault(node.split('::', 1)[0], []).append(node)
@@ -224,6 +232,21 @@ def _module(value):
     partition._nodeid(value)
 
 
+def _expand_cases(functions):
+    """Parameters share their callable prefix; reconstruct exact node suffixes."""
+    if not isinstance(functions, dict) or not functions:
+        raise Refusal('invalid JUnit split hints')
+    result = {}
+    for function, parameters in functions.items():
+        if not isinstance(function, str) or not function or '[' in function or not isinstance(parameters, dict) or not parameters:
+            raise Refusal('invalid JUnit split callable')
+        for parameter, cost in parameters.items():
+            if not isinstance(parameter, str) or parameter and not (parameter.startswith('[') and parameter.endswith(']')):
+                raise Refusal('invalid JUnit split parameter')
+            result[function + parameter] = cost
+    return result
+
+
 def import_junit(paths, plan_path, groups_path, identity):
     """Import exact JUnit node properties from a completed historical plan.
 
@@ -280,16 +303,23 @@ def import_junit(paths, plan_path, groups_path, identity):
     if set(nodes) != set(selected):
         raise Refusal('JUnit membership differs from historical plan: missing or unknown node')
     modules, split_nodes = {}, {}
+    prefix = os.path.commonprefix(sorted({n.split('::', 1)[0] for n in nodes}))
     for module in sorted({n.split('::', 1)[0] for n in nodes}):
         _module(module)
         members = sorted(n for n in nodes if n.split('::', 1)[0] == module)
-        modules[module] = round(math.fsum(nodes[n] for n in members), 9)
+        key = module[len(prefix):]
+        modules[key] = round(math.fsum(nodes[n] for n in members), 9)
         if module in split_modules:
-            split_nodes[module] = {n.split('::', 1)[1]: nodes[n] for n in members}
+            functions = {}
+            for node in members:
+                suffix = node.split('::', 1)[1]
+                function, bracket, parameter = suffix.partition('[')
+                functions.setdefault(function, {})[bracket + parameter] = nodes[node]
+            split_nodes[key] = functions
     return {'schema': JUNIT_SCHEMA,
         'provenance': {**source, 'runner_class': 'hosted', 'identity': dict(identity)},
         'junit_sha256': sorted(digests), 'node_count': len(nodes),
-        'modules': modules, 'split_nodes': split_nodes,
+        'module_prefix': prefix, 'modules': modules, 'split_nodes': split_nodes,
         'diagnostic': False, 'acceptance': 'not-evidence-of-current-pass'}
 
 
@@ -310,7 +340,7 @@ def _junit_main(argv):
         print(json.dumps({'status': 'RECORDED', 'run_id': args.run_id,
             'runner_class': 'hosted', 'junit_files': len(args.junit),
             'nodes': result['node_count'], 'modules': len(result['modules']),
-            'split_nodes': sum(len(cases) for cases in result['split_nodes'].values()),
+            'split_nodes': sum(len(_expand_cases(cases)) for cases in result['split_nodes'].values()),
             'sha256': hashlib.sha256(args.output.read_bytes()).hexdigest()}))
         return 0
     except (OSError, ValueError, KeyError, TypeError, ET.ParseError, Refusal, partition.PartitionError) as error:

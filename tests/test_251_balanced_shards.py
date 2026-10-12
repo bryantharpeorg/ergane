@@ -1,9 +1,11 @@
 """Reviewed module splits preserve exact ownership and individual costs."""
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
 
-from scripts.ci_evidence import partition
+from scripts.ci_evidence import partition, timing_history
 from tests.test_220_partition_inventory import (
     IDENTITY, _assert_exact_assignment, _groups, _timings, _write_suite,
 )
@@ -64,3 +66,31 @@ def test_split_policy_drift_refuses_previously_valid_plan(split_inputs, tmp_path
     assert partition.validate_plan(plan=plan, **arguments) == []
     groups.write_text(json.dumps({'version': 1}))
     assert partition.validate_plan(plan=plan, **arguments)
+
+
+def test_repository_hosted_plan_is_complete_and_within_target(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    head = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
+    inventory = partition.collect_inventory(repo, ('tests', '-q'))
+    lock = repo / 'uv.lock'
+    record = timing_history.scheduling_record(timing_history.declared(repo), inventory,
+        partition._timing_binding(inventory, head, lock.read_bytes()), runner_class='hosted')
+    timings = tmp_path / 'timings.json'
+    timings.write_bytes(partition._canonical_bytes(record))
+    groups = repo / 'scripts/ci_evidence/groups.json'
+    arguments = dict(inventory=inventory, timings_path=timings, groups_path=groups,
+        checkout_sha=head, dependency_lock_path=lock)
+    plan = partition.build_plan(**arguments, workers=8, profile='hosted-8')
+    _assert_exact_assignment(plan, inventory)
+    assert partition.validate_plan(plan=plan, **arguments) == []
+    assert len(plan['partitions']) == 8
+    assert max(p['planned_seconds'] for p in plan['partitions']) <= 780
+    modules = {entry['nodeid'].split('::', 1)[0] for entry in inventory['selected']}
+    assert len(record['estimates']['known_modules']) / len(modules) >= .95
+    policy = json.loads(groups.read_bytes())
+    assert set(policy['split_modules']) == {'tests/test_219_validator_parity.py',
+        'tests/test_237_combined_pipeline.py', 'tests/test_233_activation_stage_regression.py'}
+    for declaration in policy['coupled_groups']:
+        owners = [p for p in plan['partitions'] if set(p['nodeids']) & set(declaration['nodeids'])]
+        assert len(owners) == 1
+        assert set(declaration['nodeids']) <= set(owners[0]['nodeids'])

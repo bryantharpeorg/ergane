@@ -193,6 +193,20 @@ def test_junit_regeneration_is_byte_identical_and_accepted(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out.splitlines()[0])['modules'] == 2
 
 
+def test_unseen_split_case_uses_its_module_cost_and_stays_unknown(tmp_path):
+    paths, plan, groups, ids = junit_inputs(tmp_path)
+    output = tmp_path / 'history.json'
+    assert history.main(junit_command(paths, plan, groups, output)) == 0
+    observation = json.loads(output.read_bytes())
+    observation['modules']['stage.py'] = 700
+    new = 'tests/test_split.py::test_new'
+    hints = history.estimates([observation], ids + [new, 'tests/test_stage.py::test_slow'], runner_class='hosted')
+    assert hints['durations'][new] == 70
+    assert hints['unknown_count'] == 1
+    assert 'tests/test_split.py' not in hints['known_modules']
+    assert observation['acceptance'] == 'not-evidence-of-current-pass'
+
+
 @pytest.mark.parametrize('mutation', ['failed', 'error', 'missing-node', 'duplicate-node',
     'missing-file', 'invalid-time', 'negative-time', 'unknown-node', 'truncated', 'count',
     'duplicate-property', 'unknown-split', 'source-identity'])
