@@ -1,0 +1,9 @@
+schema: ergane.ci-evidence.pilot-serial-template/1
+source: docs/ci/activation-template.yml
+replacements:
+  - old: "# verification-contract: full-parallel-237"
+    new: "# verification-contract: full-serial-239"
+    count: 1
+  - old: "max-parallel: 8"
+    new: "max-parallel: 1"
+    count: 2

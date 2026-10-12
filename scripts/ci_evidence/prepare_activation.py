@@ -1,5 +1,6 @@
 from __future__ import annotations
 import argparse
+import copy
 import difflib
 import hashlib
 import json
@@ -20,14 +21,19 @@ AGGREGATE_SCHEMA = 'ergane.ci-evidence.221-aggregate/1'
 FALLBACK_SCHEMA = 'ergane.ci-evidence.221-full-fallback/1'
 BINDING_SCHEMA = 'ergane.ci-evidence.activation-binding/1'
 ARTIFACT_SCHEMA = 'ergane.ci-evidence.activation-artifact-manifest/1'
+COMPARISON_REVIEW_SCHEMA = 'ergane.ci-evidence.pilot-comparison-review/1'
+PROSPECTIVE_RECEIPT_SCHEMA = 'ergane.ci-evidence.prospective-pilot-receipt/1'
+SERIAL_TEMPLATE_SCHEMA = 'ergane.ci-evidence.pilot-serial-template/1'
 WORKFLOW_PATH = Path('.github/workflows/test.yml')
 TEMPLATE_PATH = Path('docs/ci/activation-template.yml')
+SERIAL_TEMPLATE_PATH = Path('docs/ci/pilot-serial-template.yml')
 POLICY_DOCUMENT_PATH = Path('docs/ci/activation-policy.md')
 POLICY_OWNER_PATHS = (Path('tests/test_185_required_ci_headroom.py'), Path('tests/test_229_planning_only_ci.py'), Path('tests/test_220_shadow_workflow.py'), Path('tests/test_230_required_ci_evidence.py'))
 POLICY_OWNERS = {Path('tests/test_185_required_ci_headroom.py'): ['def _protected_workflow_surface(workflow: dict[str, Any]) -> None:'], Path('tests/test_229_planning_only_ci.py'): ['def test_required_sources_one_always_existent_route_command(tmp_path: Path) -> None:'], Path('tests/test_220_shadow_workflow.py'): ['def _required_job(workflow: dict[str, Any]) -> dict[str, Any]:', 'def _shadow_policy(workflow: dict[str, Any]) -> None:'], Path('tests/test_230_required_ci_evidence.py'): ['def _required_surface(workflow: dict[str, Any]) -> None:']}
 UPLOAD_SHA = 'ea165f8d65b6e75b540449e92b4886f43607fa02'
 DOWNLOAD_SHA = 'd3f86a106a0bac45b974a628896c90dbdf5c8093'
 CHECKOUT_SHA = 'b3ca2f5e1b5f1e77b2b0fa2c26a6d7c3b4a3a25b'
+COMPARISON_TEMPLATE_PATHS = {'serial': SERIAL_TEMPLATE_PATH, 'parallel': TEMPLATE_PATH}
 
 class ActivationError(Exception):
     pass
@@ -167,6 +173,256 @@ def prepare(repo_root: Path, correctness_path: Path, output_dir: Path) -> Path:
         destination.write_bytes(value)
     _write_json(output_dir / 'review-packet.json', manifest)
     return output_dir
+
+
+def _load_workflow_document(value: bytes, description: str) -> dict[str, Any]:
+    import yaml
+
+    try:
+        document = yaml.safe_load(value)
+    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        raise ActivationError(f'cannot read {description}') from error
+    if not isinstance(document, dict):
+        raise ActivationError(f'{description} is not a mapping')
+    if True in document:
+        if 'on' in document:
+            raise ActivationError('workflow has conflicting event declarations')
+        document['on'] = document.pop(True)
+    return document
+
+
+def _load_workflow(path: Path) -> dict[str, Any]:
+    try:
+        value = path.read_bytes()
+    except OSError as error:
+        raise ActivationError(f'cannot read workflow {path}') from error
+    return _load_workflow_document(value, f'workflow {path}')
+
+
+def render_comparison_profile(
+    profile: str, source_bytes: bytes, descriptor_bytes: bytes
+) -> bytes:
+    if profile == 'parallel':
+        return source_bytes
+    if profile != 'serial':
+        raise ActivationError(f'foreign profile {profile!r}')
+    descriptor = _load_workflow_document(descriptor_bytes, 'serial template descriptor')
+    expected = [
+        {'old': '# verification-contract: full-parallel-237',
+         'new': '# verification-contract: full-serial-239', 'count': 1},
+        {'old': 'max-parallel: 8', 'new': 'max-parallel: 1', 'count': 2},
+    ]
+    if descriptor != {'schema': SERIAL_TEMPLATE_SCHEMA, 'source': TEMPLATE_PATH.as_posix(),
+                      'replacements': expected}:
+        raise ActivationError('serial template descriptor is foreign')
+    rendered = source_bytes
+    for replacement in expected:
+        old = replacement['old'].encode()
+        if rendered.count(old) != replacement['count']:
+            raise ActivationError('serial template source no longer matches the reviewed profile')
+        rendered = rendered.replace(old, replacement['new'].encode())
+    return rendered
+
+
+def comparison_profile_bytes(repo_root: Path, profile: str) -> bytes:
+    source_bytes = (repo_root / TEMPLATE_PATH).read_bytes()
+    descriptor_bytes = (repo_root / SERIAL_TEMPLATE_PATH).read_bytes() if profile == 'serial' else b''
+    return render_comparison_profile(profile, source_bytes, descriptor_bytes)
+
+
+# Canonical complete contracts frozen from the accepted corrected workflow.
+# Any command, dependency, checkout, toolchain, condition or permission change
+# requires fresh profile qualification; structural substring tests are insufficient.
+COMPARISON_CONTRACTS = {
+    'parallel': 'c3349d74671cc8f2cc20051e33e951f1b54cb7a772bd77c18a7ed66e3bcd0532',
+    'serial': '78c46aad69711757640e05f7b335c9a8829ef983a2318caf4e632228290aa863',
+}
+
+
+def validate_comparison_document(workflow: dict[str, Any], profile: str) -> dict[str, Any]:
+    expected_parallel = {'serial': 1, 'parallel': 8}.get(profile)
+    if expected_parallel is None:
+        raise ActivationError(f'foreign profile {profile!r}')
+    normalized = copy.deepcopy(workflow)
+    if True in normalized:
+        if 'on' in normalized:
+            raise ActivationError('workflow has conflicting event declarations')
+        normalized['on'] = normalized.pop(True)
+    digest = _sha256_bytes(partition._canonical_bytes(normalized))
+    if digest != COMPARISON_CONTRACTS[profile]:
+        raise ActivationError(f'{profile} complete profile contract is substituted')
+    return {'name': profile, 'max_parallel': expected_parallel}
+
+
+def validate_comparison_templates(repo_root: Path) -> dict[str, dict[str, Any]]:
+    repo_root = Path(repo_root).resolve()
+    documents = {}
+    result = {}
+    for profile, relative in COMPARISON_TEMPLATE_PATHS.items():
+        template_bytes = comparison_profile_bytes(repo_root, profile)
+        document = _load_workflow_document(template_bytes, f'{profile} workflow template')
+        documents[profile] = document
+        result[profile] = {
+            **validate_comparison_document(document, profile),
+            'template': {'path': relative.as_posix(), 'sha256': _sha256_bytes(template_bytes)},
+        }
+    serial = copy.deepcopy(documents['serial'])
+    for name in ('worker', 'full'):
+        serial['jobs'][name]['strategy']['max-parallel'] = 8
+    if serial != documents['parallel']:
+        raise ActivationError('serial profile changes more than hosted scheduling')
+    live = _load_workflow(repo_root / WORKFLOW_PATH)
+    validate_comparison_document(live, 'parallel')
+    if (repo_root / WORKFLOW_PATH).read_bytes() != (repo_root / TEMPLATE_PATH).read_bytes():
+        raise ActivationError('live parallel workflow bytes drifted from the reviewed profile')
+    if live != documents['parallel']:
+        raise ActivationError('live parallel workflow drifted from the reviewed profile')
+    return result
+
+
+def _commit_exists(repo_root: Path, commit: str) -> bool:
+    process = subprocess.run(
+        ['git', '-C', str(repo_root), 'cat-file', '-e', commit + '^{commit}'],
+        capture_output=True,
+    )
+    return process.returncode == 0
+
+
+def _commit_is_ancestor(repo_root: Path, ancestor: str, descendant: str) -> bool:
+    process = subprocess.run(
+        ['git', '-C', str(repo_root), 'merge-base', '--is-ancestor', ancestor, descendant],
+        capture_output=True,
+    )
+    return process.returncode == 0
+
+
+def comparison_manifest(receipt, receipt_bytes, frozen, pins, workflow_bytes, policy_hash, profiles, patches):
+    from scripts.ci_evidence import pilot_preflight as pilot
+    workflow_hash = _sha256_bytes(workflow_bytes)
+    return {
+        'schema': COMPARISON_REVIEW_SCHEMA if receipt['schema'] == PROSPECTIVE_RECEIPT_SCHEMA else pilot.QUALIFICATION_REVIEW_SCHEMA,
+        ('prospective_receipt_sha256' if receipt['schema'] == PROSPECTIVE_RECEIPT_SCHEMA else 'qualification_receipt_sha256'): receipt['receipt_sha256'],
+        'authority_type': 'prospective_receipt' if receipt['schema'] == PROSPECTIVE_RECEIPT_SCHEMA else 'qualification_selection',
+        'receipt_bytes_sha256': _sha256_bytes(receipt_bytes),
+        'proposal_bytes_sha256': pins['proposal_sha256'],
+        'owner_task_id': pins['owner_task_id'],
+        'approval_owner_task_id': pins['approval_owner_task_id'],
+        'authority_references': pins['references'],
+        'controls': frozen['controls'],
+        'receipt_protection_snapshot': frozen['protection_snapshot'],
+        'source': pins['source'],
+        'target': frozen['target'],
+        'baseline': {'workflow_sha256': workflow_hash, 'policy_sha256': policy_hash},
+        'profiles': {
+            profile: {
+                'name': profile,
+                'template': profiles[profile]['template'],
+                'scheduling': {'max_parallel': profiles[profile]['max_parallel']},
+                'forward_patch': {
+                    'path': f'{profile}-forward.patch',
+                    'sha256': _sha256_bytes(patches[profile]['forward']),
+                },
+                'rollback_patch': {
+                    'path': f'{profile}-rollback.patch',
+                    'sha256': _sha256_bytes(patches[profile]['rollback']),
+                },
+            }
+            for profile in ('serial', 'parallel')
+        },
+        'protection_snapshot': pins['protection_snapshot'],
+        'qualification': copy.deepcopy(pilot.PENDING_COMPARISON_QUALIFICATION),
+        'authority': dict(pilot.COMPARISON_AUTHORITY),
+    }
+
+
+def _comparison_material(repo_root, receipt, receipt_bytes, frozen, pins):
+    """Exact patches are derived from the declared commit, never an ambient HEAD."""
+    from scripts.ci_evidence import pilot_preflight as pilot
+    commit = pins['source']['commit']
+    allowed = {frozen['source']['root_commit']} | {
+        binding['assignment']['head_commit'] for binding in receipt.get('bindings', [])}
+    if (commit not in allowed or not _commit_exists(repo_root, commit)
+            or not _commit_is_ancestor(repo_root, frozen['source']['root_commit'], commit)):
+        raise ActivationError('comparison source commit is outside the accepted source chain')
+    process = subprocess.run(['git', '-C', str(repo_root), 'rev-parse', '--verify', commit + '^{tree}'],
+                             capture_output=True, text=True)
+    if process.returncode or process.stdout.strip() != pins['source']['tree']:
+        raise ActivationError('comparison source tree differs from independent pin')
+    def blob(path):
+        try:
+            return pilot._comparison_blob(repo_root, commit, str(path))
+        except pilot.Refusal as error:
+            raise ActivationError(str(error)) from error
+    workflow, template, descriptor = (blob(path) for path in (WORKFLOW_PATH, TEMPLATE_PATH, SERIAL_TEMPLATE_PATH))
+    if workflow != template:
+        raise ActivationError('immutable source live parallel workflow bytes drifted')
+    workflow_hash = _sha256_bytes(workflow)
+    if pins['protection_snapshot']['workflow_sha256'] != workflow_hash:
+        raise ActivationError('comparison protection snapshot differs from immutable workflow bytes')
+    profiles, patches = {}, {}
+    for profile, relative in COMPARISON_TEMPLATE_PATHS.items():
+        rendered = render_comparison_profile(profile, template, descriptor)
+        validated = validate_comparison_document(_load_workflow_document(rendered, profile), profile)
+        profiles[profile] = dict(validated, template={'path': str(relative), 'sha256': _sha256_bytes(rendered)})
+        patches[profile] = {'forward': _patch(workflow, rendered, str(WORKFLOW_PATH)),
+                            'rollback': _patch(rendered, workflow, str(WORKFLOW_PATH))}
+    policy_hash = _sha256_bytes(blob('scripts/ci_evidence/test-lanes.json'))
+    return comparison_manifest(receipt, receipt_bytes, frozen, pins, workflow, policy_hash, profiles, patches), patches
+
+
+def prepare_comparison(repo_root: Path, correctness_path: Path, receipt_path: Path,
+                       source_commit: str, output_dir: Path, *, pins=None, now=None) -> Path:
+    """Prepare inert review under independent invocation pins; apply nothing."""
+    from scripts.ci_evidence import pilot_preflight as pilot
+    repo_root, output_dir = Path(repo_root).resolve(), Path(output_dir).resolve()
+    receipt_path = Path(receipt_path).resolve()
+    try:
+        receipt_bytes, receipt = pilot.read_document_bytes(receipt_path, 'comparison receipt')
+        frozen = pilot.comparison_frozen(receipt, receipt_bytes, pins=pins, now=now,
+                                        reference_root=receipt_path.parent)
+    except pilot.Refusal as error:
+        raise ActivationError(str(error)) from error
+    if source_commit != pins['source']['commit']:
+        raise ActivationError('declared comparison source commit differs from independent pin')
+    manifest, patches = _comparison_material(repo_root, receipt, receipt_bytes, frozen, pins)
+    # Compare all tracked paths (including ignored tracked paths) and unignored
+    # additions. A committed unrelated fix must be admitted into the source chain.
+    difference = subprocess.run(['git', '-C', str(repo_root), 'diff', '--quiet', source_commit, '--'],
+                                capture_output=True)
+    additions = subprocess.run(['git', '-C', str(repo_root), 'ls-files', '--others', '--exclude-standard', '-z'],
+                               capture_output=True)
+    checkout = subprocess.run(['git', '-C', str(repo_root), 'rev-parse', '--verify', 'HEAD'],
+                              capture_output=True, text=True)
+    if (difference.returncode or additions.returncode or additions.stdout
+            or checkout.returncode or checkout.stdout.strip() != source_commit):
+        raise ActivationError('comparison working source differs from the independently pinned commit')
+    validate_comparison_templates(repo_root)
+    workflow_hash = _sha256_file(repo_root / WORKFLOW_PATH)
+    _, policy_hash = _accepted_policy_identity(repo_root)
+    proposal = _validate_proposal(_read_json(correctness_path, 'comparison approval/correctness packet'),
+                                 workflow_hash, policy_hash)
+    if (_sha256_file(correctness_path) != pins['proposal_sha256']
+            or proposal['approval']['approved_by'] != pins['owner_task_id']):
+        raise ActivationError('comparison approval bytes or owner differ from independent pin')
+    if output_dir.exists():
+        prior = _read_json(output_dir / 'comparison-review.json', 'prior comparison review')
+        if prior != manifest:
+            raise ActivationError('prior comparison output disagrees with pinned input')
+        for profile in ('serial', 'parallel'):
+            for direction in ('forward', 'rollback'):
+                path = output_dir / f'{profile}-{direction}.patch'
+                if not path.is_file() or _sha256_file(path) != manifest['profiles'][profile][f'{direction}_patch']['sha256']:
+                    raise ActivationError('prior comparison patch bytes disagree with pinned input')
+        return output_dir
+    if output_dir.is_relative_to(repo_root):
+        raise ActivationError('comparison output must be outside the declared corrected source')
+    output_dir.mkdir(parents=True)
+    for profile, values in patches.items():
+        for direction, value in values.items():
+            (output_dir / f'{profile}-{direction}.patch').write_bytes(value)
+    _write_json(output_dir / 'comparison-review.json', manifest)
+    return output_dir
+
 
 def _required_envelope(inventory_document: dict[str, Any], selection: dict[str, Any]) -> set[str]:
     envelopes = inventory_document.get('envelopes')
@@ -648,7 +904,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest='command', required=True)
     path_required = {'type': Path, 'required': True}
     required = {'required': True}
-    arguments = {'prepare': {'--base': path_required, '--correctness': path_required, '--output': path_required}, 'event': {'--event-file': path_required, '--event-name': required, '--repo': {'type': Path, 'default': Path('.')}, '--output': path_required}, 'route': {'--event-file': path_required, '--event-name': required, '--repo-root': {'type': Path, 'default': Path('.')}, '--checked-out': required, '--report': required}, 'fallback': {'--repo': {'type': Path, 'default': Path('.')}, '--route-report': path_required, '--output-dir': path_required}, 'select': {'--repo': path_required, '--event-json': path_required, '--base': required, '--head': required, '--output': path_required}, 'plan': {'--repo': path_required, '--selection': path_required, '--checkout-sha': required, '--source-repo': path_required, '--source-head': required, '--event-sha': required, '--event-name': required, '--event-file': path_required, '--workflow': {'default': 'test'}, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--output': path_required}, 'worker': {'--plan': path_required, '--partition-index': {'type': int, 'required': True}, '--repo': path_required, '--checkout-sha': required, '--source-head': required, '--event-sha': required, '--workflow': required, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--job-id': required, '--runner': required, '--timeout-seconds': {'type': float, 'default': 1800.0}, '--output': path_required}, 'aggregate': {'--plan': path_required, '--workers': {'type': int, 'default': 4}, '--repo': path_required, '--work-root': path_required, '--output': path_required}}
+    arguments = {'prepare': {'--base': path_required, '--correctness': path_required, '--output': path_required}, 'comparison': {'--repo': path_required, '--correctness': path_required, '--receipt': path_required, '--source-commit': required, '--pins': path_required, '--now': required, '--output': path_required}, 'event': {'--event-file': path_required, '--event-name': required, '--repo': {'type': Path, 'default': Path('.')}, '--output': path_required}, 'route': {'--event-file': path_required, '--event-name': required, '--repo-root': {'type': Path, 'default': Path('.')}, '--checked-out': required, '--report': required}, 'fallback': {'--repo': {'type': Path, 'default': Path('.')}, '--route-report': path_required, '--output-dir': path_required}, 'select': {'--repo': path_required, '--event-json': path_required, '--base': required, '--head': required, '--output': path_required}, 'plan': {'--repo': path_required, '--selection': path_required, '--checkout-sha': required, '--source-repo': path_required, '--source-head': required, '--event-sha': required, '--event-name': required, '--event-file': path_required, '--workflow': {'default': 'test'}, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--output': path_required}, 'worker': {'--plan': path_required, '--partition-index': {'type': int, 'required': True}, '--repo': path_required, '--checkout-sha': required, '--source-head': required, '--event-sha': required, '--workflow': required, '--run-id': required, '--run-attempt': {'type': int, 'required': True}, '--job-id': required, '--runner': required, '--timeout-seconds': {'type': float, 'default': 1800.0}, '--output': path_required}, 'aggregate': {'--plan': path_required, '--workers': {'type': int, 'default': 4}, '--repo': path_required, '--work-root': path_required, '--output': path_required}}
     arguments['full-plan'] = {key: value for key, value in arguments['plan'].items()
         if key not in ('--selection', '--source-repo')}
     for name, command_arguments in arguments.items():
@@ -667,6 +923,12 @@ def main(argv: Sequence[str] | None=None) -> int:
         return 0
     if args.command == 'prepare':
         prepare(args.base, args.correctness, args.output)
+        return 0
+    if args.command == 'comparison':
+        prepare_comparison(
+            args.repo, args.correctness, args.receipt, args.source_commit, args.output,
+            pins=_read_json(args.pins, 'independent comparison pins'), now=args.now
+        )
         return 0
     if args.command == 'event':
         _event(args)

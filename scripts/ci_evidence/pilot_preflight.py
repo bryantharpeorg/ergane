@@ -45,6 +45,27 @@ REVIEW_AUTHORITY = {
     "live_rule_edited": False,
     "pilot_authorized": False,
 }
+COMPARISON_AUTHORITY = {
+    "automatic_application": False,
+    "execution_authorized": False,
+    "live_file_edited": False,
+    "live_rule_edited": False,
+    "pilot_authorized": False,
+    "hosted_comparison_authorized": False,
+}
+PENDING_COMPARISON_QUALIFICATION = {
+    "status": "PENDING",
+    "required_evidence": [
+        "complete_parallel_builder_pass",
+        "complete_local_serial_pass",
+        "unchanged_native_gate",
+        "independent_kimi",
+        "remaining_comparison_cells",
+        "actual_raw_outcomes",
+        "actual_runner_minutes",
+    ],
+    "unknown_money": "unknown",
+}
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = REPO_ROOT / "ergane.yaml"
 
@@ -1429,6 +1450,221 @@ def derive_pilot_authority(
         "authority": authority,
         "matches": matches,
     }
+
+
+QUALIFICATION_SELECTION_SCHEMA = "ergane.ci-evidence.qualification-selection/1"
+QUALIFICATION_REVIEW_SCHEMA = "ergane.ci-evidence.pilot-comparison-review/2"
+SELECTED_STORIES = ["240-findings-credential-boundaries/US1", "246-bounded-build-status/US1", "249-size-refusal-base/US1"]
+
+
+def _comparison_reference(reference, expected, reference_root, label):
+    reference = _fields(reference, {"path", "sha256", "origin"}, label + " reference")
+    if reference != expected:
+        raise Refusal(f"{label} reference differs from the independent pin")
+    _digest(reference["sha256"], label + " reference digest")
+    origin = _string(reference["origin"], label + " reference origin")
+    if not Path(origin).is_absolute():
+        raise Refusal(f"{label} reference origin is absent")
+    path = Path(_bounded_path(reference["path"], label + " reference path"))
+    if not path.is_absolute():
+        path = Path(reference_root) / path
+    if not path.resolve().is_relative_to(Path(reference_root).resolve()):
+        raise Refusal(f"{label} reference escapes the declared input root")
+    raw, document = read_document_bytes(path, label + " reference")
+    if _document_hash(raw) != reference["sha256"]:
+        raise Refusal(f"{label} reference digest differs from actual bytes")
+    return _object(document, label + " reference document")
+
+
+def qualification_selection(packet: Any, *, reference_root=None,
+                            expected_references=None) -> dict[str, Any]:
+    """Validate the independently pinned original selection and owner succession."""
+    packet = _fields(packet, {"schema", "target", "source", "stories", "authority_references",
+        "owner_task_id", "approval_owner_task_id", "protection_snapshot", "controls",
+        "qualification_only", "automatic"}, "qualification selection")
+    if packet["schema"] != QUALIFICATION_SELECTION_SCHEMA or packet["stories"] != SELECTED_STORIES:
+        raise Refusal("qualification selection is foreign")
+    target = _fields(packet["target"], {"repository", "landing_branch", "protected"}, "selection target")
+    if target != {"repository": "bryantharpeorg/ergane", "landing_branch": _declared_landing_branch(), "protected": True}:
+        raise Refusal("qualification selection target differs")
+    source = _fields(packet["source"], {"branch", "root_commit", "advancement"}, "selection source")
+    _commit(source["root_commit"], "selection source root")
+    if source["branch"] != target["landing_branch"] or source["advancement"] != "accepted_cohort_heads_only":
+        raise Refusal("qualification selection source chain differs")
+    controls = _fields(packet["controls"], {"starts_at", "expires_at", "max_attempts_per_story"}, "qualification controls")
+    inert = _fields(packet["automatic"], set(COMPARISON_AUTHORITY), "qualification inert authority")
+    if any(value is not False for value in inert.values()):
+        raise Refusal("qualification inert authority grants an action")
+    if (_utc(controls["starts_at"], "qualification start") >= _utc(controls["expires_at"], "qualification expiry")
+            or type(controls["max_attempts_per_story"]) is not int or controls["max_attempts_per_story"] != 1
+            or packet["qualification_only"] is not True or packet["automatic"] != COMPARISON_AUTHORITY):
+        raise Refusal("qualification controls or inert authority differ")
+    _comparison_protection(packet["protection_snapshot"], "qualification protection")
+    original = _string(packet["approval_owner_task_id"], "qualification approval owner")
+    current = _string(packet["owner_task_id"], "qualification current owner")
+    references = _fields(packet["authority_references"], {"selection", "size_override", "successor"}, "qualification references")
+    if reference_root is None or expected_references is None:
+        raise Refusal("independently pinned qualification references are required")
+    expected_references = _fields(expected_references, set(references), "independent qualification references")
+    documents = {name: _comparison_reference(ref, expected_references[name], reference_root, name)
+                 for name, ref in references.items()}
+    selection, override, successor = (documents[name] for name in ("selection", "size_override", "successor"))
+    if selection.get("owner_task_id") != original or override.get("owner_task_id") != original:
+        raise Refusal("selection or size override approval owner differs")
+    if (selection.get("state") != "USER_SELECTED_THREE_KNOWN_FIXES_FOR_DIRECTIONAL_PILOT"
+            or selection.get("stories") != SELECTED_STORIES):
+        raise Refusal("original three-story selection differs")
+    if selection.get("assignment_clock_started") is not False or selection.get("source_or_criteria_frozen") is not False:
+        raise Refusal("selection clock or freeze boundary already started")
+    if selection.get("all_required_tests_judgment_and_protected_acceptance_preserved") is not True:
+        raise Refusal("selection changes required protected acceptance")
+    if selection.get("size_override") != {"path": references["size_override"]["origin"], "sha256": references["size_override"]["sha256"]}:
+        raise Refusal("selection size override chain differs")
+    if (override.get("state") != "USER_REQUESTED_THREE_FIX_DIRECTIONAL_PILOT_DEFERRED_TO_CONVENIENT_PILOT_PREPARATION_BOUNDARY"
+            or type(override.get("pilot_story_count")) is not int or override["pilot_story_count"] != 3
+            or override.get("previous_story_count") != 10):
+        raise Refusal("original three-story size override differs")
+    if (override.get("production_or_CI_changes") is not False
+            or type(override.get("current_native_dispatches")) is not int or override["current_native_dispatches"] != 0
+            or override.get("broader_0_7_resume_or_publication_authorized") is not False):
+        raise Refusal("size override grants broader authority")
+    if (successor.get("schema") != "ergane.operator.transfer-acceptance/1" or successor.get("state") != "ACCEPTED"
+            or successor.get("owner_task_id") != current or successor.get("predecessor_task_id") != original):
+        raise Refusal("successor owner chain differs")
+    if successor.get("scope_unchanged") is not True or successor.get("approval_receipts_changed") is not False:
+        raise Refusal("successor changes original approval scope")
+    return dict(packet, receipt_sha256=hashlib.sha256(_canonical_bytes(packet)).hexdigest())
+
+
+def _comparison_protection(value, label):
+    value = _fields(value, {"workflow_sha256", "required_check", "full_parallel_push_protection"}, label)
+    _digest(value["workflow_sha256"], label + " workflow digest")
+    if value["required_check"] != "test" or value["full_parallel_push_protection"] is not True:
+        raise Refusal(label + " must retain sole test context and full protected push")
+    return value
+
+
+def _comparison_pins(pins, now):
+    if pins is None or now is None:
+        raise Refusal("independent comparison pins and explicit clock are required")
+    pins = _fields(pins, {"schema", "receipt_sha256", "proposal_sha256", "source", "target",
+        "owner_task_id", "approval_owner_task_id", "controls", "references",
+        "protection_snapshot", "receipt_protection_snapshot"}, "comparison pins")
+    if pins["schema"] != "ergane.ci-evidence.comparison-pins/1":
+        raise Refusal("comparison pins schema is foreign")
+    for name in ("receipt_sha256", "proposal_sha256"):
+        _digest(pins[name], "comparison pins " + name)
+    _fields(pins["source"], {"branch", "root_commit", "advancement", "commit", "tree"}, "pinned comparison source")
+    for key in ("root_commit", "commit", "tree"):
+        _commit(pins["source"][key], "pinned comparison source " + key)
+    target = _fields(pins["target"], {"repository", "landing_branch", "protected"}, "pinned comparison target")
+    _string(target["repository"], "pinned comparison repository")
+    if target["landing_branch"] != _declared_landing_branch() or target["protected"] is not True:
+        raise Refusal("pinned comparison target is foreign")
+    for key in ("owner_task_id", "approval_owner_task_id"):
+        _string(pins[key], "pinned comparison " + key)
+    _comparison_protection(pins["protection_snapshot"], "pinned comparison protection")
+    _comparison_protection(pins["receipt_protection_snapshot"], "pinned receipt protection")
+    controls = _fields(pins["controls"], {"starts_at", "expires_at", "max_attempts_per_story"}, "pinned comparison controls")
+    starts, expires, current = (_utc(controls["starts_at"], "comparison start"),
+        _utc(controls["expires_at"], "comparison expiry"), _utc(now, "comparison clock"))
+    _integer(controls["max_attempts_per_story"], "comparison maximum attempts", 1)
+    if starts >= expires or current < starts:
+        raise Refusal("comparison clock is before its finite start")
+    if current >= expires:
+        raise Refusal("comparison authority has expired")
+    return pins
+
+
+def comparison_frozen(receipt: Any, receipt_bytes: bytes, *, pins=None, now=None,
+                      reference_root=None) -> dict:
+    pins = _comparison_pins(pins, now)
+    if not isinstance(receipt_bytes, bytes):
+        raise Refusal("comparison receipt bytes are required")
+    try:
+        decoded = partition._decode_json(receipt_bytes, "comparison receipt bytes")
+    except partition.PartitionError as error:
+        raise Refusal(str(error)) from error
+    if decoded != receipt or _document_hash(receipt_bytes) != pins["receipt_sha256"]:
+        raise Refusal("comparison receipt bytes do not match the independent pin or joined receipt")
+    receipt = _object(receipt, "comparison receipt")
+    if reference_root is None:
+        raise Refusal("comparison reference root is required")
+    if receipt.get("schema") == PROSPECTIVE_RECEIPT_SCHEMA:
+        frozen = _validate_prospective_receipt(receipt)["frozen"]
+        reference = frozen["activation_review"]
+        references = _fields(pins["references"], {"activation_review"}, "legacy authority references")
+        ref = references["activation_review"]
+        if ref.get("origin") != reference["path"] or ref.get("sha256") != reference["review_packet_sha256"]:
+            raise Refusal("legacy activation review reference changes original provenance")
+        review = _comparison_reference(ref, references["activation_review"], reference_root, "legacy activation review")
+        accessible = Path(ref["path"])
+        if not accessible.is_absolute():
+            accessible = Path(reference_root) / accessible
+        raw = partition._read_bytes(accessible, "legacy activation review")
+        _bind_review({"schema": PARALLEL_AUTHORITY_SCHEMA, **{key: frozen[key] for key in
+            ("target", "changes", "protection_snapshot")},
+            "activation_review": {**reference, "path": str(accessible)}}, review, raw)
+        if (frozen["separate_operator_approval"]["approver"] != pins["approval_owner_task_id"]
+                or pins["owner_task_id"] != pins["approval_owner_task_id"]):
+            raise Refusal("legacy prospective approval owner differs")
+    else:
+        body = {k: v for k, v in receipt.items() if k != "receipt_sha256"}
+        if qualification_selection(body, reference_root=reference_root,
+                                   expected_references=pins["references"]) != receipt:
+            raise Refusal("qualification receipt digest differs from actual selection bytes")
+        frozen = receipt
+        if any(frozen[key] != pins[key] for key in ("owner_task_id", "approval_owner_task_id")):
+            raise Refusal("qualification receipt owner differs from independent pin")
+    for key in ("target", "controls"):
+        if frozen[key] != pins[key]:
+            raise Refusal("comparison receipt " + key + " differs from independent pin")
+    if frozen["source"] != {k: pins["source"][k] for k in ("branch", "root_commit", "advancement")}:
+        raise Refusal("comparison receipt source differs from independent pin")
+    if frozen["protection_snapshot"] != pins["receipt_protection_snapshot"]:
+        raise Refusal("comparison receipt protection differs from independent pin")
+    return frozen
+
+
+def _comparison_blob(
+    source_repository: Path, commit: str, path: str
+) -> bytes:
+    process = subprocess.run(
+        ["git", "-C", str(source_repository), "show", f"{commit}:{path}"],
+        capture_output=True,
+    )
+    if process.returncode != 0:
+        raise Refusal(f"source commit does not contain {path}")
+    return process.stdout
+
+
+def bind_comparison_review(receipt: Any, receipt_bytes: bytes, review_packet: Any,
+                           review_bytes: bytes, source_repository: Path, *,
+                           pins=None, now=None, reference_root=None) -> dict[str, Any]:
+    """Rebuild exact review material from pinned authority and immutable source."""
+    try:
+        decoded = partition._decode_json(review_bytes, "comparison review bytes")
+    except (partition.PartitionError, TypeError) as error:
+        raise Refusal("comparison review bytes do not decode") from error
+    if decoded != review_packet:
+        raise Refusal("comparison review bytes do not decode to the joined packet")
+    frozen = comparison_frozen(receipt, receipt_bytes, pins=pins, now=now,
+                               reference_root=reference_root)
+    review_packet = _object(review_packet, "comparison review")
+    if review_packet.get("source") != pins["source"]:
+        raise Refusal("comparison source commit, root or branch is foreign")
+    if review_packet.get("target") != frozen["target"]:
+        raise Refusal("comparison target is foreign")
+    try:
+        expected, _ = prepare_activation._comparison_material(
+            source_repository, receipt, receipt_bytes, frozen, pins)
+    except prepare_activation.ActivationError as error:
+        raise Refusal(str(error)) from error
+    if review_packet.get("profiles") != expected["profiles"]:
+        raise Refusal("comparison profile patch or template hash is foreign")
+    if review_packet != expected:
+        raise Refusal("comparison review receipt, owner, protection or inert contract differs")
+    return review_packet
 
 
 def evaluate_prospective_window(
