@@ -296,7 +296,12 @@
       "scope": "host-local"
     }
   ],
-  "corpus_splits": [],
+  "split_modules": [
+    "tests/test_219_validator_parity.py",
+    "tests/test_237_combined_pipeline.py",
+    "tests/test_233_activation_stage_regression.py"
+  ],
+  "timing_history_file": "hosted-timings.json",
   "timing_history": [
     {
       "schema": "ergane.timing-history.modules/1",

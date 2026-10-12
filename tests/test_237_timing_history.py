@@ -2,6 +2,7 @@
 import copy
 import hashlib
 import json
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -137,3 +138,112 @@ def test_historical_hints_balance_without_claiming_current_measurements(regressi
     altered['timing_records']['estimates']['durations'][nodeids[0]] += 99
     assert partition.validate_plan(plan=altered, **arguments, timings_path=timings)
     assert observation == original
+
+
+def junit_inputs(tmp_path):
+    """Exact node properties preserve classes, parameters and Unicode."""
+    ids = ['tests/test_split.py::test_plain',
+           'tests/test_split.py::TestCases::test_param[x.é]',
+           'tests/test_whole.py::test_one', 'tests/test_whole.py::test_two']
+    paths = []
+    for index, cases in enumerate((ids[:2], ids[2:])):
+        root = ET.Element('testsuites')
+        suite = ET.SubElement(root, 'testsuite', tests='2', errors='0', failures='0')
+        for node, seconds in zip(cases, (70 + index, 2 + index)):
+            case = ET.SubElement(suite, 'testcase', classname='irrelevant', name='irrelevant', time=str(seconds))
+            props = ET.SubElement(case, 'properties')
+            ET.SubElement(props, 'property', name='test_lanes_nodeid', value=node)
+        path = tmp_path / f'junit-{index}.xml'
+        path.write_bytes(ET.tostring(root))
+        paths.append(path)
+    plan = tmp_path / 'source-plan.json'
+    plan.write_text(json.dumps({'binding': {'checkout_sha': 'a'*40,
+        'dependency_lock_sha256': 'b'*64, 'inventory_sha256': 'c'*64,
+        'configuration_sha256': 'd'*64},
+        'inventory': {'selected': [{'nodeid': node} for node in ids]}}))
+    groups = tmp_path / 'groups.json'
+    groups.write_text(json.dumps({'version': 1, 'split_modules': ['tests/test_split.py']}))
+    return paths, plan, groups, ids
+
+
+def junit_command(paths, plan, groups, output):
+    return ['junit', '--junit', *map(str, paths), '--plan', str(plan),
+        '--groups', str(groups), '--run-id', '42', '--attempt', '1',
+        '--workflow', 'CI', '--output', str(output)]
+
+
+def test_junit_regeneration_is_byte_identical_and_accepted(tmp_path, capsys):
+    paths, plan, groups, ids = junit_inputs(tmp_path)
+    output = tmp_path / 'history.json'
+    command = junit_command(paths, plan, groups, output)
+    assert history.main(command) == 0
+    sealed = output.read_bytes()
+    observation = json.loads(sealed)
+    assert observation['provenance']['runner_class'] == 'hosted'
+    assert observation['provenance']['source_head'] == 'a'*40
+    assert observation['acceptance'] == 'not-evidence-of-current-pass'
+    hints = history.estimates([observation], ids, runner_class='hosted')
+    assert hints['durations'][ids[0]] == 70
+    assert hints['durations'][ids[1]] == 2
+    assert hints['module_estimates']['tests/test_whole.py'] == 74
+    assert hints['known_modules'] == ['tests/test_split.py', 'tests/test_whole.py']
+    assert history.estimates([observation], ids, runner_class='local')['matched_observations'] == 0
+    assert history.main(junit_command(paths[::-1], plan, groups, output)) == 0
+    assert output.read_bytes() == sealed
+    assert json.loads(capsys.readouterr().out.splitlines()[0])['modules'] == 2
+
+
+@pytest.mark.parametrize('mutation', ['failed', 'error', 'missing-node', 'duplicate-node',
+    'missing-file', 'invalid-time', 'negative-time', 'unknown-node', 'truncated', 'count',
+    'duplicate-property', 'unknown-split', 'source-identity'])
+def test_junit_import_refuses_incomplete_or_malformed_history(tmp_path, mutation):
+    paths, plan, groups, ids = junit_inputs(tmp_path)
+    root = ET.parse(paths[0]).getroot()
+    suite = root.find('testsuite')
+    case = suite.find('testcase')
+    if mutation in ('failed', 'error'):
+        ET.SubElement(case, 'failure' if mutation == 'failed' else 'error')
+    elif mutation == 'missing-node':
+        case.remove(case.find('properties'))
+    elif mutation == 'duplicate-node':
+        suite.findall('testcase')[1].find('properties/property').set('value', ids[0])
+    elif mutation == 'invalid-time':
+        case.set('time', 'nan')
+    elif mutation == 'negative-time':
+        case.set('time', '-1')
+    elif mutation == 'unknown-node':
+        case.find('properties/property').set('value', 'tests/test_foreign.py::test_one')
+    elif mutation == 'count':
+        suite.set('tests', '3')
+    elif mutation == 'duplicate-property':
+        ET.SubElement(case.find('properties'), 'property', name='test_lanes_nodeid', value=ids[0])
+    elif mutation == 'unknown-split':
+        groups.write_text(json.dumps({'version': 1, 'split_modules': ['tests/test_absent.py']}))
+    elif mutation == 'source-identity':
+        source = json.loads(plan.read_text())
+        source['binding']['checkout_sha'] = 'unknown'
+        plan.write_text(json.dumps(source))
+    paths[0].write_bytes(ET.tostring(root))
+    if mutation == 'missing-file':
+        paths = paths[:1]
+    elif mutation == 'truncated':
+        paths[0].write_bytes(b'<testsuites>')
+    output = tmp_path / 'refused.json'
+    assert history.main(junit_command(paths, plan, groups, output)) == 2
+    assert not output.exists()
+
+
+def test_declared_sibling_hints_are_bounded_and_cannot_escape(tmp_path):
+    paths, plan, groups, _ = junit_inputs(tmp_path)
+    output = tmp_path / 'hints.json'
+    assert history.main(junit_command(paths, plan, groups, output)) == 0
+    policy_dir = tmp_path / 'scripts/ci_evidence'
+    policy_dir.mkdir(parents=True)
+    (policy_dir / output.name).write_bytes(output.read_bytes())
+    policy = policy_dir / 'groups.json'
+    policy.write_text(json.dumps({'version': 1, 'timing_history_file': output.name}))
+    assert history.declared(tmp_path) == [json.loads(output.read_bytes())]
+    for name in ('../hints.json', str(output), 'missing.json'):
+        policy.write_text(json.dumps({'version': 1, 'timing_history_file': name}))
+        with pytest.raises((history.Refusal, history.partition.PartitionError)):
+            history.declared(tmp_path)
