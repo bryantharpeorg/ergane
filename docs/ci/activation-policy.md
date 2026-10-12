@@ -147,3 +147,47 @@ hash. Final evaluation still uses the existing schema-1/2 validators, actual
 evidence and unchanged timing, delivery and cost thresholds. None of these
 operations activates CI, dispatches, answers an escalation, renews authority or
 resumes broader work.
+
+## 239 inert comparison profiles (US4)
+
+The corrected source keeps the live `full-parallel-237` workflow unchanged. The
+inert `docs/ci/pilot-serial-template.yml` renders from the reviewed parallel
+bytes and changes only the selected and complete matrix scheduling from
+`max-parallel: 8` to `1`. Both profiles retain identical complete inventory,
+partition plan, lock, toolchain, environment, exact `${{ github.sha }}` checkout,
+raw artifacts, sole `test` required context, dependency refusal, PR/native
+merge-group boundary, and protected-push full route. Each complete workflow
+has an independently frozen canonical contract digest; substitutions refuse.
+
+The `prepare_activation comparison` CLI requires `--repo`, `--correctness`,
+`--receipt`, `--source-commit`, `--pins`, `--now`, and `--output`. Its read-only
+library boundary requires the same independent pins and explicit UTC clock.
+The trusted invocation supplies a closed `ergane.ci-evidence.comparison-pins/1`
+document containing receipt-byte and proposal-byte SHA256, exact source branch,
+root/commit/tree and advancement rule, target, original/current owners, finite
+controls, original receipt protection, current protection, and actual authority
+references (`path`, `sha256`, immutable `origin`). These pins come from the
+Operator's retained evidence, independently of the candidate receipt. Referenced
+bytes must be accessible beneath the receipt's input directory; explicit copies
+preserve original provenance. Hashing a candidate-created approval is not approval.
+
+A genuine legacy prospective receipt still requires at least five pairs and its
+original generated activation review. The distinct closed qualification selection
+binds actual selection/size-override/successor reference bytes, original and current
+owners, exactly fixes240/246/249, unchanged scope, unstarted assignment clock,
+finite one-attempt controls and full protected `test` context. It is never a
+prospective cohort and grants no assignment or pilot authority. Its separate
+review schema preserves that distinction and all original reference identities.
+
+Generation emits exact forward/inverse hashes from immutable corrected source,
+checks all working tracked paths and unignored additions against the declared
+commit, and refuses unadmitted descendant commits. The independent binding reader
+reconstructs the complete review from those original bytes. Disposable round trips
+preserve unrelated file contents and modes in both directions. The existing parallel
+profile is an exact empty patch where appropriate; it still has a bound digest.
+
+All reviews remain qualification `PENDING`; automatic application, execution, live
+file/rule edits, hosted comparison and pilot flags are false. Timing is absent and
+money remains unknown. Actual original-US2 serial execution, current admission,
+native/Kimi/protected acceptance and hosted qualification remain separate work;
+fixtures supply no operational acceptance or pilot credit.
