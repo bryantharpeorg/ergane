@@ -157,7 +157,7 @@ from factory.workgraph.preflight import (
     landing_readiness_preflight,
     prompt_assembly_preflight,
 )
-from factory.workgraph.cli import DEFAULT_SPECS_ROOT
+from factory.workgraph.cli import DEFAULT_SPECS_ROOT, STATUS_READ_TIMEOUT_S, _StatusDeadline
 from factory.workgraph.credential_status import (
     CredentialRoute,
     CredentialRunner,
@@ -446,6 +446,8 @@ async def _live_spend(
     client: Client,
     handle: Any,
     document: Mapping[str, Any],
+    *,
+    deadline: _StatusDeadline | None = None,
 ) -> dict[str, Mapping[str, Any]]:
     """Each running attempt's newest heartbeat snapshot, per node.
 
@@ -454,8 +456,9 @@ async def _live_spend(
     Temporal calls — they guard decoding a heartbeat payload and reading the
     client data converter, both of which can raise for local reasons.
     """
+    deadline = deadline or _StatusDeadline(STATUS_READ_TIMEOUT_S)
     try:
-        description = await handle.describe()
+        description = await deadline.read(handle.describe(), "spend describe", optional=True)
     except TRANSPORT_FAILED:
         # Degrade: live spend is optional extra detail.
         return {}
@@ -464,6 +467,8 @@ async def _live_spend(
         # Degrade rather than report the same refusal twice.
         return {}
 
+    if description is None:
+        return {}
     pending = description.raw_description.pending_activities
     try:
         converter = client.data_converter
@@ -494,12 +499,17 @@ async def _live_spend(
             ).isoformat()
         if activity_info.HasField("heartbeat_details"):
             try:
-                decoded = await converter.decode(
-                    list(activity_info.heartbeat_details.payloads),
-                    [UsageSnapshot | None],
+                decoded = await deadline.read(
+                    converter.decode(
+                        list(activity_info.heartbeat_details.payloads),
+                        [UsageSnapshot | None],
+                    ),
+                    "heartbeat decode", optional=True,
                 )
             except Exception:
                 continue
+            if decoded is None:
+                return live
             snapshot = decoded[0]
             if snapshot is not None:
                 entry["spend_usd"] = snapshot.spend_usd
@@ -1430,16 +1440,18 @@ def _completion_document(result: Any, *, epic_id: str, run_id: str) -> Mapping[s
 
 
 async def _query_status(epic_id: str, *, as_json: bool) -> int:
-    client = await _connect()
+    deadline = _StatusDeadline(
+        STATUS_READ_TIMEOUT_S, epic_id=epic_id, error_type=OperatorError, code=EXIT_TRANSPORT
+    )
+    client = await deadline.read(_connect(), "connect")
     handle = client.get_workflow_handle(workflow_id(epic_id))
 
     refusal: str | None = None
     described = None
     try:
-        described = await handle.describe()
+        described = await deadline.read(handle.describe(), "describe")
         status = described.status
         if status is None:
-            from factory.cli.errors import EXIT_TRANSPORT
             raise OperatorError(
                 f"cannot read epic '{epic_id}': no execution status reported",
                 EXIT_TRANSPORT,
@@ -1450,7 +1462,6 @@ async def _query_status(epic_id: str, *, as_json: bool) -> int:
             raise OperatorError(
                 f"no epic '{epic_id}' is running here ({looked_for(epic_id)})"
             ) from error
-        from factory.cli.errors import EXIT_TRANSPORT
         raise OperatorError(f"cannot read epic '{epic_id}': {error}", EXIT_TRANSPORT) from error
     except QUERY_REFUSED as error:
         refusal = str(error) or type(error).__name__
@@ -1466,14 +1477,13 @@ async def _query_status(epic_id: str, *, as_json: bool) -> int:
         if run_id and described_id == workflow_id(epic_id):
             handle = client.get_workflow_handle(workflow_id(epic_id), run_id=run_id)
             try:
-                result = await handle.result(follow_runs=False)
+                result = await deadline.read(handle.result(follow_runs=False), "completed result")
             except WorkflowFailureError as error:
                 completion_refusal = f"completion result unavailable: {error}"
             except QUERY_REFUSED as error:
                 completion_refusal = f"completion result unavailable: {error}"
             except TRANSPORT_FAILED as error:
                 if error.status is not RPCStatusCode.NOT_FOUND:
-                    from factory.cli.errors import EXIT_TRANSPORT
                     raise OperatorError(
                         f"cannot read epic '{epic_id}': {error}", EXIT_TRANSPORT
                     ) from error
@@ -1488,7 +1498,7 @@ async def _query_status(epic_id: str, *, as_json: bool) -> int:
 
     if document is None:
         try:
-            document = await handle.query("epic_status")
+            document = await deadline.read(handle.query("epic_status"), "query")
         except QUERY_REFUSED as error:
             refusal = str(error) or type(error).__name__
             if completion_refusal:
@@ -1499,10 +1509,11 @@ async def _query_status(epic_id: str, *, as_json: bool) -> int:
                 raise OperatorError(
                     f"no epic '{epic_id}' is running here ({looked_for(epic_id)})"
                 ) from error
-            from factory.cli.errors import EXIT_TRANSPORT
             raise OperatorError(f"cannot read epic '{epic_id}': {error}", EXIT_TRANSPORT) from error
 
-    live_spend = {} if execution_status == "COMPLETED" else await _live_spend(client, handle, document)
+    live_spend = {} if execution_status == "COMPLETED" else await _live_spend(
+        client, handle, document, deadline=deadline
+    )
     landing_head = _landing_head(document)
     cli_revision = _cli_revision()
     worker_revision = document.get("worker_revision")

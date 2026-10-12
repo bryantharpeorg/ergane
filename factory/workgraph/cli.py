@@ -16,7 +16,7 @@ import os
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Awaitable, Mapping, Optional, Sequence
 
 from temporalio.client import Client
 from temporalio.exceptions import WorkflowAlreadyStartedError
@@ -94,6 +94,54 @@ class _OperatorError(Exception):
     def __init__(self, message: str, code: int = EXIT_USER) -> None:
         super().__init__(message)
         self.code = code
+
+
+#: Total application waiting budget for one status read, including optional
+#: spend. Module-local seam for owned short-deadline tests; no SDK retry or
+#: nested read starts a fresh budget.
+STATUS_READ_TIMEOUT_S = 10.0
+
+
+class _StatusDeadline:
+    """One monotonic deadline, shared by both status surfaces.
+
+    Timeout containment stays local to this helper, separate from the SDK
+    transport/query-refusal guards. Await in the caller's task so expiry and
+    outer cancellation unwind the owned read before returning, with no detached
+    operation. An SDK-raised TimeoutError before expiry remains that error.
+    """
+
+    def __init__(
+        self,
+        timeout_s: float,
+        *,
+        epic_id: str = "",
+        error_type: type[Exception] = _OperatorError,
+        code: int = EXIT_TRANSPORT,
+    ) -> None:
+        self.timeout_s = timeout_s
+        self.expires_at = asyncio.get_running_loop().time() + timeout_s
+        self.epic_id = epic_id
+        self.error_type = error_type
+        self.code = code
+
+    async def read(
+        self, operation: Awaitable[Any], name: str, *, optional: bool = False
+    ) -> Any:
+        timeout = asyncio.timeout_at(self.expires_at)
+        try:
+            async with timeout:
+                return await operation
+        except TimeoutError as error:
+            if not timeout.expired():
+                raise
+            if optional:
+                return None
+            raise self.error_type(
+                f"cannot read epic '{self.epic_id}': {name} timed out "
+                f"(status deadline {self.timeout_s:g}s)",
+                self.code,
+            ) from error
 
 
 from factory.workgraph.preflight import (
@@ -808,14 +856,15 @@ def status_command(args: argparse.Namespace) -> int:
 
 
 async def _query_status(epic_id: str, *, as_json: bool) -> int:
-    client = await _connect()
+    deadline = _StatusDeadline(STATUS_READ_TIMEOUT_S, epic_id=epic_id)
+    client = await deadline.read(_connect(), "connect")
     handle = client.get_workflow_handle(workflow_id(epic_id))
     try:
         # Untyped on purpose: the payload is printed as it arrived, so
         # `EpicStatus` has exactly one definition and `--json` cannot drift from
         # it. The workflow's mapping arrives with its keys in sorted order, which
         # for `us<n>` ids is declaration order — the order it was authored to run.
-        document = await handle.query("epic_status")
+        document = await deadline.read(handle.query("epic_status"), "query")
     except RPCError as error:
         if error.status is RPCStatusCode.NOT_FOUND:
             raise _OperatorError(
@@ -832,7 +881,7 @@ async def _query_status(epic_id: str, *, as_json: bool) -> int:
         # today's `status` could print RUNNING for a workflow already FAILED —
         # so the truth has to come from `describe()`, not from the query. It is
         # a sibling to the query's document, never merged into it (acceptance 3).
-        described = await handle.describe()
+        described = await deadline.read(handle.describe(), "describe")
         status = described.status
         if status is None:
             raise _OperatorError(
@@ -851,7 +900,7 @@ async def _query_status(epic_id: str, *, as_json: bool) -> int:
     # description of the running workflow. A client-side `describe` is an RPC over
     # server state — it emits no workflow history event, so FR-001/FR-002 are
     # untouched. Read before the human render so both formats see the same figure.
-    live_spend = await _live_spend(client, handle, document)
+    live_spend = await _live_spend(client, handle, document, deadline=deadline)
     if as_json:
         # The query result stays byte-identical under its own keys; execution
         # status and live spend are *sibling* keys, never merged into the query's
@@ -874,6 +923,8 @@ async def _live_spend(
     client: Client,
     handle: Any,
     document: Mapping[str, Any],
+    *,
+    deadline: _StatusDeadline | None = None,
 ) -> dict[str, Mapping[str, Any]]:
     """Each running attempt's newest heartbeat snapshot, per node (US1-S4, US5).
 
@@ -902,9 +953,12 @@ async def _live_spend(
     `describe` that fails is likewise surfaced as no figure rather than a crashed
     status: the query already answered, and this is a sibling read.
     """
+    deadline = deadline or _StatusDeadline(STATUS_READ_TIMEOUT_S)
     try:
-        description = await handle.describe()
+        description = await deadline.read(handle.describe(), "spend describe", optional=True)
     except RPCError:
+        return {}
+    if description is None:
         return {}
     pending = description.raw_description.pending_activities
     try:
@@ -928,12 +982,17 @@ async def _live_spend(
         if node_id not in nodes:
             continue
         try:
-            decoded = await converter.decode(
-                list(activity_info.heartbeat_details.payloads),
-                [Optional[UsageSnapshot]],
+            decoded = await deadline.read(
+                converter.decode(
+                    list(activity_info.heartbeat_details.payloads),
+                    [Optional[UsageSnapshot]],
+                ),
+                "heartbeat decode", optional=True,
             )
         except Exception:
             continue
+        if decoded is None:
+            return live
         snapshot = decoded[0]
         if snapshot is None:
             continue
