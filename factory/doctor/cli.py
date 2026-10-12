@@ -50,7 +50,9 @@ EXIT_TRANSPORT = 2
 
 #: Credential-like values must never reach findings, events, snapshots,
 #: scaffolds, or output. This pattern mirrors the 001 sweep.
-_CREDENTIAL_RE = re.compile(r"sk-[A-Za-z0-9_\-]{8,}")
+# A Unicode word prefix makes this part of an identifier (e.g. `task-`),
+# not a token. Keep the body grammar, including trailing '-' and '_', intact.
+_CREDENTIAL_RE = re.compile(r"(?<!\w)sk-[A-Za-z0-9_\-]{8,}")
 
 
 def _utcnow() -> str:
@@ -163,6 +165,9 @@ def _report_command(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
                 raise _UserError(
                     f"batch refused: finding {raw.key!r} contains a credential-like value"
                 )
+        # Each report commits its transition; refuse the entire batch before
+        # the first write rather than leaving earlier entries behind.
+        for raw in findings:
             report(conn, raw, seen_at=seen_at)
         return EXIT_OK
 
