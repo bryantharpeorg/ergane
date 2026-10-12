@@ -1,5 +1,5 @@
 ---
-state: ready
+state: deferred
 depends_on_landed:
 - 198-refinement-reconciles-instructions-tests-and-shared-ownership
 - 201-runtime-bindings-and-readiness-evidence-are-reusable

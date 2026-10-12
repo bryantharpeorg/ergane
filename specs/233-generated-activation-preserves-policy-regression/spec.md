@@ -1,5 +1,5 @@
 ---
-state: ready
+state: deferred
 depends_on_landed:
 - 221-protected-ci-pilot-measures-real-landing
 - 220-hosted-partitions-prove-complete-execution
