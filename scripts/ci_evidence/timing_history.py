@@ -111,9 +111,13 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
             prefix = observation['module_prefix']
             if not isinstance(prefix, str):
                 raise Refusal('invalid JUnit module prefix')
+            if any(not isinstance(observation[field], dict) or
+                   any(not isinstance(key, str) for key in observation[field])
+                   for field in ('modules', 'split_nodes')):
+                raise Refusal('invalid JUnit module hints')
             modules = {prefix + module: cost for module, cost in observation['modules'].items()}
             splits = {prefix + module: cases for module, cases in observation['split_nodes'].items()}
-            if not isinstance(modules, dict) or not isinstance(splits, dict) or not splits.keys() <= modules.keys():
+            if not modules or not splits.keys() <= modules.keys():
                 raise Refusal('invalid JUnit module hints')
             for module, seconds in modules.items():
                 _module(module)
@@ -343,7 +347,7 @@ def _junit_main(argv):
             'split_nodes': sum(len(_expand_cases(cases)) for cases in result['split_nodes'].values()),
             'sha256': hashlib.sha256(args.output.read_bytes()).hexdigest()}))
         return 0
-    except (OSError, ValueError, KeyError, TypeError, ET.ParseError, Refusal, partition.PartitionError) as error:
+    except (OSError, ValueError, OverflowError, KeyError, TypeError, ET.ParseError, Refusal, partition.PartitionError) as error:
         print(json.dumps({'status': 'HOLD', 'error': str(error)}))
         return 2
 

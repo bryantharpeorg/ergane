@@ -90,7 +90,13 @@ def test_repository_hosted_plan_is_complete_and_within_target(tmp_path):
     policy = json.loads(groups.read_bytes())
     assert set(policy['split_modules']) == {'tests/test_219_validator_parity.py',
         'tests/test_237_combined_pipeline.py', 'tests/test_233_activation_stage_regression.py'}
+    local_record = timing_history.scheduling_record(timing_history.declared(repo), inventory,
+        partition._timing_binding(inventory, head, lock.read_bytes()), runner_class='local')
+    local_timings = tmp_path / 'local-timings.json'
+    local_timings.write_bytes(partition._canonical_bytes(local_record))
+    local_plan = partition.build_plan(**{**arguments, 'timings_path': local_timings}, workers=4, profile='local-4')
     for declaration in policy['coupled_groups']:
-        owners = [p for p in plan['partitions'] if set(p['nodeids']) & set(declaration['nodeids'])]
+        scoped = local_plan if declaration.get('scope', 'external') == 'host-local' else plan
+        owners = [p for p in scoped['partitions'] if set(p['nodeids']) & set(declaration['nodeids'])]
         assert len(owners) == 1
         assert set(declaration['nodeids']) <= set(owners[0]['nodeids'])

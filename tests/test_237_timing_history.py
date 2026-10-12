@@ -207,6 +207,18 @@ def test_unseen_split_case_uses_its_module_cost_and_stays_unknown(tmp_path):
     assert observation['acceptance'] == 'not-evidence-of-current-pass'
 
 
+@pytest.mark.parametrize('field', ['modules', 'split_nodes', 'module_prefix'])
+def test_malformed_junit_hints_refuse_after_valid_control(tmp_path, field):
+    paths, plan, groups, ids = junit_inputs(tmp_path)
+    output = tmp_path / 'history.json'
+    assert history.main(junit_command(paths, plan, groups, output)) == 0
+    observation = json.loads(output.read_bytes())
+    history.estimates([observation], ids, runner_class='hosted')
+    observation[field] = []
+    with pytest.raises(history.Refusal, match='invalid JUnit'):
+        history.estimates([observation], ids, runner_class='hosted')
+
+
 @pytest.mark.parametrize('mutation', ['failed', 'error', 'missing-node', 'duplicate-node',
     'missing-file', 'invalid-time', 'negative-time', 'unknown-node', 'truncated', 'count',
     'duplicate-property', 'unknown-split', 'source-identity'])
