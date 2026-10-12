@@ -1,7 +1,5 @@
 ---
 state: ready
-depends_on_landed:
-- 239-recovery-pilot-admission
 fixes:
 - doctor/the-credential-sweep-on-findings-report-refuses-a-note-that-names-the-repositorys-own-epic
 ---
@@ -10,7 +8,7 @@ fixes:
 
 ## Scope and authority
 
-Approved with the ten-fix pilot workload. This is additional maintenance, outside the selected47-story release. Manual pilot admission still requires239, frozen matching, finite controls and Full/Sol/Kimi. The roadmap and Bubblewrap235 stay deferred.
+Selected maintenance fixes #240, #246 and #249 proceed through the existing ordinary parallel factory under the Operator's 2026-10-12 direction to move on with value-adding work. Remaining spec239 comparison/admission work is deferred and is not a dependency of this maintenance batch. Preserve finite per-run controls, full tests, GPT-6.1 Sol on subscription, independent Kimi, protected speculative-merge verification and genuine attestation. Record actual assignment, failed or unfinished attempts, retries, merge and available cost as ordinary operational facts. This batch starts no side-by-side experiment and activates no comparison CI profile. The other seven fixes remain backlog; the selected47-story release count, broader0.7 roadmap, Bubblewrap235 and release actions remain outside this batch.
 
 ## User Scenarios & Testing
 
