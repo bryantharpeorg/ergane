@@ -58,7 +58,9 @@ _findings_ingest_command = _doctor_cli._historical_ingest_command
 
 
 #: Credential-like values must never reach findings or output.
-_CREDENTIAL_RE = re.compile(r"sk-[A-Za-z0-9_\-]{8,}")
+# A Unicode word prefix makes this part of an identifier (e.g. `task-`),
+# not a token. Keep the body grammar, including trailing '-' and '_', intact.
+_CREDENTIAL_RE = re.compile(r"(?<!\w)sk-[A-Za-z0-9_\-]{8,}")
 
 
 def _utcnow() -> str:
@@ -493,6 +495,9 @@ def findings_report_command(args: argparse.Namespace, conn: sqlite3.Connection) 
                 raise OperatorError(
                     f"batch refused: finding {raw.key!r} contains a credential-like value"
                 )
+        # Each report commits its transition; refuse the entire batch before
+        # the first write rather than leaving earlier entries behind.
+        for raw in findings:
             report(conn, raw, seen_at=seen_at)
         return EXIT_OK
 
