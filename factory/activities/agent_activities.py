@@ -106,6 +106,7 @@ from factory.workgraph.models import (
     AttemptContext,
     ResolvedNode,
     ResolvedPersona,
+    RoutingSnapshot,
     STANDARDS_SOURCE_LANDING,
     STANDARDS_SOURCE_PINNED,
     StandardsResolution,
@@ -278,8 +279,10 @@ async def resolve_graph(graph: WorkGraph) -> list[ResolvedNode]:
     resolved timeout. The node travels through untouched: what was validated is
     what dispatches.
 
-    Read-only and idempotent — no filesystem beyond `personas.yaml`, no git, no
-    target repo — so Temporal may run it twice and both runs agree.
+    The first node also carries the typed graph-bound routing snapshot, including
+    independently declared judge/recovery roles, from this same validated read.
+    Read-only — no filesystem beyond `personas.yaml`, no git or target repo.
+    Temporal records the result; replay never re-resolves these declarations.
 
     Raises non-retryable `GRAPH_INVALID`, naming the offending node, for anything
     that would leave a node undispatchable.
@@ -297,7 +300,16 @@ async def resolve_graph(graph: WorkGraph) -> list[ResolvedNode]:
     except WorkGraphError as exc:
         raise _graph_invalid(str(exc)) from exc
 
-    return [_resolve_node(node, registry[node.persona]) for node in graph.nodes]
+    resolved = [_resolve_node(node, registry[node.persona]) for node in graph.nodes]
+    if resolved:
+        snapshot = RoutingSnapshot(
+            graph=graph,
+            version=1,
+            personas={name: _resolve_persona(name, entry, complete=True)
+                      for name, entry in registry.items() if entry.model is not None},
+        )
+        resolved[0] = replace(resolved[0], routing_snapshot=snapshot)
+    return resolved
 
 
 def _resolve_node(node: WorkNode, persona: Persona) -> ResolvedNode:
@@ -379,8 +391,13 @@ async def resolve_persona(request: ResolvePersonaInput) -> ResolvedPersona:
             "nothing can be dispatched to it (constitution VII)"
         )
 
+    return _resolve_persona(request.persona, persona)
+
+
+def _resolve_persona(name: str, persona: Persona, *, complete: bool = False) -> ResolvedPersona:
+    """The shared conversion for legacy roles and the complete recorded read."""
     return ResolvedPersona(
-        persona=request.persona,
+        persona=name,
         model_alias=persona.model,
         models=[alias for alias in (persona.model, persona.fallback) if alias],
         agent=persona.agent,
@@ -388,6 +405,9 @@ async def resolve_persona(request: ResolvePersonaInput) -> ResolvedPersona:
         reasoning_effort=persona.reasoning_effort,
         launch_allowance=persona.launch_allowance,
         timeout_s=persona.timeout_s,
+        context_window=persona.context_window if complete else None,
+        write_scope=persona.write_scope.value if complete else None,
+        needs_worktree=persona.needs_worktree if complete else None,
     )
 
 

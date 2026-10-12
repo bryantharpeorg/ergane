@@ -920,6 +920,8 @@ class ScriptedWorld:
         agent_sleep_s: float = 0.0,
         key_fail_first_n: int = 0,
         record_pushed_sha: bool = True,
+        snapshot_after_dispatch_of: frozenset[str] | None = None,
+        snapshot_timeout_s: float = WAIT_TIMEOUT_S,
     ) -> None:
         self._script = script
         self._client = client
@@ -974,6 +976,17 @@ class ScriptedWorld:
         self.blocking_activity: str | None = None
         self.activity_blocked = asyncio.Event()
         self.release_activity = asyncio.Event()
+        # First-attempt participants stay parked until the entire declared set
+        # has arrived AND captured its running-state view. Independent activity
+        # starts alone establish neither premise.
+        self._snapshot_participants = snapshot_after_dispatch_of
+        self._snapshot_timeout_s = snapshot_timeout_s
+        self._snapshot_arrived: set[str] = set()
+        self._snapshot_captured: set[str] = set()
+        self._snapshot_ready = asyncio.Event()
+        self._snapshot_done = asyncio.Event()
+        self.snapshot_failures: list[str] = []
+        self.snapshot_observed: dict[str, Any] = {}
 
         #: Activity names in call order, and the same log with the node each call
         #: belonged to — "what happened to us1" is a list rather than an offset
@@ -1169,6 +1182,25 @@ class ScriptedWorld:
             return
         self.activity_blocked.set()
         await self.release_activity.wait()
+
+    async def _snapshot_gate(self, captured: bool) -> None:
+        expected = self._snapshot_participants
+        reached = self._snapshot_captured if captured else self._snapshot_arrived
+        event = self._snapshot_done if captured else self._snapshot_ready
+        if expected <= reached:
+            event.set()
+        try:
+            await asyncio.wait_for(event.wait(), timeout=self._snapshot_timeout_s)
+        except asyncio.TimeoutError:
+            self.snapshot_failures.append(
+                f"snapshot rendezvous missing {'capture' if captured else 'dispatch'} of {sorted(expected - reached)}"
+            )
+            self._log("snapshot_gate_timeout")
+            # Release every owned waiter on refusal, including the other phase.
+            self._snapshot_ready.set()
+            self._snapshot_done.set()
+        if self.snapshot_failures:
+            raise ApplicationError(self.snapshot_failures[0], non_retryable=True)
 
     @property
     def dispatched(self) -> list[str]:
@@ -1455,6 +1487,11 @@ class ScriptedWorld:
             # own workflow id so tests that start the epic under a distinct id
             # (e.g. the US4 heartbeat-timeout comparison) still observe it.
             handle = script._client.get_workflow_handle(activity.info().workflow_id)
+            rendezvous = (context.attempt == 1 and script._snapshot_participants is not None
+                          and context.node_id in script._snapshot_participants)
+            if rendezvous:
+                script._snapshot_arrived.add(context.node_id)
+                await script._snapshot_gate(captured=False)
             status = await handle.query(EpicWorkflow.epic_status)
             script.observed[context.node_id] = status
             script.running_sets.append(
@@ -1464,6 +1501,10 @@ class ScriptedWorld:
                     if node.state == NodeState.RUNNING
                 }
             )
+            if rendezvous:
+                script.snapshot_observed[context.node_id] = status
+                script._snapshot_captured.add(context.node_id)
+                await script._snapshot_gate(captured=True)
 
             steer = script._signal_during.get(context.node_id)
             gate = script._signal_after_dispatch_of
@@ -5946,7 +5987,7 @@ async def test_a_failing_node_locks_out_only_its_own_dependents_under_fan_out(
             "us3": [passing()],
         },
         client=env.client,
-        agent_sleep_s=0.5,
+        snapshot_after_dispatch_of=frozenset({"us1", "us3"}),
     )
 
     status = await run_epic(
@@ -5995,6 +6036,66 @@ async def test_a_failing_node_locks_out_only_its_own_dependents_under_fan_out(
     assert us1_sequence.index("salvage_worktree") < us1_sequence.index(
         "remove_worktree"
     )
+
+
+async def test_fan_out_snapshot_holds_the_delayed_first_node(
+    env: WorkflowEnvironment, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Delay only us1 issuance, retaining every inherited overlap assertion."""
+    original = ScriptedWorld.activities
+    worlds = []
+
+    def activities(script):
+        worlds.append(script)
+        functions = original(script)
+        issue = next(fn for fn in functions
+                     if activity._Definition.must_from_callable(fn).name == "issue_attempt_key")
+
+        @activity.defn(name="issue_attempt_key")
+        async def delayed(request: IssueKeyInput) -> KeyLease:
+            if request.node_id == "us1" and request.attempt == 1:
+                await asyncio.sleep(0.25)
+            return await issue(request)
+
+        return [delayed if fn is issue else fn for fn in functions]
+
+    monkeypatch.setattr(ScriptedWorld, "activities", activities)
+    await test_a_failing_node_locks_out_only_its_own_dependents_under_fan_out(env)
+    [script] = worlds
+    assert script._snapshot_arrived == script._snapshot_captured == {"us1", "us3"}
+    assert set(script.snapshot_observed) == {"us1", "us3"}
+    for snapshot in script.snapshot_observed.values():
+        assert states(snapshot) == {"us1": NodeState.RUNNING,
+                                    "us2": NodeState.PENDING, "us3": NodeState.RUNNING}
+    assert not script._live_aliases
+    assert "snapshot_gate_timeout" not in script.calls
+
+
+async def test_fan_out_snapshot_impossible_set_fails_bounded_and_cleans_up(
+    env: WorkflowEnvironment,
+) -> None:
+    """A locked dependent cannot rendezvous; failure closes the owned bracket."""
+    script = ScriptedWorld(
+        {"us1": [failing(1)], "us2": [passing()]}, client=env.client,
+        delivered=False, snapshot_after_dispatch_of=frozenset({"us1", "us2"}),
+        snapshot_timeout_s=0.2,
+    )
+    status = await asyncio.wait_for(run_epic(
+        env, script,
+        graph=make_graph([make_node("us1", "US1"),
+                          make_node("us2", "US2", depends_on=["us1"])]),
+        max_concurrent_nodes=2,
+        config=VerificationConfig(max_attempts=1, debugger_cycles=0, promotion_cycles=0),
+    ), timeout=WAIT_TIMEOUT_S)
+    assert states(status) == {"us1": NodeState.KILLED, "us2": NodeState.KILLED}
+    assert script.dispatched == ["us1"] and script.sequence("us2") == []
+    assert script.observed == {} and script.running_sets == []
+    assert script.calls.count("snapshot_gate_timeout") == 1
+    assert script.snapshot_failures == ["snapshot rendezvous missing dispatch of ['us2']"]
+    sequence = script.sequence("us1")
+    assert sequence.index("salvage_worktree") < sequence.index("remove_worktree")
+    assert len(script.key_requests) == len(script.teardowns) == 1
+    assert not script._live_aliases
 
 
 async def test_signal_gate_fails_loudly_when_declared_set_is_never_reached(
