@@ -1,5 +1,5 @@
 ---
-state: ready
+state: deferred
 ---
 
 # A prospective recovery pilot has frozen identities and qualified comparison arms

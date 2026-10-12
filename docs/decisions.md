@@ -1866,3 +1866,48 @@ PR-to-merge <=15 minutes, and assignment-to-merge objectives around two hours
 median and four–five hours mean. Genuine protected PR, native speculative merge,
 push and per-story attestation remain distinct receipts. Sandbox work waits for
 proved landing speed; unexplained SIGTERM recurrence holds rollout.
+
+## D-069 · 0.7 is parallel tests plus disk-backed sandbox temp; the stability plan becomes 0.8 (decided)
+
+**Date**: 2026-10-12
+
+**Decision**: Ergane 0.7 is the parallel test pipeline plus the Bubblewrap move
+from RAM-backed to private disk-backed `/tmp` (spec 235). The two-week stability
+plan in `docs/0.7-stability-release-plan-2026-09-15.md` is now the 0.8 plan.
+
+What is in 0.7:
+
+- The landed parallel CI pipeline (218–230, 234, 236–238).
+- 235, the disk-backed sandbox temp story.
+- 251, one new story that balances the hosted shards. It splits the three heavy
+  test modules per test and refreshes the timing hints. Every test stays in the
+  required `test` check.
+
+Parallel CI correctness is accepted on the evidence already landed: complete
+exactly-once partition execution (220, 234) and green merge groups. No further
+qualification programme, shadow comparison or pilot admission is required for it.
+
+Deferred to 0.8:
+
+- 233 (generated activation).
+- 239's remaining comparison and admission work.
+- 222 (Q-0.7 qualification). An Operator release checklist replaces it: build
+  the wheel, install into a clean environment, run the stack probe, run one small
+  epic end to end, then write notes and tag.
+
+The 241–249 maintenance fixes will run as ordinary stories without the 239
+admission gate after 0.7 is tagged. They are not part of 0.7.
+
+Tagging and publishing v0.7.0 remain separate Operator decisions.
+
+**Why**: Measured on 2026-10-12, CI time grew from a median of 8.6 minutes in
+late August to 40 minutes (46 at p90) by early October.
+
+- 81% of today's 92 test-minutes come from tests that the CI/qualification work
+  added to check itself.
+- The eight partitions ranged from 2.4 to 27.5 test-minutes because whole-module
+  grouping and stale timing hints prevent balancing.
+- Meanwhile, none of the 14-day stability plan landed in 27 days.
+
+Supersedes the 0.7 scope in D-066–D-068 where they conflict. Their verification
+rules for already-landed work stand.
