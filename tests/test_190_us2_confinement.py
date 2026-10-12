@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Callable
 
-from tests.test_235_disk_backed_sandbox_temp import disk_scratch  # owned storage fixture
+from tests.test_235_disk_backed_sandbox_temp import disk_scratch, prove_dead  # owned storage fixture
 
 import pytest
 
@@ -214,7 +214,7 @@ exit 0
             await process.wait()
 
     from factory.sandbox_scratch import record_scratch, group_dead
-    assert record_scratch(process.sandbox_scratch, tree_dead=group_dead(process.pid))["status"] == "removed"
+    assert record_scratch(process.sandbox_scratch, tree_dead=await prove_dead(process))["status"] == "removed"
     result = {
         line.split("=", 1)[0]: line.split("=", 1)[1]
         for line in (worktree / "confinement-result.txt").read_text(encoding="utf-8").splitlines()

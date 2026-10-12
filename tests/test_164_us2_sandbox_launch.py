@@ -37,7 +37,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from tests.test_235_disk_backed_sandbox_temp import disk_scratch  # owned storage fixture
+from tests.test_235_disk_backed_sandbox_temp import disk_scratch, prove_dead  # owned storage fixture
 
 import pytest
 
@@ -258,7 +258,7 @@ async def test_the_sandbox_launch_executes_a_credential_free_strict_child_in_the
         await asyncio.wait_for(process.wait(), LAUNCH_TIMEOUT_S)
 
     from factory.sandbox_scratch import record_scratch, group_dead
-    assert record_scratch(process.sandbox_scratch, tree_dead=group_dead(process.pid))["status"] == "removed"
+    assert record_scratch(process.sandbox_scratch, tree_dead=await prove_dead(process))["status"] == "removed"
     assert process.returncode == 0, (
         f"the sandboxed strict child failed (rc={process.returncode}); "
         f"log: {log_path.read_text(encoding='utf-8', errors='replace')}"

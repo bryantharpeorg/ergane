@@ -85,6 +85,15 @@ async def ready(path):
     pytest.fail(f"child did not publish {path.name}")
 
 
+async def prove_dead(process):
+    await process.wait()
+    for _ in range(100):
+        if group_dead(process.pid):
+            return True
+        await asyncio.sleep(.01)
+    return False
+
+
 @pytest.mark.parametrize("boundary", ["agent", "gate"])
 async def test_actual_tmp_mount_has_private_host_bytes(disk_scratch, boundary):
     root = disk_scratch
@@ -119,7 +128,7 @@ async def test_actual_tmp_mount_has_private_host_bytes(disk_scratch, boundary):
         if process is not None:
             await process.wait()
             from factory.sandbox_scratch import group_dead, record_scratch
-            record_scratch(process.sandbox_scratch, tree_dead=group_dead(process.pid))
+            record_scratch(process.sandbox_scratch, tree_dead=await prove_dead(process))
         if future is not None:
             outcome = future.result(timeout=5)
             assert outcome.exit_code == 0 and not outcome.timed_out, outcome
@@ -254,6 +263,28 @@ def test_nested_symlink_is_removed_without_following_it(disk_scratch):
     assert (foreign / "sentinel").read_bytes() == b"foreign"
 
 
+def test_directory_substitution_at_removal_cannot_delete_foreign_bytes(disk_scratch, monkeypatch):
+    lease = allocate_scratch()
+    (lease.path / "owned").write_bytes(b"owned")
+    foreign = lease.parent / "foreign"
+    foreign.mkdir(mode=0o700)
+    (foreign / "sentinel").write_bytes(b"foreign")
+    original = shutil.rmtree
+    def substituted(name, **kwargs):
+        if "dir_fd" not in kwargs:
+            return original(name, **kwargs)
+        # Independently change the directory after the launcher's identity
+        # check. Removal must use the pinned leaf rather than reopen this name.
+        os.rename(lease.name, "detached", src_dir_fd=lease.root_fd, dst_dir_fd=lease.root_fd)
+        os.rename("foreign", lease.name, src_dir_fd=lease.root_fd, dst_dir_fd=lease.root_fd)
+        return original(name, **kwargs)
+    substituted.avoids_symlink_attacks = True
+    monkeypatch.setattr(shutil, "rmtree", substituted)
+    facts = lease.release(tree_dead=True)
+    assert (lease.parent / lease.name / "sentinel").read_bytes() == b"foreign"
+    assert facts["status"] == "retained"
+
+
 async def test_concurrent_agent_and_gate_cannot_reach_scratch_host_or_owner(disk_scratch):
     root = disk_scratch
     sibling = allocate_scratch()
@@ -289,7 +320,7 @@ async def test_concurrent_agent_and_gate_cannot_reach_scratch_host_or_owner(disk
                 assert (sibling.path / "sentinel").read_bytes() == b"live-sibling"
             finally:
                 await process.wait()
-                record_scratch(process.sandbox_scratch, tree_dead=group_dead(process.pid))
+                record_scratch(process.sandbox_scratch, tree_dead=await prove_dead(process))
             outcome = running_gate.result(timeout=5)
             assert outcome.exit_code == 0, outcome
         host.seek(0)
@@ -467,7 +498,7 @@ async def test_live_lease_cannot_be_reused_or_removed_by_another_launch(disk_scr
         assert lease.path.is_dir() and not lease.closed
     finally:
         await process.wait()
-        record_scratch(lease, tree_dead=group_dead(process.pid))
+        record_scratch(lease, tree_dead=await prove_dead(process))
 
 
 async def test_repeated_production_runs_leave_only_live_owned_state(disk_scratch, caplog):
@@ -483,7 +514,7 @@ async def test_repeated_production_runs_leave_only_live_owned_state(disk_scratch
         identities.add(str(lease.path))
         await process.wait()
         assert process.returncode == 0
-        facts = record_scratch(lease, tree_dead=group_dead(process.pid), archive=invocation.worktree)
+        facts = record_scratch(lease, tree_dead=await prove_dead(process), archive=invocation.worktree)
         assert facts["status"] == "removed" and not lease.path.exists()
         executor, gate_invocation = gate(disk_scratch, "from pathlib import Path; Path('/tmp/fixture').write_bytes(b'y'*4096)")
         sources = observe(executor)
@@ -516,7 +547,7 @@ async def test_worktree_directly_below_tmp_does_not_overlay_private_tmp(disk_scr
             assert process.returncode == 0
             lease = process.sandbox_scratch
             assert (lease.path / "fixture").read_bytes() == b"disk-under-tmp"
-            assert record_scratch(lease, tree_dead=group_dead(process.pid))["status"] == "removed"
+            assert record_scratch(lease, tree_dead=await prove_dead(process))["status"] == "removed"
         else:
             executor, invocation = gate(disk_scratch, code)
             invocation = replace(invocation, cwd=worktree)

@@ -67,3 +67,88 @@ $ uv run pytest -q -s tests/test_235_disk_backed_sandbox_temp.py tests/test_sand
 # The existing skip is the real agent-runner-install visibility control; the
 # new 235 controls all executed. That capability remains unavailable here.
 ```
+
+Additional actual outcomes, including every earlier failed development run
+(full logs retained under the shown ignored `.cache/235-*.log` names):
+
+```text
+235-first.log:         1 failed, 1 passed in 1.21s
+235-dev.log:           18 failed, 46 passed, 1 skipped in 8.42s
+235-dev2.log:          2 failed, 62 passed, 1 skipped in 4.68s
+235-expanded.log:      26 passed in 3.99s
+235-dev3.log:          1 failed, 95 passed, 1 skipped in 6.76s
+235-dev4.log:          96 passed, 1 skipped in 6.80s
+235-focused.log:       1 failed, 97 passed, 1 skipped in 6.89s
+235-direct.log:        3 passed in 0.16s
+235-final-control.log: 35 passed in 4.48s
+```
+
+The first agent integration attempted assignment to a frozen invocation; it now
+uses an immutable replacement and carries the lease on the returned process.
+The 18 initial integration failures were tmpfs-backed original ownership fixtures;
+they now select owned disk fixtures within the allowed seven files. The direct
+/tmp control once retained scratch because its immediate process-death reading
+was unproven; it now waits up to one second for actual death. `/proc` ESRCH also
+means a vanished process, while inaccessible/ambiguous facts still retain scratch.
+
+A separate after-validation directory-substitution negative control exposed a
+real cleanup race, rather than a symlink-only case:
+
+```text
+$ python3 <bounded .cache replacement-race probe>  # original implementation
+cleanup_status: removed
+foreign_sentinel_preserved: False
+$ uv run pytest -q tests/test_235_disk_backed_sandbox_temp.py::test_directory_substitution_at_removal_cannot_delete_foreign_bytes
+1 failed, 1 error in 0.18s
+$ uv run pytest -q <eight plan development files>  # pinned-fd removal
+99 passed, 1 skipped, 1 error in 6.82s
+$ uv run pytest -q tests/test_235_disk_backed_sandbox_temp.py tests/test_sandbox_mount_set.py tests/test_toolchain_discovery.py tests/test_us3_boundary.py tests/test_us5_gates.py tests/test_164_us2_sandbox_launch.py tests/test_161_us1_deployment.py tests/test_190_us2_confinement.py
+99 passed, 1 skipped in 6.89s
+```
+
+The two teardown errors were the negative-control wrapper intercepting its own
+fixture removal; it now delegates calls without a directory descriptor. The
+production correction traverses the pinned leaf fd, then rechecks the detached
+name before rmdir. Swapping in a foreign directory after the earlier check now
+retains uncertainty and preserves its sentinel. The new assertion remains intact.
+
+Complete declared gate, at checkpoint `a5b716bc92e83d114fff8c3477cecf84256c91d9`:
+
+```text
+$ ergane check output . --base-ref f5afc4336ba4afc4842bff8b86be52da73605315 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 72520
+limit_bytes: 98304
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400
+parallel gate records: .cache/parallel-b3badef8419d4e13936aa4cbf25bc64f
+{"status": "FAIL", "errors": ["supervisor cancelled or cancellation evidence absent"]}
+```
+
+The implementer cancelled that run after the replacement-race probe found the
+unsafe removal. Its supervisor records `cancelled: true`; all three worker
+ownership records show `remaining: []`, `reason: cancelled`, and
+`test_tmpdir_removed: true`. It supplies no completed gate proof.
+
+After the correction, preserving additional original real-launch controls found
+a scope blocker (no assertions changed and no fallback added):
+
+```text
+$ uv run pytest -q tests/test_codex_declared_runtime_wiring.py tests/test_a_gate_that_writes_does_not_pass.py tests/test_us1_long_lived_token.py
+FAILED tests/test_codex_declared_runtime_wiring.py::test_resolved_production_boundary_runs_sibling_and_hides_owner[True]
+FAILED tests/test_codex_declared_runtime_wiring.py::test_resolved_production_boundary_runs_sibling_and_hides_owner[False]
+FAILED tests/test_a_gate_that_writes_does_not_pass.py::test_a_dirtying_gate_is_refused_under_every_executor[BwrapGateExecutor]
+3 failed, 29 passed in 1.21s
+sandbox scratch: memory-backed or unproven filesystem 0x1021994
+```
+
+`tests/conftest.py` isolates every test's state-home under the pytest temp base,
+which is tmpfs here. The two failed files are outside the approved Writes and
+still need the same owned disk fixture import as the seven approved files.
+Changing storage policy to accept that tmpfs would weaken a required control;
+changing conftest is explicitly excluded. The concrete operator fork is to admit
+those two fixture imports or reopen refinement. The attempt archive question path
+was unavailable (`FileNotFoundError`); no ferry file was written elsewhere.
+US1 therefore stops at that scope boundary. Complete gates, independent judgment
+and supported worker-host qualification remain outstanding; no adoption or PASS
+is claimed.

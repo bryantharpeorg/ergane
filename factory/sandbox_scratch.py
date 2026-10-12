@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import errno
 import json
 import logging
 import os
@@ -134,7 +135,19 @@ class ScratchLease:
                     os.rename(tomb, self.name, src_dir_fd=self.root_fd, dst_dir_fd=self.root_fd)
                     raise ScratchRefused("leaf changed during removal")
                 self.name = tomb
-                shutil.rmtree(tomb, dir_fd=self.root_fd)
+                def removal_error(function, path, exception):
+                    # rmdir('.') cannot unlink its own anchor. Only that final
+                    # operation is deferred; every content error remains fatal.
+                    if function is os.rmdir and path == "." and exception[1].errno == errno.EINVAL:
+                        return
+                    raise exception[1]
+                # Traversal starts at the pinned leaf, so a directory swapped
+                # in after the identity check never becomes the removal root.
+                shutil.rmtree(".", dir_fd=self.fd, onerror=removal_error)
+                current = os.stat(tomb, dir_fd=self.root_fd, follow_symlinks=False)
+                if (current.st_dev, current.st_ino) != self.identity:
+                    raise ScratchRefused("leaf changed during removal")
+                os.rmdir(tomb, dir_fd=self.root_fd)
                 status, reason = "removed", ""
         except OSError as error:
             # No secret-bearing exception text: errno and the lifecycle stage
@@ -215,7 +228,7 @@ def group_dead(pgid: int) -> bool:
                 fields = (path / "stat").read_text().rsplit(")", 1)[1].split()
                 if pgid in (int(fields[2]), int(fields[3])) and fields[0] != "Z":
                     return False
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 continue
             except (OSError, ValueError, IndexError):
                 return False
