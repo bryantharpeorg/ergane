@@ -1,6 +1,6 @@
 """Fresh policy-bound pytest collection and deterministic whole-group planning.
 
-Reviewed split witnesses, bounded inputs and exact validation; never runs tests.
+Reviewed module declarations, bounded inputs and exact validation; never runs tests.
 """
 
 from __future__ import annotations
@@ -432,94 +432,11 @@ def _validate_inventory(inventory: dict) -> list[dict[str, object]]:
     return selected
 
 
-def _relative_file(value: object) -> Path:
-    if not isinstance(value, str) or not value or len(value.encode()) > 4096:
-        raise PartitionError("split isolation has an invalid evidence/source path")
-    path = PurePosixPath(value)
-    if path.is_absolute() or ".." in path.parts or "\\" in value or str(path) != value:
-        raise PartitionError("split isolation has an unsafe evidence/source path")
-    return Path(value)
-
-
-def _split_isolation(proof: object, policy_path: Path, inventory: dict, binding: dict, module: str, inputs: _Inputs) -> None:
-    """Bind reviewed observations to current sources/identity, not certify claims.
-
-    Helper/external-state coverage is the reviewer's duty. No tests run here;
-    repository splits default off. Hashes alone cannot prove independence.
-    """
-    proof = _closed(proof, {"path", "sha256"}, set(), "split isolation proof")
-    raw = inputs.read(policy_path.parent / _relative_file(proof["path"]), "split isolation evidence")
-    if hashlib.sha256(raw).hexdigest() != proof["sha256"]:
-        raise PartitionError("split isolation evidence digest changed")
-    evidence = _closed(_decode_json(raw, "split isolation evidence"),
-        {"schema_version", "binding", "sources", "runs"}, set(), "split isolation evidence")
-    if type(evidence["schema_version"]) is not int or evidence["schema_version"] != 1 or evidence["binding"] != binding:
-        raise PartitionError("split isolation execution binding is stale or invalid")
-    sources = evidence["sources"]
-    if not isinstance(sources, dict) or not sources or len(sources) > MAX_NODE_IDS:
-        raise PartitionError("split isolation source coverage is missing")
-    root = Path(inventory["rootdir"])
-    required = {module}
-    for parent in Path(module).parents:
-        candidate = parent / "conftest.py"
-        if (root / candidate).exists():
-            required.add(candidate.as_posix())
-    required.update(name for name in ("pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini") if (root / name).exists())
-    if not required <= sources.keys():
-        raise PartitionError("split isolation source coverage omits module, conftest or configuration")
-    for name, digest in sources.items():
-        if hashlib.sha256(inputs.read(root / _relative_file(name), "split isolation source")).hexdigest() != digest:
-            raise PartitionError("split isolation source changed")
-    members = [entry["nodeid"] for entry in inventory["selected"] if entry["nodeid"].split("::", 1)[0] == module]
-    runs = evidence["runs"]
-    if len(members) < 2 or not isinstance(runs, list) or not 3 <= len(runs) <= MAX_WORKERS + 1:
-        raise PartitionError("split isolation needs serial and at least two partition executions")
-    roots: list[PurePosixPath] = []
-    partitioned: list[str] = []
-    for ordinal, run in enumerate(runs):
-        _closed(run, {"nodeids", "exit_code", "observations"}, set(), "split isolation run")
-        ids, observations = run["nodeids"], run["observations"]
-        if type(run["exit_code"]) is not int or run["exit_code"] != 0 or not isinstance(ids, list) or not ids:
-            raise PartitionError("split isolation execution did not succeed")
-        if any(not isinstance(nodeid, str) or nodeid not in members for nodeid in ids) or len(ids) != len(set(ids)):
-            raise PartitionError("split isolation execution contains foreign or duplicate members")
-        if ids != [nodeid for nodeid in members if nodeid in ids] or ordinal == 0 and ids != members:
-            raise PartitionError("split isolation serial inventory or execution order differs")
-        if not isinstance(observations, list) or len(observations) != len(ids):
-            raise PartitionError("split isolation observations are incomplete")
-        if ordinal:
-            partitioned.extend(ids)
-        for nodeid, row in zip(ids, observations, strict=True):
-            _closed(row, {"nodeid", "temporary_root", "store", "mutable_state"}, set(), "split isolation observation")
-            if row["nodeid"] != nodeid:
-                raise PartitionError("split isolation observation has wrong member")
-            paths = []
-            for field in ("temporary_root", "store", "mutable_state"):
-                value = row[field]
-                if not isinstance(value, str) or not value or len(value.encode()) > 4096:
-                    raise PartitionError("split isolation resource path is invalid")
-                path = PurePosixPath(value)
-                if not path.is_absolute() or ".." in path.parts or "\\" in value or str(path) != value or value.startswith("//"):
-                    raise PartitionError("split isolation resource path is unsafe")
-                paths.append(path)
-            temporary, store, state = paths
-            if store == state or any(path == temporary or not path.is_relative_to(temporary) for path in (store, state)):
-                raise PartitionError("split isolation store or mutable state escapes its root")
-            roots.append(temporary)
-    # Sorting puts every ancestor immediately before its first descendant.
-    # Avoid a quadratic comparison over a bounded but potentially large corpus.
-    roots.sort(key=lambda path: path.parts)
-    if any(right.is_relative_to(left) for left, right in zip(roots, roots[1:])):
-        raise PartitionError("split isolation temporary roots overlap")
-    if len(partitioned) != len(members) or set(partitioned) != set(members):
-        raise PartitionError("split isolation partition executions omit or duplicate members")
-
-
 def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict, inputs: _Inputs,
                  runner_class: str = 'local') -> tuple[dict[str, str], bytes]:
     raw = inputs.read(path, "group policy")
     policy = _decode_json(raw, "group policy")
-    _closed(policy, {"version"}, {"default_grouping", "coupled_groups", "corpus_splits", "timing_history"}, "group policy")
+    _closed(policy, {"version"}, {"default_grouping", "coupled_groups", "split_modules", "corpus_splits", "timing_history", "timing_history_file"}, "group policy")
     if type(policy.get("version")) is not int or policy.get("version") != 1:
         raise PartitionError("unsupported group policy version")
     default_grouping = policy.get("default_grouping", "module")
@@ -529,31 +446,29 @@ def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict,
     known = set(nodeids)
     assignments = {nodeid: f"module:{nodeid.split('::', 1)[0]}" for nodeid in nodeids}
     coupled_groups = policy.get("coupled_groups", [])
-    corpus_splits = policy.get("corpus_splits", [])
-    if not isinstance(coupled_groups, list) or not isinstance(corpus_splits, list):
+    split_modules = policy.get("split_modules", [])
+    legacy_splits = policy.get("corpus_splits", [])
+    if not isinstance(coupled_groups, list) or not isinstance(split_modules, list) or not isinstance(legacy_splits, list):
         raise PartitionError("group policy lists are invalid")
+    # Empty legacy lists remain readable; no commit-bound proof can authorize
+    # an individual split outside the reviewed module declaration.
+    if legacy_splits:
+        raise PartitionError("undeclared module split: corpus_splits is retired; declare split_modules")
+
+    known_modules = {node.split("::", 1)[0] for node in nodeids}
+    seen_modules: set[str] = set()
+    for module in split_modules:
+        if not isinstance(module, str) or module not in known_modules:
+            raise PartitionError(f"unknown split module: {module}")
+        if module in seen_modules:
+            raise PartitionError(f"duplicate split module: {module}")
+        seen_modules.add(module)
 
     seen_grouped: set[str] = set()
-    verified: set[str] = set()
-    for declaration in corpus_splits:
-        _closed(declaration, {"nodeid", "proof"}, set(), "corpus split")
-        if not isinstance(declaration, dict) or not isinstance(declaration.get("nodeid"), str):
-            raise PartitionError("corpus split has no node id")
-        nodeid = str(declaration["nodeid"])
-        if nodeid not in known:
-            raise PartitionError(f"unknown grouped node: {nodeid}")
-        if "[" not in nodeid or "]" not in nodeid:
-            raise PartitionError(f"unproved non-parametrized split: {nodeid}")
-        proof = declaration.get("proof")
-        module = nodeid.split("::", 1)[0]
-        key = _sha256({"proof": proof, "module": module})
-        if key not in verified:
-            _split_isolation(proof, path, inventory, binding, module, inputs)
-            verified.add(key)
-        if nodeid in seen_grouped:
-            raise PartitionError(f"node id appears in more than one group: {nodeid}")
-        seen_grouped.add(nodeid)
-        assignments[nodeid] = f"split:{nodeid}"
+    for nodeid in nodeids:
+        if nodeid.split("::", 1)[0] in seen_modules:
+            seen_grouped.add(nodeid)
+            assignments[nodeid] = f"split:{nodeid}"
 
     group_ids: set[str] = set()
     for declaration in coupled_groups:
