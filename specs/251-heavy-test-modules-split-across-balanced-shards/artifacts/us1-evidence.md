@@ -24,7 +24,7 @@ gh run download 38281192433 --repo bryantharpeorg/ergane \
 uv run python -m scripts.ci_evidence.timing_history junit \
   --junit .cache/us1/regenerate-38281192433/ergane-221-worker-*/lane-junit.xml \
   --plan .cache/us1/regenerate-38281192433/ergane-221-collection-38281192433-1/collection/plan.json \
-  --groups scripts/ci_evidence/groups.json --workflow CI \
+  --groups scripts/ci_evidence/groups.json --workflow test \
   --run-id 38281192433 --attempt 1 --output .cache/us1/regenerated-hosted.json
 cmp .cache/us1/regenerated-hosted.json scripts/ci_evidence/hosted-timings.json
 ```
@@ -33,7 +33,7 @@ The regeneration and comparison above were run with the downloaded bytes,
 arranged in that artifact layout. The command output was:
 
 ```json
-{"status": "RECORDED", "run_id": "38281192433", "runner_class": "hosted", "junit_files": 8, "nodes": 8854, "modules": 488, "split_nodes": 296, "sha256": "96ad33b7792f1751ec336a154152f41dde75f40ed33b319163654e1169c256af"}
+{"status": "RECORDED", "run_id": "38281192433", "runner_class": "hosted", "junit_files": 8, "nodes": 8854, "modules": 488, "split_nodes": 296, "sha256": "5b5ba0911cfcd1b0af0feb9d0f96562e170661d4685613ef8775efebb2f5c5e2"}
 ```
 
 `cmp` exited 0. Reversing XML input order also produces byte-identical output in
