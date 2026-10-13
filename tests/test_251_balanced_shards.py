@@ -60,3 +60,17 @@ def test_invalid_declarations_refuse_attributably(split_inputs, policy, message)
     arguments['groups_path'].write_text(json.dumps({'version': 1, **policy}))
     with pytest.raises(partition.PartitionError, match=message):
         partition.build_plan(**arguments)
+
+
+def test_local_profile_keeps_declared_modules_whole_with_identical_membership(split_inputs):
+    arguments, ids, _ = split_inputs
+    arguments.update(workers=4, profile=execution_profiles.LOCAL)
+    declared = partition.build_plan(**arguments)
+    _assert_exact_assignment(declared, arguments['inventory'])
+    assert set(declared['report']['group_seconds']) == {
+        'module:test_heavy.py', 'module:test_whole.py'}
+    arguments['groups_path'].write_text(json.dumps({'version': 1}))
+    whole = partition.build_plan(**arguments)
+    assert declared['partitions'] == whole['partitions']
+    assert declared['report'] == whole['report']
+    assert {n for p in declared['partitions'] for n in p['nodeids']} == set(ids)

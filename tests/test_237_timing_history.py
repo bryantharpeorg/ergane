@@ -1,11 +1,12 @@
 """Historical phase costs are hints, never a current execution verdict."""
 import copy
+import base64
 import hashlib
 import json
 
 import pytest
 
-from scripts.ci_evidence import timing_history as history
+from scripts.ci_evidence import partition, timing_history as history
 from tests.test_220_partition_inventory import regression_inputs
 
 
@@ -137,3 +138,126 @@ def test_historical_hints_balance_without_claiming_current_measurements(regressi
     altered['timing_records']['estimates']['durations'][nodeids[0]] += 99
     assert partition.validate_plan(plan=altered, **arguments, timings_path=timings)
     assert observation == original
+
+
+def junit_inputs(tmp_path):
+    """JUnit's class/name pair resolves against the source run's inventory."""
+    ids = ['tests/test_a.py::TestCases::test_one[x.y::z]', 'tests/test_a.py::test_two',
+           'tests/test_b.py::test_plain']
+    plan = {'binding': {'checkout_sha': 'a'*40, 'dependency_lock_sha256': 'b'*64,
+        'inventory_sha256': 'c'*64, 'configuration_sha256': 'd'*64},
+        'execution_profile': {'runner_class': 'hosted'},
+        'inventory': {'selected': [{'nodeid': n} for n in ids], 'deselected': []}}
+    paths = [tmp_path / 'one.xml', tmp_path / 'two.xml']
+    paths[0].write_text('<testsuites><testsuite tests="2" errors="0" failures="0" time="704">'
+        '<testcase classname="tests.test_a.TestCases" name="test_one[x.y::z]" time="700"/>'
+        '<testcase classname="tests.test_a" name="test_two" time="3"/>'
+        '</testsuite></testsuites>')
+    paths[1].write_text('<testsuites><testsuite tests="1" errors="0" failures="0" time="3">'
+        '<testcase classname="tests.test_b" name="test_plain" time="2"><skipped/></testcase>'
+        '</testsuite></testsuites>')
+    return paths, plan, ids
+
+
+def test_junit_regeneration_preserves_case_weights_and_is_byte_identical(tmp_path):
+    paths, plan, ids = junit_inputs(tmp_path)
+    result = history.ingest_junit(paths, plan, run_id='123', attempt='1', split_modules=['tests/test_a.py'])
+    assert result == history.ingest_junit(list(reversed(paths)), plan,
+        run_id='123', attempt='1', split_modules=['tests/test_a.py'])
+    assert result['provenance']['runner_class'] == 'hosted'
+    assert result['provenance']['source_head'] == 'a'*40
+    assert result['acceptance'] == 'not-evidence-of-current-pass'
+    hints = history.estimates([result], ids, runner_class='hosted')
+    assert hints['durations'][ids[0]] == 700
+    assert hints['durations'][ids[1]] == 3
+    assert hints['module_estimates']['tests/test_b.py'] == 2
+    assert hints['unknown_count'] == 0
+    packed = history.pack(result)
+    assert history.unpack(packed) == result
+    assert history.estimates([packed], ids, runner_class='hosted') == hints
+    assert history.estimates([packed], ids, runner_class='local')['matched_observations'] == 0
+    plan_path = tmp_path / 'plan.json'
+    plan_path.write_text(json.dumps(plan))
+    outputs = [tmp_path / 'hint-one.json', tmp_path / 'hint-two.json']
+    for xmls, output in zip((paths, list(reversed(paths))), outputs):
+        assert history.main(['from-junit', '--plan', str(plan_path), '--run-id', '123',
+            '--attempt', '1', '--split-module', 'tests/test_a.py', '--output', str(output),
+            *(part for p in xmls for part in ('--junit', str(p)))]) == 0
+    assert outputs[0].read_bytes() == outputs[1].read_bytes()
+
+
+def test_junit_unknown_modules_use_largest_scheduling_group_not_split_module_sum(tmp_path):
+    paths, plan, ids = junit_inputs(tmp_path)
+    result = history.ingest_junit(paths, plan, run_id='123', attempt='1',
+        split_modules=['tests/test_a.py'])
+    unknown = 'tests/test_new.py::test_new'
+    hints = history.estimates([result], ids + [unknown], runner_class='hosted')
+    assert hints['unknown_group_seconds'] == 700
+    assert hints['module_estimates']['tests/test_new.py'] == 700
+    assert hints['module_estimates']['tests/test_a.py'] == 703
+
+
+@pytest.mark.parametrize('mutation,message', [
+    ('missing', 'incomplete'), ('duplicate', 'duplicate'), ('unknown', 'unknown JUnit'),
+    ('failed', 'failed JUnit'), ('duration', 'duration'), ('malformed', 'JUnit XML'),
+])
+def test_junit_refuses_bad_and_incomplete_sources_after_valid_control(tmp_path, mutation, message):
+    paths, plan, _ = junit_inputs(tmp_path)
+    arguments = dict(run_id='123', attempt='1', split_modules=['tests/test_a.py'])
+    history.ingest_junit(paths, plan, **arguments)
+    if mutation == 'missing':
+        paths.pop()
+    elif mutation == 'duplicate':
+        paths.append(paths[0])
+    else:
+        text = paths[0].read_text()
+        if mutation == 'unknown':
+            text = text.replace('test_two', 'test_absent')
+        elif mutation == 'failed':
+            text = text.replace('failures="0"', 'failures="1"')
+        elif mutation == 'duration':
+            text = text.replace('time="700"', 'time="nan"')
+        else:
+            text = '<not-valid'
+        paths[0].write_text(text)
+    with pytest.raises(history.Refusal, match=message):
+        history.ingest_junit(paths, plan, **arguments)
+
+
+def test_packed_hint_and_declared_file_refuse_drift_and_unsafe_paths(tmp_path):
+    paths, plan, ids = junit_inputs(tmp_path)
+    result = history.ingest_junit(paths, plan, run_id='123', attempt='1', split_modules=[])
+    directory = tmp_path / 'scripts/ci_evidence'
+    directory.mkdir(parents=True)
+    packed = history.pack(result)
+    (directory / 'hosted.json').write_text(json.dumps(packed))
+    policy = directory / 'groups.json'
+    policy.write_text(json.dumps({'version': 1, 'timing_history_file': 'hosted.json'}))
+    assert history.estimates(history.declared(tmp_path), ids, runner_class='hosted')['unknown_count'] == 0
+    changed = copy.deepcopy(packed)
+    changed['sha256'] = '0'*64
+    with pytest.raises(history.Refusal, match='packed'):
+        history.estimates([changed], ids, runner_class='hosted')
+    for name in ('../hosted.json', '/hosted.json'):
+        policy.write_text(json.dumps({'version': 1, 'timing_history_file': name}))
+        with pytest.raises(history.Refusal, match='timing history file'):
+            history.declared(tmp_path)
+
+
+@pytest.mark.parametrize('mutation', ['base64', 'truncated', 'trailing', 'oversized'])
+def test_packed_hints_preserve_input_refusals(tmp_path, monkeypatch, mutation):
+    paths, plan, _ = junit_inputs(tmp_path)
+    result = history.ingest_junit(paths, plan, run_id='123', attempt='1', split_modules=[])
+    packed = history.pack(result)
+    assert history.unpack(packed) == result
+    compressed = base64.b64decode(packed['payload'])
+    if mutation == 'base64':
+        packed['payload'] = '!'
+    elif mutation == 'truncated':
+        packed['payload'] = base64.b64encode(compressed[:-1]).decode()
+    elif mutation == 'trailing':
+        packed['payload'] = base64.b64encode(compressed + b'foreign').decode()
+    else:
+        monkeypatch.setattr(partition, 'MAX_JSON_BYTES', len(partition._canonical_bytes(result)) - 1)
+    with pytest.raises(history.Refusal, match='packed timing history'):
+        history.unpack(packed)

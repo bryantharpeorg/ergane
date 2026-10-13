@@ -7,9 +7,14 @@ Local and hosted observations are never silently pooled or rebound to HEAD.
 from __future__ import annotations
 
 import argparse
+import base64
 import copy
+import hashlib
 import json
+import lzma
 import math
+import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from scripts.ci_evidence import partition, run_partition as raw
@@ -17,6 +22,7 @@ from scripts.ci_evidence import partition, run_partition as raw
 Refusal = raw.Refusal
 SCHEMA = 'ergane.timing-history/1'
 MODULE_SCHEMA = 'ergane.timing-history.modules/1'
+PACKED_SCHEMA = 'ergane.timing-history.packed/1'
 FIELDS = {'source_head', 'source_tree', 'source_sha256', 'dependency_lock_sha256',
     'inventory_sha256', 'configuration_sha256', 'runner_class', 'resources',
     'identity', 'raw_sha256', 'completion', 'observed_exit', 'elapsed_seconds'}
@@ -97,10 +103,12 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
     """
     if runner_class not in ('local', 'hosted'):
         raise Refusal('unknown scheduling runner class')
+    observations = [unpack(o) for o in observations]
     matching = [o for o in observations if o['provenance']['runner_class'] == runner_class]
     if any(o.get('schema') not in (SCHEMA, MODULE_SCHEMA) or o.get('acceptance') != 'not-evidence-of-current-pass' for o in observations):
         raise Refusal('unrecognized historical observation')
     known, partial, historical_groups = {}, {}, {}
+    scheduling_groups = []
     for observation in matching:
         if observation['schema'] == MODULE_SCHEMA:
             for module, cost in observation['modules'].items():
@@ -108,6 +116,7 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
                 total = _seconds(cost['total_seconds'], 'module total', unknown=True)
                 observed = _seconds(cost['observed_seconds'], 'module observed phases')
                 historical_groups[module] = max(historical_groups.get(module, 0), observed)
+                scheduling_groups.append(observed)
                 count = cost['count']
                 if type(count) is not int or count <= 0 or (total is not None and total != observed):
                     raise Refusal('invalid historical module cost')
@@ -117,13 +126,16 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
                         known[node] = max(known.get(node, 0), total/count)
                     else:
                         partial[node] = max(partial.get(node, 0), observed/count)
-            continue
         observed_groups = {}
-        for node, cost in observation['nodes'].items():
+        for node, cost in observation.get('nodes', {}).items():
             total = _seconds(cost['total_seconds'], 'phase total', unknown=True)
             observed = _seconds(cost['observed_seconds'], 'observed phases')
             module = node.split('::', 1)[0]
             observed_groups[module] = observed_groups.get(module, 0) + observed
+            if observation['schema'] == MODULE_SCHEMA:
+                # Hybrid JUnit hints retain nodes only for declared splits.
+                # Their scheduling groups are individual cases, not modules.
+                scheduling_groups.append(observed)
             if total is not None:
                 if total != observed:
                     raise Refusal('historical total differs from observed phases')
@@ -132,6 +144,8 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
                 partial[node] = max(partial.get(node, 0), observed)
         for module, observed in observed_groups.items():
             historical_groups[module] = max(historical_groups.get(module, 0), observed)
+            if observation['schema'] == SCHEMA:
+                scheduling_groups.append(observed)
     unknown = max(1.0, *known.values()) if known else 1.0
     durations = {node: max(known.get(node, unknown), partial[node] + unknown)
                  if node in partial else known.get(node, unknown) for node in nodeids}
@@ -140,7 +154,7 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
         current_modules.setdefault(node.split('::', 1)[0], []).append(node)
     known_modules = sorted(module for module, members in current_modules.items()
         if all(node in known and node not in partial for node in members))
-    unknown_group = max(60.0, *historical_groups.values()) if historical_groups else 60.0
+    unknown_group = max(60.0, *scheduling_groups) if scheduling_groups else 60.0
     # An expensive nested stage-driver case is not a per-test estimate for
     # unrelated modules. Unknown indivisible groups get the largest observed
     # group cost, with a separate allowance above a partial lower bound.
@@ -174,13 +188,123 @@ def compact(observation):
     return result
 
 
+def pack(observation: dict) -> dict:
+    """Lossless bounded storage for a reviewed hint, never execution evidence."""
+    payload = partition._canonical_bytes(observation)
+    if len(payload) > partition.MAX_JSON_BYTES:
+        raise Refusal('packed timing history exceeds input bound')
+    return {'schema': PACKED_SCHEMA, 'sha256': hashlib.sha256(payload).hexdigest(),
+        'payload': base64.b64encode(lzma.compress(payload, preset=6)).decode('ascii')}
+
+
+def unpack(observation: dict) -> dict:
+    if observation.get('schema') != PACKED_SCHEMA:
+        return observation
+    try:
+        if set(observation) != {'schema', 'sha256', 'payload'}:
+            raise ValueError('unknown packed fields')
+        compressed = base64.b64decode(observation['payload'], validate=True)
+        inflater = lzma.LZMADecompressor(memlimit=128 * 1024 * 1024)
+        payload = inflater.decompress(compressed, max_length=partition.MAX_JSON_BYTES + 1)
+        if len(payload) > partition.MAX_JSON_BYTES or not inflater.eof or inflater.unused_data:
+            raise ValueError('truncated, trailing or oversized packed observation')
+        if hashlib.sha256(payload).hexdigest() != observation['sha256']:
+            raise ValueError('packed observation digest drift')
+        result = partition._decode_json(payload, 'packed timing history')
+        if not isinstance(result, dict) or result.get('schema') not in (SCHEMA, MODULE_SCHEMA):
+            raise ValueError('unrecognized packed observation')
+        return result
+    except (ValueError, TypeError, KeyError, lzma.LZMAError, partition.PartitionError) as error:
+        raise Refusal(f'invalid packed timing history: {error}') from error
+
+
+def ingest_junit(paths: list[Path], plan: dict, *, run_id: str, attempt: str,
+                 split_modules: list[str]) -> dict:
+    """Resolve JUnit names against the original hosted inventory, never HEAD.
+
+    Keep individual costs for reviewed split modules and lossless module sums
+    elsewhere. Missing, repeated, foreign and failed results cannot seed hints.
+    JUnit times include pytest setup/call/teardown, but not collection/startup.
+    """
+    if plan.get('execution_profile', {}).get('runner_class') != 'hosted':
+        raise Refusal('JUnit source plan must declare hosted runners')
+    if not run_id or not attempt or not paths or plan['inventory'].get('deselected'):
+        raise Refusal('JUnit needs an identified complete hosted run')
+    nodeids = [partition._nodeid(e['nodeid']) for e in plan['inventory']['selected']]
+    lookup = {}
+    for node in nodeids:
+        address, bracket, parameters = node.partition('[')
+        parts = address.split('::')
+        key = ('.'.join([parts[0].removesuffix('.py').replace('/', '.'), *parts[1:-1]]),
+               parts[-1] + bracket + parameters)
+        if key in lookup:
+            raise Refusal(f'ambiguous or duplicate JUnit source node: {node}')
+        lookup[key] = node
+    if not set(split_modules) <= {n.split('::', 1)[0] for n in nodeids}:
+        raise Refusal('unknown JUnit split module')
+    inputs = partition._Inputs(plan=plan)
+    nodes, digests, byte_count = {}, [], 0
+    for path in sorted(paths):
+        payload = inputs.read(path, 'JUnit XML')
+        digests.append(hashlib.sha256(payload).hexdigest())
+        byte_count += len(payload)
+        try:
+            if b'<!DOCTYPE' in payload or b'<!ENTITY' in payload:
+                raise ValueError('DTD/entity declarations are unsupported')
+            root = ET.fromstring(payload)
+            suites = list(root.iter('testsuite'))
+            if root.tag not in ('testsuite', 'testsuites') or not suites:
+                raise ValueError('missing test suite')
+            for suite in suites:
+                if any(int(suite.get(field, '-1')) != 0 for field in ('errors', 'failures')):
+                    raise Refusal(f'failed JUnit suite: {path.name}')
+                if int(suite.get('tests', '-1')) != len(suite.findall('testcase')):
+                    raise Refusal(f'incomplete JUnit suite: {path.name}')
+            for case in root.iter('testcase'):
+                node = lookup.get((case.get('classname'), case.get('name')))
+                if node is None:
+                    raise Refusal(f'unknown JUnit case: {case.get("classname")}::{case.get("name")}')
+                if node in nodes:
+                    raise Refusal(f'duplicate JUnit node: {node}')
+                if case.find('failure') is not None or case.find('error') is not None:
+                    raise Refusal(f'failed JUnit case: {node}')
+                seconds = _seconds(float(case.attrib['time']), 'JUnit duration')
+                nodes[node] = {'observed_seconds': seconds, 'total_seconds': seconds}
+        except (ET.ParseError, ValueError, KeyError) as error:
+            raise Refusal(f'invalid JUnit XML/duration in {path.name}: {error}') from error
+    if set(nodes) != set(nodeids):
+        raise Refusal('incomplete JUnit inventory coverage')
+    binding = plan['binding']
+    provenance = {name: binding[name] for name in
+        ('dependency_lock_sha256', 'inventory_sha256', 'configuration_sha256')}
+    provenance.update(source_head=binding['checkout_sha'], runner_class='hosted',
+        identity={'workflow': 'test', 'run_id': run_id, 'attempt': attempt, 'job_id': 'all-partitions'},
+        raw_sha256=partition._sha256(sorted(digests)), completion='complete', observed_exit=0)
+    observation = {'schema': SCHEMA, 'provenance': provenance, 'raw_bytes': byte_count,
+        'nodes': dict(sorted(nodes.items())), 'collection_seconds': None,
+        'startup_and_other_seconds': None, 'diagnostic': False,
+        'acceptance': 'not-evidence-of-current-pass'}
+    result = compact(observation)
+    result['nodes'] = {n: cost for n, cost in observation['nodes'].items()
+        if n.split('::', 1)[0] in split_modules}
+    for module in split_modules:
+        result['modules'].pop(module)
+    return result
+
+
 def declared(repo: Path) -> list[dict]:
     """Optional committed hints belong to the reviewed group declaration."""
     policy = partition._read_json(repo / 'scripts/ci_evidence/groups.json', 'group policy')
     history = policy.get('timing_history', [])
     if not isinstance(history, list):
         raise Refusal('declared timing history must be a list')
-    return history
+    history = list(history)
+    if 'timing_history_file' in policy:
+        name = policy['timing_history_file']
+        if not isinstance(name, str) or not name or Path(name).name != name or '\\' in name:
+            raise Refusal('invalid declared timing history file: expected a sibling filename')
+        history.append(partition._read_json(repo / 'scripts/ci_evidence' / name, 'timing history'))
+    return [unpack(o) for o in history]
 
 
 def scheduling_record(observations, inventory, binding, *, runner_class):
@@ -192,14 +316,39 @@ def scheduling_record(observations, inventory, binding, *, runner_class):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--events', type=Path, required=True)
-    parser.add_argument('--provenance', type=Path, required=True)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    junit = bool(argv and argv[0] == 'from-junit')
+    parser = argparse.ArgumentParser(description=(
+        'from-junit: regenerate a deterministic hosted scheduling hint from all partition '
+        'JUnit files and the completed run\'s original hosted plan. Repeat --junit and '
+        '--split-module as needed. The output is losslessly packed with XZ/base64; '
+        'it never supplies evidence of a current pass.' if junit else __doc__))
+    if junit:
+        argv.pop(0)
+        parser.add_argument('--junit', type=Path, action='append', required=True)
+        parser.add_argument('--plan', type=Path, required=True)
+        parser.add_argument('--run-id', required=True)
+        parser.add_argument('--attempt', required=True)
+        parser.add_argument('--split-module', action='append', default=[])
+    else:
+        parser.add_argument('--events', type=Path, required=True)
+        parser.add_argument('--provenance', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        result = ingest(args.events, partition._read_json(args.provenance, 'historical provenance'))
+        if junit:
+            result = ingest_junit(args.junit, partition._read_json(args.plan, 'historical hosted plan'),
+                run_id=args.run_id, attempt=args.attempt, split_modules=args.split_module)
+            result = pack(result)
+        else:
+            result = ingest(args.events, partition._read_json(args.provenance, 'historical provenance'))
         partition._seal_output(args.output, partition._canonical_bytes(result) + b'\n')
+        if junit:
+            observation = unpack(result)
+            print(json.dumps({'status': 'OK', 'run_id': args.run_id,
+                'modules': len(observation['modules']) + len(set(args.split_module)),
+                'per_test_durations': len(observation['nodes']),
+                'output_sha256': hashlib.sha256(args.output.read_bytes()).hexdigest()}, sort_keys=True))
         return 0
     except (OSError, ValueError, KeyError, TypeError, Refusal, partition.PartitionError) as error:
         print(json.dumps({'status': 'HOLD', 'error': str(error)}))

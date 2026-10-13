@@ -1,6 +1,11 @@
 {
   "version": 1,
   "default_grouping": "module",
+  "split_modules": [
+    "tests/test_219_validator_parity.py",
+    "tests/test_237_combined_pipeline.py"
+  ],
+  "timing_history_file": "hosted-timings.json",
   "coupled_groups": [
     {
       "id": "exclusive-process-supervision",
