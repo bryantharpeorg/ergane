@@ -80,10 +80,36 @@ Unchanged declared gate:
 uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400
 ```
 
-The exact pinned output preflight runs before this gate and immediately before
-return. Complete logs remain in ignored `.cache/251-us2/`; the gate result will
-be recorded after completion. Independent pipeline, judge and protected landing
-remain the factory's responsibility.
+Pasted complete gate output and raw-record summary at the implementation/evidence
+checkpoint (only this evidence file is updated afterward):
+
+```text
+parallel gate records: .cache/parallel-f36a44b11cd742aeb3bfeb40fc534deb
+{"status": "PASS", "errors": []}
+tested_head=370ebf62384938b96d128615f82711ee0d3f6bcf
+worker_exits=[0, 0, 0, 0] cancelled=False assigned=9035
+audited_outcomes=9035
+worker_seconds=[1749.307, 1481.775, 1620.364, 108.768]
+```
+
+Exact pinned output preflight, before the gate and immediately before return
+(the repository virtualenv supplies the `ergane` executable):
+
+```bash
+ergane check output . --base-ref e3b3766690302e4eb73c95b6bacc1688fd6a1dc5 --write-scope worktree --diff-size-limit 98304
+```
+
+Pasted pre-gate result:
+
+```text
+output: PASS
+has_diff: yes
+patch_bytes: 25965
+limit_bytes: 98304
+```
+
+Complete logs and raw gate records remain in ignored `.cache/`. Independent
+pipeline, judge and protected landing remain the factory's responsibility.
 
 The plan's live-check line anchor moved; the named symbol
 `test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_membership`
