@@ -686,171 +686,31 @@ def test_unknown_and_new_work_are_kept_while_invalid_membership_refuses(tmp_path
     assert "incomplete membership" in errors[0]
 
 
-def _observed_split_policy(tmp_path: Path, *, coupled: bool = False):
-    """Execute independent real stores, first serially and then case-by-case."""
-    suite = tmp_path / "observed-suite"
-    suite.mkdir()
-    (suite / "conftest.py").write_text("# Reviewed fixture boundary for these executions.\n")
-    (suite / "test_members.py").write_text(
-        "import json, os, sqlite3\nfrom pathlib import Path\nimport pytest\n"
-        "@pytest.mark.parametrize('member', ['a', 'b'])\n"
-        "def test_member(member, tmp_path, request):\n"
-        "    root = Path(os.getenv('CI_ISOLATION_SHARED_ROOT', str(tmp_path / member))); root.mkdir(exist_ok=True)\n"
-        "    store = root / 'store.db'; state = root / 'mutable.json'\n"
-        "    with sqlite3.connect(store) as db:\n"
-        "        db.execute('create table if not exists members (name text)')\n"
-        "        db.execute('insert into members values (?)', (member,))\n"
-        "        assert db.execute('select name from members').fetchall() == [(member,)]\n"
-        "    state.write_text(json.dumps([member]))\n"
-        "    assert json.loads(state.read_text()) == [member]\n"
-        "    row = dict(nodeid=request.node.nodeid, temporary_root=str(root),\n"
-        "               store=str(store), mutable_state=str(state))\n"
-        "    with Path(os.environ['CI_ISOLATION_WITNESS']).open('a') as stream:\n"
-        "        stream.write(json.dumps(row) + '\\n')\n"
-    )
-    inventory = collect_inventory(suite, ("-q",))
-    nodeids = [entry["nodeid"] for entry in inventory["selected"]]
-    runs = []
-    for ordinal, selection in enumerate([nodeids, *[[nodeid] for nodeid in nodeids]]):
-        witness = tmp_path / f"witness-{ordinal}.jsonl"
-        command = [sys.executable, "-m", "pytest", "-q", *selection]
-        environment = {**os.environ, "CI_ISOLATION_WITNESS": str(witness)}
-        environment.pop("CI_ISOLATION_SHARED_ROOT", None)
-        if coupled:
-            environment["CI_ISOLATION_SHARED_ROOT"] = str(tmp_path / "shared")
-        result = subprocess.run(command, cwd=suite,
-            env=environment,
-            capture_output=True, text=True, timeout=30)
-        if not coupled:
-            assert result.returncode == 0, result.stdout + result.stderr
-        observations = [json.loads(line) for line in witness.read_text().splitlines()] if witness.exists() else []
-        if not coupled:
-            assert [row["nodeid"] for row in observations] == selection
-        for row in observations:
-            assert Path(row["store"]).is_file() and Path(row["mutable_state"]).is_file()
-        runs.append({"nodeids": selection, "exit_code": result.returncode,
-                     "observations": observations})
-    evidence = {"schema_version": 1, "binding": _timing_record(inventory, {})["binding"],
-                "sources": {name: hashlib.sha256((suite / name).read_bytes()).hexdigest()
-                            for name in ("test_members.py", "conftest.py")},
-                "runs": runs}
-    proof = tmp_path / "isolation.json"
-    proof.write_text(json.dumps(evidence))
-    policy = {"version": 1, "corpus_splits": [
-        {"nodeid": nodeid, "proof": {"path": proof.name,
-          "sha256": hashlib.sha256(proof.read_bytes()).hexdigest()}} for nodeid in nodeids]}
-    return suite, inventory, proof, policy
-
-
-def test_split_requires_source_bound_observed_isolation(tmp_path: Path, monkeypatch) -> None:
-    suite, inventory, proof, policy = _observed_split_policy(tmp_path)
-    arguments = dict(inventory=inventory, groups_path=_groups(tmp_path, value=policy),
-                     **IDENTITY)
-    timings = _timings(tmp_path, inventory)
-    booleans = copy.deepcopy(policy)
-    for declaration in booleans["corpus_splits"]:
-        declaration["proof"] = dict(separate_temporary_roots=True,
-            separate_stores=True, separate_mutable_state=True)
-    arguments["groups_path"].write_text(json.dumps(booleans))
-    with pytest.raises(PartitionError, match="split isolation proof"):
-        build_plan(**arguments, timings_path=timings, workers=2)
-
-    arguments["groups_path"].write_text(json.dumps(policy))
-    plan = build_plan(**arguments, timings_path=timings, workers=2)
-    assert len(plan["partitions"]) == 2
+def test_declared_module_needs_no_commit_bound_isolation_proof(regression_inputs):
+    _, inventory, arguments, timings, _ = regression_inputs
+    arguments['groups_path'].write_text(json.dumps({'version': 1, 'split_modules': ['test_b.py']}))
+    plan = build_plan(**arguments, timings_path=timings, workers=8, profile='hosted-8')
+    ids = [e['nodeid'] for e in inventory['selected'] if e['nodeid'].startswith('test_b.py::')]
+    assert {f'split:{n}' for n in ids} <= plan['report']['group_seconds'].keys()
     _assert_exact_assignment(plan, inventory)
     assert validate_plan(plan=plan, **arguments, timings_path=timings) == []
-    original = proof.read_bytes()
-    from scripts.ci_evidence import partition
-    files = [LOCK, timings, arguments["groups_path"], proof,
-             *(suite / name for name in json.loads(original)["sources"])]
-    size = len(json.dumps(inventory, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode())
-    limit = size + sum(path.stat().st_size for path in files)
-    with monkeypatch.context() as bounded:
-        bounded.setattr(partition, "MAX_PACKET_BYTES", limit - 1)
-        with pytest.raises(PartitionError, match="total packet inputs"):
-            build_plan(**arguments, timings_path=timings, workers=2)
-        bounded.setattr(partition, "MAX_PACKET_BYTES", limit)
-        assert build_plan(**arguments, timings_path=timings, workers=2) == plan
-    for mutation in ("root-overlap", "store-escape", "mutable-escape", "missing-case",
-                     "failed-process", "stale-binding", "unbound-source", "extra-field"):
-        altered = json.loads(original)
-        if mutation == "root-overlap":
-            row = altered["runs"][0]["observations"][1]
-            row["temporary_root"] = altered["runs"][0]["observations"][0]["temporary_root"] + "/nested"
-            row["store"] = row["temporary_root"] + "/store.db"
-            row["mutable_state"] = row["temporary_root"] + "/mutable.json"
-        elif mutation in ("store-escape", "mutable-escape"):
-            field = "store" if mutation == "store-escape" else "mutable_state"
-            altered["runs"][0]["observations"][1][field] = altered["runs"][0]["observations"][0][field]
-        elif mutation == "missing-case":
-            altered["runs"].pop()
-        elif mutation == "failed-process":
-            altered["runs"][1]["exit_code"] = 1
-        elif mutation == "stale-binding":
-            altered["binding"]["checkout_sha"] = "b" * 40
-        elif mutation == "unbound-source":
-            altered["sources"] = {}
-        else:
-            altered["unreviewed"] = True
-        proof.write_text(json.dumps(altered))
-        # A recomputed artifact digest alone cannot legalize unsafe evidence.
-        changed = copy.deepcopy(policy)
-        for declaration in changed["corpus_splits"]:
-            declaration["proof"]["sha256"] = hashlib.sha256(proof.read_bytes()).hexdigest()
-        arguments["groups_path"].write_text(json.dumps(changed))
-        with pytest.raises(PartitionError, match="roots overlap" if mutation == "root-overlap" else "split isolation"):
-            build_plan(**arguments, timings_path=timings, workers=2)
-        assert validate_plan(plan=plan, **arguments, timings_path=timings), mutation
-    proof.write_bytes(original)
-    arguments["groups_path"].write_text(json.dumps(policy))
-    (suite / "test_members.py").write_text((suite / "test_members.py").read_text() + "\n# source changed\n")
-    with pytest.raises(PartitionError, match="split isolation.*source"):
-        build_plan(**arguments, timings_path=timings, workers=2)
 
 
-def test_real_shared_store_is_not_split_evidence(tmp_path: Path) -> None:
-    _, inventory, proof, policy = _observed_split_policy(tmp_path, coupled=True)
-    evidence = json.loads(proof.read_bytes())
-    assert evidence["runs"][0]["exit_code"] == 1, "serial execution must see the shared-store contamination"
-    arguments = dict(inventory=inventory, groups_path=_groups(tmp_path, value=policy),
-                     **IDENTITY)
-    with pytest.raises(PartitionError, match="split isolation execution did not succeed"):
-        build_plan(**arguments, timings_path=_timings(tmp_path, inventory), workers=2)
-
-
-def test_split_witness_paths_hashes_and_fixture_sources_are_checked(tmp_path: Path) -> None:
-    suite, inventory, proof, policy = _observed_split_policy(tmp_path)
-    arguments = dict(inventory=inventory, groups_path=_groups(tmp_path, value=policy),
-                     **IDENTITY)
-    timings = _timings(tmp_path, inventory)
-    (tmp_path / "linked-proof.json").symlink_to(proof)
-    for value in ("../isolation.json", str(proof), "linked-proof.json"):
-        changed = copy.deepcopy(policy)
-        changed["corpus_splits"][0]["proof"]["path"] = value
-        arguments["groups_path"].write_text(json.dumps(changed))
-        with pytest.raises(PartitionError):
-            build_plan(**arguments, timings_path=timings, workers=2)
-    arguments["groups_path"].write_text(json.dumps(policy))
-    original = proof.read_bytes()
-    proof.write_bytes(original + b" ")
-    with pytest.raises(PartitionError, match="split isolation evidence digest changed"):
-        build_plan(**arguments, timings_path=timings, workers=2)
-    proof.write_bytes(original)
-    fixture_source = (suite / "conftest.py").read_bytes()
-    (suite / "conftest.py").write_text("# fixture changed after the reviewed witness\n")
-    with pytest.raises(PartitionError, match="split isolation source changed"):
-        build_plan(**arguments, timings_path=timings, workers=2)
-    (suite / "conftest.py").write_bytes(fixture_source)
-    assert len(build_plan(**arguments, timings_path=timings, workers=2)["partitions"]) == 2
-    # A new configuration cannot inherit observations recorded before it existed.
-    (suite / "pytest.ini").write_text("[pytest]\n")
-    with pytest.raises(PartitionError, match="split isolation source coverage"):
-        build_plan(**arguments, timings_path=timings, workers=2)
+@pytest.mark.parametrize('declaration,message', [
+    ({'split_modules': ['test_absent.py']}, 'unknown split module'),
+    ({'corpus_splits': [{'nodeid': 'test_b.py::test_b_one', 'proof': {}}]}, 'undeclared.*split'),
+    ({'corpus_splits': [{'nodeid': 'test_b.py::test_b_one', 'proof': {
+        'path': 'isolation.json', 'sha256': 'a' * 64}}]}, 'undeclared.*split'),
+])
+def test_declaration_refuses_unknown_module_and_legacy_proof(regression_inputs, declaration, message):
+    _, _, arguments, timings, _ = regression_inputs
+    arguments['groups_path'].write_text(json.dumps({'version': 1, **declaration}))
+    with pytest.raises(PartitionError, match=message):
+        build_plan(**arguments, timings_path=timings, workers=8, profile='hosted-8')
 
 
 def test_coupling_order_and_indivisible_capacity_are_reported(tmp_path: Path) -> None:
-    """T003. Coupled modules stay whole; proved members may split separately."""
+    """T003. Coupled modules stay whole; declaring an overlapping split refuses."""
     suite = _write_suite(tmp_path / "suite")
     (suite / "conftest.py").write_text(
         "import pytest\n@pytest.fixture(scope='session')\ndef shared(): return []\n")
@@ -890,27 +750,10 @@ def test_coupling_order_and_indivisible_capacity_are_reported(tmp_path: Path) ->
         assert result.returncode == expected_exit, result.stdout + result.stderr
         assert ("2 passed" if expected_exit == 0 else "assert [] == ['seed']") in result.stdout
 
-    _, inventory, _, split = _observed_split_policy(tmp_path)
-    split_id = "test_members.py::test_member[a]"
-    split_plan = build_plan(
-        inventory=inventory, timings_path=_timings(tmp_path, inventory),
-        groups_path=_groups(tmp_path, value=split), workers=4, **IDENTITY,
-    )
-    split_owner = next(
-        partition for partition in split_plan["partitions"] if split_id in partition["nodeids"]
-    )
-    assert "split:test_members.py::test_member[a]" in split_owner["group_ids"]
-    assert split_owner["group_ids"] != ["module:test_members.py"]
-
-    unsafe = dict(split)
-    unsafe["corpus_splits"] = [
-        {"nodeid": "test_absent.py::test_absent", "proof": {"separate_temporary_roots": True}}
-    ]
-    with pytest.raises(PartitionError, match="unknown grouped node"):
-        build_plan(
-            inventory=inventory, timings_path=_timings(tmp_path, inventory),
-            groups_path=_groups(tmp_path, value=unsafe), workers=4, **IDENTITY,
-        )
+    coupled['split_modules'] = ['test_z_a.py']
+    with pytest.raises(PartitionError, match='split module.*coupled'):
+        build_plan(inventory=inventory, timings_path=pair_timing,
+            groups_path=_groups(tmp_path, value=coupled), workers=8, profile='hosted-8', **IDENTITY)
 
 
 def test_validator_refuses_a_plan_on_changed_execution_identity(tmp_path: Path) -> None:
