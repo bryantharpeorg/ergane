@@ -141,7 +141,8 @@ def test_consumer_accepts_only_the_recorded_declared_bound(tmp_path, monkeypatch
     assert report['errors'] == ['resource checks passed' if allowed else 'invalid supervisor worker bound']
 
 
-def test_production_local_plan_uses_hosted_weights_and_reviewed_splits(tmp_path):
+@pytest.mark.parametrize('width', [4, 8, 12])
+def test_production_local_plan_uses_hosted_weights_and_reviewed_splits(tmp_path, width):
     inventory = partition.collect_inventory(ROOT, gate.ARGS)
     source = gate.source_identity(ROOT)
     observations = timing_history.declared(ROOT)
@@ -153,7 +154,7 @@ def test_production_local_plan_uses_hosted_weights_and_reviewed_splits(tmp_path)
     timings = tmp_path / 'timings.json'
     gate.write(timings, record)
     plan = partition.build_plan(inventory=inventory, timings_path=timings,
-        groups_path=ROOT / 'scripts/ci_evidence/groups.json', workers=12, profile='local-12',
+        groups_path=ROOT / 'scripts/ci_evidence/groups.json', workers=width, profile=f'local-{width}',
         checkout_sha=source['head'], dependency_lock_path=ROOT / 'uv.lock')
     _assert_exact_assignment(plan, inventory)
     assert record['estimates']['weight_source'] == 'hosted-relative-fallback'
@@ -168,6 +169,11 @@ def test_production_local_plan_uses_hosted_weights_and_reviewed_splits(tmp_path)
     assert not any(g.startswith('split:tests/test_233_activation_stage_regression.py') for g in groups)
     exclusive = [p for p in plan['partitions'] if any(g.startswith('coupled:exclusive-') for g in p['group_ids'])]
     assert len(exclusive) == 1 and all(g.startswith('coupled:exclusive-') for g in exclusive[0]['group_ids'])
-    concurrent = [p['planned_seconds'] for p in plan['partitions'] if p not in exclusive]
-    assert len(concurrent) == 11
-    assert max(concurrent) <= 1.15 * sum(concurrent) / len(concurrent)
+    concurrent = [p for p in plan['partitions'] if p not in exclusive]
+    assert len(concurrent) == width - 1
+    loads = [p['planned_seconds'] for p in concurrent]
+    largest_group = max(groups[g]['planned'] for p in concurrent for g in p['group_ids'])
+    # Operator's interpretation: the lower bound includes indivisible work,
+    # excluding the exclusive group's reserved executor and weight.
+    ideal = max(sum(loads) / len(concurrent), largest_group)
+    assert max(loads) <= 1.15 * ideal
