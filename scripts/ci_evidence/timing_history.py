@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import argparse
 import base64
+import bz2
 import copy
 import hashlib
 import json
-import lzma
 import math
 import sys
 import xml.etree.ElementTree as ET
@@ -100,6 +100,10 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
     A diagnostic complete case can inform scheduling but remains diagnostic.
     An interrupted case contributes its observed lower bound plus the largest
     complete phase total (at least one second), never a false measured total.
+    Hosted unknown modules use the nearest-rank 95th percentile scheduling
+    group, floored at 60 seconds. Rare nested stage drivers retain their full
+    recorded costs without becoming the default for every new test module.
+    Local scheduling retains the largest-group fallback.
     """
     if runner_class not in ('local', 'hosted'):
         raise Refusal('unknown scheduling runner class')
@@ -155,9 +159,13 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
     known_modules = sorted(module for module, members in current_modules.items()
         if all(node in known and node not in partial for node in members))
     unknown_group = max(60.0, *scheduling_groups) if scheduling_groups else 60.0
+    if runner_class == 'hosted' and scheduling_groups:
+        ranked = sorted(scheduling_groups)
+        unknown_group = max(60.0, ranked[math.ceil(.95 * len(ranked)) - 1])
     # An expensive nested stage-driver case is not a per-test estimate for
-    # unrelated modules. Unknown indivisible groups get the largest observed
-    # group cost, with a separate allowance above a partial lower bound.
+    # unrelated modules. Unknown indivisible groups get the runner's fallback,
+    # with a separate allowance above a partial lower bound. Their uncertainty
+    # remains visible; neither this allowance nor historical costs are a pass.
     module_estimates = {module: sum(durations[n] for n in members) if module in known_modules
         else unknown_group + historical_groups.get(module, 0)
         for module, members in current_modules.items()}
@@ -194,7 +202,7 @@ def pack(observation: dict) -> dict:
     if len(payload) > partition.MAX_JSON_BYTES:
         raise Refusal('packed timing history exceeds input bound')
     return {'schema': PACKED_SCHEMA, 'sha256': hashlib.sha256(payload).hexdigest(),
-        'payload': base64.b64encode(lzma.compress(payload, preset=6)).decode('ascii')}
+        'payload': base64.b85encode(bz2.compress(payload, compresslevel=9)).decode('ascii')}
 
 
 def unpack(observation: dict) -> dict:
@@ -203,8 +211,8 @@ def unpack(observation: dict) -> dict:
     try:
         if set(observation) != {'schema', 'sha256', 'payload'}:
             raise ValueError('unknown packed fields')
-        compressed = base64.b64decode(observation['payload'], validate=True)
-        inflater = lzma.LZMADecompressor(memlimit=128 * 1024 * 1024)
+        compressed = base64.b85decode(observation['payload'])
+        inflater = bz2.BZ2Decompressor()
         payload = inflater.decompress(compressed, max_length=partition.MAX_JSON_BYTES + 1)
         if len(payload) > partition.MAX_JSON_BYTES or not inflater.eof or inflater.unused_data:
             raise ValueError('truncated, trailing or oversized packed observation')
@@ -214,7 +222,7 @@ def unpack(observation: dict) -> dict:
         if not isinstance(result, dict) or result.get('schema') not in (SCHEMA, MODULE_SCHEMA):
             raise ValueError('unrecognized packed observation')
         return result
-    except (ValueError, TypeError, KeyError, lzma.LZMAError, partition.PartitionError) as error:
+    except (OSError, ValueError, TypeError, KeyError, partition.PartitionError) as error:
         raise Refusal(f'invalid packed timing history: {error}') from error
 
 
@@ -321,7 +329,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=(
         'from-junit: regenerate a deterministic hosted scheduling hint from all partition '
         'JUnit files and the completed run\'s original hosted plan. Repeat --junit and '
-        '--split-module as needed. The output is losslessly packed with XZ/base64; '
+        '--split-module as needed. The output is losslessly packed with BZ2/base85; '
         'it never supplies evidence of a current pass.' if junit else __doc__))
     if junit:
         argv.pop(0)

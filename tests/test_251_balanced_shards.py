@@ -1,9 +1,11 @@
 """Reviewed module splits affect hosted scheduling, with exact ownership."""
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
 
-from scripts.ci_evidence import execution_profiles, partition
+from scripts.ci_evidence import execution_profiles, partition, timing_history
 from tests.test_220_partition_inventory import (
     IDENTITY, _assert_exact_assignment, _groups, _timings,
 )
@@ -74,3 +76,49 @@ def test_local_profile_keeps_declared_modules_whole_with_identical_membership(sp
     assert declared['partitions'] == whole['partitions']
     assert declared['report'] == whole['report']
     assert {n for p in declared['partitions'] for n in p['nodeids']} == set(ids)
+
+
+def test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_membership(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    checkout = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
+    inventory = partition.collect_inventory(repo, ('-o', 'addopts=', '-q'))
+    ids = [entry['nodeid'] for entry in inventory['selected']]
+    policy_path = repo / 'scripts/ci_evidence/groups.json'
+    policy = json.loads(policy_path.read_text())
+    assert policy['split_modules'] == [
+        'tests/test_219_validator_parity.py', 'tests/test_237_combined_pipeline.py']
+    observations = timing_history.declared(repo)
+    hosted = [o for o in observations if o['provenance']['runner_class'] == 'hosted']
+    covered = {m for o in hosted for m in o.get('modules', {})} | {
+        n.split('::', 1)[0] for o in hosted for n in o.get('nodes', {})}
+    modules = {n.split('::', 1)[0] for n in ids}
+    assert len(covered & modules) / len(modules) >= .95
+    binding = partition._timing_binding(inventory, checkout, (repo / 'uv.lock').read_bytes())
+    arguments = dict(inventory=inventory, checkout_sha=checkout,
+        dependency_lock_path=repo / 'uv.lock', groups_path=policy_path)
+    plans = {}
+    for runner, profile, workers in [('hosted', execution_profiles.HOSTED, 8),
+                                     ('local', execution_profiles.LOCAL, 4)]:
+        timings = tmp_path / f'{runner}.json'
+        timings.write_bytes(partition._canonical_bytes(timing_history.scheduling_record(
+            observations, inventory, binding, runner_class=runner)))
+        plan = partition.build_plan(**arguments, timings_path=timings, profile=profile, workers=workers)
+        _assert_exact_assignment(plan, inventory)
+        assert partition.validate_plan(plan=plan, **arguments, timings_path=timings) == []
+        plans[runner] = plan
+    assert len(plans['hosted']['partitions']) == 8
+    assert max(plans['hosted']['report']['worker_seconds']) <= 780
+    groups = plans['hosted']['report']['group_seconds']
+    observed_nodes = {n: c for o in hosted for n, c in o.get('nodes', {}).items()}
+    for node in ids:
+        if node.split('::', 1)[0] in policy['split_modules']:
+            assert groups[f'split:{node}']['planned'] == observed_nodes[node]['total_seconds']
+    assert 'module:tests/test_233_activation_stage_regression.py' in groups
+    for module in policy['split_modules']:
+        assert f'module:{module}' in plans['local']['report']['group_seconds']
+    del policy['split_modules']
+    whole = tmp_path / 'whole-groups.json'
+    whole.write_text(json.dumps(policy))
+    local_whole = partition.build_plan(**{**arguments, 'groups_path': whole},
+        timings_path=tmp_path / 'local.json', profile=execution_profiles.LOCAL, workers=4)
+    assert local_whole['partitions'] == plans['local']['partitions']

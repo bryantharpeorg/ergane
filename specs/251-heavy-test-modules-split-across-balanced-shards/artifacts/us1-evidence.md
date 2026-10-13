@@ -1,12 +1,12 @@
 # US1 evidence
 
-**Blocked on S1:** predicted maximum 971.599 s exceeds 780 s.
+Hosted-8 maximum: **738.709 s**, within 780 s; all 8,979 nodes assigned once.
 
 ## Hosted hints
 
 Source: green push `38346101251`, attempt 1, checkout
 `b82a30dc09e9d227707cc3307ea8dd8bb13e0be9`; all eight worker exits are 0.
-Coverage: 489/490 current modules (99.79591836734694%), with 265 individual
+Coverage: 489/490 current modules (99.795918%), with 265 individual
 costs for 219/237. The original hosted plan supplies the source inventory.
 
 Deterministic regeneration (Bash; download into a fresh directory):
@@ -31,36 +31,37 @@ cp .cache/251/refreshed-hosted-timings.json scripts/ci_evidence/hosted-timings.j
 Pasted regeneration output; a second generation compared byte-identically:
 
 ```text
-{"modules": 489, "output_sha256": "557db00e7777672fe9e4d3da43b615dd0017b55e10835f674fe3b08d56efbdb5", "per_test_durations": 265, "run_id": "38346101251", "status": "OK"}
+{"modules": 489, "output_sha256": "28e1cf2169a63c40f6aaf00d7224e9381bde5c05265941f2762f9b32a8d6029b", "per_test_durations": 265, "run_id": "38346101251", "status": "OK"}
 ```
 
 ## Production planner
 
 Production `partition.build_plan` used fresh collection (`-o addopts= -q`),
 committed `timing_history.declared` hints, current HEAD/lock, and `hosted-8`.
-Pasted plan report (also reproduced at the final evidence commit):
+Pasted production plan report (reproduced at the story head):
 
 ```text
-hosted-8: collected=8976 assigned=8976 unique=8976 exhaustive=True validation_errors=[]
-partition=0 tests=1194 predicted_seconds=971.599
-partition=1 tests=1021 predicted_seconds=971.599
-partition=2 tests=944 predicted_seconds=971.599
-partition=3 tests=865 predicted_seconds=971.599
-partition=4 tests=1158 predicted_seconds=971.599
-partition=5 tests=923 predicted_seconds=971.599
-partition=6 tests=966 predicted_seconds=971.599
-partition=7 tests=1905 predicted_seconds=971.598
-largest_predicted_seconds=971.599
+hosted-8: collected=8979 assigned=8979 unique=8979 exhaustive=True validation_errors=[]
+partition=0 tests=33 predicted_seconds=738.709
+partition=1 tests=825 predicted_seconds=713.993
+partition=2 tests=1227 predicted_seconds=713.994
+partition=3 tests=1782 predicted_seconds=713.994
+partition=4 tests=1552 predicted_seconds=713.994
+partition=5 tests=1096 predicted_seconds=713.993
+partition=6 tests=1342 predicted_seconds=713.994
+partition=7 tests=1122 predicted_seconds=713.993
+largest_predicted_seconds=738.709
 ```
 
-Changed 220/237 timing-test memberships and new 251 cost 779.342, 739.064
-and 738.709 s under existing fallbacks. Total 7772.791 s exceeds the target
-even at ideal packing. Estimation changes require refinement.
+Hosted unknown groups use the nearest-rank 95th percentile observed scheduling
+group, floored at 60 s; partial modules retain their observed lower bound plus
+that allowance. Observed heavy costs remain unchanged. Local estimates still use
+the largest-group fallback. Tests preserve uncertainty and stale-record refusals.
 
 Local production control output:
 
 ```text
-{"assigned": 8976, "collected": 8976, "declared_modules_whole": true, "identical_partitions_without_declaration": true, "profile": "local-4", "unique_assigned": 8976}
+{"assigned": 8979, "collected": 8979, "declared_modules_whole": true, "identical_partitions_without_declaration": true, "profile": "local-4", "unique_assigned": 8979}
 ```
 
 ## Checks
@@ -72,7 +73,13 @@ uv run pytest -q tests/test_251_balanced_shards.py tests/test_220_partition_inve
 Pasted final focused result:
 
 ```text
-======================= 127 passed in 117.45s (0:01:57) ========================
+======================= 130 passed in 123.40s (0:02:03) ========================
 ```
 
-Full `declared_gates` remains pending the S1 blocker.
+Required handoff command (unchanged `ergane.yaml`):
+
+```bash
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400
+```
+
+Full handoff result pending. Full logs stay in ignored `.cache/251/`.

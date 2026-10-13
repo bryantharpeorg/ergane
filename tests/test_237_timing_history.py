@@ -79,6 +79,49 @@ def test_unknown_functional_groups_use_conservative_group_cost_not_case_count(tm
     assert hints['unknown_count'] == 101
 
 
+def test_hosted_unknown_groups_use_upper_quantile_without_discounting_observed_costs(tmp_path):
+    path, provenance, _ = sample(tmp_path)
+    provenance['runner_class'] = 'hosted'
+    observation = history.ingest(path, provenance)
+    observation['nodes'] = {
+        f'tests/test_{i}.py::test_one': {'observed_seconds': float(i), 'total_seconds': float(i)}
+        for i in range(1, 101)}
+    heavy = 'tests/test_driver.py::test_stage'
+    observation['nodes'][heavy] = {'observed_seconds': 700.0, 'total_seconds': 700.0}
+    compact = history.compact(observation)
+    unknown = 'tests/test_new.py::test_new'
+    changed = 'tests/test_1.py::test_added'
+    ids = [*observation['nodes'], unknown, changed]
+    original = copy.deepcopy(compact)
+    hints = history.estimates([compact], ids, runner_class='hosted')
+    # Nearest-rank 95th percentile of 101 observed scheduling groups is 96 s.
+    # A rare nested driver keeps its real weight; it does not price every new module.
+    assert hints['unknown_group_seconds'] == 96
+    assert hints['module_estimates']['tests/test_new.py'] == 96
+    assert hints['module_estimates']['tests/test_1.py'] == 97
+    assert hints['module_estimates']['tests/test_driver.py'] == 700
+    assert hints['durations'][heavy] == 700
+    assert hints['unknown_count'] == 3
+    assert 'tests/test_1.py' not in hints['known_modules']
+    assert compact == original
+    local = copy.deepcopy(compact)
+    local['provenance']['runner_class'] = 'local'
+    local_hints = history.estimates([local], ids, runner_class='local')
+    assert local_hints['unknown_group_seconds'] == 700
+    assert local_hints['module_estimates']['tests/test_1.py'] == 701
+
+
+def test_hosted_upper_quantile_has_positive_floor_without_history(tmp_path):
+    paths, plan, ids = junit_inputs(tmp_path)
+    observation = history.ingest_junit(paths, plan, run_id='123', attempt='1', split_modules=[])
+    observation['modules'].pop('tests/test_a.py')
+    unknown = 'tests/test_new.py::test_new'
+    assert history.estimates([observation], [ids[-1], unknown],
+        runner_class='hosted')['module_estimates']['tests/test_new.py'] == 60
+    assert history.estimates([], [unknown],
+        runner_class='hosted')['module_estimates']['tests/test_new.py'] == 60
+
+
 def test_compact_module_hints_preserve_raw_binding_and_uncertainty(tmp_path):
     path, provenance, ids = sample(tmp_path)
     observation = history.ingest(path, provenance)
@@ -244,19 +287,19 @@ def test_packed_hint_and_declared_file_refuse_drift_and_unsafe_paths(tmp_path):
             history.declared(tmp_path)
 
 
-@pytest.mark.parametrize('mutation', ['base64', 'truncated', 'trailing', 'oversized'])
+@pytest.mark.parametrize('mutation', ['encoding', 'truncated', 'trailing', 'oversized'])
 def test_packed_hints_preserve_input_refusals(tmp_path, monkeypatch, mutation):
     paths, plan, _ = junit_inputs(tmp_path)
     result = history.ingest_junit(paths, plan, run_id='123', attempt='1', split_modules=[])
     packed = history.pack(result)
     assert history.unpack(packed) == result
-    compressed = base64.b64decode(packed['payload'])
-    if mutation == 'base64':
-        packed['payload'] = '!'
+    compressed = base64.b85decode(packed['payload'])
+    if mutation == 'encoding':
+        packed['payload'] = '"'
     elif mutation == 'truncated':
-        packed['payload'] = base64.b64encode(compressed[:-1]).decode()
+        packed['payload'] = base64.b85encode(compressed[:-1]).decode()
     elif mutation == 'trailing':
-        packed['payload'] = base64.b64encode(compressed + b'foreign').decode()
+        packed['payload'] = base64.b85encode(compressed + b'foreign').decode()
     else:
         monkeypatch.setattr(partition, 'MAX_JSON_BYTES', len(partition._canonical_bytes(result)) - 1)
     with pytest.raises(history.Refusal, match='packed timing history'):
