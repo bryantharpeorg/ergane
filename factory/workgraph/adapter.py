@@ -71,12 +71,13 @@ import pwd
 import re
 import shutil
 import signal
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping, Protocol, Sequence
 
+from factory.sandbox_scratch import ScratchError, ScratchLease, ScratchSlot, finish_scratch, inspection_source
 from factory.config import ROUTE_SUBSCRIPTION, SUBSCRIPTION_AGENT, effective_route
 from factory.usage.models import Termination, UsageSnapshot
 from factory.verify.factory_yaml import FactoryConfigError, MANIFEST_NAME, load_factory_config, resolve_manifest_path
@@ -346,6 +347,7 @@ class AgentInvocation:
     #: must also supply the second sink before it can launch.
     output_policy: InvocationOutputPolicy = InvocationOutputPolicy.COMBINED
     stderr_log: Any | None = None
+    scratch: ScratchSlot = field(default_factory=ScratchSlot)
 
 
 class AgentBackend(Protocol):
@@ -434,7 +436,7 @@ class BwrapBackend(AgentBackendBase):
     of `/bin`, `/lib`, `/lib64` and `/sbin` is mirrored exactly where the host
     keeps a symlink there — derived per host by `system_tree_argv`, because the
     set differs by architecture and a written-down one starts no agent on a host
-    that disagrees with it. `/proc`, `/dev`, and a tmpfs `/tmp` give the shell
+    that disagrees with it. `/proc`, `/dev`, and a private disk `/tmp` give the shell
     and toolchain enough of a runtime to function. The node worktree is bound writable at the same absolute
     path, and only the leaf worktree — never the runtime root that contains it.
 
@@ -617,7 +619,6 @@ class BwrapBackend(AgentBackendBase):
             # the tree above.
             "--proc", "/proc",
             "--dev", "/dev",
-            "--tmpfs", "/tmp",
         ])
 
         # Every filesystem bind is collected here and emitted by `ordered_binds`,
@@ -690,7 +691,14 @@ class BwrapBackend(AgentBackendBase):
                 (executable_bind[0], executable_bind[1], executable_bind[2])
             )
 
+        # Depth ordering preserves worktrees below /tmp without exposing host /tmp.
+        scratch = invocation.scratch.lease
+        source = scratch.mount_source if scratch is not None else str(inspection_source())
+        binds = [bind for bind in binds if bind[2] != "/tmp"]
+        binds.append(("--bind", source, "/tmp"))
         argv.extend(ordered_binds(binds))
+        # Mask the host lease parent if a read-only ancestor exposes it.
+        argv.extend(["--tmpfs", str(scratch.path.parent if scratch else inspection_source().parent)])
         if self.owner_path is not None:
             argv.extend(["--tmpfs", str(self.owner_path)])
         argv.extend(["--chdir", str(worktree)])
@@ -806,27 +814,35 @@ class BwrapBackend(AgentBackendBase):
         # the right class for it: infrastructure the operator has to fix, never
         # a verdict, and never an attempt the ladder should spend.
         try:
+            self._build_argv(invocation)
+            stderr = self._stderr_sink(invocation)
+            if invocation.scratch.lease is None:
+                invocation.scratch.lease = ScratchLease.allocate('agent')
+            lease = invocation.scratch.lease
+            if lease.launched:
+                raise ScratchError('SANDBOX_SCRATCH_OWNER: execution lease cannot be reused')
+            lease.validate()
             argv = self._build_argv(invocation)
-        except ToolchainError as error:
-            raise AdapterError(str(error)) from error
-
-        stderr = self._stderr_sink(invocation)
+            lease.validate()
+        except (ToolchainError, ScratchError) as error:
+            report = finish_scratch(invocation.scratch.lease, process_dead=
+                invocation.scratch.lease is not None and not invocation.scratch.lease.launched)
+            raise AdapterError(str(error) + ('; ' + report if report else '')) from error
+        lease.launched = True
         try:
             return await asyncio.create_subprocess_exec(
-                *argv,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=invocation.log,
-                stderr=stderr,
-                # cwd is still the worktree on the host side; the real chdir is
-                # the `--chdir` inside the mount namespace.
-                cwd=str(invocation.worktree),
-                start_new_session=True,
+                *argv, stdin=asyncio.subprocess.PIPE, stdout=invocation.log,
+                stderr=stderr, cwd=str(invocation.worktree), start_new_session=True,
+                pass_fds=lease.pass_fds,
             )
         except OSError as error:
+            report = finish_scratch(lease, process_dead=True)
             raise AdapterError(
-                f"could not launch sandbox backend 'bwrap' for "
-                f"{invocation.argv}: {error}"
+                f"could not launch sandbox backend 'bwrap' (errno={error.errno}); {report}"
             ) from error
+        except BaseException:
+            finish_scratch(lease, process_dead=False)
+            raise
 
 
 _BACKENDS: dict[str, type[AgentBackend]] = {
@@ -1244,11 +1260,28 @@ class SharedAttemptPolicy:
     def __init__(self, cli: Any) -> None:
         self._cli = cli
 
-    async def run_attempt(
+    async def run_attempt(self, context: AttemptContext, *, factory_root: Path | str,
+                          **kwargs: Any) -> AdapterResult:
+        state: dict[str, Any] = {}
+        try:
+            return await self._run_attempt(context, factory_root=factory_root,
+                                           _scratch_state=state, **kwargs)
+        finally:
+            invocation = state.get('invocation')
+            lease = invocation.scratch.lease if invocation is not None else None
+            process = state.get('process')
+            dead = (not lease.launched if process is None and lease is not None
+                    else state.get('process_dead', False))
+            finish_scratch(lease, process_dead=bool(dead), diagnostic=
+                transcript_dir(factory_root, context.epic_id, context.node_id,
+                               context.attempt) / 'sandbox-scratch.json')
+
+    async def _run_attempt(
         self,
         context: AttemptContext,
         *,
         factory_root: Path | str,
+        _scratch_state: dict[str, Any],
         heartbeat: Callable[[UsageSnapshot | None], Awaitable[None] | None] | None = None,
         heartbeat_interval_s: float = DEFAULT_HEARTBEAT_INTERVAL_S,
         read_usage: Callable[[], Awaitable[UsageSnapshot]] | None = None,
@@ -1374,6 +1407,7 @@ class SharedAttemptPolicy:
         with self._open_invocation(
             context, worktree, target_repo, env, archive
         ) as invocation:
+            _scratch_state["invocation"] = invocation
             backend = self._resolve_backend(worktree, target_repo)
             if context.launch_allowance is not None:
                 from factory.workgraph.builder_allowance import AllowanceRefused, reserve_launch
@@ -1390,6 +1424,7 @@ class SharedAttemptPolicy:
                         detail="bounded credential intent unavailable; owner retained")
             try:
                 process = await backend.launch(invocation)
+                _scratch_state["process"] = process
             except BaseException:
                 if bounded_credentials is not None:
                     return AdapterResult(termination=Termination.PRE_AGENT_FAILURE,
@@ -1426,7 +1461,8 @@ class SharedAttemptPolicy:
                 # attempt keeps its evidence. Only the classification differs,
                 # and on this path the workflow supplies it.
                 finalization = await self._finalize_current(process, context, env,
-                    bounded_credentials=bounded_credentials, termination="cancelled-or-error")
+                    bounded_credentials=bounded_credentials, termination="cancelled-or-error",
+                    scratch_state=_scratch_state)
                 if finalization.retained_ownership:
                     return AdapterResult(
                         termination=Termination.AGENT_ERROR,
@@ -1450,7 +1486,8 @@ class SharedAttemptPolicy:
 
         try:
             finalization = await self._finalize_current(process, context, env,
-                bounded_credentials=bounded_credentials, termination=termination.value)
+                bounded_credentials=bounded_credentials, termination=termination.value,
+                scratch_state=_scratch_state)
         except CredentialFenceFailure as error:
             return AdapterResult(
                 termination=termination,
@@ -1855,6 +1892,7 @@ class SharedAttemptPolicy:
         *,
         bounded_credentials=None,
         termination: str = "unknown",
+        scratch_state: dict[str, Any] | None = None,
     ) -> CredentialFinalization:
         """Terminate the current group and prove it dead before a final read."""
         candidate_path = self._candidate_path(context, env)
@@ -1867,6 +1905,8 @@ class SharedAttemptPolicy:
                 raise CredentialFenceFailure(
                     f"could not prove current process group {process.pid} died"
                 )
+            if scratch_state is not None:
+                scratch_state['process_dead'] = True
 
         return await finalize_current_candidate(
             terminate,

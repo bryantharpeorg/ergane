@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.test_235_disk_backed_sandbox_temp import disk_state
+
 from factory.verify.gates import run_gates
 from scripts.ci_evidence import parallel_gate as gate
 from scripts.ci_evidence import aggregate, run_partition as raw

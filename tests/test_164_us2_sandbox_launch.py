@@ -39,6 +39,8 @@ from typing import Any
 
 import pytest
 
+from tests.test_235_disk_backed_sandbox_temp import disk_state
+
 from factory.workgraph.adapter import (
     CODEX_HOME_ENV,
     AgentInvocation,
@@ -254,6 +256,8 @@ async def test_the_sandbox_launch_executes_a_credential_free_strict_child_in_the
         if process.stdin is not None:
             process.stdin.close()
         await asyncio.wait_for(process.wait(), LAUNCH_TIMEOUT_S)
+        from tests.test_235_disk_backed_sandbox_temp import _end
+        await _end(process, invocation)
 
     assert process.returncode == 0, (
         f"the sandboxed strict child failed (rc={process.returncode}); "

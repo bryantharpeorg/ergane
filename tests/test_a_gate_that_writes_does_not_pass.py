@@ -48,6 +48,8 @@ from typing import Mapping
 
 import pytest
 
+from tests.test_235_disk_backed_sandbox_temp import disk_state
+
 from factory.verify.factory_yaml import (
     MANIFEST_NAME,
     PARSE_CLI_OK,

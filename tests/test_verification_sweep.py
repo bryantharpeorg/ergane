@@ -55,6 +55,8 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterator
 
 import pytest
+
+from tests.test_235_disk_backed_sandbox_temp import disk_state
 from temporalio.testing import ActivityEnvironment
 
 from factory.activities import notify_activities, verify_activities
