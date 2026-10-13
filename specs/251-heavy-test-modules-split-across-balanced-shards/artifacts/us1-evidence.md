@@ -56,7 +56,7 @@ places):
 ```json
 {
   "profile": "hosted-8",
-  "checkout_sha": "bc0411681fecd52240b9d7cf772472e8035f5d2c",
+  "checkout_sha": "d78536382a48a29676c95d1a691384ea7375835c",
   "collected": 8986,
   "assigned": 8986,
   "unique_assigned": 8986,
@@ -117,7 +117,7 @@ uv run pytest -q tests/test_251_balanced_shards.py tests/test_220_partition_inve
 Pasted focused result:
 
 ```text
-======================= 137 passed in 123.16s (0:02:03) ========================
+======================= 137 passed in 123.11s (0:02:03) ========================
 ```
 
 The unchanged handoff gate is `uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400`. Full logs and gate records stay under the ignored `.cache/` directory. The required context, workflow job graph, profiles, gates and deadlines are unchanged.
@@ -128,13 +128,13 @@ Lane-selection control: a declared module present only in the fresh deselected i
 regular hosted plan: selected 8747 deselected 239 validation errors []
 ```
 
-## Required handoff gate: timed out, not a PASS
+## Required handoff gate: retry timed out, not a PASS
 
-The unchanged gate was run on `6d7a22e5369f1d74d4f42b66d686fa8956e02bd1`.
-Pasted output:
+The factory's prior retry ran the unchanged gate on
+`d78536382a48a29676c95d1a691384ea7375835c`. Re-auditing its retained records
+at that exact checkout also exited 1. Pasted audit output:
 
 ```text
-parallel gate records: .cache/parallel-eeb0a4362d9a4fe9bd0abd92f35786fe
 {"status": "FAIL", "errors": ["supervisor cancelled or cancellation evidence absent"]}
 ```
 
@@ -144,10 +144,10 @@ created. Recorded worker outcomes (seconds rounded for this bounded excerpt):
 
 | Worker | Exclusive | Exit | Wall seconds | Completed cases |
 | --- | --- | --- | --- | --- |
-| 0 | false | 0 | 1545.399 | 2800 |
-| 1 | false | 0 | 2313.117 | 3546 |
-| 2 | false | 0 | 1455.029 | 2354 |
-| 3 | true | 124 | 82.759 | 104 of 286 |
+| 0 | false | 0 | 1536.947 | 2800 |
+| 1 | false | 0 | 2298.234 | 3546 |
+| 2 | false | 0 | 1446.971 | 2354 |
+| 3 | true | 124 | 97.780 | 192 of 286 |
 
 No failed test phase was recorded. This is incomplete coverage, not a passing
 handoff. The local plan's predicted totals were
@@ -155,13 +155,16 @@ handoff. The local plan's predicted totals were
 its old local module hints are not the refreshed hosted observations.
 
 The raw phase sums show repeated module-fixture startup: the first
-`activation_stage` consumer in worker 0 cost 272.722 seconds, worker 1 cost
-270.842 seconds, and worker 2 cost 270.800 seconds. That module fixture calls
+`activation_stage` consumer in worker 0 cost 271.575 seconds, worker 1 cost
+270.232 seconds, and worker 2 cost 270.788 seconds. That module fixture calls
 `_module_process` to execute all 160 historical child cases. Splitting the module
 across processes repeats its setup; whole-module JUnit timings charged that
-setup to one case. This also limits what the hosted prediction alone proves.
+setup to one case. The combined-pipeline worker also contains a single
+516.499-second case hidden by its local module average. This limits what
+the hosted prediction alone proves.
 
 The plan permits neither edits to `tests/test_233_activation_stage_regression.py`
 nor deadline/profile/job-graph changes. Recovery needs refinement before those
 paths or responsibilities can be changed. Full supervisor, phase and ownership
-records remain under the ignored gate directory above.
+records remain under the ignored
+`.cache/parallel-90f80ed3647542d8a6bb95ecad1d0460` directory.
