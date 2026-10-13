@@ -17,6 +17,15 @@ Replaying run 38281192433's own per-test timings through largest-first assignmen
 
 This story balances the shards. It removes no test from the required check, adds no skip, and changes no gate, deadline, runner profile, workflow job graph or required-context name. Moving heavy tests to a separate lane is out of scope.
 
+## Refinement 2026-10-12: test_233 stays whole, and the local gate is untouched
+
+The first 251 epic built a correct hosted planner (predicted maximum 771.312 s). Its local full gate then timed out on all three launches. The retained records name two causes:
+
+- `test_233_activation_stage_regression` has a module-scoped `activation_stage` fixture costing about 270 s. Splitting the module rebuilt it once per worker that held any of its tests (271.6 / 270.2 / 270.8 s in three workers).
+- The local profile has no usable timing hints (the planner predicts 82,222 s per local partition), so its per-test packing was effectively arbitrary. One concurrent worker reached 2,298 s and left the exclusive group 97 s of the 2,400 s budget.
+
+The Operator replayed the production hosted-8 planner on that epic's archived head (`archive/factory/251-heavy-test-modules-split-across-balanced-shards/us1/4844b36c837f`) with and without `test_233` in `split_modules`. The largest predicted partition was 771.3 s both ways. `test_233` is 742.2 s whole, almost all of it in two tests of about 365 s, so splitting it buys nothing on the hosted shards. The planned precursor story to share that fixture was dropped. This story instead keeps `test_233` whole (FR-002) and leaves local gate grouping exactly as before (FR-006). That archived head may be consulted, but this story's diff stands on its own evidence.
+
 ## User Scenarios & Testing
 
 ### User Story 1 - The slowest shard is close to the ideal share (Priority: P1)
@@ -31,19 +40,21 @@ As an Operator, a code-change PR's required `test` check finishes in roughly hal
 2. **Given** a module declared splittable in the reviewed group policy, **When** the planner runs, **Then** each of its tests, parametrized or not, is its own scheduling group weighted by its own recorded duration. A module not declared splittable stays one whole-module group, and an undeclared non-parametrized split still refuses.
 3. **Given** a split declaration that names an unknown module, a node id appearing in two groups, or a split module that is also a member of a coupled group, **When** the planner runs, **Then** it refuses with the existing kind of attributable `PartitionError`, and the remaining completeness, duplicate and coupled-group refusals behave as before.
 4. **Given** the JUnit XML files of a completed hosted run, **When** the Operator runs the documented regeneration command, **Then** a hosted timing observation is produced in a form that `timing_history.estimates` accepts. It covers at least 95% of currently collected modules, with per-test durations for the declared split modules. Regenerating from the same inputs is byte-identical.
+5. **Given** the committed group policy with its declared split modules, **When** the production planner builds the local-profile plan used by `parallel_gate`, **Then** every declared split module is still one whole-module group in that plan, exactly as if it were not declared, and every collected node is assigned exactly once.
 
 ## Functional Requirements
 
 - **FR-001**: The reviewed group policy MUST be able to declare whole modules as per-test splittable without a per-commit execution proof. The declaration lives in `scripts/ci_evidence/groups.json` and is reviewed through the normal PR. The commit-bound `_split_isolation` evidence requirement no longer gates declared module splits.
-- **FR-002**: `test_219_validator_parity`, `test_237_combined_pipeline` and `test_233_activation_stage_regression` MUST be declared splittable. Members of the existing `exclusive-process-supervision` coupled group MUST keep their coupling.
+- **FR-002**: `test_219_validator_parity` and `test_237_combined_pipeline` MUST be declared splittable. `test_233_activation_stage_regression` MUST stay one whole-module group (see the refinement note below). Members of the existing `exclusive-process-supervision` coupled group MUST keep their coupling.
 - **FR-003**: Committed hosted timing hints MUST be refreshed from a real hosted run's JUnit timings, by a committed, documented, deterministic command, so the planner weights the current suite rather than charging unknown modules the largest group cost.
 - **FR-004**: The predicted largest hosted-8 partition MUST be at most 780 seconds. Every collected test MUST still run exactly once, under the unchanged required `test` context, aggregate completeness checks and job graph.
 - **FR-005**: Existing meaningful refusal controls MUST remain: unknown node, duplicate grouping, coupled-group integrity, malformed or stale timing records, and completeness. Tests that pinned the removed commit-bound proof are replaced by controls for the declared-module rule, not deleted without replacement.
+- **FR-006**: Declared splits MUST NOT make the local `parallel_gate` slower. The local execution profile keeps whole-module grouping for declared split modules, so its partition membership matches the policy without the declaration; per-test splitting applies to the hosted profile.
 
 ## Work Graph
 
 ```yaml
 US1:
   depends_on: []
-  implements: [FR-001, FR-002, FR-003, FR-004, FR-005]
+  implements: [FR-001, FR-002, FR-003, FR-004, FR-005, FR-006]
 ```
