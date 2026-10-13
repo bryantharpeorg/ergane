@@ -90,16 +90,17 @@ def consume(repo: Path, output: Path) -> dict:
             raise Refusal("foreign or changed source")
         if supervisor["cancelled"] is not False:
             raise Refusal("supervisor cancelled or cancellation evidence absent")
+        plan = raw._load_plan(output / "plan.json")
+        declared = execution_profiles.local_profile(single_lane=supervisor['maximum_workers'] == 1)
+        allocation = execution_profiles.validate(plan.get('execution_profile'), plan.get('workers'), expected=declared['name'])
         if (type(supervisor["maximum_workers"]) is not int
-                or supervisor["maximum_workers"] not in (1, 4)):
+                or supervisor["maximum_workers"] not in (1, allocation['workers'])):
             raise Refusal("invalid supervisor worker bound")
         cpu_budget = supervisor['cpu_budget']
-        if (not isinstance(cpu_budget, list) or not 1 <= len(cpu_budget) <= supervisor['maximum_workers']
+        if (not isinstance(cpu_budget, list) or len(cpu_budget) != supervisor['maximum_workers']
                 or any(type(cpu) is not int or cpu < 0 for cpu in cpu_budget)
                 or sorted(set(cpu_budget)) != cpu_budget):
             raise Refusal('invalid shared CPU budget')
-        plan = raw._load_plan(output / "plan.json")
-        execution_profiles.validate(plan.get('execution_profile'), plan.get('workers'), expected=execution_profiles.LOCAL)
         if (output / 'groups.json').read_bytes() != (repo / 'scripts/ci_evidence/groups.json').read_bytes():
             raise Refusal('group declaration differs from the current source')
         fresh = partition.collect_inventory(repo, ARGS)
@@ -226,7 +227,7 @@ def watch(root: Path, producer_fd: int) -> int:
     if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
         raise Refusal('Linux child subreaper is unavailable')
     cpus = set(launch['cpus'])
-    if not 1 <= len(cpus) <= 4 or not cpus <= os.sched_getaffinity(0):
+    if len(cpus) not in (1, 2, 4, 8, 12) or not cpus <= os.sched_getaffinity(0):
         raise Refusal('executor CPU allocation is unavailable')
     os.sched_setaffinity(0, cpus)
     # Temporal's native Java test server reserves address space well beyond
@@ -431,6 +432,7 @@ def run(repo: Path, output: Path, *, timeout: float, scaled: bool = False,
         raise Refusal("nested full parallel driver is forbidden")
     if not math.isfinite(timeout) or timeout <= 0:
         raise Refusal("a finite positive deadline is required")
+    allocation = execution_profiles.local_profile(single_lane=nested or scaled)
     deadline = time.monotonic() + timeout
     repo, output = repo.resolve(), output.resolve()
     if not output.is_relative_to(repo / ".cache"):
@@ -450,13 +452,13 @@ def run(repo: Path, output: Path, *, timeout: float, scaled: bool = False,
         **fresh["binding"]}, runner_class='local'))
     shutil.copyfile(repo / "scripts/ci_evidence/groups.json", output / "groups.json")
     plan = partition.build_plan(inventory=fresh, timings_path=output / "timings.json",
-        groups_path=output / "groups.json", workers=execution_profiles.profile(execution_profiles.LOCAL)['workers'],
-        profile=execution_profiles.LOCAL,
+        groups_path=output / "groups.json", workers=allocation['workers'],
+        profile=allocation['name'],
         checkout_sha=source["head"], dependency_lock_path=repo / "uv.lock")
     write(output / "plan.json", plan)
     run_id, workers, active = uuid.uuid4().hex, [], []
-    maximum = 1 if nested else 4
-    cpus = sorted(os.sched_getaffinity(0))[:maximum]
+    maximum = 1 if nested or scaled else allocation['workers']
+    cpus = sorted(os.sched_getaffinity(0))[:1 if nested or scaled else allocation['total_cpus']]
     cancelled = False
     expired = False
     def cancel(signum, frame):

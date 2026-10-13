@@ -12,11 +12,12 @@ from tests.test_220_partition_inventory import regression_inputs, _timing_record
 from tests.test_221_activation_patch import activation_repo, _git_commit
 
 
-def test_one_profile_owns_matrix_cpu_and_fanout():
-    local = profiles.profile('local-4')
+@pytest.mark.parametrize('name,width', [('local-4',4), ('local-8',8), ('local-12',12)])
+def test_one_profile_owns_matrix_cpu_and_fanout(name, width):
+    local = profiles.profile(name)
     hosted = profiles.profile('hosted-8')
-    assert local['workers'] == local['total_cpus'] == 4
-    assert local['vms'] == 1 and local['executors_per_vm'] == 4
+    assert local['workers'] == local['total_cpus'] == width
+    assert local['vms'] == 1 and local['executors_per_vm'] == width
     assert hosted['workers'] == hosted['vms'] == 8
     assert hosted['executors_per_vm'] == 1 and hosted['cpus_per_vm'] == 2
     assert hosted['total_cpus'] == 16 and hosted['matrix'] == list(range(8))
@@ -62,7 +63,8 @@ def test_host_local_coupling_does_not_serialize_independent_vms(regression_input
     assert partition.validate_plan(plan=external, **arguments) == []
 
 
-def test_local_exclusive_work_does_not_collect_unrelated_modules(regression_inputs):
+@pytest.mark.parametrize('name,width', [('local-4',4), ('local-8',8), ('local-12',12)])
+def test_local_exclusive_work_does_not_collect_unrelated_modules(regression_inputs, name, width):
     suite,_,arguments,timings,_ = regression_inputs
     (suite/'test_extra.py').write_text('def test_extra(): assert True\n')
     inventory = partition.collect_inventory(suite,('-q',))
@@ -72,7 +74,7 @@ def test_local_exclusive_work_does_not_collect_unrelated_modules(regression_inpu
     arguments['groups_path'].write_text(json.dumps({'version':1,'coupled_groups':[
         {'id':'exclusive-observer','scope':'host-local','nodeids':owned}]}))
     timings.write_text(json.dumps(_timing_record(inventory,{n:1 if n in owned else 100 for n in nodes})))
-    plan = partition.build_plan(**arguments,workers=4,timings_path=timings,profile='local-4')
+    plan = partition.build_plan(**arguments,workers=width,timings_path=timings,profile=name)
     exclusive = [p for p in plan['partitions'] if 'coupled:exclusive-observer' in p['group_ids']]
     assert len(exclusive)==1 and exclusive[0]['nodeids']==owned
     assert partition.validate_plan(plan=plan,**arguments,timings_path=timings)==[]

@@ -3,6 +3,7 @@
 The recorder and its raw schema are unchanged. Missing phases, missing process
 exits and failed runs remain visible; no historical record supplies a verdict.
 Local and hosted observations are never silently pooled or rebound to HEAD.
+Without local history, hosted observations provide labelled relative weights.
 """
 from __future__ import annotations
 
@@ -94,7 +95,8 @@ def ingest(events: Path, provenance: dict) -> dict:
         'diagnostic': state != 'complete', 'acceptance': 'not-evidence-of-current-pass'}
 
 
-def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str) -> dict:
+def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str,
+              inventory_sha256: str | None = None) -> dict:
     """Conservative estimates, with coverage rather than invented zero totals.
 
     A diagnostic complete case can inform scheduling but remains diagnostic.
@@ -105,12 +107,24 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
     recorded costs without becoming the default for every new test module.
     Hosted module growth retains history plus a per-added-node allowance:
     the recorded mean or nearest-rank known-node p95, floored at one second.
-    Local scheduling retains the largest-group fallback.
+    Local scheduling retains the largest-group fallback for local history.
+    Without it, hosted history supplies relative weights and hosted growth
+    allowances, not measured local execution seconds.
     """
     if runner_class not in ('local', 'hosted'):
         raise Refusal('unknown scheduling runner class')
     observations = [unpack(o) for o in observations]
     matching = [o for o in observations if o['provenance']['runner_class'] == runner_class]
+    if runner_class == 'local' and inventory_sha256 is not None:
+        # Old local subset controls are retained, but cannot displace the
+        # complete hosted observation for a different current inventory.
+        matching = [o for o in matching if o['provenance'].get('inventory_sha256') == inventory_sha256]
+    matched_count = len(matching)
+    fallback = runner_class == 'local' and not matching
+    if fallback:
+        matching = [o for o in observations if o['provenance']['runner_class'] == 'hosted']
+    fallback = fallback and bool(matching)
+    weight_runner = 'hosted' if fallback else runner_class
     if any(o.get('schema') not in (SCHEMA, MODULE_SCHEMA) or o.get('acceptance') != 'not-evidence-of-current-pass' for o in observations):
         raise Refusal('unrecognized historical observation')
     known, partial, historical_groups = {}, {}, {}
@@ -134,7 +148,7 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
                 # Compact hints have no recorded IDs: count growth is the
                 # declared proxy, and the old hash remains unknown. Never
                 # infer membership from test names or alter the hint schema.
-                if runner_class == 'hosted' and total is not None and len(members) > count:
+                if weight_runner == 'hosted' and total is not None and len(members) > count:
                     grown_records.setdefault(module, []).append((total, count))
                 for node in members:
                     if total is not None and exact:
@@ -164,7 +178,7 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
             historical_groups[module] = max(historical_groups.get(module, 0), observed)
             if observation['schema'] == SCHEMA:
                 scheduling_groups.append(observed)
-            if runner_class == 'hosted':
+            if weight_runner == 'hosted':
                 current = set(current_modules.get(module, []))
                 recorded = recorded_members[module]
                 if current != recorded:
@@ -179,7 +193,7 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
     known_modules = sorted(module for module, members in current_modules.items()
         if module not in changed_modules and all(node in known and node not in partial for node in members))
     unknown_group = max(60.0, *scheduling_groups) if scheduling_groups else 60.0
-    if runner_class == 'hosted' and scheduling_groups:
+    if weight_runner == 'hosted' and scheduling_groups:
         ranked = sorted(scheduling_groups)
         unknown_group = max(60.0, ranked[math.ceil(.95 * len(ranked)) - 1])
     # An expensive nested stage-driver case is not a per-test estimate for
@@ -190,7 +204,7 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
         else unknown_group + historical_groups.get(module, 0)
         for module, members in current_modules.items()}
     growth = {}
-    if runner_class == 'hosted':
+    if weight_runner == 'hosted':
         ranked_nodes = sorted(known.values())
         growth_unknown = max(1.0, ranked_nodes[math.ceil(.95 * len(ranked_nodes)) - 1]) if ranked_nodes else 1.0
         grown_modules = sorted(module for module in grown_records if module not in known_modules)
@@ -207,7 +221,10 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
         growth = {'growth_unknown_seconds': growth_unknown, 'grown_modules': grown_modules}
     return {'durations': durations, 'unknown_seconds': unknown,
         'unknown_count': sum(node not in known or node in partial for node in nodeids),
-        'matched_observations': len(matching),
+        'matched_observations': matched_count,
+        'fallback_observations': len(matching) if fallback else 0,
+        'weight_source': 'hosted-relative-fallback' if fallback else runner_class,
+        'acceptance': 'not-evidence-of-current-pass',
         'diagnostic_observations': sum(o['diagnostic'] for o in matching),
         'unknown_group_seconds': unknown_group, 'module_estimates': module_estimates,
         'known_modules': known_modules, **growth}
@@ -355,8 +372,10 @@ def scheduling_record(observations, inventory, binding, *, runner_class):
     """The current selection is bound separately from immutable old sources."""
     nodeids = [entry['nodeid'] for entry in inventory['selected']]
     return {'schema_version': 2, 'binding': dict(binding), 'durations': {},
+        'acceptance': 'not-evidence-of-current-pass',
         'runner_class': runner_class, 'history': copy.deepcopy(observations),
-        'estimates': estimates(observations, nodeids, runner_class=runner_class)}
+        'estimates': estimates(observations, nodeids, runner_class=runner_class,
+            inventory_sha256=binding.get('inventory_sha256'))}
 
 
 def main(argv=None):
