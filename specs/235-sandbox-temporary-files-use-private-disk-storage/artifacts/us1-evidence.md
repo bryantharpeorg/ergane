@@ -91,7 +91,7 @@ HOST_BYTE_ASSERTIONS passed; diagnostics readable after scratch removal
 2 passed in 0.16s
 ```
 
-## Blocking scope discovery and incomplete handoff
+## Prior attempt: blocking scope discovery and incomplete handoff
 
 The unchanged complete gate was launched at implementation revision
 `44bf6257366452d6ce9c86ce0fb6a50994b1a09f`:
@@ -134,3 +134,51 @@ This is salvaged implementation and bounded evidence, not completed US1, a
 complete-gate PASS, independent judgment or permission to adopt. Resume needs
 the bounded scope decision, relevant controls, complete unchanged gates and
 the original external verification/delivery requirements.
+
+## Resumed attempt: approved fixture scope
+
+The Operator approved Writes for `tests/test_155_us4_codex_toolchain.py` and
+`tests/test_160_us2_codex_attempt_evidence.py` solely for owned disk scratch/state
+fixtures and direct-launch lease cleanup, preserving every assertion and test
+ID with no deadline or gate changes. This supplements the seven modules
+already admitted by plan.md: `test_a_gate_that_writes_does_not_pass.py`,
+`test_verify_activities.py`, `test_verification_sweep.py`,
+`test_237_parallel_gate.py`, `test_codex_declared_runtime_wiring.py`,
+`test_gates.py` and `test_us4_boundary.py`.
+
+Both newly admitted modules reuse the unique owned disk-state fixture. Their
+direct launches reclaim the process group and prove death before release,
+including on wait failure. All original assertions and IDs are unchanged.
+
+Actual resumed controls (2026-10-13):
+
+```text
+uv run pytest -q tests/test_155_us4_codex_toolchain.py::test_a_codex_node_launches_under_the_standing_boundary_and_writes_its_worktree tests/test_160_us2_codex_attempt_evidence.py::test_bwrap_backend_separates_codex_stdout_from_stderr
+# Before fixture adaptation: SANDBOX_SCRATCH_STORAGE, tmpfs magic 0x1021994
+2 failed in 0.19s
+
+uv run pytest -q tests/test_155_us4_codex_toolchain.py tests/test_160_us2_codex_attempt_evidence.py
+20 passed in 1.70s
+```
+
+Raw resumed logs are retained in ignored `.cache/235-logs/`.
+
+The full fifteen-module Development command printed in plan.md ran unchanged:
+
+```text
+438 passed, 1 skipped in 53.56s
+```
+
+The skip is the original unsupported-host control, not a new storage skip;
+all 34 new disk-storage controls executed and passed.
+
+```text
+# Exact output preflight initially could not start: ergane absent from shell PATH.
+# The existing worktree .venv/bin/ergane supplies the declared entry point.
+export PATH="$PWD/.venv/bin:$PATH"
+ergane check output . --base-ref a0dd9bcd0a784f07f4a1a1200c4c77658b1c0d38 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 79693
+limit_bytes: 98304
+```
