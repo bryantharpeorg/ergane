@@ -130,11 +130,13 @@ class ScratchLease:
                 # descriptor also prevents traversal through a replaced ancestor.
                 tomb = "releasing-" + uuid.uuid4().hex
                 os.rename(self.name, tomb, src_dir_fd=self.root_fd, dst_dir_fd=self.root_fd)
+                self.name = tomb
                 moved = os.stat(tomb, dir_fd=self.root_fd, follow_symlinks=False)
                 if (moved.st_dev, moved.st_ino) != self.identity:
-                    os.rename(tomb, self.name, src_dir_fd=self.root_fd, dst_dir_fd=self.root_fd)
+                    # A concurrent replacement can occupy the original name.
+                    # Restoring blindly would overwrite foreign bytes there.
+                    # Retain the detached object and report its exact path.
                     raise ScratchRefused("leaf changed during removal")
-                self.name = tomb
                 def removal_error(function, path, exception):
                     # rmdir('.') cannot unlink its own anchor. Only that final
                     # operation is deferred; every content error remains fatal.

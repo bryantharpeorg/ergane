@@ -54,20 +54,6 @@ remount the worker. Independent declared pipeline judgment, protected source,
 merge-group/push checks and factual attestation remain required before adoption;
 this evidence grants no deployment, pilot, promotion or approval.
 
-Verbatim bounded live storage and ownership output:
-
-```text
-$ uv run pytest -q -s tests/test_235_disk_backed_sandbox_temp.py tests/test_sandbox_mount_set.py tests/test_toolchain_discovery.py tests/test_us3_boundary.py tests/test_us5_gates.py tests/test_164_us2_sandbox_launch.py tests/test_161_us1_deployment.py tests/test_190_us2_confinement.py
-{"boundary": "agent", "source": "/home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-ucyv944v/state/ergane/sandbox-scratch/execution-3c7c5d1dbb6c4f1a958f23ff1d9ad9d1", "mountinfo": "8695 8683 259:2 /home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-ucyv944v/state/ergane/sandbox-scratch/execution-3c7c5d1dbb6c4f1a958f23ff1d9ad9d1 /tmp rw,nosuid,nodev,relatime master:1 - ext4 /dev/nvme0n1p2 rw,errors=remount-ro", "bytes_hex": "626f756e6465642d66697874757265"}
-{"boundary": "agent", "cleanup": "removed", "child_exit": 0}
-{"boundary": "gate", "source": "/home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-uaqipe7y/state/ergane/sandbox-scratch/execution-ef5cb07eb2e44986990d7dbe9c1f00c7", "mountinfo": "8692 8680 259:2 /home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-uaqipe7y/state/ergane/sandbox-scratch/execution-ef5cb07eb2e44986990d7dbe9c1f00c7 /tmp rw,nosuid,nodev,relatime master:1 - ext4 /dev/nvme0n1p2 rw,errors=remount-ro", "bytes_hex": "626f756e6465642d66697874757265"}
-{"boundary": "gate", "cleanup": "removed", "child_exit": 0}
-{"agent_outcome": "retained", "scratch": {"device": 66306, "filesystem": "ext4", "inode": 79438418, "path": "/home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-lyosihnu/state/ergane/sandbox-scratch/execution-c68046f5ec2e4bd2be8d354c42bd83b5", "reason": "process-tree death unproven", "retained_path": "/home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-lyosihnu/state/ergane/sandbox-scratch/execution-c68046f5ec2e4bd2be8d354c42bd83b5", "status": "retained"}}
-98 passed, 1 skipped in 6.84s
-# The existing skip is the real agent-runner-install visibility control; the
-# new 235 controls all executed. That capability remains unavailable here.
-```
-
 Additional actual outcomes, including every earlier failed development run
 (full logs retained under the shown ignored `.cache/235-*.log` names):
 
@@ -264,3 +250,80 @@ scratch-only process-tree check before finalization succeeds. Unavailable facts
 retain scratch and ownership, keeping the original completed classification.
 Host-backend finalization continues through its original fence. The diagnostic
 above is focused evidence, not complete-gate or operator adoption evidence.
+
+Final attempt-3 checks and blocking fork (no complete-gate PASS):
+
+```text
+$ uv run pytest -q <eight plan development files>  # strict death-fact correction
+102 passed, 1 skipped in 6.91s
+$ uv run pytest -q tests/test_235_disk_backed_sandbox_temp.py::test_replacement_during_detach_never_overwrites_new_foreign_bytes
+1 failed in 0.16s
+# Before correction: restoring a raced symlink overwrote bytes newly planted
+# at the original name. Detached mismatches now remain at their reported path.
+$ uv run pytest -q <eight plan development files>  # after both corrections
+103 passed, 1 skipped in 6.94s
+$ uv run pytest -q <eight plan development files>  # final retention assertions
+103 passed, 1 skipped in 6.99s
+$ uv run pytest -q -s tests/test_235_disk_backed_sandbox_temp.py::test_actual_tmp_mount_has_private_host_bytes
+{"boundary": "agent", "source": "/home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-anmxzlrx/state/ergane/sandbox-scratch/execution-61c3d271b68f47dc8b23db9662d58d15", "mountinfo": "8693 8681 259:2 /home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-anmxzlrx/state/ergane/sandbox-scratch/execution-61c3d271b68f47dc8b23db9662d58d15 /tmp rw,nosuid,nodev,relatime master:1 - ext4 /dev/nvme0n1p2 rw,errors=remount-ro", "bytes_hex": "626f756e6465642d66697874757265"}
+{"boundary": "agent", "cleanup": "removed", "child_exit": 0}
+{"boundary": "gate", "source": "/home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-4_z4x2fo/state/ergane/sandbox-scratch/execution-f73b5f78afa04ae6a8be7be9c085a87a", "mountinfo": "8693 8681 259:2 /home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-4_z4x2fo/state/ergane/sandbox-scratch/execution-f73b5f78afa04ae6a8be7be9c085a87a /tmp rw,nosuid,nodev,relatime master:1 - ext4 /dev/nvme0n1p2 rw,errors=remount-ro", "bytes_hex": "626f756e6465642d66697874757265"}
+{"boundary": "gate", "cleanup": "removed", "child_exit": 0}
+2 passed in 2.21s
+```
+
+The unchanged declared command was invoked by `run_gates(Path.cwd())`, with
+`ERGANE_STATE_HOME="$PWD/.cache/235-current/state"`, at checkpoint `7d63128`:
+
+```text
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400
+parallel gate records: .cache/parallel-1202d7ae2c414f868255cffdb06d037e
+# Scope-boundary cancellation of the identified owned driver, followed by
+# production executor reclaim/drain/cleanup; no timeout or gate changed.
+KeyboardInterrupt
+# driver exit: 130; incomplete worker records; no complete aggregate PASS
+this driver scratch leaves remaining: []
+```
+
+The installed outer sandbox still supplies tmpfs `/tmp`. A separate bounded
+original-control reproduction there returned `7 failed, 12 passed in 0.89s`,
+with one failure from each file below. Their state-home fixture roots are
+memory-backed and correctly refuse the new allocator. The same original files
+passed through the corrected production executor in the 318-test diagnostic
+above. Neither observation authorizes live worker changes or substitutes for
+complete independent verification on the final code.
+
+The blocking scope request is to admit **only owned disk fixture adaptations**
+(and proven-dead release for direct agent launch callers) in these original
+files, preserving every test, assertion and failure control:
+
+- `tests/test_a_gate_that_writes_does_not_pass.py`
+- `tests/test_verify_activities.py`
+- `tests/test_verification_sweep.py`
+- `tests/test_237_parallel_gate.py`
+- `tests/test_codex_declared_runtime_wiring.py`
+- `tests/test_gates.py`
+- `tests/test_us4_boundary.py`
+
+All seven remain outside Writes and unedited. The alternative is refinement of
+an explicit verification/bootstrap contract; accepting tmpfs, altering conftest,
+changing gate policy or activating the live worker is not authorized. The
+attempt-3 ferry write failed with `errno=2`; no alternate question path was
+written. Complete unchanged gates, independent judge, supported worker-host
+qualification, protected source/merge-group/push delivery and factual attestation
+remain required. This is blocked work, not an adoption or verification claim.
+Raw current logs and incomplete records remain in ignored `.cache/235-current/`
+and the exact parallel record directory above.
+
+Exact output preflight before the complete gate: `output: PASS`,
+`patch_bytes: 88876`, `limit_bytes: 98304`. After the final code and evidence:
+
+```text
+$ ergane check output . --base-ref f5afc4336ba4afc4842bff8b86be52da73605315 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 92099
+limit_bytes: 98304
+$ git diff --check
+# exit 0
+```

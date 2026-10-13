@@ -285,6 +285,30 @@ def test_directory_substitution_at_removal_cannot_delete_foreign_bytes(disk_scra
     assert facts["status"] == "retained"
 
 
+def test_replacement_during_detach_never_overwrites_new_foreign_bytes(disk_scratch, monkeypatch):
+    lease = allocate_scratch()
+    leaf = lease.path
+    (leaf / "owned").write_bytes(b"owned")
+    foreign = disk_scratch / "foreign"
+    foreign.write_bytes(b"foreign target")
+    rename = os.rename
+    def substitute(source, destination, **kwargs):
+        if source == leaf.name:
+            rename(source, "detached", **kwargs)
+            os.symlink(foreign, source, dir_fd=lease.root_fd)
+            rename(source, destination, **kwargs)
+            leaf.write_bytes(b"new foreign bytes")
+        else:
+            rename(source, destination, **kwargs)
+    monkeypatch.setattr(os, "rename", substitute)
+    facts = lease.release(tree_dead=True)
+    assert facts["status"] == "retained"
+    assert leaf.read_bytes() == b"new foreign bytes"
+    assert foreign.read_bytes() == b"foreign target"
+    assert (lease.parent / "detached/owned").read_bytes() == b"owned"
+    assert Path(facts["retained_path"]).is_symlink()
+
+
 @pytest.mark.parametrize("replacement", ["directory", "symlink"])
 def test_allocation_rollback_cannot_remove_a_replaced_leaf(disk_scratch, monkeypatch, replacement):
     from factory.sandbox_scratch import ScratchLease
