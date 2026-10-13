@@ -545,10 +545,9 @@ def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict,
         if module in declared:
             raise PartitionError(f"duplicate split module: {module}")
         declared.add(module)
-    if runner_class == 'hosted':
-        for nodeid in nodeids:
-            if nodeid.split("::", 1)[0] in declared:
-                assignments[nodeid] = f"split:{nodeid}"
+    for nodeid in nodeids:
+        if nodeid.split("::", 1)[0] in declared:
+            assignments[nodeid] = f"split:{nodeid}"
 
     seen_grouped: set[str] = set()
     group_ids: set[str] = set()
@@ -601,7 +600,7 @@ def _read_timings(path: Path, binding: dict, inputs: _Inputs) -> dict:
 def _validate_timings(value: object, binding: dict) -> dict:
     historical = isinstance(value, dict) and value.get('schema_version') == 2
     record = _closed(value, {"schema_version", "binding", "durations"},
-        {'runner_class', 'history', 'estimates'} if historical else set(), "timing record binding")
+        {'runner_class', 'history', 'estimates', 'acceptance'} if historical else set(), "timing record binding")
     if type(record["schema_version"]) is not int or record["schema_version"] not in (1, 2):
         raise PartitionError("unsupported timing record binding schema")
     identity = _closed(record["binding"], set(binding), set(), "timing record binding")
@@ -612,10 +611,13 @@ def _validate_timings(value: object, binding: dict) -> dict:
     if historical:
         from scripts.ci_evidence import timing_history
         try:
+            if record.get('acceptance', 'not-evidence-of-current-pass') != 'not-evidence-of-current-pass':
+                raise PartitionError('historical hints are not evidence of a current pass')
             if record['durations'] != {} or not isinstance(record['history'], list):
                 raise PartitionError('historical hints cannot claim current measured durations')
             expected = timing_history.estimates(record['history'],
-                list(record['estimates']['durations']), runner_class=record['runner_class'])
+                list(record['estimates']['durations']), runner_class=record['runner_class'],
+                inventory_sha256=binding['inventory_sha256'])
             if _canonical_bytes(expected) != _canonical_bytes(record['estimates']):
                 raise PartitionError('historical estimates differ from sealed observations')
         except (KeyError, TypeError, ValueError, timing_history.Refusal) as error:
@@ -654,7 +656,7 @@ def build_plan(
     dependency_lock_path: Path,
     profile: str | None = None,
 ) -> dict:
-    """Build one exact, disjoint plan for at most four standard workers."""
+    """Build an exact, disjoint plan under a reviewed executor allocation."""
     allocation = _allocation(profile, workers)
     if allocation is None and (type(workers) is not int or not 1 <= workers <= MAX_WORKERS):
         raise PartitionError(f"workers must be between 1 and {MAX_WORKERS}")
@@ -717,7 +719,7 @@ def _make_plan(inventory, entries, assignments, group_bytes, timing_records, wor
     partition_loads = [0.0] * workers
     exclusive = {group for group in ordered if group.startswith('coupled:exclusive-')}
     reserve = None
-    if allocation and allocation['name'] == execution_profiles.LOCAL and exclusive:
+    if allocation and allocation['runner_class'] == 'local' and exclusive:
         # Host observers run after the concurrent wave. Do not accidentally
         # serialize ordinary modules by packing them into that final executor.
         reserve = min(workers - 1, len(groups) - len(exclusive))
@@ -931,7 +933,7 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument("--timings", type=Path, required=True)
     plan.add_argument("--groups", type=Path, required=True)
     plan.add_argument("--workers", type=int, default=MAX_WORKERS)
-    plan.add_argument('--profile', choices=(execution_profiles.LOCAL, execution_profiles.HOSTED))
+    plan.add_argument('--profile', choices=(*execution_profiles.LOCAL_PROFILES, execution_profiles.HOSTED))
     plan.add_argument("--pytest-arg", action="append", default=[])
     plan.add_argument("--output", type=Path)
     validate = commands.add_parser("validate")

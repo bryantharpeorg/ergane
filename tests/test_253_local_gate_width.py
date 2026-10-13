@@ -59,6 +59,26 @@ def test_hosted_history_is_relative_local_fallback_and_local_history_wins():
     assert set(own['durations'].values()) == {3}
 
 
+def test_local_record_requires_matching_inventory_before_preferring_local_history():
+    node = 'tests/test_one.py::test_one'
+    inventory = {'selected': [{'nodeid': node}]}
+    binding = {'inventory_sha256': 'current'}
+    local = {'schema': timing_history.SCHEMA,
+        'provenance': {'runner_class': 'local', 'inventory_sha256': 'old'},
+        'nodes': {node: {'total_seconds': 999, 'observed_seconds': 999}},
+        'diagnostic': False, 'acceptance': 'not-evidence-of-current-pass'}
+    hosted = copy.deepcopy(local)
+    hosted['provenance']['runner_class'] = 'hosted'
+    hosted['nodes'][node].update(total_seconds=7, observed_seconds=7)
+    record = timing_history.scheduling_record([local, hosted], inventory, binding, runner_class='local')
+    assert record['estimates']['durations'][node] == 7
+    assert record['estimates']['weight_source'] == 'hosted-relative-fallback'
+    local['provenance']['inventory_sha256'] = 'current'
+    own = timing_history.scheduling_record([local, hosted], inventory, binding, runner_class='local')
+    assert own['estimates']['durations'][node] == 999
+    assert own['estimates']['weight_source'] == 'local'
+
+
 @pytest.mark.parametrize('width', [4, 8, 12])
 @pytest.mark.parametrize('scaled', [False, True])
 def test_run_uses_resolved_budget_before_launch(tmp_path, monkeypatch, width, scaled):
@@ -125,7 +145,9 @@ def test_production_local_plan_uses_hosted_weights_and_reviewed_splits(tmp_path)
     inventory = partition.collect_inventory(ROOT, gate.ARGS)
     source = gate.source_identity(ROOT)
     observations = timing_history.declared(ROOT)
-    assert observations and all(o['provenance']['runner_class'] == 'hosted' for o in observations)
+    assert any(o['provenance']['runner_class'] == 'hosted' for o in observations)
+    assert not any(o['provenance']['runner_class'] == 'local'
+        and o['provenance']['inventory_sha256'] == inventory['binding']['inventory_sha256'] for o in observations)
     record = timing_history.scheduling_record(observations, inventory,
         partition._timing_binding(inventory, source['head'], (ROOT / 'uv.lock').read_bytes()), runner_class='local')
     timings = tmp_path / 'timings.json'

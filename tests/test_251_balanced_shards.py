@@ -1,4 +1,4 @@
-"""Reviewed module splits affect hosted scheduling, with exact ownership."""
+"""Reviewed module splits affect hosted and local scheduling with exact ownership."""
 import json
 import shutil
 import subprocess
@@ -66,17 +66,19 @@ def test_invalid_declarations_refuse_attributably(split_inputs, policy, message)
         partition.build_plan(**arguments)
 
 
-def test_local_profile_keeps_declared_modules_whole_with_identical_membership(split_inputs):
-    arguments, ids, _ = split_inputs
+def test_local_profile_applies_declared_splits_and_keeps_other_modules_whole(split_inputs):
+    arguments, ids, costs = split_inputs
     arguments.update(workers=4, profile=execution_profiles.LOCAL)
     declared = partition.build_plan(**arguments)
     _assert_exact_assignment(declared, arguments['inventory'])
     assert set(declared['report']['group_seconds']) == {
-        'module:test_heavy.py', 'module:test_whole.py'}
+        *(f'split:{n}' for n in ids[:3]), 'module:test_whole.py'}
+    assert {n: declared['report']['group_seconds'][f'split:{n}']['planned']
+        for n in ids[:3]} == {n: costs[n] for n in ids[:3]}
     arguments['groups_path'].write_text(json.dumps({'version': 1}))
     whole = partition.build_plan(**arguments)
-    assert declared['partitions'] == whole['partitions']
-    assert declared['report'] == whole['report']
+    _assert_exact_assignment(whole, arguments['inventory'])
+    assert set(whole['report']['group_seconds']) == {'module:test_heavy.py', 'module:test_whole.py'}
     assert {n for p in declared['partitions'] for n in p['nodeids']} == set(ids)
 
 
@@ -118,18 +120,25 @@ def _committed_plans(repo, tmp_path):
                 else plans['hosted']['timing_records']['estimates']['durations'][node])
             assert groups[f'split:{node}']['planned'] == expected
     assert 'module:tests/test_233_activation_stage_regression.py' in groups
+    local_groups = plans['local']['report']['group_seconds']
     for module in policy['split_modules']:
-        assert f'module:{module}' in plans['local']['report']['group_seconds']
+        assert f'module:{module}' not in local_groups
+        for node in ids:
+            if node.split('::', 1)[0] == module:
+                assert local_groups[f'split:{node}']['planned'] == groups[f'split:{node}']['planned']
+    assert 'module:tests/test_233_activation_stage_regression.py' in local_groups
+    assert not any(g.startswith('split:tests/test_233_activation_stage_regression.py') for g in local_groups)
     del policy['split_modules']
     whole = tmp_path / 'whole-groups.json'
     whole.write_text(json.dumps(policy))
     local_whole = partition.build_plan(**{**arguments, 'groups_path': whole},
         timings_path=tmp_path / 'local.json', profile=execution_profiles.LOCAL, workers=4)
-    assert local_whole['partitions'] == plans['local']['partitions']
+    _assert_exact_assignment(local_whole, inventory)
+    assert local_whole['partitions'] != plans['local']['partitions']
     return plans
 
 
-def test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_membership(tmp_path):
+def test_committed_policy_balances_hosted_inventory_and_splits_local_219_237_only(tmp_path):
     _committed_plans(Path(__file__).resolve().parents[1], tmp_path)
 
 

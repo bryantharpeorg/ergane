@@ -93,6 +93,7 @@ def test_exhaustive_real_workers_and_raw_phases(completed):
         assert ownership['cpus'] == result['cpu_budget']
     assert result["cost_usd"] is None
     assert len(result["outcomes"]) == 5
+    assert result['maximum_workers'] == 1  # Finite scaled controls never fan out.
     assert all(len(phases) == 3 for phases in result["outcomes"].values())
     assert result["source"] == gate.source_identity(root)
     assert gate.consume(root, output)["status"] == "PASS"
