@@ -127,3 +127,41 @@ Lane-selection control: a declared module present only in the fresh deselected i
 ```text
 regular hosted plan: selected 8747 deselected 239 validation errors []
 ```
+
+## Required handoff gate: timed out, not a PASS
+
+The unchanged gate was run on `6d7a22e5369f1d74d4f42b66d686fa8956e02bd1`.
+Pasted output:
+
+```text
+parallel gate records: .cache/parallel-eeb0a4362d9a4fe9bd0abd92f35786fe
+{"status": "FAIL", "errors": ["supervisor cancelled or cancellation evidence absent"]}
+```
+
+The gate exited 1. Its supervisor recorded `cancelled: true`; the ownership
+records identify the final worker's reason as `timeout`. No cancel file was
+created. Recorded worker outcomes (seconds rounded for this bounded excerpt):
+
+| Worker | Exclusive | Exit | Wall seconds | Completed cases |
+| --- | --- | --- | --- | --- |
+| 0 | false | 0 | 1545.399 | 2800 |
+| 1 | false | 0 | 2313.117 | 3546 |
+| 2 | false | 0 | 1455.029 | 2354 |
+| 3 | true | 124 | 82.759 | 104 of 286 |
+
+No failed test phase was recorded. This is incomplete coverage, not a passing
+handoff. The local plan's predicted totals were
+`82222.46369922812 / 82222.4639604524 / 82222.46341375478 / 18045.59410744859`;
+its old local module hints are not the refreshed hosted observations.
+
+The raw phase sums show repeated module-fixture startup: the first
+`activation_stage` consumer in worker 0 cost 272.722 seconds, worker 1 cost
+270.842 seconds, and worker 2 cost 270.800 seconds. That module fixture calls
+`_module_process` to execute all 160 historical child cases. Splitting the module
+across processes repeats its setup; whole-module JUnit timings charged that
+setup to one case. This also limits what the hosted prediction alone proves.
+
+The plan permits neither edits to `tests/test_233_activation_stage_regression.py`
+nor deadline/profile/job-graph changes. Recovery needs refinement before those
+paths or responsibilities can be changed. Full supervisor, phase and ownership
+records remain under the ignored gate directory above.
