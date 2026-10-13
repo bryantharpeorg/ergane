@@ -14,6 +14,8 @@ import time
 
 import pytest
 
+BWRAP_PRESENT = shutil.which('bwrap') is not None
+
 
 @pytest.fixture(autouse=True)
 def disk_state(monkeypatch, _isolated_registry):
@@ -87,6 +89,7 @@ async def _end(process, invocation):
     return finish_scratch(invocation.scratch.lease, process_dead=dead)
 
 
+@pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
 @pytest.mark.asyncio
 async def test_actual_agent_live_mount_bytes_isolation_and_cleanup(disk_state, tmp_path):
     from factory.sandbox_scratch import ScratchLease
@@ -136,6 +139,7 @@ async def test_actual_agent_live_mount_bytes_isolation_and_cleanup(disk_state, t
     assert probe.is_file()
 
 
+@pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
 def test_actual_gate_live_mount_bytes_and_diagnostics(disk_state, tmp_path):
     from factory.verify.gates import BwrapGateExecutor, GateInvocation
     import concurrent.futures
@@ -287,6 +291,7 @@ def test_exact_profile_detects_independent_scratch_mount_substitution(disk_state
         lease.release(process_dead=True)
 
 
+@pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
 @pytest.mark.parametrize(('command', 'timeout', 'code', 'timed_out'), [
     ('printf real-data > /tmp/fixture; echo before-exit; exit 0', 2, 0, False),
     ('printf real-data > /tmp/fixture; echo before-exit; exit 7', 2, 7, False),
@@ -309,6 +314,8 @@ def test_spawn_refusals_keep_sibling_and_release_unlaunched_gate(disk_state, tmp
     from factory.verify.gates import BwrapGateExecutor, GateInvocation
     sibling = ScratchLease.allocate('agent')
     (sibling.path / 'sentinel').write_bytes(b'live-sibling')
+    # Availability is injected too: this control refuses Popen without executing it.
+    monkeypatch.setattr('factory.verify.gates.BWRAP_BACKEND_BINARY', Path(__file__))
     def refuse(*args, **kwargs): raise OSError(errno.EAGAIN, 'synthetic spawn refusal')
     monkeypatch.setattr(subprocess, 'Popen', refuse)
     result = BwrapGateExecutor().run(GateInvocation('probe', 'true', tmp_path, 2, {}))
@@ -319,7 +326,11 @@ def test_spawn_refusals_keep_sibling_and_release_unlaunched_gate(disk_state, tmp
     sibling.release(process_dead=True)
 
 
-@pytest.mark.parametrize('ending', ['success', 'failure', 'timeout', 'cancelled', 'retained', 'spawn'])
+@pytest.mark.parametrize('ending', [
+    pytest.param(ending, marks=pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed"))
+    if ending != 'spawn' else ending
+    for ending in ['success', 'failure', 'timeout', 'cancelled', 'retained', 'spawn']
+])
 @pytest.mark.asyncio
 async def test_shared_attempt_terminal_paths_preserve_evidence_and_outcome(
     disk_state, tmp_path, monkeypatch, ending,
@@ -342,6 +353,7 @@ async def test_shared_attempt_terminal_paths_preserve_evidence_and_outcome(
         async def uncertain(*args): return False
         monkeypatch.setattr(policy, '_prove_group_dead', uncertain)
     if ending == 'spawn':
+        monkeypatch.setattr(backend, '_binary', lambda: Path(__file__))
         async def refuse(*args, **kwargs): raise OSError(errno.EAGAIN, 'synthetic spawn refusal')
         monkeypatch.setattr(asyncio, 'create_subprocess_exec', refuse)
     context = AttemptContext(epic_id='235', node_id='node', attempt=1, prompt='',
@@ -379,6 +391,7 @@ async def test_shared_attempt_terminal_paths_preserve_evidence_and_outcome(
         sibling.release(process_dead=True)
 
 
+@pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
 @pytest.mark.asyncio
 async def test_two_live_production_boundaries_have_distinct_private_bytes(disk_state, tmp_path):
     import concurrent.futures
@@ -421,6 +434,7 @@ async def test_two_live_production_boundaries_have_distinct_private_bytes(disk_s
         pool.shutdown(wait=True)
 
 
+@pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
 @pytest.mark.asyncio
 async def test_repeated_real_attempts_and_gates_release_owned_fixtures(disk_state, tmp_path):
     from factory.verify.gates import BwrapGateExecutor, GateInvocation
@@ -455,6 +469,7 @@ async def test_repeated_real_attempts_and_gates_release_owned_fixtures(disk_stat
         sibling.release(process_dead=True)
 
 
+@pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
 @pytest.mark.parametrize('uncertain', ['process', 'cleanup'])
 def test_gate_cleanup_uncertainty_preserves_true_failure(disk_state, tmp_path, monkeypatch, uncertain):
     from factory.verify.gates import BwrapGateExecutor, GateInvocation
@@ -481,6 +496,8 @@ async def test_actual_launch_revalidates_replaced_root_before_spawn(disk_state, 
     from factory.sandbox_scratch import ScratchLease
     from factory.workgraph.adapter import AdapterError
     backend, invocation = _agent(tmp_path, 'true')
+    # Root validation must refuse before the injected forbidden spawn on any host.
+    monkeypatch.setattr(backend, '_binary', lambda: Path(__file__))
     lease = ScratchLease.allocate('agent'); invocation.scratch.lease = lease
     original = lease.path.parent.with_name('original-parent')
     lease.path.parent.rename(original)
@@ -495,6 +512,7 @@ async def test_actual_launch_revalidates_replaced_root_before_spawn(disk_state, 
     assert 'retained' in lease.status
 
 
+@pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
 def test_gate_interruption_reaps_before_scratch_cleanup(disk_state, tmp_path, monkeypatch):
     from factory.verify.gates import BwrapGateExecutor, GateInvocation
     original = subprocess.Popen
