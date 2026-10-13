@@ -104,3 +104,62 @@ Independent judge, protected source/merge-group/push checks and factual attestat
 remain required. Independent supported-worker-host qualification must run after
 this producing attempt ends. This local evidence grants no activation, promotion,
 CI provisioning or delivery authority. Complete current handoff evidence follows.
+
+
+## Complete current handoff
+
+The exact output-size/hygiene check ran before the complete gate. The existing
+worktree CLI was put on PATH; no pinned input or ceiling changed:
+
+```text
+PATH="$PWD/.venv/bin:$PATH" ergane check output . --base-ref fc4b05fbf84acd40dbd39176816b749f9e3907be --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 78450
+limit_bytes: 98304
+
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400
+parallel gate records: .cache/parallel-daf73e933f5b481596bca83acd7b4649
+{"status": "PASS", "errors": []}
+```
+
+Exact tested checkpoint: `f5e1ab29dd8065244c2d2b1c7182a7b1b2da3898`.
+Source identity SHA-256: `ed995712e9aa7c7a0b18c46ec36e20b32494cc3718c3c0f15e9b0fd0bc2bd9ce`.
+Fresh full inventory SHA-256: `947074ba343a0aa5c860c03ee72851529e76babc6b1a3014a2085f64215179eb`.
+The complete aggregate retains all 9019 outcomes, zero failed phases,
+`cancelled: false`, maximum four outer workers, CPU budget `[0, 1, 2, 3]`.
+Every independently observed executor exit is 0. Raw pytest summaries:
+
+```text
+2025 passed, 4 warnings in 1639.23s (0:27:19)
+3058 passed, 22 skipped, 18 warnings in 1466.10s (0:24:26)
+3604 passed, 24 skipped, 26 warnings in 1597.72s (0:26:37)
+274 passed, 12 skipped in 105.05s (0:01:45)
+```
+
+Total: 8961 passed, 58 skips; all 34 new storage controls executed and passed.
+Each ownership record reports `reason: completed`, `remaining: []`,
+`test_tmpdir_removed: true`, `test_tmpdir_error: null`. Warnings and any
+post-session polling diagnostics remain in raw logs; they do not replace the
+recorded outcomes. The source audit found unchanged test names and unchanged
+assertion ASTs in all sixteen adapted existing test modules.
+
+Only this bounded evidence changes after the tested checkpoint. The original
+independent judge, exact protected source/merge-group/push checks, factual
+attestation and independent supported-worker-host qualification after this
+attempt remain required before adoption. No worker service was changed.
+
+
+Post-gate output/hygiene check after recording the complete gate, with the same
+frozen inputs and unchanged ceiling:
+
+```text
+PATH="$PWD/.venv/bin:$PATH" ergane check output . --base-ref fc4b05fbf84acd40dbd39176816b749f9e3907be --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 80512
+limit_bytes: 98304
+```
+
+The identical check is repeated after this evidence checkpoint immediately
+before return, with its full result retained in `.cache/235-logs/final-output.txt`.
