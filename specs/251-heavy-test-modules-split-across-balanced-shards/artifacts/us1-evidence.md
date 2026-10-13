@@ -56,10 +56,10 @@ places):
 ```json
 {
   "profile": "hosted-8",
-  "checkout_sha": "ca7088847d89aafdb1716e752310b7e916d7869f",
-  "collected": 8985,
-  "assigned": 8985,
-  "unique_assigned": 8985,
+  "checkout_sha": "bc0411681fecd52240b9d7cf772472e8035f5d2c",
+  "collected": 8986,
+  "assigned": 8986,
+  "unique_assigned": 8986,
   "exact_membership": true,
   "validation_errors": [],
   "predicted_seconds": [
@@ -76,7 +76,7 @@ places):
   "known_modules": 487,
   "current_modules": 490,
   "module_coverage_percent": 99.388,
-  "unknown_cases": 110
+  "unknown_cases": 111
 }
 ```
 
@@ -88,7 +88,7 @@ existing conflict scope. Policy review authorizes all tests in the three split
 modules; other modules keep their whole-module grouping. The existing coupled
 declaration is unchanged, including its host-local scope.
 
-110 cases remain unknown. New cases in a declared split module receive its
+111 cases remain unknown. New cases in a declared split module receive its
 largest recorded case estimate; they do not become measured observations. Unknown
 whole modules retain the largest historical whole-group estimate. Whole-module
 historical sums are scheduling hints when membership changes. No historical
@@ -117,7 +117,13 @@ uv run pytest -q tests/test_251_balanced_shards.py tests/test_220_partition_inve
 Pasted focused result:
 
 ```text
-======================= 136 passed in 122.27s (0:02:02) ========================
+======================= 137 passed in 123.16s (0:02:03) ========================
 ```
 
 The unchanged handoff gate is `uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400`. Full logs and gate records stay under the ignored `.cache/` directory. The required context, workflow job graph, profiles, gates and deadlines are unchanged.
+
+Lane-selection control: a declared module present only in the fresh deselected inventory remains known, and only selected cases are assigned. The real regular-lane planner also returned:
+
+```text
+regular hosted plan: selected 8747 deselected 239 validation errors []
+```
