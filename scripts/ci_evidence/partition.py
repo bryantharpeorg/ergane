@@ -1,6 +1,6 @@
 """Fresh policy-bound pytest collection and deterministic whole-group planning.
 
-Reviewed split witnesses, bounded inputs and exact validation; never runs tests.
+Reviewed module declarations, bounded inputs and exact validation; never runs tests.
 """
 
 from __future__ import annotations
@@ -515,11 +515,12 @@ def _split_isolation(proof: object, policy_path: Path, inventory: dict, binding:
         raise PartitionError("split isolation partition executions omit or duplicate members")
 
 
+# Historical proof helpers above are dormant; declared splits never consult them.
 def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict, inputs: _Inputs,
                  runner_class: str = 'local') -> tuple[dict[str, str], bytes]:
     raw = inputs.read(path, "group policy")
     policy = _decode_json(raw, "group policy")
-    _closed(policy, {"version"}, {"default_grouping", "coupled_groups", "corpus_splits", "timing_history"}, "group policy")
+    _closed(policy, {"version"}, {"default_grouping", "coupled_groups", "corpus_splits", "split_modules", "timing_history", "timing_history_file"}, "group policy")
     if type(policy.get("version")) is not int or policy.get("version") != 1:
         raise PartitionError("unsupported group policy version")
     default_grouping = policy.get("default_grouping", "module")
@@ -529,32 +530,27 @@ def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict,
     known = set(nodeids)
     assignments = {nodeid: f"module:{nodeid.split('::', 1)[0]}" for nodeid in nodeids}
     coupled_groups = policy.get("coupled_groups", [])
-    corpus_splits = policy.get("corpus_splits", [])
-    if not isinstance(coupled_groups, list) or not isinstance(corpus_splits, list):
+    split_modules = policy.get("split_modules", [])
+    if not isinstance(coupled_groups, list) or not isinstance(split_modules, list):
         raise PartitionError("group policy lists are invalid")
+    # Empty legacy declarations remain readable. No proof can activate the
+    # retired per-node mechanism; review of a whole module is the authority.
+    if policy.get("corpus_splits", []) != []:
+        raise PartitionError("undeclared per-node split: use reviewed split_modules")
+    modules = {nodeid.split("::", 1)[0] for nodeid in nodeids}
+    declared: set[str] = set()
+    for module in split_modules:
+        if not isinstance(module, str) or module not in modules:
+            raise PartitionError(f"unknown split module: {module}")
+        if module in declared:
+            raise PartitionError(f"duplicate split module: {module}")
+        declared.add(module)
+    if runner_class == 'hosted':
+        for nodeid in nodeids:
+            if nodeid.split("::", 1)[0] in declared:
+                assignments[nodeid] = f"split:{nodeid}"
 
     seen_grouped: set[str] = set()
-    verified: set[str] = set()
-    for declaration in corpus_splits:
-        _closed(declaration, {"nodeid", "proof"}, set(), "corpus split")
-        if not isinstance(declaration, dict) or not isinstance(declaration.get("nodeid"), str):
-            raise PartitionError("corpus split has no node id")
-        nodeid = str(declaration["nodeid"])
-        if nodeid not in known:
-            raise PartitionError(f"unknown grouped node: {nodeid}")
-        if "[" not in nodeid or "]" not in nodeid:
-            raise PartitionError(f"unproved non-parametrized split: {nodeid}")
-        proof = declaration.get("proof")
-        module = nodeid.split("::", 1)[0]
-        key = _sha256({"proof": proof, "module": module})
-        if key not in verified:
-            _split_isolation(proof, path, inventory, binding, module, inputs)
-            verified.add(key)
-        if nodeid in seen_grouped:
-            raise PartitionError(f"node id appears in more than one group: {nodeid}")
-        seen_grouped.add(nodeid)
-        assignments[nodeid] = f"split:{nodeid}"
-
     group_ids: set[str] = set()
     for declaration in coupled_groups:
         _closed(declaration, {"id", "nodeids"}, {"reason", "scope"}, "coupled group")
@@ -573,6 +569,9 @@ def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict,
         # A coupling rule may join whole modules but cannot silently split a
         # module merely by naming a subset of its cases.
         touched_modules = {nodeid.split("::", 1)[0] for nodeid in members}
+        overlap = declared & touched_modules
+        if overlap:
+            raise PartitionError(f"split module overlaps coupled group {group_id}: {sorted(overlap)}")
         whole_modules = {nodeid for nodeid in nodeids if nodeid.split("::", 1)[0] in touched_modules}
         if set(members) != whole_modules:
             raise PartitionError("coupled declaration must include each whole module")
