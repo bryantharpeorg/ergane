@@ -156,11 +156,10 @@ def test_extra_spec_keeps_hosted_balance_and_live_repository_check(tmp_path):
             extra.mkdir()
             (extra / 'spec.md').write_text('# Throwaway spec for collection growth\n')
         plans.append(_committed_plans(scratch, tmp_path / label)['hosted'])
-        # Exercise the existing live check from each copy, without recursively
-        # running this scratch-copy test or any heavy module's test bodies.
+        # Exercise the suite's controls in each copy, excluding this test to
+        # avoid recursive scratch copies. Heavy modules are only collected.
         result = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-o', 'addopts=',
-            'tests/test_251_balanced_shards.py::'
-            'test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_membership'],
+            'tests/test_251_balanced_shards.py', '-k', 'not extra_spec'],
             cwd=scratch, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         assert result.returncode == 0, result.stdout
         print(f'{label} live check: {result.stdout.strip().splitlines()[-1]}')
@@ -170,16 +169,33 @@ def test_extra_spec_keeps_hosted_balance_and_live_repository_check(tmp_path):
     added = new_ids - old_ids
     assert old_ids < new_ids
     estimates = after['timing_records']['estimates']
+    observed_nodes = {n: c for o in timing_history.declared(scratch)
+        if o['provenance']['runner_class'] == 'hosted' for n, c in o.get('nodes', {}).items()}
+    for node in added:
+        module = node.split('::', 1)[0]
+        recorded = [c['total_seconds'] for n, c in observed_nodes.items()
+                    if n.split('::', 1)[0] == module]
+        if recorded:
+            assert estimates['durations'][node] == pytest.approx(max(
+                sum(recorded) / len(recorded), estimates['growth_unknown_seconds']))
     allowance = sum(estimates['durations'][node] for node in added)
     before_max = max(before['report']['worker_seconds'])
     after_max = max(after['report']['worker_seconds'])
     print(f'scratch hosted-8: before={before_max:.3f}s after={after_max:.3f}s '
         f'added_cases={len(added)} allowance={allowance:.3f}s')
+    for label, plan in zip(('unchanged', 'extra-spec'), plans, strict=True):
+        print(f"{label} worker_seconds={plan['report']['worker_seconds']}")
+    print(f"growth_unknown_seconds={estimates['growth_unknown_seconds']:.9f} "
+          f"grown_modules={estimates['grown_modules']}")
     assert after_max <= 780
     assert after_max <= before_max + allowance
     historical = {m: c for o in timing_history.declared(scratch)
         if o['provenance']['runner_class'] == 'hosted' for m, c in o.get('modules', {}).items()}
-    grew = {n.split('::', 1)[0] for n in added} & historical.keys()
+    # Check every grown whole module, including modules already enlarged by
+    # this story's tests. The extra spec's case itself is in a split module,
+    # whose node-level allowance is checked above.
+    grew = {module for module, cost in historical.items()
+            if sum(n.split('::', 1)[0] == module for n in new_ids) > cost['count']}
     assert grew
     for module in grew:
         cost = historical[module]

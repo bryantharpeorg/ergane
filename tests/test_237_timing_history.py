@@ -120,6 +120,9 @@ def test_hosted_upper_quantile_has_positive_floor_without_history(tmp_path):
         runner_class='hosted')['module_estimates']['tests/test_new.py'] == 60
     assert history.estimates([], [unknown],
         runner_class='hosted')['module_estimates']['tests/test_new.py'] == 60
+    empty = history.estimates([], [unknown], runner_class='hosted')
+    assert empty['growth_unknown_seconds'] == 1
+    assert empty['grown_modules'] == []
 
 
 @pytest.mark.parametrize('compact', [False, True])
@@ -172,6 +175,14 @@ def test_hosted_growth_uses_nearest_rank_per_node_p95_with_one_second_floor(
     assert hints['unknown_seconds'] == 700
     assert hints['module_estimates']['tests/test_grown.py'] == pytest.approx(.2 + 2 * expected_p95)
     assert hints['grown_modules'] == ['tests/test_grown.py']
+    if not compact:
+        # With recorded IDs, the production planner can also use the growth
+        # rate for an added node in a declared split module.
+        assert hints['durations']['tests/test_grown.py::test_added'] == expected_p95
+        assert hints['durations'][recorded[0]] == .1
+    else:
+        # Count-only records cannot identify which individual nodes are new.
+        assert hints['durations']['tests/test_grown.py::test_added'] >= hints['unknown_seconds']
     local = copy.deepcopy(observation)
     local['provenance']['runner_class'] = 'local'
     local_hints = history.estimates([local], ids, runner_class='local')
@@ -204,6 +215,25 @@ def test_known_members_replaced_with_more_cases_are_not_growth(tmp_path):
     hints = history.estimates([observation], current, runner_class='hosted')
     assert hints['module_estimates']['tests/test_a.py'] == 703 + hints['unknown_group_seconds']
     assert hints['grown_modules'] == []
+    assert hints['durations']['tests/test_a.py::test_new'] == hints['unknown_seconds']
+
+
+@pytest.mark.parametrize('compact', [False, True])
+def test_incomplete_grown_module_keeps_partial_fallback(tmp_path, compact):
+    paths, plan, ids = junit_inputs(tmp_path)
+    observation = history.ingest_junit(paths, plan, run_id='123', attempt='1',
+        split_modules=[] if compact else ['tests/test_a.py'])
+    if compact:
+        observation['modules']['tests/test_a.py']['total_seconds'] = None
+    else:
+        observation['nodes'][ids[0]]['total_seconds'] = None
+    observation['diagnostic'] = True
+    added = 'tests/test_a.py::test_added'
+    hints = history.estimates([observation], ids + [added], runner_class='hosted')
+    assert hints['grown_modules'] == []
+    assert hints['module_estimates']['tests/test_a.py'] == 703 + hints['unknown_group_seconds']
+    assert hints['durations'][added] >= hints['unknown_seconds']
+    assert hints['diagnostic_observations'] == 1
 
 
 def test_compact_module_hints_preserve_raw_binding_and_uncertainty(tmp_path):
