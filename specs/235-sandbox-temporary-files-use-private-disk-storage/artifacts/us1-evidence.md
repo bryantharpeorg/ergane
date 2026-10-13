@@ -235,3 +235,32 @@ limit_bytes: 98304
 $ git diff --check
 # exit 0
 ```
+
+Attempt 3 (2026-10-13), starting at `c60770b`: the complete command must be
+exercised through the corrected production `BwrapGateExecutor`. Running directly
+inside the old outer attempt's tmpfs makes the existing per-test state-home
+fixtures memory-backed. No out-of-scope test fixture, conftest, gate, selection,
+timeout or manifest was changed. A bounded diagnostic through the new executor
+uses a trusted engine state declaration at `.cache/235-current/state`; its
+children receive private disk `/tmp` through the production mount path:
+
+```text
+$ ERGANE_STATE_HOME="$PWD/.cache/235-current/state" uv run python <diagnostic driver>
+# BwrapGateExecutor.run(GateInvocation(..., timeout_s=120, env=scrubbed_env()))
+# command: uv run pytest -q tests/test_codex_declared_runtime_wiring.py
+# tests/test_a_gate_that_writes_does_not_pass.py tests/test_verify_activities.py
+# tests/test_verification_sweep.py tests/test_gates.py tests/test_us4_boundary.py
+# tests/test_237_parallel_gate.py::test_scaled_command_through_real_declared_backend
+318 passed in 22.23s
+ExecutionOutcome: exit_code=0, timed_out=False, duration_s=22.86658916505985
+$ uv run pytest -q 'tests/test_235_disk_backed_sandbox_temp.py::test_agent_lifecycle_preserves_outcome_diagnostics_and_sibling[unreadable]'
+1 failed in 0.18s
+# Before correction: completed exit retained no ownership when strict
+# process-tree facts were unavailable, and removed its lease.
+```
+
+The new control supplements the existing credential death fence with a strict
+scratch-only process-tree check before finalization succeeds. Unavailable facts
+retain scratch and ownership, keeping the original completed classification.
+Host-backend finalization continues through its original fence. The diagnostic
+above is focused evidence, not complete-gate or operator adoption evidence.

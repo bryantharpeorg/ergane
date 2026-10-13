@@ -1895,6 +1895,12 @@ class SharedAttemptPolicy:
                 raise CredentialFenceFailure(
                     f"could not prove current process group {process.pid} died"
                 )
+            if getattr(process, "sandbox_scratch", None) is not None:
+                from factory.sandbox_scratch import group_dead
+                if not group_dead(process.pid):
+                    raise CredentialFenceFailure(
+                        "sandbox scratch: process-tree death facts unavailable; owner retained"
+                    )
 
         return await finalize_current_candidate(
             terminate,

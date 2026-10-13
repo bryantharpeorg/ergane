@@ -373,7 +373,7 @@ def policy_attempt(root, mode, monkeypatch):
     return cli, context, observe(backend)
 
 
-@pytest.mark.parametrize("mode", ["completed", "failed", "timeout", "cancelled", "retained"])
+@pytest.mark.parametrize("mode", ["completed", "failed", "timeout", "cancelled", "retained", "unreadable"])
 async def test_agent_lifecycle_preserves_outcome_diagnostics_and_sibling(disk_scratch, monkeypatch, mode):
     sibling = allocate_scratch()
     (sibling.path / "sentinel").write_bytes(b"live")
@@ -382,6 +382,10 @@ async def test_agent_lifecycle_preserves_outcome_diagnostics_and_sibling(disk_sc
         async def uncertain(*args):
             return False
         monkeypatch.setattr(SharedAttemptPolicy, "_prove_group_dead", uncertain)
+    if mode == "unreadable":
+        # The original credential fence may see no process when /proc cannot
+        # be read. Scratch removal needs positive process-tree facts as well.
+        monkeypatch.setattr("factory.sandbox_scratch.group_dead", lambda pid: False)
     task = asyncio.create_task(cli.run_attempt(context, factory_root=disk_scratch / "archive",
                                              heartbeat_interval_s=.02))
     if mode == "cancelled":
@@ -392,15 +396,16 @@ async def test_agent_lifecycle_preserves_outcome_diagnostics_and_sibling(disk_sc
     else:
         result = await task
         assert result.termination == {"completed": Termination.COMPLETED, "failed": Termination.AGENT_ERROR,
-            "timeout": Termination.TIMEOUT, "retained": Termination.COMPLETED}[mode]
-        assert result.owner_retained == (mode == "retained")
+            "timeout": Termination.TIMEOUT, "retained": Termination.COMPLETED,
+            "unreadable": Termination.COMPLETED}[mode]
+        assert result.owner_retained == (mode in {"retained", "unreadable"})
     archive = disk_scratch / "archive/transcripts/235/probe/attempt-1"
     assert "retained diagnostic" in (archive / "stdout.log").read_text()
     facts = json.loads((archive / "sandbox-scratch.jsonl").read_text())
     print(json.dumps({"agent_outcome": mode, "scratch": facts}))
     assert facts["path"] == str(sources[0])
-    assert facts["status"] == ("retained" if mode == "retained" else "removed")
-    assert sources[0].exists() == (mode == "retained")
+    assert facts["status"] == ("retained" if mode in {"retained", "unreadable"} else "removed")
+    assert sources[0].exists() == (mode in {"retained", "unreadable"})
     assert (sibling.path / "sentinel").read_bytes() == b"live"
     sibling.release(tree_dead=True)
 
