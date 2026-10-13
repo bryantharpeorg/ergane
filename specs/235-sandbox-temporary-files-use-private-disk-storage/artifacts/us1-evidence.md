@@ -76,3 +76,61 @@ protected source/merge-group/push delivery and factual attestation still precede
 adoption. No worker activation, promotion, model/provider call, memory threshold
 or latency claim is supplied by this evidence. Full raw logs remain in ignored
 `.cache/235-logs/`; only bounded outcomes are committed.
+
+Actual supported-boundary observation (retention-only pytest observer; no
+launcher, mount, outcome or test modification):
+
+```text
+PYTHONPATH="$PWD/.cache/235-logs:$PWD" uv run pytest -q -s -p storage_evidence tests/test_235_disk_backed_sandbox_temp.py::test_actual_agent_live_mount_bytes_isolation_and_cleanup tests/test_235_disk_backed_sandbox_temp.py::test_actual_gate_live_mount_bytes_and_diagnostics
+ACTUAL_MOUNT 8692 8680 259:2 /home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-state-nyi_5bmg/ergane/sandbox-scratch/agent-eb000ad5259d4e4291798a6e7224b6aa /tmp rw,nosuid,nodev,relatime master:1 - ext4 /dev/nvme0n1p2 rw,errors=remount-ro
+LIFECYCLE {"device": 66306, "filesystem": "ext", "inode": 79454485, "path": "<owned-test-state>/ergane/sandbox-scratch/agent-eb000ad5259d4e4291798a6e7224b6aa", "status": "removed"}
+HOST_BYTE_ASSERTIONS passed; diagnostics readable after scratch removal
+ACTUAL_MOUNT 8692 8680 259:2 /home/admin/code/ergane/.factory/worktrees/235-sandbox-temporary-files-use-private-disk-storage/us1/.cache/235-state-g4jiu9a5/ergane/sandbox-scratch/gate-9bd8bed2b13f4113887ace3ef0df0743 /tmp rw,nosuid,nodev,relatime master:1 - ext4 /dev/nvme0n1p2 rw,errors=remount-ro
+LIFECYCLE {"device": 66306, "filesystem": "ext", "inode": 79454485, "path": "<owned-test-state>/ergane/sandbox-scratch/gate-9bd8bed2b13f4113887ace3ef0df0743", "status": "removed"}
+HOST_BYTE_ASSERTIONS passed; diagnostics readable after scratch removal
+2 passed in 0.16s
+```
+
+## Blocking scope discovery and incomplete handoff
+
+The unchanged complete gate was launched at implementation revision
+`44bf6257366452d6ce9c86ce0fb6a50994b1a09f`:
+
+```text
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400
+parallel gate records: .cache/parallel-ebdeaaca24394932bf2f64eedb9acaa0
+# Fresh plan: 8995 tests, four partitions.
+```
+
+Raw worker phases reported two original real-launch failures outside the
+approved Writes. Their isolated reproduction is:
+
+```text
+uv run pytest -q tests/test_155_us4_codex_toolchain.py::test_a_codex_node_launches_under_the_standing_boundary_and_writes_its_worktree tests/test_160_us2_codex_attempt_evidence.py::test_bwrap_backend_separates_codex_stdout_from_stderr
+factory.workgraph.adapter.AdapterError: SANDBOX_SCRATCH_STORAGE: unproven or memory backing 0x1021994
+2 failed in 0.18s
+```
+
+These tests inherit tmpfs registry state and bypass the shared attempt policy.
+They need the same owned disk-state fixture and explicit direct-launch lease
+reaping already applied to admitted modules. Neither additional file was
+edited. A question requested exactly those two bounded test-file Writes via
+`ATTEMPT_ARCHIVE/question`; no answer arrived within the four-minute ferry
+window. T008 is blocked; complete original verification remains required.
+
+The incomplete gate was cancelled through its exact owned supervisor's SIGTERM
+handler after that window. No gate, timeout, inventory or assertion was
+weakened. Its retained records explicitly refuse acceptance:
+
+```text
+{"status": "FAIL", "errors": ["supervisor cancelled or cancellation evidence absent"]}
+{"cancelled": true, "tested_head": "44bf6257366452d6ce9c86ce0fb6a50994b1a09f", "workers": [{"exit_code": 124, "index": 0}, {"exit_code": 124, "index": 1}, {"exit_code": 124, "index": 2}]}
+worker-0 {"reason": "cancelled", "remaining": [], "test_tmpdir_error": null, "test_tmpdir_removed": true}
+worker-1 {"reason": "cancelled", "remaining": [], "test_tmpdir_error": null, "test_tmpdir_removed": true}
+worker-2 {"reason": "cancelled", "remaining": [], "test_tmpdir_error": null, "test_tmpdir_removed": true}
+```
+
+This is salvaged implementation and bounded evidence, not completed US1, a
+complete-gate PASS, independent judgment or permission to adopt. Resume needs
+the bounded scope decision, relevant controls, complete unchanged gates and
+the original external verification/delivery requirements.
