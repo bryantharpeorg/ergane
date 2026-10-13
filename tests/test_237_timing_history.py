@@ -140,6 +140,45 @@ def test_hosted_grown_module_charges_history_plus_each_added_case(tmp_path, comp
 
 
 @pytest.mark.parametrize('compact', [False, True])
+@pytest.mark.parametrize('scale,expected_p95', [(1, 20), (.01, 1)])
+def test_hosted_growth_uses_nearest_rank_per_node_p95_with_one_second_floor(
+        tmp_path, compact, scale, expected_p95):
+    path, provenance, _ = sample(tmp_path)
+    provenance['runner_class'] = 'hosted'
+    observation = history.ingest(path, provenance)
+    observation['nodes'] = {
+        f'tests/test_known.py::test_{i}': {
+            'observed_seconds': i * scale, 'total_seconds': i * scale}
+        for i in range(1, 21)}
+    observation['nodes']['tests/test_outlier.py::test_one'] = {
+        'observed_seconds': 700.0, 'total_seconds': 700.0}
+    recorded = ['tests/test_grown.py::test_one', 'tests/test_grown.py::test_two']
+    observation['nodes'].update({n: {'observed_seconds': .1, 'total_seconds': .1}
+                                for n in recorded})
+    # Keep known node costs individually in a hybrid hint so p95 cannot be
+    # confused with the scheduling-group quantile or the largest known node.
+    if compact:
+        nodes = observation['nodes']
+        observation = history.compact(observation)
+        observation['modules'] = {'tests/test_grown.py': observation['modules']['tests/test_grown.py']}
+        observation['nodes'] = {n: c for n, c in nodes.items() if n not in recorded}
+    ids = [*observation.get('nodes', {}), *recorded,
+           'tests/test_grown.py::test_added', 'tests/test_grown.py::test_other']
+    ids = list(dict.fromkeys(ids))
+    hints = history.estimates([observation], ids, runner_class='hosted')
+    # 21 known costs (or 23 with the recorded .1 s nodes): nearest-rank p95
+    # selects 20 * scale, excluding the single 700 s outlier.
+    assert hints['growth_unknown_seconds'] == expected_p95
+    assert hints['unknown_seconds'] == 700
+    assert hints['module_estimates']['tests/test_grown.py'] == pytest.approx(.2 + 2 * expected_p95)
+    assert hints['grown_modules'] == ['tests/test_grown.py']
+    local = copy.deepcopy(observation)
+    local['provenance']['runner_class'] = 'local'
+    local_hints = history.estimates([local], ids, runner_class='local')
+    assert local_hints['module_estimates']['tests/test_grown.py'] == 700.2
+
+
+@pytest.mark.parametrize('compact', [False, True])
 @pytest.mark.parametrize('change', ['shrunk', 'replaced', 'unrecorded'])
 def test_hosted_changed_modules_keep_unknown_group_fallback(tmp_path, compact, change):
     paths, plan, ids = junit_inputs(tmp_path)
