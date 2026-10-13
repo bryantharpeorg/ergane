@@ -91,6 +91,15 @@ adapt only the declared tmp-storage expectation and ownership fixtures in
 existing tests. A tmpfs policy fixture must still refuse rather than be relabeled
 disk-backed. Do not introduce skips that hide the new storage behavior.
 
+On 2026-10-12 the Operator widened Writes by seven existing test modules
+(`test_a_gate_that_writes_does_not_pass.py`, `test_verify_activities.py`,
+`test_verification_sweep.py`, `test_237_parallel_gate.py`,
+`test_codex_declared_runtime_wiring.py`, `test_gates.py`, `test_us4_boundary.py`).
+The first 235 epic proved their fixtures root scratch or state under a tmpfs
+`tmp_path` that the new disk-only check correctly refuses. In them, adapt only
+those owned disk fixtures and the direct-launch lease cleanup. Keep every
+original assertion and test ID.
+
 One story, six scenarios, nine tasks. Prefer complete judged output below
 65,536 bytes; the existing 98,304-byte hard limit remains. Keep raw logs outside
 the patch and commit concise actual commands, outcomes, filesystem/source
@@ -110,9 +119,16 @@ additional production behavior; do not weaken old controls to fit the patch.
 - `tests/test_164_us2_sandbox_launch.py`
 - `tests/test_161_us1_deployment.py`
 - `tests/test_190_us2_confinement.py`
+- `tests/test_a_gate_that_writes_does_not_pass.py`
+- `tests/test_verify_activities.py`
+- `tests/test_verification_sweep.py`
+- `tests/test_237_parallel_gate.py`
+- `tests/test_codex_declared_runtime_wiring.py`
+- `tests/test_gates.py`
+- `tests/test_us4_boundary.py`
 - `specs/235-sandbox-temporary-files-use-private-disk-storage/artifacts/us1-evidence.md`
 
-**Development**: `uv run pytest -q tests/test_235_disk_backed_sandbox_temp.py tests/test_sandbox_mount_set.py tests/test_toolchain_discovery.py tests/test_us3_boundary.py tests/test_us5_gates.py tests/test_164_us2_sandbox_launch.py tests/test_161_us1_deployment.py tests/test_190_us2_confinement.py`.
+**Development**: `uv run pytest -q tests/test_235_disk_backed_sandbox_temp.py tests/test_sandbox_mount_set.py tests/test_toolchain_discovery.py tests/test_us3_boundary.py tests/test_us5_gates.py tests/test_164_us2_sandbox_launch.py tests/test_161_us1_deployment.py tests/test_190_us2_confinement.py tests/test_a_gate_that_writes_does_not_pass.py tests/test_verify_activities.py tests/test_verification_sweep.py tests/test_237_parallel_gate.py tests/test_codex_declared_runtime_wiring.py tests/test_gates.py tests/test_us4_boundary.py`.
 **Handoff**: unchanged `declared_gates`.
 **Independent**: unchanged `declared_pipeline` and actual supported-host storage qualification.
 
