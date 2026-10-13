@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 fixes:
 - doctor/the-credential-sweep-on-findings-report-refuses-a-note-that-names-the-repositorys-own-epic
 ---
