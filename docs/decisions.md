@@ -1911,3 +1911,23 @@ late August to 40 minutes (46 at p90) by early October.
 
 Supersedes the 0.7 scope in D-066–D-068 where they conflict. Their verification
 rules for already-landed work stand.
+
+## D-071 · The local handoff gate gets 3,600 s until 253 lands (decided)
+
+**Date**: 2026-10-13
+
+**Decision**: Temporarily raise the local handoff gate's deadline in `ergane.yaml`.
+The gate command goes from `--timeout 2400` to `--timeout 3600`, and the gate
+activity timeout (`timeouts.test`) from 2,700 s to 3,900 s. Revert both to the values
+253 justifies once 253 (D-070) lands and a worker is deployed at its commit.
+
+**Why**: 254's first attempt timed out at 2,405 s, alone on the floor. Two of three
+concurrent lanes finished (1,747 and 1,486 s). The third held 3,643 tests,
+including 235's new Bubblewrap tests and the wheel-building release tests, and was
+killed at 2,400 s. The exclusive lane never ran. `local-4` packing is effectively
+arbitrary (about 80,000 s predicted per lane), so the same tree packs the same way
+and times out again. Recorded passing gates already ran 1,713–2,311 s. This
+deadline is a stopgap for the 0.7 release, not a new policy.
+
+Supersedes, until 253 lands, the 2,400/2,700 s values that tests 121, 184, 227 and
+237 pinned.

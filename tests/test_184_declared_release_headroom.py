@@ -85,12 +85,12 @@ def test_the_active_manifest_declares_release_headroom() -> None:
     from factory.verify.factory_yaml import parse_factory_config
     assert parse_factory_config(historical).gates["test"] == "uv run pytest -q"
     assert config.gates["test"] == (
-        "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400"
+        "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600"
     )
-    assert config.timeouts["test"] == 2700
+    assert config.timeouts["test"] == 3900
 
     loop_config, _, _ = load_loop_config(root)
-    assert loop_config.gate_timeout_s == 2700
+    assert loop_config.gate_timeout_s == 3900
 
 
 async def test_the_loaded_pin_schedules_the_existing_grace() -> None:

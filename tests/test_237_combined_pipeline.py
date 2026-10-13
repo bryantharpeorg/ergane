@@ -230,9 +230,9 @@ def test_successor_template_and_live_owners():
     assert yaml.safe_load((ROOT / '.github/workflows/test.yml').read_text()) == expected
     manifest = yaml.safe_load((ROOT / 'ergane.yaml').read_text())
     assert manifest['runtime'] == 'bwrap'
-    assert manifest['gates'] == {'test': 'uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400'}
+    assert manifest['gates'] == {'test': 'uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600'}
     assert manifest['diff_refusal_bytes'] == 98304
-    assert manifest['timeouts']['test'] == 2700
+    assert manifest['timeouts']['test'] == 3900
     assert manifest['verify'] == ['diff_check', 'gates', 'judge']
 
 
@@ -595,7 +595,7 @@ def test_successor_policy_drift_refuses_after_valid_control(mutation):
 
 def test_successor_manifest_guard_keeps_unapproved_choices_refused():
     from tests.test_121_manifest_is_not_a_fixture import _classify_live_assertion
-    for command in ('uv run pytest -q', 'uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400'):
+    for command in ('uv run pytest -q', 'uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400', 'uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600'):
         assert _classify_live_assertion(f'assert config.gates["test"] == "{command}"') is None
     for assertion in ('assert config.version == 1', 'assert config.ladder == VerificationConfig()',
                       'assert config.gates["test"] == "true"', 'assert config.runtime == "other-runtime"'):
