@@ -1,5 +1,5 @@
 ---
-state: landed
+state: ready
 ---
 
 # Heavy test modules split across balanced shards
@@ -42,6 +42,18 @@ As an Operator, a code-change PR's required `test` check finishes in roughly hal
 4. **Given** the JUnit XML files of a completed hosted run, **When** the Operator runs the documented regeneration command, **Then** a hosted timing observation is produced in a form that `timing_history.estimates` accepts. It covers at least 95% of currently collected modules, with per-test durations for the declared split modules. Regenerating from the same inputs is byte-identical.
 5. **Given** the committed group policy with its declared split modules, **When** the production planner builds the local-profile plan used by `parallel_gate`, **Then** every declared split module is still one whole-module group in that plan, exactly as if it were not declared, and every collected node is assigned exactly once.
 
+### User Story 2 - Adding a spec does not break the shard-balance check (Priority: P1)
+
+As an Operator, I can land a new spec without the required `test` check failing on 251's own balance bound.
+
+**Independent Test**: Add one throwaway spec directory to a scratch copy of the repository, build the hosted-8 plan with the committed hints, and compare the largest predicted partition with the plan for the unchanged copy. Run `tests/test_251_balanced_shards.py` in both copies.
+
+**Acceptance Scenarios**:
+
+1. **Given** the committed hosted hints and a repository with one more spec directory than the hints were recorded on, **When** the production planner builds the hosted-8 plan, **Then** the largest predicted partition grows by no more than the new cases' own per-node estimates. Every whole module whose membership grew keeps its historical cost plus a per-node estimate for each added node, rather than the unknown-group fallback on top of its history.
+2. **Given** that same repository, **When** `tests/test_251_balanced_shards.py` runs, **Then** it passes, and the live-repository bound stays at 780 s.
+3. **Given** a module with no historical observation at all, or a module whose membership shrank or was replaced, **When** the planner runs, **Then** it keeps today's unknown-group fallback, so a genuinely new or rewritten module is still charged conservatively.
+
 ## Functional Requirements
 
 - **FR-001**: The reviewed group policy MUST be able to declare whole modules as per-test splittable without a per-commit execution proof. The declaration lives in `scripts/ci_evidence/groups.json` and is reviewed through the normal PR. The commit-bound `_split_isolation` evidence requirement no longer gates declared module splits.
@@ -50,6 +62,8 @@ As an Operator, a code-change PR's required `test` check finishes in roughly hal
 - **FR-004**: The predicted largest hosted-8 partition MUST be at most 780 seconds. Every collected test MUST still run exactly once, under the unchanged required `test` context, aggregate completeness checks and job graph.
 - **FR-005**: Existing meaningful refusal controls MUST remain: unknown node, duplicate grouping, coupled-group integrity, malformed or stale timing records, and completeness. Tests that pinned the removed commit-bound proof are replaced by controls for the declared-module rule, not deleted without replacement.
 - **FR-006**: Declared splits MUST NOT make the local `parallel_gate` slower. The local execution profile keeps whole-module grouping for declared split modules, so its partition membership matches the policy without the declaration; per-test splitting applies to the hosted profile.
+- **FR-007**: A whole module whose current membership is a superset of its recorded membership MUST be estimated as its recorded cost plus one per-node estimate per added node (the module's recorded per-node mean, or the hosted unknown per-node figure if larger), not as the unknown-group fallback plus its history. Shrunk, replaced or unrecorded modules keep the current fallback.
+- **FR-008**: The live-repository ≤ 780 s check in `tests/test_251_balanced_shards.py` MUST pass on a repository with additional spec directories, without raising the bound or excluding modules.
 
 ## Work Graph
 
@@ -57,4 +71,7 @@ As an Operator, a code-change PR's required `test` check finishes in roughly hal
 US1:
   depends_on: []
   implements: [FR-001, FR-002, FR-003, FR-004, FR-005, FR-006]
+US2:
+  depends_on: [US1]
+  implements: [FR-007, FR-008]
 ```
