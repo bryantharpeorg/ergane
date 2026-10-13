@@ -12,7 +12,7 @@ Reviewed source: `810ad8cf` on `ergane-buildout` (251 landed). Recheck every anc
 - `scripts/ci_evidence/partition.py:647` — `build_plan`
 - `scripts/ci_evidence/partition.py:684` — `_make_plan`
 - `scripts/ci_evidence/timing_history.py:97` — `estimates`
-- `scripts/ci_evidence/timing_history.py:318` — `scheduling_record`
+- `scripts/ci_evidence/timing_history.py:354` — `scheduling_record`
 
 ## US1 design
 
@@ -22,7 +22,7 @@ Reviewed source: `810ad8cf` on `ergane-buildout` (251 landed). Recheck every anc
 
 **Splits.** In `partition._load_groups`, apply declared `split_modules` for the local runner too, once weights come from a real observation. `groups.json` keeps exactly `test_219_validator_parity` and `test_237_combined_pipeline`; `test_233_activation_stage_regression` stays whole. Replace 251's local-whole control in `tests/test_251_balanced_shards.py` with one that proves 219/237 split locally and 233 stays whole.
 
-**Unchanged:** the gate command and its 2,400 s timeout in `ergane.yaml`, the exclusive coupled group running alone after the concurrent wave, exactly-once completeness, and the hosted profile.
+**Unchanged:** the gate command and its current D-071 timeout (3,600 s) in `ergane.yaml`, the exclusive coupled group running alone after the concurrent wave, exactly-once completeness, and the hosted profile.
 
 **Writes**:
 - `scripts/ci_evidence/execution_profiles.py`
@@ -43,7 +43,7 @@ Additional paths require refinement. Do not change `ergane.yaml`, `.github/workf
 
 ## Named traps
 
-- **Your handoff gate runs on the old width.** The factory runs the gate with the *deployed* worker's code, not your candidate, so your own handoff gate will still be about 2,200 s at four lanes. Do not read that as failure. For scenario 4, run the candidate's `parallel_gate` yourself on the factory host from your worktree, with the same command, and paste its supervisor record. The judge sees only the diff.
+- **Your handoff gate runs on the old width.** The factory runs the gate with the *deployed* worker's code, not your candidate, so your own handoff gate will still take about 1,800–2,400 s at four lanes, under D-071's 3,600 s deadline. Do not read that as failure. For scenario 4, run the candidate's `parallel_gate` yourself on the factory host from your worktree, with the same command, and paste its supervisor record. The judge sees only the diff.
 - **test_233 stays whole.** Its module-scoped `activation_stage` fixture costs about 270 s and is rebuilt in every process that holds one of its tests. Do not add it to `split_modules`, and do not edit `tests/test_233_activation_stage_regression.py`.
 - **Memory is the real ceiling, not cores.** Twelve concurrent pytest processes, each spawning subprocess-heavy stage drivers, are new load for this host. A past test-server orphan leak exhausted its memory (see the host's history). Record peak used memory during the run, from `free` sampling or `/proc/meminfo`, and stop and ask if it exceeds about 80 GB rather than lowering the width on your own.
 - **Hints are not evidence of a pass.** Keep `acceptance: not-evidence-of-current-pass` on every record, including the hosted-as-local fallback.

@@ -7,9 +7,9 @@ depends_on_landed: []
 
 ## Scope and authority
 
-Approved by the Operator on 2026-10-13; see D-070. It is **not** part of 0.7 (D-069) and runs after the 0.7 tag. It changes the reviewed local execution profile.
+Approved by the Operator on 2026-10-13; see D-070. The Operator added it to 0.7 the same day (D-072), as the release's end-to-end epic and its test-speed improvement. It changes the reviewed local execution profile.
 
-The factory's handoff gate is `uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400`. It is nominally parallel, but every passing run recorded in the two current verification stores (237, 239, 240, 246, 235 and 251 attempts) took 1,713–2,311 s of its 2,400 s budget. Each failed run before tonight's fixes timed out at about 2,400 s, which cost a whole ladder attempt each time (235's first epic, 251's first epic). Hosted CI runs the same tests 8 wide and, after 251, predicts about 739 s.
+The factory's handoff gate is `uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600` (D-071 raised it from 2,400 s as a stopgap until this story lands). It is nominally parallel, but every passing run recorded in the two current verification stores (237, 239, 240, 246, 235 and 251 attempts) took 1,713–2,311 s of its 2,400 s budget. Each failed run before tonight's fixes timed out at about 2,400 s, which cost a whole ladder attempt each time (235's first epic, 251's first epic). Hosted CI runs the same tests 8 wide and, after 251, predicts about 739 s.
 
 The local gate is slow for four reasons, all visible in the source:
 
@@ -38,7 +38,7 @@ As an Operator, a dispatched story's handoff gate runs every collected test exac
 - **FR-001**: The local execution profile MUST be sized for the factory host by a reviewed, committed declaration (for example `local-12`: 12 lanes, 12 CPUs). It MUST NOT be derived from the host at run time; "runner size never comes from the host" stays true. `consume`'s supervisor-bound check MUST accept exactly the reviewed values.
 - **FR-002**: When no local timing observation matches, the local planner MUST weight groups from the committed hosted observation as relative costs. Predicted local totals MUST remain labelled as hints, never as evidence of a pass.
 - **FR-003**: Declared split modules MUST apply to the local profile once FR-002 weights are in place, superseding 251's FR-006. `test_233_activation_stage_regression` MUST stay whole in every profile, because its ~270 s module fixture is rebuilt in every process that holds one of its tests.
-- **FR-004**: The handoff gate's command, its 2,400 s timeout, its exactly-once completeness checks and the exclusive group's isolation MUST NOT change. Only width, CPU budget, weights and grouping change.
+- **FR-004**: The handoff gate's command, its current D-071 timeout, its exactly-once completeness checks and the exclusive group's isolation MUST NOT change in this story. Only width, CPU budget, weights and grouping change. Reverting D-071's deadline is a separate Operator change after this story lands.
 - **FR-005**: Existing refusals MUST remain: foreign or drifted profile, worker count different from the profile, overlapping exclusive allocation, invalid CPU budget, incomplete or duplicate assignment.
 
 ## Work Graph

@@ -1956,3 +1956,17 @@ deadline is a stopgap for the 0.7 release, not a new policy.
 
 Supersedes, until 253 lands, the 2,400/2,700 s values that tests 121, 184, 227 and
 237 pinned.
+
+## D-072 · 253 joins 0.7 as its end-to-end epic (decided)
+
+**Date**: 2026-10-13
+
+**Decision**: Spec 253 (the local gate uses the host it runs on, D-070) is part of
+Ergane 0.7. It is dispatched from a clean install of the 0.7.0 wheel as the release
+checklist's end-to-end epic, and `v0.7.0` is tagged on a commit that includes it.
+The 0.7.0 release notes gain a line for it.
+
+**Why**: The Operator chose to finish 253 for the release because it is the
+remaining test-speed improvement and gives the checklist a real end-to-end epic.
+
+Amends D-069's 0.7 scope and D-070's "runs after the 0.7 tag".
