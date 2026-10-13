@@ -167,6 +167,7 @@ class ScratchLease:
 def allocate_scratch() -> ScratchLease:
     """Allocate from the engine declaration; no child environment enters here."""
     root_fd = fd = None
+    lease = None
     parent = scratch_parent()
     name = "execution-" + uuid.uuid4().hex
     created = False
@@ -181,11 +182,15 @@ def allocate_scratch() -> ScratchLease:
         lease.validate()
         return lease
     except OSError as error:
-        if created:
-            try:
-                os.rmdir(name, dir_fd=root_fd)
-            except OSError:
-                logger.warning("sandbox scratch: allocation residue retained: %s", name)
+        if lease is not None:
+            # Allocation has not spawned anything, but a replaced root or leaf
+            # is still unsafe to unlink. Apply the same pinned-identity fence
+            # as terminal cleanup, rather than removing the name blindly.
+            record_scratch(lease, tree_dead=True)
+            fd = root_fd = None  # release owns these descriptors
+        elif created:
+            # Opening/qualifying the leaf did not finish: ownership is unknown.
+            logger.warning("sandbox scratch: allocation residue retained: %s", name)
         if fd is not None:
             os.close(fd)
         if root_fd is not None:

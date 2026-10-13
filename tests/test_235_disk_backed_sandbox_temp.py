@@ -285,6 +285,31 @@ def test_directory_substitution_at_removal_cannot_delete_foreign_bytes(disk_scra
     assert facts["status"] == "retained"
 
 
+@pytest.mark.parametrize("replacement", ["directory", "symlink"])
+def test_allocation_rollback_cannot_remove_a_replaced_leaf(disk_scratch, monkeypatch, replacement):
+    from factory.sandbox_scratch import ScratchLease
+    sibling = allocate_scratch()
+    (sibling.path / "sentinel").write_bytes(b"live")
+    validate = ScratchLease.validate
+    paths = []
+    def substitute(lease):
+        if not paths:
+            paths.extend([lease.path, lease.path.with_name("detached-allocation")])
+            lease.path.rename(paths[1])
+            if replacement == "directory":
+                lease.path.mkdir(mode=0o700)
+            else:
+                lease.path.symlink_to(sibling.path, target_is_directory=True)
+        return validate(lease)
+    monkeypatch.setattr(ScratchLease, "validate", substitute)
+    with pytest.raises(ScratchRefused):
+        allocate_scratch()
+    assert paths[0].exists(), "rollback must retain a replacement, including an empty directory"
+    assert paths[1].is_dir(), "uncertain allocation remains available for reconciliation"
+    assert (sibling.path / "sentinel").read_bytes() == b"live"
+    sibling.release(tree_dead=True)
+
+
 async def test_concurrent_agent_and_gate_cannot_reach_scratch_host_or_owner(disk_scratch):
     root = disk_scratch
     sibling = allocate_scratch()
@@ -533,7 +558,7 @@ async def test_repeated_production_runs_leave_only_live_owned_state(disk_scratch
 
 @pytest.mark.parametrize("boundary", ["agent", "gate"])
 async def test_worktree_directly_below_tmp_does_not_overlay_private_tmp(disk_scratch, boundary):
-    with tempfile.TemporaryDirectory(prefix="235-worktree-") as directory, tempfile.NamedTemporaryFile(prefix="235-host-") as host:
+    with tempfile.TemporaryDirectory(prefix="235-worktree-", dir="/tmp") as directory, tempfile.NamedTemporaryFile(prefix="235-host-", dir="/tmp") as host:
         worktree = Path(directory)
         code = ("from pathlib import Path; "
                 f"assert not Path({host.name!r}).exists(); "

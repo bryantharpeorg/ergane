@@ -152,3 +152,86 @@ was unavailable (`FileNotFoundError`); no ferry file was written elsewhere.
 US1 therefore stops at that scope boundary. Complete gates, independent judgment
 and supported worker-host qualification remain outstanding; no adoption or PASS
 is claimed.
+
+Retry audit (2026-10-13), starting at `4552df3`:
+
+```text
+$ uv run pytest -q <eight plan development files>
+99 passed, 1 skipped in 6.80s
+$ uv run pytest -q tests/test_codex_declared_runtime_wiring.py tests/test_a_gate_that_writes_does_not_pass.py tests/test_verification_sweep.py::test_no_byte_this_component_persists_carries_either_credential tests/test_verification_sweep.py::test_a_failing_gate_records_fail_and_never_spends_a_completion tests/test_verification_sweep.py::test_a_clean_worktree_records_fail_however_green_everything_else_is
+6 failed, 21 passed in 0.72s
+```
+
+The returned prior gate's raw records under
+`.cache/parallel-dfcc98d05dd2442aac7809641a3ae760` contain additional failures
+behind its aggregate cancellation diagnostic; none is treated as completion:
+
+```text
+worker 0: exit=1, reason=completed, elapsed_s=1569.51
+8 failed, 3087 passed, 35 skipped, 11 warnings in 1548.92s (0:25:48)
+worker 1: exit=124, reason=timeout, elapsed_s=2401.98
+worker 2: exit=1, reason=completed, elapsed_s=1156.19
+3 failed, 1323 passed, 16 warnings in 1146.65s (0:19:06)
+supervisor: cancelled=true
+all workers: remaining=[], test_tmpdir_removed=true
+```
+
+Worker 0 contains five more state-home fixture failures in
+`tests/test_verify_activities.py`, plus both new direct-/tmp controls. The latter
+had honored `TMPDIR`, placing the supposedly direct-/tmp worktree and host
+canary in the same mounted parent. Both now explicitly select `/tmp`; their
+canaries and assertions remain. Worker 2 contains the three verification-sweep
+fixture failures reproduced above. No timeout, partition, selection or gate
+command was changed, and no unexplained timeout is represented as a PASS.
+
+An additional bounded negative control exposed unsafe allocation rollback:
+after a leaf was replaced by an empty foreign directory, the allocator blindly
+removed its name on validation failure. Rollback now uses the same pinned lease
+release fence as terminal cleanup, retaining uncertainty. A failure before a
+complete lease exists also retains and reports the unproven allocation.
+
+```text
+$ uv run pytest -q tests/test_235_disk_backed_sandbox_temp.py::test_allocation_rollback_cannot_remove_a_replaced_leaf
+1 failed, 1 passed in 0.16s  # before correction: foreign empty directory removed
+$ uv run pytest -q <eight plan development files>
+101 passed, 1 skipped in 6.98s
+$ TMPDIR="$PWD/.cache/235-retry-original-disk" uv run pytest -q tests/test_235_disk_backed_sandbox_temp.py::test_worktree_directly_below_tmp_does_not_overlay_private_tmp
+2 passed in 0.23s
+```
+
+Disk `--basetemp` alone was also checked: the original probe set produced
+`3 failed, 24 passed in 0.99s`. Those three passed their gate assertions but
+correctly refused evidence-store writes outside `tempfile.gettempdir()`;
+a separate diagnostic probe reproduced `1 failed in 0.33s`. The guarded store
+was left intact. Selecting an owned disk **TMPDIR**, within this checkout and
+with no test/source edits, proves the fixture diagnosis:
+
+```text
+$ TMPDIR="$PWD/.cache/235-retry-disk-temp" uv run pytest -q tests/test_codex_declared_runtime_wiring.py tests/test_a_gate_that_writes_does_not_pass.py tests/test_verification_sweep.py::test_no_byte_this_component_persists_carries_either_credential tests/test_verification_sweep.py::test_a_failing_gate_records_fail_and_never_spends_a_completion tests/test_verification_sweep.py::test_a_clean_worktree_records_fail_however_green_everything_else_is tests/test_verify_activities.py
+104 passed in 4.59s
+```
+
+This focused diagnostic is not the unchanged complete handoff gate: its
+watcher deliberately selects `/tmp` for fixture roots, and the installed outer
+sandbox still backs `/tmp` with tmpfs (`fstatfs=0x1021994`). The checkout is ext4.
+The concrete blocking request now names **four** original test files above,
+all outside Writes: admit only owned disk fixtures and explicit lease release
+for the direct agent launch, or reopen refinement. None was edited. The ferry
+again refused with `errno=2` because the declared archive directory is absent;
+no alternate ferry location was written. Complete handoff, independent judge,
+supported worker-host qualification and protected delivery remain outstanding.
+Raw retry logs are ignored `.cache/235-retry-*.log` files.
+
+```text
+$ uv run pytest -q <eight plan development files>  # final current code
+101 passed, 1 skipped in 6.91s
+$ ergane check output . --base-ref f5afc4336ba4afc4842bff8b86be52da73605315 --write-scope worktree --diff-size-limit 98304
+bash: ergane: command not found  # initial shell PATH, exit 127
+# With the existing worktree .venv/bin on PATH; identical pinned arguments:
+output: PASS
+has_diff: yes
+patch_bytes: 85529
+limit_bytes: 98304
+$ git diff --check
+# exit 0
+```
