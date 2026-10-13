@@ -1,4 +1,4 @@
-"""Public 0.6.0 release notes and the package onboarding support boundary."""
+"""Public 0.7.0 release notes and the package onboarding support boundary."""
 
 from __future__ import annotations
 
@@ -10,36 +10,47 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 RELEASE_INDEX = REPO_ROOT / "docs" / "releases" / "README.md"
-RELEASE_NOTES = REPO_ROOT / "docs" / "releases" / "0.6.0.md"
+RELEASE_NOTES = REPO_ROOT / "docs" / "releases" / "0.7.0.md"
+APPROVED_NOTES = (
+    REPO_ROOT / "specs" / "254-the-0-7-0-release-has-one-declared-identity"
+    / "artifacts" / "release-notes-0.7.0.md"
+)
 README = REPO_ROOT / "README.md"
 ONRAMP = REPO_ROOT / "docs" / "onramp.html"
 
 
-def test_release_note_index_lists_the_060_notes() -> None:
+def test_release_note_index_lists_the_070_notes_before_060_history() -> None:
     index = RELEASE_INDEX.read_text(encoding="utf-8")
+    assert "## v0.7.0" in index
+    assert "[0.7.0](0.7.0.md)" in index
     assert "## v0.6.0" in index
     assert "[0.6.0](0.6.0.md)" in index
+    assert index.index("## v0.7.0") < index.index("## v0.6.0")
+
+
+def test_release_notes_are_byte_identical_to_the_approved_artifact() -> None:
+    assert RELEASE_NOTES.read_bytes() == APPROVED_NOTES.read_bytes()
 
 
 def test_notes_summarize_the_verified_delta_and_upgrade_path() -> None:
     notes = RELEASE_NOTES.read_text(encoding="utf-8")
-    assert "# Ergane 0.6.0" in notes
-    assert "from 0.5.0" in notes
-    assert "client-neutral" in notes and "Codex" in notes
-    assert "portable skills" in notes
-    assert "audit packets" in notes
-    assert "resilience" in notes
-    assert "compatibility behavior" in notes
+    assert "# Ergane 0.7.0" in notes
+    assert "from 0.6.0" in notes
+    assert "speed and stability" in notes
+    assert "eight hosted partitions" in notes
+    assert "Balanced shards" in notes
+    assert "Sandbox temp on private disk" in notes
+    assert "Verification evidence" in notes
+    assert "Runtime and operator foundations" in notes
+    assert "## Deferred to 0.8" in notes
     assert "uv tool upgrade ergane-cli" in notes
     assert "[operator setup](../getting-started.md)" in notes
     assert "[installation reference](../cli/install.md)" in notes
-    assert "[Codex gateway setup](../codex-gateway-setup.md)" in notes
-    assert "[audit packet guide](../attestation-packets.md)" in notes
 
 
 def test_release_metadata_points_at_the_note_index() -> None:
     metadata = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
-    assert metadata["project"]["version"] == "0.6.0"
+    assert metadata["project"]["version"] == "0.7.0"
     assert metadata["project"]["urls"]["Changelog"] == (
         "https://github.com/bryantharpeorg/ergane/blob/main/docs/releases/README.md"
     )
@@ -69,19 +80,19 @@ def test_changed_links_and_documented_commands_resolve() -> None:
 def test_support_boundary_is_explicit_and_deferral_is_named() -> None:
     notes = RELEASE_NOTES.read_text(encoding="utf-8")
     boundary = re.sub(r"\s+", " ", notes)
-    assert "Docker/container support is not included in 0.6.0." in boundary
-    assert "No 0.6.0 GHCR image or Compose release asset is published." in boundary
+    assert "Docker/container support is not included in 0.7.0." in boundary
+    assert "No 0.7.0 GHCR image or Compose release asset is published." in boundary
     assert "Deferred specs 178 and 179" in notes
     assert "future release" in notes
 
     readme = README.read_text(encoding="utf-8")
-    assert "0.6.0 does not include Docker/container support." in readme
+    assert "0.7.0 does not include Docker/container support." in readme
     assert "experimental and compatibility context" in readme
 
     onboarding = ONRAMP.read_text(encoding="utf-8")
     rendered = re.sub(r"<[^>]+>", " ", onboarding)
     assert "historical v0.5.0 record" in rendered
-    assert "0.6.0 does not include Docker/container support" in rendered
+    assert "0.7.0 does not include Docker/container support" in rendered
     assert "Deferred specs 178 and 179" in rendered
 
 
@@ -91,8 +102,8 @@ def test_public_bytes_have_no_private_or_unsupported_release_claims() -> None:
         for path in (RELEASE_INDEX, RELEASE_NOTES, README, ONRAMP)
     ).lower()
     forbidden = (
-        "ghcr.io/bryantharpeorg/ergane:0.6.0",
-        "releases/0.6.0/download/compose.yaml",
+        "ghcr.io/bryantharpeorg/ergane:0.7.0",
+        "releases/0.7.0/download/compose.yaml",
         "supported container",
         "supported docker",
         "operator-home path",
@@ -115,6 +126,10 @@ def test_current_onboarding_examples_and_commands_are_reconciled() -> None:
 
     assert "uv tool install ergane-cli" in readme
     assert "uv tool install ergane-cli" in getting_started
-    assert "ergane 0.6.0 (" in cli_readme
+    assert "[docs/releases/0.7.0.md](docs/releases/0.7.0.md)" in readme
+    assert "not a supported runtime for 0.7.0" in readme
+    assert "In 0.7.0, a package-only installation" in re.sub(r"\s+", " ", getting_started)
+    assert "ergane 0.7.0 (" in cli_readme
+    assert "ergane 0.6.0 (" not in cli_readme
     assert "ergane 0.5.0 (" not in cli_readme
     assert "historical v0.5.0 record" in re.sub(r"<[^>]+>", " ", ONRAMP.read_text(encoding="utf-8"))

@@ -519,7 +519,7 @@ def test_release_graph_orders_tag_validation_build_validation_and_pypi() -> None
 def test_matching_tag_rehearsal_denies_external_children_and_does_not_publish(
     tmp_path: Path,
 ) -> None:
-    """FR-005/FR-010: a captured v0.6.0 rehearsal validates without an external child."""
+    """FR-005/FR-010: a captured v0.7.0 rehearsal validates without an external child."""
     declared = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
     result = _run_release_workflow_dry_run(
         tmp_path,
@@ -596,7 +596,7 @@ def test_github_release_job_is_post_package_and_uses_canonical_notes() -> None:
     assert release_job.get("needs") == ["build-and-publish"]
     assert release_job.get("permissions") == {"contents": "write"}
     assert "gh release create" in _job_text("publish-github-release")
-    assert "--notes-file docs/releases/0.6.0.md" in _job_text("publish-github-release")
+    assert "--notes-file docs/releases/0.7.0.md" in _job_text("publish-github-release")
     assert "--verify-tag" in _job_text("publish-github-release")
     assert "gh release upload" not in _job_text("publish-github-release")
 

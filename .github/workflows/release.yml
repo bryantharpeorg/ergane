@@ -128,5 +128,5 @@ jobs:
           gh release create "${TAG}" \
             --repo "${{ github.repository }}" \
             --title "${TAG}" \
-            --notes-file docs/releases/0.6.0.md \
+            --notes-file docs/releases/0.7.0.md \
             --verify-tag
