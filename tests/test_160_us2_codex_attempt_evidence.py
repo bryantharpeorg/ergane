@@ -29,6 +29,7 @@ from factory.workgraph.adapter import (
 from factory.workgraph.models import AttemptContext
 from tests.stub_codex import install_as, write_control
 from tests.stub_agent import write_control as write_agent_control
+from tests.test_235_disk_backed_sandbox_temp import disk_state, _end
 
 EPIC = "160-each-codex-attempt-owns-its-evidence"
 NODE = "us2"
@@ -563,8 +564,11 @@ async def test_bwrap_backend_separates_codex_stdout_from_stderr(
             model_alias=MODEL_ALIAS,
         )
         process = await BwrapBackend(executable=str(bin_dir / "codex")).launch(invocation)
-        process.stdin.close()
-        await asyncio.wait_for(process.wait(), 20)
+        try:
+            process.stdin.close()
+            await asyncio.wait_for(process.wait(), 20)
+        finally:
+            await _end(process, invocation)
 
     assert b"thread-current" in events_path.read_bytes()
     raw_stderr = stderr_path.read_bytes()

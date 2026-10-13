@@ -61,6 +61,7 @@ from factory.workgraph.adapter import (
     BwrapBackend,
 )
 from tests.test_toolchain_discovery import PlantedHost, _binds, _setenv
+from tests.test_235_disk_backed_sandbox_temp import disk_state, _end
 
 #: The npm distribution the image must pin, assembled from the toolchain
 #: module's own constants so the Dockerfile and this test cannot disagree.
@@ -286,9 +287,12 @@ async def test_a_codex_node_launches_under_the_standing_boundary_and_writes_its_
     with log_path.open("wb") as log:
         invocation = _codex_invocation(host, entry.parent, log=log)
         process = await BwrapBackend(executable="codex").launch(invocation)
-        if process.stdin is not None:
-            process.stdin.close()
-        await asyncio.wait_for(process.wait(), LAUNCH_TIMEOUT_S)
+        try:
+            if process.stdin is not None:
+                process.stdin.close()
+            await asyncio.wait_for(process.wait(), LAUNCH_TIMEOUT_S)
+        finally:
+            await _end(process, invocation)
 
     assert process.returncode == 0, (
         f"the codex launch inside the boundary failed (rc={process.returncode}); "
