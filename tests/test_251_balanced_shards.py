@@ -68,6 +68,19 @@ def test_split_policy_drift_refuses_previously_valid_plan(split_inputs, tmp_path
     assert partition.validate_plan(plan=plan, **arguments)
 
 
+def test_declared_module_deselected_by_lane_remains_known(split_inputs, tmp_path):
+    full, costs, _ = split_inputs
+    selected = partition.collect_inventory(Path(full['rootdir']), ('-q', '-k', 'not gamma'))
+    assert len(selected['deselected']) == 2
+    groups = _groups(tmp_path, value={'version': 1, 'split_modules': ['test_alpha.py', 'test_gamma.py']})
+    timings = _timings(tmp_path, selected, costs)
+    arguments = dict(inventory=selected, timings_path=timings, groups_path=groups, **IDENTITY)
+    plan = partition.build_plan(**arguments, workers=2)
+    _assert_exact_assignment(plan, selected)
+    assert partition.validate_plan(plan=plan, **arguments) == []
+    assert not any('gamma' in node for p in plan['partitions'] for node in p['nodeids'])
+
+
 def test_repository_hosted_plan_is_complete_and_within_target(tmp_path):
     repo = Path(__file__).resolve().parents[1]
     head = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()

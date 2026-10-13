@@ -455,7 +455,10 @@ def _load_groups(path: Path, nodeids: list[str], inventory: dict, binding: dict,
     if legacy_splits:
         raise PartitionError("undeclared module split: corpus_splits is retired; declare split_modules")
 
-    known_modules = {node.split("::", 1)[0] for node in nodeids}
+    # Lane selection can deselect a declared module without making it unknown.
+    # Validate authority against the full collection; schedule selected ids only.
+    known_modules = {entry['nodeid'].split("::", 1)[0]
+                     for entry in inventory['selected'] + inventory['deselected']}
     seen_modules: set[str] = set()
     for module in split_modules:
         if not isinstance(module, str) or module not in known_modules:
