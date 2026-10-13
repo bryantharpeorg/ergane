@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_235_disk_backed_sandbox_temp import disk_state
+
 from factory.workgraph.adapter import (
     AdapterError, AgentInvocation, BwrapBackend, ClaudeCodeAdapter,
     CodexAdapter, SharedAttemptPolicy,
@@ -144,5 +146,7 @@ async def test_resolved_production_boundary_runs_sibling_and_hides_owner(
             if process.returncode is None:
                 os.killpg(process.pid, signal.SIGKILL)
                 await process.wait()
+        from tests.test_235_disk_backed_sandbox_temp import _end
+        await _end(process, invocation)
     assert process.returncode == 0
     assert (tmp_path / "output.log").read_text() == "sibling-runtime-ran\n"

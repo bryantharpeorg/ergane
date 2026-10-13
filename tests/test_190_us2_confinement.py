@@ -11,6 +11,8 @@ from typing import Callable
 
 import pytest
 
+from tests.test_235_disk_backed_sandbox_temp import disk_state
+
 import factory.verify.toolchain as toolchain_module
 from factory.verify.toolchain import CODEX_STANDALONE_VERSION, resolve_codex_toolchain
 from factory.workgraph.adapter import (
@@ -208,6 +210,8 @@ exit 0
         if process.returncode is None:
             process.kill()
             await process.wait()
+    from tests.test_235_disk_backed_sandbox_temp import _end
+    await _end(process, invocation)
 
     result = {
         line.split("=", 1)[0]: line.split("=", 1)[1]

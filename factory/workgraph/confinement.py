@@ -66,12 +66,19 @@ def build_confinement_profile(
     *,
     worker_revision: str,
 ) -> ConfinementProfile:
-    """Derive every declared fact from the actual launch builder's argv."""
+    """Derive exact launch facts without allocating temporary directories.
+
+    Qualification of an execution supplies invocation.scratch once, before
+    building the declared profile, and launches that same invocation. An argv
+    inspection without a lease is explicitly marked inspection-only.
+    """
     if backend.executable != CODEX_RUNNER or layout.executable.name != CODEX_RUNNER:
         raise ValueError("confinement qualification requires the codex runner")
     argv = backend._build_argv(invocation)
     boundary = (
         ("backend", backend.name),
+        ("scratch", repr(invocation.scratch.lease.facts()) if invocation.scratch.lease
+         else "inspection-only"),
         ("binary", str(backend._binary())),
         ("clear-environment", "--clearenv" if "--clearenv" in argv else "absent"),
         (

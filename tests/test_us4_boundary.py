@@ -28,6 +28,8 @@ from typing import Callable
 
 import pytest
 
+from tests.test_235_disk_backed_sandbox_temp import disk_state
+
 from factory.workgraph.adapter import (
     STDOUT_LOG_NAME,
     BWRAP_BACKEND_BINARY,
