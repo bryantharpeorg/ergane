@@ -169,8 +169,9 @@ The full fifteen-module Development command printed in plan.md ran unchanged:
 438 passed, 1 skipped in 53.56s
 ```
 
-The skip is the original unsupported-host control, not a new storage skip;
-all 34 new disk-storage controls executed and passed.
+The skip is the original `test_a_gate_can_launch_the_agent_runner_inside_the_boundary`
+control (`agent runner not installed on this host`); all 34 new disk-storage
+controls executed and passed.
 
 ```text
 # Exact output preflight initially could not start: ergane absent from shell PATH.
@@ -182,3 +183,65 @@ has_diff: yes
 patch_bytes: 79693
 limit_bytes: 98304
 ```
+
+## Resumed complete handoff evidence
+
+After the approved fixture checkpoint, the factory-identical preflight ran
+again before the unchanged complete gate:
+
+```text
+export PATH="$PWD/.venv/bin:$PATH"
+ergane check output . --base-ref a0dd9bcd0a784f07f4a1a1200c4c77658b1c0d38 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 80360
+limit_bytes: 98304
+
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400
+parallel gate records: .cache/parallel-c2ab57ee1ec24f8a9a358e591eb6d005
+{"status": "PASS", "errors": []}
+```
+
+Exact tested checkpoint: `7551e64415c359d280ce360e5a803963821b8f2b`.
+Source file identity SHA-256:
+`137c30ab5826f8cfd08344597421d7d317d1bde4729e71d06cff043001c98016`.
+Fresh inventory SHA-256:
+`0a44d308684844cc3ef4b4407175a6a6acb0345f31c2d966b99dae75361a5698`.
+The retained aggregate contains all 8995 outcomes, zero failed phases,
+`cancelled: false`, four maximum workers and CPU budget `[0, 1, 2, 3]`.
+The four raw pytest summaries are:
+
+```text
+1191 passed, 17 warnings in 1503.78s (0:25:03)
+3951 passed, 34 skipped, 12 warnings in 1584.91s (0:26:24)
+3521 passed, 12 skipped, 19 warnings in 1612.93s (0:26:52)
+274 passed, 12 skipped in 105.19s (0:01:45)
+```
+
+All four ownership records report `reason: completed`, `remaining: []`,
+`test_tmpdir_removed: true`, `test_tmpdir_error: null`; every independently
+observed executor exit is 0. This is 8937 passed and 58 existing skips, with
+all 34 new storage controls executing successfully. Warnings and post-session
+local Temporal polling diagnostics remain in the raw logs; they do not replace
+the recorded phase or exit outcomes. No selection, deadline, assertion, gate,
+manifest, route or process ownership policy changed.
+
+These are local development/handoff facts at the stated checkpoint, not an
+independent judge verdict or protected delivery evidence. The independent
+supported-worker-host qualification after this attempt, unchanged independent
+judge, protected source/merge-group/push checks and factual attestation remain
+required before adoption. The final checkpoint adds only this bounded evidence.
+
+Post-gate exact output/hygiene check, after the evidence above and before this
+closing result was appended (same frozen inputs and unchanged 98304 ceiling):
+
+```text
+ergane check output . --base-ref a0dd9bcd0a784f07f4a1a1200c4c77658b1c0d38 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 82607
+limit_bytes: 98304
+```
+
+The identical check is repeated after the evidence commit immediately before
+return; full logs remain outside the judged patch.
