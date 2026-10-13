@@ -33,6 +33,11 @@ For a new installation, follow [operator setup](../getting-started.md) and the
 - **Sandbox temp on private disk.** Bubblewrap builder and gate sandboxes put
   `/tmp` on private, owned disk storage with a defined cleanup lifecycle, instead
   of a tmpfs held in RAM (235).
+- **Faster local gate.** The factory's local handoff gate runs on a reviewed
+  per-host profile (`local-4`, `local-8` or `local-12`, chosen with
+  `ERGANE_LOCAL_PROFILE`) and packs its lanes by hosted timings. At `local-12` on
+  a 20-core host it passed in about 9.6 minutes, against 29 to 40 minutes at
+  `local-4` (253).
 - **Verification evidence.** Validator optimizations keep evidence fresh (219),
   delta preflight keeps refinement coverage complete (223), and delivery
   accounting keeps timing and cost (224).
