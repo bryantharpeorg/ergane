@@ -1,6 +1,8 @@
 """Reviewed module splits affect hosted scheduling, with exact ownership."""
 import json
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -78,8 +80,8 @@ def test_local_profile_keeps_declared_modules_whole_with_identical_membership(sp
     assert {n for p in declared['partitions'] for n in p['nodeids']} == set(ids)
 
 
-def test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_membership(tmp_path):
-    repo = Path(__file__).resolve().parents[1]
+def _committed_plans(repo, tmp_path):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     checkout = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
     inventory = partition.collect_inventory(repo, ('-o', 'addopts=', '-q'))
     ids = [entry['nodeid'] for entry in inventory['selected']]
@@ -112,7 +114,9 @@ def test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_me
     observed_nodes = {n: c for o in hosted for n, c in o.get('nodes', {}).items()}
     for node in ids:
         if node.split('::', 1)[0] in policy['split_modules']:
-            assert groups[f'split:{node}']['planned'] == observed_nodes[node]['total_seconds']
+            expected = (observed_nodes[node]['total_seconds'] if node in observed_nodes
+                else plans['hosted']['timing_records']['estimates']['durations'][node])
+            assert groups[f'split:{node}']['planned'] == expected
     assert 'module:tests/test_233_activation_stage_regression.py' in groups
     for module in policy['split_modules']:
         assert f'module:{module}' in plans['local']['report']['group_seconds']
@@ -122,3 +126,65 @@ def test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_me
     local_whole = partition.build_plan(**{**arguments, 'groups_path': whole},
         timings_path=tmp_path / 'local.json', profile=execution_profiles.LOCAL, workers=4)
     assert local_whole['partitions'] == plans['local']['partitions']
+    return plans
+
+
+def test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_membership(tmp_path):
+    _committed_plans(Path(__file__).resolve().parents[1], tmp_path)
+
+
+def test_extra_spec_keeps_hosted_balance_and_live_repository_check(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    scratch = tmp_path / 'repository'
+    scratch.mkdir()
+    # Copy current source, including uncommitted implementation, without caches.
+    paths = subprocess.check_output(['git', '-C', str(repo), 'ls-files', '-z',
+        '--cached', '--others', '--exclude-standard'], text=True).split('\0')
+    for name in sorted(set(paths) - {''}):
+        source = repo / name
+        target = scratch / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target, follow_symlinks=False)
+    subprocess.run(['git', 'init', '-q', str(scratch)], check=True)
+    subprocess.run(['git', '-C', str(scratch), 'add', '-A'], check=True)
+    subprocess.run(['git', '-C', str(scratch), '-c', 'user.name=fixture',
+        '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'scratch'], check=True)
+    plans = []
+    for label in ('unchanged', 'extra-spec'):
+        if label == 'extra-spec':
+            extra = scratch / 'specs/999-251-growth-control'
+            extra.mkdir()
+            (extra / 'spec.md').write_text('# Throwaway spec for collection growth\n')
+        plans.append(_committed_plans(scratch, tmp_path / label)['hosted'])
+        # Exercise the existing live check from each copy, without recursively
+        # running this scratch-copy test or any heavy module's test bodies.
+        result = subprocess.run([sys.executable, '-m', 'pytest', '-q', '-o', 'addopts=',
+            'tests/test_251_balanced_shards.py::'
+            'test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_membership'],
+            cwd=scratch, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert result.returncode == 0, result.stdout
+        print(f'{label} live check: {result.stdout.strip().splitlines()[-1]}')
+    before, after = plans
+    old_ids = {e['nodeid'] for e in before['inventory']['selected']}
+    new_ids = {e['nodeid'] for e in after['inventory']['selected']}
+    added = new_ids - old_ids
+    assert old_ids < new_ids
+    estimates = after['timing_records']['estimates']
+    allowance = sum(estimates['durations'][node] for node in added)
+    before_max = max(before['report']['worker_seconds'])
+    after_max = max(after['report']['worker_seconds'])
+    print(f'scratch hosted-8: before={before_max:.3f}s after={after_max:.3f}s '
+        f'added_cases={len(added)} allowance={allowance:.3f}s')
+    assert after_max <= 780
+    assert after_max <= before_max + allowance
+    historical = {m: c for o in timing_history.declared(scratch)
+        if o['provenance']['runner_class'] == 'hosted' for m, c in o.get('modules', {}).items()}
+    grew = {n.split('::', 1)[0] for n in added} & historical.keys()
+    assert grew
+    for module in grew:
+        cost = historical[module]
+        count = sum(n.split('::', 1)[0] == module for n in new_ids)
+        assert module in estimates['grown_modules']
+        assert estimates['module_estimates'][module] == pytest.approx(
+            cost['total_seconds'] + (count - cost['count']) * max(
+                cost['total_seconds'] / cost['count'], estimates['growth_unknown_seconds']))

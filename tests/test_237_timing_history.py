@@ -122,6 +122,51 @@ def test_hosted_upper_quantile_has_positive_floor_without_history(tmp_path):
         runner_class='hosted')['module_estimates']['tests/test_new.py'] == 60
 
 
+@pytest.mark.parametrize('compact', [False, True])
+def test_hosted_grown_module_charges_history_plus_each_added_case(tmp_path, compact):
+    paths, plan, ids = junit_inputs(tmp_path)
+    observation = history.ingest_junit(paths, plan, run_id='123', attempt='1',
+        split_modules=[] if compact else ['tests/test_a.py'])
+    original = copy.deepcopy(observation)
+    added = ['tests/test_a.py::test_three', 'tests/test_a.py::test_four']
+    hints = history.estimates([observation], ids + added, runner_class='hosted')
+    assert hints['module_estimates']['tests/test_a.py'] == 703 + 2 * max(
+        703 / 2, hints['growth_unknown_seconds'])
+    assert hints['grown_modules'] == ['tests/test_a.py']
+    assert 'tests/test_a.py' not in hints['known_modules']
+    assert hints['unknown_count'] > 0
+    assert observation == original
+    assert observation['acceptance'] == 'not-evidence-of-current-pass'
+
+
+@pytest.mark.parametrize('compact', [False, True])
+@pytest.mark.parametrize('change', ['shrunk', 'replaced', 'unrecorded'])
+def test_hosted_changed_modules_keep_unknown_group_fallback(tmp_path, compact, change):
+    paths, plan, ids = junit_inputs(tmp_path)
+    observation = history.ingest_junit(paths, plan, run_id='123', attempt='1',
+        split_modules=[] if compact else ['tests/test_a.py'])
+    current = {
+        'shrunk': [ids[0]],
+        'replaced': ['tests/test_a.py::test_replacement', ids[1]],
+        'unrecorded': ['tests/test_new.py::test_new'],
+    }[change]
+    hints = history.estimates([observation], current + [ids[-1]], runner_class='hosted')
+    module = current[0].split('::', 1)[0]
+    assert hints['module_estimates'][module] == hints['unknown_group_seconds'] + (
+        0 if change == 'unrecorded' else 703)
+    assert hints['grown_modules'] == []
+
+
+def test_known_members_replaced_with_more_cases_are_not_growth(tmp_path):
+    paths, plan, ids = junit_inputs(tmp_path)
+    observation = history.ingest_junit(paths, plan, run_id='123', attempt='1',
+        split_modules=['tests/test_a.py'])
+    current = [ids[0], 'tests/test_a.py::test_new', 'tests/test_a.py::test_other', ids[-1]]
+    hints = history.estimates([observation], current, runner_class='hosted')
+    assert hints['module_estimates']['tests/test_a.py'] == 703 + hints['unknown_group_seconds']
+    assert hints['grown_modules'] == []
+
+
 def test_compact_module_hints_preserve_raw_binding_and_uncertainty(tmp_path):
     path, provenance, ids = sample(tmp_path)
     observation = history.ingest(path, provenance)
