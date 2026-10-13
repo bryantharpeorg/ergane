@@ -482,7 +482,7 @@ def test_erganes_own_manifest_loads() -> None:
         text=True,
     )
     assert parse_factory_config(historical).gates["test"] == "uv run pytest -q"
-    assert config.gates["test"] == "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400"
+    assert config.gates["test"] == "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600"
     assert config.standards == ".specify/memory/constitution.md"
     # 020-US1 landed the key; the operator declared it afterwards, which is the
     # only order that works — the config gate parses a node's manifest with the

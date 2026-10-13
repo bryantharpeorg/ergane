@@ -31,12 +31,12 @@ runtime: bwrap
 # command is not installed is a FAIL, not a skip. They arrive together or not at
 # all.
 gates:
-  test: "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400"
+  test: "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600"
 
 # The suite measured ~1045 seconds on 2026-09-13 (PR563); leave headroom for
 # normal host contention instead of treating the default as a code failure.
 timeouts:
-  test: 2700
+  test: 3900
 
 # The document every agent attempt in this repo is told to read and obey (005
 # FR-006, research R11) — path relative to the repo root, checked for existence

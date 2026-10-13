@@ -523,6 +523,9 @@ def test_this_repositorys_node_worktree_agrees_with_the_landing_branch() -> None
         '  test: "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400"\n',
         1,
     )
+    # D-071: the approved temporary local-gate deadline until 253 lands.
+    expected = expected.replace("timeouts:\n  test: 2700\n", "timeouts:\n  test: 3900\n", 1)
+    expected = expected.replace('  test: "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400"\n', '  test: "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600"\n', 1)
     assert (REPO_ROOT / MANIFEST_NAME).read_text(encoding="utf-8") == expected
     assert refusal is not None and MANIFEST_NAME in refusal
 
@@ -673,6 +676,7 @@ def _classify_live_assertion(line: str) -> str | None:
         "ergane-buildout",
         "uv run pytest -q",
         "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400",
+        "uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600",
     )
     for literal in ALLOWED_FACTS:
         if literal in stripped:
