@@ -1,19 +1,13 @@
 # US1 evidence
 
-**Blocked on S1:** the production estimate exceeds 780 s. No hosted execution
-was launched for this story. The implementation checkpoint is `8e98130`.
-Source anchors were resolved by symbol; the retired isolation helper is removed.
+**Blocked on S1:** predicted maximum 971.599 s exceeds 780 s.
 
 ## Hosted hints
 
-Source: green push [38346101251](https://github.com/bryantharpeorg/ergane/actions/runs/38346101251),
-attempt 1, checkout `b82a30dc09e9d227707cc3307ea8dd8bb13e0be9`.
-All eight worker artifacts report exit 0; the original full hosted plan supplies
-the inventory. JUnit setup/call/teardown times remain scheduling hints with
-`acceptance: not-evidence-of-current-pass`; collection/startup remain unknown.
-The hint keeps 265 individual costs for 219/237 and module sums elsewhere.
-It covers 489/490 currently collected modules (99.79591836734694%).
-The new 251 control module has no hosted measurement.
+Source: green push `38346101251`, attempt 1, checkout
+`b82a30dc09e9d227707cc3307ea8dd8bb13e0be9`; all eight worker exits are 0.
+Coverage: 489/490 current modules (99.79591836734694%), with 265 individual
+costs for 219/237. The original hosted plan supplies the source inventory.
 
 Deterministic regeneration (Bash; download into a fresh directory):
 
@@ -42,10 +36,9 @@ Pasted regeneration output; a second generation compared byte-identically:
 
 ## Production planner
 
-`partition.collect_inventory` used `(-o, addopts=, -q)`, then
-`timing_history.scheduling_record(timing_history.declared(repo), ...)` and
-`partition.build_plan(..., workers=8, profile=execution_profiles.HOSTED)`.
-`partition.validate_plan` returned no errors. Pasted plan report:
+Production `partition.build_plan` used fresh collection (`-o addopts= -q`),
+committed `timing_history.declared` hints, current HEAD/lock, and `hosted-8`.
+Pasted plan report (also reproduced at the final evidence commit):
 
 ```text
 hosted-8: collected=8976 assigned=8976 unique=8976 exhaustive=True validation_errors=[]
@@ -60,11 +53,9 @@ partition=7 tests=1905 predicted_seconds=971.598
 largest_predicted_seconds=971.599
 ```
 
-The changed 220/237 timing-test memberships and new 251 module conservatively
-cost 779.342, 739.064 and 738.709 s. Total work is 7772.791 s, already above
-780 s per worker at ideal packing. Using older run 38281192433 instead gave
-1242.629 s. The existing unknown/stale fallback was preserved; an estimation
-policy change requires refinement.
+Changed 220/237 timing-test memberships and new 251 cost 779.342, 739.064
+and 738.709 s under existing fallbacks. Total 7772.791 s exceeds the target
+even at ideal packing. Estimation changes require refinement.
 
 Local production control output:
 
@@ -84,7 +75,4 @@ Pasted final focused result:
 ======================= 127 passed in 117.45s (0:01:57) ========================
 ```
 
-Full `declared_gates` is pending the S1 blocker. The exact output preflight
-passed at 94328 bytes before this evidence; with this evidence it refused at
-98553 bytes against 98304. Decomposition also needs review. Workflows, profiles,
-deadlines and required context are unchanged.
+Full `declared_gates` remains pending the S1 blocker.
