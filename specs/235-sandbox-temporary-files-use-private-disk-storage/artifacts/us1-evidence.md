@@ -245,3 +245,45 @@ limit_bytes: 98304
 
 The identical check is repeated after the evidence commit immediately before
 return; full logs remain outside the judged patch.
+
+## Landing recovery: hosted runtime unavailable (2026-10-13)
+
+Current assignment base: `b82a30dc09e9d227707cc3307ea8dd8bb13e0be9`.
+Inspected branch checkpoint: `65668388c5c051bc93231e6aa751cafd6b9e1f11`.
+The connected GitHub reader recovered job `115134681606` of run
+`38348186159` and retained artifact `11789679269` (ZIP SHA-256
+`bc83566904231882238aeea59a7bfae764fa01fcad976a90085d9de461a3a525`).
+Its tested checkout is `ee77e99633be0ecf3d95e20e393049324061f327`.
+The artifact's `record/artifacts/child-output.txt` reports:
+
+```text
+sandbox backend 'bwrap' not available: /usr/bin/bwrap missing on linux
+18 failed, 1082 passed, 11 skipped, 2 warnings in 223.90s (0:03:43)
+```
+
+All 18 failures are in the new storage module. The parent observed exit 1;
+the ownership record says `reason: completed`, `remaining: []`,
+`test_tmpdir_removed: true`. This is a real hosted failure, not a stale base,
+a timeout, or incomplete process cleanup. Local reproduction changed only
+the two launcher binary constants to an absent owned fixture path, then ran
+`pytest.main(['-q', 'tests/test_235_disk_backed_sandbox_temp.py'])`:
+
+```text
+18 failed, 16 passed in 0.42s
+```
+
+The unchanged complete development command listed in the plan executed on
+this supported host: `438 passed, 1 skipped in 53.90s`. The skip remains the
+original unavailable agent-runner control; every new storage control ran.
+The exact current-base output preflight reported `output: PASS`,
+`has_diff: yes`, `patch_bytes: 83107`, `limit_bytes: 98304`.
+
+Recovery is blocked on permission to provision the existing Bubblewrap
+runtime in hosted CI. A bounded question is in `ATTEMPT_ARCHIVE/question`.
+Proposed Writes are `.github/workflows/test.yml` and its byte-identical
+owner `docs/ci/activation-template.yml`, adding only runtime provisioning
+and capability preflight to `worker` and `full`. An unapplied draft passed
+the existing parallel workflow policy validator; raw evidence and the draft
+remain under ignored `.cache/235-logs/`. No tests were skipped or weakened,
+no production code or workflow was changed, and this recovery supplies no
+new complete-gate PASS, independent judgment, protected delivery, or adoption.
