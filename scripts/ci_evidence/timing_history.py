@@ -103,6 +103,8 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
     Hosted unknown modules use the nearest-rank 95th percentile scheduling
     group, floored at 60 seconds. Rare nested stage drivers retain their full
     recorded costs without becoming the default for every new test module.
+    Hosted module growth retains history plus a per-added-node allowance:
+    the recorded mean or nearest-rank known-node p95, floored at one second.
     Local scheduling retains the largest-group fallback.
     """
     if runner_class not in ('local', 'hosted'):
@@ -113,10 +115,14 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
         raise Refusal('unrecognized historical observation')
     known, partial, historical_groups = {}, {}, {}
     scheduling_groups = []
+    current_modules = {}
+    for node in nodeids:
+        current_modules.setdefault(node.split('::', 1)[0], []).append(node)
+    grown_records, grown_nodes, changed_modules = {}, {}, set()
     for observation in matching:
         if observation['schema'] == MODULE_SCHEMA:
             for module, cost in observation['modules'].items():
-                members = [n for n in nodeids if n.split('::', 1)[0] == module]
+                members = current_modules.get(module, [])
                 total = _seconds(cost['total_seconds'], 'module total', unknown=True)
                 observed = _seconds(cost['observed_seconds'], 'module observed phases')
                 historical_groups[module] = max(historical_groups.get(module, 0), observed)
@@ -125,17 +131,25 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
                 if type(count) is not int or count <= 0 or (total is not None and total != observed):
                     raise Refusal('invalid historical module cost')
                 exact = raw._canonical_sha256(sorted(members)) == cost['nodeids_sha256']
+                # Compact hints have no recorded IDs: count growth is the
+                # declared proxy, and the old hash remains unknown. Never
+                # infer membership from test names or alter the hint schema.
+                if runner_class == 'hosted' and total is not None and len(members) > count:
+                    grown_records.setdefault(module, []).append((total, count))
                 for node in members:
                     if total is not None and exact:
                         known[node] = max(known.get(node, 0), total/count)
                     else:
                         partial[node] = max(partial.get(node, 0), observed/count)
         observed_groups = {}
+        recorded_members, complete_modules = {}, {}
         for node, cost in observation.get('nodes', {}).items():
             total = _seconds(cost['total_seconds'], 'phase total', unknown=True)
             observed = _seconds(cost['observed_seconds'], 'observed phases')
             module = node.split('::', 1)[0]
             observed_groups[module] = observed_groups.get(module, 0) + observed
+            recorded_members.setdefault(module, set()).add(node)
+            complete_modules[module] = complete_modules.get(module, True) and total is not None
             if observation['schema'] == MODULE_SCHEMA:
                 # Hybrid JUnit hints retain nodes only for declared splits.
                 # Their scheduling groups are individual cases, not modules.
@@ -150,14 +164,20 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
             historical_groups[module] = max(historical_groups.get(module, 0), observed)
             if observation['schema'] == SCHEMA:
                 scheduling_groups.append(observed)
+            if runner_class == 'hosted':
+                current = set(current_modules.get(module, []))
+                recorded = recorded_members[module]
+                if current != recorded:
+                    changed_modules.add(module)
+                if recorded < current and complete_modules[module]:
+                    grown_records.setdefault(module, []).append((observed, len(recorded)))
+                    for node in current - recorded:
+                        grown_nodes.setdefault(node, []).append(observed / len(recorded))
     unknown = max(1.0, *known.values()) if known else 1.0
     durations = {node: max(known.get(node, unknown), partial[node] + unknown)
                  if node in partial else known.get(node, unknown) for node in nodeids}
-    current_modules = {}
-    for node in nodeids:
-        current_modules.setdefault(node.split('::', 1)[0], []).append(node)
     known_modules = sorted(module for module, members in current_modules.items()
-        if all(node in known and node not in partial for node in members))
+        if module not in changed_modules and all(node in known and node not in partial for node in members))
     unknown_group = max(60.0, *scheduling_groups) if scheduling_groups else 60.0
     if runner_class == 'hosted' and scheduling_groups:
         ranked = sorted(scheduling_groups)
@@ -169,12 +189,28 @@ def estimates(observations: list[dict], nodeids: list[str], *, runner_class: str
     module_estimates = {module: sum(durations[n] for n in members) if module in known_modules
         else unknown_group + historical_groups.get(module, 0)
         for module, members in current_modules.items()}
+    growth = {}
+    if runner_class == 'hosted':
+        ranked_nodes = sorted(known.values())
+        growth_unknown = max(1.0, ranked_nodes[math.ceil(.95 * len(ranked_nodes)) - 1]) if ranked_nodes else 1.0
+        grown_modules = sorted(module for module in grown_records if module not in known_modules)
+        for module in grown_modules:
+            module_estimates[module] = max(historical_groups[module], *(
+                total + (len(current_modules[module]) - count) * max(total / count, growth_unknown)
+                for total, count in grown_records[module]))
+        # Node-level hints identify added members exactly, including cases in
+        # declared split modules. Keep measured/partial costs and the ordinary
+        # unknown fallback; only new members of a complete superset use growth.
+        for node, means in grown_nodes.items():
+            if node not in known and node not in partial:
+                durations[node] = max(growth_unknown, *means)
+        growth = {'growth_unknown_seconds': growth_unknown, 'grown_modules': grown_modules}
     return {'durations': durations, 'unknown_seconds': unknown,
         'unknown_count': sum(node not in known or node in partial for node in nodeids),
         'matched_observations': len(matching),
         'diagnostic_observations': sum(o['diagnostic'] for o in matching),
         'unknown_group_seconds': unknown_group, 'module_estimates': module_estimates,
-        'known_modules': known_modules}
+        'known_modules': known_modules, **growth}
 
 
 def compact(observation):
