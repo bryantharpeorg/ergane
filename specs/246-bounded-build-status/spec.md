@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 fixes:
 - cli/build-status-can-hang-indefinitely
 ---

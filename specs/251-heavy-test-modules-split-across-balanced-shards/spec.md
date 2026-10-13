@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 ---
 
 # Heavy test modules split across balanced shards

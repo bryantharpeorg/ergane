@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
 - 218-ci-evidence-measures-complete-delivery
 - 219-validator-optimization-preserves-fresh-evidence
