@@ -93,6 +93,8 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 import pytest
+
+from tests.test_235_disk_backed_sandbox_temp import disk_state
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment

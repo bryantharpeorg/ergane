@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_235_disk_backed_sandbox_temp import disk_state
+
 from factory.supervision.units import (
     CODEX_BOOTSTRAP_SOURCE_ENV,
     CODEX_OWNER_PATH_ENV,

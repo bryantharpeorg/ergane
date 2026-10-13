@@ -99,6 +99,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_235_disk_backed_sandbox_temp import disk_state
+
 from factory.verify import gates as gates_module
 from factory.verify import toolchain as toolchain_module
 from factory.verify.gates import BwrapGateExecutor, GateInvocation
@@ -400,6 +402,10 @@ def test_the_installation_is_found_with_no_launcher_on_the_path(
         f"the gate must bind the installation it discovered: {binds}"
     )
     for source, destination in binds:
+        if destination == "/tmp":
+            from factory.sandbox_scratch import inspection_source
+            assert source == str(inspection_source())
+            continue
         assert not source.startswith("/home/admin"), (
             f"the gate reached for the operator's own installation at {source} "
             f"instead of the one discovery found"
@@ -427,7 +433,7 @@ def test_the_agent_sandbox_binds_the_discovered_toolchain(planted: PlantedHost) 
 
 
 def test_the_agent_sandbox_mounts_no_toolchain_from_another_home(
-    planted: PlantedHost,
+    planted: PlantedHost, disk_state: Path,
 ) -> None:
     """No path under an unrelated home reaches the mount set or the `PATH`.
 
@@ -437,7 +443,7 @@ def test_the_agent_sandbox_mounts_no_toolchain_from_another_home(
     toolchain and the system tree — may appear.
     """
     argv = BwrapBackend()._build_argv(_agent_invocation(planted))
-    allowed = (str(planted.root), "/usr", "/etc", "/proc", "/dev", "/tmp", "/bin", "/lib")
+    allowed = (str(planted.root), str(disk_state / "ergane" / "sandbox-scratch"), "/usr", "/etc", "/proc", "/dev", "/tmp", "/bin", "/lib")
 
     for source, destination in _binds(argv):
         for path in (source, destination):

@@ -168,6 +168,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_235_disk_backed_sandbox_temp import disk_state
+
 from factory.verify import gates as gates_module
 from factory.verify.gates import BwrapGateExecutor, GateInvocation
 from factory.verify.toolchain import SystemTreeError, ToolchainError, system_tree_argv

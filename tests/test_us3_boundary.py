@@ -24,6 +24,8 @@ from typing import Any, Callable
 
 import pytest
 
+from tests.test_235_disk_backed_sandbox_temp import disk_state
+
 from factory.workgraph.adapter import (
     DEFAULT_EXECUTABLE,
     STDOUT_LOG_NAME,
