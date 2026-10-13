@@ -82,4 +82,19 @@ Required handoff command (unchanged `ergane.yaml`):
 uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 2400
 ```
 
-Full handoff result pending. Full logs stay in ignored `.cache/251/`.
+Pasted complete handoff rerun output at code checkpoint `eef6fac`:
+
+```text
+{"status": "PASS", "errors": []}
+worker_exits=[0, 0, 0, 0] cancelled=False assigned=8979
+```
+
+The first invocation recorded an activity-start/read race in the unchanged
+amended-spec test (`amended.drifted` was still false):
+
+```text
+{"status": "FAIL", "errors": ["worker 1: failed: ['exit-1', 'call-failed:tests/test_131_us5_bounded_reads.py::test_a_landed_amended_spec_still_renders_amended']"]}
+```
+
+The same test passed unchanged in isolation (`1 passed in 1.09s`) and in the
+complete unchanged rerun above. Full logs stay in ignored `.cache/251/`.
