@@ -4,16 +4,15 @@
 
 Reviewed accepted source: `e223beea` on `ergane-buildout` (246 landed). Recheck every anchor below by symbol at the assignment base.
 
-- `scripts/ci_evidence/partition.py:518` — `_load_groups`
+- `scripts/ci_evidence/partition.py:519` — `_load_groups`
 - `scripts/ci_evidence/partition.py:444` — `_split_isolation`
 - `scripts/ci_evidence/partition.py:648` — `build_plan`
 - `scripts/ci_evidence/partition.py:685` — `_make_plan`
 - `scripts/ci_evidence/partition.py:796` — `validate_plan`
-- `scripts/ci_evidence/timing_history.py:91` — `estimates`
-- `scripts/ci_evidence/timing_history.py:177` — `declared`
-- `scripts/ci_evidence/timing_history.py:194` — `main`
+- `scripts/ci_evidence/timing_history.py:97` — `estimates`
+- `scripts/ci_evidence/timing_history.py:303` — `declared`
+- `scripts/ci_evidence/timing_history.py:326` — `main`
 - `scripts/ci_evidence/prepare_activation.py:502` — `_plan`
-- `tests/test_220_partition_inventory.py:745` — `test_split_requires_source_bound_observed_isolation`
 
 ## US1 design
 
@@ -49,3 +48,23 @@ Additional paths require refinement. Don't change `.github/workflows/*.yml`, exe
 - **Hints are not evidence of a pass.** `estimates` requires `acceptance: not-evidence-of-current-pass` and refuses unrecognized observations. Keep that contract.
 - **Heavy tests are slow locally too.** Don't run the three heavy modules in focused development. Their behaviour is unchanged, and the full gate runs them.
 - **The evidence must be visible in the diff.** Paste the planner's eight predicted partition totals and the regeneration command output into the evidence file. The judge sees only the diff and these criteria.
+
+## US2 design (added 2026-10-13)
+
+**Why.** After US1 landed, two planning PRs that each added one spec directory (#829, #831) failed `test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_membership` on hosted worker-4, at 789.18 s against the 780 s bound. A new spec adds a case to every test parametrized over the spec corpus (for example `test_219_validator_parity._members` iterates `specs/`). That changes those modules' node-id hash, so `timing_history.estimates` moves their nodes to `partial`. The module then leaves `known_modules` and is charged `unknown_group + historical_groups[module]`, which counts the unknown-group fallback on top of a full historical cost for each grown module.
+
+**Change.** In `timing_history.estimates`, when a module's current members are a superset of the recorded members, charge the recorded cost plus a per-node estimate for each added node. Use the module's recorded per-node mean, or the hosted unknown per-node figure if that is larger. Keep the unknown-group fallback for modules that shrank, were replaced, or have no record. Record which modules took this path in the estimates output, so it stays visible as a hint rather than a pass. Add a test that builds the plan on a scratch copy with one extra spec directory and asserts the bound still holds.
+
+- `scripts/ci_evidence/timing_history.py:97` — `estimates`
+- `tests/test_251_balanced_shards.py:81` — `test_committed_policy_balances_fresh_hosted_inventory_and_preserves_local_membership`
+
+**Writes (US2)**:
+- `scripts/ci_evidence/timing_history.py`
+- `tests/test_251_balanced_shards.py`
+- `tests/test_237_timing_history.py`
+- `specs/251-heavy-test-modules-split-across-balanced-shards/artifacts/us2-evidence.md`
+
+**Traps (US2)**:
+- **The membership hash is exact.** A superset check needs the recorded node ids, and compact module hints keep only a hash and a count. If the recorded ids are unavailable for a module, treat growth as `count` increasing and the old hash unknown. Do not guess membership from names. If that is not decidable from the committed hint format, stop and ask rather than changing the hint schema.
+- **Don't raise the bound or exclude modules** to make the test pass (FR-008).
+- **Your own PR adds no spec directory**, so it won't reproduce the failure in CI. The scratch-copy test is the proof; paste its before and after largest-partition figures into the evidence.
