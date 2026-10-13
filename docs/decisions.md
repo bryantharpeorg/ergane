@@ -1912,6 +1912,31 @@ late August to 40 minutes (46 at p90) by early October.
 Supersedes the 0.7 scope in D-066–D-068 where they conflict. Their verification
 rules for already-landed work stand.
 
+## D-070 · The local gate is sized for its host and weighted by hosted timings (decided)
+
+**Date**: 2026-10-13
+
+**Decision**: The factory's local handoff gate (`parallel_gate`) runs on a reviewed
+local execution profile sized for the factory host, initially `local-12` (12 lanes,
+12 CPUs on the 20-core, 121 GB host), instead of `local-4`. When no local timing
+observation matches, the local planner weights groups from the committed hosted
+observation as relative costs. Declared split modules apply to the local profile
+too, except `test_233_activation_stage_regression`, which stays whole in every
+profile. Spec 253 implements it.
+
+The profile is still a committed, reviewed literal, never read from the host at run
+time. "Runner size never comes from the host" now means a reviewed size per host
+class rather than one fixed width. The gate command, its 2,400 s timeout,
+exactly-once completeness and the exclusive coupled group's isolation are unchanged.
+
+**Why**: Every recorded passing local gate took 1,713–2,311 s of its 2,400 s
+budget, and timeouts at about 2,400 s cost whole ladder attempts on 235 and 251
+(2026-10-12/13). The gate used 4 of 20 cores, ran its exclusive group as a serial
+tail, packed with no real weights (about 82,222 s predicted per lane), and kept
+`test_219_validator_parity` (about 1,430 s) indivisible. Hosted CI runs the same
+tests 8 wide in about 739 s predicted.
+
+Supersedes 251's FR-006 (local profile keeps whole-module grouping) once 253 lands.
 ## D-071 · The local handoff gate gets 3,600 s until 253 lands (decided)
 
 **Date**: 2026-10-13
@@ -1931,3 +1956,17 @@ deadline is a stopgap for the 0.7 release, not a new policy.
 
 Supersedes, until 253 lands, the 2,400/2,700 s values that tests 121, 184, 227 and
 237 pinned.
+
+## D-072 · 253 joins 0.7 as its end-to-end epic (decided)
+
+**Date**: 2026-10-13
+
+**Decision**: Spec 253 (the local gate uses the host it runs on, D-070) is part of
+Ergane 0.7. It is dispatched from a clean install of the 0.7.0 wheel as the release
+checklist's end-to-end epic, and `v0.7.0` is tagged on a commit that includes it.
+The 0.7.0 release notes gain a line for it.
+
+**Why**: The Operator chose to finish 253 for the release because it is the
+remaining test-speed improvement and gives the checklist a real end-to-end epic.
+
+Amends D-069's 0.7 scope and D-070's "runs after the 0.7 tag".
