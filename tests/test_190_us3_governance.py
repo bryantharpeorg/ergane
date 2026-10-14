@@ -63,7 +63,7 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
 
     # D-061 is the explicit bounded successor; D-057's private PaperPelican
     # no-landing controls below remain unchanged.
-    assert "**Version**: 2.16.0 |" in constitution
+    assert "**Version**: 2.17.0 |" in constitution
     assert "### XI. Runner and route are separate; account execution is explicitly scoped" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution
@@ -79,9 +79,28 @@ def test_d061_is_bounded_and_does_not_activate_or_waive_verification() -> None:
                      "`codex-production`", "Approval is not activation", "independent gateway judge",
                      "native merge queue", "no", "fourth", "PaperPelican non-landing cell is unchanged"):
         assert required in successor
-    for required in ("D-061", "three producing attempts", "epic-wide registry snapshot alone",
-                     "operator login", "no fourth subscription attempt"):
+    # D-077 supersedes D-061 in the constitution; the log entry above is immutable
+    # and keeps proving what D-061 decided at the time.
+    assert "D-061" in constitution
+
+
+def test_d077_makes_the_ladder_the_subscription_budget_without_waiving_verification() -> None:
+    decisions = DECISIONS.read_text(encoding="utf-8")
+    constitution = " ".join(CONSTITUTION.read_text(encoding="utf-8").split())
+    successor = " ".join(decisions.split("## D-077 ·", 1)[1].split())
+    assert decisions.index("## D-061 ·") < decisions.index("## D-077 ·")
+    for required in ("Principle XI", "`bryantharpeorg/ergane`", "verification ladder's own dials",
+                     "pins no model", "opt-in cap", "never required", "independent gateway judge",
+                     "native merge-group checks", "operator's interactive login is never reused",
+                     "Supersedes D-061", "not authorized here"):
+        assert required in successor
+    for required in ("D-077", "The verification ladder is the budget.", "pins no model",
+                     "opt-in cap", "never required", "independent gateway judge",
+                     "native merge-group checks", "operator login", "supersedes D-061"):
         assert required in constitution
+    # The retired bound and pin must not survive as live constitutional text.
+    assert "no fourth subscription attempt" not in constitution
+    assert "`gpt-5.6-sol`" not in constitution
 
 
 def test_d062_makes_size_a_safeguard_and_keeps_225s_broader_scope_at_08() -> None:

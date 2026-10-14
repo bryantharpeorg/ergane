@@ -229,16 +229,19 @@ execution under D-057 is authorized only for the exact declared
 and private and the run is frozen at `halt_after_pass: true`; that cell confers
 no landing eligibility and every forge mutation seam is refused before action.
 
-D-061 adds one bounded exception for the exact organization-owned private
-`bryantharpeorg/ergane`: three producing attempts using Codex/subscription,
-`gpt-5.6-sol`, `xhigh`, and the existing dedicated factory credential owner.
-That trial may use normal protected landing only after unchanged deterministic
-gates, the independent gateway judge and native merge-group checks pass.
-Before activation, prove the exact owner/model route and enforce the three-attempt
-bound across ordinary retries and recovery; an epic-wide registry snapshot alone
-does not enforce it. Keep account usage unknown where unavailable, never reuse
-the operator login, and do not expand any other target, scorer or trust permission.
-Exhaustion grants no fourth subscription attempt or permanent routing change.
+D-077 makes Codex/subscription a standing builder route for the exact
+organization-owned private `bryantharpeorg/ergane`, through the worker-declared
+dedicated factory credential owner. **The verification ladder is the budget.**
+Subscription-routed producing attempts are bounded by the ladder's own dials
+(attempts, debugger cycles, launch retries) exactly as attempts on every other
+route are, whatever model and reasoning effort the persona registry declares.
+This constitution pins no model. A per-epic launch allowance remains available
+as an explicit opt-in cap, and it is never required. Landing is the normal
+protected landing, and only after unchanged deterministic gates, the
+independent gateway judge and native merge-group checks pass. Keep account
+usage unknown where unavailable, never reuse the operator login, and do not
+expand any other target, scorer or trust permission. D-077 supersedes D-061's
+bounded three-attempt trial and its model pin.
 
 For whoever writes the citation: this is what makes the `— symbol` suffix load-bearing
 rather than decorative. A bare `path:NN` carries no name to fall back on, and is therefore
@@ -285,7 +288,12 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.16.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-06 (2.16.0 —
+**Version**: 2.17.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-14 (2.17.0 —
+D-077: Principle XI makes Codex/subscription a standing builder route for the
+private Ergane target, budgeted by the verification ladder whatever model the
+registry names. The model pin and the three-attempt trial of D-061 are retired,
+a per-epic allowance becomes an opt-in cap, and the verification, landing,
+owner and usage rules are unchanged. 2.16.0 —
 D-068: approved bounded 237 local-serial/eight-VM qualification and accounting
 successor under standing operational delegation, with unchanged acceptance and
 live activation boundaries. 2.15.0 —
