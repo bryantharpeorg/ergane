@@ -4817,7 +4817,11 @@ class EpicWorkflow:
     def _stop_landing(self, record: NodeRecord, exc: Exception) -> None:
         """Record a landing that no longer has a poller behind it (FR-008/009).
 
-        Two facts, and the node needs both. The state stops implying that
+        A node already recorded MERGED keeps its landing, state and reason:
+        anything that stops the ride afterwards is housekeeping, never a
+        reversal of the confirmed merge.
+
+        For a node not yet MERGED, two facts matter. The state stops implying that
         something is still asking the queue about this pull request, and the
         reason the asking stopped is written where `ergane build status` prints
         it. The landing is terminal for the same reason the dequeue and stall
@@ -4833,6 +4837,13 @@ class EpicWorkflow:
         failure is retried inside the activity and never becomes an exception
         this method sees.
         """
+        if record.state == NodeState.MERGED:
+            report = f"landing ride stopped after merge: {_failure_detail(exc)}"
+            record.housekeeping_report = (
+                f"{record.housekeeping_report}; {report}"
+                if record.housekeeping_report else report
+            )
+            return
         landing = record.landing
         pr = "?" if landing is None or landing.pr_number is None else landing.pr_number
         stopped = f"landing poll stopped for PR #{pr}: {_failure_detail(exc)}"
@@ -4912,11 +4923,17 @@ class EpicWorkflow:
                 ),),
             )
             if outcome == QueueOutcome.MERGED:
-                # Removal precedes the terminal state, so the main loop — which
-                # wakes on landing-terminal — only sees MERGED once the deferred
-                # sweep has actually happened. The epic must not complete with a
-                # worktree still on disk (US1-S4, plan.md § US1).
-                await self._remove_worktree(graph, node_id, packet_outcome="merged")
+                # The removal attempt precedes the terminal state, so the main
+                # loop cannot complete while cleanup is running. Exhausted
+                # removal retries leave housekeeping to report, but a confirmed
+                # merge still ends MERGED (255-US1, FR-001/002).
+                cleanup_detail = None
+                try:
+                    await self._remove_worktree(graph, node_id, packet_outcome="merged")
+                except ActivityError as exc:
+                    if not workflow.patched("merged-survives-cleanup"):
+                        raise
+                    cleanup_detail = _failure_detail(exc)
                 record.landing = replace(
                     record.landing,
                     state=LandingState.MERGED,
@@ -4933,6 +4950,12 @@ class EpicWorkflow:
                     attempt=record.attempt, phase="landing", state="MERGED",
                 )
                 await self._finalize_node_packet(graph, node_id, record, outcome="merged")
+                if cleanup_detail is not None:
+                    report = f"worktree cleanup after merge failed: {cleanup_detail}"
+                    record.housekeeping_report = (
+                        f"{record.housekeeping_report}; {report}"
+                        if record.housekeeping_report else report
+                    )
                 return
             if outcome in _RECOVERY_OUTCOMES:
                 # Recovery-eligible (CHECKS_FAILED, CONFLICT): the landing is
