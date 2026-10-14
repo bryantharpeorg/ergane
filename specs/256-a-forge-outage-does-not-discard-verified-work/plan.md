@@ -7,6 +7,19 @@ Reviewed at `b148a3f93f8d82758e0d077a5fdf7ca8bfd92341` on `ergane-buildout`.
 edit `_poll_landing` before this spec dispatches, so recheck every anchor by
 symbol at the assignment base. The line numbers are hints.
 
+Re-reviewed at `f37725cf81a15a83b44e50cb3384914103008354`, after 247 and 255
+landed (Operator, 2026-10-14). Neither touches the `poll_landing` call this
+spec wraps, and none of the three test files it edits changed. What changed
+around it:
+
+- 255 guards `_stop_landing` for an already-MERGED node.
+- 255 catches the worktree-removal failure on the MERGED branch, behind the
+  `merged-survives-cleanup` patch.
+- 255 locks out dead-edge dependents when the scheduler exits.
+- 247 reads required checks over GraphQL inside `GhClient`.
+
+Traps 17 and 18 cover the two that this spec's tests meet.
+
 - `factory/workgraph/workflow.py:4890` — `_poll_landing` (US1: the `poll_landing` call is the only thing wrapped)
 - `factory/workgraph/workflow.py:4808` — `_ride_landing` (unchanged; it still catches everything that is not a failed forge call)
 - `factory/workgraph/workflow.py:4841` — `_stop_landing` (unchanged except by 255)
@@ -302,12 +315,32 @@ stop and ask rather than trimming docstrings to fit.
     first, into the story's evidence file: commands, pass counts, rendered
     status lines and the page's text. No test touches a live forge, `gh` or
     a network.
+17. **247's required-check read fails inside `poll_landing`, and that is this
+    spec's case.**
+    - `GhClient` raises `GH_REFUSED` when its GraphQL reading comes back
+      partial, missing or as a provider error ("required check observation:
+      …"). That raise happens inside the `poll_landing` activity.
+    - Under this spec, that failure is therefore an unknown forge read. It
+      keeps watching and pages at the bound, exactly like a connection
+      error. That is the stated intent, so don't special-case it.
+    - A snapshot that is *read* and reports a required check failing to
+      execute is different. It is 247's CHECK_EXECUTION exit, and it still
+      ends KILLED. Keep one test of each.
+18. **After a forge page ends a node, its dependents end with a reason, not
+    PENDING.**
+    - Since 255, the scheduler's exit locks out every dead-edge dependent
+      with `not dispatched: <dep> did not merge`.
+    - The reproduction under "What happened" predates that. Assert the
+      locked-out reason, not `PENDING attempt 0`, wherever a test answers
+      the page with KILL.
+    - A node that rides out the outage and ends MERGED releases its
+      dependent exactly once (255-US1).
 
 ## Refinement Record
 
 ```yaml
 version: 1
-reviewed_revision: b148a3f93f8d82758e0d077a5fdf7ca8bfd92341
+reviewed_revision: f37725cf81a15a83b44e50cb3384914103008354
 stories:
   US1:
     tests:
