@@ -1,0 +1,20 @@
+# Tasks: Cleanup cannot kill a landing
+
+## Phase 1: User Story 1 - A confirmed merge stays merged when its cleanup fails
+
+- [ ] T001 [US1-S1] [US1-S2] Write the failing control first in `tests/test_255_us1_merge_survives_cleanup.py`: a `ScriptedWorld` subclass that replaces only `remove_worktree` by activity name, and the two-node graph us1, us2 `depends_on_merged: [us1]`. Run it on your unchanged base and paste the failing reading into `specs/255-cleanup-cannot-kill-a-landing/artifacts/us1-evidence.md`: us1 KILLED with MERGED in its landing history, us2 PENDING at attempt 0.
+- [ ] T002 [US1-S1] [US1-S3] In `_poll_landing`'s MERGED branch in `factory/workgraph/workflow.py`, catch `ActivityError` from the worktree removal. On that branch only, gate the new path on a new `workflow.patched` id. Record MERGED after the removal attempt returns or fails, and write the failure to `housekeeping_report`, never to `terminal_reason`. Rewrite the branch's comment to match.
+- [ ] T003 [US1-S2] Guard `_stop_landing` in `factory/workgraph/workflow.py`: when the node is already recorded MERGED, record what stopped the ride as housekeeping and leave state, landing and reason untouched. Update its docstring.
+- [ ] T004 [US1-S1] [US1-S2] [US1-S3] Assert scenarios 1 to 3 in `tests/test_255_us1_merge_survives_cleanup.py`: final states, merge sha, removal attempts equal to `_RETRIES.maximum_attempts`, the rendered `housekeeping:` line, one `run_agent_attempt` for us2, one landing request and one enqueue for us1, and the fail-once control with no report.
+- [ ] T005 [US1-S4] Add the two `Replayer` controls to `tests/test_255_us1_merge_survives_cleanup.py`: the scenario-1 history, and a pre-fix history made with your patch id forced off. Both replay with no nondeterminism error. Commit no recorded history.
+- [ ] T006 [US1-S5] Run `tests/test_landing_poller_failure_is_visible.py`, `tests/test_127_us1_reason_survives_housekeeping.py` and `tests/test_interpreter.py` unedited; all must pass.
+- [ ] T007 [US1-S1] [US1-S2] [US1-S3] [US1-S4] [US1-S5] Paste the passing run and the rendered status lines into `specs/255-cleanup-cannot-kill-a-landing/artifacts/us1-evidence.md`. Run the unchanged `declared_gates`, then return for the unchanged pipeline, judge and protected landing.
+
+## Phase 2: User Story 2 - A dependent that can never run says why
+
+- [ ] T008 [US2-S1] [US2-S2] Write the failing control first in `tests/test_255_us2_stranded_dependents_say_why.py`, reusing `PollingWorld` with `dequeued_snapshot()` and `stalled_snapshot()`. Run it on your base (US1 landed) and paste the failing reading into `specs/255-cleanup-cannot-kill-a-landing/artifacts/us2-evidence.md`: us2 PENDING at attempt 0 with no reason.
+- [ ] T009 [US2-S1] [US2-S2] [US2-S3] In `factory/workgraph/workflow.py`, give every node `_lock_out_dependents` ends a `terminal_reason` of `not dispatched: <dep> did not merge` or `not dispatched: <dep> did not verify`, one phrase per dead edge in declaration order. Build the phrases in one pure helper shared with `_finalize_epic_packet`, and leave `_dead_edge` unchanged.
+- [ ] T010 [US2-S1] [US2-S2] In `run` in `factory/workgraph/workflow.py`, call `_lock_out_dependents` once, immediately before the scheduler's exit when nothing is in flight and every landing is terminal. Add no other call site.
+- [ ] T011 [US2-S4] Add the halt-after-pass control to `tests/test_255_us2_stranded_dependents_say_why.py`: a merge-gated dependent stays PENDING with no reason. Run `tests/test_pause_is_not_a_kill.py`, `tests/test_109_us3_halt_mode.py`, `tests/test_interpreter_us1.py` and `tests/test_interpreter.py` unedited; all must pass.
+- [ ] T012 [US2-S5] Add a `Replayer` control over the scenario-1 history to `tests/test_255_us2_stranded_dependents_say_why.py`.
+- [ ] T013 [US2-S1] [US2-S2] [US2-S3] [US2-S4] [US2-S5] Paste the passing run and the rendered status lines into `specs/255-cleanup-cannot-kill-a-landing/artifacts/us2-evidence.md`. Run the unchanged `declared_gates`, then return for the unchanged pipeline, judge and protected landing.
