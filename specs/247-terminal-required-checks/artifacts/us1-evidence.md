@@ -1,4 +1,4 @@
-# US1 implementation and blocked handoff evidence
+# US1 implementation and handoff evidence
 
 Frozen assignment base: `b148a3f93f8d82758e0d077a5fdf7ca8bfd92341`.
 Branch: `factory/247-terminal-required-checks/us1`.
@@ -123,8 +123,12 @@ supply complete handoff coverage. Workers 0/1 last completed teardown after
 `test_the_reader_opens_no_file_beyond_the_corpus`. Their next declared cases
 were worker registration and roadmap operator replay; both fixtures call
 WorkflowEnvironment.start_local. Read-only process inspection found no owned
-dev-server child at those pending setups. The exact startup cause is unknown.
-Worker 2 completed normally; the other packets remain incomplete. No gate,
+dev-server child at those pending setups. The startup cause was unknown at that
+observation. The operator's subsequent answer identifies the boundary: the full
+gate could not start the Temporal dev server inside the builder sandbox for want
+of network. `WorkflowEnvironment.start_local` downloads the binary into the temp
+directory on first use; the builder sandbox cannot fetch it. Worker 2 completed
+normally; the other packets remain incomplete. No gate,
 negative control, timeout, queue guard or acceptance condition was relaxed.
 
 The preceding run also recorded the server-start fixture passing after
@@ -136,18 +140,27 @@ incomplete work and are not provider usage or pilot savings.
 
 ## Handoff state
 
-Blocked on complete unchanged deterministic gates. Independent Kimi judgment,
-protected speculative merge, factual attestation and later acceptance remain
-required and pending. Owned fixtures receive no pilot or live-delivery credit.
-The implementation is checkpointed; this artifact is the subsequent documentation
-change. The return output/hygiene check is recorded below.
+The operator directed immediate handoff of the committed implementation, with no
+full `parallel_gate` rerun inside the builder sandbox and no harness, conftest,
+SDK fixture-path or runtime repair. The factory's unchanged declared gates run
+outside that sandbox with network and remain the authority; a failure there is a
+real failure. The operator reports `tests/test_119_the_server_starts_and_verify_proves_it.py`
+passed with an empty TMPDIR on this host (`19 passed in 107 s`), downloading the
+binary on demand. That operator-provided observation is not a full gate result
+for this candidate. The retained focused result is `319 passed, 3 skipped`.
 
-The in-flight question ferry could not write its question: the supplied attempt
-archive directory was absent (FileNotFoundError). The operator fork is therefore
-returned with the required final-message marker, rather than answered locally.
+Complete unchanged deterministic gates, independent Kimi judgment, protected
+speculative merge, factual attestation and later acceptance remain required and
+pending. Owned fixtures receive no pilot or live-delivery credit. The implementation
+is checkpointed; this artifact is the subsequent documentation change. No production
+code changed in response to the operator answer.
+
+In the preceding attempt the in-flight question ferry could not write its question:
+the supplied attempt archive directory was absent (FileNotFoundError). That attempt
+returned the operator-question marker; the answer above resolves that fork.
 
 
-Final return measurement (same frozen inputs; full local log in
+Preceding attempt's final return measurement (same frozen inputs; full local log in
 `.cache/247/preflight-return.log`):
 
 ```text
@@ -156,3 +169,17 @@ has_diff: yes
 patch_bytes: 50815
 limit_bytes: 98304
 ```
+
+Operator-answer handoff preflight, using the exact command above after the
+evidence correction and before adding this measurement:
+
+```text
+output: PASS
+has_diff: yes
+patch_bytes: 51802
+limit_bytes: 98304
+```
+
+Only evidence changed on this continuation, so the retained focused checks cover
+the unchanged implementation. The exact preflight is repeated after this artifact
+is committed and immediately before return.
