@@ -2022,3 +2022,30 @@ which raised past its retry budget ends the node KILLED (078-US3). A poller
 stopped by any other exception still stops visibly. Onboarding's forge reads at
 epic start (`temporal/a-transient-forge-blip-kills-an-entire-epic-dispatch`) are
 deferred.
+
+## D-075 · A launch that carries an answered question spends no builder slot (decided)
+
+**Date**: 2026-10-13
+
+**Decision**: A subscription builder launch that carries the Operator's answer
+back to the node that asked continues the producing attempt that asked the
+question. It is recorded on the launch allowance, in a resume list beside the
+charged slots, before the child launches, and is never refunded. It does not
+spend a slot. Pre-start retries of that launch are covered too, up to the
+allowance's `limit` per answered question. Every other launch is charged as
+before: recovery and debugger launches, the attempt after an expired question,
+and retries of any other launch. The allowance's limit of three, its policy
+digest and its owner, model, effort and target checks are unchanged. Spec 252
+US1 implements it, together with keeping the answer on the node until a launch
+that carries it actually starts an agent.
+
+**Why**: On 2026-10-12, 235-US1 spent its three slots, asked a scope question
+and was answered, and the answer then needed a fourth launch. The allowance
+refused it twice, so the node ended `AGENT_LAUNCH_FAILED` without the approved
+answer ever reaching an agent. The ladder already treats an answered question
+as the same attempt (008, 167). Only the allowance charged it.
+
+This interprets D-061 and constitution Principle XI's "three producing
+attempts"; it does not amend them. Ending the per-epic allowance requirement,
+and running subscription builders concurrently, still need a Principle XI
+amendment. Spec 252 keeps both as deferred.
