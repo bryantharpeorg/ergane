@@ -140,3 +140,27 @@ bwrap: No permissions to create a new namespace, likely because the kernel does 
 Verification remains blocked on a namespace-capable runner. The configured
 `ATTEMPT_ARCHIVE` directory is absent in this session, so writing its `question`
 file failed with `FileNotFoundError`; no ferry question was delivered.
+
+## Attempt 3 verification after the host namespace correction
+
+The implementation, test file, executors and skip guards remain unchanged.
+The earlier blocked runs above are retained as the pre-fix record.
+
+Command: `uv run pytest -q tests/test_259_gate_sees_host_profile.py tests/test_gates.py tests/test_us5_gates.py tests/test_253_local_gate_width.py`.
+
+Verbatim result excerpts:
+
+```text
+tests/test_259_gate_sees_host_profile.py::test_subprocess_gate_sees_host_profile_without_credentials PASSED [  0%]
+tests/test_259_gate_sees_host_profile.py::test_gate_resolves_declared_local_12 PASSED [  1%]
+tests/test_259_gate_sees_host_profile.py::test_bwrap_gate_sees_host_profile_in_nested_worktree_without_key PASSED [  2%]
+tests/test_259_gate_sees_host_profile.py::test_gate_sees_no_empty_profile_and_resolves_local_4[unset] PASSED [  3%]
+tests/test_259_gate_sees_host_profile.py::test_gate_sees_no_empty_profile_and_resolves_local_4[exported-empty] PASSED [  4%]
+tests/test_259_gate_sees_host_profile.py::test_gate_refuses_unknown_profile_without_silent_fallback PASSED [  5%]
+tests/test_259_gate_sees_host_profile.py::test_allowlist_adds_exactly_the_host_profile_and_scrubs_hostile_mapping PASSED [  6%]
+tests/test_us5_gates.py::test_a_gate_can_launch_the_agent_runner_inside_the_boundary SKIPPED [ 61%]
+======================= 108 passed, 1 skipped in 21.07s ========================
+```
+
+The required nested-worktree bwrap scenario ran and passed. The complete log is
+in ignored `.cache/259-us1/development-attempt-3.log`.
