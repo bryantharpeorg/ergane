@@ -91,3 +91,52 @@ bwrap: No permissions to create a new namespace, likely because the kernel does 
 ```
 
 The declared gate could not launch for the same namespace reason. No full-suite PASS or later worker deployment reading is claimed.
+
+## Attempt 2 verification
+
+The prior implementation and test-first controls were preserved unchanged.
+Re-ran the complete development command above. Verbatim result excerpts:
+
+```text
+tests/test_259_gate_sees_host_profile.py::test_subprocess_gate_sees_host_profile_without_credentials PASSED [  0%]
+tests/test_259_gate_sees_host_profile.py::test_gate_resolves_declared_local_12 PASSED [  1%]
+tests/test_259_gate_sees_host_profile.py::test_bwrap_gate_sees_host_profile_in_nested_worktree_without_key FAILED [  2%]
+tests/test_259_gate_sees_host_profile.py::test_gate_sees_no_empty_profile_and_resolves_local_4[unset] PASSED [  3%]
+tests/test_259_gate_sees_host_profile.py::test_gate_sees_no_empty_profile_and_resolves_local_4[exported-empty] PASSED [  4%]
+tests/test_259_gate_sees_host_profile.py::test_gate_refuses_unknown_profile_without_silent_fallback PASSED [  5%]
+tests/test_259_gate_sees_host_profile.py::test_allowlist_adds_exactly_the_host_profile_and_scrubs_hostile_mapping PASSED [  6%]
+================== 12 failed, 96 passed, 1 skipped in 20.85s ===================
+```
+
+All twelve failures again report the namespace refusal. A direct diagnostic,
+`/usr/bin/bwrap --ro-bind / / --unshare-user /usr/bin/true`, exits 1:
+
+```text
+bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces. See <https://deb.li/bubblewrap> or <file:///usr/share/doc/bubblewrap/README.Debian.gz>.
+```
+
+The required bwrap scenario remains a FAIL. Its presence guard has not been
+broadened, and no existing tests, harness, manifest or executor were changed.
+Full retry logs are in ignored `.cache/259-us1/*attempt-2.log`.
+
+The exact pinned output check passed immediately before the retry's unchanged
+declared gates:
+
+```text
+output: PASS
+has_diff: yes
+patch_bytes: 16613
+limit_bytes: 98304
+```
+
+Then `run_gates(Path.cwd())`, with no executor or manifest override, returned:
+
+```text
+test: FAIL exit=1
+command: uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces. See <https://deb.li/bubblewrap> or <file:///usr/share/doc/bubblewrap/README.Debian.gz>.
+```
+
+Verification remains blocked on a namespace-capable runner. The configured
+`ATTEMPT_ARCHIVE` directory is absent in this session, so writing its `question`
+file failed with `FileNotFoundError`; no ferry question was delivered.
