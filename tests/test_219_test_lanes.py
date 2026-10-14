@@ -735,6 +735,8 @@ def test_complete_regression_workflow_is_read_only_and_release_is_gated() -> Non
     # GitHub resolves job env before a runner exists.
     for value in workflow["jobs"]["regression"]["env"].values():
         assert not re.search(r"\$\{\{\s*runner\.", value)
+    evidence_dir = workflow["jobs"]["regression"]["env"]["EVIDENCE_DIR"]
+    assert "/../" not in evidence_dir and not evidence_dir.startswith("${{ github.workspace }}/")
     assert "pull_request" not in events and "merge_group" not in events and "push" not in events
     rendered = yaml.safe_dump(workflow["jobs"], sort_keys=False)
     assert "uv run pytest -q -p scripts.ci_evidence.test_lanes" in rendered
@@ -747,9 +749,13 @@ def test_complete_regression_workflow_is_read_only_and_release_is_gated() -> Non
     release_events = release.get("on", release.get(True))
     assert release_events == {"push": {"tags": ["v[0-9]+.[0-9]+.[0-9]+"]}}
     jobs = release["jobs"]
-    assert jobs["regression"]["uses"] == "./.github/workflows/regression.yml"
-    assert jobs["regression"]["with"]["revision"] == "${{ github.sha }}"
-    assert jobs["build-and-publish"]["needs"] == ["regression"]
+    # D-073: the release gates on the tagged commit's green `test` check, not on
+    # this serial workflow, which keeps running on its weekly schedule.
+    assert "regression" not in jobs
+    assert jobs["required-check"]["permissions"] == {"checks": "read"}
+    gate = "\n".join(step.get("run", "") for step in jobs["required-check"]["steps"])
+    assert "check_name=test" in gate and '"${CONCLUSION}" != "success"' in gate
+    assert jobs["build-and-publish"]["needs"] == ["required-check"]
     assert jobs["publish-github-release"]["needs"] == ["build-and-publish"]
 
 

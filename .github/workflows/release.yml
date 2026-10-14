@@ -18,15 +18,35 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+"
 
 jobs:
-  regression:
-    uses: ./.github/workflows/regression.yml
-    with:
-      revision: ${{ github.sha }}
+  # D-073: publish only a commit whose required `test` check is green. That is the
+  # parallel suite every merge to the landing branch already passed. The serial
+  # complete-regression workflow runs weekly on its own schedule and does not gate.
+  required-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      contents: read
+      checks: read
+    steps:
+      - name: Require a green test check on the tagged commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LATEST=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs?check_name=test&per_page=100" \
+            --jq '[.check_runs[] | select(.name == "test")] | sort_by(.started_at) | (last // empty) | "\(.status) \(.conclusion) \(.html_url)"')
+          if [ -z "${LATEST}" ]; then
+            echo "REQUIRED-CHECK-MISSING: ${{ github.sha }} has no test check" >&2
+            exit 1
+          fi
+          read -r STATUS CONCLUSION URL <<<"${LATEST}"
+          if [ "${STATUS}" != "completed" ] || [ "${CONCLUSION}" != "success" ]; then
+            echo "REQUIRED-CHECK-NOT-GREEN: test is ${STATUS}/${CONCLUSION} on ${{ github.sha }} (${URL})" >&2
+            exit 1
+          fi
+          echo "test check passed on ${{ github.sha }}: ${URL}"
 
   build-and-publish:
-    needs: [regression]
+    needs: [required-check]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30

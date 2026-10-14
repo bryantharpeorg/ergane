@@ -1970,3 +1970,26 @@ The 0.7.0 release notes gain a line for it.
 remaining test-speed improvement and gives the checklist a real end-to-end epic.
 
 Amends D-069's 0.7 scope and D-070's "runs after the 0.7 tag".
+
+## D-073 · The release publishes on the tagged commit's green test check (decided)
+
+**Date**: 2026-10-13
+
+**Decision**: `release.yml` publishes a version tag only when that commit's required
+`test` check has concluded `success`. It no longer waits for the serial
+complete-regression workflow (`regression.yml`), which keeps its weekly schedule and
+stops gating the release until it is repaired. The `v0.7.0` tag moves to the commit
+that carries this change, because nothing was published from its first position.
+
+**Why**: The regression gate was added on 2026-09-27 (219 US4, #700) and has never
+passed in any of its four runs. Its single-runner suite no longer fits its 60-minute
+limit: the 2026-10-12 run was 31% done when cancelled, and the first `v0.7.0` run was
+cancelled the same way. When every test passed (2026-10-05: 8,233 in 39 minutes), its
+evidence check still exited 1. Its evidence upload was refused for a `..` path segment,
+so no run ever kept the evidence that would explain that exit. This change fixes the
+path. The required `test` check is the parallel suite that every merge to the landing
+branch already passes in the merge queue, and D-069 accepted it as 0.7's test evidence.
+
+Supersedes 219 US4's release gating. Repairing `regression.yml` so it fits its limit and
+its evidence check can pass is 0.8 work; making it a release gate again would need a new
+decision.
