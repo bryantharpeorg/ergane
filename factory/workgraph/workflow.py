@@ -600,6 +600,11 @@ def _failure_detail(exc: BaseException) -> str:
     return detail
 
 
+def _unlaunched_dependency_reason(dependency: str, *, merged: bool) -> str:
+    """The packet/status phrase for one unsatisfied dependency edge."""
+    return f"{dependency} did not {'merge' if merged else 'verify'}"
+
+
 def _terminal_reason_class(reason: str | None) -> str | None:
     """A stable structural category; raw diagnostics never enter telemetry."""
     if reason is None:
@@ -1510,6 +1515,7 @@ class EpicWorkflow:
                 # a recovery — parks the scheduler until the queue is done with
                 # it (US1-S4), and a REJECTED landing wakes it into a recovery.
                 if self._all_landings_terminal():
+                    self._lock_out_dependents(resolved)
                     break
                 self._observe(
                     "scheduler", "started", phase="idle",
@@ -1731,9 +1737,9 @@ class EpicWorkflow:
             record, state = self._nodes[node.id], self._nodes[node.id].state.value.lower()
             reason, unlaunched = record.terminal_reason or "", record.prepared is None
             if unlaunched:
-                reasons = [f"{dependency} did not verify" for dependency in node.depends_on
+                reasons = [_unlaunched_dependency_reason(dependency, merged=False) for dependency in node.depends_on
                     if self._nodes[dependency].state.value.lower() not in {"passed", "merged"}]
-                reasons.extend(f"{dependency} did not merge" for dependency in node.depends_on_merged
+                reasons.extend(_unlaunched_dependency_reason(dependency, merged=True) for dependency in node.depends_on_merged
                     if self._nodes[dependency].state != NodeState.MERGED)
                 reason, state = "; ".join(reasons) or "never launched", "not-run"
             packet_id = self._packet_id(graph.epic_id, node.id, record.attempt, state)
@@ -2190,9 +2196,11 @@ class EpicWorkflow:
     def _lock_out_dependents(self, resolved: Sequence[ResolvedNode]) -> None:
         """Kill what can no longer be dispatched, transitively (SC-002, FR-009).
 
-        Run the moment a node ends anything but PASSED — and, for merge-gated
-        dependents, the moment a dependency's landing ends terminal-but-unmerged
-        (`REJECTED`-final, `KILLED`). A dependent is marked KILLED without a
+        Run when a finished node is reaped, and at the scheduler's exit once
+        nothing is ready or in flight and every landing is terminal. The exit
+        sweep accounts for landings that ended terminal-but-unmerged on their
+        background tasks without pre-empting a ready dispatch. A dependent is
+        marked KILLED with a reason naming each dead edge, without a
         worktree, a key or an attempt — the edge stayed locked, so there is
         nothing to salvage and nothing to sweep — and the pass repeats until it
         settles, because a chain three deep dies all at once.
@@ -2209,8 +2217,24 @@ class EpicWorkflow:
                 record = self._nodes[item.node.id]
                 if record.state != NodeState.PENDING:
                     continue
-                if self._dead_edge(item.node):
+                reasons = []
+                for dependencies, merged in (
+                    (item.node.depends_on, False),
+                    (item.node.depends_on_merged, True),
+                ):
+                    for dependency in dependencies:
+                        # Ask the existing predicate about one edge, preserving
+                        # its park guard and both edge kinds' exact deadness.
+                        edge = replace(
+                            item.node,
+                            depends_on=[] if merged else [dependency],
+                            depends_on_merged=[dependency] if merged else [],
+                        )
+                        if self._dead_edge(edge):
+                            reasons.append(_unlaunched_dependency_reason(dependency, merged=merged))
+                if reasons:
                     record.state = NodeState.KILLED
+                    record.terminal_reason = "not dispatched: " + "; ".join(reasons)
                     settled = False
 
     def _dead_edge(self, node: WorkNode) -> bool:
