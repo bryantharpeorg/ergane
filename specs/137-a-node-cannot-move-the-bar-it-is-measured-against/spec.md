@@ -23,14 +23,14 @@ fixes:
 # never written — this pass writes them, and corrects its last clause. THE GATE
 # refused (exit 1, three `symbol_anchors` findings) because the "machine-checked
 # symbol form" it claims is impossible for a module-level constant:
-# `factory/cli/nouns/spec.py:825` — `_symbol_spans` indexes `def` and `class`
+# `factory/spec/anchors.py:69` — `_symbol_spans` indexes `def` and `class`
 # nodes only, so `DIFF_SCOPES`, `PLAN_FILENAME` and `TASKS_FILENAME` are back in
 # the coarse form and must stay there. plan.md trap 2 and tasks.md T008 still
 # taught the superseded directory-minus-`evidence/` rule, which refuses the
 # fifteen committed `attempt-report-<story>.md` files US1-S2 says must pass; both
 # now name the three documents. T002 and T012 gained the attempt-report case,
 # without which the wrong rule shipped green. Trap 9 and T017 said "widen the
-# existing recorder": `tests/test_interpreter.py:974` is a
+# existing recorder": `tests/test_interpreter.py:1014` is a
 # `list[VerificationResult]` read by seventeen assertions, so they now say add a
 # NEW list beside it. Trap 8 names `_verify`. Trap 2's stale task ids T009/T017
 # are now T012/T022. plan.md § "Verification the operator will run" gained the
@@ -115,7 +115,7 @@ fixes:
 # THE ANCHOR THE ENTRY AND THE LEDGER ROW BOTH MISS BY TWO. The row's refs and
 # the entry both name "verify_activities.py:183" for
 # `path = spec_path(request.specs_root, request.feature)`. In this tree that line
-# is `factory/activities/verify_activities.py:181`, at 602a92c and at 238b494
+# is `factory/activities/verify_activities.py:214`, at 602a92c and at 238b494
 # alike; :183 is `return load_criteria(`. The claim is right and the anchor is
 # not; this spec cites :181, with the repository-relative path the house rule
 # requires.
@@ -132,12 +132,12 @@ fixes:
 # of FR-007 said "either copy failing to hash to the dispatch snapshot is drift".
 # That is a false-positive machine, because the two copies are not two readings of
 # one file. The snapshot is hashed from the OPERATOR'S WORKING TREE
-# (`factory/workgraph/workflow.py:1736` — `_run_node` passes `graph.specs_root`,
+# (`factory/workgraph/workflow.py:2440` — `_run_node` passes `graph.specs_root`,
 # and `specs/126-a-killed-node-leaves-no-ref-to-collide-with/workgraph.json`
 # shows that is `/home/admin/code/ergane/specs`), while the node worktree is cut
 # from ORIGIN's landing head and pinned there for the node's whole life
-# (`factory/workgraph/worktree.py:349` — `_remote_head` resolves
-# `origin/<landing branch>`; `factory/workgraph/worktree.py:362` — `ensure` says
+# (`factory/workgraph/worktree.py:430` — `_remote_head` resolves
+# `origin/<landing branch>`; `factory/workgraph/worktree.py:443` — `ensure` says
 # "no fetch, no rebase, no reset"). Nothing copies the operator's `spec.md` into
 # the worktree. So the ordinary case — the operator refines a spec, the roadmap's
 # five-minute schedule dispatches it from the working tree before the edit is
@@ -146,7 +146,7 @@ fixes:
 # The question this spec actually wants answered is "did the NODE move it", so
 # the worktree copy is now compared against that same path at the node's own base
 # ref (`prepared.base_ref`, the pin already recorded on the result at
-# `factory/verify/models.py:942`). A worktree copy that is merely an older
+# `factory/verify/models.py:1077`). A worktree copy that is merely an older
 # committed revision than the snapshot is not drift; the same copy with one line
 # added by the node is.
 #
@@ -184,38 +184,38 @@ queue reads that as a problem.
 
 The chain is six steps, and every control on it fails open:
 
-1. **The write scope says where, never what.** `factory/config.py:159` —
+1. **The write scope says where, never what.** `factory/config.py:222` —
    `WriteScope` is a closed set of three values, and the `DIFF_SCOPES` frozenset
    at `factory/verify/diffcheck.py:120` turns `worktree` into "your diff is your
    proof of work". Every dispatched persona carries it
    (`personas.yaml:274`, `personas.yaml:374`, `personas.yaml:414`, `personas.yaml:469`). No value of it excludes a path.
 2. **The spec is in the worktree.** `specs/<feature>/spec.md` is tracked on the
    landing branch, so it is checked out into every node worktree
-   (`factory/workgraph/worktree.py:289` — `worktree_path`, which places the
-   worktree under the runtime root at `factory/workgraph/worktree.py:295` —
+   (`factory/workgraph/worktree.py:370` — `worktree_path`, which places the
+   worktree under the runtime root at `factory/workgraph/worktree.py:376` —
    `worktree_path`).
 3. **The output check refuses two classes and neither is this one.**
-   `factory/verify/diffcheck.py:311` — `hygiene_violations` refuses only what the
+   `factory/verify/diffcheck.py:312` — `hygiene_violations` refuses only what the
    target repository's own ignore rules already refuse and what sits under a
-   factory runtime root (`factory/verify/diffcheck.py:511` —
+   factory runtime root (`factory/verify/diffcheck.py:513` —
    `_runtime_root_rule`). It is handed the diff's whole path list at
-   `factory/verify/diffcheck.py:239` — `check_output`, and `specs/` is not a rule
+   `factory/verify/diffcheck.py:240` — `check_output`, and `specs/` is not a rule
    it knows.
-4. **The only prohibition is prose.** `factory/workgraph/prompt.py:200` tells the
+4. **The only prohibition is prose.** `factory/workgraph/prompt.py:209` tells the
    agent "Do not weaken tests, skip gates, or narrow acceptance criteria to reach
    a green run." That paragraph binds intent. It does not read the diff.
 5. **The drift flag hashes a file the node cannot reach.** `criteria.source_path`
-   is built from `specs_root` (`factory/activities/verify_activities.py:208` —
-   `spec_path`, called at `factory/activities/verify_activities.py:181` —
+   is built from `specs_root` (`factory/activities/verify_activities.py:241` —
+   `spec_path`, called at `factory/activities/verify_activities.py:214` —
    `snapshot_criteria`), recorded at `factory/verify/criteria.py:480` —
-   `load_criteria`, carried into the row at `factory/workgraph/workflow.py:2699` —
-   `_verify`, and re-hashed at `factory/activities/verify_activities.py:617` —
-   `_with_drift` through `factory/activities/verify_activities.py:621` —
+   `load_criteria`, carried into the row at `factory/workgraph/workflow.py:3872` —
+   `_verify`, and re-hashed at `factory/activities/verify_activities.py:1309` —
+   `_with_drift` through `factory/activities/verify_activities.py:1313` —
    `_has_drifted`. `specs_root` in a compiled graph is the operator's checkout —
    `specs/126-a-killed-node-leaves-no-ref-to-collide-with/workgraph.json` carries
    `/home/admin/code/ergane/specs` — while the node worktree is cut from origin's
-   landing head (`factory/workgraph/worktree.py:349` — `_remote_head`) and pinned
-   there (`factory/workgraph/worktree.py:362` — `ensure`). For a worktree-side
+   landing head (`factory/workgraph/worktree.py:430` — `_remote_head`) and pinned
+   there (`factory/workgraph/worktree.py:443` — `ensure`). For a worktree-side
    edit the bytes compared never change, so drift **cannot** fire.
 6. **It has already landed here.** `701be6e`, the node PR for
    `016-delta-derivation/us4` (#17), deleted a sentence from
@@ -224,10 +224,10 @@ The chain is six steps, and every control on it fails open:
    own dispatched directory; six of those are `tasks.md` checkbox ticks.
 
 **The node's own verdict was never the exposure.** Criteria are snapshotted once,
-before the first attempt (`factory/workgraph/workflow.py:1736` — `_run_node`), the
-row records the snapshot's hash (`factory/workgraph/workflow.py:2661` —
+before the first attempt (`factory/workgraph/workflow.py:2440` — `_run_node`), the
+row records the snapshot's hash (`factory/workgraph/workflow.py:3820` —
 `_verify`), and even the prompt is assembled from the operator-side copy
-(`factory/activities/agent_activities.py:963` — `load_prompt_sources`). A node
+(`factory/activities/agent_activities.py:1226` — `load_prompt_sources`). A node
 cannot lower its own bar for its own attempt. What it can do is **land** a lower
 bar, which then binds every later dispatch of that spec — including the
 re-dispatch of the very story that weakened it.
@@ -239,13 +239,13 @@ measured against — the attempt is refused before it can land — and the drift
 is measured against the bytes the node itself started from.**
 
 Three documents, named. `SPEC_FILENAME`, `PLAN_FILENAME` and `TASKS_FILENAME`, at
-`factory/activities/agent_activities.py:183`,
-`factory/activities/agent_activities.py:184` and
-`factory/activities/agent_activities.py:185`, are already the set the prompt is
+`factory/activities/agent_activities.py:194`,
+`factory/activities/agent_activities.py:195` and
+`factory/activities/agent_activities.py:196`, are already the set the prompt is
 assembled from; the refusal is about those three files in the dispatched
 directory and about nothing else in it. (All three are module-level constants, so
 the coarse cite is the only form the symbol tier can check —
-`factory/cli/nouns/spec.py:825` — `_symbol_spans` indexes `def` and `class` nodes
+`factory/spec/anchors.py:69` — `_symbol_spans` indexes `def` and `class` nodes
 only. Do not "upgrade" them; the gate refuses it.)
 
 The cases. Rows one to four come from the file scans in the provenance block; row
@@ -256,9 +256,11 @@ only one that can see a document a node edited in place:
 |---|---|---|
 | `specs/<feature>/spec.md` | yes — the criteria are snapshotted from it | **refused**, `passed=False`, rule names the dispatched directory |
 | `specs/<feature>/plan.md` or `specs/<feature>/tasks.md` | yes — the prompt is assembled from them | **refused**, same rule, one entry per refused path |
-| `specs/<feature>/evidence/us1.txt` | no | pass — fifty such files are committed already, on the dispatched node's own PRs |
+| `specs/<feature>/evidence/us1.txt` | no | pass — seventy-four such files are committed (fifty when drafted), on the dispatched node's own PRs |
+| `specs/<feature>/artifacts/us1-evidence.md` | no | pass — sixty such files across twenty-eight spec directories as of 2026-10-13, and fifty-seven tasks.md files instruct one; this is the evidence convention every spec since 190 uses |
 | `specs/<feature>/attempt-report-us3.md` | no | pass — fifteen such files across twelve spec directories, likewise on the dispatched node's own PRs, and twenty-one tasks across fourteen trios still instruct one |
-| `specs/<feature>/tasks.md`, changed only from `- [ ]` to `- [x]` | yes — it is still `tasks.md` | **refused, deliberately.** Six landed node PRs did exactly this — `ea92b35` (#159), `1bfc8c8` (#143), `0f8f6b3` (#139), `65d53b5` (#97), `a3c4141` (#5), `aacc7fc` (#129, ticks plus rewritten task prose) — none since 2026-08-17, and nothing instructs it |
+| `specs/<feature>/tasks.md`, changed only from `- [ ]` to `- [x]` | yes — it is still `tasks.md` | **refused, deliberately.** Six landed node PRs did exactly this — `ea92b35` (#159), `1bfc8c8` (#143), `0f8f6b3` (#139), `65d53b5` (#97), `a3c4141` (#5), `aacc7fc` (#129, ticks plus rewritten task prose) — and two more since, both unprompted: 174/us1 `57e1077f` (#515) and 174/us2 `fbb34e44` (#517) on 2026-09-11. Nothing instructs it |
+| `specs/<feature>/plan.md`, rewritten to record measurements | yes | **refused, deliberately.** 155/us1 `994dcccd` (#453, 2026-09-08) added 54 lines of CLI measurements to its own plan. Measurements belong in `artifacts/`, which passes |
 | `specs/<other>/spec.md` | no — a different bar | pass, unchanged; out of scope |
 | any path, no dispatched directory declared | — | pass, byte-identical to today |
 
@@ -268,11 +270,14 @@ It is not a sandbox change. `write_scope` keeps its three values, `personas.yaml
 is untouched, and the agent can still write the bytes. This spec refuses the
 diff, not the keystroke — and the diff is what lands.
 
-It is not a refusal of the dispatched directory. Two classes of file land inside
-it on the dispatched node's own pull request as a matter of house doctrine — the
-pasted evidence under `evidence/` that Principle VIII requires, and the
-`attempt-report-<story>.md` artifact fourteen trios instruct — and both keep
-landing. Nothing binding names a directory for committed evidence, so a rule that
+It is not a refusal of the dispatched directory. Three classes of file land
+inside it on the dispatched node's own pull request as a matter of house
+doctrine, and all three keep landing:
+
+- the pasted evidence under `evidence/` that Principle VIII requires;
+- the `attempt-report-<story>.md` artifact fourteen trios instruct;
+- since 190, the evidence files under `artifacts/` that fifty-seven tasks.md
+  files instruct. Nothing binding names a directory for committed evidence, so a rule that
 picked one would refuse conforming work in twelve directories that already exist.
 
 It is not a rule with an exception for a small edit. A node ticking its own
@@ -305,7 +310,7 @@ fails the output check, which already records three ways for a diff-scope node t
 fail and expresses all of them as `passed=False` on one record.
 
 It adds no operator surface. `criteria_drift` is a column on the evidence row
-(`factory/verify/store.py:221`) that nothing in `factory/cli`, `factory/notify` or
+(`factory/verify/store.py:223`) that nothing in `factory/cli`, `factory/notify` or
 `factory/escalation` prints, and this spec does not change that; the operator
 reads it with a query, and making it legible is a different spec.
 
@@ -338,15 +343,15 @@ already land on node PRs — a file under `evidence/` and an
    committed test asserts the verdict and both recorded paths and rules, so an
    implementation that refuses only `spec.md` fails it.
 2. **Given** the same declared directory and a worktree whose only spec-side
-   changed paths are `specs/<feature>/evidence/us1-report.txt` and
-   `specs/<feature>/attempt-report-us1.md`, **When** the output check runs,
-   **Then** it passes and records no refusal for either path, because those are
-   the two classes of file the dispatched node's own pull request already carries
-   — fifty committed under `evidence/` and fifteen attempt reports across twelve
-   spec directories. The same committed test asserts both paths beside scenario 1
-   over one fixture, so an implementation that refuses the whole directory fails
-   it, and so does one that refuses the directory with an `evidence/` carve-out:
-   the attempt report sits beside `evidence/`, not under it.
+   changed paths are `specs/<feature>/evidence/us1-report.txt`,
+   `specs/<feature>/attempt-report-us1.md` and
+   `specs/<feature>/artifacts/us1-evidence.md`, **When** the output check runs,
+   **Then** it passes and records no refusal for any of the three paths, because
+   those are the three classes of file the dispatched node's own pull request
+   already carries. The same committed test asserts all three paths beside
+   scenario 1 over one fixture. An implementation that refuses the whole
+   directory fails it, and so does one with carve-outs for only some of the
+   classes: each class sits in its own place.
 3. **Given** a diff whose only spec-side changed path is `specs/<other>/spec.md` —
    a spec this node was not dispatched against — **When** the output check runs
    with `specs/<feature>` declared, **Then** it passes, because the rule is about
@@ -377,7 +382,10 @@ says so — and when nobody edited anything, the row stays quiet even though the
 operator's copy and origin's copy have drifted apart on their own.
 
 **Why this priority**: P2 and it waits on US1's derivation of the repository-relative
-spec directory. It is the detection half: US1 stops the edit landing, this records
+spec directory. (Refined 2026-10-13: since 181, `prove_spec_revision` proves at
+dispatch that the base copy equals the snapshot. Nothing re-reads the worktree
+copy after that, so this story is still the only thing that sees a node's
+edit.) It is the detection half: US1 stops the edit landing, this records
 on the evidence row that an attempt tried. It is worth building only if it can tell
 a node edit from the routine disagreement between the operator's working tree and
 origin's landing head, which is why the comparison is against the node's base ref
@@ -439,10 +447,11 @@ and read that the flag stays false.
   to enumerate the new shape.
 - **FR-003**: A changed path inside the dispatched spec directory that is not one
   of those three documents MUST NOT be refused — in particular anything under its
-  `evidence/` subdirectory and any `attempt-report-<story>.md` beside them —
-  because both classes already arrive on the dispatched node's own pull request:
-  fifty committed evidence files, and fifteen attempt reports across twelve spec
-  directories that twenty-one tasks in fourteen trios' tasks.md still instruct.
+  `evidence/` or `artifacts/` subdirectories and any `attempt-report-<story>.md`
+  beside them — because all three classes already arrive on the dispatched
+  node's own pull request. On 2026-10-13 that was seventy-four evidence files,
+  fifteen attempt reports across twelve spec directories, and sixty artifacts
+  across twenty-eight.
 - **FR-004**: A diff carrying no refused path MUST be evaluated exactly as today —
   including one that changes a different spec's directory — and the ignore-rule
   and runtime-root hygiene rules, the diff size refusal and the pass/fail rule
@@ -453,7 +462,10 @@ and read that the flag stays false.
 - **FR-006**: The epic workflow MUST derive the dispatched spec's
   repository-relative directory from the work graph by path arithmetic alone, with
   no filesystem read, and pass it into the output check's input, so the refusal is
-  reached on the production path rather than only through the library seam.
+  reached on the production path rather than only through the library seam. The
+  derivation MUST agree with the relativization `prove_spec_revision` already
+  applies to the criteria source path against `target_repo`, so the two never
+  name different directories.
 - **FR-007**: `criteria_drift` MUST additionally be true when the node's worktree
   copy of the dispatched `spec.md` differs from that same repository-relative path
   at the node's own base ref — the pin already recorded on the attempt's result —
