@@ -35,3 +35,59 @@ FAILED tests/test_259_gate_sees_host_profile.py::test_gate_resolves_declared_loc
 FAILED tests/test_259_gate_sees_host_profile.py::test_allowlist_adds_exactly_the_host_profile_and_scrubs_hostile_mapping
 ============================== 3 failed in 0.26s ===============================
 ```
+
+## Development run after the allowlist addition
+
+Command: `uv run pytest -q tests/test_259_gate_sees_host_profile.py tests/test_gates.py tests/test_us5_gates.py tests/test_253_local_gate_width.py`.
+
+Verbatim result excerpts:
+
+```text
+tests/test_259_gate_sees_host_profile.py::test_subprocess_gate_sees_host_profile_without_credentials PASSED [  0%]
+tests/test_259_gate_sees_host_profile.py::test_gate_resolves_declared_local_12 PASSED [  1%]
+tests/test_259_gate_sees_host_profile.py::test_bwrap_gate_sees_host_profile_in_nested_worktree_without_key FAILED [  2%]
+tests/test_259_gate_sees_host_profile.py::test_gate_sees_no_empty_profile_and_resolves_local_4[unset] PASSED [  3%]
+tests/test_259_gate_sees_host_profile.py::test_gate_sees_no_empty_profile_and_resolves_local_4[exported-empty] PASSED [  4%]
+tests/test_259_gate_sees_host_profile.py::test_gate_refuses_unknown_profile_without_silent_fallback PASSED [  5%]
+tests/test_259_gate_sees_host_profile.py::test_allowlist_adds_exactly_the_host_profile_and_scrubs_hostile_mapping PASSED [  6%]
+E       AssertionError: bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces. See <https://deb.li/bubblewrap> or <file:///usr/share/doc/bubblewrap/README.Debian.gz>.
+=========================== short test summary info ============================
+FAILED tests/test_259_gate_sees_host_profile.py::test_bwrap_gate_sees_host_profile_in_nested_worktree_without_key
+FAILED tests/test_gates.py::test_a_noisy_failing_gate_keeps_its_last_32_kib
+FAILED tests/test_gates.py::test_demo_passing_manifest_runs_every_declared_gate
+FAILED tests/test_gates.py::test_demo_failing_gate_reports_its_exit_code_and_both_streams
+FAILED tests/test_gates.py::test_demo_hanging_gate_times_out_and_the_next_gate_still_runs
+FAILED tests/test_gates.py::test_a_gate_subprocess_never_sees_the_factorys_credentials
+FAILED tests/test_us5_gates.py::test_gate_reading_outside_worktree_fails_inside_boundary
+FAILED tests/test_us5_gates.py::test_boundary_gate_outcomes_match_host_for_existing_suite
+FAILED tests/test_us5_gates.py::test_boundary_gate_failure_matches_host - Ass...
+FAILED tests/test_us5_gates.py::test_boundary_hanging_gate_times_out_and_kills_children
+FAILED tests/test_us5_gates.py::test_gate_can_write_in_its_own_nested_worktree_inside_the_boundary
+FAILED tests/test_us5_gates.py::test_a_gate_that_commits_is_not_asked_who_it_is
+================== 12 failed, 96 passed, 1 skipped in 24.19s ===================
+```
+
+The required bwrap scenario FAILED, rather than skipped: `/usr/bin/bwrap` exists, but this attempt cannot create a user namespace. The six other new cases passed. All twelve failures report the same namespace refusal. The existing test files and skip guards remain unedited. Full logs remain under ignored `.cache/259-us1/`. This is blocked verification evidence, not a passing development run.
+
+## Exact preflight before declared gates
+
+`ergane check output . --base-ref f37725cf81a15a83b44e50cb3384914103008354 --write-scope worktree --diff-size-limit 98304`:
+
+```text
+output: PASS
+has_diff: yes
+patch_bytes: 11073
+limit_bytes: 98304
+```
+
+## Unchanged declared gates
+
+Ran `factory.verify.gates.run_gates(Path.cwd())` with the committed `ergane.yaml`, its declared runtime and command, and no executor override:
+
+```text
+test: FAIL exit=1
+command: uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces. See <https://deb.li/bubblewrap> or <file:///usr/share/doc/bubblewrap/README.Debian.gz>.
+```
+
+The declared gate could not launch for the same namespace reason. No full-suite PASS or later worker deployment reading is claimed.

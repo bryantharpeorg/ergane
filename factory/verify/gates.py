@@ -141,6 +141,10 @@ SCRUBBED_ENV_ALLOWLIST: tuple[str, ...] = (
     "USER",
     "LOGNAME",
     "SHELL",
+    # A host's execution profile is a fact the repo's command cannot know (D-070).
+    # execution_profiles.profile validates its reviewed names and refuses unknown
+    # values inside the gate; the declaration carries no secret.
+    "ERGANE_LOCAL_PROFILE",
 )
 
 #: Used when the parent has no usable `PATH`. Without one, every gate fails with

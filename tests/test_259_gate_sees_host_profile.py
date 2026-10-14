@@ -12,12 +12,14 @@ import yaml
 
 from factory.verify.gates import (
     SCRUBBED_ENV_ALLOWLIST,
+    BwrapGateExecutor,
     SubprocessGateExecutor,
     run_gates,
     scrubbed_env,
 )
 from factory.verify.models import GateStatus
 from tests.test_gates import FACTORY_CREDENTIALS, probe_values
+from tests.test_us5_gates import BWRAP_PRESENT, _build_nested_worktree_repo
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,6 +101,63 @@ def test_gate_resolves_declared_local_12(
     gate = results[0]
     assert gate.status is GateStatus.PASS, gate.output_tail
     assert gate.output_tail.splitlines() == ["profile=[local-12]", "local-12 12"], gate.output_tail
+
+
+@pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
+def test_bwrap_gate_sees_host_profile_in_nested_worktree_without_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, worktree = _build_nested_worktree_repo(
+        tmp_path,
+        "echo profile=[${ERGANE_LOCAL_PROFILE-<unset>}] "
+        "&& echo key=[${LITELLM_MASTER_KEY-<unset>}]",
+    )
+    monkeypatch.setenv("ERGANE_LOCAL_PROFILE", "local-8")
+    monkeypatch.setenv("LITELLM_MASTER_KEY", "sk-master-must-not-leak")
+
+    results = run_gates(worktree, executor=BwrapGateExecutor())
+
+    assert len(results) == 1
+    gate = results[0]
+    assert gate.status is GateStatus.PASS, gate.output_tail
+    assert probe_values(gate.output_tail) == {"profile": "local-8", "key": "<unset>"}
+    assert "sk-master-must-not-leak" not in gate.output_tail
+
+
+@pytest.mark.parametrize("declaration", [None, ""], ids=["unset", "exported-empty"])
+def test_gate_sees_no_empty_profile_and_resolves_local_4(
+    node_worktree: Callable[..., Path], monkeypatch: pytest.MonkeyPatch,
+    declaration: str | None,
+) -> None:
+    worktree = _profile_gate(node_worktree)
+    if declaration is None:
+        monkeypatch.delenv("ERGANE_LOCAL_PROFILE", raising=False)
+    else:
+        monkeypatch.setenv("ERGANE_LOCAL_PROFILE", declaration)
+
+    results = run_gates(worktree, executor=SubprocessGateExecutor())
+
+    assert len(results) == 1
+    gate = results[0]
+    assert gate.status is GateStatus.PASS, gate.output_tail
+    assert gate.output_tail.splitlines() == ["profile=[<unset>]", "local-4 4"], gate.output_tail
+
+
+def test_gate_refuses_unknown_profile_without_silent_fallback(
+    node_worktree: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    worktree = _profile_gate(node_worktree)
+    monkeypatch.setenv("ERGANE_LOCAL_PROFILE", "local-99")
+
+    results = run_gates(worktree, executor=SubprocessGateExecutor())
+
+    assert len(results) == 1
+    gate = results[0]
+    assert gate.status is GateStatus.FAIL, gate.output_tail
+    assert gate.exit_code == 1
+    assert probe_values(gate.output_tail)["profile"] == "local-99"
+    assert "unapproved execution profile: 'local-99'" in gate.output_tail
+    assert "local-4 4" not in gate.output_tail
 
 
 def test_allowlist_adds_exactly_the_host_profile_and_scrubs_hostile_mapping() -> None:
