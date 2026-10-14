@@ -1993,3 +1993,32 @@ branch already passes in the merge queue, and D-069 accepted it as 0.7's test ev
 Supersedes 219 US4's release gating. Repairing `regression.yml` so it fits its limit and
 its evidence check can pass is 0.8 work; making it a release gate again would need a new
 decision.
+
+## D-074 · A forge call that fails while a verified node lands is unknown (decided)
+
+**Date**: 2026-10-13
+
+**Decision**: While a verified node's pull request is being opened, enqueued or
+polled, a failed forge call is read as unknown. It is never read as KILLED,
+MERGED or an Operator's dequeue. The factory keeps trying on the landing's poll
+interval. When the failures have run continuously for a bound, it pages the
+Operator through the existing escalation child with the forge's last reason,
+offering RETRY (watch for another bound) beside the usual endings. The bound is a
+new landing dial, `forge_unavailable_after_s` (`--forge-unavailable-after-s`),
+defaulting to 1,800 seconds. The rule does not branch on the forge's error kind.
+Spec 256 implements it.
+
+**Why**: Epic 166's US1 was killed on 2026-09-11 by a 38-second GitHub blip that
+exhausted one activity's three-attempt retry budget. GitHub merged its pull
+request 30 minutes later. Reproduced on 2026-10-13: three failed reads kill a
+verified node; a failed enqueue is recorded as `DEQUEUED_BY_HUMAN`; and `gh` files
+"error connecting to api.github.com" as `GH_REFUSED`, so the error kind cannot
+tell an outage from a refusal. Thirty minutes covers that incident and most short
+outages, while a refusal that never clears still reaches the Operator in half an
+hour, with its reason.
+
+Supersedes, for failed forge calls only, the landed behaviour that a landing poll
+which raised past its retry budget ends the node KILLED (078-US3). A poller
+stopped by any other exception still stops visibly. Onboarding's forge reads at
+epic start (`temporal/a-transient-forge-blip-kills-an-entire-epic-dispatch`) are
+deferred.
