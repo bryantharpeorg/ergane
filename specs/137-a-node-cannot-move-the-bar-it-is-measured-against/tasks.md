@@ -41,11 +41,14 @@ already editing.
       `tests/test_diff_hygiene.py:207` —
       `test_the_refusal_names_the_rule_that_refused_each_path`. An implementation
       that refuses only `spec.md` must fail this.
-- [ ] T002 [US1] (spec US1-S2, FR-003, trap 2) **Both exempt classes, in the same
-      test function as T001 over the same fixture.** Add
-      `specs/<feature>/evidence/us1-report.txt` **and**
-      `specs/<feature>/attempt-report-us1.md` to the diff and assert neither is
-      refused nor recorded as a violation. Both are required: the first is
+- [ ] T002 [US1] (spec US1-S2, FR-003, trap 2) **All three exempt classes, in
+      the same test function as T001 over the same fixture.** Add
+      `specs/<feature>/evidence/us1-report.txt`,
+      `specs/<feature>/attempt-report-us1.md` **and**
+      `specs/<feature>/artifacts/us1-evidence.md` to the diff and assert none is
+      refused nor recorded as a violation. The third, `artifacts/`, is the
+      convention since 190 (sixty files, fifty-seven instructing tasks.md
+      files; plan § Refinement 2026-10-13). All three are required: the first is
       FR-003's `evidence/` class, the second is FR-003's attempt-report class,
       which sits beside `evidence/` rather than under it, so a rule that refuses
       the directory with an `evidence/` carve-out passes on the first path and
@@ -67,15 +70,15 @@ already editing.
 - [ ] T005 [P] [US1] (spec US1-S5, FR-006, traps 9 and 11) In
       `tests/test_interpreter.py`, run an epic whose graph has `specs_root`
       **inside** `target_repo` and assert the recorded `CheckOutputInput` names
-      `specs/<feature>`. The default graph will not do: `tests/test_interpreter.py:425`
-      — `make_graph` fills `specs_root` from `tests/test_interpreter.py:240` (the
-      relative `"specs"`) and `target_repo` from `tests/test_interpreter.py:241`
+      `specs/<feature>`. The default graph will not do: `tests/test_interpreter.py:436`
+      — `make_graph` fills `specs_root` from `tests/test_interpreter.py:251` (the
+      relative `"specs"`) and `target_repo` from `tests/test_interpreter.py:252`
       (an absolute path elsewhere), so the correct derivation yields nothing
       there. Pass the override — `make_graph` takes `**overrides` — and build the
       graph with `specs_root` under `TARGET_REPO`. The recorder already exists:
-      `tests/test_interpreter.py:1477` — `check_output` appends the whole input to
-      `script.output_requests`, and `tests/test_interpreter.py:4305`, inside
-      `tests/test_interpreter.py:4282` —
+      `tests/test_interpreter.py:1598` — `check_output` appends the whole input to
+      `script.output_requests`, and `tests/test_interpreter.py:4594`, inside
+      `tests/test_interpreter.py:4571` —
       `test_the_diff_the_judge_scores_is_read_by_an_activity`, is the assertion to
       copy. Handing the directory to the library seam by hand cannot satisfy this
       scenario; that is what it is for.
@@ -92,20 +95,20 @@ already editing.
 ### Implementation for this story
 
 - [ ] T007 [US1] (FR-006, trap 8) Add the repository-relative derivation beside
-      `factory/activities/verify_activities.py:208` — `spec_path`, as its sibling:
+      `factory/activities/verify_activities.py:241` — `spec_path`, as its sibling:
       `specs_root`, `target_repo` and `feature` in, the worktree-relative spec
       directory or nothing out, path arithmetic only.
       `Path(specs_root).relative_to(target_repo)` raising `ValueError` **is** the
       "the spec lives outside this repository" answer — return nothing there, and
       do not widen the `except` to swallow anything else.
 - [ ] T008 [US1] (FR-001, FR-002, FR-003, traps 2, 6 and 7) Add a pure function
-      beside `factory/verify/diffcheck.py:311` — `hygiene_violations` that returns
+      beside `factory/verify/diffcheck.py:312` — `hygiene_violations` that returns
       one entry per changed path that is `spec.md`, `plan.md` or `tasks.md`
       **directly inside** the dispatched spec directory; give the library
       `factory/verify/diffcheck.py:172` — `check_output` the new optional
       parameter that carries that directory, defaulting to nothing; and append the
       function's result to the list built at
-      `factory/verify/diffcheck.py:239` — `check_output`. Decide by path only —
+      `factory/verify/diffcheck.py:240` — `check_output`. Decide by path only —
       never by reading the file's content, so a checkbox tick and a rewritten
       SHALL clause are refused alike (trap 13). Every other path inside that
       directory is untouched — anything under `evidence/`, any
@@ -114,41 +117,43 @@ already editing.
       their own nodes' PRs (trap 2). Do **not** refuse the directory and carve
       `evidence/` back out: that rule passes T001 and fails T002 on the attempt
       report. Do **not** add a name to
-      `factory/verify/diffcheck.py:287` — `runtime_root_prefixes`, which would
+      `factory/verify/diffcheck.py:288` — `runtime_root_prefixes`, which would
       refuse every path under `specs/` in every repository, and do **not** touch
       `factory/verify/diffcheck.py:166` — `decide_passed`, which already refuses on
       a non-empty list. Amend the "Two shapes occur" paragraph in
-      `factory/verify/models.py:413` — `HygieneViolation` to enumerate the new rule
+      `factory/verify/models.py:551` — `HygieneViolation` to enumerate the new rule
       shape.
 - [ ] T009 [US1] (FR-005) Add the optional dispatched-spec-directory field to
-      `factory/activities/verify_activities.py:294` — `CheckOutputInput`,
+      `factory/activities/verify_activities.py:375` — `CheckOutputInput`,
       defaulting to nothing, and pass it through the activity at
-      `factory/activities/verify_activities.py:327` — `check_output` to T008's new
+      `factory/activities/verify_activities.py:412` — `check_output` to T008's new
       library parameter. The default is what makes every payload written before
       this story behave exactly as it did — copy the wording of the field already
       carrying that contract there.
 - [ ] T010 [US1] (FR-006, trap 8) Derive the directory from `request.graph` and
-      pass it at `factory/workgraph/workflow.py:2609` — `_verify`, the site that
+      pass it at `factory/workgraph/workflow.py:3571` — `_verify`, the site that
       already reads `prepared.path` on the next line. Without this line the
       refusal is a library parameter nobody sets, every test above still passes,
       and the defect is intact behind a landed story.
 - [ ] T011 [US1] (FR-004) Confirm by reading that
       `factory/verify/diffcheck.py:166` — `decide_passed`,
-      `factory/verify/diffcheck.py:311` — `hygiene_violations`,
-      `factory/verify/diffcheck.py:287` — `runtime_root_prefixes` and the diff
+      `factory/verify/diffcheck.py:312` — `hygiene_violations`,
+      `factory/verify/diffcheck.py:288` — `runtime_root_prefixes` and the diff
       size refusal are byte-unchanged. **If any of them needed an edit, the design
       is wrong**: the verdict already refuses on a non-empty violation list.
 
 ### Verification for this story
 
 - [ ] T012 [US1] Paste, as committed evidence, the output check's record for one
-      worktree in four states — the dispatched `spec.md` changed, the same bytes
-      written under `evidence/` instead, the same bytes written to
-      `attempt-report-us1.md` beside it, and another spec's `spec.md` changed —
-      showing `passed` and the recorded rule in each. The third state is the one
-      that separates this rule from the directory-minus-`evidence/` rule trap 2
-      refuses; do not omit it. Commit the file under this spec's own `evidence/`
-      directory, which FR-003 is what permits.
+      worktree in five states: the dispatched `spec.md` changed; the same bytes
+      written under `evidence/` instead; the same bytes written to
+      `attempt-report-us1.md` beside it; the same bytes written under
+      `artifacts/`; and another spec's `spec.md` changed. Show `passed` and the
+      recorded rule in each. The third and fourth states are the ones that
+      separate this rule from a carve-out rule (trap 2), so do not omit them.
+      Commit the file as
+      `specs/137-a-node-cannot-move-the-bar-it-is-measured-against/evidence/us1-output-check.md`,
+      which FR-003 is what permits.
 
 ## Phase 2: User Story 2 — Drift is measured against the bytes the node started from
 
@@ -161,11 +166,11 @@ already editing.
       committed before the worktree is attached — edit only the worktree's copy,
       compose a result whose `base_ref` is the repository's head, write an
       operator-side `spec.md` that still hashes to the dispatch snapshot, record
-      through `tests/test_verify_activities.py:448` — `record`, and assert
+      through `tests/test_verify_activities.py:450` — `record`, and assert
       `criteria_drift` is true and the stored row's `criteria_sha256` is still the
       snapshot's. Build the operator-side file from
-      `tests/test_verify_activities.py:465` — `write_criteria_source`. Do not copy
-      `tests/test_verify_activities.py:1236` —
+      `tests/test_verify_activities.py:467` — `write_criteria_source`. Do not copy
+      `tests/test_verify_activities.py:1238` —
       `test_a_spec_edited_under_the_node_is_flagged_as_drift`: despite its name it
       edits the operator-side file and passes today. A bare directory with a file
       in it is not a worktree and has no base ref to compare against.
@@ -184,29 +189,29 @@ already editing.
       base ref and deleted from the worktree, assert it is true; with the
       operator-side copy deleted, assert it is still true. Not `[P]`: it shares
       T013's fixture. A change that reuses
-      `factory/activities/verify_activities.py:630` — `_has_drifted`'s
+      `factory/activities/verify_activities.py:1322` — `_has_drifted`'s
       unreadable-is-drift rule for the worktree comparison passes the first half of
       the suite and fails here, and would flag every dispatch of a spec that is not
       committed to the landing branch.
 - [ ] T016 [P] [US2] (spec US2-S4, FR-009, trap 12) With a result that already
       carries drift and both copies matching their baselines, assert
       `criteria_drift` stays true, the way
-      `tests/test_verify_activities.py:1274` —
+      `tests/test_verify_activities.py:1276` —
       `test_drift_the_caller_already_detected_is_never_cleared` already does for
       the single-path case. In the same test, record a result whose `base_ref` is
-      the `factory/verify/models.py:798` sentinel and assert no worktree read is
+      the `factory/verify/models.py:937` sentinel and assert no worktree read is
       attempted — patch the git wrapper to raise if it is called.
 - [ ] T017 [US2] (spec US2-S5, FR-010, trap 9) In `tests/test_interpreter.py`,
       assert the `RecordVerificationInput` the workflow constructed carries the
       prepared worktree's path and the repository-relative spec directory T007
       derives. The existing fake at
-      `tests/test_interpreter.py:1513` — `record_verification` appends only
+      `tests/test_interpreter.py:1643` — `record_verification` appends only
       `request.result`, so add a **NEW** recorder list —
       `record_requests: list[RecordVerificationInput]`, declared beside
-      `tests/test_interpreter.py:971` and appended at
-      `tests/test_interpreter.py:1517` — and assert against that. Do **not** widen
+      `tests/test_interpreter.py:1011` and appended at
+      `tests/test_interpreter.py:1647` — and assert against that. Do **not** widen
       `script.records`: it is a `list[VerificationResult]` at
-      `tests/test_interpreter.py:974` and sixteen sites in the same module read
+      `tests/test_interpreter.py:1014` and sixteen sites in the same module read
       `r.node_id`, `r.attempt`, `r.verdict` and `r.criteria_sha256` off its
       members, so changing its element type breaks the suite. Asserting against
       `script.records` cannot satisfy this scenario, and calling the activity
@@ -219,34 +224,34 @@ already editing.
 ### Implementation for this story
 
 - [ ] T019 [US2] (FR-007, FR-008, traps 4 and 12) In
-      `factory/activities/verify_activities.py:602` — `_with_drift`, add the
+      `factory/activities/verify_activities.py:1294` — `_with_drift`, add the
       worktree comparison as its own function: the worktree copy is drift when it
       differs from the same repository-relative path at the result's `base_ref`,
       and is not drift when neither side carries the file. Compare blob identities
       rather than text — `git -C <worktree> rev-parse <base_ref>:<relpath>` against
       `git -C <worktree> hash-object -- <relpath>` — through
-      `factory/workgraph/worktree.py:1940` — `_git`, the way
-      `factory/activities/agent_activities.py:1103` — `_git_show` already reads a
+      `factory/workgraph/worktree.py:2092` — `_git`, the way
+      `factory/activities/agent_activities.py:1366` — `_git_show` already reads a
       blob from an activity. A `WorktreeError` from either read means "no bytes on
       that side"; when both sides report none, the answer is false, and it is never
       true because git failed. Attempt nothing when the worktree path, the derived
       directory or a real base ref is missing. Leave
-      `factory/activities/verify_activities.py:621` — `_has_drifted` and its
+      `factory/activities/verify_activities.py:1313` — `_has_drifted` and its
       unreadable-is-drift rule exactly as they are; that rule is right for the
       operator-side copy and wrong for this one. Preserve both contracts already
       in `_with_drift`'s docstring: drift the caller found is never cleared, and
       the row keeps the snapshot's hash.
 - [ ] T020 [US2] (FR-010) Add the optional worktree-path and spec-directory fields
-      to `factory/activities/verify_activities.py:467` — `RecordVerificationInput`,
+      to `factory/activities/verify_activities.py:1123` — `RecordVerificationInput`,
       defaulting to nothing so every older payload is unchanged, and fill them at
-      `factory/workgraph/workflow.py:2699` — `_verify` from the prepared
-      worktree's path (`factory/workgraph/worktree.py:264` — `PreparedWorktree`)
+      `factory/workgraph/workflow.py:3872` — `_verify` from the prepared
+      worktree's path (`factory/workgraph/worktree.py:337` — `PreparedWorktree`)
       and T007's derivation, read off `request.graph` in the same function. Reuse
       that helper; do not re-derive it here. Add **no** base-ref field: the pin is
       already on the composed result at
-      `factory/workgraph/workflow.py:2672` — `_verify`, and taking it from there is
+      `factory/workgraph/workflow.py:3831` — `_verify`, and taking it from there is
       what guarantees the drift read uses the same base the gates and the judge
-      were measured against (`factory/verify/models.py:942` —
+      were measured against (`factory/verify/models.py:1077` —
       `VerificationResult`).
 - [ ] T021 [US2] (FR-011, trap 10) Record in a code comment that this supersedes
       `specs/102-a-spec-that-cannot-be-satisfied-fails-validate/spec.md:215`
@@ -254,7 +259,7 @@ already editing.
       inputs only** — the hash function, the snapshot and the recorded value are
       untouched; what changed is which files are compared, and against what.
       Confirm by reading that `factory/verify/criteria.py:480` — `load_criteria`
-      and `factory/workgraph/workflow.py:1736` — `_run_node` needed no edit.
+      and `factory/workgraph/workflow.py:2440` — `_run_node` needed no edit.
 
 ### Verification for this story
 
@@ -265,8 +270,8 @@ already editing.
       sentinel — each showing `criteria_drift` and the row's `criteria_sha256`.
       The second is the one that separates this rule from the
       compare-against-the-snapshot rule trap 4 refuses; do not omit it. This
-      story's own evidence file lands under
-      `specs/137-a-node-cannot-move-the-bar-it-is-measured-against/evidence/`,
+      story's own evidence file lands as
+      `specs/137-a-node-cannot-move-the-bar-it-is-measured-against/evidence/us2-drift.md`,
       through the refusal US1 already merged; if it is refused, FR-003 was built
       wrong and that is the finding, not this task.
 
