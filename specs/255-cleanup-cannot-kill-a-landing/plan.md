@@ -7,10 +7,18 @@ Reviewed at `213149477bce943d333e852cec8f596dbe076682` on `ergane-buildout`
 recheck every anchor by symbol at the assignment base. The line numbers are
 hints.
 
-- `factory/workgraph/workflow.py:4850` — `_poll_landing` (US1: the MERGED branch; US2 reads the DEQUEUED_BY_HUMAN/STALLED branch)
+Re-anchored at `f5d9602d` after 247 landed (`_poll_landing` and `_remove_worktree`
+moved). 247 also changed `_stop_landing`: when a landing ended on a required
+check that failed to execute, it now prefixes the existing `terminal_reason`.
+It also added a KILLED exit for that case in `_poll_landing`'s rejection branch,
+which removes the worktree and then records KILLED. The US1 guard and the US2
+sweep both still apply. A removal failure on that new exit is the out-of-scope
+"other terminal paths" class.
+
+- `factory/workgraph/workflow.py:4855` — `_poll_landing` (US1: the MERGED branch; US2 reads the DEQUEUED_BY_HUMAN/STALLED branch)
 - `factory/workgraph/workflow.py:4784` — `_ride_landing` (US1: where the raise is caught)
 - `factory/workgraph/workflow.py:4817` — `_stop_landing` (US1: what writes KILLED)
-- `factory/workgraph/workflow.py:4967` — `_remove_worktree` (US1: packet collection, then the `remove_worktree` activity under `_GIT`)
+- `factory/workgraph/workflow.py:4998` — `_remove_worktree` (US1: packet collection, then the `remove_worktree` activity under `_GIT`)
 - `factory/workgraph/workflow.py:581` — `_failure_detail` (US1: the innermost cause, already used by `_stop_landing`)
 - `factory/workgraph/workflow.py:1207` — `run` (US2: the scheduler loop; the exit is the `if self._all_landings_terminal(): break` under `if not in_flight:`)
 - `factory/workgraph/workflow.py:2190` — `_lock_out_dependents` (US2)
