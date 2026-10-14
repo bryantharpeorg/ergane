@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 fixes:
 - landing/a-cancelled-required-check-is-not-a-failing-check-so-a-verified-node-waits-out-the-stall-timer-and-dies
 ---

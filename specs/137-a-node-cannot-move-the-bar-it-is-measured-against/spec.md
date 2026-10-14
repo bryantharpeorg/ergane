@@ -132,7 +132,7 @@ fixes:
 # of FR-007 said "either copy failing to hash to the dispatch snapshot is drift".
 # That is a false-positive machine, because the two copies are not two readings of
 # one file. The snapshot is hashed from the OPERATOR'S WORKING TREE
-# (`factory/workgraph/workflow.py:2440` — `_run_node` passes `graph.specs_root`,
+# (`factory/workgraph/workflow.py:2464` — `_run_node` passes `graph.specs_root`,
 # and `specs/126-a-killed-node-leaves-no-ref-to-collide-with/workgraph.json`
 # shows that is `/home/admin/code/ergane/specs`), while the node worktree is cut
 # from ORIGIN's landing head and pinned there for the node's whole life
@@ -208,7 +208,7 @@ The chain is six steps, and every control on it fails open:
    is built from `specs_root` (`factory/activities/verify_activities.py:241` —
    `spec_path`, called at `factory/activities/verify_activities.py:214` —
    `snapshot_criteria`), recorded at `factory/verify/criteria.py:480` —
-   `load_criteria`, carried into the row at `factory/workgraph/workflow.py:3872` —
+   `load_criteria`, carried into the row at `factory/workgraph/workflow.py:3896` —
    `_verify`, and re-hashed at `factory/activities/verify_activities.py:1309` —
    `_with_drift` through `factory/activities/verify_activities.py:1313` —
    `_has_drifted`. `specs_root` in a compiled graph is the operator's checkout —
@@ -224,8 +224,8 @@ The chain is six steps, and every control on it fails open:
    own dispatched directory; six of those are `tasks.md` checkbox ticks.
 
 **The node's own verdict was never the exposure.** Criteria are snapshotted once,
-before the first attempt (`factory/workgraph/workflow.py:2440` — `_run_node`), the
-row records the snapshot's hash (`factory/workgraph/workflow.py:3820` —
+before the first attempt (`factory/workgraph/workflow.py:2464` — `_run_node`), the
+row records the snapshot's hash (`factory/workgraph/workflow.py:3844` —
 `_verify`), and even the prompt is assembled from the operator-side copy
 (`factory/activities/agent_activities.py:1226` — `load_prompt_sources`). A node
 cannot lower its own bar for its own attempt. What it can do is **land** a lower

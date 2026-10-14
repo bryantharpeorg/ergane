@@ -14,8 +14,8 @@ numbers are hints.
 - `factory/verify/gates.py:1539` — `_run_gate_list_from_config` (the config path that calls `_run_watched`)
 - `factory/activities/verify_activities.py:269` — `_HeartbeatingExecutor` (beats once per gate, from the loop thread)
 - `factory/activities/verify_activities.py:300` — `run_gates` (the activity: `asyncio.to_thread`)
-- `factory/workgraph/workflow.py:3571` — `_verify` (schedules `run_gates` with `heartbeat_timeout = gate_timeout_s + _GATE_HEARTBEAT_GRACE_S`)
-- `factory/workgraph/workflow.py:2318` — `_reap_finished` (where a raised verification ends the node KILLED with `_failure_detail`)
+- `factory/workgraph/workflow.py:3595` — `_verify` (schedules `run_gates` with `heartbeat_timeout = gate_timeout_s + _GATE_HEARTBEAT_GRACE_S`)
+- `factory/workgraph/workflow.py:2342` — `_reap_finished` (where a raised verification ends the node KILLED with `_failure_detail`)
 - `tests/conftest.py:647` — `node_worktree`
 
 The host's bound is `DEFAULT_GATE_CONCURRENCY` (`factory/verify/gates.py:123`),

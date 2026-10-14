@@ -89,6 +89,12 @@ def _new_fixture(tmp_path: Path) -> Fixture:
         text=True,
         check=True,
     )
+    # Git 2.54 made `git maintenance` default to its geometric strategy, so any
+    # commit below can start a detached repack that packs and deletes loose
+    # objects while a control is about to unlink one (test_236). Keep the store
+    # exactly as the fixture's own commits write it.
+    _git(root, "config", "maintenance.auto", "false")
+    _git(root, "config", "gc.auto", "0")
     _run_local_git(root, "checkout", "HEAD", "--", ".")
     script_target = root / "scripts" / "ci_evidence" / "planning_only.py"
     script_target.parent.mkdir(parents=True, exist_ok=True)
