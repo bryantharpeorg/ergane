@@ -1,5 +1,12 @@
 ---
-state: ready
+state: landed
+# Attested landed 2026-10-13 by the 0.8 refinement session, on the Operator's
+# instruction. This spec's work never landed under its own name: its PR 509
+# stays parked. 172 integrated 509's authored commits as PR 512, and 173
+# integrated 512 and landed as US1 94406402cb33 (#514) on 2026-09-11, observed
+# on ergane-buildout by content. The counterexample, universal-claim and
+# advisory clauses are in factory/verify/judge.py's system prompt. Closing PR
+# 509 is the Operator's.
 ---
 
 # Feature Specification: a judge cannot waive a concrete counterexample
