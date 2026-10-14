@@ -459,8 +459,8 @@ def test_all_planning_controls_with_synthetic_future_landings(tmp_path):
     assert process.returncode == 0, process.stdout + process.stderr
     results = json.loads(report.read_text())
     assert results['closed'] and results['pytest_exit_status'] == 0
-    assert len(set(results['collected_nodeids'])) == 102
-    assert len(results['phases']) == 306
+    assert len(set(results['collected_nodeids'])) == 103
+    assert len(results['phases']) == 309
     assert all(row['outcome'] == 'passed' and row['wasxfail'] is None for row in results['phases'])
 
 

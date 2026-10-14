@@ -636,6 +636,34 @@ def test_candidate_only_attestation_does_not_create_a_base_landing(tmp_path: Pat
     _validate_landed_fingerprints(fixture.root, fixture.base, [NEW_TRIO], "specs")
 
 
+def test_fixture_objects_stay_loose_when_git_repacks_after_every_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The unreadable-object controls unlink a loose object file, so it must exist.
+
+    Git 2.54 made auto maintenance geometric, and on hosted runners its detached
+    repack raced those controls. Forcing a foreground repack after every commit
+    is the deterministic worst case of that race.
+    """
+    version = subprocess.run(["git", "--version"], capture_output=True, text=True, check=True)
+    if tuple(int(part) for part in re.findall(r"\d+", version.stdout)[:2]) < (2, 52):
+        pytest.skip("the geometric maintenance strategy arrived in Git 2.52")
+    forced = {
+        "maintenance.strategy": "geometric",
+        "maintenance.autoDetach": "false",
+        "maintenance.geometric-repack.auto": "-1",
+    }
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(forced)))
+    for index, (key, value) in enumerate(forced.items()):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", key)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
+    fixture = _new_fixture(tmp_path)
+    _make_mixed_base(fixture)
+    blob = _git(fixture.root, "rev-parse", f"{fixture.base}:specs/{MIXED_TRIO}/spec.md")
+    for name in (blob, fixture.base):
+        assert (fixture.root / ".git" / "objects" / name[:2] / name[2:]).is_file(), name
+
+
 @pytest.mark.parametrize("missing", ["base", "ancestor"])
 def test_unreadable_commit_history_is_not_an_empty_landing_set(tmp_path: Path, missing: str) -> None:
     fixture = _new_fixture(tmp_path)
