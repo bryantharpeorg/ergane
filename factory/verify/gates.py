@@ -141,6 +141,10 @@ SCRUBBED_ENV_ALLOWLIST: tuple[str, ...] = (
     "USER",
     "LOGNAME",
     "SHELL",
+    # Host capacity is a fact the repo's own command cannot know (D-070).
+    # execution_profiles.profile refuses names outside its reviewed closed set;
+    # this host declaration carries no credential.
+    "ERGANE_LOCAL_PROFILE",
 )
 
 #: Used when the parent has no usable `PATH`. Without one, every gate fails with
