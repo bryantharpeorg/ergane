@@ -1,7 +1,5 @@
 ---
 state: ready
-depends_on_landed:
-- 239-recovery-pilot-admission
 fixes:
 - verify/probe-mints-against-the-resolved-env-gateway-not-the-declared-one
 ---
@@ -10,7 +8,7 @@ fixes:
 
 ## Scope and authority
 
-Approved with the ten-fix pilot workload. This is additional maintenance, outside the selected47-story release. Manual pilot admission still requires239, frozen matching, finite controls and Full/Sol/Kimi. The roadmap and Bubblewrap235 stay deferred.
+Approved with the ten-fix pilot workload, and dispatched as ordinary 0.8 maintenance through the normal factory (D-069). Spec 239's pilot admission is deferred and is not a dependency of this fix.
 
 ## User Scenarios & Testing
 

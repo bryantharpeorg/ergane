@@ -9,7 +9,7 @@ Reviewed source: 3afee29924c66536a6a03882064b726ad2e0a1c6. Recheck the actual as
 - `factory/mergequeue/classify.py:55` — `classify`
 - `factory/mergequeue/rejection.py:53` — `rejection_cause`
 
-- `factory/workgraph/workflow.py:4750` — `_poll_landing` (actual integration/reuse boundary).
+- `factory/workgraph/workflow.py:4850` — `_poll_landing` (actual integration/reuse boundary).
 - `factory/mergequeue/gh.py:241` — `poll_pr` (actual integration/reuse boundary).
 
 ## US1 design
