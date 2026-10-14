@@ -216,3 +216,22 @@ live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_I
 The new nested-worktree bwrap scenario ran and passed; it was not skipped.
 The three existing regression files were unedited. No post-deployment floor
 reading is claimed by this evidence.
+
+## Unchanged declared handoff gate
+
+Tested implementation commit: `f5ee86cc69656e2538d66593543b0f285dfc22b5`.
+
+```bash
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+```
+
+Exit status: 0. Verbatim output from `.cache/259-us1/declared-gate.log`:
+
+```text
+parallel gate records: .cache/parallel-b8a9ad35718141bda3f6a3170478132f
+{"status": "PASS", "errors": []}
+```
+
+The exact output preflight before this gate passed at 26,139 bytes against
+the unchanged 98,304-byte limit. Full raw gate records remain under the
+ignored `.cache/` path printed above.
