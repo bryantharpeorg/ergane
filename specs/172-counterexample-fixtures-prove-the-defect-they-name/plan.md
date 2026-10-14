@@ -6,12 +6,12 @@ Refined 2026-09-11 against `ergane-buildout` at
 
 ## Current mechanism and reproduced failure
 
-- `factory/verify/judge.py:307` — `build_prompt` owns the fixed system-message
+- `factory/verify/judge.py:322` — `build_prompt` owns the fixed system-message
   boundary changed by PR 509.  Its new default-path, universal-claim and
   advisory-boundary clauses are valid and must be retained.
-- `factory/verify/judge.py:591` — `parse_verdict` remains the strict structured-verdict
+- `factory/verify/judge.py:632` — `parse_verdict` remains the strict structured-verdict
   boundary.  It is not the defect and must not infer failures from prose.
-- `tests/test_judge.py:195` — `unified_diff` is the current landed synthetic-diff
+- `tests/test_judge.py:200` — `unified_diff` is the current landed synthetic-diff
   helper.  PR 509 adds `COUNTEREXAMPLE_DIFF` and `UNIVERSAL_SAFETY_DIFF` nearby.
 - `specs/002-verification-gating/contracts/judge.md:25` — the fixed-prompt contract
   must continue to match the shipped system message and the actual 64 KiB bound.

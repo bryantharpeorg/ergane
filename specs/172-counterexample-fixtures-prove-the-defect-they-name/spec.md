@@ -1,5 +1,12 @@
 ---
-state: ready
+state: landed
+# Attested landed 2026-10-13 by the 0.8 refinement session, on the Operator's
+# instruction. This spec's PR 512 is closed. 173 integrated 512's authored
+# work, repaired its omission control, and landed as US1 94406402cb33 (#514)
+# on 2026-09-11, observed on ergane-buildout by content. The source-derived
+# COMPLETION_AFTER and SAFETY_AFTER fixtures and their negative controls are
+# in tests/test_judge.py. This is R3 of the 2026-09-15 stability plan, already
+# delivered.
 depends_on_landed:
   - 170-the-historical-ingest-default-is-a-real-path
 ---
