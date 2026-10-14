@@ -2050,6 +2050,25 @@ attempts"; it does not amend them. Ending the per-epic allowance requirement,
 and running subscription builders concurrently, still need a Principle XI
 amendment. Spec 252 keeps both as deferred.
 
+## D-076 · 0.8's scope is the stability plan plus 225; maintenance fixes ride along (decided)
+
+**Date**: 2026-10-13
+
+**Decision**: Ergane 0.8's scope is the stability plan's R1–R7 (D-069) and spec 225.
+Those are the stories the 0.8 release waits for. The maintenance fixes 241–245, 248
+and 249 are not 0.8 scope. They run as ordinary stories, and each ships in 0.8 only
+if it has landed on the landing branch by the time 0.8 is cut. None of them holds
+the release. Spec 252 (subscription launch friction) and any flaky-test fixes are
+treated the same way unless the Operator names one as scope.
+
+**Why**: D-069 freed 241–249 from the 239 gate after the 0.7 tag and said they are
+not part of 0.7, but it never placed them in 0.8. Keeping them out of 0.8's exit
+criteria keeps the release about stability, and still lets every fix that finishes
+in time ship.
+
+Amends D-069 by stating 0.8's scope. The stability plan's optional M1/M2 stories and
+D-069's deferred 233, 239 and 222 remain undecided.
+
 ## D-077 · The ladder is the budget for subscription builders, whatever the model (decided)
 
 **Date**: 2026-10-14
