@@ -79,7 +79,7 @@ def classify(
     # arrives in the factory's vocabulary, whichever forge observed it.
     if snapshot.in_conflict:
         return QueueOutcome.CONFLICT
-    if snapshot.failing_required_checks:
+    if snapshot.failing_required_checks or snapshot.required_check_failures:
         return QueueOutcome.CHECKS_FAILED
 
     # `auto_merge_requested` deliberately decides NOTHING here. A merge-queue

@@ -7,7 +7,9 @@ caused by a sibling landing first is the world moving, and charging a node for
 that exhausts a node that never had a defect — the failure 069 exists to fix.
 
 Pure, for the same reason `classify` is (constitution IV): `(outcome, two base
-shas)` in, a `RejectionCause` out. No filesystem, no `gh`, no clock. It reads no
+shas)` in. An additive typed outcome can also retain exact required execution
+conclusions; a legacy QueueOutcome preserves its original reading. A
+`RejectionCause` comes out. No filesystem, no `gh`, no clock. It reads no
 retry count and no message text, and it *cannot* — neither is a parameter
 (FR-005). That is deliberate:
 
@@ -47,11 +49,13 @@ absence of one.
 
 from __future__ import annotations
 
-from factory.mergequeue.models import QueueOutcome, RejectionCause
+from factory.mergequeue.models import (
+    QueueOutcome, RejectionCause, ObservedOutcome, _EXECUTION_CONCLUSIONS,
+)
 
 
 def rejection_cause(
-    outcome: QueueOutcome,
+    outcome: QueueOutcome | ObservedOutcome,
     *,
     enqueued_base: str | None,
     observed_base: str | None,
@@ -64,6 +68,18 @@ def rejection_cause(
     (`PrSnapshot.base_sha`). Compared by value, not by identity: both are shas
     that have crossed a payload boundary.
     """
+    # New observations carry execution evidence; legacy callers and historical
+    # outcomes still supply exactly the same queue outcome and two base shas.
+    if isinstance(outcome, ObservedOutcome):
+        observed = outcome
+        outcome = observed.outcome
+        if outcome in (QueueOutcome.CHECKS_FAILED, QueueOutcome.CONFLICT) and any(
+            failure.conclusion in _EXECUTION_CONCLUSIONS
+            for failure in observed.required_check_failures
+        ):
+            # A moved base cannot make a cancelled gate into a tested tree.
+            # Mixed assertion/conflict facts remain in the observed record.
+            return RejectionCause.CHECK_EXECUTION
     if outcome == QueueOutcome.CONFLICT:
         # The forge saw the target move under the proposal. No comparison is
         # needed and none would add anything — this *is* the base moving.

@@ -51,7 +51,7 @@ import tempfile
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol, Sequence
 
-from factory.mergequeue.models import CheckFailure, PrSnapshot
+from factory.mergequeue.models import CheckFailure, PrSnapshot, _EXECUTION_CONCLUSIONS
 from factory.verify.gates import scrubbed_env
 
 #: Failure taxonomy (plan.md § US1). A `GhError` carries one of these as `kind`.
@@ -70,6 +70,29 @@ _VIEW_FIELDS = (
     "state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,"
     "statusCheckRollup,baseRefOid"
 )
+
+# gh pr view's exported rollup omits isRequired. Ask the same forge for a fresh
+# complete observation only when an execution conclusion needs that fact. The
+# owner/repo placeholders resolve from this client's declared target clone.
+_REQUIRED_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      state isDraft mergedAt closedAt mergeStateStatus baseRefOid
+      autoMergeRequest { enabledAt }
+      mergeCommit { oid }
+      commits(last: 1) { nodes { commit {
+        statusCheckRollup { contexts(first: 100) {
+          nodes {
+            __typename
+            ... on CheckRun { name conclusion isRequired(pullRequestNumber: $number) }
+            ... on StatusContext { context state isRequired(pullRequestNumber: $number) }
+          }
+          pageInfo { hasNextPage }
+        } }
+      } } }
+    }
+  }
+}"""
 
 #: The `_VIEW_FIELDS` entries this factory knowingly sends ahead of the oldest
 #: `gh` still in the wild — the ones a sufficiently old binary will not declare.
@@ -241,7 +264,56 @@ class GhClient:
     def poll_pr(self, pr_number: int) -> PrSnapshot:
         """One `gh pr view` — the poll that becomes a classifier input."""
         payload = self._run_json("pr", "view", str(pr_number), "--json", _VIEW_FIELDS)
+        rollup = payload.get("statusCheckRollup") or []
+        # Terminal PR facts win without a second provider reading, just as
+        # they do in classify. Requiredness matters only to an open landing.
+        if payload.get("state") == "OPEN" and payload.get("mergedAt") is None and any(
+            isinstance(entry, dict) and entry.get("conclusion") in _EXECUTION_CONCLUSIONS
+            for entry in rollup
+        ):
+            payload = self._required_pr_observation(pr_number)
         return PrSnapshot.from_gh_json(payload, observed_at=_now_utc())
+
+    def _required_pr_observation(self, pr_number: int) -> dict[str, Any]:
+        """Read requiredness without trusting optional rollup entries or stale joins.
+
+        Partial, missing and provider-error results refuse; a clipped connection
+        cannot establish that every mandatory gate was observed. No new forge
+        abstraction, retry or acceptance policy is introduced here.
+        """
+        result = self._run_json(
+            "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+            "-F", f"number={pr_number}", "-f", f"query={_REQUIRED_PR_QUERY}",
+        )
+        if not isinstance(result, dict) or result.get("errors"):
+            raise GhError(GH_REFUSED, "required check observation: GraphQL error or invalid response")
+        try:
+            pr = result["data"]["repository"]["pullRequest"]
+        except (KeyError, TypeError):
+            raise GhError(GH_REFUSED, "required check observation: missing repository/PR reading")
+        if pr is None:
+            raise GhError(GH_NOT_FOUND, f"required check observation: PR {pr_number} not found")
+        try:
+            commits = pr["commits"]["nodes"]
+            if len(commits) != 1:
+                raise ValueError("missing head commit")
+            rollup = commits[0]["commit"]["statusCheckRollup"]
+            entries = []
+            if rollup is not None:
+                connection = rollup["contexts"]
+                if connection["pageInfo"]["hasNextPage"] is not False:
+                    raise ValueError("incomplete check connection")
+                entries = connection["nodes"]
+                if not isinstance(entries, list) or any(
+                    not isinstance(entry, dict) or type(entry.get("isRequired")) is not bool
+                    for entry in entries
+                ):
+                    raise ValueError("requiredness unavailable")
+            if not isinstance(pr.get("state"), str):
+                raise ValueError("missing PR state")
+        except (KeyError, TypeError, ValueError) as error:
+            raise GhError(GH_REFUSED, f"required check observation: {error}") from error
+        return {**pr, "statusCheckRollup": entries}
 
     def disable_auto_merge(self, pr_number: int) -> None:
         """Take the PR out of the queue — best-effort kill cleanup (FR-008)."""
