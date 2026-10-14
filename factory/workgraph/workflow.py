@@ -236,7 +236,7 @@ with workflow.unsafe.imports_passed_through():
         RejectionCause,
         TargetRepoProfile,
     )
-    from factory.mergequeue.rejection import observed_rejection_cause
+    from factory.mergequeue.rejection import rejection_cause
     from factory.notify.messages import render_history, render_landing_history
     from factory.usage.models import KeyLease, Termination, UsageSnapshot
     from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
@@ -4945,10 +4945,10 @@ class EpicWorkflow:
                 # would answer a question about a different moment.
                 record.landing = replace(
                     record.landing,
-                    rejection_cause=observed_rejection_cause(
-                        outcome,
+                    rejection_cause=rejection_cause(
+                        record.landing.outcomes[-1],
                         enqueued_base=record.landing.enqueued_base,
-                        snapshot=snapshot,
+                        observed_base=snapshot.base_sha,
                     ),
                 )
                 if record.landing.rejection_cause == RejectionCause.CHECK_EXECUTION:
