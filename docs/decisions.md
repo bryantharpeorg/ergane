@@ -2049,3 +2049,39 @@ This interprets D-061 and constitution Principle XI's "three producing
 attempts"; it does not amend them. Ending the per-epic allowance requirement,
 and running subscription builders concurrently, still need a Principle XI
 amendment. Spec 252 keeps both as deferred.
+
+## D-077 · The ladder is the budget for subscription builders, whatever the model (decided)
+
+**Date**: 2026-10-14
+
+**Decision**: Constitution Principle XI is amended (2.17.0). Codex/subscription
+becomes a standing builder route for the exact organization-owned private
+`bryantharpeorg/ergane`, through the worker-declared dedicated factory
+credential owner. Subscription-routed producing attempts are budgeted by the
+verification ladder's own dials (attempts, debugger cycles, launch retries)
+exactly as every other route is, whatever model and reasoning effort the
+persona registry declares. The constitution pins no model. A per-epic launch
+allowance remains available as an explicit opt-in cap, and it is never
+required.
+
+Unchanged:
+- deterministic gates, the independent gateway judge, native merge-group
+  checks and protected landing are all still required;
+- account usage stays unknown where unavailable;
+- the operator's interactive login is never reused;
+- no other target, scorer or trust permission expands;
+- D-057's PaperPelican non-landing cell, D-059's scoring exception and D-075
+  stand as written.
+
+Supersedes D-061's bounded three-attempt trial, its "no fourth subscription
+attempt" clause and its `gpt-5.6-sol`/`xhigh` pin.
+
+**Why**: The Operator's instruction on 2026-10-14 was: "the ladder is the
+budget regardless of what model it's pointed at". The subscription is now the
+normal builder route. Every ordinary epic needed a hand-armed allowance
+capped at three launches, a second budget overriding the ladder's own dials;
+235-US1 died of it on 2026-10-12. The pinned model had already drifted: the
+live registry runs `gpt-6.1-sol`. Spec 252's deferred US2, ordinary dispatch
+taking its owner from `ERGANE_CODEX_OWNER_PATH`, is no longer blocked.
+
+A pool of several dedicated owners, 252's US3, is not authorized here.
