@@ -47,6 +47,22 @@ Read this first. The design is unchanged. These facts are new:
    diff would be refused. That is the intended answer for any ordinary
    dispatch: the trio lands on the landing branch before dispatch.
 
+## Re-review 2026-10-14 (Operator, before dispatch)
+
+Re-reviewed at `fe68bfd3`. None of this spec's files changed between
+`b148a3f9` and `fe68bfd3`: `factory/verify/diffcheck.py`,
+`factory/verify/models.py`, `factory/activities/verify_activities.py`,
+`tests/test_diff_hygiene.py`, `tests/test_interpreter.py` and
+`tests/test_verify_activities.py`. The anchors were carried by `#855`.
+
+`factory/workgraph/workflow.py` did change, but only in landing code (247, 255),
+not in `_run_node`, `_verify` or the recording site. `259`'s builder wrote
+`specs/259-…/artifacts/us1-evidence.md`, which is exactly the third legitimate
+class this plan admits.
+
+Operator step 0, filing the residue row, still happens immediately before
+dispatch.
+
 ## What already exists, and where
 
 **The output check already has the diff's whole path list, and already knows how
