@@ -265,7 +265,9 @@ class GhClient:
         """One `gh pr view` — the poll that becomes a classifier input."""
         payload = self._run_json("pr", "view", str(pr_number), "--json", _VIEW_FIELDS)
         rollup = payload.get("statusCheckRollup") or []
-        if any(
+        # Terminal PR facts win without a second provider reading, just as
+        # they do in classify. Requiredness matters only to an open landing.
+        if payload.get("state") == "OPEN" and payload.get("mergedAt") is None and any(
             isinstance(entry, dict) and entry.get("conclusion") in _EXECUTION_CONCLUSIONS
             for entry in rollup
         ):

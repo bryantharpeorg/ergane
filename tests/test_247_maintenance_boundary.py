@@ -304,3 +304,16 @@ def test_required_observation_argv_is_accepted_by_installed_gh_offline():
     client, gh = forge(observation(check("TIMED_OUT")))
     client.poll_pr(7)
     assert _gh_would_refuse(list(gh.calls[1].args)) == ""
+
+
+@pytest.mark.parametrize("state,merged,expected", [
+    ("MERGED", "2026-10-14T10:00:00Z", QueueOutcome.MERGED),
+    ("CLOSED", None, QueueOutcome.DEQUEUED_BY_HUMAN),
+])
+def test_forge_terminal_pr_precedes_requiredness_read(state, merged, expected):
+    payload = observation(check("CANCELLED"))
+    payload.update(state=state, mergedAt=merged, closedAt=START)
+    client, gh = forge(payload, response={"errors": [{"message": "owned provider unavailable"}]})
+    snapshot = replace(client.poll_pr(7), observed_at=AT)
+    assert len(gh.calls) == 1  # terminal PR needs no additional provider reading
+    assert classify(snapshot, Landing("us1", "factory/owned/us1", enqueued_at=START), CONFIG, now=AT) == expected
