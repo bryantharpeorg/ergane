@@ -131,7 +131,7 @@ already editing.
       this story behave exactly as it did — copy the wording of the field already
       carrying that contract there.
 - [ ] T010 [US1] (FR-006, trap 8) Derive the directory from `request.graph` and
-      pass it at `factory/workgraph/workflow.py:3571` — `_verify`, the site that
+      pass it at `factory/workgraph/workflow.py:3595` — `_verify`, the site that
       already reads `prepared.path` on the next line. Without this line the
       refusal is a library parameter nobody sets, every test above still passes,
       and the defect is intact behind a landed story.
@@ -244,12 +244,12 @@ already editing.
 - [ ] T020 [US2] (FR-010) Add the optional worktree-path and spec-directory fields
       to `factory/activities/verify_activities.py:1123` — `RecordVerificationInput`,
       defaulting to nothing so every older payload is unchanged, and fill them at
-      `factory/workgraph/workflow.py:3872` — `_verify` from the prepared
+      `factory/workgraph/workflow.py:3896` — `_verify` from the prepared
       worktree's path (`factory/workgraph/worktree.py:337` — `PreparedWorktree`)
       and T007's derivation, read off `request.graph` in the same function. Reuse
       that helper; do not re-derive it here. Add **no** base-ref field: the pin is
       already on the composed result at
-      `factory/workgraph/workflow.py:3831` — `_verify`, and taking it from there is
+      `factory/workgraph/workflow.py:3855` — `_verify`, and taking it from there is
       what guarantees the drift read uses the same base the gates and the judge
       were measured against (`factory/verify/models.py:1077` —
       `VerificationResult`).
@@ -259,7 +259,7 @@ already editing.
       inputs only** — the hash function, the snapshot and the recorded value are
       untouched; what changed is which files are compared, and against what.
       Confirm by reading that `factory/verify/criteria.py:480` — `load_criteria`
-      and `factory/workgraph/workflow.py:2440` — `_run_node` needed no edit.
+      and `factory/workgraph/workflow.py:2464` — `_run_node` needed no edit.
 
 ### Verification for this story
 

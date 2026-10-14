@@ -7,21 +7,21 @@ Reviewed at `b148a3f93f8d82758e0d077a5fdf7ca8bfd92341` on `ergane-buildout`.
 edit `_poll_landing` before this spec dispatches, so recheck every anchor by
 symbol at the assignment base. The line numbers are hints.
 
-- `factory/workgraph/workflow.py:4850` — `_poll_landing` (US1: the `poll_landing` call is the only thing wrapped)
-- `factory/workgraph/workflow.py:4784` — `_ride_landing` (unchanged; it still catches everything that is not a failed forge call)
-- `factory/workgraph/workflow.py:4817` — `_stop_landing` (unchanged except by 255)
-- `factory/workgraph/workflow.py:4310` — `_page_the_operator` (the escalation child both stories page through)
-- `factory/workgraph/workflow.py:4380` — `_refuse_unoffered` (079-US1's re-ask rule)
-- `factory/workgraph/workflow.py:4559` — `_escalate_ref_conflict` (the model: a page raised from landing code, reason written at page time)
-- `factory/workgraph/workflow.py:5789` — `_apply_landing_resolution` (the ending semantics to reuse)
-- `factory/workgraph/workflow.py:4681` — `_land` (US2: the first landing's open and enqueue)
-- `factory/workgraph/workflow.py:4499` — `_open_landing` (US2)
-- `factory/workgraph/workflow.py:5579` — `_reenqueue` (US2: the requeue path's open and enqueue)
-- `factory/workgraph/workflow.py:2363` — `_kill_landings` (trap 7)
-- `factory/workgraph/workflow.py:1143` — `epic_status` (FR-002: where `NodeStatus` is built)
+- `factory/workgraph/workflow.py:4890` — `_poll_landing` (US1: the `poll_landing` call is the only thing wrapped)
+- `factory/workgraph/workflow.py:4808` — `_ride_landing` (unchanged; it still catches everything that is not a failed forge call)
+- `factory/workgraph/workflow.py:4841` — `_stop_landing` (unchanged except by 255)
+- `factory/workgraph/workflow.py:4334` — `_page_the_operator` (the escalation child both stories page through)
+- `factory/workgraph/workflow.py:4404` — `_refuse_unoffered` (079-US1's re-ask rule)
+- `factory/workgraph/workflow.py:4583` — `_escalate_ref_conflict` (the model: a page raised from landing code, reason written at page time)
+- `factory/workgraph/workflow.py:5867` — `_apply_landing_resolution` (the ending semantics to reuse)
+- `factory/workgraph/workflow.py:4705` — `_land` (US2: the first landing's open and enqueue)
+- `factory/workgraph/workflow.py:4523` — `_open_landing` (US2)
+- `factory/workgraph/workflow.py:5657` — `_reenqueue` (US2: the requeue path's open and enqueue)
+- `factory/workgraph/workflow.py:2387` — `_kill_landings` (trap 7)
+- `factory/workgraph/workflow.py:1148` — `epic_status` (FR-002: where `NodeStatus` is built)
 - `factory/workgraph/workflow.py:581` — `_failure_detail`
-- `factory/mergequeue/models.py:399` — `LandingConfig`
-- `factory/mergequeue/models.py:186` — `PrSnapshot` (its merged state; trap 14 on `auto_merge_requested`)
+- `factory/mergequeue/models.py:422` — `LandingConfig`
+- `factory/mergequeue/models.py:207` — `PrSnapshot` (its merged state; trap 14 on `auto_merge_requested`)
 - `factory/workgraph/models.py:366` — `NodeRecord`
 - `factory/cli/landing.py:117` — `add_landing_dial_flags`
 - `factory/cli/landing.py:81` — `_dial`
@@ -29,7 +29,7 @@ symbol at the assignment base. The line numbers are hints.
 - `factory/activities/merge_activities.py:425` — `open_landing_pr` (idempotent through `find_proposal`; unchanged)
 - `factory/activities/merge_activities.py:515` — `enqueue_landing` (maps every `ForgeError` to `rejected`; unchanged)
 - `factory/activities/merge_activities.py:535` — `poll_landing` (unchanged)
-- `factory/mergequeue/gh.py:527` — `_classify` (unchanged; trap 5)
+- `factory/mergequeue/gh.py:599` — `_classify` (unchanged; trap 5)
 - `factory/verify/ladder.py:116` — `offered_choices`
 - `tests/test_landing_poller_failure_is_visible.py:139` — `PollingWorld`
 - `tests/test_interpreter.py:890` — `ScriptedWorld`
