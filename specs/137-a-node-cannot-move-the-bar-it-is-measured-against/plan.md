@@ -82,15 +82,15 @@ attempt is shown it verbatim. It also enumerates the shapes — "Two shapes occu
 The field it lands on is `factory/verify/models.py:692` — `OutputCheck`.
 
 **The workflow's two construction sites, and both are inside one function.**
-`factory/workgraph/workflow.py:3571` — `_verify` builds the output check's input
-at `factory/workgraph/workflow.py:3571` — `_verify` and the recording input at
-`factory/workgraph/workflow.py:3872` — `_verify`. It already holds every half of
+`factory/workgraph/workflow.py:3595` — `_verify` builds the output check's input
+at `factory/workgraph/workflow.py:3595` — `_verify` and the recording input at
+`factory/workgraph/workflow.py:3896` — `_verify`. It already holds every half of
 both derivations: `request.graph` (used at
-`factory/workgraph/workflow.py:3812` — `_verify`), `prepared.path` (used at
-`factory/workgraph/workflow.py:3571` — `_verify`) and `prepared.base_ref`, which
+`factory/workgraph/workflow.py:3836` — `_verify`), `prepared.path` (used at
+`factory/workgraph/workflow.py:3595` — `_verify`) and `prepared.base_ref`, which
 it already passes twice — into the output check at
-`factory/workgraph/workflow.py:3571` — `_verify` and onto the composed result at
-`factory/workgraph/workflow.py:3831` — `_verify`. The dataclasses are
+`factory/workgraph/workflow.py:3595` — `_verify` and onto the composed result at
+`factory/workgraph/workflow.py:3855` — `_verify`. The dataclasses are
 `factory/activities/verify_activities.py:375` — `CheckOutputInput` and
 `factory/activities/verify_activities.py:1123` — `RecordVerificationInput`, both
 imported into workflow code under `workflow.unsafe.imports_passed_through()` at
@@ -109,7 +109,7 @@ its sibling: repository-relative directory in, no I/O.
 
 **The two spec copies are two different revisions, and nothing keeps them in
 step.** The dispatch snapshot is hashed from the operator's checkout:
-`factory/workgraph/workflow.py:2440` — `_run_node` passes `graph.specs_root`, and
+`factory/workgraph/workflow.py:2464` — `_run_node` passes `graph.specs_root`, and
 the compiled artifact
 `specs/126-a-killed-node-leaves-no-ref-to-collide-with/workgraph.json` carries
 `"specs_root": "/home/admin/code/ergane/specs"` beside
@@ -142,7 +142,7 @@ exit — which is why "the file is not at the base ref" and "git is broken" arri
 as the same exception and FR-008 has to say what each means.
 
 **The drift path, end to end.** `factory/verify/criteria.py:480` —
-`load_criteria` records `source_path`; `factory/workgraph/workflow.py:3872` —
+`load_criteria` records `source_path`; `factory/workgraph/workflow.py:3896` —
 `_verify` hands it to the activity; `factory/activities/verify_activities.py:1199`
 — `record_verification` calls `factory/activities/verify_activities.py:1294` —
 `_with_drift`, which delegates at `factory/activities/verify_activities.py:1309` —
@@ -269,7 +269,7 @@ the two agree at the start. The conclusion below still holds: the operator's
 copy can move after dispatch, and only the base ref says what *this node*
 changed.) This is the trap that refuted the first
 draft of US2, and it is the one to read twice. The snapshot is hashed from the
-operator's working tree — `factory/workgraph/workflow.py:2440` — `_run_node`
+operator's working tree — `factory/workgraph/workflow.py:2464` — `_run_node`
 passes `graph.specs_root`, which
 `specs/126-a-killed-node-leaves-no-ref-to-collide-with/workgraph.json` shows is
 `/home/admin/code/ergane/specs`. The worktree copy comes from origin's landing
@@ -293,8 +293,8 @@ an activity. FR-007.
 
 **Trap 5 — A node cannot lower its own bar for its own verdict, so write the
 criteria to the landing.** Criteria are snapshotted once before the first attempt
-at `factory/workgraph/workflow.py:2440` — `_run_node`; the row records
-`criteria.source_sha256` at `factory/workgraph/workflow.py:3820` — `_verify`; the
+at `factory/workgraph/workflow.py:2464` — `_run_node`; the row records
+`criteria.source_sha256` at `factory/workgraph/workflow.py:3844` — `_verify`; the
 prompt is assembled from the operator-side copy at
 `factory/activities/agent_activities.py:1226` — `load_prompt_sources`. A scenario
 of the shape "the node edits its spec and the judge still fails it" is therefore
@@ -330,15 +330,15 @@ diff. FR-002.
 arithmetic and its failure is an answer, not an error.** Principle IV
 (`.specify/memory/constitution.md:42`): workflow code makes pure decisions, side
 effects live in activities. Both construction sites are inside
-`factory/workgraph/workflow.py:3571` — `_verify`, which already reaches
-`request.graph` (`factory/workgraph/workflow.py:3812` — `_verify`) and therefore
+`factory/workgraph/workflow.py:3595` — `_verify`, which already reaches
+`request.graph` (`factory/workgraph/workflow.py:3836` — `_verify`) and therefore
 `graph.specs_root`, `graph.feature` and `graph.target_repo`, plus `prepared.path`
 for US2. `Path(specs_root).relative_to(target_repo) / feature` is the whole
 derivation, and `relative_to` raising `ValueError` is the "the spec lives outside
 this repository" answer — return nothing and let FR-005 hold. The wrong moves are
 calling `Path.exists()` or shelling git from workflow code, and swallowing the
 `ValueError` into a bare `except` that hides a genuinely malformed graph. Note
-that the snapshot site at `factory/workgraph/workflow.py:2440` — `_run_node` is
+that the snapshot site at `factory/workgraph/workflow.py:2464` — `_run_node` is
 **not** where this belongs: it runs once per node, before the first attempt, and
 the input you are filling is built per attempt in `_verify`. The git read US2
 needs is not an exception to this rule: it happens inside

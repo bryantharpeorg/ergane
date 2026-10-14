@@ -13,9 +13,9 @@ the assignment base. The line numbers are hints.
 - `factory/workgraph/models.py:498` — `AttemptContext` (closed field set; one field is added)
 - `factory/workgraph/models.py:366` — `NodeRecord` (`launch_ordinal`, `ladder_ordinal` already live here)
 - `factory/workgraph/prompt.py:146` — `OperatorAnswer` (question and answer text, no id)
-- `factory/workgraph/workflow.py:2419` — `_run_node` (the attempt loop; trap 1)
-- `factory/workgraph/workflow.py:740` — `NodeStatus`
-- `factory/workgraph/workflow.py:1143` — `epic_status`
+- `factory/workgraph/workflow.py:2443` — `_run_node` (the attempt loop; trap 1)
+- `factory/workgraph/workflow.py:745` — `NodeStatus`
+- `factory/workgraph/workflow.py:1148` — `epic_status`
 - `factory/cli/nouns/build.py:522` — `render_status`
 - `tests/test_builder_launch_allowance.py:82` — `test_delivery_retries_questions_and_recovery_spend_the_same_cap` (preserved unedited; trap 4)
 

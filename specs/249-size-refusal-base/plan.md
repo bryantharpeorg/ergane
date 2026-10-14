@@ -11,7 +11,7 @@ Reviewed accepted source: 94399cb530d11c7486cecb1fe1d661687193e39e (US3 runtime 
 - `factory/verify/store.py:1244` — `_size_refusal_from_dict`
 
 - `factory/workgraph/worktree.py:1577` — `diff`
-- `factory/cli/nouns/build.py:1620` — `attempts_command`
+- `factory/cli/nouns/build.py:1631` — `attempts_command`
 
 ## US1 design
 
