@@ -164,3 +164,71 @@ tests/test_us5_gates.py::test_a_gate_can_launch_the_agent_runner_inside_the_boun
 
 The required nested-worktree bwrap scenario ran and passed. The complete log is
 in ignored `.cache/259-us1/development-attempt-3.log`.
+
+### Exact preflight and unchanged declared gates
+
+The pinned `ergane check output . --base-ref f37725cf81a15a83b44e50cb3384914103008354 --write-scope worktree --diff-size-limit 98304`
+ran with the worktree's existing `.venv/bin` on `PATH`, before the full gate:
+
+```text
+output: PASS
+has_diff: yes
+patch_bytes: 18990
+limit_bytes: 98304
+```
+
+Ran `run_gates(Path.cwd())` with the committed manifest and no overrides.
+Verbatim gate result:
+
+```text
+test: FAIL exit=1
+command: uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-39f8725dc36d4f08a604a5bae7f85208
+{"status": "FAIL", "errors": ["worker 0: failed: ['exit-1', 'call-failed:tests/test_distribution_install.py::test_clean_install_version_reports_built_version', 'call-failed:tests/test_distribution_install.py::test_clean_install_registry_resolves_inside_package', 'call-failed:tests/test_distribution_install.py::test_clean_home_skill_status_reports_installed_release', 'call-failed:tests/test_distribution_install.py::test_installs_alongside_unrelated_ergane_distribution']", "worker 1: failed: ['exit-1', 'call-failed:tests/test_198_us3_refinement_delivery.py::test_source_wheels_sdist_rebuild_and_installer_preserve_refine_spec']"]}
+```
+
+Verbatim summaries from the four workers, in worker-index order:
+
+```text
+4 failed, 2621 passed, 11 skipped, 7 warnings in 836.35s (0:13:56)
+1 failed, 3357 passed, 25 skipped, 14 warnings in 953.59s (0:15:53)
+2846 passed, 8 skipped, 25 warnings in 843.21s (0:14:03)
+274 passed, 12 skipped in 76.48s (0:01:16)
+```
+
+All seven new profile cases also passed in the full gate's worker-1 call events.
+The five failures above each occur when an existing test invokes
+`sys.executable -m venv`. A diagnostic rerun of the refinement-delivery test
+through the unchanged `BwrapGateExecutor` reproduced the failure at
+`tests/test_198_us3_refinement_delivery.py:302`.
+
+Interpreter inspection returned:
+
+```text
+base executable: /usr/bin/python3.14
+base prefix: /usr
+ensurepip available: False
+```
+
+A separate real bwrap diagnostic created its own temporary directory and
+invoked that interpreter's `-m venv`. Verbatim output excerpt:
+
+```text
+exit=1
+The virtual environment was not created successfully because ensurepip is not
+available.  On Debian/Ubuntu systems, you need to install the python3-venv
+package using the following command.
+
+    apt install python3.14-venv
+
+You may need to use sudo with that command.  After installing the python3-venv
+package, recreate your virtual environment.
+```
+
+The namespace blocker is resolved; complete verification is now blocked by the
+runner's missing venv support. Provisioning a system package would write outside
+this node's worktree. No package, manifest, executor, skip guard or existing test
+was changed. `ATTEMPT_ARCHIVE` is not an available directory, so no ferry question
+was written. Full gate and diagnostic logs remain in ignored `.cache/259-us1/`
+and the parallel record directory above. No full-suite PASS or worker deployment
+reading is claimed.
