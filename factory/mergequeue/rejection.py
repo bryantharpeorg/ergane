@@ -47,7 +47,9 @@ absence of one.
 
 from __future__ import annotations
 
-from factory.mergequeue.models import QueueOutcome, RejectionCause
+from factory.mergequeue.models import (
+    QueueOutcome, RejectionCause, PrSnapshot, _EXECUTION_CONCLUSIONS,
+)
 
 
 def rejection_cause(
@@ -73,6 +75,22 @@ def rejection_cause(
     ):
         return RejectionCause.BASE_MOVED
     return RejectionCause.NODE_CODE
+
+
+def observed_rejection_cause(
+    outcome: QueueOutcome, *, enqueued_base: str | None, snapshot: PrSnapshot,
+) -> RejectionCause:
+    """New typed execution facts precede the unchanged legacy base classifier."""
+    # A moved base cannot make a cancelled gate into a tested tree. Preserve
+    # mixed assertions/conflict as evidence, but do not retry code or rebase
+    # automatically when required execution itself failed.
+    if outcome in (QueueOutcome.CHECKS_FAILED, QueueOutcome.CONFLICT) and any(
+        failure.conclusion in _EXECUTION_CONCLUSIONS for failure in snapshot.required_check_failures
+    ):
+        return RejectionCause.CHECK_EXECUTION
+    return rejection_cause(
+        outcome, enqueued_base=enqueued_base, observed_base=snapshot.base_sha,
+    )
 
 
 def base_moved(enqueued_base: str | None, observed_base: str | None) -> bool:

@@ -651,6 +651,8 @@ MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
     "factory.escalation.workflow.OpenEscalation": (
         "escalation_id", "epic_id", "node_id", "question", "expires_at"
     ),
+    # 247: newly emitted nested evidence requires both exact forge facts.
+    "factory.mergequeue.models.RequiredCheckFailure": ("name", "conclusion",),
     "factory.mergequeue.models.CheckFailure": ("name", "url", "log_tail", "note",),
     "factory.mergequeue.models.Finding": ("check", "passed", "detail",),
     "factory.mergequeue.models.ObservedOutcome": ("at", "outcome",),
@@ -874,3 +876,56 @@ def test_the_allowlist_names_only_fields_that_are_still_on_the_boundary() -> Non
         if field not in {f.name for f in dataclasses.fields(on_the_boundary[name])}
     )
     assert not phantoms, f"MUST_BE_PRESENT names fields that do not exist: {phantoms}"
+
+
+# 247: the real converter, including nested landing and query records.
+@pytest.mark.parametrize("conclusion", ["CANCELLED", "TIMED_OUT", "FAILURE"])
+def test_required_check_evidence_roundtrips_and_old_payloads_default(conclusion):
+    from factory.mergequeue.models import (
+        Landing, LandingState, ObservedOutcome, PrSnapshot, QueueOutcome,
+        RejectionCause, RequiredCheckFailure,
+    )
+    from factory.workgraph.workflow import NodeStatus
+    from factory.workgraph.models import NodeState
+
+    failure = RequiredCheckFailure("test", conclusion)
+    current = PrSnapshot(
+        state="OPEN", is_draft=False, auto_merge_requested=False,
+        merge_state_status="DIRTY", merged_at=None, closed_at=None,
+        failing_required_checks=("test",), observed_at="2026-10-14T10:00:01Z",
+        base_sha="observed-base", required_check_failures=(failure,),
+    )
+    new = decode_as(payload_of(current), PrSnapshot)
+    assert new == current and new.required_check_failures == (failure,)
+    assert isinstance(new.required_check_failures[0], RequiredCheckFailure)
+    old = decode_as(payload_missing(current, "required_check_failures"), PrSnapshot)
+    assert old.required_check_failures == ()
+    assert old.failing_required_checks == ("test",) and old.in_conflict
+    assert old.base_sha == "observed-base"
+
+    observed = ObservedOutcome(
+        "2026-10-14T10:00:01Z", QueueOutcome.CHECKS_FAILED, ("test",),
+        required_check_failures=(failure,), in_conflict=True, base_sha="observed-base",
+    )
+    assert decode_as(payload_of(observed), ObservedOutcome) == observed
+    legacy = decode_as(payload_missing(observed, "required_check_failures", "in_conflict", "base_sha"), ObservedOutcome)
+    assert legacy == ObservedOutcome(observed.at, QueueOutcome.CHECKS_FAILED, ("test",))
+    landing = Landing(
+        "us1", "factory/owned/us1", outcomes=(observed,), state=LandingState.KILLED,
+        rejection_cause=RejectionCause.CHECK_EXECUTION,
+    )
+    assert decode_as(payload_of(landing), Landing) == landing
+    older_landing = decode_as(payload_missing(landing, "rejection_cause"), Landing)
+    assert older_landing.rejection_cause is None and older_landing.node_id == "us1"
+    status = NodeStatus(
+        branch="factory/owned/us1", state=NodeState.KILLED, attempt=1, landing_history=(observed,), rejection_cause=RejectionCause.CHECK_EXECUTION,
+    )
+    assert decode_as(payload_of(status), NodeStatus) == status
+
+
+@pytest.mark.parametrize("cause", ["BASE_MOVED", "NODE_CODE", "CHECK_EXECUTION"])
+def test_all_rejection_causes_decode_as_typed_enums(cause):
+    from factory.mergequeue.models import Landing, RejectionCause
+    landing = Landing("us1", "factory/owned/us1", rejection_cause=RejectionCause(cause))
+    restored = decode_as(payload_of(landing), Landing)
+    assert restored.rejection_cause is RejectionCause(cause)

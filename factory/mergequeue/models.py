@@ -39,6 +39,21 @@ from typing import Any, Mapping
 #: in the classifier, which is the whole of FR-010.
 _LEGACY_CONFLICT = "DIRTY"
 
+# These conclusions did not execute the mandatory gate successfully. FAILURE
+# stays separate: a real assertion failure still belongs to ordinary recovery.
+_EXECUTION_CONCLUSIONS = frozenset({
+    "CANCELLED", "TIMED_OUT", "SKIPPED", "NEUTRAL", "ACTION_REQUIRED",
+    "STARTUP_FAILURE", "STALE",
+})
+
+
+@dataclass(frozen=True)
+class RequiredCheckFailure:
+    """The forge's exact required context and terminal non-success conclusion."""
+
+    name: str
+    conclusion: str
+
 
 # US2: one failing check's evidence as the recovery prompt and escalation page
 # receive it. Lives here rather than in gh.py so the model's own dataclasses can
@@ -80,10 +95,10 @@ class QueueOutcome(StrEnum):
 class RejectionCause(StrEnum):
     """Why a landing was rejected — the fact the recovery routing turns on (069-US1).
 
-    Two members, because there are only two answers that change what the node
-    owes: either the world moved under a tree that was never wrong, or the tree
-    itself is what the queue refused. `factory.mergequeue.rejection` decides
-    which from structural facts; nothing here reads a forge's wording or a retry
+    The world can move under a tree, the tree can fail assertions, or a
+    required gate can fail to execute. CHECK_EXECUTION is terminal and grants
+    neither code recovery nor an unchanged requeue. The rejection classifier
+    decides which from structural facts; nothing here reads a forge's wording or a retry
     count (FR-005).
 
     `BASE_MOVED` is what a rebase answers, and it is charged to neither budget.
@@ -93,6 +108,7 @@ class RejectionCause(StrEnum):
 
     BASE_MOVED = "BASE_MOVED"
     NODE_CODE = "NODE_CODE"
+    CHECK_EXECUTION = "CHECK_EXECUTION"
 
 
 class LandingState(StrEnum):
@@ -128,6 +144,11 @@ class ObservedOutcome:
     at: str
     outcome: QueueOutcome
     failing_checks: tuple[str, ...] = ()
+    #: 247: additive evidence; absent on historical activity results.
+    required_check_failures: tuple[RequiredCheckFailure, ...] = ()
+    #: Keep conflict/base facts alongside a mixed execution/assertion failure.
+    in_conflict: bool = False
+    base_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -217,6 +238,9 @@ class PrSnapshot:
     base_sha: str | None = None
     #: The forge-authored landing revision, available once state is MERGED.
     merge_commit_sha: str | None = None
+    #: 247: only newly observed, confirmed required execution failures change
+    #: the landing command path. Old snapshots default to their prior behavior.
+    required_check_failures: tuple[RequiredCheckFailure, ...] = ()
 
     def __post_init__(self) -> None:
         """Carry a pre-049 history's conflict across, once, at the boundary.
@@ -244,10 +268,8 @@ class PrSnapshot:
         invented — a PR with no `mergedAt` simply has `merged_at=None`.
         """
         auto_merge = payload.get("autoMergeRequest")
-        failing = tuple(
-            name
-            for name in _failing_check_names(payload.get("statusCheckRollup") or [])
-        )
+        failures = _required_check_failures(payload.get("statusCheckRollup") or [])
+        failing = tuple(failure.name for failure in failures)
         return cls(
             state=str(payload.get("state") or ""),
             is_draft=bool(payload.get("isDraft")),
@@ -257,6 +279,7 @@ class PrSnapshot:
             closed_at=_nullable_str(payload.get("closedAt")),
             failing_required_checks=failing,
             observed_at=observed_at,
+            required_check_failures=failures,
             # 069-US1: `baseRefOid` is GitHub's spelling of "the head this PR is
             # offered against, right now". Read here rather than derived, because
             # the whole point is to compare the base the queue is testing with the
@@ -430,23 +453,32 @@ def _nullable_str(value: Any) -> str | None:
 
 
 def _failing_check_names(rollup: list[Any]) -> list[str]:
-    """Names of rollup entries whose outcome is a failure, whatever their shape.
+    """Required failures by name, with legacy FAILURE behavior retained."""
+    return [failure.name for failure in _required_check_failures(rollup)]
 
-    `gh pr view --json statusCheckRollup` returns a heterogeneous list: `CheckRun`
-    entries carry a `conclusion` (and `name`); legacy `StatusCheckRollup` entries
-    carry a `state` (and `context`). A run that is still in progress is not a
-    failure, and an entry with no failing signal is not named.
+
+def _required_check_failures(rollup: list[Any]) -> tuple[RequiredCheckFailure, ...]:
+    """Keep exact terminal conclusions without inventing requiredness.
+
+    Historical rollups had no isRequired field: their ordinary FAILURE reading
+    is unchanged. New execution conclusions require the forge's explicit True;
+    optional entries cannot kill a landing. Missing/pending/success is no failure.
     """
-    names: list[str] = []
+    failures: list[RequiredCheckFailure] = []
     for entry in rollup:
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or entry.get("isRequired") is False:
             continue
         typename = entry.get("__typename")
         if typename == "CheckRun":
-            if entry.get("conclusion") == "FAILURE":
-                names.append(str(entry.get("name") or ""))
+            name, conclusion = entry.get("name"), entry.get("conclusion")
         elif typename in ("StatusCheckRollup", "StatusContext"):
-            if entry.get("state") == "FAILURE":
-                names.append(str(entry.get("context") or ""))
-    # A run whose name came back empty carries nothing the classifier can quote.
-    return [name for name in names if name]
+            name, conclusion = entry.get("context"), entry.get("state")
+        else:
+            continue
+        if not name:
+            continue
+        if conclusion == "FAILURE" or (
+            entry.get("isRequired") is True and conclusion in _EXECUTION_CONCLUSIONS
+        ):
+            failures.append(RequiredCheckFailure(str(name), str(conclusion)))
+    return tuple(failures)

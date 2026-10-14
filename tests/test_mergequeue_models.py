@@ -402,3 +402,29 @@ def test_landing_config_round_trips_as_json() -> None:
     )
 
     assert _reconstruct(LandingConfig, config) == config
+
+
+# 247 keeps the closed queue vocabulary while retaining execution evidence.
+def test_legacy_rollup_does_not_invent_execution_requiredness() -> None:
+    snapshot = PrSnapshot.from_gh_json({
+        "state": "OPEN", "statusCheckRollup": [
+            {"__typename": "CheckRun", "name": "test", "conclusion": "CANCELLED"},
+            {"__typename": "StatusContext", "context": "legacy-test", "state": "FAILURE"},
+        ],
+    }, observed_at="2026-10-14T10:00:01Z")
+    assert snapshot.failing_required_checks == ("legacy-test",)
+    assert [(f.name, f.conclusion) for f in snapshot.required_check_failures] == [("legacy-test", "FAILURE")]
+
+
+def test_required_execution_evidence_is_frozen_and_roundtrips() -> None:
+    from factory.mergequeue.models import RequiredCheckFailure
+    failure = RequiredCheckFailure("test", "TIMED_OUT")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        failure.conclusion = "SUCCESS"
+    observed = ObservedOutcome(
+        "2026-10-14T10:00:01Z", QueueOutcome.CHECKS_FAILED, ("test",),
+        required_check_failures=(failure,),
+    )
+    rebuilt = _reconstruct(ObservedOutcome, observed)
+    assert rebuilt == observed
+    assert isinstance(rebuilt.required_check_failures[0], RequiredCheckFailure)

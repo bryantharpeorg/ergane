@@ -236,7 +236,7 @@ with workflow.unsafe.imports_passed_through():
         RejectionCause,
         TargetRepoProfile,
     )
-    from factory.mergequeue.rejection import rejection_cause
+    from factory.mergequeue.rejection import observed_rejection_cause
     from factory.notify.messages import render_history, render_landing_history
     from factory.usage.models import KeyLease, Termination, UsageSnapshot
     from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
@@ -4835,8 +4835,13 @@ class EpicWorkflow:
         """
         landing = record.landing
         pr = "?" if landing is None or landing.pr_number is None else landing.pr_number
+        stopped = f"landing poll stopped for PR #{pr}: {_failure_detail(exc)}"
         record.terminal_reason = (
-            f"landing poll stopped for PR #{pr}: {_failure_detail(exc)}"
+            f"{record.terminal_reason}; {stopped}"
+            if landing is not None
+            and landing.rejection_cause == RejectionCause.CHECK_EXECUTION
+            and record.terminal_reason
+            else stopped
         )
         record.state = NodeState.KILLED
         if landing is not None:
@@ -4894,13 +4899,17 @@ class EpicWorkflow:
 
             failing_checks = (
                 snapshot.failing_required_checks
-                if outcome == QueueOutcome.CHECKS_FAILED
+                if outcome == QueueOutcome.CHECKS_FAILED or snapshot.required_check_failures
                 else ()
             )
             record.landing = replace(
                 record.landing,
                 outcomes=record.landing.outcomes
-                + (ObservedOutcome(at=_now(), outcome=outcome, failing_checks=failing_checks),),
+                + (ObservedOutcome(
+                    at=_now(), outcome=outcome, failing_checks=failing_checks,
+                    required_check_failures=snapshot.required_check_failures,
+                    in_conflict=snapshot.in_conflict, base_sha=snapshot.base_sha,
+                ),),
             )
             if outcome == QueueOutcome.MERGED:
                 # Removal precedes the terminal state, so the main loop — which
@@ -4936,13 +4945,35 @@ class EpicWorkflow:
                 # would answer a question about a different moment.
                 record.landing = replace(
                     record.landing,
-                    state=LandingState.REJECTED,
-                    rejection_cause=rejection_cause(
+                    rejection_cause=observed_rejection_cause(
                         outcome,
                         enqueued_base=record.landing.enqueued_base,
-                        observed_base=snapshot.base_sha,
+                        snapshot=snapshot,
                     ),
                 )
+                if record.landing.rejection_cause == RejectionCause.CHECK_EXECUTION:
+                    # Keep ENQUEUED during cleanup: exposing REJECTED across an
+                    # activity await lets the scheduler start recovery while
+                    # this poller is terminating the landing. Old snapshots keep
+                    # their exact recovery path. Execution failure ends this
+                    # landing before the scheduler can select code recovery,
+                    # debugger promotion, free rebase or unchanged requeue.
+                    record.terminal_reason = "required check execution failed: " + ", ".join(
+                        f"{failure.name}={failure.conclusion}"
+                        for failure in snapshot.required_check_failures
+                    )
+                    await self._remove_worktree(graph, node_id, packet_outcome="killed")
+                    await self._archive_and_clear_remote_branch(graph, record)
+                    record.landing = replace(record.landing, state=LandingState.KILLED)
+                    record.state = NodeState.KILLED
+                    self._observe(
+                        "landing", "queue_exited", node_id=node_id,
+                        attempt=record.attempt, phase="queue", state="KILLED",
+                        detail=record.terminal_reason,
+                    )
+                    await self._finalize_node_packet(graph, node_id, record, outcome="killed")
+                    return
+                record.landing = replace(record.landing, state=LandingState.REJECTED)
                 self._observe(
                     "landing", "queue_exited", node_id=node_id,
                     attempt=record.attempt, phase="queue", state="REJECTED",
