@@ -201,6 +201,9 @@ class Landing:
     merge_commit_sha: str | None = None
     #: The forge-authored merge time, distinct from when the poll observed it.
     merged_at: str | None = None
+    #: A refused enqueue may have reached the forge. Read the PR before retrying;
+    #: default False preserves payloads from before the outage retry window.
+    enqueue_unconfirmed: bool = False
 
 
 @dataclass(frozen=True)

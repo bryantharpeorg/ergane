@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import replace
+from datetime import datetime
 
 import pytest
 from temporalio import activity
@@ -105,11 +106,14 @@ def world_for(env, *, seam, requeue=False, forever=False, press=None):
     initial = [None] if requeue else []
     opens = enqueues = None
     if seam == "open":
-        opens = {"us1": initial + ([failure()] if forever else [failure()] * 3 + [None])}
+        opens = {"us1": initial + [failure()] * 3 + ([failure(LATEST)] if forever else [None])}
     else:
         enqueues = {"us1": initial + ([LATEST] if forever else [CONNECTION, LATEST, None])}
     polls = ([replace(checks_failed_snapshot(), base_sha=MOVED)] if requeue else [])
-    polls += [pending_snapshot()] if forever else [pending_snapshot()] * 3 + [merged_snapshot()]
+    # GitHub also clears this flag for a queued PR; its absence cannot settle
+    # whether the refused request reached the queue (plan trap 14).
+    pending = replace(pending_snapshot(), auto_merge_requested=False)
+    polls += [pending] if forever else [pending] * 3 + [merged_snapshot()]
     world = OutageWorld(
         {"us1": [passing()]}, client=env.client, opens=opens, enqueues=enqueues,
         polls={"us1": polls}, press=press,
@@ -158,6 +162,11 @@ async def test_open_retries_the_same_branch_pr_then_merges(env, requeue):
     assert not world.escalation_requests
     assert node.forge_unavailable_since is node.forge_unavailable_reason is None
     assert_window(world, CONNECTION)
+    retry = next(view.nodes["us1"] for view in world.views
+                 if view.nodes["us1"].forge_unavailable_since)
+    since = datetime.fromisoformat(retry.forge_unavailable_since.replace("Z", "+00:00"))
+    opens = [event for event in world.events if event[0] == "open"]
+    assert (opens[-1][2] - since).total_seconds() >= SMALL.poll_interval_s
     assert_no_dequeue(node)
     print(f"open results: {world.open_results}")
     print(node_line(status))
@@ -206,7 +215,7 @@ async def test_bound_pages_once_and_expiry_keeps_the_forge_reason(env, seam, req
     world = world_for(env, seam=seam, requeue=requeue, forever=True)
     status = await run(env, world)
     [page] = world.escalation_requests
-    reason = CONNECTION if seam == "open" else LATEST
+    reason = LATEST
     assert page.node_id == "us1"
     assert reason in page.history_summary
     span = int(re.search(r"for (\d+)s since", page.history_summary)[1])
@@ -264,7 +273,8 @@ async def test_retry_grants_a_new_window_in_place(env, seam):
 
 
 @pytest.mark.parametrize("seam", ["open", "enqueue"])
-async def test_open_and_enqueue_histories_replay_on_both_sides_of_patch(env, monkeypatch, seam):
+@pytest.mark.parametrize("requeue", [False, True], ids=["first", "requeue"])
+async def test_open_and_enqueue_histories_replay_on_both_sides_of_patch(env, monkeypatch, seam, requeue):
     from temporalio import workflow
     from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
@@ -274,7 +284,7 @@ async def test_open_and_enqueue_histories_replay_on_both_sides_of_patch(env, mon
             monkeypatch.setattr(workflow, "patched", lambda name: (
                 False if name == "forge-failure-is-unknown" else patched(name)
             ))
-        world = world_for(env, seam=seam)
+        world = world_for(env, seam=seam, requeue=requeue, forever=legacy)
         status = await run(env, world)
         assert status.nodes["us1"].state == (NodeState.KILLED if legacy else NodeState.MERGED)
         history = await world.handle.fetch_history()
@@ -282,7 +292,8 @@ async def test_open_and_enqueue_histories_replay_on_both_sides_of_patch(env, mon
         await Replayer(
             workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner(),
         ).replay_workflow(history)
-        print(f"replayed {seam} {'legacy' if legacy else 'recovered'} history")
+        print(f"replayed {seam} {'requeue' if requeue else 'first'} "
+              f"{'legacy' if legacy else 'recovered'} history")
 
 
 async def test_failed_read_during_unconfirmed_enqueue_never_sends_a_blind_retry(env):

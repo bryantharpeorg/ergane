@@ -153,7 +153,9 @@ with workflow.unsafe.imports_passed_through():
         salvage_worktree,
     )
     from factory.activities.merge_activities import (
+        LANDING_PUSH_REFUSED,
         LANDING_REF_CONFLICT,
+        PUSH_FAILED,
         CompareTreesInput,
         DisableAutoMergeInput,
         EnqueueLandingInput,
@@ -4547,16 +4549,16 @@ class EpicWorkflow:
         either way — and 107 has already paid for the lesson that a fix applied
         to `_land` alone leaves the common case untouched.
 
-        `None` is the escalated outcome: git refused the push non-fast-forward,
-        the operator answered, and their answer ended or parked the node. The
-        caller has nothing left to enqueue. Every other failure is raised, which
-        for the retryable `PUSH_FAILED` means exactly what it meant before —
-        three attempts, then the node dies with git's reason on it (FR-009).
+        Forge failures share the landing's outage window, retrying this
+        idempotent activity so an unacknowledged open reuses the branch's PR.
+        `None` means the node has ended or parked and has nothing to enqueue.
+        Push refusals keep their existing routes: a ref conflict pages at once;
+        ownership and ordinary `PUSH_FAILED` failures are raised (FR-009).
         """
         grants = 0
         while True:
             try:
-                return await workflow.execute_activity(
+                opened = await workflow.execute_activity(
                     open_landing_pr,
                     OpenLandingPrInput(
                         epic_id=graph.epic_id,
@@ -4575,9 +4577,30 @@ class EpicWorkflow:
                     ),
                     **_GIT,
                 )
+                record.forge_unavailable_since = None
+                record.forge_unavailable_reason = None
+                return opened
             except ActivityError as exc:
                 if not _is_ref_conflict(exc):
-                    raise
+                    cause = exc.cause
+                    if isinstance(cause, ApplicationError) and cause.type in (
+                        LANDING_PUSH_REFUSED, PUSH_FAILED,
+                    ):
+                        raise
+                    if not workflow.patched("forge-failure-is-unknown"):
+                        raise
+                    if not await self._handle_forge_unavailable(
+                        graph, record, request.landing_config, _failure_detail(exc)
+                    ):
+                        return None
+                    try:
+                        await workflow.wait_condition(
+                            lambda: self._kill_requested,
+                            timeout=timedelta(seconds=request.landing_config.poll_interval_s),
+                        )
+                        return None
+                    except asyncio.TimeoutError:
+                        continue
                 granted = await self._escalate_ref_conflict(
                     graph,
                     request,
@@ -4783,22 +4806,27 @@ class EpicWorkflow:
             **_FAST,
         )
         if enqueued.rejected:
-            # The queue refused the enqueue outright (disabled mid-flight — the
-            # spec edge case). US1 surfaces it as a killed landing; US2's
-            # recovery routing is where a refusal an operator can fix goes.
-            record.landing = replace(
-                landing,
-                outcomes=(
-                    ObservedOutcome(at=_now(), outcome=QueueOutcome.DEQUEUED_BY_HUMAN),
-                ),
-                state=LandingState.KILLED,
-            )
-            record.state = NodeState.KILLED
-            return
+            if not workflow.patched("forge-failure-is-unknown"):
+                # Retained histories used to treat a refused request as a
+                # dequeue. New requests are ambiguous until the PR is read.
+                record.landing = replace(
+                    landing,
+                    outcomes=(
+                        ObservedOutcome(at=_now(), outcome=QueueOutcome.DEQUEUED_BY_HUMAN),
+                    ),
+                    state=LandingState.KILLED,
+                )
+                record.state = NodeState.KILLED
+                return
+            if not await self._handle_forge_unavailable(
+                graph, record, config, enqueued.reason
+            ):
+                return
 
         record.landing = replace(
             landing,
             enqueued_at=_now(),
+            enqueue_unconfirmed=enqueued.rejected,
             enqueued_tip=opened.pushed_sha,
             # 069-US1: the base half of what the queue is about to test. The tip
             # says which tree; this says which world it was built for.
@@ -4896,6 +4924,20 @@ class EpicWorkflow:
                 attempt=record.attempt, phase="queue", state="KILLED",
                 detail="landing poll stopped",
             )
+
+    async def _handle_forge_unavailable(
+        self, graph: WorkGraph, record: NodeRecord, config: LandingConfig, reason: str
+    ) -> bool:
+        """Keep one continuous outage window across failed landing calls."""
+        if record.forge_unavailable_since is None:
+            record.forge_unavailable_since = _now()
+        record.forge_unavailable_reason = reason
+        elapsed = (workflow.now() - datetime.fromisoformat(
+            record.forge_unavailable_since.replace("Z", "+00:00")
+        )).total_seconds()
+        if elapsed >= config.forge_unavailable_after_s:
+            return await self._page_forge_unavailable(graph, record)
+        return True
 
     async def _page_forge_unavailable(
         self, graph: WorkGraph, record: NodeRecord
@@ -4999,25 +5041,43 @@ class EpicWorkflow:
                 # histories ended the ride here and must emit no new commands.
                 if not workflow.patched("forge-failure-is-unknown"):
                     raise
-                if record.forge_unavailable_since is None:
-                    record.forge_unavailable_since = _now()
-                record.forge_unavailable_reason = _failure_detail(exc)
-                elapsed = (workflow.now() - datetime.fromisoformat(
-                    record.forge_unavailable_since.replace("Z", "+00:00")
-                )).total_seconds()
-                if elapsed >= config.forge_unavailable_after_s:
-                    if not await self._page_forge_unavailable(graph, record):
-                        return
+                if not await self._handle_forge_unavailable(
+                    graph, record, config, _failure_detail(exc)
+                ):
+                    return
                 continue
-            record.forge_unavailable_since = None
-            record.forge_unavailable_reason = None
+            if not record.landing.enqueue_unconfirmed:
+                record.forge_unavailable_since = None
+                record.forge_unavailable_reason = None
             outcome = classify(
                 snapshot, record.landing, config, now=snapshot.observed_at
             )
             if outcome is None:
-                # Keep polling: the queue is still on it.
+                if record.landing.enqueue_unconfirmed:
+                    # A refused request may have succeeded remotely. Only a
+                    # fresh, nonterminal read permits another enqueue request.
+                    enqueued = await workflow.execute_activity(
+                        enqueue_landing,
+                        EnqueueLandingInput(
+                            pr_number=record.landing.pr_number,
+                            merge_method=config.merge_method,
+                            target_repo=graph.target_repo,
+                        ),
+                        **_FAST,
+                    )
+                    if enqueued.rejected:
+                        if not await self._handle_forge_unavailable(
+                            graph, record, config, enqueued.reason
+                        ):
+                            return
+                    else:
+                        record.landing = replace(record.landing, enqueue_unconfirmed=False)
+                        record.forge_unavailable_since = None
+                        record.forge_unavailable_reason = None
                 continue
 
+            record.forge_unavailable_since = None
+            record.forge_unavailable_reason = None
             failing_checks = (
                 snapshot.failing_required_checks
                 if outcome == QueueOutcome.CHECKS_FAILED or snapshot.required_check_failures
@@ -5025,6 +5085,7 @@ class EpicWorkflow:
             )
             record.landing = replace(
                 record.landing,
+                enqueue_unconfirmed=False,
                 outcomes=record.landing.outcomes
                 + (ObservedOutcome(
                     at=_now(), outcome=outcome, failing_checks=failing_checks,
@@ -5855,16 +5916,18 @@ class EpicWorkflow:
             **_FAST,
         )
         if enqueued.rejected:
-            # A refusal is a queue rejection an operator can fix — escalate.
-            # 079-US1: through the pair that computes the offer and can honour a
-            # `RETRY` with a granted cycle, rather than a copy that offered the
-            # button and killed the node on the press.
-            await self._escalate_and_apply(graph, request, resolved, sources, judge)
-            return
+            if not workflow.patched("forge-failure-is-unknown"):
+                await self._escalate_and_apply(graph, request, resolved, sources, judge)
+                return
+            if not await self._handle_forge_unavailable(
+                graph, record, config, enqueued.reason
+            ):
+                return
 
         record.landing = replace(
             record.landing,
             enqueued_at=_now(),
+            enqueue_unconfirmed=enqueued.rejected,
             enqueued_tip=opened.pushed_sha,
             # 069-US1: the world this re-offer was built for. Without moving it
             # forward, the next rejection would be compared against the base of

@@ -30,3 +30,88 @@ requests: open=1 enqueue=0 poll=0 pages=0
 The first open stops after Temporal's three attempts; the requeue open consumes
 recovery instead of exposing an outage window. Rejected enqueues kill or page
 immediately. The deterministic push controls already pass.
+
+## Passing story run (T010–T013)
+
+Open retries reuse the idempotent activity on the landing poll interval.
+Enqueue refusals keep the landing ENQUEUED and unconfirmed. Every resend follows
+a successful nonterminal PR read, including when auto-merge is absent. A MERGED
+read ends the ride before another enqueue. Successful polls cannot reset an
+unconfirmed enqueue's outage window. RETRY renews that window without recovery.
+The bound pages through US1's helper; expiry preserves the latest forge reason.
+
+```text
+$ uv run pytest -q -s tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py
+tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_open_retries_the_same_branch_pr_then_merges[first] us1  MERGED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable
+requests: open=4 enqueue=1 poll=4 pages=0
+us1  PASSED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable  forge unavailable since 2026-10-15T16:22:07Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted)
+open results: [('factory/demo-loans/us1', 486), ('factory/demo-loans/us1', 486), ('factory/demo-loans/us1', 486), ('factory/demo-loans/us1', 486)]
+tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_rejected_enqueue_retries_after_reads_without_spending_recovery[requeue] us1  MERGED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 555555555555  landing head unavailable
+requests: open=2 enqueue=4 poll=5 pages=0
+us1  ENQUEUED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 555555555555  landing head unavailable  forge unavailable since 2026-10-15T16:22:06Z: error connecting to api.github.com: connection refused (scripted) last request
+tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_merged_read_ends_an_unconfirmed_enqueue_without_another_request[first] us1  MERGED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable
+requests: open=1 enqueue=1 poll=1 pages=0
+tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_merged_read_ends_an_unconfirmed_enqueue_without_another_request[requeue] us1  MERGED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 555555555555  landing head unavailable
+requests: open=2 enqueue=2 poll=2 pages=0
+tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_bound_pages_once_and_expiry_keeps_the_forge_reason[first-open] us1  KILLED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable  reason: forge unavailable for node us1 (pull request not yet confirmed) for 8s since 2026-10-15T16:22:08Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted) last request  forge unavailable since 2026-10-15T16:22:08Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted) last request
+requests: open=9 enqueue=0 poll=0 pages=1
+us1  PASSED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable  forge unavailable since 2026-10-15T16:22:08Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted) last request
+page: forge unavailable for node us1 (pull request not yet confirmed) for 8s since 2026-10-15T16:22:08Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted)
+last request
+us1  KILLED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable  reason: forge unavailable for node us1 (pull request not yet confirmed) for 8s since 2026-10-15T16:22:08Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted) last request  forge unavailable since 2026-10-15T16:22:08Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted) last request
+tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_bound_pages_once_and_expiry_keeps_the_forge_reason[first-enqueue] us1  KILLED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable  reason: forge unavailable for PR #486 for 5s since 2026-10-15T16:22:06Z: error connecting to api.github.com: connection refused (scripted) last request  forge unavailable since 2026-10-15T16:22:06Z: error connecting to api.github.com: connection refused (scripted) last request
+requests: open=1 enqueue=6 poll=5 pages=1
+us1  ENQUEUED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable  forge unavailable since 2026-10-15T16:22:06Z: error connecting to api.github.com: connection refused (scripted) last request
+page: forge unavailable for PR #486 for 5s since 2026-10-15T16:22:06Z: error connecting to api.github.com: connection refused (scripted)
+last request
+us1  KILLED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable  reason: forge unavailable for PR #486 for 5s since 2026-10-15T16:22:06Z: error connecting to api.github.com: connection refused (scripted) last request  forge unavailable since 2026-10-15T16:22:06Z: error connecting to api.github.com: connection refused (scripted) last request
+tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_bound_pages_once_and_expiry_keeps_the_forge_reason[requeue-open] us1  KILLED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 555555555555  landing head unavailable  reason: forge unavailable for PR #486 for 8s since 2026-10-15T16:22:10Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted) last request  forge unavailable since 2026-10-15T16:22:10Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted) last request
+requests: open=10 enqueue=1 poll=1 pages=1
+us1  ENQUEUED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 555555555555  landing head unavailable  forge unavailable since 2026-10-15T16:22:10Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted) last request
+page: forge unavailable for PR #486 for 8s since 2026-10-15T16:22:10Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted)
+last request
+us1  KILLED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 555555555555  landing head unavailable  reason: forge unavailable for PR #486 for 8s since 2026-10-15T16:22:10Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted) last request  forge unavailable since 2026-10-15T16:22:10Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted) last request
+tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_bound_pages_once_and_expiry_keeps_the_forge_reason[requeue-enqueue] us1  KILLED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 555555555555  landing head unavailable  reason: forge unavailable for PR #486 for 5s since 2026-10-15T16:22:07Z: error connecting to api.github.com: connection refused (scripted) last request  forge unavailable since 2026-10-15T16:22:07Z: error connecting to api.github.com: connection refused (scripted) last request
+requests: open=2 enqueue=7 poll=6 pages=1
+us1  ENQUEUED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 555555555555  landing head unavailable  forge unavailable since 2026-10-15T16:22:07Z: error connecting to api.github.com: connection refused (scripted) last request
+page: forge unavailable for PR #486 for 5s since 2026-10-15T16:22:07Z: error connecting to api.github.com: connection refused (scripted)
+last request
+us1  KILLED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 555555555555  landing head unavailable  reason: forge unavailable for PR #486 for 5s since 2026-10-15T16:22:07Z: error connecting to api.github.com: connection refused (scripted) last request  forge unavailable since 2026-10-15T16:22:07Z: error connecting to api.github.com: connection refused (scripted) last request
+replayed open first recovered history
+replayed open first legacy history
+replayed enqueue first recovered history
+replayed enqueue first legacy history
+replayed open requeue recovered history
+replayed open requeue legacy history
+replayed enqueue requeue recovered history
+replayed enqueue requeue legacy history
+============================== 19 passed in 4.23s ==============================
+```
+
+## Preserved behavior and payload checks
+
+The ref-conflict, ownership, activity-idempotency and ordinary PUSH_FAILED
+controls remain unedited. The two ride spawn sites, cancellation behavior and
+US1 page endings remain covered by the existing tests. First-landing and
+requeue histories are generated and replayed with and without the patch;
+no recorded-history fixture is committed.
+
+```text
+$ uv run pytest -q -s tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py tests/test_100_ref_conflict_escalates.py tests/test_merge_activities.py tests/test_interpreter.py
+======================== 159 passed in 88.64s (0:01:28) ========================
+$ uv run pytest -q -s tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py tests/test_256_us1_landing_rides_out_a_forge_outage.py tests/test_landing_poller_failure_is_visible.py tests/test_temporal_payload_shape.py
+============================= 211 passed in 11.16s =============================
+```
+
+## Output preflight before the complete handoff gate
+
+`ergane` is exposed by the project environment, so the check is invoked through
+`uv run`; its pinned base, scope and ceiling are unchanged.
+
+```text
+$ uv run ergane check output . --base-ref a62f349f3a72f41e6e36b37c78450353860e7af7 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 39336
+limit_bytes: 98304
+```
