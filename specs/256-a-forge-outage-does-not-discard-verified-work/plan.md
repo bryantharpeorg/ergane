@@ -20,24 +20,24 @@ around it:
 
 Traps 17 and 18 cover the two that this spec's tests meet.
 
-- `factory/workgraph/workflow.py:4890` — `_poll_landing` (US1: the `poll_landing` call is the only thing wrapped)
-- `factory/workgraph/workflow.py:4808` — `_ride_landing` (unchanged; it still catches everything that is not a failed forge call)
-- `factory/workgraph/workflow.py:4841` — `_stop_landing` (unchanged except by 255)
-- `factory/workgraph/workflow.py:4334` — `_page_the_operator` (the escalation child both stories page through)
-- `factory/workgraph/workflow.py:4404` — `_refuse_unoffered` (079-US1's re-ask rule)
-- `factory/workgraph/workflow.py:4583` — `_escalate_ref_conflict` (the model: a page raised from landing code, reason written at page time)
-- `factory/workgraph/workflow.py:5867` — `_apply_landing_resolution` (the ending semantics to reuse)
-- `factory/workgraph/workflow.py:4705` — `_land` (US2: the first landing's open and enqueue)
-- `factory/workgraph/workflow.py:4523` — `_open_landing` (US2)
-- `factory/workgraph/workflow.py:5657` — `_reenqueue` (US2: the requeue path's open and enqueue)
-- `factory/workgraph/workflow.py:2387` — `_kill_landings` (trap 7)
-- `factory/workgraph/workflow.py:1148` — `epic_status` (FR-002: where `NodeStatus` is built)
+- `factory/workgraph/workflow.py:4953` — `_poll_landing` (US1: the `poll_landing` call is the only thing wrapped)
+- `factory/workgraph/workflow.py:4814` — `_ride_landing` (unchanged; it still catches everything that is not a failed forge call)
+- `factory/workgraph/workflow.py:4847` — `_stop_landing` (unchanged except by 255)
+- `factory/workgraph/workflow.py:4340` — `_page_the_operator` (the escalation child both stories page through)
+- `factory/workgraph/workflow.py:4410` — `_refuse_unoffered` (079-US1's re-ask rule)
+- `factory/workgraph/workflow.py:4589` — `_escalate_ref_conflict` (the model: a page raised from landing code, reason written at page time)
+- `factory/workgraph/workflow.py:5949` — `_apply_landing_resolution` (the ending semantics to reuse)
+- `factory/workgraph/workflow.py:4711` — `_land` (US2: the first landing's open and enqueue)
+- `factory/workgraph/workflow.py:4529` — `_open_landing` (US2)
+- `factory/workgraph/workflow.py:5739` — `_reenqueue` (US2: the requeue path's open and enqueue)
+- `factory/workgraph/workflow.py:2393` — `_kill_landings` (trap 7)
+- `factory/workgraph/workflow.py:1151` — `epic_status` (FR-002: where `NodeStatus` is built)
 - `factory/workgraph/workflow.py:581` — `_failure_detail`
 - `factory/mergequeue/models.py:422` — `LandingConfig`
 - `factory/mergequeue/models.py:207` — `PrSnapshot` (its merged state; trap 14 on `auto_merge_requested`)
 - `factory/workgraph/models.py:366` — `NodeRecord`
-- `factory/cli/landing.py:117` — `add_landing_dial_flags`
-- `factory/cli/landing.py:81` — `_dial`
+- `factory/cli/landing.py:118` — `add_landing_dial_flags`
+- `factory/cli/landing.py:82` — `_dial`
 - `factory/cli/nouns/build.py:522` — `render_status`
 - `factory/activities/merge_activities.py:425` — `open_landing_pr` (idempotent through `find_proposal`; unchanged)
 - `factory/activities/merge_activities.py:515` — `enqueue_landing` (maps every `ForgeError` to `rejected`; unchanged)
@@ -179,8 +179,8 @@ The set-based and `ast`-based tests then hold the dial everywhere else.
 ## US2 design
 
 **Open.** In `_open_landing`, an `ActivityError` from `open_landing_pr` whose
-cause is not `LANDING_REF_CONFLICT` and not `LANDING_PUSH_REFUSED` follows
-US1's window. Behind the same patched id:
+cause is not `LANDING_REF_CONFLICT`, not `LANDING_PUSH_REFUSED` and not
+`PUSH_FAILED` follows US1's window. Behind the same patched id:
 
 1. record `forge_unavailable_since` and `forge_unavailable_reason`;
 2. sleep the landing's poll interval with `workflow.sleep`, or a
@@ -196,6 +196,23 @@ pull request. Keep it that way.
 
 The two non-retryable types keep their own routes: the ref conflict goes to
 its escalation at once, and the ownership refusal is raised as today.
+`PUSH_FAILED` keeps its route too: Temporal's three attempts, then KILLED with
+git's reason, and no page. A git push failure is not a failed forge call
+(FR-007), and
+`tests/test_100_ref_conflict_escalates.py::test_an_ordinary_push_failure_still_retries_and_pages_nobody`
+pins exactly that and must pass unedited.
+
+> **Prior attempt, 2026-10-15 (US2).** The first US2 dispatch, base
+> `327d6321`, asked this question, and the Operator answered: preserve
+> `PUSH_FAILED`'s route, as above. The epic's launch allowance had run out, so
+> it ended there. Its commits are on `origin` at `b6e6b1c3`, branch
+> `operator/256-us2-attempt1`:
+>
+> - `99eab10`: the failing controls for open and enqueue outages
+> - `9b5ea0b`: the read-before-enqueue negative control and baseline evidence
+>
+> You may start from them. Skip `b6e6b1c`: it is the salvage record. Treat that
+> code as a draft. Your evidence must be produced fresh on your own base.
 
 **Enqueue.** In both `_land` and `_reenqueue`, `enqueued.rejected` no longer
 ends the node, and no longer pages through `_escalate_and_apply`, which would
