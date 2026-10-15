@@ -70,3 +70,58 @@ Permitted fixture-only changes (Bryan, 2026-10-15):
 - Call-count/cwd assertions in the two parametrized tests now include the queue read. All behavior assertions remain.
 
 The other four preserved test files are unedited. No edits to the spec trio or hosted timings. Source citations were resolved by symbol at this base; the old line numbers moved.
+
+Handoff gate, unchanged from `ergane.yaml`:
+
+```bash
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+```
+
+The exact output preflight passed before both complete runs:
+
+```bash
+ergane check output . --base-ref 6c7711513364c0f6a9066b736df13e7141779aa9 --write-scope worktree --diff-size-limit 98304
+```
+
+```text
+output: PASS
+has_diff: yes
+patch_bytes: 46060
+limit_bytes: 98304
+```
+
+The first complete run reported one timing-sensitive failure in the unedited `test_failed_read_during_unconfirmed_enqueue_never_sends_a_blind_retry`: the existing five-second outage bound was reached during the three scripted read retries, before the pending observation. Its fixture has no queue reading. Captured output and the full-gate result:
+
+```text
+us1  KILLED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable  reason: forge unavailable for PR #486 for 5s since 2026-10-15T20:12:13Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted)  forge unavailable since 2026-10-15T20:12:13Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted)
+requests: open=1 enqueue=1 poll=3 pages=1
+worker-0: 1 failed, 2733 passed, 4 skipped, 22 warnings in 814.11s (0:13:34)
+worker-1: 3105 passed, 20 skipped, 10 warnings in 865.87s (0:14:25)
+worker-2: 3143 passed, 20 skipped, 12 warnings in 1023.33s (0:17:03)
+worker-3: 274 passed, 12 skipped in 76.74s (0:01:16)
+parallel gate records: .cache/parallel-89a81f8e4cff48868506d71b073f923f
+{"status": "FAIL", "errors": ["worker 0: failed: ['exit-1', 'call-failed:tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_failed_read_during_unconfirmed_enqueue_never_sends_a_blind_retry']"]}
+```
+
+The unchanged 256 suites were checked separately on one CPU:
+
+```bash
+uv run pytest -q tests/test_256_us1_landing_rides_out_a_forge_outage.py tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py
+```
+
+```text
+============================== 38 passed in 9.61s ==============================
+```
+
+Then the entire unchanged declared gate was repeated. Both complete runs recorded source HEAD `f04db33cc0b8928bff707749d4225642a340a0f1` and source-content SHA-256 `4cc645d101dd61ee2180da16440813a6b30d60aab7a941f41d5b6bff78a941b0`. No code, tests, bounds or assertions changed between them. The repeated full run passed all 9,312 collected cases (9,256 passed, 56 skipped):
+
+```text
+worker-0: 2734 passed, 4 skipped, 22 warnings in 813.64s (0:13:33)
+worker-1: 3105 passed, 20 skipped, 10 warnings in 864.50s (0:14:24)
+worker-2: 3143 passed, 20 skipped, 12 warnings in 1020.01s (0:17:00)
+worker-3: 274 passed, 12 skipped in 76.33s (0:01:16)
+parallel gate records: .cache/parallel-01d2dab860774e9a96d025d188cd7aaa
+{"status": "PASS", "errors": []}
+```
+
+Full logs and raw partition evidence remain in the ignored `.cache/` directories named above, outside the judged patch. The only subsequent change is this bounded evidence update; independent verification and protected landing remain the unchanged factory pipeline.
