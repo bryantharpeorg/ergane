@@ -40,7 +40,7 @@ Read this first. The design is unchanged. These facts are new:
    - At dispatch, the base copy and the snapshot agree. US2's base-ref
      comparison still matters: nothing re-reads the worktree copy after
      dispatch, and drift still hashes only the operator-side path
-     (`factory/activities/verify_activities.py:1313` — `_has_drifted`,
+     (`factory/activities/verify_activities.py:1350` — `_has_drifted`,
      re-read 2026-10-13).
 5. **238/us1 `4a1e53a1` (2026-10-06) added its own trio** under D-066's
    finite complete-input grant, which is now spent. Under this rule, that
@@ -59,6 +59,14 @@ Re-reviewed at `fe68bfd3`. None of this spec's files changed between
 not in `_run_node`, `_verify` or the recording site. `259`'s builder wrote
 `specs/259-…/artifacts/us1-evidence.md`, which is exactly the third legitimate
 class this plan admits.
+
+Re-reviewed again at `0bbdf8b4` on 2026-10-15, after 257 landed. 257 changed
+`factory/activities/verify_activities.py` only in `run_gates` (the gate-slot
+wait), plus one import and one constant. It changed `factory/verify/gates.py`,
+which this plan does not cite. It did not touch `check_output`,
+`record_verification`, `_has_drifted` or the input dataclasses this plan
+extends. The 26 anchors into `verify_activities.py` were remapped through that
+diff, line for line, and validate reports 0 refusals.
 
 Operator step 0 is done. The residue row was filed on 2026-10-14 as
 `verify/a-node-can-still-write-another-specs-criteria-because-137-refuses-only-its-own-dispatched-spec-directory`
@@ -109,8 +117,8 @@ both derivations: `request.graph` (used at
 it already passes twice — into the output check at
 `factory/workgraph/workflow.py:3595` — `_verify` and onto the composed result at
 `factory/workgraph/workflow.py:3855` — `_verify`. The dataclasses are
-`factory/activities/verify_activities.py:375` — `CheckOutputInput` and
-`factory/activities/verify_activities.py:1123` — `RecordVerificationInput`, both
+`factory/activities/verify_activities.py:412` — `CheckOutputInput` and
+`factory/activities/verify_activities.py:1160` — `RecordVerificationInput`, both
 imported into workflow code under `workflow.unsafe.imports_passed_through()` at
 `factory/workgraph/workflow.py:196`. Both already carry an optional field added
 by an earlier spec with a default that keeps every older payload identical — copy
@@ -120,9 +128,9 @@ that shape.
 `factory/workgraph/models.py:255` — `WorkGraph` carries `feature`, `specs_root`
 and `target_repo`; its docstring says outright that `specs_root` + `feature`
 resolve the spec criteria are snapshotted from (D-023). The operator-side join is
-already written once, at `factory/activities/verify_activities.py:241` —
+already written once, at `factory/activities/verify_activities.py:248` —
 `spec_path`, and the `SPEC_FILENAME` constant is beside it at
-`factory/activities/verify_activities.py:157`. The new helper belongs there, as
+`factory/activities/verify_activities.py:164`. The new helper belongs there, as
 its sibling: repository-relative directory in, no I/O.
 
 **The two spec copies are two different revisions, and nothing keeps them in
@@ -161,10 +169,10 @@ as the same exception and FR-008 has to say what each means.
 
 **The drift path, end to end.** `factory/verify/criteria.py:480` —
 `load_criteria` records `source_path`; `factory/workgraph/workflow.py:3896` —
-`_verify` hands it to the activity; `factory/activities/verify_activities.py:1199`
-— `record_verification` calls `factory/activities/verify_activities.py:1294` —
-`_with_drift`, which delegates at `factory/activities/verify_activities.py:1309` —
-`_with_drift` to `factory/activities/verify_activities.py:1313` — `_has_drifted`.
+`_verify` hands it to the activity; `factory/activities/verify_activities.py:1236`
+— `record_verification` calls `factory/activities/verify_activities.py:1331` —
+`_with_drift`, which delegates at `factory/activities/verify_activities.py:1346` —
+`_with_drift` to `factory/activities/verify_activities.py:1350` — `_has_drifted`.
 Read `_with_drift`'s docstring before touching it: two of its three sentences are
 contracts this spec must preserve (FR-009).
 
@@ -220,10 +228,10 @@ invent a second way to get bytes into a node worktree.
 **Trap 1 — The ledger row's own notes are wrong, and the correction is buried at
 the bottom of them.** The row this spec declares asserts "criteria_drift does now
 fire (verified 2026-09-03, verify_activities.py:605-617 re-hashes the spec file)".
-The mechanism says otherwise: `factory/activities/verify_activities.py:1313` —
+The mechanism says otherwise: `factory/activities/verify_activities.py:1350` —
 `_has_drifted` is handed `criteria.source_path`, which
 `factory/verify/criteria.py:480` — `load_criteria` records from the `specs_root`
-join at `factory/activities/verify_activities.py:241` — `spec_path`. That is the
+join at `factory/activities/verify_activities.py:248` — `spec_path`. That is the
 operator's checkout. A FACTUAL CORRECTION block appended to the same row says so,
 but it is thousands of characters below the sentence it corrects and
 `ergane findings list` prints the sentence first. The wrong move is to read the
@@ -360,7 +368,7 @@ that the snapshot site at `factory/workgraph/workflow.py:2464` — `_run_node` i
 **not** where this belongs: it runs once per node, before the first attempt, and
 the input you are filling is built per attempt in `_verify`. The git read US2
 needs is not an exception to this rule: it happens inside
-`factory/activities/verify_activities.py:1199` — `record_verification`, which is an
+`factory/activities/verify_activities.py:1236` — `record_verification`, which is an
 activity. FR-006.
 
 **Trap 9 — Two seams, and the second recorder must be a NEW list, not a wider
@@ -410,10 +418,10 @@ do-nothing derivation also satisfies. Pass the override — `make_graph` takes
 — and keep the default graph as US1-S6's outside-the-repo case. FR-005, FR-006.
 
 **Trap 12 — Absence and unreadability mean four different things now, and only
-one of them is drift.** `factory/activities/verify_activities.py:1316` —
+one of them is drift.** `factory/activities/verify_activities.py:1353` —
 `_has_drifted` states the operator-side rule in its own docstring — "A file that
 cannot be read is drift" — and returns True for `OSError` at
-`factory/activities/verify_activities.py:1322` — `_has_drifted`. That is correct
+`factory/activities/verify_activities.py:1359` — `_has_drifted`. That is correct
 for the operator-side copy and wrong for the worktree comparison, where four cases
 have to be told apart. Absent at the base ref **and** absent in the worktree is
 the ordinary dispatch of a spec that is not committed to the landing branch — this
