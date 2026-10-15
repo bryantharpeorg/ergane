@@ -7,7 +7,7 @@ from dataclasses import replace
 import pytest
 from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
-from factory.mergequeue.classify import QueueSignal, classify
+from factory.mergequeue.classify import QueueDecision, QueueSignal, classify
 from factory.mergequeue.gh import GH_NOT_FOUND, GH_REFUSED, GhClient, GhError
 from factory.mergequeue.models import (
     Landing, LandingConfig, ObservedOutcome, PrSnapshot, QueueOutcome,
@@ -73,7 +73,7 @@ def read_queue(*events, queued=False, view=None, response=None):
 
 def test_ejected_landing_is_not_waited_out():
     snapshot, _ = read_queue(removal("failed_checks"))
-    readings = [classify(replace(snapshot, observed_at=at), LANDING, CONFIG, now=at)
+    readings = [classify(replace(snapshot, observed_at=at), LANDING, CONFIG, now=at).outcome
                 for at in (AT, LATE)]
     print(f"one second after ejection: {readings[0]}")
     print(f"two hours after enqueue: {readings[1]}")
@@ -104,7 +104,14 @@ def test_poll_and_classify_each_reason(event, expected):
                   "REMOVED_FROM_MERGE_QUEUE_EVENT", "AUTO_MERGE_DISABLED_EVENT", "reasonCode"):
         assert field in query
     assert all(cwd == "/declared/clone" for _, cwd in runner.calls)
-    assert classify(snapshot, LANDING, CONFIG, now=AT) == expected
+    answer = classify(snapshot, LANDING, CONFIG, now=AT)
+    assert (answer.outcome if isinstance(answer, QueueDecision) else answer) == expected
+    if expected is not None:
+        assert isinstance(answer, QueueDecision)
+        assert answer.detail == (
+            f"queue removed this PR: {event['reason']}" if event
+            else "queue removed this PR: no removal event since enqueue; arm lost again"
+        )
     print(f"{event['reasonCode'] if event and 'reasonCode' in event else event['reason'] if event else 'no event'} -> {expected}")
 
 
@@ -132,12 +139,22 @@ def test_a_queued_unarmed_pr_keeps_the_same_wait_and_stall():
 def test_only_the_latest_event_newer_than_this_enqueue_counts():
     old = removal("failed_checks", at=START)
     snapshot, _ = read_queue(old, removal("manual", at="2026-10-14T23:59:59Z"))
-    assert classify(snapshot, LANDING, CONFIG, now=AT) == QueueSignal.ARM_LOST
+    assert classify(snapshot, LANDING, CONFIG, now=AT).outcome == QueueSignal.ARM_LOST
     # Deliberately reverse connection order; choose by timestamp.
     snapshot, _ = read_queue(removal("manual", at=AT), removal("failed_checks"))
-    assert classify(snapshot, LANDING, CONFIG, now=AT) == QueueOutcome.DEQUEUED_BY_HUMAN
+    assert classify(snapshot, LANDING, CONFIG, now=AT).outcome == QueueOutcome.DEQUEUED_BY_HUMAN
     snapshot, _ = read_queue(disabled("new_reason", at=AT), removal("manual"))
-    assert classify(snapshot, LANDING, CONFIG, now=AT) == QueueSignal.EJECTED_UNKNOWN
+    assert classify(snapshot, LANDING, CONFIG, now=AT).outcome == QueueSignal.EJECTED_UNKNOWN
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_positive_rejections_keep_precedence_and_queue_evidence(conflict):
+    snapshot, _ = read_queue(removal("manual"))
+    snapshot = replace(snapshot, in_conflict=conflict, failing_required_checks=("test",))
+    answer = classify(snapshot, LANDING, CONFIG, now=AT)
+    assert answer.outcome == (QueueOutcome.CONFLICT if conflict else QueueOutcome.CHECKS_FAILED)
+    assert answer.detail == "queue removed this PR: manual"
+    assert not answer.needs_rearm
 
 
 @pytest.mark.parametrize("response,kind", [

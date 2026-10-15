@@ -226,7 +226,7 @@ with workflow.unsafe.imports_passed_through():
         BundleNode,
         redact_bundle_input,
     )
-    from factory.mergequeue.classify import classify, latest_queue_event, queue_signal, QueueSignal
+    from factory.mergequeue.classify import classify
     from factory.mergequeue.models import (
         CheckFailure,
         Landing,
@@ -5067,15 +5067,13 @@ class EpicWorkflow:
                 snapshot, record.landing, config, now=snapshot.observed_at
             )
             queue_detail = ""
-            if queue_signal(snapshot, record.landing) is not None:
+            if outcome is not None and not isinstance(outcome, QueueOutcome):
                 if workflow.patched("queue-ejection-is-noticed"):
-                    event = latest_queue_event(snapshot, record.landing)
-                    queue_detail = (
-                        f"queue removed this PR: {event.reason}" if event is not None
-                        else "queue removed this PR: no removal event since enqueue; arm lost again"
-                    )
-                    if outcome in (QueueSignal.EJECTED_UNKNOWN, QueueSignal.ARM_LOST):
-                        if outcome == QueueSignal.EJECTED_UNKNOWN or record.landing.rearmed_once:
+                    decision = outcome
+                    queue_detail = decision.detail
+                    outcome = decision.outcome
+                    if decision.needs_rearm:
+                        if decision.needs_page or record.landing.rearmed_once:
                             if not await self._page_forge_unavailable(
                                 graph, record, summary=queue_detail
                             ):

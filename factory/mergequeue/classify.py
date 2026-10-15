@@ -3,7 +3,7 @@
 This is the reconciliation answer to FR-004 — the interpreter telling *verified*
 apart from *merged* — and it is the only place a poll becomes a decision. It is
 deliberately pure: `(PrSnapshot, Landing, LandingConfig, now)` in,
-`QueueOutcome | QueueSignal | None` out. No filesystem, no `gh`, no clock but the `now` the
+`QueueOutcome | QueueDecision | None` out. No filesystem, no `gh`, no clock but the `now` the
 caller passes in (constitution IV). That is what makes it unit-testable without
 a network and replay-identical under Temporal (SC-001).
 
@@ -40,6 +40,7 @@ SC-002 — a landing that has sat queue-requested and unanswered past
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 
@@ -59,7 +60,23 @@ class QueueSignal(StrEnum):
     ARM_LOST = "ARM_LOST"
 
 
-def latest_queue_event(snapshot: PrSnapshot, landing: Landing) -> QueueEvent | None:
+@dataclass(frozen=True)
+class QueueDecision:
+    """One pure decision with its evidence; never persisted as a queue outcome."""
+
+    outcome: QueueOutcome | QueueSignal
+    detail: str
+
+    @property
+    def needs_rearm(self) -> bool:
+        return isinstance(self.outcome, QueueSignal)
+
+    @property
+    def needs_page(self) -> bool:
+        return self.outcome == QueueSignal.EJECTED_UNKNOWN
+
+
+def _latest_queue_event(snapshot: PrSnapshot, landing: Landing) -> QueueEvent | None:
     """Only this enqueue's events count; connection order is not a clock."""
     started = _parse(landing.enqueued_at) if landing.enqueued_at else None
     if started is None:
@@ -69,23 +86,27 @@ def latest_queue_event(snapshot: PrSnapshot, landing: Landing) -> QueueEvent | N
     return max(events, key=lambda item: item[0])[1] if events else None
 
 
-def queue_signal(snapshot: PrSnapshot, landing: Landing) -> QueueOutcome | QueueSignal | None:
+def _queue_decision(snapshot: PrSnapshot, landing: Landing) -> QueueDecision | None:
     """Interpret an explicit ejection observation, never a missing queue read."""
     if (snapshot.state != "OPEN" or snapshot.merged_at is not None
             or snapshot.auto_merge_requested or snapshot.in_merge_queue is not False):
         return None
-    event = latest_queue_event(snapshot, landing)
+    event = _latest_queue_event(snapshot, landing)
     if event is None:
-        return QueueSignal.ARM_LOST
+        return QueueDecision(
+            QueueSignal.ARM_LOST,
+            "queue removed this PR: no removal event since enqueue; arm lost again",
+        )
+    detail = f"queue removed this PR: {event.reason}"
     if event.kind == "RemovedFromMergeQueueEvent":
         if event.reason == "failed_checks":
-            return QueueOutcome.CHECKS_FAILED
+            return QueueDecision(QueueOutcome.CHECKS_FAILED, detail)
         if event.reason == "manual":
-            return QueueOutcome.DEQUEUED_BY_HUMAN
-        return QueueSignal.EJECTED_UNKNOWN
+            return QueueDecision(QueueOutcome.DEQUEUED_BY_HUMAN, detail)
+        return QueueDecision(QueueSignal.EJECTED_UNKNOWN, detail)
     if (event.kind == "AutoMergeDisabledEvent"
             and event.reason_code not in {"manually_disabled", "closed"}):
-        return QueueSignal.EJECTED_UNKNOWN
+        return QueueDecision(QueueSignal.EJECTED_UNKNOWN, detail)
     return None
 
 
@@ -95,7 +116,7 @@ def classify(
     config: LandingConfig,
     *,
     now: str,
-) -> QueueOutcome | QueueSignal | None:
+) -> QueueOutcome | QueueDecision | None:
     """One polled snapshot → an outcome, queue signal, or pending (`None`).
 
     Pure: nothing is read or written, and the only clock is `now`, an ISO-8601
@@ -110,19 +131,20 @@ def classify(
     if snapshot.state == "CLOSED":
         return QueueOutcome.DEQUEUED_BY_HUMAN
 
+    ejection = _queue_decision(snapshot, landing)
+
     # The positive rejection signals a poll CAN see: a target that has moved
     # under the proposal is a conflict the node can recover from; failing
     # required checks are a rejection worth a recovery cycle. The conflict fact
     # arrives in the factory's vocabulary, whichever forge observed it.
     if snapshot.in_conflict:
-        return QueueOutcome.CONFLICT
+        return replace(ejection, outcome=QueueOutcome.CONFLICT) if ejection else QueueOutcome.CONFLICT
     if snapshot.failing_required_checks or snapshot.required_check_failures:
-        return QueueOutcome.CHECKS_FAILED
+        return replace(ejection, outcome=QueueOutcome.CHECKS_FAILED) if ejection else QueueOutcome.CHECKS_FAILED
 
     # Positive conflict/required-check signals above retain their precedence,
     # including 247's terminal execution handling. Membership, not the arm bit,
     # distinguishes an ejected PR from one still riding the queue.
-    ejection = queue_signal(snapshot, landing)
     if ejection is not None:
         return ejection
 

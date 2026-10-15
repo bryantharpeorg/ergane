@@ -75,21 +75,59 @@ tests/test_258_us1_ejection_is_noticed.py::test_unknown_reason_pages_once_verbat
 tests/test_258_us1_ejection_is_noticed.py::test_unknown_reason_pages_once_verbatim_and_retry_resends[KILL_EPIC-event1] unknown: page='queue removed this PR: Auto-merge policy: EXACT'; KILL_EPIC -> KILLED
 tests/test_258_us1_ejection_is_noticed.py::test_lost_arm_uses_one_resend_then_pages_on_recurrence[False] ARM_LOST: 1 resend; second occurrence=False; pages=0
 tests/test_258_us1_ejection_is_noticed.py::test_lost_arm_uses_one_resend_then_pages_on_recurrence[True] ARM_LOST: 1 resend; second occurrence=True; pages=1
-tests/test_258_us1_ejection_is_noticed.py::test_failed_graphql_read_uses_the_existing_unavailable_window failed queue read: forge unavailable for PR #486 for 8s since 2026-10-15T18:51:17Z: queue observation: GraphQL error or invalid response; no queue outcome
-============================== 47 passed in 3.57s ==============================
+tests/test_258_us1_ejection_is_noticed.py::test_failed_graphql_read_uses_the_existing_unavailable_window failed queue read: forge unavailable for PR #486 for 8s since 2026-10-15T19:11:11Z: queue observation: GraphQL error or invalid response; no queue outcome
+============================== 49 passed in 3.50s ==============================
 ```
 
-Development command (the four other preserved files remain unedited):
-`uv run pytest -q tests/test_258_us1_ejection_is_noticed.py tests/test_classify.py tests/test_gh_client.py tests/test_gh_argv_contract.py tests/test_247_maintenance_boundary.py tests/test_landing_poller_failure_is_visible.py tests/test_temporal_payload_shape.py`
+Current development command, adding the unchanged forge-boundary guard:
+`uv run pytest -q tests/test_258_us1_ejection_is_noticed.py tests/test_classify.py tests/test_gh_client.py tests/test_gh_argv_contract.py tests/test_247_maintenance_boundary.py tests/test_landing_poller_failure_is_visible.py tests/test_temporal_payload_shape.py tests/test_forge_landing.py`
 
 ```text
-======================== 324 passed, 1 skipped in 9.55s ========================
+======================== 333 passed, 1 skipped in 9.78s ========================
 ```
 
 New Temporal fields round-trip in the US1 test module, with missing-field
 controls, leaving `tests/test_temporal_payload_shape.py` unedited. Replay tests
-exercise both sides of `queue-ejection-is-noticed`. The queue's null arm still
-requires the one membership read; positive membership keeps the existing wait
-and stall outcome. Armed, merged and closed views make no queue read.
+exercise both sides of `queue-ejection-is-noticed`. Positive queue membership
+keeps the existing wait and stall outcome. Armed, merged and closed views make
+no queue read. The classifier returns a tagged decision including its evidence;
+the workflow keeps its original `classify` import and call signature. Additional
+controls preserve positive rejection precedence and its queue evidence.
 
-Full logs are in ignored `.cache/us1-*.log`, outside the judged patch.
+The unchanged declared gate ran to completion at implementation checkpoint
+`27895d9` before the tagged-result correction:
+`uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600`
+
+```text
+parallel gate records: .cache/parallel-dbdb306a6c324802963c841884243935
+{"status": "FAIL", "errors": ["worker 1: failed: ['exit-1', 'call-failed:tests/test_251_balanced_shards.py::test_extra_spec_keeps_hosted_balance_and_live_repository_check', 'call-failed:tests/test_forge_landing.py::test_the_epic_workflow_imports_and_calls_exactly_what_it_did']"]}
+
+```
+
+The import-pin failure is corrected and passes unedited in the current
+333-test development run above. The other failure is a scope boundary: 251's
+extra-spec control asserts an absolute hosted planning maximum of 780 seconds.
+The new US1 module has no hosted observation and receives the conservative
+unknown-module estimate. No timings were invented, no local result was labelled
+hosted, and neither the timing declarations nor the gate limit was changed.
+
+Focused reproduction on the corrected implementation:
+`uv run pytest -q tests/test_251_balanced_shards.py::test_extra_spec_keeps_hosted_balance_and_live_repository_check`
+
+Selected verbatim output:
+```text
+>       assert max(plans['hosted']['report']['worker_seconds']) <= 780
+E       assert 780.3674799999998 <= 780
+E        +  where 780.3674799999998 = max([780.3674799999998, 780.3670000000003, 780.3669999999997, 780.3670000000003, 780.3664799999999, 780.3674559999997, ...])
+unchanged live check: 8 passed, 1 deselected in 4.62s
+FAILED tests/test_251_balanced_shards.py::test_extra_spec_keeps_hosted_balance_and_live_repository_check
+============================== 1 failed in 16.94s ==============================
+```
+
+An operator question was ferried through the attempt archive, asking for an
+explicit truthful hosted-timing refresh scope or a separate scheduling repair.
+This is a blocked checkpoint, not a completed handoff. The full gate has not
+passed; another expensive full run cannot resolve the unchanged planning limit.
+Full logs and raw gate records remain in ignored `.cache/`, outside the judged
+patch. The spec trio and all preserved tests except the two explicitly approved
+fixture files are unedited.
