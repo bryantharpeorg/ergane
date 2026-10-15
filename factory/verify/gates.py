@@ -6,11 +6,12 @@ repo declared them. The happy path is four lines; everything else in this module
 is about the three ways a gate refuses to be simple.
 
 **A gate that fails is data.** Non-zero exit, deadline, unusable manifest — each
-becomes a `GateResult` the verdict truth table reads. Nothing here raises past
-its caller, because an exception would cost the attempt its evidence and an
-empty gate list is exactly the shape a naive verdict mistakes for "nothing
+becomes a `GateResult` the verdict truth table reads. Execution failures do not
+raise past the caller, because an exception would cost the attempt its evidence.
+An empty gate list is exactly the shape a naive verdict mistakes for "nothing
 failed" (SC-002). A broken manifest is one `CONFIG_ERROR` result, never zero
-results.
+results. A gate that cannot obtain an executable slot instead raises
+`GateSlotUnavailable`: queue exhaustion is infrastructure, not a gate verdict.
 
 **A gate that hangs owns children.** `bash -c "make test"` is a process tree, and
 killing only its root leaves the grandchildren holding the output pipe: the
@@ -56,7 +57,7 @@ import time
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Mapping, Protocol, Sequence
+from typing import IO, Callable, Mapping, Protocol, Sequence
 
 from factory.sandbox_scratch import ScratchError, ScratchLease, finish_scratch, inspection_source
 
@@ -313,6 +314,52 @@ class GateExecutor(Protocol):
 # Gate concurrency (007 FR-005) ------------------------------------------------
 
 
+class GateWaitCancelled(RuntimeError):
+    """The activity stopped while its worker thread was waiting for a slot."""
+
+
+class GateSlotUnavailable(RuntimeError):
+    """No slot was available in time to finish this gate inside its activity."""
+
+    def __init__(self, gate: str, waited_s: float, ahead: int) -> None:
+        self.gate = gate
+        self.waited_s = waited_s
+        self.ahead = ahead
+        super().__init__(
+            f"Gate {gate!r} never ran: waited {waited_s / 60:.2f} minutes "
+            f"({waited_s:.2f} seconds) for a slot with {ahead} gate(s) ahead; "
+            "its deadline plus grace cannot fit the activity window."
+        )
+
+
+@dataclass(frozen=True)
+class SlotWait:
+    """Optional activity liveness policy; start_by is an absolute wall clock."""
+
+    on_wait: Callable[[str, float, int], None]
+    cancelled: threading.Event
+    poll_s: float = 30.0
+    start_by: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.poll_s <= 0:
+            raise ValueError("slot wait poll_s must be positive")
+
+
+def _gate_slot_wait(
+    wait: SlotWait | None,
+    timeout_s: int,
+    activity_deadline: float | None,
+    activity_grace_s: float,
+) -> SlotWait | None:
+    if wait is None or activity_deadline is None:
+        return wait
+    start_by = activity_deadline - timeout_s - activity_grace_s
+    if wait.start_by is not None:
+        start_by = min(start_by, wait.start_by)
+    return dataclasses.replace(wait, start_by=start_by)
+
+
 class GateConcurrencyLimiter:
     """A process-level bound on how many gates run at once (007 FR-005).
 
@@ -339,18 +386,58 @@ class GateConcurrencyLimiter:
         self._slots = threading.BoundedSemaphore(bound)
         self._in_flight = 0
         self._lock = threading.Lock()
+        self._waiters: list[object] = []
 
     @property
     def bound(self) -> int:
         return self._bound
 
-    def acquire(self) -> int:
+    def acquire(self, gate: str = "", *, wait: SlotWait | None = None) -> int:
         """Take a slot; return the count of *other* gates now in flight."""
-        self._slots.acquire()
+        if wait is None:
+            self._slots.acquire()
+            with self._lock:
+                peers = self._in_flight
+                self._in_flight += 1
+            return peers
+
+        started = time.monotonic()
+        waiter = object()
         with self._lock:
-            peers = self._in_flight
-            self._in_flight += 1
-        return peers
+            self._waiters.append(waiter)
+
+        def ahead() -> int:
+            with self._lock:
+                return self._in_flight + self._waiters.index(waiter)
+
+        def check() -> None:
+            if wait.cancelled.is_set():
+                raise GateWaitCancelled(f"Gate {gate!r} cancelled while waiting for a slot")
+            if wait.start_by is not None and time.time() >= wait.start_by:
+                raise GateSlotUnavailable(gate, time.monotonic() - started, ahead())
+
+        try:
+            while True:
+                check()
+                timeout = wait.poll_s
+                if wait.start_by is not None:
+                    timeout = min(timeout, max(0.0, wait.start_by - time.time()))
+                if self._slots.acquire(timeout=timeout):
+                    try:
+                        # Cancellation/deadline may coincide with winning the slot.
+                        check()
+                    except BaseException:
+                        self._slots.release()
+                        raise
+                    with self._lock:
+                        peers = self._in_flight
+                        self._in_flight += 1
+                    return peers
+                check()
+                wait.on_wait(gate, time.monotonic() - started, ahead())
+        finally:
+            with self._lock:
+                self._waiters.remove(waiter)
 
     def release(self) -> None:
         with self._lock:
@@ -1181,8 +1268,21 @@ class SubprocessCandidateRunner:
         self.grace_s = grace_s
         self.limiter = limiter if limiter is not None else _default_limiter
 
-    def run(self, worktree: Path, manifest: Path) -> CandidateOutcome:
-        peers = self.limiter.acquire()
+    def run(
+        self,
+        worktree: Path,
+        manifest: Path,
+        *,
+        slot_wait: SlotWait | None = None,
+        activity_deadline: float | None = None,
+        activity_grace_s: float = 60,
+    ) -> CandidateOutcome:
+        self.limiter.acquire(
+            "candidate parser",
+            wait=_gate_slot_wait(
+                slot_wait, self.timeout_s, activity_deadline, activity_grace_s
+            ),
+        )
         try:
             return self._run_in_slot(worktree, manifest)
         finally:
@@ -1276,6 +1376,9 @@ def run_gates(
     timeout_overrides: Mapping[str, int] | None = None,
     concurrency_limiter: GateConcurrencyLimiter | None = None,
     candidate_runner: CandidateRunner | None = None,
+    slot_wait: SlotWait | None = None,
+    activity_deadline: float | None = None,
+    activity_grace_s: float = 60,
     artifact_destination: Path | str | None = None,
     capture_ids: Mapping[tuple[str, str], str] | None = None,
     capture_dispatch: str = "",
@@ -1298,6 +1401,11 @@ def run_gates(
     in — which is what keeps a neighbour's load from moving this node's verdict.
     Defaults to the process-level limiter, so two `run_gates` calls in two
     worker threads (the shape fan-out produces) share one bound.
+
+    `slot_wait` lets an activity heartbeat and cancel a queued invocation.
+    When `activity_deadline` is known, each acquire refuses to start later than
+    that wall clock minus its own timeout and `activity_grace_s`. This raises
+    `GateSlotUnavailable`, never a FAIL/TIMEOUT result for an unexecuted gate.
 
     Every gate is watched for what it did to the worktree (084 FR-001): a gate
     whose command succeeded but whose execution changed tracked content or added
@@ -1323,12 +1431,17 @@ def run_gates(
     )
 
     candidate_path = worktree / "factory" / "verify" / "factory_yaml.py"
-    if candidate_runner is None:
-        run_candidate = _default_candidate_runner.run
-    else:
-        run_candidate = candidate_runner
     if candidate_path.exists():
-        candidate = run_candidate(worktree, manifest)
+        if candidate_runner is None:
+            candidate = _default_candidate_runner.run(
+                worktree,
+                manifest,
+                slot_wait=slot_wait,
+                activity_deadline=activity_deadline,
+                activity_grace_s=activity_grace_s,
+            )
+        else:
+            candidate = candidate_runner(worktree, manifest)
         interpreted = _interpret_candidate(
             candidate.exit_code, candidate.stdout, candidate.stderr, candidate.timed_out
         )
@@ -1350,6 +1463,9 @@ def run_gates(
             executor=backend,
             timeout_overrides=timeout_overrides,
             concurrency_limiter=concurrency_limiter,
+            slot_wait=slot_wait,
+            activity_deadline=activity_deadline,
+            activity_grace_s=activity_grace_s,
             artifact_destination=artifact_destination,
             capture_ids=capture_ids or {},
             capture_dispatch=capture_dispatch,
@@ -1394,6 +1510,9 @@ def run_gates(
         executor=backend,
         timeout_overrides=timeout_overrides,
         concurrency_limiter=concurrency_limiter,
+        slot_wait=slot_wait,
+        activity_deadline=activity_deadline,
+        activity_grace_s=activity_grace_s,
         artifact_destination=artifact_destination,
         capture_ids=capture_ids,
         capture_dispatch=capture_dispatch,
@@ -1483,6 +1602,9 @@ def _run_gate_list(
     executor: GateExecutor,
     timeout_overrides: Mapping[str, int] | None,
     concurrency_limiter: GateConcurrencyLimiter | None,
+    slot_wait: SlotWait | None = None,
+    activity_deadline: float | None = None,
+    activity_grace_s: float = 60,
     artifact_destination: Path | str | None = None,
     capture_ids: Mapping[tuple[str, str], str] | None = None,
     capture_dispatch: str = "",
@@ -1528,6 +1650,9 @@ def _run_gate_list(
             invocation,
             backend=backend,
             limiter=limiter,
+            slot_wait=_gate_slot_wait(
+                slot_wait, invocation.timeout_s, activity_deadline, activity_grace_s
+            ),
             before=before,
             env=env,
             writes_declared=declared.get(name, False),
@@ -1547,6 +1672,9 @@ def _run_gate_list_from_config(
     executor: GateExecutor,
     timeout_overrides: Mapping[str, int] | None,
     concurrency_limiter: GateConcurrencyLimiter | None,
+    slot_wait: SlotWait | None = None,
+    activity_deadline: float | None = None,
+    activity_grace_s: float = 60,
     artifact_destination: Path | str | None = None,
     capture_ids: Mapping[tuple[str, str], str] | None = None,
     capture_dispatch: str = "",
@@ -1586,6 +1714,9 @@ def _run_gate_list_from_config(
             invocation,
             backend=backend,
             limiter=limiter,
+            slot_wait=_gate_slot_wait(
+                slot_wait, invocation.timeout_s, activity_deadline, activity_grace_s
+            ),
             before=before,
             env=env,
             writes_declared=declared.get(name, False),
@@ -1605,6 +1736,7 @@ def _run_watched(
     limiter: GateConcurrencyLimiter,
     before: TreeSnapshot,
     env: Mapping[str, str],
+    slot_wait: SlotWait | None = None,
     writes_declared: bool = False,
     artifacts: Sequence[ArtifactDeclaration] = (),
     artifact_destination: Path | str | None = None,
@@ -1652,7 +1784,7 @@ def _run_watched(
         else {}
     )
 
-    peers = limiter.acquire()
+    peers = limiter.acquire(invocation.name, wait=slot_wait)
     try:
         outcome = backend.run(invocation)
     finally:
