@@ -436,6 +436,9 @@ class NodeRecord:
     #: only be answered with choices nobody offered it. The text is surfaced in
     #: `ergane build status` for the KILLED node.
     terminal_reason: str | None = None
+    #: Continuous forge-read failure window; absent in older payloads.
+    forge_unavailable_since: str | None = None
+    forge_unavailable_reason: str | None = None
     #: 127-US1: the archive-and-clear housekeeping report — what the factory
     #: tidied up when the node ended, joined from the activity's report lines
     #: and written *beside* the cause, never over it. Distinct from

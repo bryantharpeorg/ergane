@@ -785,6 +785,9 @@ class NodeStatus:
     #: US1: the reason a node ended KILLED when the ladder did not produce it.
     #: Set only when a node coroutine crashed; otherwise None.
     terminal_reason: str | None = None
+    #: Continuous forge-read failure window; absent in older payloads.
+    forge_unavailable_since: str | None = None
+    forge_unavailable_reason: str | None = None
     #: 127-US1: the archive-and-clear housekeeping report, beside the cause and
     #: never over it. Populated from the record's field of the same name, so
     #: the report an operator reads on the status surface is the one the
@@ -1168,6 +1171,8 @@ class EpicWorkflow:
                     if record.landing is not None
                     else 0,
                     terminal_reason=record.terminal_reason,
+                    forge_unavailable_since=record.forge_unavailable_since,
+                    forge_unavailable_reason=record.forge_unavailable_reason,
                     housekeeping_report=record.housekeeping_report,
                     attempt_note=record.attempt_note,
                     provenance=record.provenance,
@@ -1233,6 +1238,7 @@ class EpicWorkflow:
         # reading an operator gets is the configuration those paths run on and
         # cannot drift from it.
         self._landing_config = request.landing_config
+        self._escalation_timeout_s = request.config.escalation_timeout_s
         self._landing_overrides = tuple(request.landing_overrides)
         # 095-US3 (FR-009): the same move for the ladder's caps. This is the
         # object every `next_action` in this epic is decided by, so the dials an
@@ -4887,6 +4893,63 @@ class EpicWorkflow:
                 detail="landing poll stopped",
             )
 
+    async def _page_forge_unavailable(
+        self, graph: WorkGraph, record: NodeRecord
+    ) -> bool:
+        """Page once per outage bound; RETRY keeps the same landing riding.
+
+        Shared with the open/enqueue seams: a landing need not exist yet.
+        Only ending choices tear down work; no recovery budget is spent.
+        """
+        elapsed = (workflow.now() - datetime.fromisoformat(
+            record.forge_unavailable_since.replace("Z", "+00:00")
+        )).total_seconds()
+        subject = (
+            f"PR #{record.landing.pr_number}"
+            if record.landing is not None
+            else f"node {record.node_id} (pull request not yet confirmed)"
+        )
+        detail = (
+            f"forge unavailable for {subject} for {int(elapsed)}s "
+            f"since {record.forge_unavailable_since}: "
+            f"{record.forge_unavailable_reason}"
+        )
+        # As with the ref-conflict page, status must explain a pending page,
+        # and a later merge retains the operator's recovery history.
+        record.terminal_reason = detail
+        while True:
+            outcome = await self._page_the_operator(
+                record,
+                EscalationRequest(
+                    epic_id=graph.epic_id,
+                    node_id=record.node_id,
+                    history_summary=detail,
+                    choices=offered_choices(retry_grants_work=True),
+                    timeout_s=self._escalation_timeout_s,
+                ),
+                cause="forge_unavailable",
+            )
+            if outcome is None or not outcome.delivered:
+                resolution = EscalationChoice.KILL.value
+                break
+            resolution = outcome.resolution
+            if not self._refuse_unoffered(record, resolution):
+                break
+            if len(record.refused_resolutions) >= _REFUSALS_BEFORE_FAILSAFE:
+                record.terminal_reason = _refusal_reason(record)
+                resolution = EscalationChoice.KILL.value
+                break
+        if resolution == EscalationChoice.RETRY.value:
+            record.forge_unavailable_since = _now()
+            return True
+        node = next(node for node in graph.nodes if node.id == record.node_id)
+        # A ride is cancelled by _kill_landings as soon as this flag is set.
+        # Finish its teardown before asking the scheduler to kill the epic.
+        await self._end_landing(graph, node, record, resolution, from_ride=True)
+        if resolution == EscalationChoice.KILL_EPIC.value:
+            self._kill_requested = True
+        return False
+
     async def _poll_landing(
         self,
         graph: WorkGraph,
@@ -4917,14 +4980,33 @@ class EpicWorkflow:
             except asyncio.TimeoutError:
                 pass
 
-            snapshot = await workflow.execute_activity(
-                poll_landing,
-                PollLandingInput(
-                    pr_number=record.landing.pr_number,
-                    target_repo=graph.target_repo,
-                ),
-                **_FAST,
-            )
+            try:
+                snapshot = await workflow.execute_activity(
+                    poll_landing,
+                    PollLandingInput(
+                        pr_number=record.landing.pr_number,
+                        target_repo=graph.target_repo,
+                    ),
+                    **_FAST,
+                )
+            except ActivityError as exc:
+                # Only a failed forge observation is unknown. Classification,
+                # cleanup and cancellation retain their existing paths. Older
+                # histories ended the ride here and must emit no new commands.
+                if not workflow.patched("forge-failure-is-unknown"):
+                    raise
+                if record.forge_unavailable_since is None:
+                    record.forge_unavailable_since = _now()
+                record.forge_unavailable_reason = _failure_detail(exc)
+                elapsed = (workflow.now() - datetime.fromisoformat(
+                    record.forge_unavailable_since.replace("Z", "+00:00")
+                )).total_seconds()
+                if elapsed >= config.forge_unavailable_after_s:
+                    if not await self._page_forge_unavailable(graph, record):
+                        return
+                continue
+            record.forge_unavailable_since = None
+            record.forge_unavailable_reason = None
             outcome = classify(
                 snapshot, record.landing, config, now=snapshot.observed_at
             )
@@ -5906,6 +5988,18 @@ class EpicWorkflow:
             # node-level half is the KILL fall-through below: the two answers
             # differ only in what they do to the epic.
             self._kill_requested = True
+        await self._end_landing(graph, resolved.node, record, resolution)
+
+    async def _end_landing(
+        self, graph: WorkGraph, node: WorkNode, record: NodeRecord, resolution: str,
+        *, from_ride: bool = False,
+    ) -> None:
+        """The common ending, including packet, branch and park semantics.
+
+        A ride must finish packet publication before exposing a terminal
+        landing: the scheduler may complete as soon as every landing ends.
+        Existing recovery histories retain their original command/state order.
+        """
         # FR-005: whatever the answer was, it ends this node, so no second page
         # is raised. The three answered choices and the hour of silence all land
         # here; only a `RETRY` grant, which never reaches this method, leaves a
@@ -5919,14 +6013,15 @@ class EpicWorkflow:
             # applied to one leaves the other killing dependents exactly as
             # before (trap 2). `_PARKED` is the one spelling of the park.
             await self._close_out(
-                graph, resolved.node, record, Termination.KILLED, state=_PARKED
+                graph, node, record, Termination.KILLED, state=_PARKED
             )
             # The landing itself does end: nothing is driving this PR any more,
             # and a landing left REJECTED is a recovery the scheduler picks up
             # again the moment the epic resumes — a page-loop, not a park. What
             # must not follow from that ending is the merge-gated lock-out, and
             # `_dead_edge` is where the park is read (FR-013).
-            record.landing = replace(record.landing, state=LandingState.KILLED)
+            if record.landing is not None:
+                record.landing = replace(record.landing, state=LandingState.KILLED)
             record.state = _PARKED
             return
         # KILL, EXPIRED, or a refusal that ran out of re-asks (FR-004): all end
@@ -5935,9 +6030,13 @@ class EpicWorkflow:
         # archives the branch and clears the live remote ref.
         await self._remove_worktree(graph, record.node_id, packet_outcome="killed")
         await self._archive_and_clear_remote_branch(graph, record)
-        record.landing = replace(record.landing, state=LandingState.KILLED)
+        if from_ride:
+            await self._finalize_node_packet(graph, record.node_id, record, outcome="killed")
+        if record.landing is not None:
+            record.landing = replace(record.landing, state=LandingState.KILLED)
         record.state = NodeState.KILLED
-        await self._finalize_node_packet(graph, record.node_id, record, outcome="killed")
+        if not from_ride:
+            await self._finalize_node_packet(graph, record.node_id, record, outcome="killed")
 
 
 

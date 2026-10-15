@@ -231,7 +231,7 @@ def test_a_dial_set_at_dispatch_reaches_the_constructed_epic_input(
 ) -> None:
     """US1-S1, FR-001: what the operator typed is what the workflow is started on.
 
-    All five fields at once, each at a value that is not its default, because a
+    All six fields at once, each at a value that is not its default, because a
     wiring bug that carried one field and dropped another would pass a test that
     only set one. The assertion is on the `EpicInput` handed to
     `client.start_workflow` — the last thing the CLI does and the first thing
@@ -243,6 +243,7 @@ def test_a_dial_set_at_dispatch_reaches_the_constructed_epic_input(
         merge_method="rebase",
         landing_poll_interval_s=15,
         stall_after_s=900,
+        forge_unavailable_after_s=17,
         max_recovery_cycles=3,
         max_free_rebases=5,
     )
@@ -251,6 +252,7 @@ def test_a_dial_set_at_dispatch_reaches_the_constructed_epic_input(
         merge_method="rebase",
         poll_interval_s=15,
         stall_after_s=900,
+        forge_unavailable_after_s=17,
         max_recovery_cycles=3,
         max_free_rebases=5,
     )
@@ -284,6 +286,7 @@ def test_nothing_set_leaves_all_four_dials_at_todays_values(
     assert landing.stall_after_s == 7200
     assert landing.max_recovery_cycles == 1
     assert landing.max_free_rebases == 3
+    assert landing.forge_unavailable_after_s == 1800
 
 
 def test_a_namespace_that_never_heard_of_the_dials_still_starts(
@@ -534,6 +537,10 @@ def test_the_stall_threshold_is_the_only_thing_that_moved() -> None:
 @pytest.mark.parametrize(
     ("argv", "named"),
     [
+        pytest.param(
+            ["--forge-unavailable-after-s", "0"],
+            "--forge-unavailable-after-s", id="a-zero-forge-unavailable-bound",
+        ),
         pytest.param(
             ["--stall-after-s", "-1"], "--stall-after-s", id="a-negative-interval"
         ),
