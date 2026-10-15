@@ -20,19 +20,19 @@ around it:
 
 Traps 17 and 18 cover the two that this spec's tests meet.
 
-- `factory/workgraph/workflow.py:4953` — `_poll_landing` (US1: the `poll_landing` call is the only thing wrapped)
-- `factory/workgraph/workflow.py:4814` — `_ride_landing` (unchanged; it still catches everything that is not a failed forge call)
-- `factory/workgraph/workflow.py:4847` — `_stop_landing` (unchanged except by 255)
-- `factory/workgraph/workflow.py:4340` — `_page_the_operator` (the escalation child both stories page through)
-- `factory/workgraph/workflow.py:4410` — `_refuse_unoffered` (079-US1's re-ask rule)
-- `factory/workgraph/workflow.py:4589` — `_escalate_ref_conflict` (the model: a page raised from landing code, reason written at page time)
-- `factory/workgraph/workflow.py:5949` — `_apply_landing_resolution` (the ending semantics to reuse)
-- `factory/workgraph/workflow.py:4711` — `_land` (US2: the first landing's open and enqueue)
-- `factory/workgraph/workflow.py:4529` — `_open_landing` (US2)
-- `factory/workgraph/workflow.py:5739` — `_reenqueue` (US2: the requeue path's open and enqueue)
-- `factory/workgraph/workflow.py:2393` — `_kill_landings` (trap 7)
-- `factory/workgraph/workflow.py:1151` — `epic_status` (FR-002: where `NodeStatus` is built)
-- `factory/workgraph/workflow.py:581` — `_failure_detail`
+- `factory/workgraph/workflow.py:4957` — `_poll_landing` (US1: the `poll_landing` call is the only thing wrapped)
+- `factory/workgraph/workflow.py:4818` — `_ride_landing` (unchanged; it still catches everything that is not a failed forge call)
+- `factory/workgraph/workflow.py:4851` — `_stop_landing` (unchanged except by 255)
+- `factory/workgraph/workflow.py:4344` — `_page_the_operator` (the escalation child both stories page through)
+- `factory/workgraph/workflow.py:4414` — `_refuse_unoffered` (079-US1's re-ask rule)
+- `factory/workgraph/workflow.py:4593` — `_escalate_ref_conflict` (the model: a page raised from landing code, reason written at page time)
+- `factory/workgraph/workflow.py:5953` — `_apply_landing_resolution` (the ending semantics to reuse)
+- `factory/workgraph/workflow.py:4715` — `_land` (US2: the first landing's open and enqueue)
+- `factory/workgraph/workflow.py:4533` — `_open_landing` (US2)
+- `factory/workgraph/workflow.py:5743` — `_reenqueue` (US2: the requeue path's open and enqueue)
+- `factory/workgraph/workflow.py:2394` — `_kill_landings` (trap 7)
+- `factory/workgraph/workflow.py:1152` — `epic_status` (FR-002: where `NodeStatus` is built)
+- `factory/workgraph/workflow.py:582` — `_failure_detail`
 - `factory/mergequeue/models.py:422` — `LandingConfig`
 - `factory/mergequeue/models.py:207` — `PrSnapshot` (its merged state; trap 14 on `auto_merge_requested`)
 - `factory/workgraph/models.py:366` — `NodeRecord`
@@ -49,9 +49,9 @@ Traps 17 and 18 cover the two that this spec's tests meet.
 
 The dial table is `LANDING_DIAL_FLAGS` (`factory/cli/landing.py:68`). The retry
 budget every forge call already spends is `_RETRIES`
-(`factory/workgraph/workflow.py:406`), carried by `_FAST`
-(`factory/workgraph/workflow.py:453`) and `_GIT`
-(`factory/workgraph/workflow.py:468`). Neither changes: the bound sits above
+(`factory/workgraph/workflow.py:407`), carried by `_FAST`
+(`factory/workgraph/workflow.py:454`) and `_GIT`
+(`factory/workgraph/workflow.py:469`). Neither changes: the bound sits above
 them.
 
 > **Prior attempt, 2026-10-14.** The first dispatch, epic base `e3943daf`,
@@ -433,16 +433,13 @@ stories:
     - specs/256-a-forge-outage-does-not-discard-verified-work/artifacts/us1-evidence.md
     no_write_reason: ""
     shared_writes:
-    - path: factory/mergequeue/models.py
-      other_spec: 256-a-forge-outage-does-not-discard-verified-work
-      other_story: US2
-      disposition: merge_order
-      reason: US1 adds the dial and US2 adds the enqueue_unconfirmed field to the same module; US2 is declared depends_on_merged on US1.
-    - path: factory/workgraph/workflow.py
-      other_spec: 256-a-forge-outage-does-not-discard-verified-work
-      other_story: US2
-      disposition: merge_order
-      reason: US2 reuses US1's window and page helper in the same module and is declared depends_on_merged on US1.
+    # Retired 2026-10-15 (Operator): two merge_order entries with US2, on
+    # factory/mergequeue/models.py and factory/workgraph/workflow.py. US1 landed
+    # at 327d6321 (#871), so the order they protected has happened. A delta
+    # re-dispatch of US2 carries US1 in satisfied_stories, with no us1 node and no
+    # edge, and build start's contention check does not consult satisfied_stories,
+    # so it refused the dispatch. Finding:
+    # spec/refinement-contention-check-ignores-satisfied-stories-so-a-delta-redispatch-is-refused.
     - path: factory/workgraph/workflow.py
       other_spec: 255-cleanup-cannot-kill-a-landing
       other_story: US1
