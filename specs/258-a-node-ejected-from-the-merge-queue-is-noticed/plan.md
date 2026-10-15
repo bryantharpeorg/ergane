@@ -126,9 +126,14 @@ Gate every new command (the extra enqueue, the page) on one new
   - no STALLED for an ejected PR inside the window;
   - a failed read handled by 256's window.
 - **Unchanged and must pass unedited:** `tests/test_classify.py`,
-  `tests/test_gh_client.py`, `tests/test_gh_argv_contract.py`,
-  `tests/test_247_maintenance_boundary.py` and
+  `tests/test_gh_argv_contract.py` and
   `tests/test_landing_poller_failure_is_visible.py`.
+- **Fixture-only edits (Bryan, 2026-10-15):** `tests/test_gh_client.py` and
+  `tests/test_247_maintenance_boundary.py` script every `gh` call and count
+  them, so FR-001's one new GraphQL read fails 12 of their tests unedited. You
+  may update their scripted `gh` responses and call-count assertions for that
+  read, and nothing else: every behaviour assertion stays, and no test is
+  deleted, skipped or weakened. Name each changed fixture in the evidence.
 
 **Evidence** in `specs/258-a-node-ejected-from-the-merge-queue-is-noticed/artifacts/us1-evidence.md`:
 the failing control on your base (an ejected shape classifies `None` and
@@ -140,6 +145,8 @@ then `STALLED`), then the passing run.
 - `factory/mergequeue/classify.py`
 - `factory/workgraph/workflow.py`
 - `tests/test_258_us1_ejection_is_noticed.py`
+- `tests/test_gh_client.py` (fixture-only; see above)
+- `tests/test_247_maintenance_boundary.py` (fixture-only; see above)
 - `specs/258-a-node-ejected-from-the-merge-queue-is-noticed/artifacts/us1-evidence.md`
 
 **Development**: `uv run pytest -q tests/test_258_us1_ejection_is_noticed.py tests/test_classify.py tests/test_gh_client.py tests/test_gh_argv_contract.py tests/test_247_maintenance_boundary.py tests/test_landing_poller_failure_is_visible.py tests/test_temporal_payload_shape.py`
@@ -233,7 +240,7 @@ stories:
     - path: tests/test_gh_client.py
       status: existing
       disposition: preserve
-      assertion: The gh client's argv, refusals and parsing are unchanged for every existing read.
+      assertion: The gh client's argv, refusals and parsing are unchanged for every existing read; only scripted responses and call counts change for FR-001's new read (Bryan, 2026-10-15).
       decision: spec.md FR-006
     - path: tests/test_gh_argv_contract.py
       status: existing
@@ -243,7 +250,7 @@ stories:
     - path: tests/test_247_maintenance_boundary.py
       status: existing
       disposition: preserve
-      assertion: Terminal required-check handling is unchanged.
+      assertion: Terminal required-check handling is unchanged; only scripted responses and call counts change for FR-001's new read (Bryan, 2026-10-15).
       decision: spec.md FR-006
     - path: tests/test_landing_poller_failure_is_visible.py
       status: existing
@@ -266,6 +273,8 @@ stories:
     - factory/mergequeue/classify.py
     - factory/workgraph/workflow.py
     - tests/test_258_us1_ejection_is_noticed.py
+    - tests/test_gh_client.py
+    - tests/test_247_maintenance_boundary.py
     - specs/258-a-node-ejected-from-the-merge-queue-is-noticed/artifacts/us1-evidence.md
     no_write_reason: ""
     shared_writes:
