@@ -1,4 +1,4 @@
-"""Release identity for the 0.7.0 candidate.
+"""Release identity for the 0.8.0 candidate.
 
 Current-version expectations read installed distribution metadata; the only
 target literal in this module is the release boundary itself.
@@ -27,7 +27,7 @@ PYPROJECT = REPO_ROOT / "pyproject.toml"
 UV = shutil.which("uv")
 
 # Target-release fixture: the exact version boundary for this story.
-RELEASE_VERSION = "0.7.0"
+RELEASE_VERSION = "0.8.0"
 
 pytestmark = pytest.mark.skipif(UV is None, reason="uv must be on PATH to build")
 
@@ -127,7 +127,7 @@ def test_portable_artifacts_carry_one_release_identity_and_skills(
 def test_wheel_builds_without_docker_context_exclusions(tmp_path: Path) -> None:
     """The wheel build must not require paths a clean Docker build excludes.
 
-    The 0.7.0 story does not build or endorse a Docker image, but the existing
+    The 0.8.0 story does not build or endorse a Docker image, but the existing
     committed image test does.  This reproduces only that build's context rule:
     a clean repository with the ``.claude`` compatibility symlinks removed must
     still be able to generate package metadata.
