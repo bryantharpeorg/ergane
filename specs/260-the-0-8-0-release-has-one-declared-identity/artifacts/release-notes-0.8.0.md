@@ -60,6 +60,13 @@ and spec 252, are not part of 0.8.0. Generated CI activation (233), the
 remaining recovery-pilot admission work (239) and the qualification programme
 (222) remain deferred.
 
+## Known issues
+
+- The stack probe still watches only the legacy `ergane-worker.service` unit.
+  A host that runs only versioned workers (`ergane-worker@<version>`) is
+  reported as degraded even when those workers are healthy. A fix is planned
+  for a later release.
+
 ## Support boundary
 
 Docker/container support is not included in 0.8.0. No 0.8.0 GHCR image or
