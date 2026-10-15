@@ -228,7 +228,12 @@ async def test_bound_pages_once_and_expiry_keeps_the_forge_reason(env, seam, req
     assert world.expirations == world.escalation_ids
     assert len(world.removals) == len(world.archive_requests) == 1
     assert_no_dequeue(node)
-    assert_window(world, reason)
+    # Activity-side queries precede that activity's failure being handled. If
+    # this call crosses the bound, there is no next call to query its updated
+    # reason; the page and final query must expose that latest failure instead.
+    assert_window(world, CONNECTION if seam == "open" else reason)
+    assert node.forge_unavailable_reason.endswith(reason)
+    assert reason.replace("\n", " ") in node_line(status)
     print(f"page: {page.history_summary}")
     print(node_line(status))
 

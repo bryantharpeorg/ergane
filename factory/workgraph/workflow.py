@@ -153,9 +153,7 @@ with workflow.unsafe.imports_passed_through():
         salvage_worktree,
     )
     from factory.activities.merge_activities import (
-        LANDING_PUSH_REFUSED,
         LANDING_REF_CONFLICT,
-        PUSH_FAILED,
         CompareTreesInput,
         DisableAutoMergeInput,
         EnqueueLandingInput,
@@ -4584,7 +4582,7 @@ class EpicWorkflow:
                 if not _is_ref_conflict(exc):
                     cause = exc.cause
                     if isinstance(cause, ApplicationError) and cause.type in (
-                        LANDING_PUSH_REFUSED, PUSH_FAILED,
+                        "LANDING_PUSH_REFUSED", "PUSH_FAILED",
                     ):
                         raise
                     # US1 may already have recorded the shared marker during

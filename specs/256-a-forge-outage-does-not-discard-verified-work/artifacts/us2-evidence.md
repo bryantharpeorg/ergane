@@ -150,3 +150,36 @@ replayed US1 history with prior shared marker and enqueue requeue failure
 $ uv run pytest -q -s tests/test_256_us1_landing_rides_out_a_forge_outage.py tests/test_landing_poller_failure_is_visible.py tests/test_temporal_payload_shape.py
 ============================= 192 passed in 6.97s ==============================
 ```
+
+## Handoff findings corrected without changing existing tests
+
+The next complete gate recorded two failures before it was cancelled for
+correction. The first was the new expiry control observing the *previous*
+completed failure from inside an activity whose failure had not yet reached
+the workflow. The node's final status already held the latest reason. The
+control now asserts the live window's known reason and separately requires
+the latest reason in the final field, rendered status and page. The bound,
+page count, expiry, cleanup and no-dequeue assertions remain.
+
+The second was the unchanged workflow import fence rejecting the two added
+constant imports. Routing now compares their stable wire error-type names;
+the imports, activity seam and existing fence test remain unchanged.
+
+Verbatim gate excerpts:
+
+```text
+_____ test_bound_pages_once_and_expiry_keeps_the_forge_reason[first-open] ______
+E       AssertionError: assert 'error connecting to api.github.com: connection refused (scripted) last request' in 'us1  PASSED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  land... unavailable since 2026-10-15T16:40:16Z: GH_REFUSED: error connecting to api.github.com: connection refused (scripted)'
+_________ test_the_epic_workflow_imports_and_calls_exactly_what_it_did _________
+E             'LANDING_PUSH_REFUSED'
+E             'PUSH_FAILED'
+```
+
+Passing checks after these corrections:
+
+```text
+$ uv run pytest -q -s tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py tests/test_100_ref_conflict_escalates.py tests/test_merge_activities.py tests/test_interpreter.py tests/test_forge_landing.py
+======================== 168 passed in 89.44s (0:01:29) ========================
+$ uv run pytest -q tests/test_256_us1_landing_rides_out_a_forge_outage.py tests/test_landing_poller_failure_is_visible.py tests/test_temporal_payload_shape.py
+============================= 192 passed in 7.00s ==============================
+```
