@@ -60,8 +60,10 @@ not in `_run_node`, `_verify` or the recording site. `259`'s builder wrote
 `specs/259-…/artifacts/us1-evidence.md`, which is exactly the third legitimate
 class this plan admits.
 
-Operator step 0, filing the residue row, still happens immediately before
-dispatch.
+Operator step 0 is done. The residue row was filed on 2026-10-14 as
+`verify/a-node-can-still-write-another-specs-criteria-because-137-refuses-only-its-own-dispatched-spec-directory`
+(critical, open). It names the write boundary, the other-spec diff that
+`7d9f2079` landed, and the judge-prescription remedy as still open after this spec.
 
 ## What already exists, and where
 
@@ -485,7 +487,7 @@ runtime evidence must be committed as pasted output. Beyond that:
    touching a *different* spec's directory is still not refused (`7d9f207` landed
    exactly that). File that residue with `ergane findings report` first, so a row
    exists that `ergane findings triage --apply` cannot sweep away, and cite the new
-   key here. The reason this is step 0 and not step 7 is that 100, 092 and 118 each
+   key here (filed 2026-10-14: `verify/a-node-can-still-write-another-specs-criteria-because-137-refuses-only-its-own-dispatched-spec-directory`). The reason this is step 0 and not step 7 is that 100, 092 and 118 each
    left the same promise as prose and each broke it: a critical row closed on a
    half-fix is invisible from the moment the sweep runs.
 1. Dispatch a one-story epic against a scratch spec, let the node run, then — in
