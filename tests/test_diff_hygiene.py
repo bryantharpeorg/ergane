@@ -375,6 +375,89 @@ def test_a_tracked_ignored_file_fails_naming_path_and_pattern(
     assert source.startswith(".gitignore:")
 
 
+@pytest.mark.parametrize("scope", [WriteScope.WORKTREE, WriteScope.DOCS])
+@pytest.mark.parametrize("committed", [False, True])
+def test_only_the_dispatched_specs_three_documents_are_refused(
+    node_worktree: Callable[..., Path], scope: WriteScope, committed: bool,
+) -> None:
+    """137 US1: refuse the node's bar while preserving all three evidence classes."""
+    worktree = node_worktree()
+    directory = "specs/137-dispatched"
+    originals = {
+        f"{directory}/spec.md": "The original requirement.\n",
+        f"{directory}/plan.md": "The original plan.\n",
+        f"{directory}/tasks.md": "- [ ] The original task.\n",
+    }
+    for path, text in originals.items():
+        write(worktree, path, text)
+    commit(worktree, "the dispatched spec before the node starts")
+    base = base_of(worktree)
+    write(worktree, TRACKED_FILE, "def add(a, b):\n    return a + b + 0\n")
+    spec, plan, tasks = originals
+    write(worktree, spec, "The rewritten requirement.\n")
+    write(worktree, tasks, "- [x] The original task.\n")
+    allowed = [
+        f"{directory}/evidence/us1-report.txt",
+        f"{directory}/attempt-report-us1.md",
+        f"{directory}/artifacts/us1-evidence.md",
+        "specs/another-feature/spec.md",
+    ]
+    for path in allowed:
+        write(worktree, path)
+    if committed:
+        commit(worktree, "the node rewrites its own bar beside legitimate output")
+
+    result = check_output(
+        worktree, scope, base_ref=base, dispatched_spec_dir=directory,
+    )
+    rule = f"dispatched spec: {directory}/"
+    assert result.passed is False
+    assert result.hygiene_violations == [
+        HygieneViolation(path=spec, rule=rule),
+        HygieneViolation(path=tasks, rule=rule),
+    ]
+    assert paths_of(result.hygiene_violations).isdisjoint(allowed)
+
+    # Over the same fixture, each permitted class remains in the diff and passes.
+    for path in (spec, tasks):
+        write(worktree, path, originals[path])
+    if committed:
+        commit(worktree, "restore the dispatched documents, retaining legitimate output")
+    result = check_output(worktree, scope, base_ref=base, dispatched_spec_dir=directory)
+    assert result.passed is True
+    assert result.hygiene_violations == []
+
+    # The plan is protected too, even when the node deletes it rather than edits it.
+    (worktree / plan).unlink()
+    result = check_output(worktree, scope, base_ref=base, dispatched_spec_dir=directory)
+    assert result.passed is False
+    assert result.hygiene_violations == [HygieneViolation(path=plan, rule=rule)]
+
+
+def test_an_own_spec_diff_without_a_declaration_produces_todays_record_exactly(
+    node_worktree: Callable[..., Path],
+) -> None:
+    worktree = node_worktree()
+    base = base_of(worktree)
+    write(worktree, "specs/137-dispatched/spec.md", "The rewritten requirement.\n")
+
+    result = check_output(worktree, WriteScope.WORKTREE, base_ref=base)
+    whole = size_refusal(worktree_diff(worktree, base_ref=base), limit=0)
+    assert whole is not None
+    assert result == OutputCheck(
+        write_scope="worktree",
+        has_diff=True,
+        expected_artifacts=[],
+        artifacts_present=None,
+        passed=True,
+        hygiene_violations=[],
+        size_refusal=None,
+        abridgement=DiffAbridgement(
+            total_bytes=whole.total_bytes, limit_bytes=DIFF_INPUT_LIMIT,
+        ),
+    )
+
+
 # --- US1-S3: parity, which means byte parity --------------------------------
 
 

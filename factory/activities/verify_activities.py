@@ -250,6 +250,21 @@ def spec_path(specs_root: str, feature: str) -> Path:
     return Path(specs_root) / feature / SPEC_FILENAME
 
 
+def dispatched_spec_directory(
+    specs_root: str, target_repo: str, feature: str,
+) -> str | None:
+    """The dispatched spec's repository-relative directory, without filesystem I/O.
+
+    Relativize the same source path that `prove_spec_revision` uses. An external
+    specs root has no copy in the node's repository and therefore no directory
+    to protect. This helper is also called by deterministic workflow code.
+    """
+    try:
+        return (Path(specs_root).relative_to(target_repo) / feature).as_posix()
+    except ValueError:
+        return None
+
+
 # --- gates ------------------------------------------------------------------
 
 
@@ -443,6 +458,12 @@ class CheckOutputInput:
     review_binding: ReviewBinding | None = None
     criteria: CriteriaSet | None = None
     gate_results: list[GateResult] | None = None
+    #: 137 FR-005. Defaulting to nothing is what makes every caller written
+    #: before this story, and every payload written before it, behave exactly as
+    #: it did. Otherwise this repository-relative directory identifies the spec
+    #: the node was dispatched against, whose three governing documents may not
+    #: be carried in its output diff.
+    dispatched_spec_dir: str | None = None
 
 
 @activity.defn
@@ -469,6 +490,7 @@ async def check_output(request: CheckOutputInput) -> OutputCheck:
             request.expected_artifacts,
             request.base_ref,
             diff_size_limit=request.diff_size_limit,
+            dispatched_spec_dir=request.dispatched_spec_dir,
         )
     except diffcheck.WorktreeMissingError as exc:
         # The path travels with the error: by the time an operator reads this
@@ -518,7 +540,7 @@ def _complete_output_check(request: CheckOutputInput) -> OutputCheck:
         criteria, patch, grant, measured_gates)
     result = diffcheck.check_output(request.worktree_path, request.write_scope,
         request.expected_artifacts, request.base_ref, diff_size_limit=grant.output_bytes,
-        strict=True)
+        strict=True, dispatched_spec_dir=request.dispatched_spec_dir)
     evidence = CompleteInputEvidence(request.complete_input.digest, binding, revision,
         candidate['candidate_sha256'], total, total + gate_bytes, gate_bytes, full_bytes,
         grant.provider_receipt, _review_digest(asdict(criteria)),

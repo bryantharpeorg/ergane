@@ -553,10 +553,12 @@ class HygieneViolation:
 
     `rule` is quotable evidence rather than a category, because the next attempt
     is shown it verbatim and "which rule refused this?" is the question it has to
-    answer before it can shrink its diff. Two shapes occur: git's own
+    answer before it can shrink its diff. Three shapes occur: git's own
     `<source>:<line>:<pattern>` when the target repository's ignore rules matched
-    the path, and `runtime root: <name>/` when the path sits under a directory
-    that belongs to the factory rather than to the node.
+    the path; `runtime root: <name>/` when the path sits under a directory
+    that belongs to the factory rather than to the node; and
+    `dispatched spec: <directory>/` when the path is spec.md, plan.md or tasks.md
+    directly inside the repository-relative spec directory governing this node.
     """
 
     path: str
