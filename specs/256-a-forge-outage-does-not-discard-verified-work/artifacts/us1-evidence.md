@@ -128,3 +128,46 @@ Caused by: io.grpc.netty.shaded.io.netty.channel.unix.Errors$NativeIoException: 
 uv run pytest -q tests/test_roadmap_scheduler.py::test_an_aligned_worker_dispatches_and_the_tree_seam_is_the_answer
 ============================== 1 passed in 0.38s ===============================
 ```
+
+Recovery verification, 2026-10-15, against the inherited implementation at
+`02975b22a9e5a6a9142fc8c8f7dc698ff7e15bbe`:
+
+```text
+uv run pytest -q tests/test_256_us1_landing_rides_out_a_forge_outage.py tests/test_landing_poller_failure_is_visible.py tests/test_landing_dials_reach_the_epic.py tests/test_temporal_payload_shape.py tests/test_interpreter.py
+======================== 310 passed in 90.56s (0:01:30) ========================
+
+ergane check output . --base-ref e3943daf88c3936b77bfbe3bbadeea1c0a0b38d7 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 52545
+limit_bytes: 98304
+
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-3d93cf23b8064c669d5bcf5656097124
+{"status": "PASS", "errors": []}
+```
+
+The fresh gate used its unchanged default `local-4` profile and audited all
+9,174 collected tests. Raw partition summaries:
+
+```text
+2342 passed, 14 skipped, 22 warnings in 835.07s (0:13:55)
+3698 passed, 9 skipped, 18 warnings in 851.25s (0:14:11)
+2804 passed, 21 skipped, 7 warnings in 1007.68s (0:16:47)
+274 passed, 12 skipped in 76.05s (0:01:16)
+```
+
+The supplied failed external run used `local-12`. Its retained raw worker-8
+output identifies descriptor exhaustion; worker 11 failed the existing
+sandbox signal assertion. That assertion also failed in this attempt's isolated
+diagnostic, then passed inside the complete gate above. These observations do
+not establish a repair to the twelve-worker environment. The gate, adapter and
+sandbox tests were not edited.
+
+```text
+INTERNALERROR> OSError: [Errno 24] Too many open files: '/usr/lib/python3.14/tracemalloc.py'
+
+uv run pytest -q tests/test_us4_boundary.py::test_hanging_agent_is_killed_at_deadline_with_no_survivors
+E       AssertionError: SIGTERM not delivered; signals=[]
+============================== 1 failed in 3.13s ===============================
+```
