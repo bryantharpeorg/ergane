@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 fixes:
 - verify/the-gate-sandbox-scrubs-ergane-local-profile-so-every-factory-gate-runs-local-4
 ---

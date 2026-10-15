@@ -85,6 +85,7 @@ from factory.attestation.journal import (
 from factory.verify.criteria import CriteriaParseError, load_criteria
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.verify.judge import DEFAULT_MAX_JUDGE_RETRIES
+from factory.workgraph import worktree as worktrees
 from factory.workgraph.worktree import resolve_factory_root
 from factory.supervision import worker_readiness
 from factory.supervision.readiness_receipt import (
@@ -104,6 +105,7 @@ from factory.supervision.readiness_receipt import (
 from factory.verify.gates import publish_artifact_capture
 from factory.verify.git_evidence import capture_attempt_evidence as capture_git_evidence
 from factory.verify.models import (
+    UNKNOWN_BASE_REF,
     FrozenCompleteInput, ReviewBinding, CompleteInputEvidence, CompleteInputRefused,
     ArtifactType,
     CriteriaSet,
@@ -1180,15 +1182,18 @@ def _unavailable_scoring_evaluation(
 
 @dataclass(frozen=True)
 class RecordVerificationInput:
-    """One attempt's composed evidence, plus the spec file to re-hash.
+    """One attempt's evidence, the operator's spec, and its worktree comparison.
 
     `criteria_source_path` is optional because an interpreter may not be holding
-    the path; without it the caller's `criteria_drift` stands, which is the only
-    honest answer available when there is nothing left to compare against.
+    the path. The worktree comparison is independently optional; both its path
+    and repository-relative directory are required. Defaults preserve older
+    payloads. The comparison pin comes only from `result.base_ref`.
     """
 
     result: VerificationResult
     criteria_source_path: str | None = None
+    worktree_path: str | None = None
+    dispatched_spec_dir: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1255,7 +1260,10 @@ async def record_verification(
     """
     _require_attribution(request.result)
     _require_provenance_when_external(request.result)
-    result = _with_drift(request.result, request.criteria_source_path)
+    result = _with_drift(
+        request.result, request.criteria_source_path,
+        request.worktree_path, request.dispatched_spec_dir,
+    )
 
     with closing(store.connect(_store_path())) as conn:
         row_id = store.upsert_result(conn, result)
@@ -1351,9 +1359,10 @@ def _is_blank(value: object) -> bool:
 
 
 def _with_drift(
-    result: VerificationResult, criteria_source_path: str | None
+    result: VerificationResult, criteria_source_path: str | None,
+    worktree_path: str | None = None, dispatched_spec_dir: str | None = None,
 ) -> VerificationResult:
-    """Set `criteria_drift` from the spec file's current bytes, if it is still open.
+    """Combine operator-side snapshot drift and node-side drift from its base.
 
     Drift the caller already found is never cleared: a verifier that watched the
     spec change mid-attempt must not have its finding overwritten by a file that
@@ -1361,12 +1370,56 @@ def _with_drift(
     node was judged against those bytes (FR-010), and recording the new ones would
     make the evidence agree with a spec this attempt never saw.
     """
-    if result.criteria_drift or criteria_source_path is None:
+    if result.criteria_drift:
         return result
+    # Supersedes specs/102-a-spec-that-cannot-be-satisfied-fails-validate/spec.md
+    # FR-011 for drift inputs only: hashing, snapshot and recorded hash stay put.
     return replace(
         result,
-        criteria_drift=_has_drifted(Path(criteria_source_path), result.criteria_sha256),
+        criteria_drift=(
+            criteria_source_path is not None
+            and _has_drifted(Path(criteria_source_path), result.criteria_sha256)
+        ) or _worktree_has_drifted(
+            worktree_path, dispatched_spec_dir, result.base_ref,
+        ),
     )
+
+
+def _worktree_has_drifted(
+    worktree_path: str | None, dispatched_spec_dir: str | None, base_ref: str,
+) -> bool:
+    """Compare blob identities with the node's pin, never the dispatch snapshot.
+
+    Missing on both sides is ordinary. A failed git read alone proves no edit:
+    distinguish a missing base path from infrastructure failure before comparing.
+    """
+    if not worktree_path or not dispatched_spec_dir or base_ref == UNKNOWN_BASE_REF:
+        return False
+    root = Path(worktree_path)
+    relpath = (Path(dispatched_spec_dir) / SPEC_FILENAME).as_posix()
+    try:
+        base_blob = worktrees._git(root, "rev-parse", "--verify", f"{base_ref}:{relpath}").strip()
+    except worktrees.WorktreeError:
+        try:
+            if worktrees._git(root, "ls-tree", base_ref, "--", relpath).strip():
+                return False  # The path exists, but its blob could not be read.
+        except worktrees.WorktreeError:
+            return False  # Invalid/unreadable base: leave the operator's answer.
+        base_blob = None
+    try:
+        current_blob = worktrees._git(
+            root, "hash-object", "--no-filters", "--", relpath,
+        ).strip()
+    except worktrees.WorktreeError:
+        try:
+            (root / relpath).lstat()
+        except FileNotFoundError:
+            current_blob = None
+        except OSError:
+            return False
+        else:
+            return False  # Existing file, failed git: not evidence of a deletion.
+    return current_blob != base_blob
 
 
 def _has_drifted(source: Path, snapshot_sha256: str) -> bool:

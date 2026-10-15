@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 fixes:
   - verify/a-nodes-write-scope-is-the-worktree-and-the-spec-lives-in-the-worktree-so-a-node-can-rewrite-the-criteria-it-is-measured-against
 # DRAFTED 2026-09-04 by the refinement workflow (refinement-2026-09-04) from

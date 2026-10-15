@@ -1011,6 +1011,7 @@ class ScriptedWorld:
         self.output_requests: list[CheckOutputInput] = []
         self.diff_requests: list[ReadWorktreeDiffInput] = []
         self.judge_requests: list[RunJudgeInput] = []
+        self.record_requests: list[RecordVerificationInput] = []
         self.records: list[VerificationResult] = []
         self.salvages: list[SalvageWorktreeInput] = []
         self.removals: list[RemoveWorktreeInput] = []
@@ -1644,6 +1645,7 @@ class ScriptedWorld:
             request: RecordVerificationInput,
         ) -> RecordedVerification:
             script._log("record_verification", request.result.node_id)
+            script.record_requests.append(request)
             script.records.append(request.result)
             return RecordedVerification(
                 row_id=len(script.records), criteria_drift=request.result.criteria_drift
@@ -4584,6 +4586,57 @@ async def test_the_workflow_declares_only_its_repository_relative_spec_directory
     assert states(status) == {"us1": NodeState.MERGED}
     assert script.output_requests
     assert {r.dispatched_spec_dir for r in script.output_requests} == {expected_directory}
+
+
+@pytest.mark.parametrize("external_spec", [False, True])
+async def test_recording_gets_the_prepared_worktree_and_snapshot_stays_the_judges_input(
+    env: WorkflowEnvironment, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    external_spec: bool,
+) -> None:
+    script = scored_world(scored(judge_pass()), client=env.client)
+    graph = make_graph(
+        one_node().nodes,
+        target_repo=str(tmp_path / "target"),
+        specs_root=str(tmp_path / ("external-specs" if external_spec else "target/specs")),
+    )
+    snapshot = criteria_for(graph.nodes[0], scenarios=True)
+    path = tmp_path / "worktrees" / EPIC_ID / "us1"
+    base_ref = "8" * 40  # Distinct from the harness's usual prepared pin.
+    original_activities = script.activities()
+
+    @activity.defn(name="prepare_worktree")
+    async def prepare_with_node_edit(request: PrepareWorktreeInput) -> PreparedWorktree:
+        script._log("prepare_worktree", request.node_id)
+        script.prepare_requests.append(request)
+        source = path / "specs" / FEATURE / "spec.md"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("# node rewrote its criteria\n", encoding="utf-8")
+        return PreparedWorktree(
+            path=str(path), branch=branch_name(request.epic_id, request.node_id),
+            base_ref=base_ref,
+        )
+
+    activities = [
+        a for a in original_activities
+        if activity._Definition.must_from_callable(a).name != "prepare_worktree"
+    ] + [prepare_with_node_edit]
+    monkeypatch.setattr(script, "activities", lambda: activities)
+
+    status = await run_epic(env, script, graph=graph)
+
+    assert states(status) == {"us1": NodeState.MERGED}
+    [recording] = script.record_requests
+    assert recording.worktree_path == str(path)
+    assert recording.dispatched_spec_dir == (None if external_spec else f"specs/{FEATURE}")
+    assert {r.dispatched_spec_dir for r in script.output_requests} == {
+        recording.dispatched_spec_dir
+    }
+    assert recording.result.base_ref == base_ref
+    assert recording.result.criteria_sha256 == snapshot.source_sha256
+    assert recording.criteria_source_path == snapshot.source_path
+    assert len(script.criteria_requests) == 1
+    [judged] = script.judge_requests
+    assert judged.criteria == snapshot
 
 
 async def test_the_diff_the_judge_scores_is_read_by_an_activity(

@@ -3903,7 +3903,12 @@ class EpicWorkflow:
         recorded = await workflow.execute_activity(
             record_verification,
             RecordVerificationInput(
-                result=result, criteria_source_path=criteria.source_path
+                result=result, criteria_source_path=criteria.source_path,
+                worktree_path=prepared.path,
+                dispatched_spec_dir=dispatched_spec_directory(
+                    request.graph.specs_root, request.graph.target_repo,
+                    request.graph.feature,
+                ),
             ),
             **_FAST,
         )

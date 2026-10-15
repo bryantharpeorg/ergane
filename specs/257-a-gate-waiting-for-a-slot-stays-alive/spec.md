@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
 - 253-the-local-gate-uses-the-host-it-runs-on
 fixes:
