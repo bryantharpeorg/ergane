@@ -565,7 +565,7 @@ def render_status(
             f"attempt {node['attempt']}  {node['branch']}"
             f"{_routing_token(node)}{_base_token(node, landing_head)}"
             f"{live_token}{external_token}{_reason_token(node)}"
-            f"{_housekeeping_token(node)}"
+            f"{_housekeeping_token(node)}{_forge_unavailable_token(node)}"
         )
         lines.extend(_attempt_note_lines(node))
     return "\n".join(lines)
@@ -776,6 +776,15 @@ def _halt_after_pass_lines(document: Mapping[str, Any]) -> list[str]:
     except Exception:
         return []
     return ["", _LANDING_NOT_ATTEMPTED]
+
+
+def _forge_unavailable_token(node: Mapping[str, Any]) -> str:
+    """The current failed-read window, flattened onto the operator's node line."""
+    since = node.get("forge_unavailable_since")
+    reason = node.get("forge_unavailable_reason")
+    if since is None or reason is None:
+        return ""
+    return "  forge unavailable since " + " ".join(f"{since}: {reason}".split())
 
 
 def _reason_token(node: Mapping[str, Any]) -> str:

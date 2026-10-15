@@ -433,6 +433,8 @@ class LandingConfig:
     merge_method: str = "squash"
     poll_interval_s: int = 60
     stall_after_s: int = 7200
+    #: D-074: continuous failed forge reads page rather than discard verified work.
+    forge_unavailable_after_s: int = 1800
     max_recovery_cycles: int = 1
     #: 069-US1: how many times one landing may be rebased and requeued for a
     #: moved base without spending an attempt, a debugger cycle or a recovery
