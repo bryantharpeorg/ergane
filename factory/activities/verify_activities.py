@@ -62,6 +62,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import threading
 from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import asdict, dataclass, field, replace
@@ -136,6 +137,12 @@ CRITERIA_FILE_MISSING = "CRITERIA_FILE_MISSING"
 #: The activity error type for a worktree that is not there, or that git refuses
 #: to read — infrastructure, not a verdict (contracts/activities.md).
 WORKTREE_MISSING = "WORKTREE_MISSING"
+
+#: Retryable infrastructure exhaustion: the named gate never executed.
+GATE_SLOT_UNAVAILABLE = "GATE_SLOT_UNAVAILABLE"
+
+#: Well inside the shortest run_gates heartbeat window (a gate deadline + 60s).
+_GATE_SLOT_POLL_S = 30.0
 
 #: The activity error type for a proxy that stayed down through the judge's own
 #: HTTP retries. Retryable, unlike every other error here: a backend that is down
@@ -300,32 +307,62 @@ class _HeartbeatingExecutor:
 async def run_gates(request: RunGatesInput) -> list[GateResult]:
     """Run the target repo's declared gates and report every one of them (FR-002).
 
-    Never raises for a gate: a non-zero exit, a deadline and an unusable
+    Execution failures are data: a non-zero exit, a deadline and an unusable
     `factory.yaml` all come back as `GateResult`s, because failures are the
     evidence the retry prompt quotes and the verdict truth table reads. A missing
     or malformed manifest is one `CONFIG_ERROR` result, never zero results.
+    Slot exhaustion raises retryable `GATE_SLOT_UNAVAILABLE`; no gate ran and
+    no ladder attempt should be charged for it.
 
     Runs in a worker thread: gates are subprocesses that own the wall clock for as
     long as their deadline allows, and blocking the event loop for ten minutes
     would stall every other activity this worker is running.
     """
     destination = _artifact_destination(request)
-    return await asyncio.to_thread(
-        gates.run_gates,
-        request.worktree_path,
-        manifest_path=request.factory_yaml_path,
-        executor=_HeartbeatingExecutor(
-            gates.resolve_gate_executor(
-                request.worktree_path,
-                manifest_path=request.factory_yaml_path,
+    loop = asyncio.get_running_loop()
+    cancelled = threading.Event()
+
+    def on_wait(gate: str, waited_s: float, ahead: int) -> None:
+        loop.call_soon_threadsafe(
+            activity.heartbeat, ("queued", gate, round(waited_s), ahead)
+        )
+
+    info = activity.info() if activity.in_activity() else None
+    # ActivityEnvironment uses the Unix epoch as an unknown started_time.
+    # Real attempts have their own start time and get a fresh retry window.
+    deadline = None
+    if (
+        info is not None
+        and info.started_time is not None
+        and info.started_time.timestamp() > 0
+        and info.start_to_close_timeout is not None
+    ):
+        deadline = (info.started_time + info.start_to_close_timeout).timestamp()
+    try:
+        return await asyncio.to_thread(
+            gates.run_gates,
+            request.worktree_path,
+            manifest_path=request.factory_yaml_path,
+            executor=_HeartbeatingExecutor(
+                gates.resolve_gate_executor(
+                    request.worktree_path,
+                    manifest_path=request.factory_yaml_path,
+                ),
+                loop,
             ),
-            asyncio.get_running_loop(),
-        ),
-        timeout_overrides=request.timeout_overrides,
-        artifact_destination=destination,
-    capture_ids=_capture_ids(request),
-        capture_dispatch=request.dispatch,
-    )
+            timeout_overrides=request.timeout_overrides,
+            slot_wait=gates.SlotWait(on_wait, cancelled, poll_s=_GATE_SLOT_POLL_S),
+            activity_deadline=deadline,
+            activity_grace_s=60,
+            artifact_destination=destination,
+            capture_ids=_capture_ids(request),
+            capture_dispatch=request.dispatch,
+        )
+    except asyncio.CancelledError:
+        cancelled.set()
+        raise
+    except gates.GateSlotUnavailable as exc:
+        raise ApplicationError(str(exc), type=GATE_SLOT_UNAVAILABLE) from exc
 
 
 def _artifact_destination(request: RunGatesInput) -> Path | None:
