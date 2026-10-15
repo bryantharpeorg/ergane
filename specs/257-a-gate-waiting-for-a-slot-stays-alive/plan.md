@@ -2,16 +2,24 @@
 
 ## Reviewed source
 
+> **Re-review 2026-10-14** at `ad21d33bcee006bbd8e9597cc8962f26e8b90e42` (259 landed). 259 added four lines to the gate
+> env allowlist, so every `factory/verify/gates.py` anchor below line 141 moved by
+> four. They are remapped here and validate with 0 findings. The `workflow.py` anchors
+> were remapped in #855 after 255 landed and have not moved since. `_reap_finished` still ends a raised node
+> KILLED with `_failure_detail`, and `ScriptedWorld` and `_RETRIES` are where this
+> plan says. On this host the gate now really runs `local-12`; until 259 it
+> silently ran `local-4`.
+
 Reviewed at `b148a3f93f8d82758e0d077a5fdf7ca8bfd92341` on `ergane-buildout`
 (253 landed). Recheck every anchor by symbol at the assignment base. The line
 numbers are hints.
 
-- `factory/verify/gates.py:312` — `GateConcurrencyLimiter` (the wait lives in its blocking `acquire`)
-- `factory/verify/gates.py:1597` — `_run_watched` (acquire site 1: every declared gate)
-- `factory/verify/gates.py:1154` — `SubprocessCandidateRunner` (acquire site 2: the candidate parser, also inside `run_gates`)
-- `factory/verify/gates.py:1267` — `run_gates` (the library entry the activity calls on a worker thread)
-- `factory/verify/gates.py:1469` — `_run_gate_list` (the view path that calls `_run_watched`)
-- `factory/verify/gates.py:1539` — `_run_gate_list_from_config` (the config path that calls `_run_watched`)
+- `factory/verify/gates.py:316` — `GateConcurrencyLimiter` (the wait lives in its blocking `acquire`)
+- `factory/verify/gates.py:1601` — `_run_watched` (acquire site 1: every declared gate)
+- `factory/verify/gates.py:1158` — `SubprocessCandidateRunner` (acquire site 2: the candidate parser, also inside `run_gates`)
+- `factory/verify/gates.py:1271` — `run_gates` (the library entry the activity calls on a worker thread)
+- `factory/verify/gates.py:1473` — `_run_gate_list` (the view path that calls `_run_watched`)
+- `factory/verify/gates.py:1543` — `_run_gate_list_from_config` (the config path that calls `_run_watched`)
 - `factory/activities/verify_activities.py:269` — `_HeartbeatingExecutor` (beats once per gate, from the loop thread)
 - `factory/activities/verify_activities.py:300` — `run_gates` (the activity: `asyncio.to_thread`)
 - `factory/workgraph/workflow.py:3595` — `_verify` (schedules `run_gates` with `heartbeat_timeout = gate_timeout_s + _GATE_HEARTBEAT_GRACE_S`)
@@ -19,8 +27,8 @@ numbers are hints.
 - `tests/conftest.py:647` — `node_worktree`
 
 The host's bound is `DEFAULT_GATE_CONCURRENCY` (`factory/verify/gates.py:123`),
-shared through `_default_limiter` (`factory/verify/gates.py:360`) and
-`_default_candidate_runner` (`factory/verify/gates.py:1261`). The activity's
+shared through `_default_limiter` (`factory/verify/gates.py:364`) and
+`_default_candidate_runner` (`factory/verify/gates.py:1265`). The activity's
 window is `_GATES` (`factory/workgraph/workflow.py:476`), its retries are
 `_RETRIES` (`factory/workgraph/workflow.py:406`), and the grace is
 `_GATE_HEARTBEAT_GRACE_S` (`factory/workgraph/workflow.py:499`). None of these
@@ -163,12 +171,22 @@ docstrings to fit.
 10. **The judge sees only the diff.** Paste both failing controls from your
     base, then the passing run, into the evidence file. The test must not
     sleep for real minutes: inject the poll interval and the window.
+11. **S5 must not read the host's persona registry.** `ScriptedWorld` epics
+    resolve personas through `resolve_default_registry_path`, which prefers
+    `~/.config/ergane/personas.yaml`. While an Operator has a launch allowance
+    pinned there, a scripted epic schedules `resolve_allowance_owner`, which
+    `ScriptedWorld` does not register, and fails for a reason unrelated to
+    this story. Your own environment resolves the packaged registry, so you
+    will not see this, but an Operator re-running your test will. Pin the
+    S5 epic to a fixture registry through the `DEFAULT_REGISTRY_PATH` seam or
+    `ERGANE_PERSONAS_PATH` in the test (finding
+    `tests/scripted-epic-tests-read-the-hosts-live-persona-registry-so-an-armed-launch-allowance-fails-them`).
 
 ## Refinement Record
 
 ```yaml
 version: 1
-reviewed_revision: b148a3f93f8d82758e0d077a5fdf7ca8bfd92341
+reviewed_revision: ad21d33bcee006bbd8e9597cc8962f26e8b90e42
 stories:
   US1:
     tests:
