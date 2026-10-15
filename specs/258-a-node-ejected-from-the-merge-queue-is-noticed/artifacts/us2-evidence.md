@@ -59,3 +59,22 @@ PASSED
 ```
 
 Full development logs are outside the patch in `.cache/258-us2/`.
+
+## Preserve the workflow import contract
+
+The first full gate found one failure: the existing forge-landing test pins
+the workflow's classifier import set. Its raw aggregate was:
+
+```text
+{"status": "FAIL", "errors": ["worker 2: failed: ['exit-1', 'call-failed:tests/test_forge_landing.py::test_the_epic_workflow_imports_and_calls_exactly_what_it_did']"]}
+```
+
+The extra `QueueDecision` import was removed. The status reading now uses the
+same non-`QueueOutcome` result distinction already used by the poller. No guard
+or existing test was edited. The development check was rerun with that guard:
+
+`uv run pytest -q tests/test_258_us2_status_names_the_queue_state.py tests/test_ergane_build.py tests/test_forge_landing.py`
+
+```text
+============================= 77 passed in 13.79s ==============================
+```

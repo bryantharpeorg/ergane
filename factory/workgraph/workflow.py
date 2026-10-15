@@ -226,7 +226,7 @@ with workflow.unsafe.imports_passed_through():
         BundleNode,
         redact_bundle_input,
     )
-    from factory.mergequeue.classify import QueueDecision, classify
+    from factory.mergequeue.classify import classify
     from factory.mergequeue.models import (
         CheckFailure,
         Landing,
@@ -5087,7 +5087,7 @@ class EpicWorkflow:
                 queue_state = snapshot.queue_entry_state
             elif snapshot.auto_merge_requested:
                 queue_state = "armed"
-            elif isinstance(outcome, QueueDecision):
+            elif outcome is not None and not isinstance(outcome, QueueOutcome):
                 reason = outcome.detail.removeprefix("queue removed this PR: ")
                 queue_state = f"removed ({reason})"
             else:
