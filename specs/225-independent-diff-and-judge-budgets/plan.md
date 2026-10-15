@@ -47,16 +47,16 @@
    (`factory/workgraph/worktree.py:1577` — `diff`), proven by
    `tests/test_worktree.py:732` — `test_diff_does_not_fabricate_deletion_for_tracked_file_newly_ignored`.
    Ergane declares `verify: [diff_check, gates, judge]` (`ergane.yaml:56`).
-   `factory/workgraph/workflow.py:3595` — `EpicWorkflow._verify` runs the output
+   `factory/workgraph/workflow.py:3602` — `EpicWorkflow._verify` runs the output
    check before `run_gates` and again after them. The implementer preflight is
    `factory/cli/check.py:84` — `output_check_command`, rendered into the prompt
-   by `factory/workgraph/workflow.py:990` — `_output_preflight_command`. FR-003's
+   by `factory/workgraph/workflow.py:994` — `_output_preflight_command`. FR-003's
    scratch-index half and FR-004's "before gates" half are therefore already
    true for Ergane. US1 proves them at its own boundaries and changes neither.
 3. **238 / D-066 (`4a1e53a`).** `factory/verify/judge.py:322` — `build_prompt`
    has a `complete_input` branch that measures with
    `factory/verify/diffbounds.py:228` — `complete_review_size` and refuses with
-   `factory/verify/models.py:1563` — `CompleteInputRefused`. US2 reuses that
+   `factory/verify/models.py:1565` — `CompleteInputRefused`. US2 reuses that
    measurement and that refusal type for the ordinary branch. It never routes
    an ordinary attempt through a grant.
 
@@ -76,9 +76,9 @@ Output check, record and readback (US1):
 
 - `factory/verify/diffcheck.py:140` — `decide_passed`
 - `factory/verify/diffcheck.py:172` — `check_output`
-- `factory/verify/diffcheck.py:377` — `judge_input`
-- `factory/verify/models.py:582` — `DiffSizeRefusal`
-- `factory/verify/models.py:647` — `OutputCheck`
+- `factory/verify/diffcheck.py:406` — `judge_input`
+- `factory/verify/models.py:584` — `DiffSizeRefusal`
+- `factory/verify/models.py:649` — `OutputCheck`
 - `factory/verify/store.py:1214` — `_output_check_to_dict`
 - `factory/verify/store.py:1299` — `_output_check_from_dict`
 - `factory/cli/check.py:110` — `_render_output`
@@ -90,11 +90,11 @@ Judge prompt, refusal chain and descriptions (US2):
 - `factory/verify/judge.py:514` — `prepare_diff`
 - `factory/verify/judge.py:793` — `run_judge`
 - `SYSTEM_PROMPT` (`factory/verify/judge.py:142`), `TRUNCATION_NOTICE` (`factory/verify/judge.py:255`), `MAX_OUTPUT_TOKENS` (`factory/verify/judge.py:113`).
-- `factory/activities/verify_activities.py:447` — `_complete_output_check`
-- `factory/activities/verify_activities.py:594` — `run_judge`
-- `factory/workgraph/workflow.py:4132` — `EpicWorkflow._score`
-- `factory/workgraph/workflow.py:2342` — `EpicWorkflow._reap_finished`
-- `factory/workgraph/workflow.py:581` — `_failure_detail`
+- `factory/activities/verify_activities.py:508` — `_complete_output_check`
+- `factory/activities/verify_activities.py:655` — `run_judge`
+- `factory/workgraph/workflow.py:4147` — `EpicWorkflow._score`
+- `factory/workgraph/workflow.py:2349` — `EpicWorkflow._reap_finished`
+- `factory/workgraph/workflow.py:582` — `_failure_detail`
 - `factory/spec/evidence.py:289` — `_JudgeEvidenceReport`
 
 Judge declaration and capability surfaces (read, never written):
@@ -104,21 +104,36 @@ Judge declaration and capability surfaces (read, never written):
 - `factory/discovery/llm_enrichment.py:216` — `_records_from_litellm`
 - `factory/config.py:495` — `_optional_context_window`
 
+Re-reviewed at `df73e47e` on 2026-10-15 (Operator, before dispatch), after
+257, 256 US1 and 137 landed. Four of the files below changed, and their
+hashes are updated. All of the changes are additive and outside this design:
+
+- 137 gave `check_output` an optional `dispatched_spec_dir` and a third
+  `HygieneViolation` shape (`dispatched spec: <dir>/`). `decide_passed`,
+  `DiffSizeRefusal` and `OutputCheck`'s fields are unchanged.
+- 257 changed `run_gates` (the gate-slot wait).
+- 256 US1 and 137 changed landing code and `_verify`'s inputs.
+
+The 13 anchors into those files were remapped through the diff, and validate
+reports 0 refusals. D-078 and constitution 2.18.0 are still the next free
+values. Since 137, this node's diff may not touch this spec's `spec.md`,
+`plan.md` or `tasks.md`. Write evidence under `artifacts/` only.
+
 Source identities (SHA-256 at the reviewed revision):
 
 | Path | SHA-256 |
 | --- | --- |
 | `factory/verify/diffbounds.py` | `2388bd094e0b181a598c737648293b4b11bc22653cf2dfeff145055d6a05b13f` |
 | `factory/verify/factory_yaml.py` | `1c395436cdf3977e0879d62450744187f84d7b08a8093a7bc7ff1b30047b2138` |
-| `factory/verify/diffcheck.py` | `a2a2c92b010f111920a92e698db2ad78340a06b6697bbed9d131647a84cab026` |
+| `factory/verify/diffcheck.py` | `e036516107bdc38f30d689e65682b81ae5e19c3723f0349ac47386942da881d9` |
 | `factory/verify/judge.py` | `b0e7501eed77c8215e30b3600006f4ba30168428d64868d3220773f442482a73` |
-| `factory/verify/models.py` | `5a2455b463ee04b5e88936070435739eadc841f6304eddc341774620992e771f` |
+| `factory/verify/models.py` | `f458673a8102e07690bf1012e0785c93553e4e61b0c529a54b0f06d2a44cd32d` |
 | `factory/verify/store.py` | `e9160032b39a6c633eda57d3600a625caaad9ae240019a0f756390386c204ec2` |
 | `factory/cli/check.py` | `504dca7eb55a8d6e76aef5e49faa0d3d21c42cc072707a8064d89a8274214b58` |
 | `factory/spec/evidence.py` | `9324debf55373d48e2574bf3c13ff73251b7a8b2d7b2e76e013e3fb68f5d4b0b` |
-| `factory/workgraph/workflow.py` | `0f68d4f472687da882449758a9b4c50ee07d84cdc524086b79f1e09aad2c9ca8` |
+| `factory/workgraph/workflow.py` | `f456ee61791ca642437c48b8ec1a4298579400b541f4df0344bdf61febd4cbdf` |
 | `factory/workgraph/worktree.py` | `72062d033ba250af4dca143e54c1acc984255c534ef681e290d9e64f1630199a` |
-| `factory/activities/verify_activities.py` | `6faeed8239e6c784874f0bdb8840e3bb937e1bcabacf518e82419fac8728bdf8` |
+| `factory/activities/verify_activities.py` | `4735bce2eac487ab1c2f042bd3e9400ca7f08219998811b9eeb388af50db1a7f` |
 | `ergane.yaml` | `65ab68ee760799730d2eda442db9c9b74b71382eda485f172badc52ae0826991` |
 | `personas.yaml` | `aaccb428a84bccd60cd44e89de050e4e7274be081afc977bb56923b8983e28f3` |
 | `.specify/memory/constitution.md` | `ec38f8c678172c7b92737a812018bf26b89df35271af84e6094b3e9b07c3aa1b` |
@@ -268,7 +283,7 @@ US2 (evidence):
 - `tests/test_116_judge_sees_gates.py:385` — `test_the_gate_section_is_spent_from_the_diffs_own_allowance` and `tests/test_116_judge_sees_gates.py:406` — `test_the_gate_section_and_the_diff_together_stay_under_the_input_limit`
 - `tests/test_diff_size.py:245` — `test_an_oversized_diff_is_refused_before_the_judge_is_asked` and `tests/test_diff_size.py:333` — `test_with_the_size_check_disabled_the_diff_reaches_the_judge_truncated`
 - `tests/test_judge.py:834` — `test_an_oversized_diff_is_capped_and_flagged`, `tests/test_judge.py:844` — `test_truncation_is_disclosed_before_the_diff_begins`, `tests/test_judge.py:905` — `test_criteria_are_never_truncated_no_matter_the_diff`, `tests/test_judge.py:1221` — `test_a_truncated_diff_is_flagged_on_the_verdict`. Assert truncation on `prepare_diff` and refusal on `build_prompt`.
-- `tests/test_237_complete_review_input.py:115` — `test_full_237_criteria_and_multibyte_patch_reach_the_same_reader` and `tests/test_238_complete_review_input.py:207` — `test_complete_prompt_and_actual_transport`. The ordinary-branch control expects refusal; leave the grant assertions alone.
+- `tests/test_237_complete_review_input.py:54` — `test_full_237_criteria_and_multibyte_patch_reach_the_same_reader` and `tests/test_238_complete_review_input.py:207` — `test_complete_prompt_and_actual_transport`. The ordinary-branch control expects refusal; leave the grant assertions alone.
 - Not exercised by the mutation, but it follows from item 4: `tests/test_102_judge_evidence_report.py`, `tests/test_133_us8_evidence_report_relocation.py` and the four `tests/golden/spec_validate` captures.
 
 Unaffected because the default keeps its value: every 98304 literal (`test_238`, `test_interpreter`, `test_121`), `tests/test_195_us5_scorer_boundary.py`, and both tests that assert `DIFF_REFUSAL_THRESHOLD == DIFF_INPUT_LIMIT` by value (`tests/test_092_two_limits.py:242` — `test_at_default_configuration_nothing_moved`, `tests/test_092_manifest_threshold.py:296` — `test_an_undeclared_threshold_refuses_where_it_refuses_today`). No `OutputCheck` equality test sits between 65,536 and 98,304, so the warning field moved nothing.
@@ -392,7 +407,7 @@ outside the diff.
 - **A boundary record needs a default or an allowlist entry.** `OutputCheck`
   crosses the workflow boundary, and `store.py` encodes it field by field. A
   field missing from the codec silently disappears from the durable row.
-- **The D-066 grant path is not yours.** `factory/activities/verify_activities.py:447` — `_complete_output_check`
+- **The D-066 grant path is not yours.** `factory/activities/verify_activities.py:508` — `_complete_output_check`
   compares `diff_size_limit` with `DIFF_REFUSAL_THRESHOLD`. Because the value
   stays 98,304, its behaviour is unchanged. Leave it and its tests' grant
   assertions byte-for-byte.
