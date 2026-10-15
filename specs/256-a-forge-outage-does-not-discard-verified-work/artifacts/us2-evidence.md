@@ -52,3 +52,32 @@ FAILED tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_open_and_
 FAILED tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_open_and_enqueue_histories_replay_on_both_sides_of_patch[enqueue]
 ========================= 14 failed, 3 passed in 3.39s =========================
 ```
+
+The additional read-before-retry negative control also fails before runtime edits:
+
+```text
+$ uv run pytest -q -s tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_failed_read_during_unconfirmed_enqueue_never_sends_a_blind_retry
+E       AssertionError: assert <NodeState.KILLED: 'KILLED'> == <NodeState.MERGED: 'MERGED'>
+E         
+E         - MERGED
+E         + KILLED
+============================== 1 failed in 0.35s ===============================
+```
+
+## Unchanged baseline controls
+
+```text
+$ uv run pytest -q tests/test_100_ref_conflict_escalates.py tests/test_merge_activities.py tests/test_interpreter.py
+======================== 138 passed in 84.62s (0:01:24) ========================
+```
+
+The runtime implementation is blocked on an explicit plan/control conflict.
+T010 says every open failure except `LANDING_REF_CONFLICT` and
+`LANDING_PUSH_REFUSED` enters the outage window. The required unchanged
+`test_an_ordinary_push_failure_still_retries_and_pages_nobody` instead asserts
+that permanent `PUSH_FAILED` ends after exactly three calls without a page.
+The current unchanged control passes, as shown above. D-074 and FR-007 limit
+this change to failed forge calls, whereas that error is raised by git push.
+The operator question was sent only to `$ATTEMPT_ARCHIVE/question`, with a
+bounded wait. No production code, activity taxonomy, existing tests or gate
+configuration has been edited. No complete handoff PASS is claimed.

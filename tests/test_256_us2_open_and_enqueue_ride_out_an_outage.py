@@ -279,3 +279,21 @@ async def test_open_and_enqueue_histories_replay_on_both_sides_of_patch(env, mon
             workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner(),
         ).replay_workflow(history)
         print(f"replayed {seam} {'legacy' if legacy else 'recovered'} history")
+
+
+async def test_failed_read_during_unconfirmed_enqueue_never_sends_a_blind_retry(env):
+    world = OutageWorld(
+        {"us1": [passing()]}, client=env.client,
+        enqueues={"us1": [CONNECTION, None]},
+        polls={"us1": [failure()] * 3 + [pending_snapshot(), merged_snapshot()]},
+    )
+    status = await run(env, world)
+    assert status.nodes["us1"].state == NodeState.MERGED
+    assert len(world.landing_requests) == 1
+    assert len(world.enqueue_requests) == 2
+    assert [event[0] for event in world.events] == [
+        "open", "enqueue", "poll", "poll", "poll", "poll", "enqueue", "poll",
+    ]
+    assert_window(world, CONNECTION)
+    assert not world.escalation_requests
+    assert_no_dequeue(status.nodes["us1"])
