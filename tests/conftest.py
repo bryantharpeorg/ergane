@@ -31,6 +31,7 @@ exercised them. It describes and never decides — see its own docstring.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import math
@@ -43,6 +44,7 @@ from typing import Any, Callable, Iterator
 
 import httpx
 import pytest
+from temporalio.testing import WorkflowEnvironment
 
 from factory.activities.agent_activities import (
     ERGANE_ROOT_ENV,
@@ -67,6 +69,49 @@ from factory.env import (
     FACTORY_STATE_HOME_ENV,
 )
 from tests.target_repo import add_worktree, build_target_repo
+
+#: How many times a time-skipping test server start is tried before its failure
+#: is the test's.
+TEST_SERVER_START_ATTEMPTS = 3
+
+#: The SDK's own words when its Java test server never came up.
+TEST_SERVER_START_FAILED = "Failed starting test server"
+
+
+def retrying_start_time_skipping(start: Callable[..., Any]) -> classmethod:
+    """`WorkflowEnvironment.start_time_skipping`, retried on a lost port race.
+
+    With no port given, the SDK finds a free port and the Java test server binds
+    it moments later. In that window another gate worker's server, or any
+    outgoing connection, can take the port; the start then fails with
+    "Failed starting test server" and "Address already in use". On 2026-10-14/15
+    that failed whole factory gates for 256 and 137, with no fault in either
+    story. Each retry asks for a fresh port. Any other failure, and the last
+    attempt's, is raised unchanged. `test_supervision_managed_temporal` already
+    retries the dev server the same way.
+    """
+
+    async def start_time_skipping(cls: type, *args: Any, **kwargs: Any) -> Any:
+        for attempt in range(1, TEST_SERVER_START_ATTEMPTS + 1):
+            try:
+                return await start(cls, *args, **kwargs)
+            except RuntimeError as failure:
+                if (
+                    TEST_SERVER_START_FAILED not in str(failure)
+                    or attempt == TEST_SERVER_START_ATTEMPTS
+                ):
+                    raise
+                await asyncio.sleep(0.05)
+        raise AssertionError("unreachable")
+
+    start_time_skipping.retries_lost_port_race = True  # type: ignore[attr-defined]
+    return classmethod(start_time_skipping)
+
+
+if not getattr(WorkflowEnvironment.start_time_skipping, "retries_lost_port_race", False):
+    WorkflowEnvironment.start_time_skipping = retrying_start_time_skipping(  # type: ignore[method-assign]
+        WorkflowEnvironment.start_time_skipping.__func__  # type: ignore[attr-defined]
+    )
 
 FAKE_PROXY_URL = "http://litellm.test"
 FAKE_MASTER_KEY = "sk-fake-master-do-not-log"
