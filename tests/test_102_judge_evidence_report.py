@@ -90,7 +90,7 @@ import pytest
 
 from factory.cli.main import main
 from factory.verify.criteria import parse_spec
-from factory.verify.diffbounds import DIFF_INPUT_LIMIT
+from factory.verify.diffbounds import JUDGE_EVIDENCE_LIMIT
 from factory.verify.factory_yaml import load_factory_config, resolve_manifest_path
 from factory.verify.judge import build_prompt
 from factory.verify.models import CriteriaSet, RequirementKind
@@ -237,7 +237,7 @@ def test_validate_reports_what_the_judge_will_be_shown(
     Every claim the report makes is checked against the thing it describes: the
     scenario ids against the prompt `build_prompt` assembles, the gate names
     against the manifest `load_factory_config` reads, the diff cap against
-    `DIFF_INPUT_LIMIT`. A report that merely asserted its own strings would say
+    `JUDGE_EVIDENCE_LIMIT`. A report that merely asserted its own strings would say
     nothing about what the judge sees.
     """
     stories = [
@@ -266,7 +266,7 @@ def test_validate_reports_what_the_judge_will_be_shown(
     assert evidence["gates"]["manifest"] == str(manifest_path)
 
     # The diff, and the size above which the story never reaches the judge.
-    assert evidence["diff"]["abridged_above_bytes"] == DIFF_INPUT_LIMIT
+    assert evidence["diff"]["judge_evidence_limit_bytes"] == JUDGE_EVIDENCE_LIMIT
     assert evidence["diff"]["refused_above_bytes"] == (
         load_factory_config(manifest_path).diff_refusal_bytes
     )
@@ -301,7 +301,7 @@ def test_validate_reports_what_the_judge_will_be_shown(
     assert "what the judge will be shown" in human.stdout
     assert "US1-S1" in human.stdout and "US2-S1" in human.stdout
     assert "smoke" in human.stdout
-    assert str(DIFF_INPUT_LIMIT) in human.stdout
+    assert str(JUDGE_EVIDENCE_LIMIT) in human.stdout
 
 
 # --- T012 / US2-S2: all provable is stated, and nothing is refused -------------
@@ -414,7 +414,7 @@ def test_the_report_is_produced_even_when_the_gates_cannot_be_read(
     assert result.code == 0, result.stderr
     evidence = result.json["judge_evidence"]
     assert [entry["scenarios"] for entry in evidence["criteria"]] == [["US1-S1"]]
-    assert evidence["diff"]["abridged_above_bytes"] == DIFF_INPUT_LIMIT
+    assert evidence["diff"]["judge_evidence_limit_bytes"] == JUDGE_EVIDENCE_LIMIT
     assert evidence["gates"]["declared"] is None
     assert str(repo / "ergane.yaml") in evidence["gates"]["reason"]
     assert _evidence_findings(result.json) == []

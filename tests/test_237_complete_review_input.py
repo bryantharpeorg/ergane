@@ -66,8 +66,8 @@ def test_full_237_criteria_and_multibyte_patch_reach_the_same_reader(cell):
     assert 98304 < output < grant.output_bytes
     assert output + gate_bytes < grant.review_bytes
     assert output + gate_bytes < full < grant.provider_input_bytes
-    ordinary = judge.build_prompt(criteria, patch, gate_results=gates)
-    assert ordinary.truncated_input
+    with pytest.raises(CompleteInputRefused, match="incomplete review input"):
+        judge.build_prompt(criteria, patch, gate_results=gates)
     assert diffcheck.check_output(cell.root, 'worktree', base_ref=cell.base).size_refusal is not None
     for insufficient in (replace(grant, output_bytes=98304),
                          replace(grant, review_bytes=output),

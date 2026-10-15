@@ -9,17 +9,11 @@ this module is a way to talk the factory into a false PASS:
   scenario arrive uncut, tagged with the ids the response must echo back
   (FR-003). Criteria are the standard being applied; paraphrasing one would move
   the goalposts as silently as a hallucinating parser upstream.
-- **The diff is capped, and a cap is not a deletion.** Over `DIFF_INPUT_LIMIT`
-  the diff is truncated per file in proportion to what each file contributed,
-  keeping every file's head and tail behind an explicit
-  `[... N lines truncated ...]` marker, with the file list always complete (R6).
-  The markers are what let the judge read an elision as an elision; an unmarked
-  cut turns a large, correct node into a confident FAIL. Since 045 FR-003 an
-  attempt whose diff is over that cap is refused by the output check before this
-  module is reached at all — a marked elision was still a verdict formed partly
-  out of what could not be read — so the truncation below is now the defense in
-  depth behind that floor, unchanged, and still the bound for every caller that
-  did not come through it.
+- **Evidence is complete or refused.** Ordinary prompts share an independent
+  `JUDGE_EVIDENCE_LIMIT` between the assembled diff and formatted gate blocks.
+  Overflow raises before transport (225 FR-005). The legacy `prepare_diff`
+  helper still discloses proportional elisions to its direct callers at
+  `DIFF_INPUT_LIMIT`; ordinary scoring never requests a lossy preparation.
 - **The response is parsed strictly, and the stricter reading wins.** Every
   dispatched scenario must appear exactly once, and a `verdict: pass` next to a
   `pass: false` finding is a RETRY (R5). Holistic passing is what FR-003 exists
@@ -60,7 +54,9 @@ import httpx
 # check now stands in front of is left exactly as it was.
 from factory.verify.diffbounds import (
     complete_review_size,
+    review_evidence_size,
     DIFF_INPUT_LIMIT,
+    JUDGE_EVIDENCE_LIMIT,
     DiffSection as _Section,
     count_changes as _count_changes,
     file_listing as _file_listing,
@@ -111,6 +107,11 @@ DEFAULT_TIMEOUT_S = 120.0
 #: which ~2,900 were thinking. Sized for that habit, with room to spare — an
 #: unused ceiling costs nothing, and hitting it costs a node every attempt it has.
 MAX_OUTPUT_TOKENS = 16_000
+
+#: Explicit synthetic fit allowance for chat-template framing beyond message
+#: role/content bytes. Actual provider framing and input window need the release
+#: canary; this declaration neither selects a provider nor claims its capacity.
+CHAT_TEMPLATE_ALLOWANCE_TOKENS = 1024
 
 COMPLETIONS_PATH = "/chat/completions"
 
@@ -332,7 +333,7 @@ def build_prompt(
     Sections arrive in one order and it is not cosmetic: the requirement and its
     scenarios establish the standard before the evidence being measured against
     it shows up, prior feedback says what the last attempt got wrong (FR-006),
-    and the diff goes last because it is the only part that may have been cut.
+    and the diff goes last, after the measurements explaining the attempt.
     `gate_results` sits between the feedback and the diff (116 FR-005) because it
     is evidence about *this* attempt, like the diff and unlike the standard —
     and it precedes the diff so that a section which loses bytes is never the
@@ -342,9 +343,9 @@ def build_prompt(
     being scored, and it is optional in the signature because its absence is the
     behaviour every caller had before 116: given none, this function assembles
     the prompt it assembled before, byte for byte (FR-003). Given some, the
-    section is charged to the same allowance `prepare_diff` fits the diff into
-    (FR-004) — a section spent from outside that accounting would take the
-    diff's share and truncate evidence nobody disclosed.
+    section shares JUDGE_EVIDENCE_LIMIT with the assembled diff. Both arrive
+    whole or assembly refuses before transport; neither takes bytes from the
+    other by silently abridging it (225 FR-005).
 
     Raises `ValueError` when the node has no scenarios: an empty dispatched list
     would parse back as "every scenario passed", handing out a free pass on a
@@ -359,16 +360,17 @@ def build_prompt(
         )
 
     gate_blocks = _gate_blocks(gate_results)
-    # Every element of `blocks` is joined with one newline, so a block list of
-    # length k costs its own bytes plus k separators — measured, not estimated,
-    # because this is exactly the amount the diff no longer has (FR-004).
-    gate_bytes = sum(len(block.encode("utf-8")) for block in gate_blocks) + len(
-        gate_blocks
-    )
-    limit = DIFF_INPUT_LIMIT
+    diff_bytes, gate_bytes = review_evidence_size(diff_text, gate_blocks)
+    limit = JUDGE_EVIDENCE_LIMIT
     if complete_input is not None:
         complete_review_size(diff_text, gate_blocks, complete_input)
         limit = complete_input.review_bytes
+    elif diff_bytes + gate_bytes > limit:
+        raise CompleteInputRefused(
+            f"incomplete review input: diff={diff_bytes} bytes, gates={gate_bytes} bytes, "
+            f"total={diff_bytes + gate_bytes} bytes, limit={limit} bytes",
+            kind="INCOMPLETE_REVIEW_INPUT",
+        )
     prepared = prepare_diff(diff_text, limit=max(limit - gate_bytes, 0))
     if complete_input is not None and prepared.truncated:
         raise CompleteInputRefused("complete input assembly was clipped", kind="INCOMPLETE_REVIEW_INPUT")
@@ -434,6 +436,35 @@ def build_prompt(
                 f"{complete_input.provider_input_bytes}; no bytes-to-tokens conversion",
                 kind="PROVIDER_INPUT_CAPACITY")
     return prompt
+
+
+def check_prompt_fit(prompt: JudgePrompt, input_window_tokens: int | None) -> int:
+    """Check a declared window without selecting or invoking a judge route.
+
+    Each UTF-8 byte of every role/content string is one conservative token:
+    byte-level BPE cannot produce more tokens than source bytes. Add the stated
+    chat-template allowance and MAX_OUTPUT_TOKENS, with no estimated ratio.
+    Unknown windows refuse. This pure release check is wired into nothing;
+    provider-specific framing and the real window remain release-canary facts.
+    """
+    if type(input_window_tokens) is not int or input_window_tokens <= 0:
+        raise CompleteInputRefused(
+            "judge input window is unknown or invalid", kind="PROVIDER_INPUT_CAPACITY"
+        )
+    message_bytes = sum(
+        len(value.encode("utf-8"))
+        for message in prompt.messages
+        for value in message.values()
+    )
+    required = message_bytes + CHAT_TEMPLATE_ALLOWANCE_TOKENS + MAX_OUTPUT_TOKENS
+    if required > input_window_tokens:
+        raise CompleteInputRefused(
+            f"judge input window insufficient: messages={message_bytes} bytes, "
+            f"template={CHAT_TEMPLATE_ALLOWANCE_TOKENS} tokens, output={MAX_OUTPUT_TOKENS} tokens, "
+            f"required={required} tokens, window={input_window_tokens} tokens",
+            kind="PROVIDER_INPUT_CAPACITY",
+        )
+    return required
 
 
 def complete_review_preflight(criteria, diff_text, grant, gate_results):

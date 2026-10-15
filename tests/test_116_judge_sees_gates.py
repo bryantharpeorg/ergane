@@ -25,10 +25,8 @@ about the new section:
   section rendered unconditionally would rewrite all of it and bury the change.
   The control below is a golden assembly, so "identical" is a fact about bytes
   rather than about the absence of a heading.
-- **The section is spent from the same allowance the diff is** (US1-S4, FR-004,
-  plan trap 4). `prepare_diff` fits the diff under `DIFF_INPUT_LIMIT`; a section
-  added outside that accounting would silently take the diff's share and
-  truncate evidence nobody disclosed.
+- **Gates and diff share the evidence allowance** (225): both arrive whole
+  within `JUDGE_EVIDENCE_LIMIT`, independently of the legacy abridger default.
 - **Order is not cosmetic** (US1-S5, FR-005): the standard is established before
   the evidence measured against it, so the gate results sit after the scenarios
   and before the diff.
@@ -382,11 +380,8 @@ def diff_assembling_to(target: int) -> str:
     return header + body + "+" + "x" * pad + "\n"
 
 
-def test_the_gate_section_is_spent_from_the_diffs_own_allowance() -> None:
-    """A diff that fits alone must be abridged once a gate section rides beside
-    it — the section is counted by the same measurement, against the same limit
-    (FR-004). A section outside that accounting would take the diff's share and
-    truncate evidence nobody disclosed."""
+def test_the_gate_section_and_maximum_diff_are_carried_whole() -> None:
+    """225: gates share an independent evidence allowance, without abridging."""
     at_the_limit = diff_assembling_to(DIFF_INPUT_LIMIT)
     assert assembled(at_the_limit)[0] == DIFF_INPUT_LIMIT
 
@@ -396,24 +391,21 @@ def test_the_gate_section_is_spent_from_the_diffs_own_allowance() -> None:
     )
 
     beside_gates = build_prompt(CRITERIA, at_the_limit, gate_results=GREEN_GATES)
-    assert beside_gates.truncated_input is True, (
-        "the gate section was added without being counted: the same diff fits "
-        "whether or not a section was placed beside it, so the section is being "
-        "spent from somewhere nobody is measuring (FR-004)"
-    )
+    assert beside_gates.truncated_input is False
+    assert at_the_limit in beside_gates.messages[-1]["content"]
+    for gate in GREEN_GATES:
+        assert gate.command in beside_gates.messages[-1]["content"]
 
 
 def test_the_gate_section_and_the_diff_together_stay_under_the_input_limit() -> None:
-    """The accounting stated as the inequality it is. `prepare_diff` fits the
-    diff under `DIFF_INPUT_LIMIT`; with a section beside it, the two together
-    are what must fit — read through the limit's existing name, never restated
-    as a number here."""
+    """Whole gates and diff fit the separately named judge evidence limit."""
+    from factory.verify.diffbounds import JUDGE_EVIDENCE_LIMIT
     content = build_prompt(
         CRITERIA, diff_assembling_to(DIFF_INPUT_LIMIT), gate_results=GREEN_GATES
     ).messages[1]["content"]
 
     evidence = content[content.index(GATE_SECTION_HEADING) :]
-    assert len(evidence.encode("utf-8")) <= DIFF_INPUT_LIMIT, (
+    assert len(evidence.encode("utf-8")) <= JUDGE_EVIDENCE_LIMIT, (
         "the gate section plus the diff run past the judge's input limit; the "
         "section escaped the accounting the diff is held to (FR-004)"
     )

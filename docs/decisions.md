@@ -2104,3 +2104,50 @@ live registry runs `gpt-6.1-sol`. Spec 252's deferred US2, ordinary dispatch
 taking its owner from `ERGANE_CODEX_OWNER_PATH`, is no longer blocked.
 
 A pool of several dedicated owners, 252's US3, is not authorized here.
+
+## D-078 · Independent diff admission and complete judge evidence limits (decided)
+
+**Date**: 2026-10-15
+
+**Decision**: Constitution Principle VIII moves to 2.18.0. Three named values
+have independent responsibilities:
+
+- **65,536 bytes preferred** assembled change size: larger admitted work carries
+  an informational warning that never decides a verdict.
+- **Repository hard refusal**: `diff_refusal_bytes` declares any positive integer
+  independently of the judge evidence limit. Undeclared repositories and Ergane
+  retain **98,304 bytes**. Admission uses the canonical assembled scratch-index
+  diff, including the complete file listing and untracked work.
+- **131,072 bytes complete judge evidence**: the assembled diff plus every
+  formatted gate block's UTF-8 bytes and its newline separator. Ordinary prompt
+  assembly carries both whole with `truncated_input` false. Overflow refuses
+  before transport, naming diff, gate, total and limit bytes, as non-retryable
+  `INCOMPLETE_REVIEW_INPUT`, never `JUDGE_UNAVAILABLE` and never a complete-review
+  PASS. No additional judge pass is introduced.
+
+Supersedes D-060's coupling, retaining its 98,304-byte repository default.
+D-062's measurement, early output-first refusal, preflight and decomposition
+rules stand. The legacy `prepare_diff` and abridgement record retain their
+96 KiB default for direct callers; ordinary scoring no longer uses elisions.
+The separately admitted D-066 grant branch and D-066–D-068 remain unchanged.
+
+A pure committed fit check uses every complete message's UTF-8 bytes as a
+conservative byte-level BPE token upper bound, a stated chat-template allowance
+and `MAX_OUTPUT_TOKENS` against an explicitly supplied input window. A sufficient
+synthetic window passes; unknown and insufficient windows refuse. It selects
+no model, route, fallback or persona and is wired into no live path. The largest
+parser-rendered base-corpus criteria and maximum admitted diff exercise it; no
+real judge context window is declared by this decision. The Operator's release
+canary must establish the current model's actual fit.
+
+Landing is not activation. The Operator must prove the floor empty and perform
+the supported exact-revision worker refresh before later dispatches. Required
+deterministic gates, independent judgment, native merge-group checks and D-076's
+0.8 scope remain unchanged. This grants no live-worker edit or attempt restart.
+
+**Why**: A repository refusal ceiling and a judge evidence allowance govern
+different things. Charging gates to a 96 KiB diff allowance clipped an otherwise
+admitted maximum diff. Separate accounting permits complete review of admitted
+work, and explicit overflow prevents an incomplete review from supplying PASS.
+The preferred size remains guidance for coherent decomposition, never a target
+for cosmetic shrinking or removal of required tests and negative controls.

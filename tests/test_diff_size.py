@@ -32,7 +32,7 @@ The fixtures are sized from `DIFF_INPUT_LIMIT` rather than from 61440 (plan
 trap 8): the constant is a tuned value that has moved once already, and a test
 pinning the number would turn the next tuning into a false failure.
 
-`test_with_the_size_check_disabled_the_diff_reaches_the_judge_truncated` is the
+`test_with_the_size_check_disabled_the_prompt_still_refuses_incomplete_evidence` is the
 control SC-004 asks for. It drives the same oversized worktree through the same
 call with the check disabled at its seam and watches the judge's prompt come
 back truncated — the measurement that says this check changed an outcome, rather
@@ -56,6 +56,7 @@ from factory.verify.diffbounds import (
 )
 from factory.verify.judge import build_prompt, prepare_diff
 from factory.verify.models import (
+    CompleteInputRefused,
     CriteriaSet,
     DiffAbridgement,
     DiffFileSize,
@@ -252,7 +253,7 @@ def test_an_oversized_diff_is_refused_before_the_judge_is_asked(
     lift — so size rides it rather than adding a second place a FAIL is decided
     (plan trap 4). The last assertion is the counterfactual that makes this
     worth doing: the completion that was not bought would have been made on an
-    elided diff, which is exactly the 226,778-byte verdict this file opens with.
+    incomplete diff; ordinary prompt assembly now refuses that counterfactual.
     """
     worktree, base = oversized_worktree(node_worktree)
 
@@ -278,7 +279,8 @@ def test_an_oversized_diff_is_refused_before_the_judge_is_asked(
 
     assert result.verdict == OverallVerdict.FAIL
     assert result.judge is None, "never ran is a different fact from ran and agreed"
-    assert build_prompt(CRITERIA, worktree_diff(worktree, base_ref=base)).truncated_input
+    with pytest.raises(CompleteInputRefused, match="incomplete review input"):
+        build_prompt(CRITERIA, worktree_diff(worktree, base_ref=base))
 
 
 # --- US2-S2: under the limit, nothing moved ---------------------------------
@@ -324,23 +326,17 @@ def test_a_diff_under_the_limit_produces_todays_output_check_exactly(
     assert result.size_refusal is None
     # And the judge path is what it was: asked, and asked with the whole diff.
     assert judge_required(green_gates(), result, CRITERIA) is True
-    assert build_prompt(CRITERIA, worktree_diff(worktree, base_ref=base)).truncated_input is False
+    with pytest.raises(CompleteInputRefused, match="incomplete review input"):
+        build_prompt(CRITERIA, worktree_diff(worktree, base_ref=base)) is False
 
 
 # --- US2-S3 / SC-004: the control ------------------------------------------
 
 
-def test_with_the_size_check_disabled_the_diff_reaches_the_judge_truncated(
+def test_with_the_size_check_disabled_the_prompt_still_refuses_incomplete_evidence(
     node_worktree: Callable[..., Path],
 ) -> None:
-    """SC-004. The same worktree, the same call, the seam off.
-
-    Without this the suite could not tell a check that changed an outcome from
-    a case that was never possible. With the check disabled the attempt passes
-    the output check, `judge_required` says yes, and the prompt the judge would
-    receive comes back flagged `truncated_input` — the elided-diff verdict, on
-    demand.
-    """
+    """Disabling admission cannot produce a verdict over incomplete evidence."""
     worktree, base = oversized_worktree(node_worktree)
 
     disabled = check_output(
@@ -351,10 +347,8 @@ def test_with_the_size_check_disabled_the_diff_reaches_the_judge_truncated(
     assert disabled.size_refusal is None
     assert judge_required(green_gates(), disabled, CRITERIA) is True
 
-    prompt = build_prompt(CRITERIA, worktree_diff(worktree, base_ref=base))
-
-    assert prompt.truncated_input is True
-    assert "lines truncated" in prompt.messages[-1]["content"]
+    with pytest.raises(CompleteInputRefused, match="incomplete review input"):
+        build_prompt(CRITERIA, worktree_diff(worktree, base_ref=base))
 
 
 # --- US2-S4: the judge's own truncation stays, as defense in depth ----------

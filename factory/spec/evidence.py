@@ -30,7 +30,7 @@ from typing import Any, Sequence
 import yaml
 
 from factory.verify.criteria import parse_spec
-from factory.verify.diffbounds import DIFF_INPUT_LIMIT
+from factory.verify.diffbounds import JUDGE_EVIDENCE_LIMIT
 from factory.verify.factory_yaml import (
     FactoryConfigError,
     load_factory_config,
@@ -301,7 +301,7 @@ class _JudgeEvidenceReport:
     def as_dict(self) -> dict[str, Any]:
         return {
             "diff": {
-                "abridged_above_bytes": DIFF_INPUT_LIMIT,
+                "judge_evidence_limit_bytes": JUDGE_EVIDENCE_LIMIT,
                 "refused_above_bytes": self.declarations.refusal_bytes,
             },
             "criteria": [asdict(story) for story in self.criteria],
@@ -323,8 +323,8 @@ class _JudgeEvidenceReport:
         declared = self.declarations
         diff = (
             "the diff — the node's own worktree diff and nothing else: not the "
-            "tree it changed, not a terminal, not the running system. Abridged "
-            f"for the judge above {DIFF_INPUT_LIMIT} bytes"
+            "tree it changed, not a terminal, not the running system. Carried whole "
+            f"with gate evidence under a {JUDGE_EVIDENCE_LIMIT}-byte judge evidence limit"
         )
         if declared.refusal_bytes is not None:
             diff += (

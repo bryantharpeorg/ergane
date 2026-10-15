@@ -84,6 +84,20 @@ contains, with tool output pasted rather than described. The obligation sits wit
 spec author: a criterion that cannot be met is a defect in the spec, not in the agent
 that failed it.
 
+Three independent limits govern ordinary review (D-078): the preferred assembled
+change size is **65,536 bytes**; the repository hard refusal ceiling is declared
+by `diff_refusal_bytes`, with **98,304 bytes** retained for undeclared repositories
+and Ergane; and the complete diff-plus-gate evidence limit is **131,072 bytes**.
+No parser invariant couples repository admission to judge evidence. Every admitted
+diff and every formatted gate block must reach the judge whole within that
+independent evidence limit, or refuse explicitly before transport with the diff,
+gate, total and limit bytes. Overflow cannot become `JUDGE_UNAVAILABLE` or a
+complete-review PASS. Full message bytes, chat framing and output tokens require
+a separate declared-window fit check; unknown or insufficient windows refuse.
+This supersedes D-060's coupling, while leaving D-062 and the separately admitted
+D-066 grant path and D-066–D-068 unchanged. Landing is not activation: the Operator
+owns the real current-model canary and an empty-floor exact-revision worker refresh.
+
 **The active 96 KiB refusal is an emergency safeguard, not a story budget.** The
 deterministic check refuses an assembled story diff exceeding the repository's
 declared ceiling before the judge runs. That limit is the last line of defence for a
@@ -288,7 +302,11 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.17.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-14 (2.17.0 —
+**Version**: 2.18.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-15 (2.18.0 —
+D-078: Principle VIII separates the preferred assembled change size, repository
+hard refusal and complete judge evidence limits, requires whole evidence or
+pre-transport refusal, and preserves separate model-fit and activation proof.
+2.17.0 —
 D-077: Principle XI makes Codex/subscription a standing builder route for the
 private Ergane target, budgeted by the verification ladder whatever model the
 registry names. The model pin and the three-attempt trial of D-061 are retired,

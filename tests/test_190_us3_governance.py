@@ -63,7 +63,7 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
 
     # D-061 is the explicit bounded successor; D-057's private PaperPelican
     # no-landing controls below remain unchanged.
-    assert "**Version**: 2.17.0 |" in constitution
+    assert "**Version**: 2.18.0 |" in constitution
     assert "### XI. Runner and route are separate; account execution is explicitly scoped" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution
@@ -133,6 +133,31 @@ def test_d062_makes_size_a_safeguard_and_keeps_225s_broader_scope_at_08() -> Non
         "Raising the ceiling requires separate justification and approval",
     ):
         assert required in normalized_constitution
+
+
+def test_d078_appends_to_the_assignment_base_and_declares_independent_limits() -> None:
+    import hashlib
+    import re
+    import subprocess
+
+    base = "17148c144fb11588b3d758be0e4fcf72b79ebcc4"
+    original = subprocess.check_output(["git", "show", f"{base}:docs/decisions.md"], cwd=DECISIONS.parents[1])
+    current = DECISIONS.read_bytes()
+    assert current.startswith(original)
+    previous_ids = [int(n) for n in re.findall(r"^## D-(\d+) ·", original.decode(), re.M)]
+    appended = current[len(original):].decode()
+    assert re.findall(r"^## D-(\d+) ·", appended, re.M) == [f"{max(previous_ids) + 1:03}"] == ["078"]
+    assert hashlib.sha256(current[:len(original)]).digest() == hashlib.sha256(original).digest()
+    constitution = " ".join(CONSTITUTION.read_text().split())
+    for document in (" ".join(appended.split()), constitution):
+        for required in ("65,536", "98,304", "131,072", "preferred", "repository", "complete", "D-060", "D-062", "D-066", "D-068"):
+            assert required in document
+        assert "Landing is not activation" in document
+    original_constitution = subprocess.check_output(["git", "show", f"{base}:.specify/memory/constitution.md"], cwd=DECISIONS.parents[1]).decode()
+    old = re.search(r"\*\*Version\*\*: (\d+)\.(\d+)\.0", original_constitution)
+    assert f"**Version**: {old[1]}.{int(old[2]) + 1}.0 |" in constitution
+    # Historical amendment text is retained verbatim after the new version note.
+    assert original_constitution.split("(2.17.0 —\n", 1)[1] in CONSTITUTION.read_text()
 
 
 APPROVED = AccountExecutionDeclaration(

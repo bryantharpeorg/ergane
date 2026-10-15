@@ -72,6 +72,7 @@ from factory.verify.judge import (
     run_judge,
 )
 from factory.verify.models import (
+    CompleteInputRefused,
     CriteriaSet,
     GateResult,
     GateStatus,
@@ -838,14 +839,18 @@ def test_an_oversized_diff_is_capped_and_flagged() -> None:
 
     assert prepared.truncated is True
     assert len(prepared.text.encode("utf-8")) <= DIFF_INPUT_LIMIT
-    assert build_prompt(CRITERIA, OVERSIZED_DIFF).truncated_input is True
+    prompt = build_prompt(CRITERIA, OVERSIZED_DIFF)
+    assert not prompt.truncated_input
+    assert OVERSIZED_DIFF in prompt.messages[-1]["content"]
+    with pytest.raises(CompleteInputRefused, match="incomplete review input"):
+        build_prompt(CRITERIA, OVERSIZED_DIFF * 3)
 
 
 def test_truncation_is_disclosed_before_the_diff_begins() -> None:
     """An undisclosed cut reads as missing implementation, not as a cut (R6)."""
-    user = user_message(diff_text=OVERSIZED_DIFF)
+    prepared = prepare_diff(OVERSIZED_DIFF)
 
-    assert "truncat" in preamble(user).lower()
+    assert "truncat" in preamble(prepared.text).lower()
 
 
 def test_every_changed_file_survives_in_the_summary() -> None:
@@ -903,12 +908,13 @@ def test_the_marker_says_how_many_lines_went_missing() -> None:
 
 
 def test_criteria_are_never_truncated_no_matter_the_diff() -> None:
-    """The diff is evidence and the criteria are the standard; only evidence is
-    ever abridged (R6)."""
-    prompt = build_prompt(CRITERIA, OVERSIZED_DIFF * 3, prior_feedback=PRIOR_FEEDBACK)
+    """Criteria stay verbatim on complete review; over-limit evidence refuses."""
+    with pytest.raises(CompleteInputRefused):
+        build_prompt(CRITERIA, OVERSIZED_DIFF * 3, prior_feedback=PRIOR_FEEDBACK)
+    prompt = build_prompt(CRITERIA, OVERSIZED_DIFF, prior_feedback=PRIOR_FEEDBACK)
     user = prompt.messages[1]["content"]
 
-    assert prompt.truncated_input is True
+    assert prompt.truncated_input is False
     assert STORY.body in user
     assert FUNCTIONAL.body in user
     assert PRIOR_FEEDBACK in user
@@ -1218,17 +1224,18 @@ async def test_prior_feedback_reaches_the_proxy_verbatim(proxy: FakeJudgeProxy) 
     assert PRIOR_FEEDBACK in proxy.last.user_message
 
 
-async def test_a_truncated_diff_is_flagged_on_the_verdict(
+async def test_an_incomplete_diff_cannot_produce_a_verdict(
     proxy: FakeJudgeProxy,
 ) -> None:
-    """The flag is what tells an operator reading the stored row that the judge
-    was working from an abridgement."""
+    """Whole admitted evidence reaches transport; overflow makes no call."""
     proxy.reply(all_pass())
-
     verdict = await judge(proxy, diff_text=OVERSIZED_DIFF)
-
-    assert verdict.truncated_input is True
-    assert TRUNCATION_MARKER_RE.search(proxy.last.user_message)
+    assert not verdict.truncated_input
+    assert OVERSIZED_DIFF in proxy.last.user_message
+    before = len(proxy.calls)
+    with pytest.raises(CompleteInputRefused, match="incomplete review input"):
+        await judge(proxy, diff_text=OVERSIZED_DIFF * 3)
+    assert len(proxy.calls) == before
 
 
 async def test_the_model_is_whichever_alias_the_registry_resolved(
