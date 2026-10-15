@@ -43,3 +43,16 @@ asserts KILLED, preserved wait reason, zero history and exactly three activity
 attempts. It pins the fixture persona registry through `ERGANE_PERSONAS_PATH`.
 The SDK test environment's epoch start-time sentinel is treated as unknown;
 window tests supply actual start times and start-to-close intervals.
+
+The first complete gate exposed two existing direct-call artifact tests that
+have no Temporal activity context. That obsolete run was cancelled, not counted
+as a pass. The activity now leaves its window unknown without a context too.
+The development command was rerun with
+`tests/test_134_us5_artifact_persistence.py` added, leaving all existing tests
+unedited. Selected output from `/tmp/257-us1-development.log`:
+
+```text
+tests/test_134_us5_artifact_persistence.py::test_destination_comes_only_from_the_engine_resolver PASSED
+tests/test_134_us5_artifact_persistence.py::test_a_relative_runtime_root_becomes_absolute PASSED
+============================= 162 passed in 14.83s =============================
+```

@@ -327,12 +327,13 @@ async def run_gates(request: RunGatesInput) -> list[GateResult]:
             activity.heartbeat, ("queued", gate, round(waited_s), ahead)
         )
 
-    info = activity.info()
+    info = activity.info() if activity.in_activity() else None
     # ActivityEnvironment uses the Unix epoch as an unknown started_time.
     # Real attempts have their own start time and get a fresh retry window.
     deadline = None
     if (
-        info.started_time is not None
+        info is not None
+        and info.started_time is not None
         and info.started_time.timestamp() > 0
         and info.start_to_close_timeout is not None
     ):
