@@ -206,6 +206,7 @@ with workflow.unsafe.imports_passed_through():
         SnapshotCriteriaInput,
         check_output,
         detect_operator_question_activity,
+        dispatched_spec_directory,
         record_external_completion,
         record_verification,
         run_gates,
@@ -3656,6 +3657,9 @@ class EpicWorkflow:
         output_input = CheckOutputInput(
             worktree_path=prepared.path,
             write_scope=write_scope,
+            dispatched_spec_dir=dispatched_spec_directory(
+                request.graph.specs_root, request.graph.target_repo, request.graph.feature,
+            ),
             # Work is measured from where the node began (D-027): the agent
             # commits as it goes, so HEAD has moved with the work.
             base_ref=prepared.base_ref,

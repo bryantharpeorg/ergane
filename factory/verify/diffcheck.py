@@ -177,6 +177,7 @@ def check_output(
     *,
     diff_size_limit: int | None = DIFF_REFUSAL_THRESHOLD,
     strict: bool = False,
+    dispatched_spec_dir: str | None = None,
 ) -> OutputCheck:
     """Read the worktree and decide whether this node proved it did work.
 
@@ -218,6 +219,11 @@ def check_output(
     this one is asking for a diff to be judged abridged rather than thrown
     away.
 
+    `dispatched_spec_dir` identifies the repository-relative directory whose
+    spec.md, plan.md and tasks.md govern this attempt (137 FR-001). Diff scopes
+    may not carry those documents; other paths, including the node's evidence,
+    remain eligible. With no declaration the existing checks are unchanged.
+
     Raises `WorktreeMissingError` when the worktree is absent, or when git cannot
     read it — the diff, its size, or the ignore rules — and the scope's verdict
     depends on git.
@@ -239,6 +245,8 @@ def check_output(
     violations = (
         hygiene_violations(worktree, changed) if scope in DIFF_SCOPES else []
     )
+    if scope in DIFF_SCOPES:
+        violations.extend(dispatched_spec_violations(changed, dispatched_spec_dir))
     # Diff scopes only, and only when there is a diff to weigh: an empty diff
     # has already failed on `has_diff`, and a read node's patch is evidence
     # rather than the criterion, so neither is worth a read of the tree. One
@@ -338,6 +346,27 @@ def hygiene_violations(
         if rule is not None:
             violations.append(HygieneViolation(path=path, rule=rule))
     return violations
+
+
+def dispatched_spec_violations(
+    paths: Sequence[str], dispatched_spec_dir: str | None,
+) -> list[HygieneViolation]:
+    """Refuse only the dispatched spec's three governing documents, by path.
+
+    Evidence, artifacts and attempt reports are ordinary output, even beside
+    the trio. Content never enters the decision: ticking a task and rewriting
+    a requirement both change the bar this node was dispatched against.
+    """
+    if dispatched_spec_dir is None:
+        return []
+    directory = Path(dispatched_spec_dir)
+    rule = f"dispatched spec: {directory.as_posix()}/"
+    return [
+        HygieneViolation(path=path, rule=rule)
+        for path in dict.fromkeys(paths)
+        if Path(path).parent == directory
+        and Path(path).name in {"spec.md", "plan.md", "tasks.md"}
+    ]
 
 
 def diff_size_refusal(
