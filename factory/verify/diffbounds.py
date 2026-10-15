@@ -1,33 +1,22 @@
 """How big a diff is, how much the judge may be shown, and how much is too much.
 
-The last two are separate settings and used to be one (092 FR-001).
-`judge.prepare_diff` abridges to the attention budget, and — since 045 FR-003 —
-`diffcheck.check_output` refuses above the refusal threshold, so that an attempt
-whose diff cannot carry its own evidence fails deterministically instead of
-buying a verdict formed partly out of elisions. What the two must agree on is
-not a number but a *measurement*: they weigh the same assembly, and the number
-each weighs it against is now its own. They cannot both reach it
-through `factory/verify/judge.py`: that module is the component's only LLM edge
-and its only outbound HTTP call, and exactly one module in the component may
-import it (FR-009, enforced on the import graph by
-`tests/test_verification_sweep.py`). That fence is worth more than the
+Admission and complete judge evidence use independent named limits (225).
+`diffcheck.check_output` refuses above the repository threshold; ordinary judge
+assembly refuses above its separate diff-plus-gates allowance. Legacy direct
+`prepare_diff` callers retain their explicit abridging default. All readers
+weigh the same assembled diff, never only the raw patch. They cannot reach the
+measurement through `factory/verify/judge.py`: that module is the component's
+LLM edge and exactly one module in the component may import it (FR-009, enforced
+by `tests/test_verification_sweep.py`). That fence is worth more than the
 convenience of a shared constant, and it says something precise — *importing the
 judge means you can spend money* — which a pure byte count has no business
 weakening.
 
-So the pure half lives here: both caps, the split of a unified diff into one
-section per file, the measurement that turns "too big" into a refusal an
-operator can act on, and — since 092 FR-007 — that same measurement stated as a
-record of how much of the diff the judge was shown, so a PASS taken on an
-abridgement is not read later as one taken on the whole thing. Nothing here talks to a model, reads a credential, or
-knows what a verdict is. `judge.py` keeps the budgeting and the truncation that
-spends the attention budget, unchanged; this module is what both readers of a
-diff's size count with, so they cannot drift into two answers.
+So the pure half lives here: named limits, unified-diff sections, complete
+file listings and byte measurements. Nothing here talks to a model, reads a
+credential or knows what a verdict is. The legacy abridgement record remains
+available without granting ordinary scoring permission to elide evidence.
 
-The measurement is deliberately not a call to `prepare_diff`. That function's
-truncation is the defense in depth behind the new check and is left exactly as
-it was; asking it to measure would make the floor depend on the thing it stands
-in front of.
 """
 
 from __future__ import annotations
@@ -38,13 +27,9 @@ from typing import Sequence
 
 from factory.verify.models import DiffAbridgement, DiffFileSize, DiffSizeRefusal
 
-#: Diff bytes the judge may be shown (R6). ~24k tokens: comfortable beside the
-#: criteria and instructions in any cheap-tier model's context. Raised from
-#: 60 KiB on 2026-08-17 and from 64 KiB to 96 KiB on 2026-09-25 at the
-#: operator's direction — the original values were
-#: a comfort margin, not a measurement, and its first false positive was a
-#: fully-green story refused four times at 61,725 bytes (035/us1). Still an
-#: attention budget, not a context limit: raise it only deliberately.
+#: Legacy default for direct `prepare_diff` and `abridgement` callers (R6).
+#: Ordinary prompts instead carry complete evidence under JUDGE_EVIDENCE_LIMIT.
+#: This historical 96 KiB value is not a model context-window declaration.
 DIFF_INPUT_LIMIT = 96 * 1024
 
 #: Preferred assembled change size for every repository. Larger admitted changes
@@ -56,6 +41,10 @@ DIFF_PREFERRED_BYTES = 64 * 1024
 #: limit must never change the undeclared repository ceiling. A manifest may
 #: declare any positive integer independently of the judge's limit.
 DIFF_REFUSAL_THRESHOLD = 96 * 1024
+
+#: Independent ordinary judge allowance for the assembled diff and gate blocks.
+#: Criteria, instructions and chat framing are measured separately for model fit.
+JUDGE_EVIDENCE_LIMIT = 128 * 1024
 
 #: How many of the diff's biggest files an oversize refusal names (045 FR-003).
 #: Bounded because this list is quoted verbatim into the next attempt's prompt:
@@ -178,9 +167,9 @@ def size_refusal(
 
     `None` means this diff is small enough to be judged, which is the case the
     output check must leave untouched — an answer, not an omission. It does not
-    mean the judge will see all of it: between the attention budget and this
-    threshold the diff is abridged and the verdict says so, which is the outcome
-    092 exists to make reachable. Anything else is the refusal `check_output`
+    mean evidence will fit the independent judge allowance: ordinary prompt
+    assembly checks the complete diff-plus-gates separately. Anything else is
+    the refusal `check_output`
     records instead of buying a completion it would then have to distrust
     (045 FR-003).
 
@@ -221,6 +210,17 @@ def largest_files(sections: Sequence[DiffSection]) -> list[DiffFileSize]:
     ]
 
 
+def review_evidence_size(diff_text: str, gate_blocks: Sequence[str]) -> tuple[int, int]:
+    """Assembled diff bytes and every formatted gate block plus its separator.
+
+    The prompt joins each block with one newline. Both ordinary review and the
+    separately admitted complete-input path use this same UTF-8 measurement.
+    """
+    total, _ = assembled(diff_text)
+    gates = sum(len(block.encode("utf-8")) + 1 for block in gate_blocks)
+    return total, gates
+
+
 def complete_review_size(diff_text: str, gate_blocks: Sequence[str], grant) -> tuple[int, int]:
     """Measure the identical UTF-8 assembly and actual formatted gate blocks.
 
@@ -229,8 +229,7 @@ def complete_review_size(diff_text: str, gate_blocks: Sequence[str], grant) -> t
     transport. Refusal never invokes the ordinary lossy abridger.
     """
     from factory.verify.models import CompleteInputRefused
-    total, _ = assembled(diff_text)
-    gates = sum(len(block.encode('utf-8')) + 1 for block in gate_blocks)
+    total, gates = review_evidence_size(diff_text, gate_blocks)
     for name in ('output_bytes', 'review_bytes', 'provider_input_bytes'):
         if type(getattr(grant, name)) is not int or getattr(grant, name) <= 0:
             raise CompleteInputRefused(f"complete input malformed {name}")

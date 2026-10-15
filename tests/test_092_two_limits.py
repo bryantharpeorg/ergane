@@ -14,10 +14,10 @@ So the tests here are mostly about the *gap* between the two names, because the
 gap is the thing that did not exist before:
 
 - `test_a_diff_between_the_two_limits_is_not_refused` (US1-S1) and
-  `test_a_diff_between_the_two_limits_reaches_the_judge_abridged` (US1-S2) drive
+  `test_a_diff_between_the_two_limits_reaches_the_judge_whole` (US1-S2) drive
   one worktree — the same bytes, the same call — with the refusal raised above
   the attention budget, and watch it pass the output check and arrive at the
-  judge abridged instead of not arriving.
+  judge whole under the independent evidence allowance (225).
 - `test_the_same_diff_at_the_default_threshold_is_still_refused` (US1-S3) is that
   worktree again at the default, and it is the one that says the ceiling was
   separated rather than removed. It reads the refusal through the *retry
@@ -47,16 +47,19 @@ from typing import Callable
 
 from pathlib import Path
 
+import pytest
+
 from factory.config import WriteScope
 from factory.usage.models import Termination
 from factory.verify.diffbounds import (
     DIFF_INPUT_LIMIT,
     DIFF_REFUSAL_THRESHOLD,
+    JUDGE_EVIDENCE_LIMIT,
     size_refusal,
 )
 from factory.verify.diffcheck import check_output
 from factory.verify.judge import build_prompt, prepare_diff
-from factory.verify.models import DiffAbridgement, OutputCheck
+from factory.verify.models import CompleteInputRefused, DiffAbridgement, OutputCheck
 from factory.workgraph.prompt import AttemptEvidence
 from factory.workgraph.worktree import diff as worktree_diff
 from tests.test_diff_size import (
@@ -176,20 +179,22 @@ def test_a_diff_between_the_two_limits_is_not_refused(
 # --- US1-S2: and the judge is shown as much of it as it may be --------------
 
 
-def test_a_diff_between_the_two_limits_reaches_the_judge_abridged(
+def test_a_diff_between_the_two_limits_reaches_the_judge_whole(
     node_worktree: Callable[..., Path],
 ) -> None:
-    """US1-S2. The gentler mechanism, which existed all along and never ran.
-
-    `prepare_diff` abridges to the *attention* budget — the raised threshold
-    changes what is refused and must not change what the model is shown — and
-    discloses the truncation both in the prompt text and on the flag the record
-    is written from. The file listing survives whole, which is what keeps a file
-    cut to a stub visible as a file that changed.
-    """
+    """Direct legacy abridging remains; ordinary review carries the whole diff."""
     worktree, base = between_the_limits(node_worktree)
     patch = worktree_diff(worktree, base_ref=base)
 
+    # The historical 150 KiB fixture fits repository admission, but not evidence.
+    assert measured(patch) > JUDGE_EVIDENCE_LIMIT
+    with pytest.raises(CompleteInputRefused, match="incomplete review input"):
+        build_prompt(CRITERIA, patch)
+
+    write(worktree, BULK_FILE, payload(DIFF_INPUT_LIMIT + DIFF_INPUT_LIMIT // 8))
+    commit(worktree, "control between legacy preparation and complete evidence")
+    patch = worktree_diff(worktree, base_ref=base)
+    assert DIFF_INPUT_LIMIT < measured(patch) <= JUDGE_EVIDENCE_LIMIT
     prepared = prepare_diff(patch)
 
     assert prepared.truncated is True
@@ -199,8 +204,9 @@ def test_a_diff_between_the_two_limits_reaches_the_judge_abridged(
 
     prompt = build_prompt(CRITERIA, patch)
 
-    assert prompt.truncated_input is True, "an abridged verdict says it is one"
-    assert "lines truncated" in prompt.messages[-1]["content"]
+    assert prompt.truncated_input is False
+    assert patch in prompt.messages[-1]["content"]
+    assert "lines truncated" not in prompt.messages[-1]["content"]
 
 
 # --- US1-S3: the ceiling was separated, not removed -------------------------

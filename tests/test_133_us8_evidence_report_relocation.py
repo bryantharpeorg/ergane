@@ -63,7 +63,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from factory.verify.diffbounds import DIFF_INPUT_LIMIT
+from factory.verify.diffbounds import JUDGE_EVIDENCE_LIMIT
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CLI_PATH = REPO_ROOT / "factory" / "cli" / "nouns" / "spec.py"
@@ -228,7 +228,7 @@ def test_the_moved_report_type_keeps_its_as_dict_and_lines_output() -> None:
 
     document = report.as_dict()
     assert document["diff"] == {
-        "abridged_above_bytes": DIFF_INPUT_LIMIT,
+        "judge_evidence_limit_bytes": JUDGE_EVIDENCE_LIMIT,
         "refused_above_bytes": declared.refusal_bytes,
     }
     assert document["criteria"] == [
