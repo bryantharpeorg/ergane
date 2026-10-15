@@ -10,6 +10,24 @@
 > plan says. On this host the gate now really runs `local-12`; until 259 it
 > silently ran `local-4`.
 
+> **Prior attempt, 2026-10-14.** The first dispatch, epic base `f7ae983d`,
+> implemented this story completely: 162 focused tests passed, and the output was
+> 37,037 bytes. Its handoff was then blocked by two checks outside Writes: the 237
+> reader byte pin and the 251 hosted shard bound. The Operator retired the pin and
+> refreshed the timing hints in #865, then re-dispatched. That attempt's commits
+> are on `origin` at `b863d1a8`, branch
+> `factory/257-a-gate-waiting-for-a-slot-stays-alive/us1`, or its `archive/` copy:
+>
+> - `1e41bbd`: the failing controls
+> - `8a480e1`: the waiting acquire, threaded through both acquire sites and the
+>   activity
+> - `409700b`: direct calls without Temporal metadata
+>
+> You may start from them. Skip `f94830f` and `b863d1a`: they record the blocked
+> handoff, not this story. Treat that code as a draft, not as reviewed. Your
+> evidence must be produced fresh on your own base: the failing controls first,
+> then the passing run, as trap 10 asks.
+
 Reviewed at `b148a3f93f8d82758e0d077a5fdf7ca8bfd92341` on `ergane-buildout`
 (253 landed). Recheck every anchor by symbol at the assignment base. The line
 numbers are hints.
