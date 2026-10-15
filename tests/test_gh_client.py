@@ -231,6 +231,11 @@ def test_poll_pr_uses_the_full_json_field_set() -> None:
         "statusCheckRollup,baseRefOid",
         payload=payload,
     )
+    gh.expect_json("api", "graphql", payload={"data": {"repository": {"pullRequest": {
+        "isInMergeQueue": True,
+        "mergeQueueEntry": {"state": "AWAITING_CHECKS"},
+        "timelineItems": {"nodes": []},
+    }}}})
     client = GhClient(runner=gh, repo=TARGET_CLONE)
 
     snapshot = client.poll_pr(7)

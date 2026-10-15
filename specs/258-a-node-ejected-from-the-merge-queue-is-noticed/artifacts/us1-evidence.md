@@ -16,11 +16,39 @@ E         At index 0 diff: None != <QueueOutcome.CHECKS_FAILED: 'CHECKS_FAILED'>
 ```
 
 
-Current US1 tests (including scripted forge reads, all classifier rows, real
-interpreter routes, old/new-history replay and Temporal payload round trips):
+Operator decision, 2026-10-15: permitted only scripted gh responses and
+call-count updates in `tests/test_gh_client.py` and
+`tests/test_247_maintenance_boundary.py`; all behavior assertions remain intact.
+This resumed attempt applies that decision and supersedes the blocked checkpoint.
 
+Fixture changes:
+- `test_poll_pr_uses_the_full_json_field_set`: add the mandatory queue GraphQL
+  response for its open, unmerged, unarmed view. The view fields are unchanged.
+- `test_247_maintenance_boundary.py::forge`: distinguish the existing requiredness
+  query from the new queue query in the prefix-matching runner, and add a queued
+  `AWAITING_CHECKS` response with no removal events. This preserves the existing
+  queued-PR check-execution scenarios, rather than inventing an ejection.
+  Consumers: `test_terminal_required_check_is_retained_before_stall` (seven
+  conclusions), `test_production_forge_does_not_promote_optional_execution_failure`
+  (three conclusions), and `test_required_observation_argv_is_accepted_by_installed_gh_offline`.
+  The first two now count three reads instead of two; terminal PRs and failed
+  requiredness reads still stop before the queue read.
+
+Before/after command (both files run together):
+`uv run pytest -q tests/test_gh_client.py tests/test_247_maintenance_boundary.py`
+
+Before fixture updates on the salvaged implementation:
+```text
+======================== 12 failed, 41 passed in 2.32s =========================
+```
+
+After fixture updates:
+```text
+============================== 53 passed in 1.35s ==============================
+```
+
+Current passing US1 run, with classified outcomes and interpreter routes.
 Command: `uv run pytest -q -s tests/test_258_us1_ejection_is_noticed.py --tb=short`
-
 Selected verbatim output:
 
 ```text
@@ -47,29 +75,21 @@ tests/test_258_us1_ejection_is_noticed.py::test_unknown_reason_pages_once_verbat
 tests/test_258_us1_ejection_is_noticed.py::test_unknown_reason_pages_once_verbatim_and_retry_resends[KILL_EPIC-event1] unknown: page='queue removed this PR: Auto-merge policy: EXACT'; KILL_EPIC -> KILLED
 tests/test_258_us1_ejection_is_noticed.py::test_lost_arm_uses_one_resend_then_pages_on_recurrence[False] ARM_LOST: 1 resend; second occurrence=False; pages=0
 tests/test_258_us1_ejection_is_noticed.py::test_lost_arm_uses_one_resend_then_pages_on_recurrence[True] ARM_LOST: 1 resend; second occurrence=True; pages=1
-tests/test_258_us1_ejection_is_noticed.py::test_failed_graphql_read_uses_the_existing_unavailable_window failed queue read: forge unavailable for PR #486 for 8s since 2026-10-15T18:36:12Z: queue observation: GraphQL error or invalid response; no queue outcome
-============================== 47 passed in 3.51s ==============================
+tests/test_258_us1_ejection_is_noticed.py::test_failed_graphql_read_uses_the_existing_unavailable_window failed queue read: forge unavailable for PR #486 for 8s since 2026-10-15T18:51:17Z: queue observation: GraphQL error or invalid response; no queue outcome
+============================== 47 passed in 3.57s ==============================
 ```
 
-The full development command from the plan was also run with its existing files
-unedited (full logs remain in ignored `.cache/us1-development.log`):
+Development command (the four other preserved files remain unedited):
+`uv run pytest -q tests/test_258_us1_ejection_is_noticed.py tests/test_classify.py tests/test_gh_client.py tests/test_gh_argv_contract.py tests/test_247_maintenance_boundary.py tests/test_landing_poller_failure_is_visible.py tests/test_temporal_payload_shape.py`
 
 ```text
-================== 12 failed, 312 passed, 1 skipped in 9.82s ===================
+======================== 324 passed, 1 skipped in 9.55s ========================
 ```
 
-All 47 new US1 tests pass. The 12 failures expose a blocking conflict between
-FR-001's mandatory new read and the plan's requirement to preserve existing
-fixtures unedited. `test_gh_client.py::test_poll_pr_uses_the_full_json_field_set`
-scripts an open, unmerged, unarmed PR with only a view answer and rejects the
-additional queue read. `test_247_maintenance_boundary.py` scripts that same
-unarmed shape with only the required-check GraphQL answer, without queue
-fields: seven terminal-check cases, three optional-check cases, and the offline
-argv case cannot supply the new queue response. No test or check was weakened.
-The operator question requests authorization for minimal fixture/call-count
-updates, preserving the behavior assertions, rather than changing FR-001 or
-making production code aware of a test runner.
+New Temporal fields round-trip in the US1 test module, with missing-field
+controls, leaving `tests/test_temporal_payload_shape.py` unedited. Replay tests
+exercise both sides of `queue-ejection-is-noticed`. The queue's null arm still
+requires the one membership read; positive membership keeps the existing wait
+and stall outcome. Armed, merged and closed views make no queue read.
 
-No operator answer arrived within the four-minute ferry window. This is a
-blocked checkpoint, not a completed handoff: the declared full gate has not
-been run while the mandatory preserved-test contract remains unresolved.
+Full logs are in ignored `.cache/us1-*.log`, outside the judged patch.
