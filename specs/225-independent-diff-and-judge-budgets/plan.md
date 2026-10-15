@@ -38,7 +38,7 @@
 ## What landed since the 2026-09-25 review
 
 1. **D-060 (#682, `5e80014`).** `DIFF_INPUT_LIMIT` (`factory/verify/diffbounds.py:48`)
-   is 96 KiB. `DIFF_REFUSAL_THRESHOLD` (`factory/verify/diffbounds.py:67`) is
+   is 96 KiB. `DIFF_REFUSAL_THRESHOLD` (`factory/verify/diffbounds.py:58`) is
    defined *as* that limit, so the undeclared refusal default is 98,304, and
    `_read_diff_refusal_bytes` floors any declaration at 98,304. Ergane declares
    `diff_refusal_bytes: 98304` (`ergane.yaml:50`). Per the Operator's ruling the
@@ -55,8 +55,8 @@
    true for Ergane. US1 proves them at its own boundaries and changes neither.
 3. **238 / D-066 (`4a1e53a`).** `factory/verify/judge.py:322` — `build_prompt`
    has a `complete_input` branch that measures with
-   `factory/verify/diffbounds.py:228` — `complete_review_size` and refuses with
-   `factory/verify/models.py:1565` — `CompleteInputRefused`. US2 reuses that
+   `factory/verify/diffbounds.py:224` — `complete_review_size` and refuses with
+   `factory/verify/models.py:1585` — `CompleteInputRefused`. US2 reuses that
    measurement and that refusal type for the ordinary branch. It never routes
    an ordinary attempt through a grant.
 
@@ -64,23 +64,23 @@
 
 Measurement and limits:
 
-- `DIFF_INPUT_LIMIT` (`factory/verify/diffbounds.py:48`), `DIFF_REFUSAL_THRESHOLD` (`factory/verify/diffbounds.py:67`), `OVERSIZE_FILES_NAMED` (`factory/verify/diffbounds.py:74`).
-- `factory/verify/diffbounds.py:138` — `assembled`
-- `factory/verify/diffbounds.py:160` — `abridgement`
-- `factory/verify/diffbounds.py:183` — `size_refusal`
-- `factory/verify/diffbounds.py:228` — `complete_review_size`
+- `DIFF_INPUT_LIMIT` (`factory/verify/diffbounds.py:48`), `DIFF_REFUSAL_THRESHOLD` (`factory/verify/diffbounds.py:58`), `OVERSIZE_FILES_NAMED` (`factory/verify/diffbounds.py:65`).
+- `factory/verify/diffbounds.py:129` — `assembled`
+- `factory/verify/diffbounds.py:151` — `abridgement`
+- `factory/verify/diffbounds.py:174` — `size_refusal`
+- `factory/verify/diffbounds.py:224` — `complete_review_size`
 - `factory/verify/factory_yaml.py:906` — `_read_diff_refusal_bytes`
 - `factory/verify/models.py:383` — `_default_diff_refusal_bytes`
 
 Output check, record and readback (US1):
 
-- `factory/verify/diffcheck.py:140` — `decide_passed`
-- `factory/verify/diffcheck.py:172` — `check_output`
-- `factory/verify/diffcheck.py:406` — `judge_input`
+- `factory/verify/diffcheck.py:148` — `decide_passed`
+- `factory/verify/diffcheck.py:180` — `check_output`
+- `factory/verify/diffcheck.py:425` — `judge_input`
 - `factory/verify/models.py:584` — `DiffSizeRefusal`
-- `factory/verify/models.py:649` — `OutputCheck`
-- `factory/verify/store.py:1214` — `_output_check_to_dict`
-- `factory/verify/store.py:1299` — `_output_check_from_dict`
+- `factory/verify/models.py:663` — `OutputCheck`
+- `factory/verify/store.py:1215` — `_output_check_to_dict`
+- `factory/verify/store.py:1329` — `_output_check_from_dict`
 - `factory/cli/check.py:110` — `_render_output`
 
 Judge prompt, refusal chain and descriptions (US2):
@@ -275,7 +275,7 @@ abridging behaviour this spec removes. Replace each assertion; delete none.
 
 US1 (admission):
 
-- `tests/test_092_manifest_threshold.py:343` — `test_a_threshold_below_the_attention_budget_is_refused_naming_both`. The floor is gone. Assert that a declared ceiling below the judge limit is accepted and a nonpositive one refuses.
+- `tests/test_092_manifest_threshold.py:340` — `test_a_threshold_below_the_attention_budget_is_accepted` (renamed from `…_is_refused_naming_both` by US1, `dfab669b`). The floor is gone. Assert that a declared ceiling below the judge limit is accepted and a nonpositive one refuses.
 
 US2 (evidence):
 
@@ -286,7 +286,7 @@ US2 (evidence):
 - `tests/test_237_complete_review_input.py:54` — `test_full_237_criteria_and_multibyte_patch_reach_the_same_reader` and `tests/test_238_complete_review_input.py:207` — `test_complete_prompt_and_actual_transport`. The ordinary-branch control expects refusal; leave the grant assertions alone.
 - Not exercised by the mutation, but it follows from item 4: `tests/test_102_judge_evidence_report.py`, `tests/test_133_us8_evidence_report_relocation.py` and the four `tests/golden/spec_validate` captures.
 
-Unaffected because the default keeps its value: every 98304 literal (`test_238`, `test_interpreter`, `test_121`), `tests/test_195_us5_scorer_boundary.py`, and both tests that assert `DIFF_REFUSAL_THRESHOLD == DIFF_INPUT_LIMIT` by value (`tests/test_092_two_limits.py:242` — `test_at_default_configuration_nothing_moved`, `tests/test_092_manifest_threshold.py:296` — `test_an_undeclared_threshold_refuses_where_it_refuses_today`). No `OutputCheck` equality test sits between 65,536 and 98,304, so the warning field moved nothing.
+Unaffected because the default keeps its value: every 98304 literal (`test_238`, `test_interpreter`, `test_121`), `tests/test_195_us5_scorer_boundary.py`, and both tests that assert `DIFF_REFUSAL_THRESHOLD == DIFF_INPUT_LIMIT` by value (`tests/test_092_two_limits.py:242` — `test_at_default_configuration_nothing_moved`, `tests/test_092_manifest_threshold.py:293` — `test_an_undeclared_threshold_refuses_where_it_refuses_today`). No `OutputCheck` equality test sits between 65,536 and 98,304, so the warning field moved nothing.
 
 Environmental and identical on baseline and mutation in the scratch tree, so not ripple: `test_killed_node_leaves_a_resettable_epic` (6), `test_epic_escalation_child` (4), `test_ergane_build` (4, test-server timeouts), `test_external_completion` (6), `test_233_activation_stage_regression` (22), `test_237_combined_pipeline` (5). The targeted `test_interpreter` output-first and recovery tests fail identically on both, because the scripted worker does not register `resolve_allowance_owner` in that shell. `test_workgraph_sweep` passes on rerun.
 
@@ -300,6 +300,19 @@ Environmental and identical on baseline and mutation in the scratch tree, so not
 Both stories fit comfortably. If a pre-suite `ergane check output` reports a
 story materially above 45 KB, stop and return for decomposition. Do not prune
 tests, controls or prose (D-062 rule 3).
+
+> **Ruling and prior attempt, 2026-10-15 (US2).** US2's first build, base
+> `17148c14`, measured 56,333 bytes, and 60,320 with evidence, and stopped
+> at this rule. Bryan ruled at 1:50 PM CT: continue at the measured scope,
+> with no decomposition and nothing trimmed. The protected rule is still
+> D-062 rule 3. 60,320 is under `DIFF_PREFERRED_BYTES` (64 KiB, from US1)
+> and well under the 96 KiB refusal. If the final assembled output passes
+> 64 KiB, stop and ask again. That build is on `origin` at `f3d855c6`,
+> branch `operator/225-us2-attempt1`. Start from `820de3e` (the checkpointed
+> US2 work); `f3d855c` is the salvage record. Treat it as a draft, and
+> produce your evidence fresh. Do not edit
+> `scripts/ci_evidence/hosted-timings.json`. The Operator refreshed it
+> separately after it made 251's 780 s bound fail.
 
 ## Owned writes and exclusions
 
@@ -384,7 +397,7 @@ outside the diff.
   and do not let the 131,072 evidence limit or `DIFF_INPUT_LIMIT` move it. The
   two tests asserting `DIFF_REFUSAL_THRESHOLD == DIFF_INPUT_LIMIT` pass by
   value. Preserve them.
-- **The corpus test cannot see Ergane.** `tests/test_092_manifest_threshold.py:249` — `test_every_manifest_in_the_corpus_loads_exactly_as_it_does_today`
+- **The corpus test cannot see Ergane.** `tests/test_092_manifest_threshold.py:246` — `test_every_manifest_in_the_corpus_loads_exactly_as_it_does_today`
   keys results by file name, so a fixture named `ergane.yaml` overwrites the
   root manifest's value. Prove 98,304 by loading the root manifest directly.
 - **A warning is not a refusal.** 65,537 through the applicable ceiling
@@ -528,12 +541,13 @@ stories:
     - tests/test_092_manifest_threshold.py
     - tests/test_temporal_payload_shape.py
     - specs/225-independent-diff-and-judge-budgets/artifacts/us1-evidence.md
-    shared_writes:
-    - path: factory/verify/diffbounds.py
-      other_spec: 225-independent-diff-and-judge-budgets
-      other_story: US2
-      disposition: merge_order
-      reason: US1 adds the preferred value and gives the refusal default its own definition; US2 adds the judge evidence limit and the shared evidence-measurement helper beside them, in disjoint functions, from a base that already contains US1 (depends_on_merged).
+    # Retired 2026-10-15 (Operator): the merge_order entry with US2 on
+    # factory/verify/diffbounds.py. US1 landed at dfab669b (#880), so the order it
+    # protected has happened. A delta re-dispatch of US2 carries US1 in
+    # satisfied_stories with no edge, and build start's contention check does not
+    # consult satisfied_stories. Finding:
+    # spec/refinement-contention-check-ignores-satisfied-stories-so-a-delta-redispatch-is-refused.
+    shared_writes: []
     open_questions: []
   US2:
     tests:

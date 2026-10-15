@@ -58,6 +58,24 @@ exists as written. Two facts about how 256 landed shape this design:
 Since 137, this node's diff may not touch this spec's `spec.md`, `plan.md` or
 `tasks.md`. Evidence goes under `artifacts/`.
 
+> **Prior attempt, 2026-10-15 (US1).** The first dispatch, base `17148c14`,
+> implemented US1 across two launches. Bryan's fixture ruling, above under
+> Tests, came between them. Its handoff was then blocked by a check outside its
+> Writes: `tests/test_251_balanced_shards.py` predicted 780.37 s against the
+> 780 s bound, because the committed hosted timing hints were stale. The
+> Operator refreshed them separately; a node cannot carry that file, because it
+> is one 79 KB JSON line. Its commits are on `origin` at `d22d7daa`, branch
+> `operator/258-us1-attempt1`:
+>
+> - `0dc8dd2`: queue ejection detection, with its tests
+> - `27895d9`: the queue-poll fixture updates Bryan allowed
+> - `1ef765b`: queue decisions carried through the classifier boundary
+>
+> You may start from them. Skip `c3df8fc`, `2c636b2` and `d22d7da`: they are
+> salvage and ferry records. Treat that code as a draft. Your evidence must be
+> produced fresh on your own base. Do not edit
+> `scripts/ci_evidence/hosted-timings.json`.
+
 ## US1 design
 
 **The read.** In `GhClient.poll_pr`, after the `gh pr view` payload is read,
