@@ -247,118 +247,84 @@ async def bounded(awaitable: Any) -> Any:
 # --- T021 [US3] (spec US3-S1, FR-008) -----------------------------------------
 
 
+CLASSIFIER_FAILURE = "scripted classifier failed outside the forge call"
+
+
+def break_classification(monkeypatch: Any, *, after: int = 0) -> None:
+    """A genuine ride failure, not a failed forge observation (256 FR-007)."""
+    real_classify = workflow_module.classify
+    calls = 0
+
+    def classify(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls > after:
+            raise RuntimeError(CLASSIFIER_FAILURE)
+        return real_classify(*args, **kwargs)
+
+    monkeypatch.setattr(workflow_module, "classify", classify)
+
+
 async def test_a_landing_poll_that_dies_stops_reporting_enqueued(
-    env: WorkflowEnvironment,
+    env: WorkflowEnvironment, monkeypatch: Any,
 ) -> None:
-    """The node whose poller died must not read as one still being polled.
-
-    The forge refuses every observation. The activity spends its whole retry
-    budget, the poll task dies of the exception — and the reading an operator
-    gets must change. `ENQUEUED` is asserted absent by name because that is the
-    literal defect: FR-008 is about the state that *implies* a live poller, not
-    about which terminal replaces it.
-
-    The epic reaching a terminal at all is half the point. Before this change
-    the main loop parked on `_all_landings_terminal()` for a landing nothing was
-    driving, so this test could only ever have timed out.
-    """
+    """An exception outside the forge call still stops the ride visibly."""
+    break_classification(monkeypatch)
     script = PollingWorld(
-        {NODE: [passing()]},
-        client=env.client,
-        poll_answers={NODE: [REFUSED]},
+        {NODE: [passing()]}, client=env.client,
+        poll_answers={NODE: [merged_snapshot()]},
     )
-
     status = await bounded(run_epic(env, script, graph=one_node()))
-
-    # The retry budget was spent first: the poller stopped because the forge
-    # would not answer, not because one call was slow (FR-010).
-    assert script.attempts_for(NODE) == POLL_ATTEMPTS
-
+    assert script.attempts_for(NODE) == 1
     node = status.nodes[NODE]
-    assert node.state != NodeState.ENQUEUED, (
-        "the node still reports a state that implies it is being polled"
-    )
+    assert node.state != NodeState.ENQUEUED
     assert node.state == NodeState.KILLED
     assert node.landing_state == LandingState.KILLED
     assert status.epic_state == EpicState.COMPLETED
-
-
-# --- T022 [US3] (spec US3-S2, FR-009) -----------------------------------------
+    assert not script.escalation_requests
 
 
 async def test_the_stopped_poller_names_its_reason_in_the_rendered_status(
-    env: WorkflowEnvironment,
+    env: WorkflowEnvironment, monkeypatch: Any,
 ) -> None:
-    """The reason is readable from the status text, not just from the record.
-
-    This is the assertion the story turns on. `terminal_reason` was on the
-    record and in the query already; `ergane build status` printed neither, so
-    the operator-visible account of a dead poller was a node that had silently
-    changed state. The line must say that the landing poll stopped, which PR it
-    stopped on, and what the forge said.
-    """
+    """The non-forge failure is still rendered with its PR and its reason."""
+    break_classification(monkeypatch)
     script = PollingWorld(
-        {NODE: [passing()]},
-        client=env.client,
-        poll_answers={NODE: [REFUSED]},
+        {NODE: [passing()]}, client=env.client,
+        poll_answers={NODE: [merged_snapshot()]},
     )
-
     status = await bounded(run_epic(env, script, graph=one_node()))
-
-    pr_number = ScriptedWorld._pr_number_for(NODE)
     line = node_line(status)
-
     assert "landing poll stopped" in line
-    assert f"#{pr_number}" in line, "the line does not name the PR that stopped"
-    assert 'Unknown JSON field: "baseRefOid"' in line, (
-        "the line does not name what the forge said — the reason is the point"
-    )
+    assert f"#{ScriptedWorld._pr_number_for(NODE)}" in line
+    assert CLASSIFIER_FAILURE in line
     assert "ENQUEUED" not in line
-
-    # The record agrees with the line. It always did; that was never the gap.
-    assert status.nodes[NODE].terminal_reason is not None
-    assert REFUSAL in status.nodes[NODE].terminal_reason
-
-
-# --- T025 [US3] (FR-008, FR-009) — the requeue path, which is site two --------
+    assert CLASSIFIER_FAILURE in status.nodes[NODE].terminal_reason
+    assert status.nodes[NODE].forge_unavailable_since is None
 
 
 async def test_a_poller_spawned_by_the_requeue_path_is_watched_too(
-    env: WorkflowEnvironment,
+    env: WorkflowEnvironment, monkeypatch: Any,
 ) -> None:
-    """The second `ensure_future` site is observed as well (plan trap 6).
-
-    A landing that is rejected and goes back on the queue spawns its *second*
-    poller from `_reenqueue`, not from `_land` — and that is the path a busy
-    epic runs, because it is the path a node takes every time a sibling lands
-    ahead of it. Fixing the first site and not the second would leave the common
-    case exactly as blind as it is today, and no test that only ever enqueues
-    once could tell.
-
-    The cheapest rejection that returns to the queue is 069-US1's free rebase: a
-    check that failed under a base that moved, which re-offers the same verdict
-    without an agent attempt. The forge then refuses the second poller.
-    """
+    """Site two rides out a failed read, but still reports a classifier crash."""
+    break_classification(monkeypatch, after=1)
     script = PollingWorld(
-        {NODE: [passing()]},
-        client=env.client,
-        poll_answers={NODE: [replace(checks_failed_snapshot(), base_sha=MOVED_BASE), REFUSED]},
+        {NODE: [passing()]}, client=env.client,
+        poll_answers={NODE: [replace(checks_failed_snapshot(), base_sha=MOVED_BASE)]
+                      + [REFUSED] * POLL_ATTEMPTS + [merged_snapshot()]},
     )
     script.script_sync(NODE, clean=True, base_ref=MOVED_BASE)
-
     status = await bounded(run_epic(env, script, graph=one_node()))
-
-    # The requeue really happened: the landing went back on the queue a second
-    # time, off the free-rebase budget, and a second poller was spawned for it.
     assert script.calls.count("enqueue_landing") == 2
     assert status.nodes[NODE].free_rebases == 1
-    assert script.attempts_for(NODE) == 1 + POLL_ATTEMPTS
-
+    assert script.attempts_for(NODE) == 2 + POLL_ATTEMPTS
     node = status.nodes[NODE]
     assert node.state == NodeState.KILLED
     assert node.landing_state == LandingState.KILLED
-    assert REFUSAL in (node.terminal_reason or "")
+    assert CLASSIFIER_FAILURE in (node.terminal_reason or "")
     assert "landing poll stopped" in node_line(status)
+    assert not script.escalation_requests
+    assert node.forge_unavailable_since is None
 
 
 # --- T023 [US3] (spec US3-S3, FR-010) — the control ---------------------------

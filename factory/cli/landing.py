@@ -69,6 +69,7 @@ LANDING_DIAL_FLAGS: Mapping[str, str] = {
     "--merge-method": "merge_method",
     "--landing-poll-interval-s": "poll_interval_s",
     "--stall-after-s": "stall_after_s",
+    "--forge-unavailable-after-s": "forge_unavailable_after_s",
     "--max-recovery-cycles": "max_recovery_cycles",
     "--max-free-rebases": "max_free_rebases",
 }
@@ -158,6 +159,16 @@ def add_landing_dial_flags(parser: argparse.ArgumentParser) -> None:
         help=(
             "how long a landing may sit queued and unanswered before it "
             f"classifies as stalled (default: {LandingConfig.stall_after_s})"
+        ),
+    )
+    parser.add_argument(
+        "--forge-unavailable-after-s",
+        type=lambda value: _dial("--forge-unavailable-after-s", value, floor=1),
+        default=None,
+        metavar="SECONDS",
+        help=(
+            "how long continuous failed forge reads may last before paging "
+            f"(default: {LandingConfig.forge_unavailable_after_s})"
         ),
     )
     parser.add_argument(
