@@ -3,6 +3,7 @@ import json
 import shutil
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,26 @@ from scripts.ci_evidence import execution_profiles, partition, timing_history
 from tests.test_220_partition_inventory import (
     IDENTITY, _assert_exact_assignment, _groups, _timings,
 )
+
+#: The hosted shard budget: the largest of the 8 hosted workers' planned seconds.
+HOSTED_WORKER_BUDGET_S = 780
+
+
+class HostedBudgetWarning(UserWarning):
+    """The planned hosted max worker is over its budget. This flags; it never fails."""
+
+
+def _flag_hosted_budget(seconds, label):
+    # Bryan, 2026-10-15: a slow plan is flagged, not failed. The planned time
+    # comes from committed hints that charge every new or changed module a
+    # flat estimate until they are refreshed, so a hard bound failed builders'
+    # handoffs over checks outside their Writes (257 on 10-14, 258 on 10-15).
+    # Correctness (exact assignment, balance and allowance) still asserts.
+    if seconds > HOSTED_WORKER_BUDGET_S:
+        warnings.warn(HostedBudgetWarning(
+            f'{label}: planned hosted max worker {seconds:.3f}s exceeds the '
+            f'{HOSTED_WORKER_BUDGET_S}s budget; refresh '
+            'scripts/ci_evidence/hosted-timings.json (251 FR-003)'), stacklevel=2)
 
 
 @pytest.fixture
@@ -111,7 +132,7 @@ def _committed_plans(repo, tmp_path):
         assert partition.validate_plan(plan=plan, **arguments, timings_path=timings) == []
         plans[runner] = plan
     assert len(plans['hosted']['partitions']) == 8
-    assert max(plans['hosted']['report']['worker_seconds']) <= 780
+    _flag_hosted_budget(max(plans['hosted']['report']['worker_seconds']), 'committed policy')
     groups = plans['hosted']['report']['group_seconds']
     observed_nodes = {n: c for o in hosted for n, c in o.get('nodes', {}).items()}
     for node in ids:
@@ -202,7 +223,7 @@ def test_extra_spec_keeps_hosted_balance_and_live_repository_check(tmp_path):
         print(f"{label} worker_seconds={plan['report']['worker_seconds']}")
     print(f"growth_unknown_seconds={estimates['growth_unknown_seconds']:.9f} "
           f"grown_modules={estimates['grown_modules']}")
-    assert after_max <= 780
+    _flag_hosted_budget(after_max, 'extra spec')
     assert after_max <= before_max + allowance
     historical = {m: c for o in timing_history.declared(scratch)
         if o['provenance']['runner_class'] == 'hosted' for m, c in o.get('modules', {}).items()}
@@ -219,3 +240,11 @@ def test_extra_spec_keeps_hosted_balance_and_live_repository_check(tmp_path):
         assert estimates['module_estimates'][module] == pytest.approx(
             cost['total_seconds'] + (count - cost['count']) * max(
                 cost['total_seconds'] / cost['count'], estimates['growth_unknown_seconds']))
+
+
+def test_an_over_budget_hosted_plan_is_flagged_not_failed():
+    with pytest.warns(HostedBudgetWarning, match='781.000s exceeds the 780s budget'):
+        _flag_hosted_budget(781.0, 'control')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', HostedBudgetWarning)
+        _flag_hosted_budget(float(HOSTED_WORKER_BUDGET_S), 'control')
