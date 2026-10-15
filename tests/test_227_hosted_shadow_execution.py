@@ -717,7 +717,11 @@ def test_actual_rendered_workflow_commands_complete_with_space_runners(tmp_path:
     (repo_root, metadata_path, plan, serial_dir, records, results, manifest_value) = flow
     assert len(plan["partitions"]) == 4
     for index, entry in enumerate(plan["partitions"]):
-        assert len(entry["nodeids"]) == 2
+        # The plan balances by durations the flow measured on this host, so under
+        # gate load a partition can hold one or three of the eight. Every
+        # partition is non-empty, and the union check below proves each node runs
+        # exactly once.
+        assert entry["nodeids"]
         assert manifest_value["partitions"][index]["expected_job_id"] == f"partition-{index}"
         assert manifest_value["partitions"][index]["expected_runner"] == WORKER_RUNNERS[index]
     assert manifest_value["schema"] == PROVIDER_SCHEMA
