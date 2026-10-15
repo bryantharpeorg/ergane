@@ -31,7 +31,7 @@
   ],
   "judge_evidence": {
     "diff": {
-      "abridged_above_bytes": 98304,
+      "judge_evidence_limit_bytes": 131072,
       "refused_above_bytes": 98304
     },
     "criteria": [

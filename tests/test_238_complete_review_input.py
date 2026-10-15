@@ -209,8 +209,8 @@ async def test_complete_prompt_and_actual_transport(cell):
     criteria = criteria_for(cell)
     from factory.verify.models import GateResult, GateStatus
     gates = [GateResult('test', 'uv run pytest', GateStatus.PASS, 0, 1, '')]
-    ordinary = judge.build_prompt(criteria, patch, gate_results=gates)
-    assert ordinary.truncated_input
+    with pytest.raises(CompleteInputRefused, match="incomplete review input"):
+        judge.build_prompt(criteria, patch, gate_results=gates)
     seen = []
     def transport(request):
         body = json.loads(request.content)
