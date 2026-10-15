@@ -115,7 +115,7 @@ fixes:
 # THE ANCHOR THE ENTRY AND THE LEDGER ROW BOTH MISS BY TWO. The row's refs and
 # the entry both name "verify_activities.py:183" for
 # `path = spec_path(request.specs_root, request.feature)`. In this tree that line
-# is `factory/activities/verify_activities.py:214`, at 602a92c and at 238b494
+# is `factory/activities/verify_activities.py:221`, at 602a92c and at 238b494
 # alike; :183 is `return load_criteria(`. The claim is right and the anchor is
 # not; this spec cites :181, with the repository-relative path the house rule
 # requires.
@@ -205,12 +205,12 @@ The chain is six steps, and every control on it fails open:
    agent "Do not weaken tests, skip gates, or narrow acceptance criteria to reach
    a green run." That paragraph binds intent. It does not read the diff.
 5. **The drift flag hashes a file the node cannot reach.** `criteria.source_path`
-   is built from `specs_root` (`factory/activities/verify_activities.py:241` —
-   `spec_path`, called at `factory/activities/verify_activities.py:214` —
+   is built from `specs_root` (`factory/activities/verify_activities.py:248` —
+   `spec_path`, called at `factory/activities/verify_activities.py:221` —
    `snapshot_criteria`), recorded at `factory/verify/criteria.py:480` —
    `load_criteria`, carried into the row at `factory/workgraph/workflow.py:3896` —
-   `_verify`, and re-hashed at `factory/activities/verify_activities.py:1309` —
-   `_with_drift` through `factory/activities/verify_activities.py:1313` —
+   `_verify`, and re-hashed at `factory/activities/verify_activities.py:1346` —
+   `_with_drift` through `factory/activities/verify_activities.py:1350` —
    `_has_drifted`. `specs_root` in a compiled graph is the operator's checkout —
    `specs/126-a-killed-node-leaves-no-ref-to-collide-with/workgraph.json` carries
    `/home/admin/code/ergane/specs` — while the node worktree is cut from origin's

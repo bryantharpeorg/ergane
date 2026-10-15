@@ -95,7 +95,7 @@ already editing.
 ### Implementation for this story
 
 - [ ] T007 [US1] (FR-006, trap 8) Add the repository-relative derivation beside
-      `factory/activities/verify_activities.py:241` — `spec_path`, as its sibling:
+      `factory/activities/verify_activities.py:248` — `spec_path`, as its sibling:
       `specs_root`, `target_repo` and `feature` in, the worktree-relative spec
       directory or nothing out, path arithmetic only.
       `Path(specs_root).relative_to(target_repo)` raising `ValueError` **is** the
@@ -124,9 +124,9 @@ already editing.
       `factory/verify/models.py:551` — `HygieneViolation` to enumerate the new rule
       shape.
 - [ ] T009 [US1] (FR-005) Add the optional dispatched-spec-directory field to
-      `factory/activities/verify_activities.py:375` — `CheckOutputInput`,
+      `factory/activities/verify_activities.py:412` — `CheckOutputInput`,
       defaulting to nothing, and pass it through the activity at
-      `factory/activities/verify_activities.py:412` — `check_output` to T008's new
+      `factory/activities/verify_activities.py:449` — `check_output` to T008's new
       library parameter. The default is what makes every payload written before
       this story behave exactly as it did — copy the wording of the field already
       carrying that contract there.
@@ -189,7 +189,7 @@ already editing.
       base ref and deleted from the worktree, assert it is true; with the
       operator-side copy deleted, assert it is still true. Not `[P]`: it shares
       T013's fixture. A change that reuses
-      `factory/activities/verify_activities.py:1322` — `_has_drifted`'s
+      `factory/activities/verify_activities.py:1359` — `_has_drifted`'s
       unreadable-is-drift rule for the worktree comparison passes the first half of
       the suite and fails here, and would flag every dispatch of a spec that is not
       committed to the landing branch.
@@ -224,7 +224,7 @@ already editing.
 ### Implementation for this story
 
 - [ ] T019 [US2] (FR-007, FR-008, traps 4 and 12) In
-      `factory/activities/verify_activities.py:1294` — `_with_drift`, add the
+      `factory/activities/verify_activities.py:1331` — `_with_drift`, add the
       worktree comparison as its own function: the worktree copy is drift when it
       differs from the same repository-relative path at the result's `base_ref`,
       and is not drift when neither side carries the file. Compare blob identities
@@ -236,13 +236,13 @@ already editing.
       that side"; when both sides report none, the answer is false, and it is never
       true because git failed. Attempt nothing when the worktree path, the derived
       directory or a real base ref is missing. Leave
-      `factory/activities/verify_activities.py:1313` — `_has_drifted` and its
+      `factory/activities/verify_activities.py:1350` — `_has_drifted` and its
       unreadable-is-drift rule exactly as they are; that rule is right for the
       operator-side copy and wrong for this one. Preserve both contracts already
       in `_with_drift`'s docstring: drift the caller found is never cleared, and
       the row keeps the snapshot's hash.
 - [ ] T020 [US2] (FR-010) Add the optional worktree-path and spec-directory fields
-      to `factory/activities/verify_activities.py:1123` — `RecordVerificationInput`,
+      to `factory/activities/verify_activities.py:1160` — `RecordVerificationInput`,
       defaulting to nothing so every older payload is unchanged, and fill them at
       `factory/workgraph/workflow.py:3896` — `_verify` from the prepared
       worktree's path (`factory/workgraph/worktree.py:337` — `PreparedWorktree`)
