@@ -164,6 +164,12 @@ def test_extra_spec_keeps_hosted_balance_and_live_repository_check(tmp_path):
             extra = scratch / 'specs/999-251-growth-control'
             extra.mkdir()
             (extra / 'spec.md').write_text('# Throwaway spec for collection growth\n')
+            # Grow one whole module by construction. Once the committed hints are
+            # refreshed from a current run (FR-003), no module has grown on its
+            # own, and the grown-module check below must still be exercised. The
+            # module is whole, uncoupled and cheap.
+            grown = scratch / 'tests/test_env_rename.py'
+            grown.write_text(grown.read_text() + '\n\ndef test_251_growth_control_case():\n    pass\n')
         plans.append(_committed_plans(scratch, tmp_path / label)['hosted'])
         # Exercise the suite's controls in each copy, excluding this test to
         # avoid recursive scratch copies. Heavy modules are only collected.
