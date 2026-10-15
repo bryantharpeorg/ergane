@@ -1,5 +1,5 @@
 ---
-state: draft
+state: ready
 depends_on_landed:
 - 225-independent-diff-and-judge-budgets
 - 258-a-node-ejected-from-the-merge-queue-is-noticed
@@ -9,7 +9,7 @@ depends_on_landed:
 
 ## Scope and authority
 
-Drafted on 2026-10-15 as the release-identity story for 0.8.0 (D-076). The release notes text at `specs/260-the-0-8-0-release-has-one-declared-identity/artifacts/release-notes-0.8.0.md` is a draft and awaits the Operator's approval. The story copies the approved bytes; it does not write or reword them. This story moves the repository's declared release identity from 0.7.0 to 0.8.0, the same way 254 did for 0.7.0. It does not tag, publish, or promote `main`; those remain separate Operator actions.
+Drafted on 2026-10-15 as the release-identity story for 0.8.0 (D-076). The release notes text at `specs/260-the-0-8-0-release-has-one-declared-identity/artifacts/release-notes-0.8.0.md` was approved by the Operator on 2026-10-15 at 5:36 PM CT, at SHA-256 `2f723bd2111f6f2023a382245bd35fe2351ee3a62117c3bbf7580d7f45a5e194`. The story copies the approved bytes; it does not write or reword them. This story moves the repository's declared release identity from 0.7.0 to 0.8.0, the same way 254 did for 0.7.0. It does not tag, publish, or promote `main`; those remain separate Operator actions.
 
 ## User Scenarios & Testing
 
