@@ -124,6 +124,7 @@ from factory.config import WriteScope
 from factory.verify import store
 from factory.verify.judge import DEFAULT_MAX_JUDGE_RETRIES, MAX_HTTP_ATTEMPTS
 from factory.verify.models import (
+    UNKNOWN_BASE_REF,
     CriteriaSet,
     GateResult,
     GateStatus,
@@ -147,7 +148,8 @@ from tests.judge_proxy import (
     FakeJudgeProxy,
     verdict_json,
 )
-from tests.target_repo import GATE_ORDER_LOG, gate_order, git
+from factory.workgraph import worktree as worktrees
+from tests.target_repo import GATE_ORDER_LOG, add_worktree, build_target_repo, gate_order, git
 
 CORPUS = Path(__file__).resolve().parent / "fixtures" / "speckit"
 
@@ -452,6 +454,8 @@ async def record(
     result: VerificationResult,
     *,
     criteria_source_path: Path | str | None = None,
+    worktree_path: Path | None = None,
+    dispatched_spec_dir: str | None = None,
 ) -> Any:
     return await env.run(
         record_verification,
@@ -460,6 +464,8 @@ async def record(
             criteria_source_path=(
                 None if criteria_source_path is None else str(criteria_source_path)
             ),
+            worktree_path=None if worktree_path is None else str(worktree_path),
+            dispatched_spec_dir=dispatched_spec_dir,
         ),
     )
 
@@ -469,6 +475,24 @@ def write_criteria_source(tmp_path: Path, text: str = "# spec\n") -> tuple[Path,
     path = tmp_path / "spec.md"
     path.write_text(text, encoding="utf-8")
     return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.fixture
+def node_spec_worktree(tmp_path: Path) -> Callable[..., tuple[Path, str, str]]:
+    """Commit the starting spec before attaching a real node worktree."""
+    def make(contents: bytes | None = b"# base spec\n") -> tuple[Path, str, str]:
+        repo = build_target_repo(tmp_path / "target")
+        directory = "specs/137-drift-fixture"
+        if contents is not None:
+            source = repo / directory / "spec.md"
+            source.parent.mkdir(parents=True)
+            source.write_bytes(contents)
+            git(repo, "add", directory)
+            git(repo, "commit", "-qm", "Commit starting criteria")
+        base = git(repo, "rev-parse", "HEAD").strip()
+        return add_worktree(repo, tmp_path / "node"), base, directory
+
+    return make
 
 
 # --- judge helpers -----------------------------------------------------------
@@ -1337,6 +1361,187 @@ async def test_drift_the_caller_already_detected_is_never_cleared(
     # restored.
     assert recorded.criteria_drift is True
     assert only_stored_row(db_path)["criteria_drift"] == 1
+
+
+async def test_worktree_edit_drifts_but_an_unchanged_base_copy_does_not(
+    env: ActivityEnvironment, db_path: Path, tmp_path: Path,
+    node_spec_worktree: Callable[..., tuple[Path, str, str]],
+) -> None:
+    worktree, base, directory = node_spec_worktree()
+    source, digest = write_criteria_source(tmp_path, "# dispatch snapshot\n")
+    copy = worktree / directory / "spec.md"
+    base_bytes = git(worktree, "show", f"{base}:{directory}/spec.md").encode()
+    snapshot_bytes = source.read_bytes()
+    edited_bytes = b"# node moved the criteria\n"
+    assert len({base_bytes, snapshot_bytes, edited_bytes}) == 3
+    result = compose(criteria_sha256=digest, base_ref=base)
+
+    for attempt, contents, expected in [(1, edited_bytes, True), (2, base_bytes, False)]:
+        copy.write_bytes(contents)
+        if attempt == 1:
+            git(worktree, "add", directory)
+            git(worktree, "commit", "-qm", "Node commits its changed criteria")
+            assert git(worktree, "rev-parse", "HEAD").strip() != base
+        recorded = await record(
+            env, replace(result, attempt=attempt), criteria_source_path=source,
+            worktree_path=worktree, dispatched_spec_dir=directory,
+        )
+        assert recorded.criteria_drift is expected
+        row = stored_rows(db_path)[-1]
+        assert bool(row["criteria_drift"]) is expected
+        assert row["criteria_sha256"] == digest
+        assert source.read_bytes() == snapshot_bytes
+
+
+async def test_worktree_drift_compares_raw_bytes_even_when_git_would_normalize_them(
+    env: ActivityEnvironment, db_path: Path, tmp_path: Path,
+    node_spec_worktree: Callable[..., tuple[Path, str, str]],
+) -> None:
+    worktree, base, directory = node_spec_worktree()
+    source, digest = write_criteria_source(tmp_path, "# base spec\n")
+    git(worktree, "config", "core.autocrlf", "true")
+    (worktree / directory / "spec.md").write_bytes(b"# base spec\r\n")
+    recorded = await record(
+        env, compose(criteria_sha256=digest, base_ref=base),
+        criteria_source_path=source, worktree_path=worktree,
+        dispatched_spec_dir=directory,
+    )
+    assert recorded.criteria_drift is True
+    assert only_stored_row(db_path)["criteria_drift"] == 1
+    assert only_stored_row(db_path)["criteria_sha256"] == digest
+
+
+async def test_absence_on_both_sides_is_quiet_but_either_deleted_copy_is_drift(
+    env: ActivityEnvironment, db_path: Path, tmp_path: Path,
+    node_spec_worktree: Callable[..., tuple[Path, str, str]],
+) -> None:
+    worktree, base, directory = node_spec_worktree(None)
+    source, digest = write_criteria_source(tmp_path)
+    copy = worktree / directory / "spec.md"
+    result = compose(criteria_sha256=digest, base_ref=base)
+
+    async def check(attempt: int, expected: bool) -> None:
+        recorded = await record(
+            env, replace(result, attempt=attempt), criteria_source_path=source,
+            worktree_path=worktree, dispatched_spec_dir=directory,
+        )
+        assert recorded.criteria_drift is expected
+        row = stored_rows(db_path)[-1]
+        assert bool(row["criteria_drift"]) is expected
+        assert row["criteria_sha256"] == digest
+
+    await check(1, False)  # Neither the pinned tree nor the worktree has a spec.
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes(source.read_bytes())
+    git(worktree, "add", directory)
+    git(worktree, "commit", "-qm", "Starting criteria for next attempt")
+    result = replace(result, base_ref=git(worktree, "rev-parse", "HEAD").strip())
+    copy.unlink()
+    await check(2, True)  # Only the base has it: the node deleted its copy.
+    copy.write_bytes(source.read_bytes())
+    source.unlink()
+    await check(3, True)  # The unchanged operator-side unreadable-is-drift rule.
+
+
+async def test_prior_drift_survives_and_unknown_base_never_reads_the_worktree(
+    env: ActivityEnvironment, db_path: Path, tmp_path: Path,
+    node_spec_worktree: Callable[..., tuple[Path, str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worktree, base, directory = node_spec_worktree()
+    source, digest = write_criteria_source(tmp_path, "# base spec\n")
+    result = compose(criteria_sha256=digest, base_ref=base, criteria_drift=True)
+    recorded = await record(
+        env, result, criteria_source_path=source, worktree_path=worktree,
+        dispatched_spec_dir=directory,
+    )
+    assert recorded.criteria_drift is True
+    assert only_stored_row(db_path)["criteria_drift"] == 1
+    assert only_stored_row(db_path)["criteria_sha256"] == digest
+
+    def forbidden_read(*args: Any, **kwargs: Any) -> str:
+        raise AssertionError("unknown base must not read the worktree")
+
+    monkeypatch.setattr(worktrees, "_git", forbidden_read)
+    # A real edit must still be ignored when there is no known comparison pin.
+    (worktree / directory / "spec.md").write_bytes(b"# changed\n")
+    recorded = await record(
+        env, replace(result, attempt=2, base_ref=UNKNOWN_BASE_REF, criteria_drift=False),
+        criteria_source_path=source, worktree_path=worktree,
+        dispatched_spec_dir=directory,
+    )
+    assert recorded.criteria_drift is False
+    assert stored_rows(db_path)[-1]["criteria_drift"] == 0
+    assert stored_rows(db_path)[-1]["criteria_sha256"] == digest
+
+
+@pytest.mark.parametrize("missing", ["worktree", "directory"])
+async def test_missing_worktree_comparison_inputs_attempt_no_git_read(
+    env: ActivityEnvironment, db_path: Path, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, missing: str,
+) -> None:
+    source, digest = write_criteria_source(tmp_path)
+
+    def forbidden_read(*args: Any, **kwargs: Any) -> str:
+        raise AssertionError("incomplete comparison inputs must not read git")
+
+    monkeypatch.setattr(worktrees, "_git", forbidden_read)
+    recorded = await record(
+        env, compose(criteria_sha256=digest, base_ref="a" * 40),
+        criteria_source_path=source,
+        worktree_path=None if missing == "worktree" else tmp_path,
+        dispatched_spec_dir=None if missing == "directory" else "specs/feature",
+    )
+    assert recorded.criteria_drift is False
+    assert only_stored_row(db_path)["criteria_sha256"] == digest
+
+
+@pytest.mark.parametrize("operator_drift", [False, True])
+@pytest.mark.parametrize("failure", ["rev-parse", "hash-object", "all"])
+async def test_git_failure_leaves_the_operator_side_answer_standing(
+    env: ActivityEnvironment, db_path: Path, tmp_path: Path,
+    node_spec_worktree: Callable[..., tuple[Path, str, str]],
+    monkeypatch: pytest.MonkeyPatch, failure: str, operator_drift: bool,
+) -> None:
+    worktree, base, directory = node_spec_worktree()
+    source, digest = write_criteria_source(tmp_path)
+    if operator_drift:
+        source.unlink()
+    real_git = worktrees._git
+
+    def failing_git(path: Path, *args: str, **kwargs: Any) -> str:
+        if failure == "all" or args[0] == failure:
+            raise worktrees.WorktreeError("git infrastructure unavailable")
+        return real_git(path, *args, **kwargs)
+
+    monkeypatch.setattr(worktrees, "_git", failing_git)
+    recorded = await record(
+        env, compose(criteria_sha256=digest, base_ref=base),
+        criteria_source_path=source, worktree_path=worktree,
+        dispatched_spec_dir=directory,
+    )
+    assert recorded.criteria_drift is operator_drift
+    row = only_stored_row(db_path)
+    assert bool(row["criteria_drift"]) is operator_drift
+    assert row["criteria_sha256"] == digest
+
+
+async def test_a_spec_created_only_in_the_worktree_is_drift_without_an_operator_path(
+    env: ActivityEnvironment, db_path: Path, tmp_path: Path,
+    node_spec_worktree: Callable[..., tuple[Path, str, str]],
+) -> None:
+    worktree, base, directory = node_spec_worktree(None)
+    _, digest = write_criteria_source(tmp_path)
+    copy = worktree / directory / "spec.md"
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes(b"# node created criteria\n")
+    recorded = await record(
+        env, compose(criteria_sha256=digest, base_ref=base),
+        worktree_path=worktree, dispatched_spec_dir=directory,
+    )
+    assert recorded.criteria_drift is True
+    assert only_stored_row(db_path)["criteria_drift"] == 1
+    assert only_stored_row(db_path)["criteria_sha256"] == digest
 
 
 async def test_without_a_source_path_the_callers_flag_stands(
