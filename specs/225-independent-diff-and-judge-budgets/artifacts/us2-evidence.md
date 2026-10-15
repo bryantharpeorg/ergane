@@ -63,3 +63,26 @@ release canary and empty-floor exact-revision refresh remain separate actions.
 Full logs remain in ignored `.cache/us2/`, outside the judged patch. The four
 validate goldens were regenerated from the production CLI. No live worker,
 workflow, persona, route, manifest or hosted timing hint was changed.
+
+Complete declared handoff gate on checkpoint
+`4b99bad6aa3cf7e1f2cca55f48e3d047a64c3461`, fresh tool output:
+
+```text
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-41741fc36d3147139c60859bdb6fa380
+{"status": "PASS", "errors": []}
+Audited outcomes: 9212 passed, 56 skipped, 0 failed; 9268 total.
+```
+
+All four owned processes completed with exit 0. All five US2 controls passed
+inside this gate. The raw aggregate retains all 9,268 per-test phase records.
+The pre-suite pinned output check returned:
+
+```text
+output: PASS
+has_diff: yes
+patch_bytes: 63066
+limit_bytes: 98304
+```
+
+Only this evidence artifact was amended after the successful handoff gate.
