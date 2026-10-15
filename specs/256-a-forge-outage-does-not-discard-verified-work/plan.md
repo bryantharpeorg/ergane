@@ -54,6 +54,30 @@ budget every forge call already spends is `_RETRIES`
 (`factory/workgraph/workflow.py:468`). Neither changes: the bound sits above
 them.
 
+> **Prior attempt, 2026-10-14.** The first dispatch, epic base `e3943daf`,
+> implemented US1. Its own full self-check passed. The factory gate then failed
+> twice, for reasons in the host rather than in US1:
+>
+> - The worker units ran gates at the systemd default limit of 1,024 open files,
+>   while the builder ran at 524,288. One gate worker hit EMFILE after a Temporal
+>   test-server fixture failed at setup.
+> - At `local-12`, the kill-deadline test in `tests/test_us4_boundary.py` is
+>   sensitive to load.
+>
+> The Operator fixed the host on 2026-10-15: gates now run at `local-8` with a
+> limit of 65,536 open files. The third launch rightly declined to widen scope,
+> and the epic's launch allowance ran out. Its commits are on `origin` at
+> `b8847483`, branch `operator/256-attempt1`:
+>
+> - `d831459`: queued landings keep watching through a forge outage
+> - `e9b9fc4`: the status-defaults control for the forge-outage dial
+>
+> You may start from them. Skip `02975b2`, `8903e38`, `b51e247` and `b884748`.
+> They record that attempt's evidence and the host failures, not this story. Treat
+> that code as a draft, not as reviewed. Your evidence must be produced fresh on
+> your own base: the failing controls first, then the passing run. Do not repair
+> the shared test infrastructure. It stays outside Writes.
+
 ## US1 design
 
 **The dial.** Add `forge_unavailable_after_s: int = 1800` to `LandingConfig`,
