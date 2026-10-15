@@ -566,9 +566,17 @@ def render_status(
             f"{_routing_token(node)}{_base_token(node, landing_head)}"
             f"{live_token}{external_token}{_reason_token(node)}"
             f"{_housekeeping_token(node)}{_forge_unavailable_token(node)}"
+            f"{_queue_token(node)}"
         )
         lines.extend(_attempt_note_lines(node))
     return "\n".join(lines)
+
+
+def _queue_token(node: Mapping[str, Any]) -> str:
+    state = node.get("queue_state")
+    if node["state"] == "ENQUEUED" and state:
+        return f"  queue: {state}"
+    return ""
 
 
 #: What the landing half of the base token says when no head was read. It names

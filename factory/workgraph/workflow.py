@@ -226,7 +226,7 @@ with workflow.unsafe.imports_passed_through():
         BundleNode,
         redact_bundle_input,
     )
-    from factory.mergequeue.classify import classify
+    from factory.mergequeue.classify import QueueDecision, classify
     from factory.mergequeue.models import (
         CheckFailure,
         Landing,
@@ -826,6 +826,8 @@ class NodeStatus:
     #: (FR-007). False by default, so a pre-068 worker's answer reads as
     #: "working" and reset refuses — the safe direction.
     awaiting_operator: bool = False
+    #: 258-US2: the last queue reading, absent before enqueue or observation.
+    queue_state: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1027,6 +1029,9 @@ class EpicWorkflow:
         #: Per-node bookkeeping in declaration order — the whole of the epic's
         #: state, and the reason replay needs no store to rebuild it.
         self._nodes: dict[str, NodeRecord] = {}
+        #: Pending polls have no outcome row. Retain their queue reading for
+        #: queries, rebuilding it from activity results on replay.
+        self._landing_queue_states: dict[str, str | None] = {}
         self._epic_state = EpicState.RUNNING
         #: 053 US3: the revision of the worker that imported this workflow class,
         #: captured once at worker boot and supplied in `EpicInput`. `None` when
@@ -1199,6 +1204,7 @@ class EpicWorkflow:
                         record.pending_escalation_id is not None
                         or record.state == NodeState.WAITING_OPERATOR
                     ),
+                    queue_state=self._queue_state(record),
                 )
                 for node_id, record in self._nodes.items()
             },
@@ -1211,6 +1217,14 @@ class EpicWorkflow:
             observability_bundle=self._observability_bundle,
             observability_error=self._observability_error,
         )
+
+    def _queue_state(self, record: NodeRecord) -> str | None:
+        if record.landing is None or record.landing.enqueued_at is None:
+            return None
+        observed = self._landing_queue_states.get(record.node_id)
+        if observed == "armed" and record.landing.rearmed_once:
+            return "re-armed once"
+        return observed
 
     # --- the main loop (R10) -------------------------------------------------
 
@@ -4850,6 +4864,7 @@ class EpicWorkflow:
             phase="queue", state=record.state.value,
             detail=f"PR #{opened.number}",
         )
+        self._landing_queue_states.pop(node.id, None)
         self._landing_tasks[node.id] = asyncio.ensure_future(
             self._ride_landing(graph, record, config)
         )
@@ -5066,6 +5081,18 @@ class EpicWorkflow:
             outcome = classify(
                 snapshot, record.landing, config, now=snapshot.observed_at
             )
+            # Record the observation before any page or recovery await. A
+            # successful resend below replaces a removal with the new arm.
+            if snapshot.in_merge_queue is True:
+                queue_state = snapshot.queue_entry_state
+            elif snapshot.auto_merge_requested:
+                queue_state = "armed"
+            elif isinstance(outcome, QueueDecision):
+                reason = outcome.detail.removeprefix("queue removed this PR: ")
+                queue_state = f"removed ({reason})"
+            else:
+                queue_state = None
+            self._landing_queue_states[node_id] = queue_state
             queue_detail = ""
             if outcome is not None and not isinstance(outcome, QueueOutcome):
                 if workflow.patched("queue-ejection-is-noticed"):
@@ -5111,6 +5138,7 @@ class EpicWorkflow:
                             return
                     else:
                         record.landing = replace(record.landing, enqueue_unconfirmed=False)
+                        self._landing_queue_states[node_id] = "armed"
                         record.forge_unavailable_since = None
                         record.forge_unavailable_reason = None
                 continue
@@ -5983,6 +6011,7 @@ class EpicWorkflow:
         )
         record.state = NodeState.ENQUEUED
         record.last_result = result
+        self._landing_queue_states.pop(record.node_id, None)
         self._observe(
             "landing", "queue_entered", node_id=record.node_id,
             attempt=record.attempt, phase="queue", state=record.state.value,
