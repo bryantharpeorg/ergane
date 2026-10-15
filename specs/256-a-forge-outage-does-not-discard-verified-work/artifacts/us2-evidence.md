@@ -183,3 +183,29 @@ $ uv run pytest -q -s tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py 
 $ uv run pytest -q tests/test_256_us1_landing_rides_out_a_forge_outage.py tests/test_landing_poller_failure_is_visible.py tests/test_temporal_payload_shape.py
 ============================= 192 passed in 7.00s ==============================
 ```
+
+## Complete unchanged handoff gate: PASS
+
+Tested code checkpoint: `269fd00`. All four executors exited successfully.
+The aggregate audited all 9,228 selected tests: 9,172 passed, 56 declared skips,
+zero failures, complete ownership/cleanup and no cancellation. No existing
+regression test or gate was edited. This final update adds evidence only.
+
+```text
+$ uv run ergane check output . --base-ref a62f349f3a72f41e6e36b37c78450353860e7af7 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 46867
+limit_bytes: 98304
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-27a8be452e8f478b864c7873b067cef5
+{"status": "PASS", "errors": []}
+worker-0: 2536 passed, 16 skipped, 28 warnings in 839.37s (0:13:59)
+worker-1: 3801 passed, 15 skipped, 11 warnings in 836.67s (0:13:56)
+worker-2: 2561 passed, 13 skipped, 6 warnings in 1010.70s (0:16:50)
+worker-3: 274 passed, 12 skipped in 76.91s (0:01:16)
+```
+
+The required output/hygiene preflight is run again after this evidence-only
+checkpoint immediately before return, with the same pinned inputs. Independent
+pipeline, judge and protected landing remain outside this node's verdict.
