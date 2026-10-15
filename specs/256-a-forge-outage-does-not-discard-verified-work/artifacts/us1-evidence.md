@@ -171,3 +171,58 @@ uv run pytest -q tests/test_us4_boundary.py::test_hanging_agent_is_killed_at_dea
 E       AssertionError: SIGTERM not delivered; signals=[]
 ============================== 1 failed in 3.13s ===============================
 ```
+
+Third-attempt verification, 2026-10-15, of the inherited implementation at
+`8903e38`. No production code, test, gate or profile declaration was changed.
+
+```text
+uv run pytest -q tests/test_256_us1_landing_rides_out_a_forge_outage.py tests/test_landing_poller_failure_is_visible.py tests/test_landing_dials_reach_the_epic.py tests/test_temporal_payload_shape.py tests/test_interpreter.py
+======================== 310 passed in 90.96s (0:01:30) ========================
+
+ergane check output . --base-ref e3943daf88c3936b77bfbe3bbadeea1c0a0b38d7 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 54516
+limit_bytes: 98304
+
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-0b5eacc53a594d91adbf40eec25a405f
+{"status": "FAIL", "errors": ["worker 0: failed: ['exit-1', 'setup-failed:tests/test_239_recorded_persona_snapshot.py::test_supported_status_reads_the_owned_closed_runs_genuine_result[True]', 'call-failed:tests/test_interpreter.py::test_an_attempts_history_has_no_timer_and_no_poll_activity']"]}
+```
+
+This shell had no `ERGANE_LOCAL_PROFILE` declaration, so the unchanged gate
+used `local-4` and collected all 9,174 tests. Its raw partition summaries were:
+
+```text
+1 failed, 2340 passed, 14 skipped, 22 warnings, 1 error in 829.57s (0:13:49)
+3698 passed, 9 skipped, 18 warnings in 836.56s (0:13:56)
+2804 passed, 21 skipped, 7 warnings in 988.41s (0:16:28)
+274 passed, 12 skipped in 75.95s (0:01:15)
+```
+
+Both reported failures arose in `WorkflowEnvironment.start_time_skipping`
+while starting a Temporal test server. The captured stderr named ports
+40029 and 44817 respectively and ended with the same refusal:
+
+```text
+Caused by: io.grpc.netty.shaded.io.netty.channel.unix.Errors$NativeIoException: bind(..) failed: Address already in use
+```
+
+The isolated diagnostics passed; they do not replace the failed full gate:
+
+```text
+uv run pytest -q tests/test_interpreter.py::test_an_attempts_history_has_no_timer_and_no_poll_activity 'tests/test_239_recorded_persona_snapshot.py::test_supported_status_reads_the_owned_closed_runs_genuine_result[True]'
+============================== 2 passed in 5.70s ===============================
+
+uv run pytest -q tests/test_us4_boundary.py::test_hanging_agent_is_killed_at_deadline_with_no_survivors
+============================== 1 passed in 3.31s ===============================
+```
+
+Both supplied independent `local-12` failures retain the descriptor-exhaustion
+error in worker 8 and the sandbox signal failure in worker 11. Their plans
+assigned US1's 16 new tests to worker 10. The current shell's soft open-file
+limit was 1024 (hard limit 524288); the failed external processes' descriptor
+limits were not recorded. No repair to these shared infrastructure paths is
+claimed. A scope question was sent through the declared attempt archive;
+no answer arrived within its three-minute ferry window. Full logs remain in
+ignored `.cache`, outside the judged patch.
