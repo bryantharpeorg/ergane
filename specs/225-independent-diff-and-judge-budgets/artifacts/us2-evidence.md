@@ -14,7 +14,15 @@ Fresh test-first output, before implementing the evidence and governance changes
 ```
 
 Those failures cover the maximum admitted diff, both exact evidence boundaries,
-the largest corpus prompt and the governance append. The current boundary,
+the largest corpus prompt and the governance append. The first full focused
+run exposed the saved draft's 150,170-byte fixture expecting whole delivery:
+
+```text
+1 failed, 1103 passed, 1 warning in 364.55s (0:06:04)
+```
+
+That fixture remains a refusal control, with a separate fitting real-reader
+control added. After correction, the current boundary,
 admission-ripple and small-diff controls subsequently produced:
 
 ```text
