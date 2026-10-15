@@ -80,3 +80,38 @@ The four mandated kill, fail-once, spawn-site and concurrent-node controls
 are unchanged from the pinned base (source compared) and passed in this run.
 Both replay histories were generated fresh in memory and replayed with
 `Replayer`; no recorded history is committed. Full logs stay in `.cache/us1/`.
+
+## Complete declared handoff gate
+
+Tested source: `6809c438d4e5a36137bf8fccf0bf061284944c1b`. The remaining
+handoff commit adds only this evidence. The command is unchanged; `local-8`
+is the operator's declared allocation from the re-dispatch plan. The inherited
+open-file limit was 65,536. No shared test infrastructure was edited.
+
+Exact output preflight, before the complete gate:
+
+```text
+$ ergane check output . --base-ref ba3eb6fc6c69247feae8edadadf3f05ad8f41710 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 50232
+limit_bytes: 98304
+```
+
+```text
+$ ERGANE_LOCAL_PROFILE=local-8 uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-844fca422540418fb3bffedb6ae1af43
+{"status": "PASS", "errors": []}
+```
+
+The aggregate accounts for all 9,175 collected tests: 9119 passed, 56 skipped.
+All eight independently observed worker exit codes were 0. Executor span was
+674.76 seconds. Full raw records remain under the ignored gate-record path above;
+no recorded workflow history or full gate log is added to the judged patch.
+
+Aggregate extraction from `aggregate.json` (test call outcome, or setup outcome
+for a test skipped before its call):
+
+```text
+Audited test outcomes: {'passed': 9119, 'skipped': 56}
+```
