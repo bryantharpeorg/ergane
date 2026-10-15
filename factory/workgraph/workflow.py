@@ -4951,26 +4951,28 @@ class EpicWorkflow:
         return True
 
     async def _page_forge_unavailable(
-        self, graph: WorkGraph, record: NodeRecord
+        self, graph: WorkGraph, record: NodeRecord, *, summary: str | None = None
     ) -> bool:
         """Page once per outage bound; RETRY keeps the same landing riding.
 
         Shared with the open/enqueue seams: a landing need not exist yet.
         Only ending choices tear down work; no recovery budget is spent.
         """
-        elapsed = (workflow.now() - datetime.fromisoformat(
-            record.forge_unavailable_since.replace("Z", "+00:00")
-        )).total_seconds()
-        subject = (
-            f"PR #{record.landing.pr_number}"
-            if record.landing is not None
-            else f"node {record.node_id} (pull request not yet confirmed)"
-        )
-        detail = (
-            f"forge unavailable for {subject} for {int(elapsed)}s "
-            f"since {record.forge_unavailable_since}: "
-            f"{record.forge_unavailable_reason}"
-        )
+        detail = summary
+        if detail is None:
+            elapsed = (workflow.now() - datetime.fromisoformat(
+                record.forge_unavailable_since.replace("Z", "+00:00")
+            )).total_seconds()
+            subject = (
+                f"PR #{record.landing.pr_number}"
+                if record.landing is not None
+                else f"node {record.node_id} (pull request not yet confirmed)"
+            )
+            detail = (
+                f"forge unavailable for {subject} for {int(elapsed)}s "
+                f"since {record.forge_unavailable_since}: "
+                f"{record.forge_unavailable_reason}"
+            )
         # As with the ref-conflict page, status must explain a pending page,
         # and a later merge retains the operator's recovery history.
         record.terminal_reason = detail
@@ -4997,7 +4999,8 @@ class EpicWorkflow:
                 resolution = EscalationChoice.KILL.value
                 break
         if resolution == EscalationChoice.RETRY.value:
-            record.forge_unavailable_since = _now()
+            if summary is None:
+                record.forge_unavailable_since = _now()
             return True
         node = next(node for node in graph.nodes if node.id == record.node_id)
         # A ride is cancelled by _kill_landings as soon as this flag is set.
@@ -5063,6 +5066,31 @@ class EpicWorkflow:
             outcome = classify(
                 snapshot, record.landing, config, now=snapshot.observed_at
             )
+            queue_detail = ""
+            if outcome is not None and not isinstance(outcome, QueueOutcome):
+                if workflow.patched("queue-ejection-is-noticed"):
+                    decision = outcome
+                    queue_detail = decision.detail
+                    outcome = decision.outcome
+                    if decision.needs_rearm:
+                        if decision.needs_page or record.landing.rearmed_once:
+                            if not await self._page_forge_unavailable(
+                                graph, record, summary=queue_detail
+                            ):
+                                return
+                        record.landing = replace(
+                            record.landing, enqueue_unconfirmed=True, rearmed_once=True
+                        )
+                        # Reach 256's single enqueue resend below. RETRY grants
+                        # the same request without spending a recovery cycle.
+                        outcome = None
+                else:
+                    # Histories predating 258 waited on this shape. Reclassify
+                    # without queue facts to retain that exact timer/command path.
+                    outcome = classify(
+                        replace(snapshot, in_merge_queue=None), record.landing,
+                        config, now=snapshot.observed_at,
+                    )
             if outcome is None:
                 if record.landing.enqueue_unconfirmed:
                     # A refused request may have succeeded remotely. Only a
@@ -5102,6 +5130,7 @@ class EpicWorkflow:
                     at=_now(), outcome=outcome, failing_checks=failing_checks,
                     required_check_failures=snapshot.required_check_failures,
                     in_conflict=snapshot.in_conflict, base_sha=snapshot.base_sha,
+                    detail=queue_detail,
                 ),),
             )
             if outcome == QueueOutcome.MERGED:
@@ -5642,6 +5671,9 @@ class EpicWorkflow:
                 else None
             ),
         )
+
+        if landing.outcomes[-1].detail:
+            prompt += "\nQueue evidence: " + landing.outcomes[-1].detail + "\n"
 
         # Recovery runs whichever persona the sync's fork selected — the node's
         # own on a clean re-sync, the debugger's on a conflicted one — and takes

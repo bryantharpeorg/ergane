@@ -48,10 +48,11 @@ import os
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Any, Callable, Protocol, Sequence
 
-from factory.mergequeue.models import CheckFailure, PrSnapshot, _EXECUTION_CONCLUSIONS
+from factory.mergequeue.models import CheckFailure, PrSnapshot, QueueEvent, _EXECUTION_CONCLUSIONS
 from factory.verify.gates import scrubbed_env
 
 #: Failure taxonomy (plan.md § US1). A `GhError` carries one of these as `kind`.
@@ -90,6 +91,22 @@ _REQUIRED_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
           pageInfo { hasNextPage }
         } }
       } } }
+    }
+  }
+}"""
+
+_QUEUE_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      isInMergeQueue
+      mergeQueueEntry { state }
+      timelineItems(last: 20, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, AUTO_MERGE_DISABLED_EVENT]) {
+        nodes {
+          __typename
+          ... on RemovedFromMergeQueueEvent { createdAt reason }
+          ... on AutoMergeDisabledEvent { createdAt reason reasonCode }
+        }
+      }
     }
   }
 }"""
@@ -262,7 +279,7 @@ class GhClient:
         self._run("pr", "merge", str(pr_number), "--auto")
 
     def poll_pr(self, pr_number: int) -> PrSnapshot:
-        """One `gh pr view` — the poll that becomes a classifier input."""
+        """Read the PR, resolving requiredness and an absent arm only as needed."""
         payload = self._run_json("pr", "view", str(pr_number), "--json", _VIEW_FIELDS)
         rollup = payload.get("statusCheckRollup") or []
         # Terminal PR facts win without a second provider reading, just as
@@ -272,7 +289,56 @@ class GhClient:
             for entry in rollup
         ):
             payload = self._required_pr_observation(pr_number)
-        return PrSnapshot.from_gh_json(payload, observed_at=_now_utc())
+        snapshot = PrSnapshot.from_gh_json(payload, observed_at=_now_utc())
+        if (payload.get("state") == "OPEN" and payload.get("mergedAt") is None
+                and payload.get("autoMergeRequest") is None):
+            membership, entry_state, events = self._queue_pr_observation(pr_number)
+            snapshot = replace(snapshot, in_merge_queue=membership,
+                               queue_entry_state=entry_state, queue_removals=events)
+        return snapshot
+
+    def _queue_pr_observation(
+        self, pr_number: int
+    ) -> tuple[bool, str | None, tuple[QueueEvent, ...]]:
+        """One queue read. Partial or malformed evidence is a failed forge read."""
+        result = self._run_json(
+            "api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+            "-F", f"number={pr_number}", "-f", f"query={_QUEUE_PR_QUERY}",
+        )
+        if not isinstance(result, dict) or result.get("errors"):
+            raise GhError(GH_REFUSED, "queue observation: GraphQL error or invalid response")
+        try:
+            pr = result["data"]["repository"]["pullRequest"]
+        except (KeyError, TypeError):
+            raise GhError(GH_REFUSED, "queue observation: missing repository/PR reading")
+        if pr is None:
+            raise GhError(GH_NOT_FOUND, f"queue observation: PR {pr_number} not found")
+        try:
+            membership = pr["isInMergeQueue"]
+            entry = pr["mergeQueueEntry"]
+            if type(membership) is not bool:
+                raise ValueError("missing queue membership")
+            entry_state = None if entry is None else entry["state"]
+            if entry is not None and not isinstance(entry_state, str):
+                raise ValueError("malformed queue entry")
+            nodes = pr["timelineItems"]["nodes"]
+            if not isinstance(nodes, list):
+                raise ValueError("malformed event list")
+            events = []
+            for event in nodes:
+                kind, at, reason = event["__typename"], event["createdAt"], event["reason"]
+                if (kind not in {"RemovedFromMergeQueueEvent", "AutoMergeDisabledEvent"}
+                        or not isinstance(at, str) or not isinstance(reason, str)):
+                    raise ValueError("malformed queue event")
+                if datetime.fromisoformat(at.replace("Z", "+00:00")).tzinfo is None:
+                    raise ValueError("queue event has no timezone")
+                code = event["reasonCode"] if kind == "AutoMergeDisabledEvent" else None
+                if kind == "AutoMergeDisabledEvent" and not isinstance(code, str):
+                    raise ValueError("missing auto-merge disable reason code")
+                events.append(QueueEvent(kind, at, reason, code))
+        except (KeyError, TypeError, ValueError) as error:
+            raise GhError(GH_REFUSED, f"queue observation: {error}") from error
+        return membership, entry_state, tuple(events)
 
     def _required_pr_observation(self, pr_number: int) -> dict[str, Any]:
         """Read requiredness without trusting optional rollup entries or stale joins.

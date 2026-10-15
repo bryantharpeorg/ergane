@@ -40,6 +40,8 @@ def observation(*checks, conflict=False, base="base"):
 
 def forge(payload, *, response=None):
     """The second read uses actual GraphQL isRequired observations, not a manifest guess."""
+    from factory.mergequeue.gh import _REQUIRED_PR_QUERY
+
     gh = FakeGh()
     raw = copy.deepcopy(payload)
     for entry in raw["statusCheckRollup"]:
@@ -50,7 +52,14 @@ def forge(payload, *, response=None):
         "contexts": {"nodes": payload["statusCheckRollup"],
                      "pageInfo": {"hasNextPage": False}}
     }}}]}
-    gh.expect_json("api", "graphql", payload=response or {"data": {"repository": {"pullRequest": pr}}})
+    gh.expect_json("api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
+                   "-F", "number=7", "-f", f"query={_REQUIRED_PR_QUERY}",
+                   payload=response or {"data": {"repository": {"pullRequest": pr}}})
+    gh.expect_json("api", "graphql", payload={"data": {"repository": {"pullRequest": {
+        "isInMergeQueue": True,
+        "mergeQueueEntry": {"state": "AWAITING_CHECKS"},
+        "timelineItems": {"nodes": []},
+    }}}})
     return GhClient(repo="/owned/target", runner=gh), gh
 
 
@@ -61,7 +70,7 @@ async def test_terminal_required_check_is_retained_before_stall(monkeypatch, con
     client, gh = forge(payload)
     snapshot = replace(client.poll_pr(7), observed_at=AT)
     assert payload == before
-    assert [c.cwd for c in gh.calls] == ["/owned/target", "/owned/target"]
+    assert [c.cwd for c in gh.calls] == ["/owned/target", "/owned/target", "/owned/target"]
     query_args = gh.calls[1].args
     assert "owner={owner}" in query_args and "name={repo}" in query_args
     assert "number=7" in query_args
@@ -259,7 +268,7 @@ def test_graphql_observation_refuses_incomplete_or_unavailable_requiredness():
 def test_production_forge_does_not_promote_optional_execution_failure(conclusion):
     client, gh = forge(observation(check(conclusion, name="optional", required=False), check("SUCCESS")))
     snapshot = replace(client.poll_pr(7), observed_at=AT)
-    assert len(gh.calls) == 2
+    assert len(gh.calls) == 3
     assert snapshot.failing_required_checks == snapshot.required_check_failures == ()
     assert classify(snapshot, Landing("us1", "factory/owned/us1", enqueued_at=START), CONFIG, now=AT) is None
 

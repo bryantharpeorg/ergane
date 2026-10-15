@@ -149,6 +149,8 @@ class ObservedOutcome:
     #: Keep conflict/base facts alongside a mixed execution/assertion failure.
     in_conflict: bool = False
     base_sha: str | None = None
+    #: GitHub's queue-removal evidence, without interpreting its free string.
+    detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -204,6 +206,18 @@ class Landing:
     #: A refused enqueue may have reached the forge. Read the PR before retrying;
     #: default False preserves payloads from before the outage retry window.
     enqueue_unconfirmed: bool = False
+    #: An unexplained lost arm gets one automatic enqueue resend per landing.
+    rearmed_once: bool = False
+
+
+@dataclass(frozen=True)
+class QueueEvent:
+    """One timeline fact. Defaults keep additive Temporal payloads readable."""
+
+    kind: str = ""
+    at: str = ""
+    reason: str = ""
+    reason_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -244,6 +258,10 @@ class PrSnapshot:
     #: 247: only newly observed, confirmed required execution failures change
     #: the landing command path. Old snapshots default to their prior behavior.
     required_check_failures: tuple[RequiredCheckFailure, ...] = ()
+    #: None means queue membership was not read, never that it was absent.
+    in_merge_queue: bool | None = None
+    queue_entry_state: str | None = None
+    queue_removals: tuple[QueueEvent, ...] = ()
 
     def __post_init__(self) -> None:
         """Carry a pre-049 history's conflict across, once, at the boundary.
