@@ -78,3 +78,38 @@ skills status. No tests were added, removed or renamed.
 $ UV_CACHE_DIR="$PWD/.cache/uv" uv run pytest -q tests/test_release_identity.py tests/test_release_notes.py tests/test_release_path.py tests/test_087_us3_skills_status.py
 ============================== 39 passed in 5.55s ==============================
 ```
+
+## Declared handoff gate: blocked by an unchanged corpus fixture
+
+Ran the complete unchanged manifest gate on story commit `e926215`:
+
+```console
+$ UV_CACHE_DIR="$PWD/.cache/uv" uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-3e888f530fa1494d9fb660ccb6480e7b
+{"status": "FAIL", "errors": ["worker 0: failed: ['exit-1', 'call-failed:tests/test_218_profile_validator.py::test_scenario_1_profile_names_named_work_and_actual_identity']"]}
+```
+
+Raw partition summaries and the sole failure:
+
+```text
+worker-0: 1 failed, 2326 passed, 6 skipped, 23 warnings in 747.44s (0:12:27)
+worker-1: 3206 passed, 17 skipped, 14 warnings in 870.56s (0:14:30)
+worker-2: 3481 passed, 21 skipped, 10 warnings in 1065.17s (0:17:45)
+worker-3: 274 passed, 12 skipped in 76.74s (0:01:16)
+>       assert len(expected_members) == EXPECTED_CORPUS_SIZE
+E       AssertionError: assert 240 == 239
+tests/test_218_profile_validator.py:71: AssertionError
+```
+
+Read-only comparison with the pinned assignment base:
+
+```text
+tests/test_218_profile_validator.py: unchanged from assignment base
+EXPECTED_CORPUS_SIZE: 239
+story corpus size: 240
+assignment-base corpus size: 240
+```
+
+The stale fixture is outside US1's declared write paths. No change to that test
+or to the gate was made. The three-minute operator ferry window elapsed without
+an answer; the scoped implementation is retained for the required scope decision.
