@@ -63,3 +63,31 @@ Test-first control, before production changes:
 
 Focused regressions use the exact US1 development command from the plan.
 Full raw logs remain in ignored `.cache/us1/`.
+
+Focused regression output:
+
+```text
+====================== 1208 passed, 2 warnings in 15.97s =======================
+```
+
+Pre-suite pinned production preflight, exit 0:
+
+```text
+$ ergane check output . --base-ref 627a0d8656218d671f921d57221822f19de4f095 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 34383
+limit_bytes: 98304
+```
+
+Complete declared gate at implementation checkpoint `9cb1eba`, exit 0:
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+{"status": "PASS", "errors": []}
+```
+
+All four independently observed pytest partitions exited 0. The retained
+records are under ignored `.cache/parallel-1a6e18e98a734a1a92e53dcdbfeebf23/`.
+Only this bounded evidence is appended after the tested implementation;
+production code and tests are unchanged. Activation remains Operator-owned.
