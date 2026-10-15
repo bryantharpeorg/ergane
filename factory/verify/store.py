@@ -101,6 +101,7 @@ from factory.verify.models import (
     DiffAbridgement,
     DiffFileSize,
     DiffSizeRefusal,
+    DiffSizeWarning,
     EscalationChoice,
     EscalationRecord,
     GateContradiction,
@@ -1223,8 +1224,37 @@ def _output_check_to_dict(check: OutputCheck) -> dict[str, Any]:
             for violation in check.hygiene_violations
         ],
         "size_refusal": _size_refusal_to_dict(check.size_refusal),
+        "size_warning": _size_warning_to_dict(check.size_warning),
         "abridgement": _abridgement_to_dict(check.abridgement),
     }
+
+
+def _size_warning_to_dict(warning: DiffSizeWarning | None) -> dict[str, Any] | None:
+    """Retain the measured preferred-size notice without changing the verdict."""
+    if warning is None:
+        return None
+    return {
+        "total_bytes": warning.total_bytes,
+        "preferred_bytes": warning.preferred_bytes,
+        "largest_files": [
+            {"path": entry.path, "size_bytes": entry.size_bytes}
+            for entry in warning.largest_files
+        ],
+    }
+
+
+def _size_warning_from_dict(data: dict[str, Any] | None) -> DiffSizeWarning | None:
+    """An absent key on an older row means no warning was recorded."""
+    if data is None:
+        return None
+    return DiffSizeWarning(
+        total_bytes=data["total_bytes"],
+        preferred_bytes=data["preferred_bytes"],
+        largest_files=[
+            DiffFileSize(path=entry["path"], size_bytes=entry["size_bytes"])
+            for entry in data["largest_files"]
+        ],
+    )
 
 
 def _size_refusal_to_dict(refusal: DiffSizeRefusal | None) -> dict[str, Any] | None:
@@ -1313,6 +1343,7 @@ def _output_check_from_dict(data: dict[str, Any]) -> OutputCheck:
         # Likewise for 045 FR-003: an absent key is a row from a run where no
         # diff could be refused for its size, not one where a huge diff passed.
         size_refusal=_size_refusal_from_dict(data.get("size_refusal")),
+        size_warning=_size_warning_from_dict(data.get("size_warning")),
         # And for 092 FR-007: absent is "nobody measured what the judge was
         # shown", which every row written before that story means and no row
         # written since can mean.

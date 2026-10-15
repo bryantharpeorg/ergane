@@ -129,6 +129,16 @@ def _render_output(result: OutputCheck, *, diff_size_limit: int) -> str:
             f"  {violation.path}: {violation.rule}"
             for violation in result.hygiene_violations
         )
+    if result.size_warning is not None:
+        warning = result.size_warning
+        lines.append(
+            f"size_warning: {warning.total_bytes} > {warning.preferred_bytes} preferred bytes"
+        )
+        lines.append("largest_files:")
+        lines.extend(
+            f"  {entry.path}: {entry.size_bytes} bytes"
+            for entry in warning.largest_files
+        )
     if result.size_refusal is not None:
         refusal = result.size_refusal
         lines.append(

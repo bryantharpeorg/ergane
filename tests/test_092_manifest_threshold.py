@@ -1,4 +1,4 @@
-"""The refusal threshold is a manifest key, and its floor is the judge's budget.
+"""The refusal threshold is a manifest key, independent of the judge's input limit.
 
 US1 split one constant into two names. This story hands the second one to the
 operator: `diff_refusal_bytes` in the target repo's manifest is the size above
@@ -21,12 +21,9 @@ Four things are proven here, and the awkward one is the third:
   `factory.yaml` and every fixture manifest in this repository omits the key, so
   the whole population is available to say so, including the three that are
   refused today and must go on being refused for the same rule.
-- **A threshold below the attention budget is refused at load time** (US2-S3,
-  plan trap 4). Not defensive tidiness: a repository that refuses at less than
-  the size `prepare_diff` abridges to refuses every diff the judge would merely
-  have abridged, which is this spec's own defect wearing a manifest key as a
-  disguise. The floor is `DIFF_INPUT_LIMIT` and the refusal names both numbers,
-  because an operator who typed 32768 needs to be told what they collided with.
+- **A threshold below the attention budget is accepted**. Admission is the
+  repository's decision, independent of how much evidence a judge may receive.
+  A nonpositive threshold is still refused at load time by the `_min` rule.
 - **A near-miss is refused in the shape the ladder's numeric keys are refused**
   (US2-S4): a `_type` rung and a `_min` rung, each naming the offending value.
 
@@ -337,35 +334,23 @@ def test_an_undeclared_threshold_refuses_where_it_refuses_today(
     assert refused.size_refusal.limit_bytes == DIFF_REFUSAL_THRESHOLD
 
 
-# --- US2-S3: a threshold under the budget is the defect renamed --------------
+# --- US2-S3: repository admission is independent of judge input -------------
 
 
-def test_a_threshold_below_the_attention_budget_is_refused_naming_both() -> None:
-    """T011, US2-S3, plan trap 4. The misconfiguration that must not ship.
+def test_a_threshold_below_the_attention_budget_is_accepted() -> None:
+    """225 removes the judge-input floor, retaining strict positive integers."""
+    for declared in (1, 65_536, DIFF_INPUT_LIMIT - 1, DIFF_INPUT_LIMIT):
+        config = parse_factory_config(
+            manifest_text(f"{THRESHOLD_KEY}: {declared}\n"), source=MANIFEST_NAME
+        )
+        assert config.diff_refusal_bytes == declared
 
-    A repository refusing at less than the size `prepare_diff` abridges to
-    refuses every diff the judge would merely have abridged — today's defect
-    with a manifest key on it — so the floor is the attention budget and the
-    message carries both numbers: the one the operator typed and the one it
-    collided with. Naming only the floor leaves them hunting for their own
-    value; naming only their value explains nothing.
-
-    The boundary is asserted in both directions, because a floor written `<=`
-    would refuse the one setting an operator is most likely to try first: the
-    budget exactly.
-    """
-    error = refusal_for(f"{THRESHOLD_KEY}: {DIFF_INPUT_LIMIT - 1}\n")
-
-    assert error.rule == f"{THRESHOLD_KEY}_min"
-    assert str(DIFF_INPUT_LIMIT - 1) in error.problem, "the operator's own value"
-    assert str(DIFF_INPUT_LIMIT) in error.problem, "and what it collided with"
-    assert MANIFEST_NAME in str(error)
-
-    at_the_floor = parse_factory_config(
-        manifest_text(f"{THRESHOLD_KEY}: {DIFF_INPUT_LIMIT}\n"), source=MANIFEST_NAME
-    )
-
-    assert at_the_floor.diff_refusal_bytes == DIFF_INPUT_LIMIT
+    for declared in (0, -1):
+        error = refusal_for(f"{THRESHOLD_KEY}: {declared}\n")
+        assert error.rule == f"{THRESHOLD_KEY}_min"
+        assert str(declared) in error.problem
+        assert "positive" in error.problem
+        assert MANIFEST_NAME in str(error)
 
 
 # --- US2-S4: near-misses, in the ladder's shape ------------------------------
