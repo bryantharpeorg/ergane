@@ -3,7 +3,7 @@
 This is the reconciliation answer to FR-004 — the interpreter telling *verified*
 apart from *merged* — and it is the only place a poll becomes a decision. It is
 deliberately pure: `(PrSnapshot, Landing, LandingConfig, now)` in,
-`QueueOutcome | None` out. No filesystem, no `gh`, no clock but the `now` the
+`QueueOutcome | QueueDecision | None` out. No filesystem, no `gh`, no clock but the `now` the
 caller passes in (constitution IV). That is what makes it unit-testable without
 a network and replay-identical under Temporal (SC-001).
 
@@ -23,33 +23,91 @@ vocabulary, so a second forge could only be classified by translating itself
 into GitHub's spelling — making that spelling the interchange format, which
 moves the coupling rather than removing it (D-046 §3).
 
-One row from the plan's original table is deliberately gone: "auto-merge gone,
-clean and open → DEQUEUED_BY_HUMAN". A merge-queue PR reports
-`autoMergeRequest: null` for its whole ride through the queue (proved live
-2026-08-07 by PR #8, killed by that row four seconds before it merged), so
-auto-merge absence is not evidence of anything and the stall guard bounds
-every open wait instead.
+Auto-merge absence alone is not a dequeue: a queued PR reports a null arm.
+258 adds decisions only on an explicit negative queue-membership reading,
+using the latest timeline event newer than this landing's enqueue.
 
 The order is the plan's order, and the order is load-bearing: `merged_at` is
 checked first so a late-landing PR is reconciled as MERGED rather than re-read
 as closed or dequeued, and the stall check is *last*, so a PR that merged
 (before or after the window) is never reported as STALLED.
 
-`None` is the one non-terminal answer: "keep polling". The stall guard is
+`None` means "keep polling"; queue signals request a bounded resend or page.
+The stall guard is
 SC-002 — a landing that has sat queue-requested and unanswered past
 `stall_after_s` is worth escalating, never a silent wait.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from datetime import datetime
+from enum import StrEnum
 
 from factory.mergequeue.models import (
     Landing,
     LandingConfig,
     PrSnapshot,
+    QueueEvent,
     QueueOutcome,
 )
+
+
+class QueueSignal(StrEnum):
+    """Non-outcome answers; neither is added to the closed queue history."""
+
+    EJECTED_UNKNOWN = "EJECTED_UNKNOWN"
+    ARM_LOST = "ARM_LOST"
+
+
+@dataclass(frozen=True)
+class QueueDecision:
+    """One pure decision with its evidence; never persisted as a queue outcome."""
+
+    outcome: QueueOutcome | QueueSignal
+    detail: str
+
+    @property
+    def needs_rearm(self) -> bool:
+        return isinstance(self.outcome, QueueSignal)
+
+    @property
+    def needs_page(self) -> bool:
+        return self.outcome == QueueSignal.EJECTED_UNKNOWN
+
+
+def _latest_queue_event(snapshot: PrSnapshot, landing: Landing) -> QueueEvent | None:
+    """Only this enqueue's events count; connection order is not a clock."""
+    started = _parse(landing.enqueued_at) if landing.enqueued_at else None
+    if started is None:
+        return None
+    events = [(at, event) for event in snapshot.queue_removals
+              if (at := _parse(event.at)) is not None and at > started]
+    return max(events, key=lambda item: item[0])[1] if events else None
+
+
+def _queue_decision(snapshot: PrSnapshot, landing: Landing) -> QueueDecision | None:
+    """Interpret an explicit ejection observation, never a missing queue read."""
+    if (snapshot.state != "OPEN" or snapshot.merged_at is not None
+            or snapshot.auto_merge_requested or snapshot.in_merge_queue is not False):
+        return None
+    event = _latest_queue_event(snapshot, landing)
+    if event is None:
+        return QueueDecision(
+            QueueSignal.ARM_LOST,
+            "queue removed this PR: no removal event since enqueue; arm lost again",
+        )
+    detail = f"queue removed this PR: {event.reason}"
+    if event.kind == "RemovedFromMergeQueueEvent":
+        if event.reason == "failed_checks":
+            return QueueDecision(QueueOutcome.CHECKS_FAILED, detail)
+        if event.reason == "manual":
+            return QueueDecision(QueueOutcome.DEQUEUED_BY_HUMAN, detail)
+        return QueueDecision(QueueSignal.EJECTED_UNKNOWN, detail)
+    if (event.kind == "AutoMergeDisabledEvent"
+            and event.reason_code not in {"manually_disabled", "closed"}):
+        return QueueDecision(QueueSignal.EJECTED_UNKNOWN, detail)
+    return None
 
 
 def classify(
@@ -58,8 +116,8 @@ def classify(
     config: LandingConfig,
     *,
     now: str,
-) -> QueueOutcome | None:
-    """One polled snapshot → one outcome, or `None` for "keep polling".
+) -> QueueOutcome | QueueDecision | None:
+    """One polled snapshot → an outcome, queue signal, or pending (`None`).
 
     Pure: nothing is read or written, and the only clock is `now`, an ISO-8601
     string in the workflow's `Z` spelling. `landing` is read for the stall
@@ -73,23 +131,23 @@ def classify(
     if snapshot.state == "CLOSED":
         return QueueOutcome.DEQUEUED_BY_HUMAN
 
+    ejection = _queue_decision(snapshot, landing)
+
     # The positive rejection signals a poll CAN see: a target that has moved
     # under the proposal is a conflict the node can recover from; failing
     # required checks are a rejection worth a recovery cycle. The conflict fact
     # arrives in the factory's vocabulary, whichever forge observed it.
     if snapshot.in_conflict:
-        return QueueOutcome.CONFLICT
+        return replace(ejection, outcome=QueueOutcome.CONFLICT) if ejection else QueueOutcome.CONFLICT
     if snapshot.failing_required_checks or snapshot.required_check_failures:
-        return QueueOutcome.CHECKS_FAILED
+        return replace(ejection, outcome=QueueOutcome.CHECKS_FAILED) if ejection else QueueOutcome.CHECKS_FAILED
 
-    # `auto_merge_requested` deliberately decides NOTHING here. A merge-queue
-    # PR reports `autoMergeRequest: null` for its whole ride through the queue
-    # — proved live 2026-08-07, when the old "auto-merge gone, clean and open
-    # means a human dequeued it" heuristic killed 009-us1's landing four
-    # seconds before GitHub merged PR #8. Queue membership is not visible on
-    # this gh's poll surface, so clean-and-open is *pending*, and the stall
-    # guard is the bounded exit for every wait — a genuinely dequeued PR
-    # surfaces as STALLED → escalation, never as an instant wrong kill.
+    # Positive conflict/required-check signals above retain their precedence,
+    # including 247's terminal execution handling. Membership, not the arm bit,
+    # distinguishes an ejected PR from one still riding the queue.
+    if ejection is not None:
+        return ejection
+
     if _pending_past_stall(snapshot, landing, config):
         return QueueOutcome.STALLED
 
