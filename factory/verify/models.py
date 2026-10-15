@@ -604,6 +604,20 @@ class DiffSizeRefusal:
 
 
 @dataclass(frozen=True)
+class DiffSizeWarning:
+    """An admitted diff above the preferred assembled size, largest files first.
+
+    The measured total, preferred value and bounded contributors travel together
+    so later readers see the policy in effect when this notice was recorded.
+    This is informational evidence: it never participates in `decide_passed`.
+    """
+
+    total_bytes: int
+    preferred_bytes: int
+    largest_files: list[DiffFileSize]
+
+
+@dataclass(frozen=True)
 class DiffAbridgement:
     """How much of the diff the judge was shown — said out loud either way.
 
@@ -684,6 +698,10 @@ class OutputCheck:
     to weigh. It is never "the judge saw it whole" — that reading would certify
     every historical PASS as whole-diff on the authority of code that could not
     tell.
+
+    `size_warning` carries the preferred-size notice for admitted large diffs.
+    It decides nothing, and defaults to None so older payloads and stored rows
+    retain their meaning. Refused diffs carry `size_refusal` instead.
     """
 
     write_scope: str
@@ -695,6 +713,8 @@ class OutputCheck:
     size_refusal: DiffSizeRefusal | None = None
     abridgement: DiffAbridgement | None = None
     complete_input: CompleteInputEvidence | None = None
+    #: Informational only; absent on historical rows and diffs within preference.
+    size_warning: DiffSizeWarning | None = None
 
 
 # Judge entities -------------------------------------------------------------

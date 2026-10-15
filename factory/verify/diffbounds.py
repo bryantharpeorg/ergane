@@ -47,24 +47,15 @@ from factory.verify.models import DiffAbridgement, DiffFileSize, DiffSizeRefusal
 #: attention budget, not a context limit: raise it only deliberately.
 DIFF_INPUT_LIMIT = 96 * 1024
 
-#: Diff bytes above which a story is refused unjudged (092 FR-001) — the second
-#: question the constant above was answering on its own, and the reason that
-#: comment reads as an argument about a model: it is one, and it was never an
-#: argument about this. What the judge may be shown is a property of the model.
-#: What may be refused unbuilt is a property of the work and of the operator's
-#: tolerance, and sharing one name meant tuning either silently moved the other
-#: — measured as a story no attempt could pass at 74,465 bytes, four gates green
-#: and the judge never reached.
-#:
-#: Defined *as* the attention budget rather than as a second `96 * 1024`, and
-#: both halves of that matter. One definition of each value, so tuning the
-#: threshold cannot be undone by a copy somewhere else (092 trap 2). And a
-#: default equal to the budget rather than pinned to today's bytes, because a
-#: threshold below the budget refuses every diff the judge would merely have
-#: abridged — the defect under a new name — so this is the floor of the range a
-#: manifest may declare, and it stays the floor if the budget ever moves. The
-#: dial an operator turns is the manifest key, not this line.
-DIFF_REFUSAL_THRESHOLD = DIFF_INPUT_LIMIT
+#: Preferred assembled change size for every repository. Larger admitted changes
+#: carry an informational warning; this value never decides a refusal.
+DIFF_PREFERRED_BYTES = 64 * 1024
+
+#: Default assembled size above which a repository refuses a story unjudged.
+#: This admission value has its own definition: changing the judge's input
+#: limit must never change the undeclared repository ceiling. A manifest may
+#: declare any positive integer independently of the judge's limit.
+DIFF_REFUSAL_THRESHOLD = 96 * 1024
 
 #: How many of the diff's biggest files an oversize refusal names (045 FR-003).
 #: Bounded because this list is quoted verbatim into the next attempt's prompt:
@@ -210,19 +201,24 @@ def size_refusal(
     if total <= limit:
         return None
 
+    return DiffSizeRefusal(
+        total_bytes=total,
+        limit_bytes=limit,
+        largest_files=largest_files(sections),
+    )
+
+
+def largest_files(sections: Sequence[DiffSection]) -> list[DiffFileSize]:
+    """Bounded contributors from the same sections used for assembled size."""
     named = sorted(
         (section for section in sections if section.path),
         key=lambda section: section.size,
         reverse=True,
     )
-    return DiffSizeRefusal(
-        total_bytes=total,
-        limit_bytes=limit,
-        largest_files=[
-            DiffFileSize(path=section.path or "", size_bytes=section.size)
-            for section in named[:OVERSIZE_FILES_NAMED]
-        ],
-    )
+    return [
+        DiffFileSize(path=section.path or "", size_bytes=section.size)
+        for section in named[:OVERSIZE_FILES_NAMED]
+    ]
 
 
 def complete_review_size(diff_text: str, gate_blocks: Sequence[str], grant) -> tuple[int, int]:

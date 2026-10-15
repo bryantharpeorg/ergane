@@ -107,12 +107,20 @@ from typing import Sequence
 from factory.config import WriteScope
 from factory.env import ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, resolve_env_path
 from factory.verify.diffbounds import (
+    DIFF_INPUT_LIMIT,
+    DIFF_PREFERRED_BYTES,
     DIFF_REFUSAL_THRESHOLD,
-    abridgement,
-    size_refusal,
+    assembled,
+    largest_files,
 )
 from factory.verify.gates import scrubbed_env
-from factory.verify.models import DiffSizeRefusal, HygieneViolation, OutputCheck
+from factory.verify.models import (
+    DiffAbridgement,
+    DiffSizeRefusal,
+    DiffSizeWarning,
+    HygieneViolation,
+    OutputCheck,
+)
 from factory.workgraph import worktree as worktrees
 from factory.workgraph.worktree import DEFAULT_RUNTIME_ROOT, LEGACY_FACTORY_ROOT
 
@@ -211,6 +219,10 @@ def check_output(
     that reached the judge with the ceiling off is the one where what the judge
     was shown matters most.
 
+    An admitted diff above `DIFF_PREFERRED_BYTES` also carries a size warning
+    naming the measured total and largest contributors. It uses the refusal's
+    assembled sections and never participates in `decide_passed`.
+
     The default is `DIFF_REFUSAL_THRESHOLD`, read from
     `factory.verify.diffbounds` rather than restated here — a second copy of
     that number would let tuning it silently do nothing. It is deliberately not
@@ -250,25 +262,31 @@ def check_output(
     # Diff scopes only, and only when there is a diff to weigh: an empty diff
     # has already failed on `has_diff`, and a read node's patch is evidence
     # rather than the criterion, so neither is worth a read of the tree. One
-    # read, two answers (092 FR-007): the refusal and the abridgement record are
-    # the same assembly measured against two settings, and reading the patch
-    # twice would be two chances to measure different bytes.
+    # read, one assembly: refusal, preferred warning and abridgement all describe
+    # the same returned bytes. Reading the patch twice could measure two trees.
     patch = (
         judge_input(worktree, base_ref, **({"strict": True} if strict else {}))
         if scope in DIFF_SCOPES and has_diff
         else None
     )
-    refusal = (
-        size_refusal(patch, limit=diff_size_limit)
-        if patch is not None and diff_size_limit is not None
-        else None
-    )
-    # Recorded whichever way it came out, and `None` only when nothing was
-    # measured: an absent record must never be readable as "the judge saw it
-    # whole". The budget is the abridger's own, not `diff_size_limit` — a
-    # repository that raised its refusal threshold did not raise what a model
-    # can attend to.
-    abridged = abridgement(patch) if patch is not None else None
+    refusal = None
+    warning = None
+    abridged = None
+    if patch is not None:
+        total, sections = assembled(patch)
+        abridged = DiffAbridgement(total_bytes=total, limit_bytes=DIFF_INPUT_LIMIT)
+        if diff_size_limit is not None and total > diff_size_limit:
+            refusal = DiffSizeRefusal(
+                total_bytes=total,
+                limit_bytes=diff_size_limit,
+                largest_files=largest_files(sections),
+            )
+        elif total > DIFF_PREFERRED_BYTES:
+            warning = DiffSizeWarning(
+                total_bytes=total,
+                preferred_bytes=DIFF_PREFERRED_BYTES,
+                largest_files=largest_files(sections),
+            )
     artifacts_present = (
         all(_is_artifact(worktree, path) for path in artifacts) if artifacts else None
     )
@@ -290,6 +308,7 @@ def check_output(
         hygiene_violations=violations,
         size_refusal=refusal,
         abridgement=abridged,
+        size_warning=warning,
     )
 
 

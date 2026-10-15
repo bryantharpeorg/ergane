@@ -57,7 +57,7 @@ from typing import Any, Mapping
 
 import yaml
 
-from factory.verify.diffbounds import DIFF_INPUT_LIMIT, DIFF_REFUSAL_THRESHOLD
+from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.mergequeue.governance import AccountExecutionDeclaration
 from factory.verify.models import (
     ArtifactDeclaration,
@@ -927,18 +927,9 @@ def _read_diff_refusal_bytes(document: Mapping[Any, Any], source: str) -> int:
       repository with no ceiling at all, wearing the appearance of one
       (092 trap 5). A repository may raise its ceiling; it may not remove it,
       and principle VIII is why.
-    - **Below the judge's attention budget** (FR-005), because a refusal
-      stricter than `prepare_diff`'s own cap refuses every diff the judge would
-      merely have abridged — which is precisely the defect this spec exists to
-      remove, reintroduced under a new name (092 trap 4). Both numbers are named:
-      the operator needs to see the value they typed *and* the floor it hit, or
-      the message sends them hunting for one of the two. A negative value is
-      below every floor, so this rung is what catches it.
-
-    There is deliberately no ceiling. The floor exists because a value under it
-    silently breaks the mechanism; nothing breaks above it, and a repository
-    that wants to judge a megabyte on an abridged prompt is making a legible
-    trade-off — one this factory records, since 092/US3, on the verdict itself.
+    - **Not positive**, because a repository must declare a usable ceiling.
+      Admission is independent of the judge's input limit: any positive whole
+      number is accepted, including a ceiling below that limit.
     """
     if "diff_refusal_bytes" not in document:
         return DIFF_REFUSAL_THRESHOLD
@@ -952,13 +943,10 @@ def _read_diff_refusal_bytes(document: Mapping[Any, Any], source: str) -> int:
             "number of bytes (booleans are not integers here)",
             source=source,
         )
-    if value < DIFF_INPUT_LIMIT:
+    if value <= 0:
         raise FactoryConfigError(
             "diff_refusal_bytes_min",
-            f"gives `diff_refusal_bytes` the value {value!r}; the floor is "
-            f"{DIFF_INPUT_LIMIT}, the size a diff is abridged to for the judge "
-            "— refusing below it would throw away every diff that would merely "
-            "have been abridged",
+            f"gives `diff_refusal_bytes` the value {value!r}; it must be positive",
             source=source,
         )
     return value
