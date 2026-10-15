@@ -4568,6 +4568,24 @@ async def test_the_judges_alias_never_collides_with_the_live_implementer_key(
     ]
 
 
+@pytest.mark.parametrize(
+    "specs_root, expected_directory",
+    [(f"{TARGET_REPO}/specs", f"specs/{FEATURE}"), (SPECS_ROOT, None)],
+)
+async def test_the_workflow_declares_only_its_repository_relative_spec_directory(
+    env: WorkflowEnvironment, specs_root: str, expected_directory: str | None,
+) -> None:
+    """137 US1: inspect the input actually scheduled by the epic, inside and out."""
+    script = scored_world(scored(judge_pass()), client=env.client)
+    graph = make_graph(one_node().nodes, specs_root=specs_root)
+
+    status = await run_epic(env, script, graph=graph)
+
+    assert states(status) == {"us1": NodeState.MERGED}
+    assert script.output_requests
+    assert {r.dispatched_spec_dir for r in script.output_requests} == {expected_directory}
+
+
 async def test_the_diff_the_judge_scores_is_read_by_an_activity(
     env: WorkflowEnvironment,
 ) -> None:

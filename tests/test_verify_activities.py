@@ -877,6 +877,53 @@ async def test_a_manifest_outside_the_worktree_and_an_overridden_deadline(
 # --- check_output ----------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "specs_root, expected_directory",
+    [("specs", None), ("/nonexistent/external/specs", None),
+     ("/nonexistent/target/specs", "specs/137-dispatched")],
+)
+def test_dispatched_spec_directory_uses_only_path_arithmetic(
+    monkeypatch: pytest.MonkeyPatch, specs_root: str, expected_directory: str | None,
+) -> None:
+    target_repo = "/nonexistent/target"
+    feature = "137-dispatched"
+    derive = verify_activities.dispatched_spec_directory
+    assert derive(specs_root, target_repo, feature) == expected_directory
+
+    def no_filesystem(*args, **kwargs):
+        raise AssertionError("spec directory derivation must not read the filesystem")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "exists", no_filesystem)
+        patch.setattr(Path, "stat", no_filesystem)
+        assert derive(specs_root, target_repo, feature) == expected_directory
+
+    if expected_directory is not None:
+        # Same source-path relativization as prove_spec_revision, without resolve/I/O.
+        source = verify_activities.spec_path(specs_root, feature)
+        assert str(source.relative_to(target_repo).parent) == expected_directory
+
+
+async def test_the_output_activity_passes_the_dispatched_spec_directory(
+    env: ActivityEnvironment, node_worktree: Callable[..., Path],
+) -> None:
+    worktree = node_worktree("passing")
+    directory = "specs/137-dispatched"
+    source = worktree / directory / "spec.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("The rewritten requirement.\n")
+
+    result = await env.run(check_output, CheckOutputInput(
+        worktree_path=str(worktree), write_scope="worktree",
+        dispatched_spec_dir=directory,
+    ))
+
+    assert result.passed is False
+    assert [(v.path, v.rule) for v in result.hygiene_violations] == [
+        (f"{directory}/spec.md", f"dispatched spec: {directory}/"),
+    ]
+
+
 async def test_a_clean_write_scope_worktree_does_not_pass(
     env: ActivityEnvironment, node_worktree: Callable[..., Path]
 ) -> None:
