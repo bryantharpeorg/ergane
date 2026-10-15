@@ -99,3 +99,21 @@ PASSED
 ```
 
 The same passing run includes the three replaced stopped-poller tests (classifier failures, including a recovered forge failure at the second spawn site) and the four unedited kill, fail-once, spawn-site and concurrent-node controls. It also exercises undelivered pages, refused stale store outcomes, a fresh RETRY bound, PAUSE_EPIC, KILL_EPIC with yielding teardown, a transient failure without any unavailable note, and the required-check observation/execution distinction. No test calls a live forge or gh.
+
+The first complete declared gate found an existing status-defaults control whose
+expected table still listed only five dials. Its existing five assertions are
+preserved and the new default is added literally. This additional test-file
+update is required by US1's dial, with no change to the gate command.
+
+```text
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+{"status": "FAIL", "errors": ["worker 0: failed: ['exit-1', 'call-failed:tests/test_status_shows_the_dials_in_force.py::test_an_epic_running_defaults_shows_every_dial_as_defaulted']"]}
+E             Omitting 5 identical items, use -vv to show
+E             Left contains 1 more item:
+E             {'--forge-unavailable-after-s': ('1800', 'default')}
+```
+
+```text
+uv run pytest -q tests/test_status_shows_the_dials_in_force.py tests/test_landing_dials_reach_the_epic.py tests/test_256_us1_landing_rides_out_a_forge_outage.py
+============================== 43 passed in 5.51s ==============================
+```

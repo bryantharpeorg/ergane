@@ -254,6 +254,7 @@ async def test_an_epic_running_defaults_shows_every_dial_as_defaulted(
                 "default",
             ),
             "--stall-after-s": (str(LandingConfig.stall_after_s), "default"),
+            "--forge-unavailable-after-s": ("1800", "default"),
             "--max-recovery-cycles": (
                 str(LandingConfig.max_recovery_cycles),
                 "default",
