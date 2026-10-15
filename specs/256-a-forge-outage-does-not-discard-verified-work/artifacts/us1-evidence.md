@@ -117,3 +117,14 @@ E             {'--forge-unavailable-after-s': ('1800', 'default')}
 uv run pytest -q tests/test_status_shows_the_dials_in_force.py tests/test_landing_dials_reach_the_epic.py tests/test_256_us1_landing_rides_out_a_forge_outage.py
 ============================== 43 passed in 5.51s ==============================
 ```
+
+The second complete run passed the updated status control but encountered a
+Temporal test-server setup port collision, before the roadmap test body. The
+fixture and gate are unchanged; the isolated rerun passed.
+
+```text
+{"status": "FAIL", "errors": ["worker 2: failed: ['exit-1', 'setup-failed:tests/test_roadmap_scheduler.py::test_an_aligned_worker_dispatches_and_the_tree_seam_is_the_answer']"]}
+Caused by: io.grpc.netty.shaded.io.netty.channel.unix.Errors$NativeIoException: bind(..) failed: Address already in use
+uv run pytest -q tests/test_roadmap_scheduler.py::test_an_aligned_worker_dispatches_and_the_tree_seam_is_the_answer
+============================== 1 passed in 0.38s ===============================
+```
