@@ -11,7 +11,7 @@ us1 reads: 3
 us1  KILLED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable  reason: landing poll stopped for PR #486: error connecting to api.github.com: connection refused (scripted)
 us2  KILLED  attempt 0  factory/demo-loans/us2  reason: not dispatched: us1 did not merge
 E       AssertionError: assert <NodeState.KILLED: 'KILLED'> == <NodeState.MERGED: 'MERGED'>
-E         
+E
 E         - MERGED
 E         + KILLED
 ============================== 1 failed in 1.23s ===============================
@@ -115,3 +115,62 @@ for a test skipped before its call):
 ```text
 Audited test outcomes: {'passed': 9119, 'skipped': 56}
 ```
+
+## Retry after the independent factory gate failure
+
+The factory's separate gate at `.cache/parallel-4b8f5dd68e9f4edd9173a5e1c190e972`
+failed in the restored stage of an unchanged CI fixture. Its retained child
+output identifies the underlying assertion:
+
+```text
+tests/test_227_hosted_shadow_execution.py::test_actual_rendered_workflow_commands_complete_with_space_runners
+>           assert len(entry["nodeids"]) == 2
+E           AssertionError: assert 1 == 2
+E            +  where 1 = len(['test_group3_1.py::test_group3_1'])
+tests/test_227_hosted_shadow_execution.py:720: AssertionError
+```
+
+No shared test infrastructure, manifest, or US1 runtime code was changed for
+this retry. The isolated failing parent test was rerun first:
+
+```text
+$ uv run pytest -q tests/test_237_combined_pipeline.py::test_successor_active_and_restored_execute_all_original_stage_ids
+tests/test_237_combined_pipeline.py::test_successor_active_and_restored_execute_all_original_stage_ids PASSED [100%]
+======================== 1 passed in 255.21s (0:04:15) =========================
+```
+
+AST comparison against the pinned base also confirmed all four mandated
+kill, fail-once, spawn-site, and concurrent-node controls remain unchanged.
+
+Fresh focused verification on the unchanged US1 implementation:
+
+```text
+$ uv run pytest -q -s tests/test_256_us1_landing_rides_out_a_forge_outage.py tests/test_landing_poller_failure_is_visible.py tests/test_landing_dials_reach_the_epic.py tests/test_temporal_payload_shape.py tests/test_interpreter.py
+us1  ENQUEUED  attempt 1  factory/demo-loans/us1  persona implementer  model implementer-alias  base 999999999999  landing head unavailable  forge unavailable since 2026-10-15T12:47:02Z: error connecting to api.github.com: connection refused (scripted) last observation
+page: forge unavailable for PR #486 for 8s since 2026-10-15T12:47:02Z: error connecting to api.github.com: connection refused (scripted)
+choices: RETRY, KILL, PAUSE_EPIC, KILL_EPIC; timeout_s=7
+replayed recovered history without nondeterminism
+replayed pre-fix history without nondeterminism
+======================== 311 passed in 90.15s (0:01:30) ========================
+```
+
+Fresh complete gate (all eight observed worker exits 0; executor span
+673.80 seconds). The tested runtime is unchanged from `d49e46b`; this retry
+only updates evidence. The operator-declared `local-8` allocation and the
+65,536 open-file limit were retained.
+
+```text
+$ ergane check output . --base-ref ba3eb6fc6c69247feae8edadadf3f05ad8f41710 --write-scope worktree --diff-size-limit 98304
+output: PASS
+has_diff: yes
+patch_bytes: 53779
+limit_bytes: 98304
+$ ERGANE_LOCAL_PROFILE=local-8 uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-ba0f15edbf3144648771fcae8d1410b3
+{"status": "PASS", "errors": []}
+Audited test outcomes: {'passed': 9119, 'skipped': 56}
+```
+
+The aggregate covers all 9,175 collected tests. Full raw logs stay under
+the ignored gate-record directory; no test, gate, or acceptance criterion
+was weakened.
