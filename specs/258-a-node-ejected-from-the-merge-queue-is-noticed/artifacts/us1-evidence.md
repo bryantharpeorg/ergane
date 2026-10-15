@@ -131,3 +131,5 @@ passed; another expensive full run cannot resolve the unchanged planning limit.
 Full logs and raw gate records remain in ignored `.cache/`, outside the judged
 patch. The spec trio and all preserved tests except the two explicitly approved
 fixture files are unedited.
+
+No answer arrived within the four-minute ferry window. The final operator-question marker carries the unresolved scope fork.
