@@ -11,28 +11,52 @@ hints.
 - `factory/mergequeue/gh.py:277` — `_required_pr_observation` (247's GraphQL read, with its refusal rules)
 - `factory/mergequeue/gh.py:187` — `GhClient`
 - `factory/mergequeue/github_forge.py:201` — `observe_proposal` (the forge seam's read; no new seam operation)
-- `factory/mergequeue/models.py:207` — `PrSnapshot` (defaulted fields added)
-- `factory/mergequeue/models.py:261` — `from_gh_json`
+- `factory/mergequeue/models.py:210` — `PrSnapshot` (defaulted fields added)
+- `factory/mergequeue/models.py:264` — `from_gh_json`
 - `factory/mergequeue/models.py:136` — `ObservedOutcome` (where the reason is recorded)
 - `factory/mergequeue/models.py:80` — `QueueOutcome` (closed vocabulary; no member added)
 - `factory/mergequeue/classify.py:55` — `classify`
-- `factory/workgraph/workflow.py:4890` — `_poll_landing`
-- `factory/workgraph/workflow.py:4334` — `_page_the_operator`
-- `factory/workgraph/workflow.py:745` — `NodeStatus`
-- `factory/workgraph/workflow.py:1148` — `epic_status`
+- `factory/workgraph/workflow.py:5010` — `_poll_landing`
+- `factory/workgraph/workflow.py:4349` — `_page_the_operator`
+- `factory/workgraph/workflow.py:746` — `NodeStatus`
+- `factory/workgraph/workflow.py:1152` — `epic_status`
 - `factory/cli/nouns/build.py:522` — `render_status`
 
 `_VIEW_FIELDS` (`factory/mergequeue/gh.py:69`) stays unchanged; trap 1
 explains why. `_REQUIRED_PR_QUERY` (`factory/mergequeue/gh.py:77`) is 247's
 query, which is the shape the new query follows.
 
-From 256, by name (its code has not landed at this revision):
+From 256, by name (landed: US1 at `327d6321`, US2 at `7ed40d7a`):
 - its page helper for a forge outage, `_page_forge_unavailable`;
 - the enqueue re-send it adds for an unconfirmed enqueue;
 - its forge-unavailable window.
 
 US1 reuses all three. If 256 named them differently, use what 256 landed.
 Do not write a second copy.
+
+## Re-review 2026-10-15 (Operator, before dispatch)
+
+Re-reviewed at `7ed40d7a`, after 256 landed (and 257 and 137). Six anchors were
+remapped through the diff, and validate reports 0 refusals. Every 256 name above
+exists as written. Two facts about how 256 landed shape this design:
+
+- **The page helper composes its own summary.**
+  `factory/workgraph/workflow.py` — `_page_forge_unavailable(graph, record)`
+  builds "forge unavailable for … since …: <reason>" from the node's
+  `forge_unavailable_since` and `forge_unavailable_reason`, and takes no
+  summary. US1's `EJECTED_UNKNOWN` page (`queue removed this PR: <reason>`)
+  therefore needs that helper to accept an optional summary. Extend it in
+  place; do not write a second page helper.
+- **The enqueue re-send is not a separate helper.** It is inline in
+  `_poll_landing`: when `classify` returns `None` and
+  `landing.enqueue_unconfirmed` is set, `enqueue_landing` is sent again, and a
+  success clears the flag. US1 changes what `classify` returns, so its first
+  `ARM_LOST` must reach that same re-send, for example by setting
+  `enqueue_unconfirmed=True` alongside `rearmed_once=True`. Do not issue a
+  second, separate enqueue call.
+
+Since 137, this node's diff may not touch this spec's `spec.md`, `plan.md` or
+`tasks.md`. Evidence goes under `artifacts/`.
 
 ## US1 design
 
