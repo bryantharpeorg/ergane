@@ -4587,7 +4587,12 @@ class EpicWorkflow:
                         LANDING_PUSH_REFUSED, PUSH_FAILED,
                     ):
                         raise
-                    if not workflow.patched("forge-failure-is-unknown"):
+                    # US1 may already have recorded the shared marker during
+                    # an earlier failed read. Version US2's new commands too.
+                    if not (
+                        workflow.patched("forge-failure-is-unknown")
+                        and workflow.patched("forge-open-enqueue-failure-is-unknown")
+                    ):
                         raise
                     if not await self._handle_forge_unavailable(
                         graph, record, request.landing_config, _failure_detail(exc)
@@ -4806,7 +4811,10 @@ class EpicWorkflow:
             **_FAST,
         )
         if enqueued.rejected:
-            if not workflow.patched("forge-failure-is-unknown"):
+            if not (
+                workflow.patched("forge-failure-is-unknown")
+                and workflow.patched("forge-open-enqueue-failure-is-unknown")
+            ):
                 # Retained histories used to treat a refused request as a
                 # dequeue. New requests are ambiguous until the PR is read.
                 record.landing = replace(
@@ -5916,7 +5924,10 @@ class EpicWorkflow:
             **_FAST,
         )
         if enqueued.rejected:
-            if not workflow.patched("forge-failure-is-unknown"):
+            if not (
+                workflow.patched("forge-failure-is-unknown")
+                and workflow.patched("forge-open-enqueue-failure-is-unknown")
+            ):
                 await self._escalate_and_apply(graph, request, resolved, sources, judge)
                 return
             if not await self._handle_forge_unavailable(

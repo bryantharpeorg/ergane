@@ -312,3 +312,40 @@ async def test_failed_read_during_unconfirmed_enqueue_never_sends_a_blind_retry(
     assert_window(world, CONNECTION)
     assert not world.escalation_requests
     assert_no_dequeue(status.nodes["us1"])
+
+
+@pytest.mark.parametrize("seam", ["open", "enqueue"])
+async def test_us1_histories_with_the_shared_patch_already_recorded_replay(env, monkeypatch, seam):
+    """US1 could ride out a failed read before its old requeue failure route.
+
+    The shared marker is already present in that history, so it alone cannot
+    distinguish a US1 requeue from the new US2 retry commands.
+    """
+    from temporalio import workflow
+    from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
+
+    patched = workflow.patched
+    shared_calls = 0
+
+    def us1_only(name):
+        nonlocal shared_calls
+        if name == "forge-open-enqueue-failure-is-unknown":
+            return False
+        if name == "forge-failure-is-unknown":
+            shared_calls += 1
+            if shared_calls > 1:
+                return False  # US1 had no patch check at the open/enqueue seam.
+        return patched(name)
+
+    world = world_for(env, seam=seam, requeue=True, forever=True)
+    world.answers["poll"]["us1"][0:0] = [failure()] * 3
+    monkeypatch.setattr(workflow, "patched", us1_only)
+    status = await run(env, world)
+    assert status.nodes["us1"].state == NodeState.KILLED
+    assert shared_calls >= 2
+    history = await world.handle.fetch_history()
+    monkeypatch.setattr(workflow, "patched", patched)
+    await Replayer(
+        workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner(),
+    ).replay_workflow(history)
+    print(f"replayed US1 history with prior shared marker and {seam} requeue failure")

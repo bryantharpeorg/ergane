@@ -115,3 +115,38 @@ has_diff: yes
 patch_bytes: 39336
 limit_bytes: 98304
 ```
+
+## US1 histories that already carry the shared marker
+
+A US1 history can recover a failed poll (recording `forge-failure-is-unknown`),
+then fail opening or enqueueing on requeue. The shared marker alone answers
+true during replay there and would emit US2's new commands in a US1 history.
+Two additional controls reproduce that case by recording US1's read behavior
+and its old open/enqueue routes, then restoring and replaying the result.
+The first complete gate was explicitly cancelled to add these controls; its
+cancelled report is not a passing handoff.
+
+Failing controls before the correction:
+
+```text
+$ uv run pytest -q -s tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py -k shared_patch
+E                   temporalio.workflow._exceptions.NondeterminismError: Workflow activation completion failed: Failure { failure: Some(Failure { message: "[TMPRL1100] Nondeterminism error: Timer machine does not handle this event: HistoryEvent(id: 195, ActivityTaskScheduled)", source: "", stack_trace: "", encoded_attributes: None, cause: None, failure_info: Some(ApplicationFailureInfo(ApplicationFailureInfo { r#type: "", non_retryable: false, details: None, next_retry_delay: None, category: Unspecified })) }), force_cause: NonDeterministicError }
+E                   temporalio.workflow._exceptions.NondeterminismError: Workflow activation completion failed: Failure { failure: Some(Failure { message: "[TMPRL1100] Nondeterminism error: Timer machine does not handle this event: HistoryEvent(id: 201, StartChildWorkflowExecutionInitiated)", source: "", stack_trace: "", encoded_attributes: None, cause: None, failure_info: Some(ApplicationFailureInfo(ApplicationFailureInfo { r#type: "", non_retryable: false, details: None, next_retry_delay: None, category: Unspecified })) }), force_cause: NonDeterministicError }
+======================= 2 failed, 19 deselected in 0.66s =======================
+```
+
+The existing shared patch still guards the retries. An additional US2 marker,
+`forge-open-enqueue-failure-is-unknown`, versions only the new mutation-seam
+commands, preserving US1 histories even when their shared marker is present.
+No activity behavior or US1 polling patch changes.
+
+Passing final development and preservation checks:
+
+```text
+$ uv run pytest -q -s tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py tests/test_100_ref_conflict_escalates.py tests/test_merge_activities.py tests/test_interpreter.py
+replayed US1 history with prior shared marker and open requeue failure
+replayed US1 history with prior shared marker and enqueue requeue failure
+======================== 161 passed in 89.31s (0:01:29) ========================
+$ uv run pytest -q -s tests/test_256_us1_landing_rides_out_a_forge_outage.py tests/test_landing_poller_failure_is_visible.py tests/test_temporal_payload_shape.py
+============================= 192 passed in 6.97s ==============================
+```
