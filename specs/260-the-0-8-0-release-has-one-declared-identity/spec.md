@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed:
 - 225-independent-diff-and-judge-budgets
 - 258-a-node-ejected-from-the-merge-queue-is-noticed
