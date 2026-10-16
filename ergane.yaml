@@ -44,9 +44,11 @@ timeouts:
 # test-first, no unapproved dependencies, no credentials in code or logs.
 standards: .specify/memory/constitution.md
 
-# Temporary 0.7 stopgap approved 2026-09-25: keep Ergane's hard refusal at the
-# same 96 KiB bound the current judge can receive. Spec 225 will replace this
-# coupled policy with independent preferred, hard and complete-evidence budgets.
+# Ergane's hard refusal ceiling, kept at the undeclared default of 98,304 bytes
+# by the Operator's 2026-10-14 ruling. Since 225 (D-078) it is independent of
+# what the judge receives: a change above the preferred 65,536 bytes is admitted
+# with a warning, and the judge reads the complete diff and gate evidence under
+# its own 131,072-byte limit.
 diff_refusal_bytes: 98304
 
 # The output refusal is the cheap preflight, not a story budget. Run its exact
