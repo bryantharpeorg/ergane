@@ -17,11 +17,11 @@ $ uv run pytest -q tests/test_release_identity.py tests/test_release_notes.py te
 ## Built distribution metadata
 
 ```console
-$ UV_CACHE_DIR="$PWD/.cache/uv" uv build --wheel --sdist --out-dir .cache/us1-release/dist
+$ UV_CACHE_DIR="$PWD/.cache/uv" uv build --wheel --sdist --out-dir .cache/us1-release/recheck/dist
 Building source distribution...
 Building wheel...
-Successfully built .cache/us1-release/dist/ergane_cli-0.8.0.tar.gz
-Successfully built .cache/us1-release/dist/ergane_cli-0.8.0-py3-none-any.whl
+Successfully built .cache/us1-release/recheck/dist/ergane_cli-0.8.0.tar.gz
+Successfully built .cache/us1-release/recheck/dist/ergane_cli-0.8.0-py3-none-any.whl
 ```
 
 Read the wheel's `.dist-info/METADATA` with `zipfile` and the sdist's `PKG-INFO`
@@ -34,9 +34,9 @@ ergane_cli-0.8.0.tar.gz: Name: ergane-cli; Version: 0.8.0
 
 ## Clean wheel installation
 
-Created a new environment with `uv venv .cache/us1-release/venv`, then installed
+Created a new environment with `uv venv .cache/us1-release/recheck/venv`, then installed
 only the built wheel and its runtime dependencies with `uv pip install --python
-.cache/us1-release/venv/bin/python .cache/us1-release/dist/ergane_cli-0.8.0-py3-none-any.whl`.
+.cache/us1-release/recheck/venv/bin/python .cache/us1-release/recheck/dist/ergane_cli-0.8.0-py3-none-any.whl`.
 The CLI ran from an empty directory with fresh HOME and XDG_STATE_HOME, without
 PYTHONPATH or an inherited virtual environment. An isolated Python invocation
 asserted that `factory.__file__` resolves inside the new environment and read
@@ -45,7 +45,7 @@ its installed distribution metadata.
 ```console
 clean-install metadata: 0.8.0
 $ ergane --version (clean wheel environment)
-ergane 0.8.0 (492050b)
+ergane 0.8.0 (6de03aa)
 Temporal: localhost:7233 (namespace ergane)
 Proxy: not configured
 ```
@@ -76,40 +76,21 @@ skills status. No tests were added, removed or renamed.
 
 ```console
 $ UV_CACHE_DIR="$PWD/.cache/uv" uv run pytest -q tests/test_release_identity.py tests/test_release_notes.py tests/test_release_path.py tests/test_087_us3_skills_status.py
-============================== 39 passed in 5.55s ==============================
+============================== 39 passed in 6.05s ==============================
 ```
 
-## Declared handoff gate: blocked by an unchanged corpus fixture
+## Operator-authorized corpus correction
 
-Ran the complete unchanged manifest gate on story commit `e926215`:
+The prior complete gate refused only the corpus-size assertion (240 actual,
+239 expected). The Operator's 2026-10-15 answer explicitly permits changing only
+`EXPECTED_CORPUS_SIZE` to 240 in `tests/test_218_profile_validator.py`. Applied
+that one-line correction; all release changes and the earlier test-first record
+were already preserved on the branch. Fresh build, clean-install and focused
+outputs above were captured on this resumed attempt at `6de03aa` with that
+correction in the worktree.
 
 ```console
-$ UV_CACHE_DIR="$PWD/.cache/uv" uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
-parallel gate records: .cache/parallel-3e888f530fa1494d9fb660ccb6480e7b
-{"status": "FAIL", "errors": ["worker 0: failed: ['exit-1', 'call-failed:tests/test_218_profile_validator.py::test_scenario_1_profile_names_named_work_and_actual_identity']"]}
+tests/test_218_profile_validator.py: only EXPECTED_CORPUS_SIZE changed (239 -> 240), as authorized
+$ UV_CACHE_DIR="$PWD/.cache/uv" uv run pytest -q tests/test_218_profile_validator.py
+======================== 4 passed, 1 warning in 30.72s =========================
 ```
-
-Raw partition summaries and the sole failure:
-
-```text
-worker-0: 1 failed, 2326 passed, 6 skipped, 23 warnings in 747.44s (0:12:27)
-worker-1: 3206 passed, 17 skipped, 14 warnings in 870.56s (0:14:30)
-worker-2: 3481 passed, 21 skipped, 10 warnings in 1065.17s (0:17:45)
-worker-3: 274 passed, 12 skipped in 76.74s (0:01:16)
->       assert len(expected_members) == EXPECTED_CORPUS_SIZE
-E       AssertionError: assert 240 == 239
-tests/test_218_profile_validator.py:71: AssertionError
-```
-
-Read-only comparison with the pinned assignment base:
-
-```text
-tests/test_218_profile_validator.py: unchanged from assignment base
-EXPECTED_CORPUS_SIZE: 239
-story corpus size: 240
-assignment-base corpus size: 240
-```
-
-The stale fixture is outside US1's declared write paths. No change to that test
-or to the gate was made. The three-minute operator ferry window elapsed without
-an answer; the scoped implementation is retained for the required scope decision.
