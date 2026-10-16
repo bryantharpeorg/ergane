@@ -117,8 +117,8 @@ uv tool install ergane-cli
 ergane --help
 ```
 
-0.7.0 does not include Docker/container support. Canonical notes are in
-[docs/releases/0.7.0.md](docs/releases/0.7.0.md).
+0.8.0 does not include Docker/container support. Canonical notes are in
+[docs/releases/0.8.0.md](docs/releases/0.8.0.md).
 
 ### Configure an engine and target repository
 
@@ -133,7 +133,7 @@ the control plane and choose an engine deployment. Then follow
 [repository initialization](docs/cli/init.md) and [onboarding](docs/cli/repo.md) to
 prepare a target. Native worker operation is covered in the
 [worker guide](docs/cli/worker.md); the [container guide](docs/container.md) is
-experimental and compatibility context, not a supported runtime for 0.7.0.
+experimental and compatibility context, not a supported runtime for 0.8.0.
 
 ### Try one prepared specification
 
