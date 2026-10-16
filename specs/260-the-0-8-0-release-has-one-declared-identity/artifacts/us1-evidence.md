@@ -94,3 +94,24 @@ tests/test_218_profile_validator.py: only EXPECTED_CORPUS_SIZE changed (239 -> 2
 $ UV_CACHE_DIR="$PWD/.cache/uv" uv run pytest -q tests/test_218_profile_validator.py
 ======================== 4 passed, 1 warning in 30.72s =========================
 ```
+
+## Declared handoff gate
+
+Ran the unchanged manifest gate on corrected story commit `95df252e7777e566556e153a76e0171625eec495`.
+Source stayed fixed throughout execution. The gate audited exhaustive
+coverage, worker outcomes and process cleanup before returning PASS.
+
+```console
+$ UV_CACHE_DIR="$PWD/.cache/uv" uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-28f975907acf4d8ab59d21cb6d1b17c7
+{"status": "PASS", "errors": []}
+```
+
+Raw partition summaries:
+
+```text
+worker-0: 2327 passed, 6 skipped, 23 warnings in 779.65s (0:12:59)
+worker-1: 3206 passed, 17 skipped, 14 warnings in 880.62s (0:14:40)
+worker-2: 3481 passed, 21 skipped, 10 warnings in 1058.07s (0:17:38)
+worker-3: 274 passed, 12 skipped in 76.23s (0:01:16)
+```
