@@ -65,6 +65,7 @@ from factory.verify.gates import (
     _run_gate_list,
     _run_gate_list_from_config,
     run_gates,
+    scrubbed_env,
 )
 from factory.verify.models import GateResult, GateStatus, gates_passed
 from factory.verify.store import _gate_from_dict, _gate_to_dict
@@ -437,13 +438,23 @@ def test_an_unreadable_snapshot_is_evidence_not_a_clean_worktree(
     [result] = results
     assert result.status is not GateStatus.PASS
     assert not gates_passed(results)
-    # Git's own refusal reaches the tail. Assert the part of git's message that
-    # is its error *class*, not the part that echoes the missing gitdir: git
-    # 2.43 prints `fatal: not a git repository: /nonexistent-ergane-084` and
-    # newer git prints `fatal: not a git repository: (null)` for this same
-    # gitfile, so an assertion on the echoed path passes on a developer's host
-    # and fails on CI.
-    assert "fatal: not a git repository" in result.output_tail
+    # Git's own refusal reaches the tail, verbatim. Ask this host's git for it
+    # rather than spelling it here: the wording is git's, and it moves between
+    # releases. For this same gitfile, 2.43 prints `fatal: not a git
+    # repository: /nonexistent-ergane-084`, later releases print `... (null)`,
+    # and 2.56 prints `fatal: gitfile does not point to a valid repository:
+    # <worktree>/.git`. Each spelled-out assertion has passed on one host and
+    # failed on the next. The snapshot's own call is `git -C <worktree> add -A`
+    # under `scrubbed_env()`, so this one is too: same argv, same locale.
+    refusal = subprocess.run(
+        ["git", "-C", str(worktree), "add", "-A"],
+        capture_output=True,
+        text=True,
+        env=scrubbed_env(),
+    )
+    assert refusal.returncode != 0
+    assert refusal.stderr.strip()
+    assert refusal.stderr.strip() in result.output_tail
     # Which tree could not be read is ours to say, and it is version-proof.
     assert "worktree snapshot failed" in result.output_tail
     assert str(worktree) in result.output_tail
