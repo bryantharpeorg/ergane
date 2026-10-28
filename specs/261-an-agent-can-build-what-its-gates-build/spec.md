@@ -1,5 +1,5 @@
 ---
-state: draft
+state: ready
 depends_on_landed: []
 # DRAFTED 2026-10-28 by the operator session, against ergane-buildout at 492050b7
 # (worker ergane-worker@492050b7, v0.7.0). Every `file:line` cited in spec.md and
@@ -21,6 +21,10 @@ depends_on_landed: []
 # NO LEDGER ROW. `ergane findings list` holds no row for either defect on
 # 2026-10-28, so this spec declares no `fixes:`. File rows with the spec if the
 # Operator wants recurrence tracked.
+#
+# APPROVED 2026-10-28 by the Operator (Bryan), relayed through the operator
+# session, and flipped to ready. The three open questions in "Out of scope"
+# were ruled the way the draft proposed; "Operator rulings" records them.
 ---
 
 # An agent can build what its gates build
@@ -41,6 +45,17 @@ The spec has three stories:
   gate boundary already uses.
 - **US3** makes the system tree resolve a toolchain link that points through
   `/etc/alternatives`, in both boundaries.
+
+**Operator rulings (2026-10-28).** The Operator approved this spec as drafted and
+ruled the three questions it left open:
+
+1. **The gate boundary's own read of `caches:` stays as it is.** It keeps resolving
+   the node's committed manifest, within the operator's home. Pinning the gate boundary
+   too is not part of this spec.
+2. **`PATH` is not widened.** A repository that needs `$CARGO_HOME/bin` on `PATH`
+   says so in its own gate commands and standards, as plate-solver does.
+3. **The legacy `factory/workgraph/cli.py` door stays as it is.** Epics are started
+   through `ergane build`, which pins the caches.
 
 **Byte-identical where nothing is declared.** A manifest that declares no caches
 gets an agent boundary byte-identical to today's. A host with no `/etc/alternatives`
@@ -262,8 +277,8 @@ manifest.
   `run_gates`), and the workflow passes none (`factory/workgraph/workflow.py:978` —
   `_gate_input`). So a
   node's committed `ergane.yaml` decides the gate's cache binds, within the
-  operator's home. This spec does not move that read. Whether the gate boundary
-  should also mount the pin is a separate decision for the Operator.
+  operator's home. This spec does not move that read. The Operator ruled on
+  2026-10-28 that it stays this way (Operator ruling 1).
 - **`PATH`.** No story adds a declared cache's `bin/` to either boundary's `PATH`.
   The container `PATH` stays derived from discovered tools (`container_path`). A
   repository that needs `$CARGO_HOME/bin` on `PATH` says so in its own gate commands,
