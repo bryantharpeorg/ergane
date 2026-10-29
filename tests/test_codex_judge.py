@@ -183,6 +183,35 @@ async def test_unavailable_tool_surface_is_not_a_failed_scoring_turn(tmp_path, m
     assert records[0].usage_status == "unknown"
 
 
+async def test_a_cli_that_exits_before_reading_its_input_is_not_unavailable(
+    tmp_path, monkeypatch,
+):
+    """`codex debug models` never reads stdin, so it may exit before the prompt drains.
+
+    Hold the exchange back until the CLI has exited and the loop has seen its stdin
+    close. That is the window a stalled event loop opens: CI hit it at one position
+    in one partition on three attempts in a row, and reported the test above as
+    "could not be started".
+    """
+    from factory.verify import codex_judge
+
+    spawn = asyncio.create_subprocess_exec
+
+    async def spawn_and_let_it_exit(*args, **kwargs):
+        process = await spawn(*args, **kwargs)
+        await process.wait()
+        for _ in range(3):
+            await asyncio.sleep(0)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", spawn_and_let_it_exit)
+    stdout = await codex_judge._invoke_cli(
+        [sys.executable, "-c", "print('{}')"],
+        env=dict(os.environ), cwd=str(tmp_path), prompt=b"", timeout=10,
+    )
+    assert stdout.strip() == b"{}"
+
+
 @pytest.mark.parametrize("fault", (
     "tool", "error", "failed-turn", "missing-end", "missing-start", "duplicate-end",
     "duplicate-message", "missing-thread", "wrong-order", "late-item", "changed-notice",
