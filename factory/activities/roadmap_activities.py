@@ -52,7 +52,7 @@ from typing import Any, Awaitable, Callable, Mapping
 
 from temporalio import activity
 
-from factory.config import Persona, load_personas
+from factory.config import Persona, load_personas, with_target_personas
 from factory.mergequeue.models import TargetRepoProfile
 from factory.roadmap.models import LandedKind, LandedStatus
 from factory.supervision.worker_readiness import freeze_builder_requirements
@@ -721,7 +721,9 @@ async def preflight_spec(request: PreflightInput) -> list[PreflightFinding]:
     )
     findings += landing_readiness_preflight(request.graph, _preflight_factory_root())
     findings += await check_aliases(
-        request.graph, _preflight_registry(), _preflight_client(request.proxy_url)
+        request.graph,
+        with_target_personas(_preflight_registry(), request.graph.target_repo),
+        _preflight_client(request.proxy_url),
     )
     # Informational findings (`passed=True`) are reported by the module but must not
     # stop dispatch (126 US1 FR-005: an unreachable remote is not a refusal).
@@ -938,7 +940,7 @@ async def read_loop_config(request: ReadLoopConfigInput) -> ReadLoopConfigResult
             freeze_builder_requirements(
                 request.graph,
                 diff_refusal_bytes=diff_refusal_bytes,
-                registry=load_personas(),
+                registry=with_target_personas(load_personas(), request.graph.target_repo),
             )
             if request.graph is not None
             else None

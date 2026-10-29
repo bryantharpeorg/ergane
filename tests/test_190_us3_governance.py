@@ -146,7 +146,10 @@ def test_d078_appends_to_the_assignment_base_and_declares_independent_limits() -
     assert current.startswith(original)
     previous_ids = [int(n) for n in re.findall(r"^## D-(\d+) ·", original.decode(), re.M)]
     appended = current[len(original):].decode()
-    assert re.findall(r"^## D-(\d+) ·", appended, re.M) == [f"{max(previous_ids) + 1:03}"] == ["078"]
+    # D-078 is the first entry appended after the base. Later decisions follow it
+    # (D-079, 2026-10-29), so the limits below are read from D-078's own section.
+    assert re.findall(r"^## D-(\d+) ·", appended, re.M)[:1] == [f"{max(previous_ids) + 1:03}"] == ["078"]
+    appended = re.split(r"^## D-(?!078 ·)\d+ ·", appended, flags=re.M)[0]
     assert hashlib.sha256(current[:len(original)]).digest() == hashlib.sha256(original).digest()
     constitution = " ".join(CONSTITUTION.read_text().split())
     for document in (" ".join(appended.split()), constitution):

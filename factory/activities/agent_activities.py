@@ -75,7 +75,7 @@ from factory.verify.models import FrozenCompleteInput, ReviewBinding, CompleteIn
 
 from factory.activities.usage_activities import open_client
 from factory.activities.notify_activities import ferry_read_answer, ferry_send_question
-from factory.config import ConfigError, Persona, load_personas
+from factory.config import ConfigError, Persona, load_personas, with_target_personas
 from factory.supervision import worker_readiness
 from factory.usage.models import Termination, UsageSnapshot
 from factory.verify.factory_yaml import (
@@ -281,14 +281,15 @@ async def resolve_graph(graph: WorkGraph) -> list[ResolvedNode]:
 
     The first node also carries the typed graph-bound routing snapshot, including
     independently declared judge/recovery roles, from this same validated read.
-    Read-only — no filesystem beyond `personas.yaml`, no git or target repo.
+    Read-only — no filesystem beyond `personas.yaml` and the target's own
+    persona file beside it (`with_target_personas`), no git or target repo.
     Temporal records the result; replay never re-resolves these declarations.
 
     Raises non-retryable `GRAPH_INVALID`, naming the offending node, for anything
     that would leave a node undispatchable.
     """
     try:
-        registry = load_personas()
+        registry = with_target_personas(load_personas(), graph.target_repo)
     except ConfigError as exc:
         # The loader's message already names the registry file and the persona;
         # a graph whose registry will not load is as undispatchable as one with

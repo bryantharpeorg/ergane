@@ -28,7 +28,7 @@ from factory.cli.landing import (
     landing_config_from_args,
     landing_overrides_from_args,
 )
-from factory.config import ConfigError, Persona, WriteScope, load_personas
+from factory.config import ConfigError, Persona, WriteScope, load_personas, with_target_personas
 from factory.controlplane.resolve import resolve_temporal_target
 from factory.mergequeue.forge import resolve_forge_for_repo
 from factory.mergequeue.models import LandingConfig
@@ -187,7 +187,11 @@ async def _run_preflight(graph: WorkGraph) -> list[PreflightFinding]:
     Returns `[]` when every check passes.
     """
     findings = engine_skew_findings()
-    findings += await check_aliases(graph, _preflight_registry(), _open_preflight_client())
+    findings += await check_aliases(
+        graph,
+        with_target_personas(_preflight_registry(), graph.target_repo),
+        _open_preflight_client(),
+    )
     return findings
 
 

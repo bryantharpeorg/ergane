@@ -2151,3 +2151,35 @@ admitted maximum diff. Separate accounting permits complete review of admitted
 work, and explicit overflow prevents an incomplete review from supplying PASS.
 The preferred size remains guidance for coherent decomposition, never a target
 for cosmetic shrinking or removal of required tests and negative controls.
+
+## D-079 · A target may bring its own personas (decided)
+
+**Date**: 2026-10-29
+
+**Decision**: A target may have its own persona file, kept on the operator's side
+beside the registry: `personas.d/<target directory name>.yaml`. For that
+target's epics, each persona the file names replaces the registry's entry of the
+same name whole, so no field of the shared entry carries over, a route or a
+launch allowance included. Every persona the file does not name is the
+registry's. A target with no file sees the registry unchanged. A file that is
+present but invalid refuses the epic at start instead of falling back. Epic
+start, the roadmap's builder requirements and preflight, the CLI preflight,
+`spec validate` and `build ship` all read the registry through the same
+target-aware view, so validation, readiness and dispatch agree. Keying is by the
+target repository's directory name, so a clone in a differently named directory
+does not pick the file up.
+
+Unchanged:
+- model names stay in operator-edited files and never move into a target
+  repository (Principle VII);
+- the routing snapshot an epic records at start is still what replay reads;
+- Principle XI's route scopes, D-077 included, are untouched: a target file
+  can choose a route, but it confers no authority a route lacks for that target.
+
+**Why**: The Operator's instruction on 2026-10-29 was that each target building
+with Ergane should be able to have its own personas. One host-wide registry gave
+every target Ergane's builders. plate-solver's first epic,
+`epic-012-targets-and-push-to`, was refused at owner resolution because the
+shared implementer, closer and debugger carried a launch allowance pinned to
+Ergane's trial clone. The debugger rung always resolves the persona named
+`debugger`, so renaming personas inside a target could not avoid it.
