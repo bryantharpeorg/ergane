@@ -77,8 +77,14 @@ async def _exchange(process, prompt: bytes) -> tuple[bytes, bytes]:
     tasks = [asyncio.create_task(_read_bounded(process.stdout)),
              asyncio.create_task(_read_bounded(process.stderr))]
     try:
-        process.stdin.write(prompt)
-        await process.stdin.drain()
+        try:
+            process.stdin.write(prompt)
+            await process.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            # A CLI may exit without reading its input: `codex debug models`
+            # never reads stdin. Process.communicate() ignores these for the
+            # same reason. The exit status still decides.
+            pass
         process.stdin.close()
         stdout, stderr = await asyncio.gather(*tasks)
         await process.wait()
