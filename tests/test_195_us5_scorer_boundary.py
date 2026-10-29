@@ -338,7 +338,7 @@ async def test_epic_kill_cancels_provider_and_retains_one_owner_fence(
         monkeypatch,
         extra_script=(
             f"Path({str(scorer_pid)!r}).write_text(str(os.getpid()))\n"
-            "import time\ntime.sleep(2)\n"
+            "import time\ntime.sleep(10)\n"
         ),
     )
     registry = tmp_path / "personas.yaml"
@@ -390,7 +390,10 @@ async def test_epic_kill_cancels_provider_and_retains_one_owner_fence(
         status = await asyncio.wait_for(handle.result(), timeout=5)
         elapsed = asyncio.get_running_loop().time() - started
 
-    assert elapsed < 1.5, f"provider survived kill for {elapsed:.3f}s"
+    # The provider sleeps 10 s and the judge times out at 5 s, so the kill has to end
+    # the epic well before either. Hosted runners took 1.505 s and 2.175 s against the
+    # old 1.5 s bound, which sat under the old 2 s sleep.
+    assert elapsed < 4.0, f"provider survived kill for {elapsed:.3f}s"
     assert status.epic_state.value == "KILLED"
     assert status.nodes["us1"].state.value == "KILLED"
     receipt, = read_receipt_store(journal).receipts
