@@ -672,14 +672,21 @@ class BwrapBackend(AgentBackendBase):
         # different directories.
         tools = self._toolchain()
         binds.extend(self._toolchain_binds(tools))
-        gate_boundary = BwrapGateExecutor()
+        # The caches the worktree's manifest declares (101 FR-004), read from the
+        # same file the gate boundary reads them from. A target whose toolchain
+        # lives in a declared cache (plate-solver's cargo and rustup, 2026-10-28)
+        # could run it in its gates and not here. A worktree that declares none,
+        # or whose manifest does not load, gets the uv default it always got.
+        try:
+            manifest_path, _ = resolve_manifest_path(worktree)
+            declared_caches = load_factory_config(manifest_path).caches
+        except FactoryConfigError:
+            declared_caches = ()
+        gate_boundary = BwrapGateExecutor(caches=declared_caches)
         for source, dest in gate_boundary._interpreter_binds(worktree):
             binds.append(("--ro-bind", source, dest))
         for source, dest in gate_boundary._resolver_binds():
             binds.append(("--ro-bind", source, dest))
-        # No declared caches are passed: this boundary is built from an agent
-        # invocation, which carries no manifest, so it gets what it has always
-        # got — the uv cache the gate executor's default composes (101 FR-006).
         cache_binds = gate_boundary._cache_binds()
         for cache in cache_binds:
             binds.append(("--bind", cache.source, cache.dest))
