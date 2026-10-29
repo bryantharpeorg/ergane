@@ -309,6 +309,14 @@ def system_tree_argv(root: Path | str = Path("/")) -> list[str]:
                 f"anything forks, rather than letting bwrap fail on the source "
                 f"path inside a namespace that has already been created."
             )
+
+    # Debian and Ubuntu keep `/usr/bin/cc`, `c++`, `ld` and friends as links
+    # through `/etc/alternatives`. Without it they dangle in here, and a Rust
+    # build script cannot find a linker (plate-solver, 2026-10-28). Read-only,
+    # and only where the host keeps one, so other hosts get the same tree.
+    alternatives = host_root / "etc" / "alternatives"
+    if alternatives.is_dir() and not alternatives.is_symlink():
+        argv.extend(["--ro-bind", str(alternatives), "/etc/alternatives"])
     return argv
 
 
