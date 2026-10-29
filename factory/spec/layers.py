@@ -32,7 +32,13 @@ import sqlite3
 from pathlib import Path
 
 import factory.doctor.cli as _doctor_cli
-from factory.config import ConfigError, Persona, WriteScope, load_personas
+from factory.config import (
+    ConfigError,
+    Persona,
+    WriteScope,
+    load_personas,
+    with_target_personas,
+)
 from factory.doctor.store import connect_readonly, get_finding
 from factory.doctor.triage import _declaration
 from factory.roadmap.models import RoadmapError, _split_frontmatter, read_roadmap
@@ -212,7 +218,7 @@ def _check_workgraph(graph: WorkGraph, findings: list[_ValidateFinding]) -> None
 
 def _check_personas(graph: WorkGraph, findings: list[_ValidateFinding]) -> None:
     try:
-        personas = load_personas()
+        personas = with_target_personas(load_personas(), graph.target_repo)
     except ConfigError as error:
         findings.append(_ValidateFinding("persona_registry", str(error)))
         return

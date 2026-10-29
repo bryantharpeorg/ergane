@@ -328,6 +328,51 @@ def load_personas(path: Path | str | None = None) -> dict[str, Persona]:
     return {name: _build_persona(registry_path, name, entry) for name, entry in raw.items()}
 
 
+#: Where a target's own personas live: beside the registry, one file per target,
+#: named for the target repository's directory (`personas.d/plate-solver.yaml`).
+TARGET_PERSONAS_DIR = "personas.d"
+
+
+def target_personas_path(
+    target_repo: Path | str, registry_path: Path | str | None = None
+) -> Path:
+    """The file that would hold one target's own personas.
+
+    Operator-side, beside the registry, so a model name still never moves into
+    the target repository (Principle VII). Keyed by the target's directory name:
+    a clone in a differently named directory does not pick the file up.
+    """
+    registry = (
+        Path(registry_path) if registry_path is not None else resolve_default_registry_path()
+    )
+    name = Path(os.path.abspath(target_repo)).name
+    return registry.parent / TARGET_PERSONAS_DIR / f"{name}.yaml"
+
+
+def with_target_personas(
+    registry: dict[str, Persona],
+    target_repo: Path | str | None,
+    registry_path: Path | str | None = None,
+) -> dict[str, Persona]:
+    """The registry as one target's epics see it.
+
+    plate-solver, 2026-10-29: one host-wide registry gave every target Ergane's
+    builders, launch allowance included, so a second target's epic was refused
+    at owner resolution. A target may now bring its own file. Each persona it
+    names replaces the registry's entry of that name whole, so nothing of the
+    shared entry (a route, an allowance) carries over; every persona it does not
+    name is the registry's. A target with no file sees the registry unchanged,
+    and a file that is present but invalid raises `ConfigError` rather than
+    falling back.
+    """
+    if not target_repo:
+        return registry
+    path = target_personas_path(target_repo, registry_path)
+    if not path.exists() and not path.is_symlink():
+        return registry
+    return {**registry, **load_personas(path)}
+
+
 def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
     if not isinstance(name, str) or not name:
         raise ConfigError(f"{registry_path}: persona names must be non-empty strings, got {name!r}")

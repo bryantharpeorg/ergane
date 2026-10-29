@@ -92,7 +92,13 @@ from factory.cli.promotion import (
     checked_promotion_persona,
     with_promotion_persona,
 )
-from factory.config import ConfigError, Persona, WriteScope, load_personas
+from factory.config import (
+    ConfigError,
+    Persona,
+    WriteScope,
+    load_personas,
+    with_target_personas,
+)
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.verify.factory_yaml import FactoryConfigError, load_loop_config, load_packet_policy
 from factory.notify.service import (
@@ -395,7 +401,9 @@ async def _run_preflight(graph: WorkGraph) -> list[PreflightFinding]:
     )
     findings += landing_readiness_preflight(graph, _preflight_factory_root())
     findings += await check_aliases(
-        graph, _preflight_registry(), _open_preflight_client()
+        graph,
+        with_target_personas(_preflight_registry(), graph.target_repo),
+        _open_preflight_client(),
     )
     # Informational findings (`passed=True`) are reported by the module but must not
     # stop dispatch (126 US1 FR-005: an unreachable remote is not a refusal).
@@ -1054,7 +1062,7 @@ async def _start_epic(
     builder_requirements = freeze_builder_requirements(
         graph,
         diff_refusal_bytes=diff_refusal_bytes,
-        registry=_preflight_registry(),
+        registry=with_target_personas(_preflight_registry(), graph.target_repo),
     )
     if landing_config is None:
         # A caller that named no dials, not an operator who lowered one to
@@ -1337,7 +1345,7 @@ def credential_status_command(args: argparse.Namespace) -> int:
 def ship_command(args: argparse.Namespace) -> int:
     """Validate, derive, summarise and — with confirmation — dispatch one spec."""
     from factory.cli.nouns.spec import derive_spec_command, validate_spec_command
-    from factory.config import ConfigError, load_personas
+    from factory.config import ConfigError, load_personas, with_target_personas
 
     spec_dir = Path(args.spec_dir)
     epic_id = spec_dir.resolve().name
@@ -1376,7 +1384,7 @@ def ship_command(args: argparse.Namespace) -> int:
     print(f"ship: compiled graph '{graph.epic_id}' has {len(graph.nodes)} node(s)")
 
     try:
-        personas = load_personas()
+        personas = with_target_personas(load_personas(), graph.target_repo)
     except ConfigError as error:
         raise OperatorError(
             f"ship cannot resolve personas for the summary: {error}"

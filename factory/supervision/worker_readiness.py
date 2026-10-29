@@ -32,7 +32,7 @@ from factory.supervision.readiness_receipt import (
     unavailable,
 )
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
-from factory.config import load_personas
+from factory.config import load_personas, with_target_personas
 from factory.verify.factory_yaml import resolve_manifest_path
 from factory.workgraph.models import WorkGraph
 
@@ -151,7 +151,7 @@ def freeze_builder_requirements(
             )
         standards_fingerprint = observed
     if registry is None:
-        registry = load_personas()
+        registry = with_target_personas(load_personas(), graph.target_repo)
     runners: dict[str, str] = {}
     for node in graph.nodes:
         persona = getattr(node, "persona", None)
