@@ -9,14 +9,14 @@ the assignment base. The line numbers are hints.
 - `factory/workgraph/builder_allowance.py:105` — `_state` (the strict state validator)
 - `factory/workgraph/builder_allowance.py:147` — `initialize_allowance` (the policy digest is the token)
 - `factory/workgraph/builder_allowance.py:166` — `read_allowance`
-- `factory/workgraph/adapter.py:1279` — `_run_attempt` (calls `reserve_launch` just before the spawn)
-- `factory/workgraph/models.py:498` — `AttemptContext` (closed field set; one field is added)
+- `factory/workgraph/adapter.py:1286` — `_run_attempt` (calls `reserve_launch` just before the spawn)
+- `factory/workgraph/models.py:501` — `AttemptContext` (closed field set; one field is added)
 - `factory/workgraph/models.py:366` — `NodeRecord` (`launch_ordinal`, `ladder_ordinal` already live here)
 - `factory/workgraph/prompt.py:146` — `OperatorAnswer` (question and answer text, no id)
-- `factory/workgraph/workflow.py:2443` — `_run_node` (the attempt loop; trap 1)
-- `factory/workgraph/workflow.py:745` — `NodeStatus`
-- `factory/workgraph/workflow.py:1148` — `epic_status`
-- `factory/cli/nouns/build.py:522` — `render_status`
+- `factory/workgraph/workflow.py:2464` — `_run_node` (the attempt loop; trap 1)
+- `factory/workgraph/workflow.py:746` — `NodeStatus`
+- `factory/workgraph/workflow.py:1157` — `epic_status`
+- `factory/cli/nouns/build.py:530` — `render_status`
 - `tests/test_builder_launch_allowance.py:82` — `test_delivery_retries_questions_and_recovery_spend_the_same_cap` (preserved unedited; trap 4)
 
 `MAX_BYTES` (`factory/workgraph/builder_allowance.py:25`) bounds the state file
@@ -45,12 +45,12 @@ at your assignment base.
 - `factory/workgraph/builder_allowance.py:44` — `_private`
 - `factory/workgraph/builder_allowance.py:59` — `_read`
 - `factory/workgraph/builder_credentials.py:23` — `BoundedCredentialLifecycle` (its `__init__` validates, then resolves the owner a second time from the allowance)
-- `factory/workgraph/adapter.py:1279` — `_run_attempt` (the binding check and the lifecycle run only under `context.launch_allowance is not None`, at line 1334)
-- `factory/workgraph/adapter.py:1887` — `_finalize_current` (hands the fenced candidate to the lifecycle, or to an identity function when there is none)
-- `factory/workgraph/adapter.py:1922` — `_candidate_path` (falls back to the archive directory for a CLI with no `_credential_candidate`)
-- `factory/workgraph/adapter.py:2352` — `_credential` (Codex: seeds from the owner's newest committed generation, or the bootstrap source; refuses a half declaration)
-- `factory/workgraph/adapter.py:2423` — `_seed_home` (copies that credential into the node's home on every launch)
-- `factory/activities/agent_activities.py:578` — `run_agent_attempt` (the binding check before readiness, at line 613, also keyed on the allowance)
+- `factory/workgraph/adapter.py:1286` — `_run_attempt` (the binding check and the lifecycle run only under `context.launch_allowance is not None`, at line 1341)
+- `factory/workgraph/adapter.py:1894` — `_finalize_current` (hands the fenced candidate to the lifecycle, or to an identity function when there is none)
+- `factory/workgraph/adapter.py:1929` — `_candidate_path` (falls back to the archive directory for a CLI with no `_credential_candidate`)
+- `factory/workgraph/adapter.py:2359` — `_credential` (Codex: seeds from the owner's newest committed generation, or the bootstrap source; refuses a half declaration)
+- `factory/workgraph/adapter.py:2430` — `_seed_home` (copies that credential into the node's home on every launch)
+- `factory/activities/agent_activities.py:579` — `run_agent_attempt` (the binding check before readiness, at line 614, also keyed on the allowance)
 - `factory/workgraph/codex_credential.py:178` — `admit` (`CredentialOwnerRoots`; creates `owner-manifest.json` on the first admission)
 - `factory/workgraph/codex_credential.py:871` — `CodexOwnerDeclaration`
 - `factory/workgraph/codex_credential.py:454` — `finalize_intent`
@@ -67,37 +67,37 @@ at your assignment base.
 - `tests/test_builder_credential_lifecycle.py:72` — `test_unproved_current_group_preserves_owner_without_committing`
 - `tests/test_builder_credential_lifecycle.py:161` — `test_typed_provider_rejection_quarantines_without_new_generation`
 - `tests/stub_codex.py:99` — `write_control` (`refreshed_token=` rotates the child's refresh token)
-- `tests/test_temporal_payload_shape.py:837` — `test_every_boundary_field_has_a_default_or_is_allowlisted`
+- `tests/test_temporal_payload_shape.py:842` — `test_every_boundary_field_has_a_default_or_is_allowlisted`
 
 **US2: ordinary dispatch.**
 
-- `factory/workgraph/workflow.py:664` — `EpicInput` (`codex_owner` is never set by `build start`, the roadmap or the legacy CLI)
-- `factory/workgraph/workflow.py:1022` — `__init__` (`self._codex_owner` starts `None`)
-- `factory/workgraph/workflow.py:1212` — `run` (the allowance tokens and `resolve_allowance_owner` call, lines 1288 to 1305)
-- `factory/workgraph/workflow.py:1829` — `_resolve` (fills the persona snapshot, rung personas included)
-- `factory/workgraph/workflow.py:2106` — `_is_subscription_node` (route only; a Claude subscription persona answers True)
-- `factory/workgraph/workflow.py:2443` — `_run_node` (admission at line 2551; the `AttemptContext` withholds the owner without an allowance at line 2731, while `owner_admission` at line 2733 does not)
-- `factory/workgraph/workflow.py:3270` — `_acquire_codex_owner` (returns no admission when the epic has no owner, line 3279)
-- `factory/workgraph/workflow.py:3334` — `_close_codex_owner_bracket` (`bounded` is keyed on the allowance, line 3342)
-- `factory/workgraph/workflow.py:5378` — `_recovery_attempt` (four fields gated on the allowance, lines 5576 to 5586)
-- `factory/workgraph/workflow.py:2342` — `_reap_finished` (turns the bounded `RuntimeError` into KILLED with its reason)
-- `factory/workgraph/models.py:498` — `AttemptContext` (`codex_owner` and `owner_admission` already exist, defaulted)
+- `factory/workgraph/workflow.py:665` — `EpicInput` (`codex_owner` is never set by `build start`, the roadmap or the legacy CLI)
+- `factory/workgraph/workflow.py:1028` — `__init__` (`self._codex_owner` starts `None`)
+- `factory/workgraph/workflow.py:1232` — `run` (the allowance tokens and `resolve_allowance_owner` call, lines 1309 to 1326)
+- `factory/workgraph/workflow.py:1850` — `_resolve` (fills the persona snapshot, rung personas included)
+- `factory/workgraph/workflow.py:2127` — `_is_subscription_node` (route only; a Claude subscription persona answers True)
+- `factory/workgraph/workflow.py:2464` — `_run_node` (admission at line 2572; the `AttemptContext` withholds the owner without an allowance at line 2752, while `owner_admission` at line 2754 does not)
+- `factory/workgraph/workflow.py:3291` — `_acquire_codex_owner` (returns no admission when the epic has no owner, line 3300)
+- `factory/workgraph/workflow.py:3355` — `_close_codex_owner_bracket` (`bounded` is keyed on the allowance, line 3363)
+- `factory/workgraph/workflow.py:5593` — `_recovery_attempt` (four fields gated on the allowance, lines 5794 to 5804)
+- `factory/workgraph/workflow.py:2363` — `_reap_finished` (turns the bounded `RuntimeError` into KILLED with its reason)
+- `factory/workgraph/models.py:501` — `AttemptContext` (`codex_owner` and `owner_admission` already exist, defaulted)
 - `factory/workgraph/models.py:312` — `ResolvedPersona` (carries `agent`, `route` and `launch_allowance`)
 - `factory/supervision/worker_readiness.py:258` — `_check_builder` (no owner admission on a subscription route reads `unavailable`)
 - `factory/supervision/worker_readiness.py:436` — `builder_readiness_refusal` (refuses on `unavailable`)
 - `factory/supervision/worker_readiness.py:72` — `set_builder_owner_provider` (never called; out of scope)
-- `factory/config.py:331` — `_build_persona` (an allowance is accepted only on a Codex/subscription builder, line 454)
-- `factory/mergequeue/models.py:298` — `TargetRepoProfile` (`repo` at line 309 and `visibility` at line 311; it carries no organization-ownership field)
-- `factory/mergequeue/models.py:323` — `from_readiness` (builds the profile from the forge's reading)
+- `factory/config.py:376` — `_build_persona` (an allowance is accepted only on a Codex/subscription builder, line 499)
+- `factory/mergequeue/models.py:319` — `TargetRepoProfile` (`repo` at line 330 and `visibility` at line 332; it carries no organization-ownership field)
+- `factory/mergequeue/models.py:344` — `from_readiness` (builds the profile from the forge's reading)
 - `factory/mergequeue/forge.py:48` — `RepositoryDescription` (`is_in_organization`: observed, `None` when unavailable, "never inferred from a slug")
 - `factory/mergequeue/governance.py:33` — `account_execution_finding` (D-057's cell: the wording and shape to mirror for the refusal)
 - `APPROVED_TARGET` (`factory/mergequeue/governance.py:10`) and `APPROVED_VISIBILITY` (`factory/mergequeue/governance.py:12`): D-057's constants, which stay PaperPelican's.
 - `factory/mergequeue/governance.py:81` — `observation_from_reading` (reads `is_in_organization` with `getattr`)
-- `factory/workgraph/workflow.py:1757` — `_onboard_target` (the profile `run` already holds at epic start)
+- `factory/workgraph/workflow.py:1778` — `_onboard_target` (the profile `run` already holds at epic start)
 - `tests/test_interpreter.py:890` — `ScriptedWorld` (its default `onboard_profile` is a public fixture repository)
 - `tests/test_190_us3_governance.py:48` — `test_d057_appends_after_d056_and_keeps_the_private_cell_closed` (D-057's cell stays closed; passes unedited)
-- `tests/test_interpreter.py:1312` — `activities` (`ScriptedWorld`'s shared activity set)
-- `tests/test_interpreter.py:2043` — `run_epic`
+- `tests/test_interpreter.py:1313` — `activities` (`ScriptedWorld`'s shared activity set)
+- `tests/test_interpreter.py:2045` — `run_epic`
 - `tests/test_239_recorded_persona_snapshot.py:28` — `registry_file` (debugger and closer are Codex/subscription with no allowance)
 - `tests/test_239_recorded_persona_snapshot.py:47` — `RecordedWorld`
 - `tests/test_239_recorded_persona_snapshot.py:300` — `test_recorded_subscription_launch_uses_exact_owned_credential_and_finite_allowance` (the end-to-end harness to clone; it admits then releases a fresh owner at lines 324 and 325)
@@ -108,9 +108,9 @@ at your assignment base.
 
 **US5: the wait.**
 
-- `factory/workgraph/workflow.py:3270` — `_acquire_codex_owner` (the one-second `workflow.sleep` is at line 3311)
-- `factory/workgraph/workflow.py:4890` — `_poll_landing` (the `wait_condition(lambda: self._kill_requested, timeout=...)` pattern to copy)
-- `_ISSUE_KEY_RETRIES` (`factory/workgraph/workflow.py:426`): the admission activity's retry policy, unchanged.
+- `factory/workgraph/workflow.py:3291` — `_acquire_codex_owner` (the one-second `workflow.sleep` is at line 3332)
+- `factory/workgraph/workflow.py:5028` — `_poll_landing` (the `wait_condition(lambda: self._kill_requested, timeout=...)` pattern to copy)
+- `_ISSUE_KEY_RETRIES` (`factory/workgraph/workflow.py:427`): the admission activity's retry policy, unchanged.
 - `factory/workgraph/codex_credential.py:837` — `CredentialBusy` (`retry_after_s` 1.0, unchanged)
 - `factory/workgraph/codex_credential.py:970` — `admit_codex_owner` (turns `CredentialOwnerBusy` into a BUSY answer)
 - `tests/test_180_us1_stop_before_attempt.py:114` — `OwnerScriptedWorld` (the harness: real admission and release, observed)
