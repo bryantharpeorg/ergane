@@ -828,6 +828,9 @@ class NodeStatus:
     awaiting_operator: bool = False
     #: 258-US2: the last queue reading, absent before enqueue or observation.
     queue_state: str | None = None
+    #: Launches and charged ladder attempts can diverge after an operator answer.
+    launch_ordinal: int = 0
+    ladder_ordinal: int = 0
 
 
 @dataclass(frozen=True)
@@ -1162,6 +1165,8 @@ class EpicWorkflow:
                 node_id: NodeStatus(
                     state=record.state,
                     attempt=record.attempt,
+                    launch_ordinal=record.launch_ordinal,
+                    ladder_ordinal=record.ladder_ordinal,
                     branch=record.branch,
                     verified=record.verified,
                     landing_state=record.landing.state
@@ -2664,14 +2669,6 @@ class EpicWorkflow:
                     else None
                 ),
             )
-            # 008-US2: the operator answer is consumed by this one attempt's
-            # prompt, then cleared so a *second* question on the same node
-            # starts from a clean prompt — the answer is the operator's reply
-            # to the *previous* question, not a standing instruction. The
-            # expiry path never sets it, so an expired question's retry gets no
-            # answer section (the operator never engaged, FR-004).
-            record.operator_answer = None
-
             lease = await workflow.execute_activity(
                 issue_attempt_key,
                 IssueKeyInput(
@@ -2738,6 +2735,10 @@ class EpicWorkflow:
                             model_alias=routing.model_alias,
                             reasoning_effort=routing.reasoning_effort,
                             launch_allowance=routing.launch_allowance,
+                            resumes_question=(
+                                record.operator_answer.question_id or None
+                                if record.operator_answer is not None else None
+                            ),
                             session_id=str(workflow.uuid4()),
                             timeout_s=timeout_s,
                             context_window=context_window,
@@ -2757,6 +2758,13 @@ class EpicWorkflow:
                             ),
                         ),
                     )
+                    # Prompt assembly does not consume the exchange. A failed
+                    # launch must carry it again, with the same question id.
+                    # Only a started agent consumes it, before another question
+                    # can park this node with a new exchange.
+                    if (adapter_result is not None
+                        and adapter_result.termination != Termination.PRE_AGENT_FAILURE):
+                        record.operator_answer = None
                 finally:
                     await self._close_codex_owner_bracket(
                         node.id,
@@ -2926,6 +2934,7 @@ class EpicWorkflow:
                             record.operator_answer = OperatorAnswer(
                                 question_text=marker.text,
                                 answer_text=answered.answer_text,
+                                question_id=question.id,
                             )
                         # An answer or an expiry un-parks the node: an answer
                         # re-dispatches with the exchange in the prompt, an expiry
