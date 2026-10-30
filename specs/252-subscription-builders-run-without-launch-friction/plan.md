@@ -681,17 +681,16 @@ stories:
     - tests/test_252_us1_answered_resume_is_not_charged.py
     - specs/252-subscription-builders-run-without-launch-friction/artifacts/us1-evidence.md
     no_write_reason: ""
-    shared_writes:
-    - path: factory/workgraph/workflow.py
-      other_spec: 252-subscription-builders-run-without-launch-friction
-      other_story: US2
-      disposition: merge_order
-      reason: US2 edits _run_node's AttemptContext call and the owner bracket in the same module, and is declared depends_on_merged on US1.
-    - path: factory/workgraph/builder_allowance.py
-      other_spec: 252-subscription-builders-run-without-launch-friction
-      other_story: US4
-      disposition: concurrent
-      reason: The Operator runs US1 and US4 together; US1 edits only _state and reserve_launch, and US4 only resolve_owner, validate_owner_binding and new functions above them.
+    # Retired 2026-10-30 (Operator): a merge_order entry with US2 on
+    # factory/workgraph/workflow.py, and a concurrent entry with US4 on
+    # factory/workgraph/builder_allowance.py. US1 landed at bb7343bf (#900) and
+    # US4 at 297905b6 (#901), so the order and the concurrency they governed have
+    # both happened. A delta re-dispatch of US2 and US5 carries US1 and US4 in
+    # satisfied_stories, with no node and no edge, and build start's contention
+    # check does not consult satisfied_stories, so it refused the dispatch.
+    # Finding:
+    # spec/refinement-contention-check-ignores-satisfied-stories-so-a-delta-redispatch-is-refused.
+    shared_writes: []
     open_questions: []
   US4:
     tests:
@@ -741,12 +740,10 @@ stories:
     - tests/test_252_us4_worker_owner_handback.py
     - specs/252-subscription-builders-run-without-launch-friction/artifacts/us4-evidence.md
     no_write_reason: ""
-    shared_writes:
-    - path: factory/workgraph/builder_allowance.py
-      other_spec: 252-subscription-builders-run-without-launch-friction
-      other_story: US1
-      disposition: concurrent
-      reason: The Operator runs US4 and US1 together; US4 edits only resolve_owner, validate_owner_binding and new functions above them, and US1 only _state and reserve_launch.
+    # Retired 2026-10-30 (Operator): a concurrent entry with US1 on
+    # factory/workgraph/builder_allowance.py. Both landed (US1 bb7343bf, US4
+    # 297905b6); see US1's note above.
+    shared_writes: []
     open_questions: []
   US2:
     tests:
