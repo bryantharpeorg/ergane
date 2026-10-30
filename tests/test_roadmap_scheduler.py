@@ -708,6 +708,7 @@ async def run_roadmap(
     extra_workflows: list = (),
     interceptors: list[Interceptor] | None = None,
     worker_revision: str | None = HARNESS_REVISION,
+    activity_overrides: dict[str, Callable] | None = None,
 ) -> AsyncIterator[Any]:
     """Start the roadmap and hold the worker open while the test steers it.
 
@@ -748,6 +749,7 @@ async def run_roadmap(
         preflight_spec,
         read_loop_config,
         tree_revision_activity,
+        worker_revision_activity,
     )
     from factory.roadmap.workflow import (
         read_corpus_activity,
@@ -766,11 +768,17 @@ async def run_roadmap(
         read_spec_text_activity,
         read_loop_config,
         tree_revision_activity,
+        worker_revision_activity,
         record_roadmap_failure,
         reset_roadmap_failures,
         send_roadmap_notice,
         send_escalation,
     ]
+    if activity_overrides:
+        activities = [
+            activity_overrides.get(activity._Definition.must_from_callable(fn).name, fn)
+            for fn in activities
+        ]
     interceptors = (
         [_RecordingInterceptor(child_starts)] if child_starts is not None else list(interceptors or [])
     )

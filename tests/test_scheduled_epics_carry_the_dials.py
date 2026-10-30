@@ -110,6 +110,7 @@ def _worker(
         preflight_spec,
         read_loop_config,
         tree_revision_activity,
+        worker_revision_activity,
     )
     from factory.roadmap.workflow import read_corpus_activity, read_spec_text_activity
 
@@ -131,6 +132,7 @@ def _worker(
             # 156-US2: the tree-revision read, served so the skew check's
             # activity call lands (the shared world's seam answers aligned).
             tree_revision_activity,
+            worker_revision_activity,
             record_roadmap_failure,
             reset_roadmap_failures,
             send_roadmap_notice,

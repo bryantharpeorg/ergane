@@ -148,6 +148,7 @@ def _worker_with_first_corpus_read_held(
         preflight_spec,
         read_loop_config,
         tree_revision_activity,
+        worker_revision_activity,
     )
     from factory.roadmap.workflow import read_corpus_activity, read_spec_text_activity
     from tests.test_roadmap_scheduler import (
@@ -171,6 +172,7 @@ def _worker_with_first_corpus_read_held(
             read_loop_config,
             read_spec_text_activity,
             tree_revision_activity,
+            worker_revision_activity,
             record_roadmap_failure,
             reset_roadmap_failures,
             send_roadmap_notice,

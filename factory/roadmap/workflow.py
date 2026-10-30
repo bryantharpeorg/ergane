@@ -106,6 +106,7 @@ with workflow.unsafe.imports_passed_through():
         preflight_spec,
         read_loop_config,
         tree_revision_activity,
+        worker_revision_activity,
     )
     from factory.activities.verify_activities import (
         DEFAULT_VERIFICATION_DB_PATH,
@@ -1432,7 +1433,8 @@ class RoadmapWorkflow:
         # the tree-revision activity's answer, both worker-side strings; the
         # activity was registered at worker boot, so the refusal sits entirely
         # in code the worker already has loaded and can never depend on the
-        # code that moved (FR-005).
+        # code that moved (FR-005). 268 records the stamp at each check so a
+        # replay compares the original serving worker's revision.
         #
         # The check runs after the clone/derive/preflight/onboarding gates and
         # before the child start: the park is a dispatch refusal (check
@@ -1453,7 +1455,16 @@ class RoadmapWorkflow:
             # tick (trap 5).
             self._park(spec_dir, "dispatch", self._roadmap_failure_message(exc))
             return
-        refusal = _skew_park_detail(request.worker_revision, tree_revision)
+        worker_revision = request.worker_revision
+        if workflow.patched("roadmap-worker-revision-recorded"):
+            try:
+                worker_revision = await workflow.execute_local_activity(
+                    worker_revision_activity, request.worker_revision, **_FAST
+                )
+            except FailureError as exc:
+                self._park(spec_dir, "dispatch", self._roadmap_failure_message(exc))
+                return
+        refusal = _skew_park_detail(worker_revision, tree_revision)
         if refusal is not None:
             self._park(spec_dir, "dispatch", refusal)
             return
