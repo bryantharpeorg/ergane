@@ -149,3 +149,21 @@ Process exit code: `0`. Selected output:
 0.01s teardown tests/test_worker_versioning.py::TestEngagedTheWorkerRegistersItsRevision::test_the_booted_worker_registers_and_can_be_read_back
 ============================== 1 passed in 2.26s ===============================
 ```
+
+## Final unchanged handoff gate
+
+Repeated the same declared command after recording the isolated result, with
+no implementation or test changes. Tested revision: `f70b9a4`.
+Process exit code: `0`. Complete output:
+
+```text
+parallel gate records: .cache/parallel-4502a952c753434d9d177ec49d962e0a
+{"status": "PASS", "errors": []}
+```
+
+The previously timed-out registration case passed in this full gate as well.
+Its raw call outcome:
+
+```text
+{'duration_ms': 1516.1385196261108, 'event': 'phase', 'mono_ns': 2695610727784767, 'nodeid': 'tests/test_worker_versioning.py::TestEngagedTheWorkerRegistersItsRevision::test_the_booted_worker_registers_and_can_be_read_back', 'outcome': 'passed', 'phase': 'call'}
+```
