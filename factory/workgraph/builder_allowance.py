@@ -190,7 +190,13 @@ def resolve_owner(root: Path, request: AllowanceOwnerRequest) -> CodexOwnerDecla
     policy = read_allowance(root, request.policy_digests[0])["policy"]
     if not request.target_repo or str(Path(request.target_repo).resolve()) != policy["target_repo"]:
         raise AllowanceRefused("launch allowance target differs from dispatch")
-    owner = Path(policy["owner_directory"])
+    return _resolve_declared_owner(Path(policy["owner_directory"]), policy["owner_id"], policy["host_id"])
+
+
+def _resolve_declared_owner(
+    owner: Path, owner_id: str, host_id: str, *, allow_missing_manifest: bool = False,
+) -> CodexOwnerDeclaration:
+    """Read the worker declaration and its owner manifest without admitting it."""
     source_value = os.environ.get("ERGANE_CODEX_BOOTSTRAP_SOURCE", "")
     if os.environ.get("ERGANE_CODEX_OWNER_PATH") != str(owner) or not source_value:
         raise AllowanceRefused("bounded dispatch requires the declared dedicated owner and source")
@@ -198,19 +204,26 @@ def resolve_owner(root: Path, request: AllowanceOwnerRequest) -> CodexOwnerDecla
     if not source.is_absolute() or str(source.resolve()) != str(source):
         raise AllowanceRefused("dedicated source must be an absolute canonical path")
     for directory in (owner, owner.parent, owner.parent.parent):
+        if allow_missing_manifest and not directory.exists() and not directory.is_symlink():
+            continue
         _private(directory, directory=True)
-    manifest = _read(owner / "owner-manifest.json")
+    manifest_path = owner / "owner-manifest.json"
+    if allow_missing_manifest and not manifest_path.exists() and not manifest_path.is_symlink():
+        return CodexOwnerDeclaration(owner_id=owner_id, source_path=str(source),
+            host_id=host_id, operator_state_root=str(owner.parent.parent),
+            operator_uid=os.getuid(), generation=1)
+    manifest = _read(manifest_path)
     root_stat = owner.parent.parent.stat()
-    if (owner.name != policy["owner_id"] or owner.parent.name != policy["host_id"]
-        or manifest.get("owner_id") != policy["owner_id"]
-        or manifest.get("host_id") != policy["host_id"]
+    if (owner.name != owner_id or owner.parent.name != host_id
+        or manifest.get("owner_id") != owner_id
+        or manifest.get("host_id") != host_id
         or manifest.get("source_identity") != hashlib.sha256(str(source).encode()).hexdigest()
         or manifest.get("root_device") != root_stat.st_dev
         or manifest.get("root_inode") != root_stat.st_ino
         or type(manifest.get("generation")) is not int or manifest["generation"] < 1):
         raise AllowanceRefused("dedicated owner declaration changed or is incomplete")
-    return CodexOwnerDeclaration(owner_id=policy["owner_id"], source_path=str(source),
-        host_id=policy["host_id"], operator_state_root=str(owner.parent.parent),
+    return CodexOwnerDeclaration(owner_id=owner_id, source_path=str(source),
+        host_id=host_id, operator_state_root=str(owner.parent.parent),
         operator_uid=os.getuid(), generation=manifest["generation"])
 
 
@@ -225,11 +238,46 @@ async def resolve_allowance_owner(request: AllowanceOwnerRequest) -> CodexOwnerD
                                type="GRAPH_INVALID", non_retryable=True) from error
 
 
-def validate_owner_binding(root: Path, context) -> None:
+def resolve_worker_owner(*, launch: bool = False) -> CodexOwnerDeclaration | None:
+    """Resolve the worker's dedicated owner; only dispatch permits a new root."""
+    owner_value = os.environ.get("ERGANE_CODEX_OWNER_PATH", "")
+    source_value = os.environ.get("ERGANE_CODEX_BOOTSTRAP_SOURCE", "")
+    if not owner_value and not source_value:
+        return None
+    if not (owner_value and source_value):
+        raise AllowanceRefused(
+            "worker Codex owner requires both ERGANE_CODEX_OWNER_PATH and ERGANE_CODEX_BOOTSTRAP_SOURCE")
+    owner = Path(owner_value)
+    if not owner.is_absolute() or str(owner.resolve()) != str(owner):
+        raise AllowanceRefused("dedicated owner must be an absolute canonical path")
+    return _resolve_declared_owner(owner, owner.name, owner.parent.name,
+                                   allow_missing_manifest=not launch)
+
+
+@activity.defn(name="resolve_worker_codex_owner")
+async def resolve_worker_codex_owner(request: AllowanceOwnerRequest) -> CodexOwnerDeclaration | None:
+    """Report the worker declaration without reading an allowance or writing state."""
+    try:
+        if request.policy_digests:
+            raise AllowanceRefused("worker owner resolution requires empty policy_digests")
+        return resolve_worker_owner()
+    except (OSError, ValueError, TypeError, RecursionError) as error:
+        raise ApplicationError("worker Codex owner resolution refused",
+                               type="GRAPH_INVALID", non_retryable=True) from error
+
+
+def validate_owner_binding(root: Path, context) -> CodexOwnerDeclaration | None:
     """Compare this delivery's exact lease to the current host, not any holder."""
-    if context.launch_allowance is None:
-        return
-    declaration = resolve_owner(root, AllowanceOwnerRequest((context.launch_allowance,), context.target_repo))
+    if context.launch_allowance is not None:
+        declaration = resolve_owner(root, AllowanceOwnerRequest((context.launch_allowance,), context.target_repo))
+    elif context.codex_owner is not None:
+        if context.agent != "codex" or context.route != "subscription":
+            raise AllowanceRefused("worker owner requires Codex/subscription")
+        declaration = resolve_worker_owner(launch=True)
+        if declaration is None:
+            raise AllowanceRefused("worker no longer declares the Codex credential owner")
+    else:
+        return None
     admission = context.codex_owner
     owner = Path(declaration.operator_state_root) / declaration.host_id / declaration.owner_id
     if (admission is None or admission.lease is None or admission.busy is not None
@@ -237,6 +285,7 @@ def validate_owner_binding(root: Path, context) -> None:
         or admission.operator_uid != declaration.operator_uid
         or _read(owner / "active-lease.json") != asdict(admission.lease)):
         raise AllowanceRefused("bounded launch does not own the active credential lease")
+    return declaration
 
 
 def reserve_launch(root: Path, context) -> int | None:

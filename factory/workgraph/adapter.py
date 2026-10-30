@@ -1338,7 +1338,7 @@ class SharedAttemptPolicy:
         # predates the field is answered from the legacy `agent` sentinel by
         # `effective_route`.
         bounded_credentials = None
-        if context.launch_allowance is not None:
+        if context.launch_allowance is not None or context.codex_owner is not None:
             from factory.workgraph.builder_allowance import validate_owner_binding
             try:
                 validate_owner_binding(Path(factory_root), context)
