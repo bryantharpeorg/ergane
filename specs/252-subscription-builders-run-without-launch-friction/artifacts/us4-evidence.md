@@ -44,3 +44,25 @@ has_diff: yes
 patch_bytes: 24940
 limit_bytes: 98304
 ```
+
+The first full gate was cancelled after existing boundary tests exposed a
+missing-field compatibility regression in the activity guard. A direct rerun
+of `test_legacy_attempt_keeps_today_adapter_behavior` reproduced:
+
+```text
+factory/activities/agent_activities.py:615: in run_agent_attempt
+    or context.codex_owner is not None):
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'codex_owner'
+============================== 1 failed in 0.12s ===============================
+```
+
+The guard now uses `getattr`, as its existing allowance guard does. Passing
+run on that correction, including the original development set and all four
+affected boundary files, unedited:
+
+```text
+$ uv run pytest -q tests/test_252_us4_worker_owner_handback.py tests/test_builder_launch_allowance.py tests/test_builder_credential_lifecycle.py tests/test_155_us3_codex_subscription.py tests/test_temporal_payload_shape.py tests/test_195_us4_builder_boundary.py tests/test_195_us7_activity_execution.py tests/test_195_us8_executable_identity.py tests/test_195_us9_deployment_identity.py
+============================= 305 passed in 6.55s ==============================
+```
+
+Full correction output: `/tmp/us4-compatibility.log`.
