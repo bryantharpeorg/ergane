@@ -66,3 +66,15 @@ $ uv run pytest -q tests/test_252_us4_worker_owner_handback.py tests/test_builde
 ```
 
 Full correction output: `/tmp/us4-compatibility.log`.
+
+Complete unchanged declared gate, on code checkpoint `55d428e`:
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-2752799b0681445abd8688d4b74929e2
+{"status": "PASS", "errors": []}
+```
+
+Full handoff output: `/tmp/us4-handoff-final.log`; raw partition records remain
+under the ignored `.cache` directory named above. Only this result was appended
+after the complete gate; production and test code remain at that checkpoint.
