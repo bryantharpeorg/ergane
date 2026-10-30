@@ -280,7 +280,9 @@ with workflow.unsafe.imports_passed_through():
         validate_packet_policy,
     )
     from factory.workgraph.adapter import home_path
-    from factory.workgraph.builder_allowance import AllowanceOwnerRequest, resolve_allowance_owner
+    from factory.workgraph.builder_allowance import (
+        AllowanceOwnerRequest, resolve_allowance_owner, resolve_worker_codex_owner,
+    )
     from factory.workgraph.codex_credential import (
         CodexOwnerDeclaration,
         CredentialOwnerAdmissionInput,
@@ -419,6 +421,12 @@ _AGENT_RETRIES = RetryPolicy(
     initial_interval=timedelta(seconds=5),
     maximum_attempts=2,
 )
+
+# D-077/D-080: required observed visibility, or None when visibility is irrelevant.
+_CODEX_OWNER_TARGETS = {
+    "bryantharpeorg/ergane": "private",
+    "bryantharpeorg/plate-solver": None,
+}
 
 #: Key issuance retries. A proxy restart is minutes, not seconds, and the only
 #: thing this policy backs is `issue_attempt_key` (FR-009). `_RETRIES` stays
@@ -1055,6 +1063,8 @@ class EpicWorkflow:
         self._ladder_config: VerificationConfig | None = None
         #: 159-US2: the credential owner declaration pinned at dispatch.
         self._codex_owner: CodexOwnerDeclaration | None = None
+        self._owner_handback = False
+        self._owner_target_refusal: str | None = None
         #: US2: the one bracket each admitted node currently owes. A normal
         #: attempt closes and unregisters it; a pre-agent raise reaches the
         #: reaper while the exact lease is still open.
@@ -1329,6 +1339,35 @@ class EpicWorkflow:
                 raise ApplicationError("bounded owner differs from supplied declaration",
                                        type=GRAPH_INVALID, non_retryable=True)
             self._codex_owner = declared_owner
+        has_codex_subscription = any(
+            item.agent == "codex"
+            and effective_route(item.route, item.agent) == ROUTE_SUBSCRIPTION
+            for item in self._personas.values()
+        )
+        if has_codex_subscription and workflow.patched("codex-owner-from-worker"):
+            if not allowance_tokens and request.codex_owner is None:
+                self._codex_owner = await workflow.execute_activity(
+                    resolve_worker_codex_owner,
+                    AllowanceOwnerRequest((), graph.target_repo),
+                    **_FAST,
+                )
+            self._owner_handback = self._codex_owner is not None and request.codex_owner is None
+        if self._owner_handback:
+            problems = []
+            if profile.repo not in _CODEX_OWNER_TARGETS:
+                problems.append(f"observed target {profile.repo!r} is not approved")
+            if profile.is_in_organization is not True:
+                problems.append(
+                    "organization ownership is unavailable" if profile.is_in_organization is None
+                    else "observed target is not organization-owned"
+                )
+            required_visibility = _CODEX_OWNER_TARGETS.get(profile.repo)
+            if required_visibility is not None and profile.visibility.lower() != required_visibility:
+                problems.append(f"observed visibility {profile.visibility!r} is not {required_visibility}")
+            if problems:
+                self._owner_target_refusal = (
+                    f"Codex owner target {profile.repo!r} refused: " + "; ".join(problems)
+                )
         # US4 FR-010: a stable lookup from node id to persona name so the
         # scheduler can count in-flight subscription-routed nodes without recomputing
         # it on every dispatch decision.
@@ -2750,7 +2789,7 @@ class EpicWorkflow:
                                 f"launch:{record.launch_ordinal}"
                             ),
                             readiness_requirements=request.builder_requirements,
-                            codex_owner=owner if routing.launch_allowance is not None else None,
+                            codex_owner=owner if self._carries_codex_owner(routing) else None,
                             owner_admission=(
                                 ("owned", "admitted")
                                 if owner is not None and owner.lease is not None
@@ -3297,6 +3336,13 @@ class EpicWorkflow:
             state = NodeState.KILLED
             await self._close_out(graph, node, record, termination, state=state)
 
+    def _carries_codex_owner(self, routing: ResolvedPersona) -> bool:
+        """Preserve allowance carriage and extend handback to owned Codex builders."""
+        return routing.launch_allowance is not None or (
+            self._owner_handback and routing.agent == "codex"
+            and effective_route(routing.route, routing.agent) == ROUTE_SUBSCRIPTION
+        )
+
     async def _acquire_codex_owner(
         self,
         request: EpicInput,
@@ -3306,8 +3352,14 @@ class EpicWorkflow:
         persona: str,
     ) -> _OwnerAdmission:
         """Acquire the Codex owner at the effective rung before charging it."""
-        if self._codex_owner is None or not self._is_subscription_node(persona):
+        if (self._codex_owner is None or not self._is_subscription_node(persona)
+            or (self._owner_handback and self._personas[persona].agent != "codex")):
             return _OwnerAdmission()
+        if (self._owner_handback and self._personas[persona].launch_allowance is None
+            and self._owner_target_refusal is not None):
+            raise ApplicationError(
+                self._owner_target_refusal, type=GRAPH_INVALID, non_retryable=True,
+            )
         declaration = self._codex_owner
         owner_input = CredentialOwnerAdmissionInput(
             epic_id=graph.epic_id,
@@ -3369,7 +3421,7 @@ class EpicWorkflow:
     ) -> None:
         """Settle the one owner bracket without confusing it with key teardown."""
         routing = self._personas.get(bracket._record.persona)
-        bounded = routing is not None and routing.launch_allowance is not None
+        bounded = routing is not None and self._carries_codex_owner(routing)
         if adapter_result is not None and adapter_result.owner_retained:
             bracket.retain()
             if bounded:
@@ -5803,12 +5855,12 @@ class EpicWorkflow:
                         invocation_id=(
                             f"{workflow.info().run_id}:{node.id}:{persona}:"
                             f"launch:{record.launch_ordinal}"
-                        ) if routing.launch_allowance is not None else "",
+                        ) if self._carries_codex_owner(routing) else "",
                         readiness_requirements=(request.builder_requirements
-                                                if routing.launch_allowance is not None else None),
-                        codex_owner=owner if routing.launch_allowance is not None else None,
+                                                if self._carries_codex_owner(routing) else None),
+                        codex_owner=owner if self._carries_codex_owner(routing) else None,
                         owner_admission=(
-                            ("owned", "admitted") if routing.launch_allowance is not None
+                            ("owned", "admitted") if self._carries_codex_owner(routing)
                             and owner is not None and owner.lease is not None else None
                         ),
                     ),

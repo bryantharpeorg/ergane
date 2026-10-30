@@ -1105,6 +1105,7 @@ class ScriptedWorld:
             passed=True,
         )
         self.onboard_requests: list[ValidateTargetRepoInput] = []
+        self.worker_owner_requests: list[Any] = []
 
         #: PR number assigned per node by `open_landing_pr`, so `enqueue_landing`
         #: and `poll_landing` know which node a PR belongs to (the workflow's PR
@@ -1339,6 +1340,12 @@ class ScriptedWorld:
                     )
                 )
             return resolved
+
+        @activity.defn(name="resolve_worker_codex_owner")
+        async def resolve_worker_codex_owner(request):
+            script._log("resolve_worker_codex_owner")
+            script.worker_owner_requests.append(request)
+            return None
 
         @activity.defn(name="resolve_persona")
         async def resolve_persona(request: ResolvePersonaInput) -> ResolvedPersona:
@@ -1924,6 +1931,7 @@ class ScriptedWorld:
         return [
             resolve_graph,
             resolve_persona,
+            resolve_worker_codex_owner,
             load_prompt_sources,
             resolve_standards,
             snapshot_criteria,

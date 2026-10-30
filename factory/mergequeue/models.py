@@ -339,6 +339,7 @@ class TargetRepoProfile:
     #: account-backed private non-landing cell. False preserves every older
     #: payload's meaning.
     account_execution_allowed: bool = False
+    is_in_organization: bool | None = None
 
     @classmethod
     def from_readiness(
@@ -363,6 +364,7 @@ class TargetRepoProfile:
             repo=repo,
             default_branch=reading.default_branch,
             visibility=reading.visibility,
+            is_in_organization=getattr(reading, "is_in_organization", None),
             queue_enabled=policy.gates_on_named_checks,
             required_checks=tuple(policy.required_checks),
             declared_gates=declared_gates,
