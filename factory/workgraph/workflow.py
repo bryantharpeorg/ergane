@@ -431,6 +431,8 @@ _ISSUE_KEY_RETRIES = RetryPolicy(
     backoff_coefficient=2.0,
 )
 
+OWNER_BUSY_WAIT_CAP_S = 60.0
+
 #: Onboarding checks that describe how an epic would LAND, and therefore say
 #: nothing about an epic dispatched with --halt-after-pass. Every one of them
 #: needs a forge the factory can read; the rest of onboarding judges the local
@@ -3321,6 +3323,7 @@ class EpicWorkflow:
             operator_state_root=declaration.operator_state_root,
             operator_uid=declaration.operator_uid,
         )
+        busy = 0
         while True:
             if self._kill_requested:
                 return _OwnerAdmission(killed_before_attempt=True)
@@ -3338,7 +3341,20 @@ class EpicWorkflow:
                         non_retryable=True,
                     )
                 return _OwnerAdmission(result=result)
-            await workflow.sleep(timedelta(seconds=result.busy.retry_after_s))
+            if workflow.patched("codex-owner-busy-backoff"):
+                try:
+                    await workflow.wait_condition(
+                        lambda: self._kill_requested,
+                        timeout=timedelta(seconds=min(
+                            result.busy.retry_after_s * 2 ** busy,
+                            OWNER_BUSY_WAIT_CAP_S,
+                        )),
+                    )
+                except asyncio.TimeoutError:
+                    pass
+            else:
+                await workflow.sleep(timedelta(seconds=result.busy.retry_after_s))
+            busy += 1
 
     async def _release_codex_owner(
         self, result: CredentialOwnerAdmissionResult | None
