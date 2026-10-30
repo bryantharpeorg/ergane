@@ -58,3 +58,25 @@ tests/test_268_us2_roadmap_status_degrades.py::test_wedged_rpc_output_is_byte_id
 tests/test_268_us2_roadmap_status_degrades.py::test_wedged_rpc_output_is_byte_identical_without_describing_located_run[True] PASSED [  2%]
 ============================= 893 passed in 11.50s =============================
 ```
+
+## Declared handoff gate: blocked by guard expectations
+
+Command: `uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600`
+
+Process exit code: `1`. Complete gate output:
+
+```text
+parallel gate records: .cache/parallel-2d01ac64a5454fa59fb15a7897a380df
+{"status": "FAIL", "errors": ["worker 0: failed: ['exit-1', 'call-failed:tests/test_ergane_status.py::test_the_guard_sweep_discovers_every_cli_module_that_awaits_temporal', 'call-failed:tests/test_ergane_status.py::test_no_temporal_call_site_catches_the_transport_failure_alone']"]}
+```
+
+Both failures pin the old roadmap query guard in `tests/test_ergane_status.py`,
+which is outside US2's declared Writes. Its guard inventory still expects
+only `RPCError`, and its transport-only count still expects this command
+to be the one remaining query without `QUERY_REFUSED`. The implementation
+requires the new refusal arm and the describe-only `Exception` fallback.
+The full gate reported no other failures. Those tests were not edited.
+
+An operator question requesting only the two expectation updates was sent
+through the attempt archive; its four-minute response window elapsed
+without an answer. Return is blocked on that scope decision.
