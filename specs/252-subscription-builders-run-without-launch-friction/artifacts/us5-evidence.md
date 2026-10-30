@@ -64,3 +64,12 @@ forced-off: timers=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]; events=11
 tests/test_252_us5_owner_busy_backoff.py::test_kill_cancels_a_long_owner_wait_before_any_attempt kill: 32-second owner timer cancelled after kill_epic; 6 admissions before signal, none after; no key or attempt; KILLED at attempt 0
 ============================= 40 passed in 44.28s ==============================
 ```
+
+The exact output preflight passed before the complete declared gate
+(`patch_bytes: 16822`, `limit_bytes: 98304`). Unchanged handoff gate:
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-bfc8955b8284444299c34062b166fffb
+{"status": "PASS", "errors": []}
+```
