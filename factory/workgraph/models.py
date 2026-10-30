@@ -403,12 +403,12 @@ class NodeRecord:
     #: from the spec path or the worktree's moving HEAD.
     spec_revision: str = ""
     #: 008-US2: the operator answer that un-parked this node, set the moment an
-    #: answer arrives and cleared the moment the next attempt consumes it. `None`
+    #: answer arrives and cleared only after a launch carrying it starts an agent. `None`
     #: whenever the node was never parked, or was parked and expired (the
     #: operator never engaged, so there is no answer to carry — the question
     #: re-enters the ladder as a FAIL, FR-004, and the next prompt gets no answer
-    #: section). Transient across one attempt: read once into the prompt, then
-    #: reset to `None` so a *second* question on the same node starts clean.
+    #: section). Pre-start failures keep the exchange for their retries; a
+    #: started agent consumes it so a second question starts clean.
     operator_answer: "OperatorAnswer | None" = None
     #: 008-US2: the question id this node is parked on while WAITING_OPERATOR,
     #: stashed at park time so the scheduler can route the buffered answer (or
@@ -553,6 +553,8 @@ class AttemptContext:
     launch_allowance: str | None = None
     #: Redacted workflow admission; bounded launches compare its exact lease.
     codex_owner: CredentialOwnerAdmissionResult | None = None
+    #: Answered question carried by this launch, including its pre-start retries.
+    resumes_question: str | None = None
 
 
 @dataclass(frozen=True)

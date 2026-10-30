@@ -157,6 +157,7 @@ class OperatorAnswer:
 
     question_text: str
     answer_text: str
+    question_id: str = ""
 
 
 # --- the fixed sections -------------------------------------------------------

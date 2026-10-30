@@ -103,7 +103,7 @@ def _policy(policy: dict) -> None:
 
 
 def _state(value: dict, token: str) -> None:
-    if set(value) != {"policy", "launches"}:
+    if set(value) not in ({"policy", "launches"}, {"policy", "launches", "resumes"}):
         raise AllowanceRefused("invalid allowance state fields")
     _policy(value["policy"])
     if _digest(value["policy"]) != token:
@@ -122,6 +122,24 @@ def _state(value: dict, token: str) -> None:
         if identity in identities:
             raise AllowanceRefused("duplicate allowance reservation")
         identities.add(identity)
+    resumes = value.get("resumes", [])
+    if not isinstance(resumes, list):
+        raise AllowanceRefused("invalid allowance resumes")
+    questions: dict[str, int] = {}
+    for row in resumes:
+        if (not isinstance(row, dict)
+            or set(row) != {"question_id", "invocation_id", "session_id", "reserved_at"}
+            or any(not isinstance(item, str) or not item or len(item) > 2048
+                   for item in row.values())):
+            raise AllowanceRefused("invalid allowance resume identity")
+        identity = (row["invocation_id"], row["session_id"])
+        if identity in identities:
+            raise AllowanceRefused("duplicate allowance reservation")
+        identities.add(identity)
+        question = row["question_id"]
+        questions[question] = questions.get(question, 0) + 1
+        if questions[question] > value["policy"]["limit"]:
+            raise AllowanceRefused("invalid allowance resume count")
 
 
 def _write(path: Path, value: dict) -> None:
@@ -270,9 +288,22 @@ def reserve_launch(root: Path, context) -> int | None:
                 or lease.get("host_id") != policy["host_id"] or not lease.get("lease_id")):
                 raise AllowanceRefused("launch allowance requires active dedicated-owner admission")
             rows = value["launches"]
+            resumes = value.get("resumes", [])
             if any((row["invocation_id"], row["session_id"]) ==
-                   (context.invocation_id, context.session_id) for row in rows):
+                   (context.invocation_id, context.session_id) for row in rows + resumes):
                 raise AllowanceRefused("launch allowance identity already reserved")
+            if context.resumes_question is not None:
+                question = context.resumes_question
+                if not isinstance(question, str) or not question or len(question) > 2048:
+                    raise AllowanceRefused("launch allowance requires exact answered-question identity")
+                if sum(row["question_id"] == question for row in resumes) >= policy["limit"]:
+                    raise AllowanceRefused("launch allowance resume limit exhausted")
+                resumes.append({"question_id": question, "invocation_id": context.invocation_id,
+                                "session_id": context.session_id,
+                                "reserved_at": datetime.now(timezone.utc).isoformat()})
+                value["resumes"] = resumes
+                _write(path, value)
+                return 0
             if len(rows) >= policy["limit"]:
                 raise AllowanceRefused("launch allowance exhausted; further builder launch refused")
             slot = len(rows) + 1

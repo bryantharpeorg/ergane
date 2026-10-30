@@ -568,9 +568,12 @@ def render_status(
         external_token = (
             f"  external completion: {provenance}" if provenance else ""
         )
+        launch = node.get("launch_ordinal", node["attempt"])
+        ladder = node.get("ladder_ordinal", launch)
+        ladder_token = f"  ladder {ladder}" if ladder != launch else ""
         lines.append(
             f"{node_id.ljust(id_width)}  {str(node['state']).ljust(state_width)}  "
-            f"attempt {node['attempt']}  {node['branch']}"
+            f"attempt {node['attempt']}{ladder_token}  {node['branch']}"
             f"{_routing_token(node)}{_base_token(node, landing_head)}"
             f"{live_token}{external_token}{_reason_token(node)}"
             f"{_housekeeping_token(node)}{_forge_unavailable_token(node)}"
