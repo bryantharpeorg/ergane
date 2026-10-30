@@ -124,3 +124,28 @@ Process exit code: `0`:
 ```text
 ============================= 893 passed in 11.54s =============================
 ```
+
+## Complete gate after the approved guard update
+
+Command: `uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600`
+Process exit code: `1`. Complete output:
+
+```text
+parallel gate records: .cache/parallel-0f23e5af965c432c89fc02ba03aafcdb
+{"status": "FAIL", "errors": ["worker 1: failed: ['exit-1', 'call-failed:tests/test_worker_versioning.py::TestEngagedTheWorkerRegistersItsRevision::test_the_booted_worker_registers_and_can_be_read_back']"]}
+```
+
+The sole failure was the unedited registration test's child timing out after
+300 seconds despite already printing a report containing the expected worker
+registration. All 21 new US2 cases passed in this gate. No test or timeout was
+changed. Isolated reproduction command:
+`uv run pytest -q tests/test_worker_versioning.py::TestEngagedTheWorkerRegistersItsRevision::test_the_booted_worker_registers_and_can_be_read_back`
+
+Process exit code: `0`. Selected output:
+
+```text
+1.40s call     tests/test_worker_versioning.py::TestEngagedTheWorkerRegistersItsRevision::test_the_booted_worker_registers_and_can_be_read_back
+0.79s setup    tests/test_worker_versioning.py::TestEngagedTheWorkerRegistersItsRevision::test_the_booted_worker_registers_and_can_be_read_back
+0.01s teardown tests/test_worker_versioning.py::TestEngagedTheWorkerRegistersItsRevision::test_the_booted_worker_registers_and_can_be_read_back
+============================== 1 passed in 2.26s ===============================
+```
