@@ -431,7 +431,7 @@ _ISSUE_KEY_RETRIES = RetryPolicy(
     backoff_coefficient=2.0,
 )
 
-OWNER_BUSY_WAIT_CAP_S = 60.0
+OWNER_BUSY_WAIT_MAX_S = 60.0
 
 #: Onboarding checks that describe how an epic would LAND, and therefore say
 #: nothing about an epic dispatched with --halt-after-pass. Every one of them
@@ -3347,7 +3347,7 @@ class EpicWorkflow:
                         lambda: self._kill_requested,
                         timeout=timedelta(seconds=min(
                             result.busy.retry_after_s * 2 ** busy,
-                            OWNER_BUSY_WAIT_CAP_S,
+                            OWNER_BUSY_WAIT_MAX_S,
                         )),
                     )
                 except asyncio.TimeoutError:
