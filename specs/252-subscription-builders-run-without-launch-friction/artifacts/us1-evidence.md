@@ -104,3 +104,36 @@ uv run pytest -q tests/test_workgraph_models.py::test_the_attempt_context_carrie
 ```text
 ============================= 302 passed in 12.74s =============================
 ```
+
+## Passing unchanged handoff gate
+
+Tested implementation checkpoint: `afc21893156d74921e61c19fae84dc66cf4e5cc0`.
+Only this evidence section was added after the run.
+
+```sh
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+```
+
+Raw gate result (exit 0):
+
+```text
+parallel gate records: .cache/parallel-b047fc055672445c9be38bf6ab8328a7
+{"status": "PASS", "errors": []}
+```
+
+Audited aggregate and raw partition summaries:
+
+```text
+aggregate status: PASS
+aggregate errors: []
+outcome count: 9412
+tested head: afc21893156d74921e61c19fae84dc66cf4e5cc0
+worker-0 2768 passed, 20 skipped, 21 warnings in 786.10s (0:13:06)
+worker-1 2706 passed, 22 skipped, 14 warnings in 868.07s (0:14:28)
+worker-2 3608 passed, 2 skipped, 14 warnings in 1037.53s (0:17:17)
+worker-3 274 passed, 12 skipped in 76.11s (0:01:16)
+```
+
+All 57 US1 cases and the repaired exact-field assertion passed in this run.
+The complete raw records remain in the ignored gate directory above; the
+command output is retained in `.cache/us1/handoff-approved.log`.
