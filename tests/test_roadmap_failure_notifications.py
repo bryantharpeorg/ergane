@@ -224,6 +224,7 @@ async def run_roadmap_with_notifications(
         preflight_spec,
         read_loop_config,
         tree_revision_activity,
+        worker_revision_activity,
     )
     from factory.roadmap.workflow import (
         read_corpus_activity,
@@ -249,6 +250,7 @@ async def run_roadmap_with_notifications(
         # world's seam answers the harness revision, so the skew check is
         # aligned and these notification tests dispatch as before.
         tree_revision_activity,
+        worker_revision_activity,
         record_roadmap_failure,
         reset_roadmap_failures,
     ]
@@ -333,6 +335,7 @@ async def run_roadmap_with_sandboxed_workflow(
         preflight_spec,
         read_loop_config,
         tree_revision_activity,
+        worker_revision_activity,
     )
     from factory.roadmap.workflow import (
         read_corpus_activity,
@@ -358,6 +361,7 @@ async def run_roadmap_with_sandboxed_workflow(
         # world's seam answers the harness revision, so the skew check is
         # aligned and these notification tests dispatch as before.
         tree_revision_activity,
+        worker_revision_activity,
         record_roadmap_failure,
         reset_roadmap_failures,
     ]

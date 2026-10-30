@@ -1002,3 +1002,13 @@ async def tree_revision_activity(request: ReadLoopConfigInput) -> str | None:
     if runner is not None:
         return runner(request.target_repo)
     return _tree_revision_from_git(request.target_repo)
+
+
+@activity.defn
+async def worker_revision_activity(stamp: str | None) -> str | None:
+    """Record the workflow's serving-worker stamp in history (268-US1).
+
+    The workflow already holds the right value; this activity only makes it
+    durable for replay, so it reads nothing and echoes the argument exactly.
+    """
+    return stamp

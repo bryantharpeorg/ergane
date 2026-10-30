@@ -687,6 +687,7 @@ async def _run_roadmap(
             # 156-US2: the tree-revision read, served so the skew check's
             # activity call lands on the (aligned) scripted seam.
             roadmap_activities.tree_revision_activity,
+            roadmap_activities.worker_revision_activity,
             read_corpus_activity,
             read_spec_text_activity,
             record_roadmap_failure,

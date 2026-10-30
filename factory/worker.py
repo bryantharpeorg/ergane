@@ -220,6 +220,8 @@ ACTIVITIES = [
     # against the boot stamp (FR-005): registered at boot with the rest, so the
     # refusal can never depend on code the worker has not already imported.
     roadmap_activities.tree_revision_activity,
+    # 268-US1 — record the roadmap's serving-worker stamp for replay.
+    roadmap_activities.worker_revision_activity,
     read_corpus_activity,
     read_spec_text_activity,
 ]
