@@ -59,7 +59,7 @@ tests/test_268_us2_roadmap_status_degrades.py::test_wedged_rpc_output_is_byte_id
 ============================= 893 passed in 11.50s =============================
 ```
 
-## Declared handoff gate: blocked by guard expectations
+## Previous attempt's handoff gate: guard expectation conflict
 
 Command: `uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600`
 
@@ -79,4 +79,48 @@ The full gate reported no other failures. Those tests were not edited.
 
 An operator question requesting only the two expectation updates was sent
 through the attempt archive; its four-minute response window elapsed
-without an answer. Return is blocked on that scope decision.
+without an answer. That attempt returned blocked on the scope decision.
+
+## Operator-approved guard inventory update (2026-10-30)
+
+The Operator authorized changes limited to the three roadmap guard inventory
+locations in `tests/test_ergane_status.py`. Two required an update:
+
+- `EXPECTED_GUARDS["factory/cli/roadmap.py"]["roadmap_status_command"]`
+  now names `RPCError`, `QUERY_REFUSED`, and `Exception`. The first two guard
+  the query; `Exception` guards only the follow-up describe, whose failure
+  must produce `unknown` under FR-006. No helper was added.
+- `test_no_temporal_call_site_catches_the_transport_failure_alone` now
+  requires `transport_alone == []`, with the comment identifying 268-US2's
+  removal of the last transport-only query. This tightens SC-002.
+
+The same test's `guards_transport` list is unchanged: no new function naming
+`RPCError` or `TRANSPORT_FAILED` was added. No other line in that module changed;
+the four preserved development modules remain unedited.
+
+Before the inventory update, command: `uv run pytest -q tests/test_ergane_status.py`
+Process exit code: `1`. Selected output:
+
+```text
+E               AssertionError: factory/cli/roadmap.py:roadmap_status_command guards something other than [('RPCError',)]: got [('Exception',), ('QUERY_REFUSED',), ('RPCError',)]
+E       AssertionError: assert [] == [('factory/cl...'RPCError',))]
+FAILED tests/test_ergane_status.py::test_the_guard_sweep_discovers_every_cli_module_that_awaits_temporal
+FAILED tests/test_ergane_status.py::test_no_temporal_call_site_catches_the_transport_failure_alone
+========================= 2 failed, 43 passed in 2.16s =========================
+```
+
+After the inventory update, same command, process exit code: `0`:
+
+```text
+======================== 45 passed, 1 warning in 2.15s =========================
+```
+
+The warning is the pre-existing invalid escape sequence in
+`tests/test_ergane_status.py:161`, outside the authorized changes.
+
+Repeated the complete US2 development command above after the inventory update.
+Process exit code: `0`:
+
+```text
+============================= 893 passed in 11.54s =============================
+```
