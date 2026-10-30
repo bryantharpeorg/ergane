@@ -769,6 +769,7 @@ async def _roadmap_child_input(
         preflight_spec,
         read_loop_config,
         tree_revision_activity,
+        worker_revision_activity,
     )
     from tests.test_roadmap_scheduler import HARNESS_REVISION, _BootRevisionInterceptor
 
@@ -851,6 +852,7 @@ async def _roadmap_child_input(
         roadmap_activities.count_open_epics,
         roadmap_activities.read_loop_config,
         roadmap_activities.tree_revision_activity,
+        roadmap_activities.worker_revision_activity,
         read_corpus_activity,
         read_spec_text_activity,
         record_roadmap_failure,
