@@ -32,7 +32,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from temporalio.client import Client
+from temporalio.client import Client, WorkflowExecutionStatus
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError
 
@@ -47,6 +47,7 @@ from factory.cli.promotion import (
     add_promotion_persona_flag,
     checked_promotion_persona,
 )
+from factory.cli.status import QUERY_REFUSED
 from factory.controlplane.resolve import resolve_temporal_target
 from factory.roadmap.discovery import (
     RoadmapLocation,
@@ -440,6 +441,33 @@ async def roadmap_status_command(args: argparse.Namespace) -> int:
             f"cannot query roadmap '{Path(args.specs_root).name}': {error}",
             EXIT_TRANSPORT,
         ) from error
+    except QUERY_REFUSED as error:
+        try:
+            close_status = (await handle.describe()).status
+        except Exception:
+            close_status = None
+        close_status_name = "unknown" if close_status is None else close_status.name
+        refusal_lines = str(error).splitlines()
+        refusal = refusal_lines[0] if refusal_lines else type(error).__name__
+        if close_status == WorkflowExecutionStatus.RUNNING:
+            raise OperatorError(
+                f"roadmap run {location.workflow_id} ({close_status_name}): "
+                f"its history does not replay on this worker: '{refusal}'. "
+                "Terminate the run and let the schedule start a fresh one.",
+                EXIT_TRANSPORT,
+            ) from error
+        if args.as_json:
+            raise OperatorError(
+                f"roadmap run {location.workflow_id} (closed {close_status_name}): "
+                f"status unavailable: {refusal}",
+                EXIT_TRANSPORT,
+            ) from error
+        print(
+            _render_disposition(location)
+            + f"last run: closed {close_status_name}\n"
+            + f"status unavailable: {refusal}"
+        )
+        return EXIT_OK
 
     if args.as_json:
         # Still the query result verbatim, which is what `--json` promises and

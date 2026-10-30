@@ -1820,7 +1820,7 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         "roadmap_resume_command": set(),
         "roadmap_promote_command": set(),
         "roadmap_unpark_command": set(),
-        "roadmap_status_command": {("RPCError",)},
+        "roadmap_status_command": {("RPCError",), ("QUERY_REFUSED",), ("Exception",)},
     },
     # 083-US3: `ergane uninstall` resolves what owns dispatch before it pauses
     # anything, so it reaches Temporal through `factory.roadmap.discovery`. The
@@ -2135,9 +2135,9 @@ def test_no_temporal_call_site_catches_the_transport_failure_alone(
         ("factory/cli/uninstall.py", "_locate_dispatch"),
         ("factory/cli/uninstall.py", "_read_dispatch"),
     ]
-    # Today there is one query guarded by RPCError only: roadmap_status_command.
-    # It is part of the discovered set, so the generalized sweep surfaces it.
-    assert transport_alone == [("factory/cli/roadmap.py", "roadmap_status_command", ("RPCError",))]
+    # 268-US2 closed the last transport-only query in roadmap_status_command.
+    # Every query guarding transport now also names QUERY_REFUSED (SC-002).
+    assert transport_alone == []
 
 
 def test_no_guard_names_a_class_temporalio_cannot_raise(specs_root: Path) -> None:
