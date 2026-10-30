@@ -2231,3 +2231,62 @@ run only on the gateway. The Operator ruled that plate-solver stays public:
 requirement keeps content nobody reviewed out of a subscription-credentialed
 run. On plate-solver, the Operator's ownership of every pull request and the
 merged-only agent input do the same job.
+
+## D-081 · The factory's output measurement is the factory's own; builders get no CLI (decided)
+
+**Date**: 2026-10-30
+
+**Decision**: Constitution Principle VIII is amended (2.20.0). D-081 supersedes
+rule 4 of D-062, "The early measurement is the factory's measurement", for
+every future attempt. The factory runs its exact output-size and hygiene check
+itself, natively, over the same frozen base, ignore rules, assembled
+representation and declared ceiling each time it measures, and no other
+measurement counts.
+
+The implementer:
+- is told the base, the write scope and the ceiling, and sizes the work to fit
+  comfortably;
+- is never given the factory's CLI, and never runs it as a stand-in: not from
+  `PATH`, a host cache, a deployment tree or another checkout, nor, on Ergane's
+  own repository, the worktree's own copy;
+- treats a raw `git diff` or a file-size sum as an estimate, never the
+  measurement.
+
+Until every attempt is rendered by a factory carrying spec 269, a prompt may
+still name an `ergane check output` command. The implementer does not run it,
+says so in its evidence, and relies on the factory's native check.
+
+Unchanged:
+- D-062 rules 1, 2, 3 and 5: the ceiling is a last defence, growth reopens
+  decomposition, required tests and negative controls stay, and a refusal
+  points upstream. Raising a ceiling is still a separately justified operator
+  decision.
+- The native check, its inputs, its place in each target's declared `verify`
+  order, its refusal and its feedback.
+- `ergane check output` remains an Operator and release verb.
+- Every limit, model, route, persona, retry count and verification step.
+
+Spec 269 removes the command from the attempt prompt and states the base,
+scope and ceiling instead. Histories recorded before it keep their original
+prompt.
+
+**Why**: Since #709 (2026-09-28) every attempt prompt has carried a literal
+`ergane check output` command, and the agent sandbox provides no `ergane`.
+- On Ergane's own repository the command ran the worktree's unfinished copy of
+  the CLI, so the "exact" check was the code under construction, not the
+  factory's.
+- On every other target there was nothing to run. On 2026-10-30, plate-solver's
+  epic-012 us1 ran a cached `ergane_cli` 0.8.0 wheel it found in the host's
+  `~/.cache/uv`. Its us2 parked on a question asking the Operator to expose the
+  deployed CLI.
+
+D-062's purpose was early feedback over the factory's own bytes. The
+builder-side run never gave that outside Ergane, and inside Ergane it gave it
+only by running unreviewed code. The factory's native check already measures
+every returned change. A target that declares `verify: [diff_check, gates,
+judge]`, as Ergane does, has an over-ceiling change refused before any gate.
+The Operator's direction on 2026-10-30 was: "I don't want the builders to have
+the cli." Findings
+`workgraph/attempt-prompt-tells-builders-to-run-an-ergane-cli-they-do-not-have`
+and `cli/build-answer-lists-no-questions-for-an-epic-prefixed-id` were filed
+the same day. Spec 269 fixes the first.
