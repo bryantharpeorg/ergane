@@ -51,16 +51,16 @@ tests/test_252_us1_answered_resume_is_not_charged.py::test_status_json_shows_lau
 
 Full logs are retained under ignored `.cache/us1/` outside the judged patch.
 
-## Handoff blocked by an undeclared test edit
+## Previous handoff and approved repair
 
 Command: `uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600`
 
 The unchanged gate completed all 9,412 outcomes at implementation checkpoint
 `8971bb6`: 9,355 passed, 56 skipped, one failed. All 57 new US1 cases passed.
-The only failure is an existing exact-field contract whose expected set omits
-the field US1 requires. Its file is outside US1's declared Writes list; it was
-left untouched and a scope question was sent through the attempt archive.
-No answer arrived within the bounded three-minute ferry window.
+The only failure was an existing exact-field contract whose expected set omitted
+the field US1 requires. A scope question was sent through the attempt archive.
+The Operator subsequently approved adding only `"resumes_question"` and a
+one-line comment to that expected set, preserving its exact equality check.
 
 Raw failure excerpt:
 
@@ -91,8 +91,16 @@ worker-2 3608 passed, 2 skipped, 14 warnings in 1040.59s (0:17:20)
 worker-3 274 passed, 12 skipped in 76.20s (0:01:16)
 ```
 
-The proposed repair adds only `"resumes_question"` to the expected set in
+The approved repair adds only `"resumes_question"` to the expected set in
 `tests/test_workgraph_models.py::test_the_attempt_context_carries_exactly_the_adapters_inputs`,
-preserving its exact equality check. It requires the Operator to extend US1's
-write scope to that file, then a full unchanged handoff rerun. No test, gate or
-acceptance requirement has been weakened to mask this refusal.
+with the requested comment and no other change in that file.
+
+Focused rerun after the approved repair:
+
+```sh
+uv run pytest -q tests/test_workgraph_models.py::test_the_attempt_context_carries_exactly_the_adapters_inputs tests/test_252_us1_answered_resume_is_not_charged.py tests/test_builder_launch_allowance.py tests/test_launch_is_not_an_attempt.py tests/test_answered_question_unparks_the_node.py tests/test_temporal_payload_shape.py
+```
+
+```text
+============================= 302 passed in 12.74s =============================
+```

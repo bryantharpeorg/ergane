@@ -603,6 +603,8 @@ def test_the_attempt_context_carries_exactly_the_adapters_inputs() -> None:
         "reasoning_effort",
         "launch_allowance",
         "codex_owner",
+        # 252-US1 (FR-001): the answered question a resume launch carries, so the allowance records it uncharged.
+        "resumes_question",
     }
 
 
