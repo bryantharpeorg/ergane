@@ -63,7 +63,7 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
 
     # D-061 is the explicit bounded successor; D-057's private PaperPelican
     # no-landing controls below remain unchanged.
-    assert "**Version**: 2.18.0 |" in constitution
+    assert "**Version**: 2.19.0 |" in constitution
     assert "### XI. Runner and route are separate; account execution is explicitly scoped" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution
@@ -158,9 +158,32 @@ def test_d078_appends_to_the_assignment_base_and_declares_independent_limits() -
         assert "Landing is not activation" in document
     original_constitution = subprocess.check_output(["git", "show", f"{base}:.specify/memory/constitution.md"], cwd=DECISIONS.parents[1]).decode()
     old = re.search(r"\*\*Version\*\*: (\d+)\.(\d+)\.0", original_constitution)
-    assert f"**Version**: {old[1]}.{int(old[2]) + 1}.0 |" in constitution
+    # D-078's bump is now a history note: D-080 (2.19.0) is the current version.
+    assert f"{old[1]}.{int(old[2]) + 1}.0 — D-078:" in constitution
     # Historical amendment text is retained verbatim after the new version note.
     assert original_constitution.split("(2.17.0 —\n", 1)[1] in CONSTITUTION.read_text()
+
+
+def test_d080_extends_the_subscription_route_to_plate_solver_and_nothing_else() -> None:
+    decisions = DECISIONS.read_text(encoding="utf-8")
+    constitution = " ".join(CONSTITUTION.read_text(encoding="utf-8").split())
+    successor = " ".join(decisions.split("## D-080 ·", 1)[1].split())
+    assert decisions.index("## D-079 ·") < decisions.index("## D-080 ·")
+    for required in ("Principle XI", "2.19.0", "`bryantharpeorg/plate-solver`", "public",
+                     "never inferred from the slug", "every pull request", "only merged content",
+                     "opt-in cap", "never required", "independent gateway judge",
+                     "native merge-group checks", "operator's interactive login is never reused",
+                     "`bryantharpeorg/ergane` still requires observed private visibility",
+                     "no other target, public or private", "FR-019"):
+        assert required in successor
+    for required in ("D-080", "`bryantharpeorg/plate-solver`", "never inferred from the slug",
+                     "every pull request to it is the Operator's own", "agents read only merged content",
+                     "`bryantharpeorg/ergane` still requires observed private visibility",
+                     "No other target, public or private"):
+        assert required in constitution
+    # D-077's own text stays as it was: plate-solver is an extension, not a rewrite.
+    assert "for the exact organization-owned private `bryantharpeorg/ergane`" in constitution
+    assert "**Version**: 2.19.0 |" in constitution
 
 
 APPROVED = AccountExecutionDeclaration(

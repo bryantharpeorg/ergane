@@ -341,11 +341,15 @@ is US5's (trap 26).
 `getattr(reading, "is_in_organization", None)`, as `observation_from_reading`
 reads it. It is defaulted, so older payloads decode. In `run`, when
 `_owner_handback` is set, compute the refusal once from the profile
-`_onboard_target` returned. It is `None` only when all three hold: `repo` is
-exactly `bryantharpeorg/ergane`, `is_in_organization is True`, and
-`visibility` is `private` ignoring case. Otherwise it names each failed fact,
-in the shape of `account_execution_finding`. Keep the target constant in
-`workflow.py`, and don't touch D-057's constants. At the head of
+`_onboard_target` returned. It is `None` only for one of the two admitted
+targets (D-080). For `bryantharpeorg/ergane`, all three must hold: `repo` is
+exactly that, `is_in_organization is True`, and `visibility` is `private`
+ignoring case. For `bryantharpeorg/plate-solver`, two must hold: `repo` is
+exactly that and `is_in_organization is True`; its visibility is not read,
+because it is public. Otherwise it names each failed fact, in the shape of
+`account_execution_finding`. Keep the two targets, and which of them requires
+private visibility, as one constant in `workflow.py` (trap 21), and don't
+touch D-057's constants. At the head of
 `_acquire_codex_owner`, before admission, raise that refusal as a
 non-retryable `GRAPH_INVALID` `ApplicationError` for a persona with no
 allowance. `_reap_finished` then ends the node KILLED with it, before any key
@@ -360,7 +364,7 @@ by `monkeypatch`.
 
 **Tests** in `tests/test_252_us2_ordinary_dispatch_takes_worker_owner.py`.
 Set every epic's `onboard_profile` to the organization-owned private
-`bryantharpeorg/ergane`, except in S7's refused cases:
+`bryantharpeorg/ergane`, except in S7's other cases:
 
 - **S1 and S2.** Clone the end-to-end harness of
   `test_recorded_subscription_launch_uses_exact_owned_credential_and_finite_allowance`.
@@ -380,10 +384,13 @@ Set every epic's `onboard_profile` to the organization-owned private
 - **S6.** `Replayer` over the S1 history, and over a history made with
   `codex-owner-from-worker` forced off as `dispatched_prompt` forces a patch.
   Commit no recorded history.
-- **S7.** The S3 harness with three refused profiles (another repository,
-  `bryantharpeorg/ergane` public, and `bryantharpeorg/ergane` with
-  `is_in_organization` `False`) and the admitted one. Read the node's reason
-  and the scheduled activity names.
+- **S7.** The S3 harness with four refused profiles (another repository,
+  `bryantharpeorg/ergane` public, `bryantharpeorg/ergane` with
+  `is_in_organization` `False`, and `bryantharpeorg/plate-solver` with
+  `is_in_organization` `False`) and the two admitted ones
+  (`bryantharpeorg/ergane` organization-owned and private,
+  `bryantharpeorg/plate-solver` organization-owned and public). Read the
+  node's reason and the scheduled activity names.
 
 **Evidence** in `specs/252-subscription-builders-run-without-launch-friction/artifacts/us2-evidence.md`:
 the failing control on your base (the S1 epic schedules no resolver and its
@@ -586,7 +593,9 @@ Traps 9 to 27 are for US4, US2 and US5.
       `target_repo` check, in `resolve_owner` and `reserve_launch`, stays
       exactly as it is. Read organization ownership from the forge's
       observation, never from the slug's owner part, as `RepositoryDescription`
-      requires. `bryantharpeorg/ergane` is a new constant; D-057's
+      requires. The two admitted targets are one new constant: the private
+      `bryantharpeorg/ergane`, and `bryantharpeorg/plate-solver` with its
+      visibility unread (D-080, constitution 2.19.0). D-057's
       `APPROVED_TARGET` stays PaperPelican's.
     - **The ambient login is kept: it is the spec's known gap.** With
       neither variable set, the resolver answers `None` and a launch still
@@ -744,7 +753,7 @@ stories:
     - path: tests/test_252_us2_ordinary_dispatch_takes_worker_owner.py
       status: new
       disposition: add
-      assertion: An epic with Codex/subscription personas and no allowance resolves the worker's owner once at start, every subscription Codex launch carries and hands back that owner, a half declaration fails the epic before dispatch, an armed allowance still caps only its own persona, a retained owner ends the node KILLED, an allowance-free launch on any target but the organization-owned private bryantharpeorg/ergane is refused before admission, and both patched and forced-off histories replay.
+      assertion: An epic with Codex/subscription personas and no allowance resolves the worker's owner once at start, every subscription Codex launch carries and hands back that owner, a half declaration fails the epic before dispatch, an armed allowance still caps only its own persona, a retained owner ends the node KILLED, an allowance-free launch on any target but the organization-owned private bryantharpeorg/ergane or the organization-owned bryantharpeorg/plate-solver is refused before admission, and both patched and forced-off histories replay.
       decision: spec.md FR-011 to FR-015 and FR-019; docs/decisions.md D-077
     - path: tests/test_interpreter.py
       status: existing
@@ -779,7 +788,7 @@ stories:
     - path: tests/test_190_us3_governance.py
       status: existing
       disposition: preserve
-      assertion: D-057's PaperPelican cell and the D-077 constitution text are unchanged.
+      assertion: D-057's PaperPelican cell and the D-077 and D-080 constitution text are unchanged.
       decision: spec.md FR-019
     - path: tests/test_temporal_payload_shape.py
       status: existing

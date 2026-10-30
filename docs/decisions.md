@@ -2183,3 +2183,51 @@ every target Ergane's builders. plate-solver's first epic,
 shared implementer, closer and debugger carried a launch allowance pinned to
 Ergane's trial clone. The debugger rung always resolves the persona named
 `debugger`, so renaming personas inside a target could not avoid it.
+
+## D-080 · The subscription builder route also covers plate-solver, which stays public (decided)
+
+**Date**: 2026-10-29
+
+**Decision**: Constitution Principle XI is amended (2.19.0). D-077's standing
+Codex/subscription builder route, through the worker-declared dedicated
+factory credential owner, also covers the exact organization-owned
+`bryantharpeorg/plate-solver`. That repository is public and stays public, so
+its visibility is not checked. Its organization ownership is, as the forge
+observes it, never inferred from the slug.
+
+The extension rests on two facts the Operator holds:
+- every pull request to `bryantharpeorg/plate-solver` is the Operator's own;
+- agents read only merged content: a node's worktree, spec and standards come
+  from the target's landing branch, never from an open pull request, an issue
+  or a fork.
+
+Unchanged:
+- the verification ladder is the budget, and a launch allowance is an opt-in
+  cap that is never required;
+- deterministic gates, the independent gateway judge, native merge-group
+  checks and protected landing are all still required;
+- account usage stays unknown where unavailable;
+- the operator's interactive login is never reused;
+- the one dedicated owner `codex-production` serves both targets, and 252's
+  pool of several owners stays unauthorized;
+- `bryantharpeorg/ergane` still requires observed private visibility;
+- no other target, public or private, and no scorer or trust permission
+  expands;
+- D-057's PaperPelican non-landing cell, D-059's scoring exception, D-075 and
+  D-079 stand as written. A target persona file still confers no authority a
+  route lacks for that target.
+
+Spec 252's FR-019 and US2 scenario 7 are widened to match before US2 is
+dispatched. An allowance-free subscription Codex launch that carries the
+epic's owner is admitted for the organization-owned private
+`bryantharpeorg/ergane` or the organization-owned `bryantharpeorg/plate-solver`,
+and refused for every other target.
+
+**Why**: The Operator's direction on 2026-10-29 was that GPT-6.1 Sol on
+Codex/subscription is the primary builder for both Ergane and plate-solver.
+Under D-077 only Ergane could use that route, so plate-solver's builders could
+run only on the gateway. The Operator ruled that plate-solver stays public:
+"every PR there is mine, and agents only read merged content." D-077's private
+requirement keeps content nobody reviewed out of a subscription-credentialed
+run. On plate-solver, the Operator's ownership of every pull request and the
+merged-only agent input do the same job.

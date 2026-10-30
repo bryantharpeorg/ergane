@@ -257,6 +257,19 @@ usage unknown where unavailable, never reuse the operator login, and do not
 expand any other target, scorer or trust permission. D-077 supersedes D-061's
 bounded three-attempt trial and its model pin.
 
+D-080 extends that standing builder route to the exact organization-owned
+`bryantharpeorg/plate-solver`, which is public. Its visibility is not checked;
+its organization ownership is, as the forge observes it, never inferred from
+the slug. The extension rests on two facts the Operator holds: every pull
+request to it is the Operator's own, and agents read only merged content. A
+node's worktree, spec and standards come from that target's landing branch,
+never from an open pull request, an issue or a fork. Everything else D-077
+says applies to it unchanged: the same worker-declared dedicated owner, the
+ladder as the budget, an opt-in allowance that is never required, the normal
+protected landing, account usage kept unknown, and never the operator login.
+`bryantharpeorg/ergane` still requires observed private visibility. No other
+target, public or private, and no scorer or trust permission, expands.
+
 For whoever writes the citation: this is what makes the `— symbol` suffix load-bearing
 rather than decorative. A bare `path:NN` carries no name to fall back on, and is therefore
 a citation nobody but its author can repair.
@@ -302,7 +315,11 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.18.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-15 (2.18.0 —
+**Version**: 2.19.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-29 (2.19.0 —
+D-080: Principle XI extends the standing Codex/subscription builder route to
+the exact organization-owned public `bryantharpeorg/plate-solver`, on the
+Operator's own pull requests and merged-only agent input; everything else in
+D-077 is unchanged, and Ergane still requires private visibility. 2.18.0 —
 D-078: Principle VIII separates the preferred assembled change size, repository
 hard refusal and complete judge evidence limits, requires whole evidence or
 pre-transport refusal, and preserves separate model-fit and activation proof.

@@ -30,6 +30,11 @@ persona registry names. A per-epic launch allowance stays available as an
 opt-in cap, and it is never required. D-077 supersedes D-061's trial and its
 model pin. D-075, and so US1, still governs an allowance whenever one is armed.
 
+On 2026-10-29 the Operator approved D-080 (constitution 2.19.0). The same
+route also covers the organization-owned `bryantharpeorg/plate-solver`, which
+is public and stays public. Its visibility is not checked, and its
+organization ownership is. US2's target check admits both targets.
+
 The same day the Operator asked for the closer and debugger to run
 `gpt-6-astra` while the implementer stays on `gpt-6.1-sol`. Today that cannot
 be dispatched. An allowance pins one model and one effort, an epic may name
@@ -44,7 +49,8 @@ for that registry change:
 - **US2** makes ordinary dispatch take that owner from the worker, lease it
   per attempt and carry it into every subscription Codex launch. It refuses
   an allowance-free subscription Codex launch unless the epic's target is the
-  organization-owned private `bryantharpeorg/ergane`.
+  organization-owned private `bryantharpeorg/ergane` or the
+  organization-owned `bryantharpeorg/plate-solver` (D-080).
 
 The Operator settled both questions this refinement raised on 2026-10-14. The
 target binding is enforced in US2. The fallback to a login found on the worker
@@ -165,7 +171,8 @@ subscription, with `build start` or the roadmap and with no allowance armed,
 and its builders run. The epic takes the owner the worker declares. Each
 subscription Codex attempt leases it, carries it into its launch and hands its
 credential back. Such a launch runs only against the organization-owned
-private `bryantharpeorg/ergane`. The ladder's dials are the only budget. An
+private `bryantharpeorg/ergane` or the organization-owned
+`bryantharpeorg/plate-solver`. The ladder's dials are the only budget. An
 allowance I arm still caps the launches of the personas that name it.
 
 **Independent Test**: Run scripted epics on the interpreter harness with the
@@ -183,7 +190,7 @@ the owner directory and the status. Replay each history.
 4. **Given** a fixture epic in which one Codex/subscription persona names an allowance and another does not, **When** both run, **Then** a committed test asserts that the history schedules `resolve_allowance_owner` and no `resolve_worker_codex_owner`, that both personas' launch contexts carry the owner, and that the allowance records reservations only for the launches of the persona that names it.
 5. **Given** an attempt that carries the worker-declared owner and whose fixture adapter reports the owner retained, **When** the workflow closes its owner bracket, **Then** a committed test asserts that the owner is not released, that the node ends KILLED with `owner and worktree retained` in its reason, and that no further verification runs.
 6. **Given** the scenario-1 history and the history of the same epic with the `codex-owner-from-worker` patch forced off, **When** each is replayed by `Replayer` against the changed workflow, **Then** a committed test asserts that both replay with no nondeterminism error, and that the forced-off run scheduled no resolver and its launch contexts carried no owner.
-7. **Given** a fixture epic with an allowance-free Codex/subscription implementer and a worker-declared owner, whose onboarding profile names another repository, or names `bryantharpeorg/ergane` observed as public or as not organization-owned, **When** the implementer's attempt is about to launch, **Then** a committed test asserts that the node ends KILLED at attempt 0 with a reason that names the target refusal, and that no `admit_codex_owner`, `issue_attempt_key` or `run_agent_attempt` is scheduled for it. **Given** the same epic whose profile observes the organization-owned private `bryantharpeorg/ergane`, **Then** the test asserts that the implementer is admitted and runs.
+7. **Given** a fixture epic with an allowance-free Codex/subscription implementer and a worker-declared owner, whose onboarding profile names another repository, names `bryantharpeorg/ergane` observed as public or as not organization-owned, or names `bryantharpeorg/plate-solver` observed as not organization-owned, **When** the implementer's attempt is about to launch, **Then** a committed test asserts that the node ends KILLED at attempt 0 with a reason that names the target refusal, and that no `admit_codex_owner`, `issue_attempt_key` or `run_agent_attempt` is scheduled for it. **Given** the same epic whose profile observes the organization-owned private `bryantharpeorg/ergane`, or the organization-owned public `bryantharpeorg/plate-solver`, **Then** the test asserts that the implementer is admitted and runs.
 
 ### User Story 5 - A builder waiting for the Codex owner backs off instead of polling every second (Priority: P3)
 
@@ -224,7 +231,7 @@ off. Kill one epic while it waits. Replay both histories.
 - **FR-016**: A builder whose owner admission answers BUSY MUST wait `min(retry_after_s × 2^n, 60)` seconds before it asks again. `retry_after_s` is that answer's own value, and n counts the earlier BUSY answers in the same acquisition.
 - **FR-017**: A kill that arrives during that wait MUST end the wait at once. No admission may follow it, and the node ends KILLED at attempt 0, as a kill during today's wait does.
 - **FR-018**: Histories recorded before this change MUST replay on today's one-second path, and the new wait MUST be gated on the new `workflow.patched` id `codex-owner-busy-backoff`. The admission activity, its BUSY answer and its `retry_after_s` MUST NOT change.
-- **FR-019**: An allowance-free Codex/subscription launch that carries the epic's owner MUST be refused before admission, key issuance or any child, with a reason that names the target, unless the epic's onboarding profile observes the organization-owned private `bryantharpeorg/ergane`: that exact repository, organization ownership observed true, and visibility private. Organization ownership MUST be the forge's observation, never inferred from the repository's name. An allowance-bound launch keeps its allowance's `target_repo` check unchanged. A launch with no owner keeps today's behaviour, which is the known gap below.
+- **FR-019**: An allowance-free Codex/subscription launch that carries the epic's owner MUST be refused before admission, key issuance or any child, with a reason that names the target, unless the epic's onboarding profile observes one of two targets: the organization-owned private `bryantharpeorg/ergane` (that exact repository, organization ownership observed true, and visibility private), or the organization-owned `bryantharpeorg/plate-solver` (that exact repository and organization ownership observed true, whatever its visibility; D-080). Organization ownership MUST be the forge's observation, never inferred from the repository's name. An allowance-bound launch keeps its allowance's `target_repo` check unchanged. A launch with no owner keeps today's behaviour, which is the known gap below.
 
 ## Known gap
 
