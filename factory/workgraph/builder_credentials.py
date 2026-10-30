@@ -1,4 +1,4 @@
-"""Fenced credential handback for explicitly bounded builder deliveries only.
+"""Fenced credential handback for every owner-leased Codex delivery.
 
 The owner retains one workflow lease throughout activity redelivery. A small
 private launch record preserves the prior candidate's identity before a new
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from factory.locking import LockUnavailable, exclusive_lock
 from factory.workgraph.builder_allowance import (
-    AllowanceOwnerRequest, _read, _write, resolve_owner, validate_owner_binding, valid_token,
+    _read, _write, validate_owner_binding, valid_token,
 )
 from factory.workgraph.codex_credential import (
     CodexCredentialOwner, CredentialCandidate, CredentialDeclaration,
@@ -24,8 +24,9 @@ class BoundedCredentialLifecycle:
     """One delivery's redacted owner handle; no credential values in state."""
 
     def __init__(self, root: Path, context, candidate_path: Path):
-        validate_owner_binding(root, context)
-        declaration = resolve_owner(root, AllowanceOwnerRequest((context.launch_allowance,), context.target_repo))
+        declaration = validate_owner_binding(root, context)
+        if declaration is None:
+            raise CredentialFenceFailure("credential handback requires an owner admission")
         self.root, self.context = root, context
         self.lease = context.codex_owner.lease
         self.directory = Path(context.codex_owner.owner_directory)

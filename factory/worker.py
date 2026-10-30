@@ -136,6 +136,7 @@ ACTIVITIES = [
     # 159-US2 — the effective-rung credential bracket and its release.
     codex_credential.admit_codex_owner,
     builder_allowance.resolve_allowance_owner,
+    builder_allowance.resolve_worker_codex_owner,
     codex_credential.release_codex_owner,
     codex_credential.gateway_credential_tick,
     # 001 — the attribution bracket around every attempt.

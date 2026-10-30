@@ -611,7 +611,8 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         derived = derive_session_id(context.session_id, execution_attempt)
         if derived != context.session_id:
             context = replace(context, session_id=derived)
-        if getattr(context, "launch_allowance", None) is not None:
+        if (getattr(context, "launch_allowance", None) is not None
+            or getattr(context, "codex_owner", None) is not None):
             from factory.workgraph.builder_allowance import validate_owner_binding
             try:
                 validate_owner_binding(root, context)
