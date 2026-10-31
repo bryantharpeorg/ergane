@@ -317,6 +317,7 @@ with workflow.unsafe.imports_passed_through():
         AttemptEvidence,
         LandingEvidence,
         OperatorAnswer,
+        OutputCeiling,
         build_attempt_prompt,
     )
     from factory.workgraph.worktree import DEFAULT_FACTORY_ROOT, PreparedWorktree, branch_name
@@ -2690,6 +2691,20 @@ class EpicWorkflow:
             # Pure, and built from workflow state alone: the same inputs on a
             # replay produce the same bytes, so a replayed attempt is handed the
             # prompt the first one was (FR-006, R9).
+            output_ceiling = None
+            output_check_command = None
+            if workflow.patched("attempt-output-ceiling-v1"):
+                output_ceiling = OutputCeiling(
+                    base_ref=prepared.base_ref,
+                    write_scope=self._attempt_scope(resolved, routing),
+                    limit_bytes=_attempt_output_limit(request),
+                )
+            elif workflow.patched("attempt-output-preflight-v1"):
+                output_check_command = _output_preflight_command(
+                    base_ref=prepared.base_ref,
+                    write_scope=self._attempt_scope(resolved, routing),
+                    diff_size_limit=_attempt_output_limit(request),
+                )
             prompt = build_attempt_prompt(
                 node=node,
                 epic_id=graph.epic_id,
@@ -2700,15 +2715,8 @@ class EpicWorkflow:
                 standards_resolution=standards_resolution,
                 prior_attempts=evidence,
                 operator_answer=record.operator_answer,
-                output_check_command=(
-                    _output_preflight_command(
-                        base_ref=prepared.base_ref,
-                        write_scope=self._attempt_scope(resolved, routing),
-                        diff_size_limit=_attempt_output_limit(request),
-                    )
-                    if workflow.patched("attempt-output-preflight-v1")
-                    else None
-                ),
+                output_check_command=output_check_command,
+                output_ceiling=output_ceiling,
             )
             lease = await workflow.execute_activity(
                 issue_attempt_key,
@@ -5750,6 +5758,20 @@ class EpicWorkflow:
                 ),
                 **_FAST,
             )
+        output_ceiling = None
+        output_check_command = None
+        if workflow.patched("attempt-output-ceiling-v1"):
+            output_ceiling = OutputCeiling(
+                base_ref=prepared.base_ref,
+                write_scope=self._attempt_scope(resolved, self._personas.get(persona)),
+                limit_bytes=_attempt_output_limit(request),
+            )
+        elif workflow.patched("attempt-output-preflight-v1"):
+            output_check_command = _output_preflight_command(
+                base_ref=prepared.base_ref,
+                write_scope=self._attempt_scope(resolved, self._personas.get(persona)),
+                diff_size_limit=_attempt_output_limit(request),
+            )
         prompt = build_attempt_prompt(
             node=node,
             epic_id=graph.epic_id,
@@ -5766,15 +5788,8 @@ class EpicWorkflow:
                 failing_checks=failing_checks,
                 base_unmoved=base_unmoved,
             ),
-            output_check_command=(
-                _output_preflight_command(
-                    base_ref=prepared.base_ref,
-                    write_scope=self._attempt_scope(resolved, self._personas.get(persona)),
-                    diff_size_limit=_attempt_output_limit(request),
-                )
-                if workflow.patched("attempt-output-preflight-v1")
-                else None
-            ),
+            output_check_command=output_check_command,
+            output_ceiling=output_ceiling,
         )
 
         if landing.outcomes[-1].detail:

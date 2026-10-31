@@ -160,6 +160,15 @@ class OperatorAnswer:
     question_id: str = ""
 
 
+@dataclass(frozen=True)
+class OutputCeiling:
+    """What the factory will measure a returned change against (269-US1)."""
+
+    base_ref: str
+    write_scope: str
+    limit_bytes: int
+
+
 # --- the fixed sections -------------------------------------------------------
 
 _ROLE = """## Role and scope
@@ -279,6 +288,23 @@ tests or negative controls, or raise the ceiling to make it pass. A refusal is
 feedback to reopen the story's decomposition or correct its measurement. Keep
 full logs outside the judged patch and remove only duplicated scaffolding or
 verbose committed evidence that is not part of the required behavior."""
+
+_OUTPUT_CEILING = """## Output size
+
+After you return, the factory measures your assembled change itself, before it
+is judged: the change from base `{base_ref}`, write scope `{write_scope}`,
+through its own hygiene check, against a ceiling of {limit_bytes} bytes
+({limit_kib} KiB). A change above the ceiling is refused. That measurement is
+the only one that counts. You are not given the factory's CLI, and you must not
+look for one: not on `PATH`, in a host cache, in a deployment tree, in another
+checkout, nor, when this repository is Ergane itself, in this worktree's own
+copy.
+
+Size the work to fit comfortably below the ceiling. `git diff {base_ref} | wc -c`
+is a fair estimate, not the measurement. Never remove a required test or
+negative control to make room: reduce duplicated scaffolding and verbose
+committed evidence first, and keep full logs outside the judged patch. If the
+work cannot fit comfortably, ask the operator (below) rather than trimming."""
 
 _OPERATOR_QUESTION = """## If you are blocked, ask the operator
 
@@ -537,6 +563,7 @@ def build_attempt_prompt(
     landing_evidence: LandingEvidence | None = None,
     operator_answer: OperatorAnswer | None = None,
     output_check_command: str | None = None,
+    output_ceiling: OutputCeiling | None = None,
 ) -> str:
     """Assemble one attempt's prompt (contracts/prompt-assembly.md § Prompt shape).
 
@@ -567,11 +594,12 @@ def build_attempt_prompt(
     expired (and re-entered the ladder as a FAIL) assembles no answer section —
     the operator never engaged, so there is nothing to carry.
 
-    `output_check_command` is the dispatch-pinned invocation of the same output
-    check the factory will apply. It is absent from offline prompt validation,
-    which has no prepared base ref, and present on real attempts so the agent
-    and factory measure identical inputs before the expensive handoff suite and
-    again before return.
+    `output_check_command` renders the dispatch-pinned output invocation only
+    for histories recorded before 269. `output_ceiling` instead states the
+    frozen base, write scope and ceiling the factory measures after return,
+    without handing the implementer a factory command. Both are absent from
+    offline prompt validation, which has no prepared base ref. When both are
+    supplied, the ceiling takes precedence.
 
     Raises `PromptAssemblyError` when the spec declares no section for one of the
     node's `requirement_keys`, or when `tasks.md` has no phase naming the node's
@@ -602,7 +630,14 @@ def build_attempt_prompt(
         # no manifest here to make it conditional on, and that is deliberate.
         _GATE_BOUNDARY,
     ]
-    if output_check_command is not None:
+    if output_ceiling is not None:
+        parts.append(_OUTPUT_CEILING.format(
+            base_ref=output_ceiling.base_ref,
+            write_scope=output_ceiling.write_scope,
+            limit_bytes=output_ceiling.limit_bytes,
+            limit_kib=output_ceiling.limit_bytes // 1024,
+        ))
+    elif output_check_command is not None:
         parts.append(_OUTPUT_PREFLIGHT.format(command=output_check_command))
     parts.append(_OPERATOR_QUESTION)
     if standards:
