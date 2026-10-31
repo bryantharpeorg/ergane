@@ -116,3 +116,54 @@ negative control to make room: reduce duplicated scaffolding and verbose
 committed evidence first, and keep full logs outside the judged patch. If the
 work cannot fit comfortably, ask the operator (below) rather than trimming.
 ```
+
+## Unchanged declared handoff gate
+
+Run on implementation checkpoint `ce043ad`; exit status 0. Only this evidence
+artifact was updated afterward. The manifest, gate command, pipeline, judge
+and landing contract were not changed. The full inventory was 9,509 tests:
+9,453 passed and 56 skipped under the suite's existing controls.
+
+```bash
+UV_CACHE_DIR="$PWD/.cache/uv" uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+```
+
+Raw command output (`.cache/269-us1/handoff.log`):
+
+```text
+parallel gate records: .cache/parallel-d637c0e2d62848a485b262beb334885f
+{"status": "PASS", "errors": []}
+```
+
+Raw per-worker packet summaries and terminal records:
+
+```text
+worker-0 summary: {"call_absent": {"skipped-in-setup": 24}, "collected": 3090, "collection_errors": 0, "failed": 0, "passed": 3066, "setup_failed": 0, "skipped": 24, "teardown_failed": 0, "xfailed": 0, "xpassed": 0}
+worker-0 terminal: {"reasons": [], "state": "complete"}
+worker-1 summary: {"call_absent": {"skipped-in-setup": 17}, "collected": 2600, "collection_errors": 0, "failed": 0, "passed": 2583, "setup_failed": 0, "skipped": 17, "teardown_failed": 0, "xfailed": 0, "xpassed": 0}
+worker-1 terminal: {"reasons": [], "state": "complete"}
+worker-2 summary: {"call_absent": {}, "collected": 3533, "collection_errors": 0, "failed": 0, "passed": 3530, "setup_failed": 0, "skipped": 3, "teardown_failed": 0, "xfailed": 0, "xpassed": 0}
+worker-2 terminal: {"reasons": [], "state": "complete"}
+worker-3 summary: {"call_absent": {"skipped-in-setup": 12}, "collected": 286, "collection_errors": 0, "failed": 0, "passed": 274, "setup_failed": 0, "skipped": 12, "teardown_failed": 0, "xfailed": 0, "xpassed": 0}
+worker-3 terminal: {"reasons": [], "state": "complete"}
+```
+
+## Preservation check
+
+Compared named source symbols and preserved modules with pinned base
+`62923db5043cf62a05a69df4cdaceb8b0d87d687`; output:
+
+```text
+factory/workgraph/prompt.py — _OUTPUT_PREFLIGHT: unchanged from pinned base
+factory/workgraph/workflow.py — _output_preflight_command: unchanged from pinned base
+factory/workgraph/workflow.py — _attempt_output_limit: unchanged from pinned base
+factory/workgraph/workflow.py — _verify: unchanged from pinned base
+tests/test_prompt.py: unedited
+tests/test_238_complete_review_input.py: unedited
+tests/test_temporal_payload_shape.py: unedited
+tests/test_final_sweep.py: unedited
+```
+
+The legacy CLI preflight was skipped again before return under D-081;
+exact output admission remains the factory's native check. Full logs and gate
+records remain under ignored `.cache/`, outside the judged patch.
