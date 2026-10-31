@@ -114,13 +114,20 @@ preserving every acceptance requirement across the resulting stories. Never remo
 a required test or negative control to make room. Reduce duplicated scaffolding and
 verbose committed evidence first, and keep full logs outside the judged patch.
 
-The implementer runs the factory's exact output-size and hygiene check before the
-expensive complete suite and again immediately before return, against the same frozen
-base, ignore rules, assembled representation and declared ceiling the factory will
-use. A raw `git diff`, a file-size sum or a different base is not the same
-measurement. A refusal sends the work back to decomposition or measurement repair.
-Raising the ceiling requires separate justification and approval; it is never the
-routine recovery path (D-062).
+The factory runs its exact output-size and hygiene check itself, natively, against
+the same frozen base, ignore rules, assembled representation and declared ceiling each
+time it measures, and no other measurement counts (D-081). A target that declares
+output-first verification has that check refuse an over-ceiling change before the
+expensive complete suite. The implementer is told the base, the write scope and the
+ceiling, and sizes the work to fit comfortably. It is never given the factory's CLI,
+and it never runs that CLI as a stand-in: not from `PATH`, a host cache, a deployment
+tree or another checkout, nor, on Ergane's own repository, the worktree's own copy. A
+raw `git diff` or a file-size sum is an estimate, never the measurement. A prompt
+rendered by a factory older than spec 269 may still name an `ergane check output`
+command. The implementer does not run it, says so in its evidence, and relies on the
+factory's native check. A refusal sends the work back to decomposition or measurement
+repair. Raising the ceiling requires separate justification and approval; it is never
+the routine recovery path (D-062).
 
 D-066 permits one separately admitted finite exception for US1 of the 237
 integration at the exact declared Ergane buildout target. An explicit private
@@ -315,7 +322,11 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.19.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-29 (2.19.0 —
+**Version**: 2.20.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-30 (2.20.0 —
+D-081: Principle VIII moves the early output measurement to the factory. The
+implementer is told the base, the write scope and the ceiling, is never given the
+factory's CLI and never runs it as a stand-in, and skips a pre-269 prompt's
+`ergane check output` step; D-062's other rules are unchanged. 2.19.0 —
 D-080: Principle XI extends the standing Codex/subscription builder route to
 the exact organization-owned public `bryantharpeorg/plate-solver`, on the
 Operator's own pull requests and merged-only agent input; everything else in

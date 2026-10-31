@@ -63,7 +63,7 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
 
     # D-061 is the explicit bounded successor; D-057's private PaperPelican
     # no-landing controls below remain unchanged.
-    assert "**Version**: 2.19.0 |" in constitution
+    assert "**Version**: 2.20.0 |" in constitution
     assert "### XI. Runner and route are separate; account execution is explicitly scoped" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution
@@ -127,9 +127,11 @@ def test_d062_makes_size_a_safeguard_and_keeps_225s_broader_scope_at_08() -> Non
         "emergency safeguard, not a story budget",
         "fit **comfortably**",
         "Never remove a required test or negative control",
+        # D-081 (2.20.0) supersedes D-062 rule 4: the factory, not the
+        # implementer, runs the exact check, before the suite where declared.
         "before the expensive complete suite",
-        "again immediately before return",
         "same frozen base",
+        "no other measurement counts (D-081)",
         "Raising the ceiling requires separate justification and approval",
     ):
         assert required in normalized_constitution
@@ -158,7 +160,7 @@ def test_d078_appends_to_the_assignment_base_and_declares_independent_limits() -
         assert "Landing is not activation" in document
     original_constitution = subprocess.check_output(["git", "show", f"{base}:.specify/memory/constitution.md"], cwd=DECISIONS.parents[1]).decode()
     old = re.search(r"\*\*Version\*\*: (\d+)\.(\d+)\.0", original_constitution)
-    # D-078's bump is now a history note: D-080 (2.19.0) is the current version.
+    # D-078's bump is now a history note: D-081 (2.20.0) is the current version.
     assert f"{old[1]}.{int(old[2]) + 1}.0 — D-078:" in constitution
     # Historical amendment text is retained verbatim after the new version note.
     assert original_constitution.split("(2.17.0 —\n", 1)[1] in CONSTITUTION.read_text()
@@ -183,7 +185,31 @@ def test_d080_extends_the_subscription_route_to_plate_solver_and_nothing_else() 
         assert required in constitution
     # D-077's own text stays as it was: plate-solver is an extension, not a rewrite.
     assert "for the exact organization-owned private `bryantharpeorg/ergane`" in constitution
-    assert "**Version**: 2.19.0 |" in constitution
+    # D-080's bump is now a history note: D-081 (2.20.0) is the current version.
+    assert "2.19.0 — D-080:" in constitution
+
+
+def test_d081_moves_the_early_measurement_to_the_factory_and_gives_builders_no_cli() -> None:
+    decisions = DECISIONS.read_text(encoding="utf-8")
+    constitution = " ".join(CONSTITUTION.read_text(encoding="utf-8").split())
+    successor = " ".join(decisions.split("## D-081 ·", 1)[1].split())
+    assert decisions.index("## D-080 ·") < decisions.index("## D-081 ·")
+    for required in ("Principle VIII", "2.20.0", "supersedes rule 4 of D-062",
+                     "no other measurement counts", "never given the factory's CLI",
+                     "a host cache", "the worktree's own copy", "an estimate, never the measurement",
+                     "does not run it, says so in its evidence", "rules 1, 2, 3 and 5",
+                     "remains an Operator and release verb", "Spec 269",
+                     "keep their original prompt", "I don't want the builders to have the cli"):
+        assert required in successor
+    for required in ("no other measurement counts (D-081)", "It is never given the factory's CLI",
+                     "a host cache", "the worktree's own copy", "an estimate, never the measurement",
+                     "older than spec 269", "does not run it, says so in its evidence",
+                     "Never remove a required test or negative control",
+                     "never the routine recovery path (D-062)"):
+        assert required in constitution
+    # The implementer no longer runs the check itself.
+    assert "The implementer runs the factory's exact output-size" not in constitution
+    assert "**Version**: 2.20.0 |" in constitution
 
 
 APPROVED = AccountExecutionDeclaration(
