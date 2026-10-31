@@ -167,3 +167,109 @@ tests/test_final_sweep.py: unedited
 The legacy CLI preflight was skipped again before return under D-081;
 exact output admission remains the factory's native check. Full logs and gate
 records remain under ignored `.cache/`, outside the judged patch.
+
+## Landing rejection investigation (recovery attempt 2)
+
+No production or test source was changed during this recovery. The target had
+not moved; this was not a stale-base rejection. The PR run
+[41167032772](https://github.com/bryantharpeorg/ergane/actions/runs/41167032772)
+passed, but merge-group run
+[41168312243](https://github.com/bryantharpeorg/ergane/actions/runs/41168312243)
+at `675a30d246c46a5db7b9c7de18ba953b9e755931` failed worker 6. Its artifact
+`13029624758` contains the actual rejection below (raw excerpts):
+
+```text
+FAILURES ===================================
+_____________ test_retry_restarts_the_bound_without_resending_work _____________
+
+env = <temporalio.testing._workflow._EphemeralServerWorkflowEnvironment object at 0x7fb64d966a80>
+
+    async def test_retry_restarts_the_bound_without_resending_work(env):
+        # The second window lasts beyond the original bound but below a fresh one.
+        # A code path that keeps the old start instant would page a second time.
+        script = ObservedWorld(
+            {"us1": [passing()]}, client=env.client, press="RETRY",
+            poll_answers={"us1": [UNAVAILABLE] * 12 + [merged_snapshot()]},
+        )
+        status = await bounded(run_epic(
+            env, script, graph=one_node(), landing_config=SMALL,
+            config=VerificationConfig(escalation_timeout_s=7),
+        ))
+>       assert_one_page(script, SMALL)
+
+tests/test_256_us1_landing_rides_out_a_forge_outage.py:255:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+script = <tests.test_256_us1_landing_rides_out_a_forge_outage.ObservedWorld object at 0x7fb64d9678c0>
+config = LandingConfig(merge_method='squash', poll_interval_s=1, stall_after_s=7200, forge_unavailable_after_s=5, max_recovery_cycles=1, max_free_rebases=3)
+
+    def assert_one_page(script, config):
+>       [page] = script.escalation_requests
+        ^^^^^^
+E       ValueError: too many values to unpack (expected 1)
+
+tests/test_256_us1_landing_rides_out_a_forge_outage.py:108: ValueError
+=========================== short test summary info ============================
+FAILED tests/test_256_us1_landing_rides_out_a_forge_outage.py::test_retry_restarts_the_bound_without_resending_work - ValueError: too many values to unpack (expected 1)
+====== 1 failed, 1937 passed, 11 skipped, 2 warnings in 655.25s (0:10:55) ======
+```
+
+The failed test file, its PollingWorld fixture, and production symbols
+`_handle_forge_unavailable`, `_page_forge_unavailable` and `_poll_landing`
+are byte-identical to pinned base `62923db5043cf62a05a69df4cdaceb8b0d87d687`.
+The native `_verify`, `_attempt_output_limit`, `_output_preflight_command`,
+legacy `_OUTPUT_PREFLIGHT`, and the four required preserved modules likewise
+remain unchanged from that base.
+
+The rejected test passes alone, unedited:
+
+```bash
+uv run pytest -q tests/test_256_us1_landing_rides_out_a_forge_outage.py::test_retry_restarts_the_bound_without_resending_work
+```
+
+```text
+============================== 1 passed in 0.80s ===============================
+```
+
+An ignored diagnostic pytest plugin wraps the scripted `poll_landing` activity
+with `await asyncio.sleep(1)` and prints the escalation summaries before calling
+the original `assert_one_page`. It leaves all production sources and original
+test assertions unchanged. The same probe reproduces the multiple-page failure
+on a `git archive` of the pinned base and on this branch:
+
+```text
+base:
+E       ValueError: too many values to unpack (expected 1, got 3)
+1 failed in 13.76s
+branch:
+E       ValueError: too many values to unpack (expected 1, got 3)
+1 failed in 13.49s
+```
+
+The five-second outage window and fixed twelve failed reads make the one-page
+expectation sensitive to read latency. This failure can occur without US1.
+Repairing this separate spec-256 test would cross US1's declared write scope;
+no assertion, gate, retry setting or production outage behavior was relaxed.
+
+The complete development command above was rerun on this recovery, exit 0:
+
+```text
+======================= 1123 passed, 1 warning in 13.42s =======================
+```
+
+A new run of the unchanged declared handoff command was started, then stopped
+at the blocking scope boundary after the five-minute operator ferry window
+elapsed without an answer. It is **incomplete**, not a passing handoff:
+
+```text
+parallel gate records: .cache/parallel-08bd23d0aa484815a025136fe6b1c7ed
+{"status": "FAIL", "errors": ["supervisor cancelled or cancellation evidence absent"]}
+```
+
+The operator question was written only to `$ATTEMPT_ARCHIVE/question`, outside
+the worktree, as required. It asks whether to extend scope to repair the
+spec-256 timing test or leave it for separate remediation; the latter is the
+recommended scope-preserving disposition. Raw hosted evidence, probe code,
+full probe logs and fresh development output remain in ignored
+`.cache/269-us1/`; the interrupted gate records are at the path printed above.
+The stale CLI preflight was skipped again under D-081; no factory CLI was run.
