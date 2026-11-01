@@ -4535,11 +4535,13 @@ async def test_output_first_refusal_skips_gates_until_a_later_attempt_passes(
     assert attempt_counts(status) == {"us1": 2}
     assert len(script.output_requests) == 3
     assert len(script.gate_requests) == 1
-    assert (
-        "ergane check output . --base-ref "
-        + "9" * 40
-        + " --write-scope worktree --diff-size-limit 98304"
-    ) in script.prompts_for("us1")[0]
+    # 269-US1: the prompt states the base, the scope and the ceiling the
+    # factory will measure against, and names no command to run.
+    first_prompt = script.prompts_for("us1")[0]
+    assert "## Output size" in first_prompt
+    assert "9" * 40 in first_prompt
+    assert "98304" in first_prompt
+    assert "ergane check output" not in first_prompt
     assert [
         call
         for call in script.sequence("us1")
@@ -4958,10 +4960,12 @@ async def test_checks_failed_syncs_reenqueues_and_increments_recovery(
     recovery_prompt = script.prompts_for("us1")[1]
     assert "## Landing rejection" in recovery_prompt
     assert "CHECKS_FAILED" in recovery_prompt
-    assert (
-        "ergane check output . --base-ref c0ffee "
-        "--write-scope worktree --diff-size-limit 98304"
-    ) in recovery_prompt
+    # 269-US1: the recovery attempt states the ceiling too, and names no
+    # command to run.
+    assert "## Output size" in recovery_prompt
+    assert "c0ffee" in recovery_prompt
+    assert "98304" in recovery_prompt
+    assert "ergane check output" not in recovery_prompt
     landing_section = recovery_prompt.split("## Landing rejection", 1)[1]
     assert "c0ffee" not in landing_section
 

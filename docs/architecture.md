@@ -456,9 +456,9 @@ The pipeline, cheapest signal first:
    pinned base through the canonical scratch-index assembler before any expensive
    gate. It applies proof-of-work, hygiene and the repository's hard size refusal
    over the same bytes later verification uses. A refusal starts zero gates and zero
-   judge calls. The attempt prompt carries an exact `ergane check output` invocation
-   with that base, scope and limit so the implementer can run the identical preflight
-   before its handoff suite and again before return.
+   judge calls. The attempt prompt states the base, scope and ceiling the factory
+   will measure against, and the factory's native check is the only measurement
+   (D-081).
 4. **Deterministic gates and final output** — the declared gate commands run in the node's worktree in
    declaration order: per-gate timeout (default 600s, SIGTERM then SIGKILL), 32 KiB output
    tail retained as evidence, environment scrubbed so no proxy or bot credential is visible
