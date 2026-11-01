@@ -2290,3 +2290,48 @@ the cli." Findings
 `workgraph/attempt-prompt-tells-builders-to-run-an-ergane-cli-they-do-not-have`
 and `cli/build-answer-lists-no-questions-for-an-epic-prefixed-id` were filed
 the same day. Spec 269 fixes the first.
+
+## D-082 · An organization-owned internal repository can host the native merge queue (decided)
+
+**Date**: 2026-11-01
+
+**Decision**: The constitution's Environment Constraints are amended (2.21.0).
+A target repository is organization-owned and can host GitHub's native merge
+queue: public, internal, or private under GitHub Enterprise Cloud. Internal
+visibility joins what both eligibility doors admit: readiness at every epic
+start, and `ergane init`'s wiring.
+
+- An internal repository needs no plan read. GitHub offers internal visibility
+  only to organizations owned by an enterprise account, so the visibility is
+  itself the plan fact.
+- Its organization ownership is still read from the forge, never inferred from
+  the visibility.
+- The visibility finding stays a fast refusal, not the proof that a queue
+  exists. Readiness still reads the queue rule, the required checks,
+  autonomous landing and the landing title on the landing branch.
+
+Unchanged:
+- every existing eligibility cell and its exact finding, refusal and remedy
+  text, including D-007's private remedy and D-049's four predicate cells;
+- Principle XI and D-057, D-059, D-077 and D-080: no subscription builder,
+  scorer or account-execution target is added. `bryantharpeorg/ergane` still
+  requires observed private visibility, and `bryantharpeorg/plate-solver`'s
+  visibility is still not checked;
+- deterministic gates, the independent gateway judge, native merge-group checks
+  and protected landing.
+
+Spec 270 makes the code change. The Environment Constraints line it replaces,
+"target repos are public", was already stale: Ergane's own repository is
+private, in an Enterprise Cloud organization.
+
+**Why**: The Operator's direction on 2026-11-01 was: "the way the repo is
+configured today, it doesnt support github internal repos. only public and
+private." The same day, readiness refused `INTERNAL` even under an `enterprise`
+plan: `describe_repository` reads the plan only for `PRIVATE`, and
+`_readiness_visibility_finding` passes nothing else. Wiring's
+`repository_can_host_merge_queue` admitted organization-owned `PUBLIC` only.
+GitHub makes the merge queue available on public and private repositories under
+Enterprise Cloud and on public repositories owned by organizations, and internal
+repositories exist only under an enterprise account. `bryantharpeorg` is
+enterprise-owned and permits internal repositories, so the factory's own
+organization can prove the change live.
