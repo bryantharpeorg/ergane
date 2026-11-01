@@ -26,14 +26,14 @@ _______ test_internal_organization_passes_readiness_without_a_plan_read ________
 tests/test_270_us1_internal_repository_is_eligible.py:32: in test_internal_organization_passes_readiness_without_a_plan_read
     assert profile.findings[0] == Finding(
 E   AssertionError: assert Finding(check...ROR: 'ERROR'>) == Finding(check...ROR: 'ERROR'>)
-E     
+E
 E     Omitting 2 identical items, use -vv to show
 E     Differing attributes:
 E     ['passed', 'detail']
-E     
+E
 E     Drill down into differing attribute passed:
 E       passed: False != True...
-E     
+E
 E     ...Full output truncated (5 lines hidden), use '-vv' to show
 _____________________ test_internal_organization_is_wired ______________________
 tests/test_270_us1_internal_repository_is_eligible.py:43: in test_internal_organization_is_wired
@@ -43,10 +43,10 @@ factory/mergequeue/wiring.py:292: in wire_repo
 factory/mergequeue/wiring.py:437: in _require_eligible
     raise WiringRefused(
 E   factory.mergequeue.forge.WiringRefused: acme/app is internal, and GitHub's merge queue for private repositories is available on GitHub Enterprise Cloud — GitHub Team does not include it
-E   
+E
 E     make acme/app public, or
 E     move to GitHub Enterprise Cloud (GitHub Team does not cover merge queue for private repositories)
-E   
+E
 E   or do the manual wiring steps yourself:
 E     1. gh api -X PATCH repos/acme/app -f squash_merge_commit_title=PR_TITLE
 E     2. gh api -X PATCH repos/acme/app -f allow_auto_merge=true
@@ -110,4 +110,15 @@ live_onramp     did not run — runs when every prerequisite in docs/onramp-exer
 live_proxy      did not run — runs when LITELLM_PROXY_URL and LITELLM_MASTER_KEY are set
 live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set
 944 passed in 12.14s
+```
+
+## Declared handoff gate
+
+The unchanged `ergane.yaml` gate ran after the implementation checkpoint
+`6b5bcdf`. Its fresh inventory contained 9,520 tests. Full command output:
+
+```console
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-26545f384f2246b288cf44317ad56b3b
+{"status": "PASS", "errors": []}
 ```
