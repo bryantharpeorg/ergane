@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed: []
 fixes:
 - workgraph/attempt-prompt-tells-builders-to-run-an-ergane-cli-they-do-not-have
