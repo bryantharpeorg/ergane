@@ -222,6 +222,42 @@ work cannot fit comfortably, ask the operator (below) rather than trimming.
 ## 8. The declared handoff gate
 
 `ergane.yaml` declares one gate, `test`, run through the factory's parallel
-gate runner. Its result is recorded below.
+gate runner. The command and its result, verbatim:
 
-<!-- GATE RESULT -->
+```
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-b0ee56f2b7594a92bae9140ddb3a7977
+{"status": "PASS", "errors": []}
+GATE EXIT CODE: 0
+```
+
+The gate's own aggregate for that run, read from its records:
+
+```
+status: PASS   errors: []
+outcomes recorded: 9500
+call outcomes:   {'passed': 9444, 'skipped': 3}
+setup outcomes:  {'passed': 9447, 'skipped': 53}
+source head: f3ae5ee31a9dc5704ce523f76262921893088b46
+```
+
+The three skipped calls are the live-tier tests in `tests/test_live_capacity.py`,
+which skip when no Temporal server answers; nothing failed. The recorded
+`source.head` is this story's final commit, so the gate measured the tree that
+was handed back.
+
+### One earlier run refused, and why
+
+A first run of the same command refused with `independent checkout did not
+reproduce the exact source`. That was not a defect in the change: the gate
+snapshots the source, copies it to an independent checkout and compares
+digests, and this evidence file was edited while that run was in flight — the
+worker's copy held digest `042064f2…` and the worktree held `2f09cd38…`. The
+tree was committed and the gate re-run against a tree that did not change
+during the run, which is the run recorded above. The lesson is the one the
+factory already states: nothing in the tree moves while a measurement is
+running.
+
+The gate's exit code was read directly, not through a pipe: an earlier
+invocation piped its output into `tail`, which reports `tail`'s status rather
+than the gate's, and a refusal would have looked like a success.
