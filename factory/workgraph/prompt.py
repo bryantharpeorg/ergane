@@ -160,6 +160,27 @@ class OperatorAnswer:
     question_id: str = ""
 
 
+@dataclass(frozen=True)
+class OutputCeiling:
+    """What the factory will measure a returned change against (269-US1).
+
+    The three facts the factory's own output check reads: the frozen base ref
+    the change is measured from, the write scope the assembler honours, and the
+    ceiling in bytes. A builder is told these instead of being handed a command
+    it cannot run — on Ergane it ran its own unfinished copy of the factory, and
+    on any other target there was nothing to run at all (spec 269).
+
+    The ceiling is the same number the old command carried: the granted output
+    bytes when a complete-input grant is admitted, otherwise the request's
+    ordinary refusal bytes. Nothing here measures anything; the factory's native
+    check does that, after the attempt returns.
+    """
+
+    base_ref: str
+    write_scope: str
+    limit_bytes: int
+
+
 # --- the fixed sections -------------------------------------------------------
 
 _ROLE = """## Role and scope
@@ -279,6 +300,23 @@ tests or negative controls, or raise the ceiling to make it pass. A refusal is
 feedback to reopen the story's decomposition or correct its measurement. Keep
 full logs outside the judged patch and remove only duplicated scaffolding or
 verbose committed evidence that is not part of the required behavior."""
+
+_OUTPUT_CEILING = """## Output size
+
+After you return, the factory measures your assembled change itself, before it
+is judged: the change from base `{base_ref}`, write scope `{write_scope}`,
+through its own hygiene check, against a ceiling of {limit_bytes} bytes
+({limit_kib} KiB). A change above the ceiling is refused. That measurement is
+the only one that counts. You are not given the factory's CLI, and you must not
+look for one: not on `PATH`, in a host cache, in a deployment tree, in another
+checkout, nor, when this repository is Ergane itself, in this worktree's own
+copy.
+
+Size the work to fit comfortably below the ceiling. `git diff {base_ref} | wc -c`
+is a fair estimate, not the measurement. Never remove a required test or
+negative control to make room: reduce duplicated scaffolding and verbose
+committed evidence first, and keep full logs outside the judged patch. If the
+work cannot fit comfortably, ask the operator (below) rather than trimming."""
 
 _OPERATOR_QUESTION = """## If you are blocked, ask the operator
 
@@ -537,6 +575,7 @@ def build_attempt_prompt(
     landing_evidence: LandingEvidence | None = None,
     operator_answer: OperatorAnswer | None = None,
     output_check_command: str | None = None,
+    output_ceiling: OutputCeiling | None = None,
 ) -> str:
     """Assemble one attempt's prompt (contracts/prompt-assembly.md § Prompt shape).
 
@@ -573,6 +612,18 @@ def build_attempt_prompt(
     and factory measure identical inputs before the expensive handoff suite and
     again before return.
 
+    From 269 it renders only for histories recorded before this spec: a builder
+    has no factory CLI to run — on Ergane it ran its own unfinished copy, and
+    on any other target there was nothing to run — so the command was a
+    instruction to dig for one. `output_ceiling` replaces it with the three
+    facts the factory's own check will read (the frozen base ref, the write
+    scope and the ceiling in bytes), and says the factory measures natively
+    after the attempt returns. The ceiling carried is the same value the old
+    command carried: the granted output bytes when a complete-input grant is
+    admitted, otherwise the request's ordinary refusal bytes. `output_ceiling`
+    wins when both are given, and a prompt given neither renders exactly the
+    bytes it rendered before 269.
+
     Raises `PromptAssemblyError` when the spec declares no section for one of the
     node's `requirement_keys`, or when `tasks.md` has no phase naming the node's
     story — the dispatch fails there, before a key is issued.
@@ -602,7 +653,16 @@ def build_attempt_prompt(
         # no manifest here to make it conditional on, and that is deliberate.
         _GATE_BOUNDARY,
     ]
-    if output_check_command is not None:
+    if output_ceiling is not None:
+        parts.append(
+            _OUTPUT_CEILING.format(
+                base_ref=output_ceiling.base_ref,
+                write_scope=output_ceiling.write_scope,
+                limit_bytes=output_ceiling.limit_bytes,
+                limit_kib=output_ceiling.limit_bytes // 1024,
+            )
+        )
+    elif output_check_command is not None:
         parts.append(_OUTPUT_PREFLIGHT.format(command=output_check_command))
     parts.append(_OPERATOR_QUESTION)
     if standards:

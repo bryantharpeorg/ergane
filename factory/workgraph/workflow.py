@@ -317,6 +317,7 @@ with workflow.unsafe.imports_passed_through():
         AttemptEvidence,
         LandingEvidence,
         OperatorAnswer,
+        OutputCeiling,
         build_attempt_prompt,
     )
     from factory.workgraph.worktree import DEFAULT_FACTORY_ROOT, PreparedWorktree, branch_name
@@ -2687,6 +2688,28 @@ class EpicWorkflow:
                     ),
                     **_FAST,
                 )
+            # 269-US1 (FR-001, FR-002): the prompt tells the builder the base,
+            # the write scope and the ceiling, rather than handing it a command
+            # it has no CLI to run. The new marker is consulted FIRST: a fresh
+            # run records it and never reaches the legacy branch, and a history
+            # recorded before this spec has no such marker, so it reaches the
+            # legacy branch and renders its original bytes (FR-004). The
+            # ceiling is `_attempt_output_limit(request)` — the same value the
+            # old command carried, so a granted complete input keeps its limit.
+            output_ceiling: OutputCeiling | None = None
+            output_check_command: str | None = None
+            if workflow.patched("attempt-output-ceiling-v1"):
+                output_ceiling = OutputCeiling(
+                    base_ref=prepared.base_ref,
+                    write_scope=self._attempt_scope(resolved, routing),
+                    limit_bytes=_attempt_output_limit(request),
+                )
+            elif workflow.patched("attempt-output-preflight-v1"):
+                output_check_command = _output_preflight_command(
+                    base_ref=prepared.base_ref,
+                    write_scope=self._attempt_scope(resolved, routing),
+                    diff_size_limit=_attempt_output_limit(request),
+                )
             # Pure, and built from workflow state alone: the same inputs on a
             # replay produce the same bytes, so a replayed attempt is handed the
             # prompt the first one was (FR-006, R9).
@@ -2700,15 +2723,8 @@ class EpicWorkflow:
                 standards_resolution=standards_resolution,
                 prior_attempts=evidence,
                 operator_answer=record.operator_answer,
-                output_check_command=(
-                    _output_preflight_command(
-                        base_ref=prepared.base_ref,
-                        write_scope=self._attempt_scope(resolved, routing),
-                        diff_size_limit=_attempt_output_limit(request),
-                    )
-                    if workflow.patched("attempt-output-preflight-v1")
-                    else None
-                ),
+                output_ceiling=output_ceiling,
+                output_check_command=output_check_command,
             )
             lease = await workflow.execute_activity(
                 issue_attempt_key,
@@ -5750,6 +5766,29 @@ class EpicWorkflow:
                 ),
                 **_FAST,
             )
+        # 269-US1 (FR-001, FR-002): the recovery attempt is told the ceiling
+        # too, not handed a command it cannot run. The new marker is consulted
+        # first, for the same reason and with the same legacy fallback as the
+        # node attempt above; the write scope is this site's own, because a
+        # recovery runs the sync's persona rather than the node's.
+        output_ceiling: OutputCeiling | None = None
+        output_check_command: str | None = None
+        if workflow.patched("attempt-output-ceiling-v1"):
+            output_ceiling = OutputCeiling(
+                base_ref=prepared.base_ref,
+                write_scope=self._attempt_scope(
+                    resolved, self._personas.get(persona)
+                ),
+                limit_bytes=_attempt_output_limit(request),
+            )
+        elif workflow.patched("attempt-output-preflight-v1"):
+            output_check_command = _output_preflight_command(
+                base_ref=prepared.base_ref,
+                write_scope=self._attempt_scope(
+                    resolved, self._personas.get(persona)
+                ),
+                diff_size_limit=_attempt_output_limit(request),
+            )
         prompt = build_attempt_prompt(
             node=node,
             epic_id=graph.epic_id,
@@ -5766,15 +5805,8 @@ class EpicWorkflow:
                 failing_checks=failing_checks,
                 base_unmoved=base_unmoved,
             ),
-            output_check_command=(
-                _output_preflight_command(
-                    base_ref=prepared.base_ref,
-                    write_scope=self._attempt_scope(resolved, self._personas.get(persona)),
-                    diff_size_limit=_attempt_output_limit(request),
-                )
-                if workflow.patched("attempt-output-preflight-v1")
-                else None
-            ),
+            output_ceiling=output_ceiling,
+            output_check_command=output_check_command,
         )
 
         if landing.outcomes[-1].detail:
