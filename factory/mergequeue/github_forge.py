@@ -322,9 +322,23 @@ def _readiness_visibility_finding(
     is_in_organization: bool | None,
     organization_plan: str | None,
 ) -> Finding:
-    """Judge GitHub merge-queue eligibility from visibility and account plan."""
+    """Judge GitHub merge-queue eligibility from visibility and account plan.
+
+    Internal visibility exists only under an enterprise account, so it needs
+    no plan read (D-082).
+    """
     if str(visibility).strip().lower() == "public":
         return Finding("visibility", True, "repo is public")
+    if (
+        str(visibility).strip().lower() == "internal"
+        and is_in_organization is True
+    ):
+        return Finding(
+            "visibility",
+            True,
+            "repo is internal, which GitHub offers only to "
+            "enterprise-owned organizations",
+        )
     if (
         str(visibility).strip().lower() == "private"
         and is_in_organization is True

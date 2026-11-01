@@ -74,3 +74,40 @@ FAILED tests/test_270_us1_internal_repository_is_eligible.py::test_internal_orga
 ```
 
 No factory CLI was invoked. Output admission is left to the factory native check (D-081).
+
+## Passing development checks
+
+The new module covers S1–S6. These existing suites ran unedited:
+`tests/test_forge_readiness.py`, `tests/test_wiring_us2.py`,
+`tests/test_wiring_us3.py`, `tests/test_ergane_init_wiring.py`,
+`tests/test_onboard.py`, `tests/test_190_us3_governance.py` and
+`tests/test_final_sweep.py`.
+
+`PYTEST_ADDOPTS='-o addopts='` removes only the configured verbose progress and
+slowest-test reporting; test selection and assertions are unchanged. Full output:
+
+```console
+$ PYTEST_ADDOPTS='-o addopts=' uv run pytest -q tests/test_270_us1_internal_repository_is_eligible.py tests/test_forge_readiness.py tests/test_wiring_us2.py tests/test_wiring_us3.py tests/test_ergane_init_wiring.py tests/test_onboard.py tests/test_190_us3_governance.py tests/test_final_sweep.py
+........................................................................ [  7%]
+........................................................................ [ 15%]
+........................................................................ [ 22%]
+........................................................................ [ 30%]
+........................................................................ [ 38%]
+........................................................................ [ 45%]
+........................................................................ [ 53%]
+........................................................................ [ 61%]
+........................................................................ [ 68%]
+........................................................................ [ 76%]
+........................................................................ [ 83%]
+........................................................................ [ 91%]
+........................................................................ [ 99%]
+........                                                                 [100%]
+================================== live tiers ==================================
+live_capacity   did not run — runs when a server answers at TEMPORAL_ADDRESS/TEMPORAL_NAMESPACE
+live_epic       did not run — runs when Tier 1 env is set
+live_merge      did not run — runs when FACTORY_SAMPLE_REPO is set and gh is authenticated
+live_onramp     did not run — runs when every prerequisite in docs/onramp-exercise.md is present
+live_proxy      did not run — runs when LITELLM_PROXY_URL and LITELLM_MASTER_KEY are set
+live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set
+944 passed in 12.14s
+```

@@ -57,7 +57,7 @@ declare `llm.mode = "gateway"` unless you have decided to give them up.
 - An authenticated `gh` CLI, able to push to and administer the repositories you
   want Ergane to target.
 - **A GitHub merge queue you are allowed to enable.** Merge queues are available
-  on public repositories owned by an organization, and on private repositories
+  on public and internal repositories owned by an organization, and on private repositories
   only under GitHub Enterprise Cloud. A user-owned repository cannot host one at
   any plan level, so make the target repository organization-owned before you
   wire it.

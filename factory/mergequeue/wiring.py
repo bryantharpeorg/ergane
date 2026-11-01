@@ -23,18 +23,25 @@ GitHub's documented availability rule (the vendor sentence this module uses):
     "Pull request merge queues are available in any public repository owned by an organization, or in private repositories owned by organizations using GitHub Enterprise Cloud."
 
 That rule is the source of truth for the precondition below. Expressed as a
-two-by-two matrix over (owner type, visibility):
+matrix over (owner type, visibility):
 
     owner type    | visibility | eligible?
     Organization  | public     | yes
     Organization  | private    | no  (Enterprise Cloud only, per GitHub)
+    Organization  | internal   | yes (internal exists only under an enterprise account)
     User          | public     | no  (organization ownership required)
     User          | private    | no  (both properties missing)
+    User          | internal   | no  (GitHub has no user-owned internal repository)
+
+`INTERNAL` is GitHub's third visibility, offered only to organizations owned by
+an enterprise account, whose repositories can host the queue. The visibility
+itself is therefore the plan fact, so no plan is read (D-082).
 
 The implementation uses a single predicate, `repository_can_host_merge_queue`,
 so the documented matrix and the code decision share one source. A change to
 either that breaks this table is caught by the four-cell parametrized test in
-`tests/test_wiring_us3.py`.
+`tests/test_wiring_us3.py` and the internal cells in
+`tests/test_270_us1_internal_repository_is_eligible.py`.
 
 Three decisions, each a place a plausible implementation goes quietly wrong:
 
@@ -365,14 +372,14 @@ def repository_can_host_merge_queue(
         any public repository owned by an organization, or in private
         repositories owned by organizations using GitHub Enterprise Cloud.
 
-    This factory's own targets are public organization repositories; the
-    predicate therefore returns True only when the repository is public *and*
-    owned by an organization. Private repositories, and user-owned repositories
-    of any visibility, are refused. The matrix is documented in the module
-    docstring and exercised cell-by-cell in `tests/test_wiring_us3.py`.
+    An organization-owned public or internal repository is eligible. Private
+    repositories, and user-owned repositories of any visibility, are refused.
+    The matrix is documented in the module docstring and exercised cell-by-cell
+    in `tests/test_wiring_us3.py` and
+    `tests/test_270_us1_internal_repository_is_eligible.py`.
     """
     vis = visibility.strip().lower()
-    return is_in_organization and vis == "public"
+    return is_in_organization and vis in ("public", "internal")
 
 
 def _require_eligible(
@@ -385,10 +392,10 @@ def _require_eligible(
 ) -> None:
     """US2: decide eligibility from owner type and visibility together (FR-004).
 
-    A user-owned repository is refused regardless of visibility (FR-005). A
-    private repository's remedy names GitHub Enterprise Cloud and states that
-    GitHub Team is insufficient (FR-006). A repository failing on both
-    properties has both named in one refusal (FR-007).
+    A user-owned repository is refused regardless of public, private or internal
+    visibility (FR-005). A private repository's remedy names GitHub Enterprise
+    Cloud and states that GitHub Team is insufficient (FR-006). A repository
+    failing on both properties has both named in one refusal (FR-007).
     """
     if repository_can_host_merge_queue(
         is_in_organization=is_in_organization,
@@ -397,11 +404,11 @@ def _require_eligible(
         return
 
     vis = visibility.strip().lower()
-    is_public = vis == "public"
+    queue_visibility = vis in ("public", "internal")
     missing: list[str] = []
     if not is_in_organization:
         missing.append("organization ownership")
-    if not is_public:
+    if not queue_visibility:
         missing.append("public visibility")
 
     if len(missing) == 2:
@@ -423,7 +430,7 @@ def _require_eligible(
         )
 
     remedies: list[str] = []
-    if not is_public:
+    if not queue_visibility:
         remedies.append(f"make {owner_repo} public, or")
         remedies.append(
             "move to GitHub Enterprise Cloud (GitHub Team does not cover merge "
