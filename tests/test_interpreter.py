@@ -4538,9 +4538,9 @@ async def test_output_first_refusal_skips_gates_until_a_later_attempt_passes(
     # 269-US1: the prompt states the base, the scope and the ceiling the
     # factory will measure against, and names no command to run.
     first_prompt = script.prompts_for("us1")[0]
-    assert "## Output size" in first_prompt
-    assert "9" * 40 in first_prompt
-    assert "98304" in first_prompt
+    first_size = first_prompt.split("## Output size", 1)[1].split("\n## ", 1)[0]
+    assert "9" * 40 in first_size
+    assert "98304" in first_size
     assert "ergane check output" not in first_prompt
     assert [
         call
@@ -4962,9 +4962,9 @@ async def test_checks_failed_syncs_reenqueues_and_increments_recovery(
     assert "CHECKS_FAILED" in recovery_prompt
     # 269-US1: the recovery attempt states the ceiling too, and names no
     # command to run.
-    assert "## Output size" in recovery_prompt
-    assert "c0ffee" in recovery_prompt
-    assert "98304" in recovery_prompt
+    recovery_size = recovery_prompt.split("## Output size", 1)[1].split("\n## ", 1)[0]
+    assert "c0ffee" in recovery_size
+    assert "98304" in recovery_size
     assert "ergane check output" not in recovery_prompt
     landing_section = recovery_prompt.split("## Landing rejection", 1)[1]
     assert "c0ffee" not in landing_section
