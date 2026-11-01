@@ -296,9 +296,11 @@ a citation nobody but its author can repair.
   first; pi.dev/OpenCode later). Adapter outputs are process outcome + termination
   class only; diffs are read from the worktree, usage from the ledger. One isolated git
   worktree per node; sandboxed containers.
-- **Merge**: GitHub is the source-control and merge system; target repos are public;
-  landing goes through GitHub's native merge queue. Merge-queue required checks are
-  deterministic only — the LLM judge runs in the inner loop, pre-CI, never in CI.
+- **Merge**: GitHub is the source-control and merge system. A target repository is
+  organization-owned and can host GitHub's native merge queue: public, internal, or
+  private under GitHub Enterprise Cloud (D-082). Landing goes through that queue.
+  Merge-queue required checks are deterministic only — the LLM judge runs in the
+  inner loop, pre-CI, never in CI.
 - **Escalation**: Telegram with inline-button approvals bridged to orchestration
   signals; Temporal Web UI is the operational dashboard for now.
 - **Targets**: the factory's first self-hosted target is this repository — epic 003
@@ -322,7 +324,10 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.20.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-10-30 (2.20.0 —
+**Version**: 2.21.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-11-01 (2.21.0 —
+D-082: Environment Constraints name the targets that can host the native merge
+queue: organization-owned public, internal, or private under GitHub Enterprise
+Cloud. Every existing eligibility cell and Principle XI's targets are unchanged. 2.20.0 —
 D-081: Principle VIII moves the early output measurement to the factory. The
 implementer is told the base, the write scope and the ceiling, is never given the
 factory's CLI and never runs it as a stand-in, and skips a pre-269 prompt's
