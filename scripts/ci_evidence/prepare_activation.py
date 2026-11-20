@@ -234,8 +234,8 @@ def comparison_profile_bytes(repo_root: Path, profile: str) -> bytes:
 # Any command, dependency, checkout, toolchain, condition or permission change
 # requires fresh profile qualification; structural substring tests are insufficient.
 COMPARISON_CONTRACTS = {
-    'parallel': 'c3349d74671cc8f2cc20051e33e951f1b54cb7a772bd77c18a7ed66e3bcd0532',
-    'serial': '78c46aad69711757640e05f7b335c9a8829ef983a2318caf4e632228290aa863',
+    'parallel': 'a83ff87c656ef7bb112e3e36dab20393a24274d7b776875ac2f45543db9c32b0',
+    'serial': '6922b1c30dd8f5dd2e98ef66a610e1a8ca838fc25102c8e94bebf4714ee5117f',
 }
 
 

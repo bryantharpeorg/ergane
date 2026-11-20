@@ -449,7 +449,7 @@ def test_branch_workflow_has_one_concurrent_pair_and_always_keeps_failures(tmp_p
     assert jobs['collect']['timeout-minutes'] == jobs['aggregate']['timeout-minutes'] == 6
     caches = set()
     for name,job in jobs.items():
-        assert job['runs-on'] == 'ubuntu-latest'
+        assert job['runs-on'] == 'ubuntu-24.04'
         # Only the serial comparison arm has the admitted finite extension.
         assert job['timeout-minutes'] == {
             'collect': 6, 'serial': 96, 'parallel': 61, 'aggregate': 6,

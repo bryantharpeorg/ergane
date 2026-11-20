@@ -6,7 +6,7 @@ permissions:
 jobs:
   route:
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
       base: ${{ steps.source-head.outputs.base }}
@@ -48,7 +48,7 @@ jobs:
     - collect
     - worker
     - full
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
     - uses: actions/checkout@v4
@@ -111,7 +111,7 @@ jobs:
     if: always() && needs.route.result == 'success' && (github.event_name == 'push' || needs.route.outputs.route != 'planning_checks')
     needs:
     - route
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
     - uses: actions/checkout@v4
@@ -184,7 +184,7 @@ jobs:
     needs:
     - route
     - collect
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -230,7 +230,7 @@ jobs:
     needs:
     - route
     - collect
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
