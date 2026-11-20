@@ -2624,3 +2624,43 @@ bound failed builders' handoffs over a check outside their writes.
 
 Until spec 277 lands, the Operator refreshes the hosted timings after a batch of
 landings and counts a spec's new test modules at refinement.
+
+## D-084 · An attempt carries only its own story's Refinement Record entry (decided)
+
+**Date**: 2026-11-19
+
+**Decision**: An attempt's plan section carries `plan.md` whole except its
+Refinement Record. The record carries its top-level keys and the attempt's own
+`stories` entry, as the author's own lines. Every other story's entry is left
+out, and the plan section's preamble says so. 005's clarification, "full
+plan.md", no longer covers the record. It still covers the rest of the plan.
+
+- The cut is a slice, not a summary. No kept line is re-serialized, reordered
+  or reworded, and the cut must re-parse to the record with `stories` reduced
+  to that one entry.
+- A record that cannot be cut that way fails assembly loudly, naming `plan.md`
+  and the story. The offline assembly check runs the same cut, so
+  `ergane spec validate` and the dispatch preflight refuse it before any key is
+  issued. Nothing falls back to the whole record.
+- A history recorded before the change renders its original prompt. The cut
+  sits behind a new workflow patch marker.
+
+Unchanged:
+- the rest of the plan, the story section, the task slice and every other
+  prompt section;
+- the judge's inputs (D-037), which never included the plan;
+- D-083's 96 KiB bound and every Refinement Record refusal.
+
+Spec 271 makes the code change.
+
+**Why**: The Operator's direction on 2026-11-19 was "Yes, draft it", answering
+whether to draft the first of two options the plate-solver seat offered that
+evening, with Bryan's approval of the asking. An attempt is verified
+against its own story only, but every attempt carried every story's record
+entry, both in its prompt and in the epic's workflow history.
+Plate-solver's 035 finished with 8.1 MiB of history against Temporal's 10 MiB
+warning. Cutting every record in Ergane's and plate-solver's `specs/` to one
+story at a time gave 177 cuts across 50 plans, and every cut re-parsed exactly.
+The largest removed 47.6 KiB of a 199.4 KiB plan. The seat's second option,
+slicing plan prose by story tags in its headings, was not taken: a missing or
+wrong tag would silently drop context an attempt needed.
