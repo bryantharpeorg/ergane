@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   collect:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
     - id: checkout
@@ -88,7 +88,7 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
   serial:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Admitted serial-only watchdog; parallel/native deadlines are unchanged.
     timeout-minutes: 96
     steps:
@@ -155,7 +155,7 @@ jobs:
     - collect
     name: serial
   parallel:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 61
     steps:
     - id: checkout
@@ -213,7 +213,7 @@ jobs:
       matrix:
         partition: ${{ fromJSON(needs.collect.outputs.matrix) }}
   aggregate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
     - id: checkout
