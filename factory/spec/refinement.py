@@ -15,7 +15,7 @@ from factory.verify.criteria import HEADER_RE, mask_fences, parse_spec
 from factory.workgraph.models import WorkGraph
 
 SECTION_HEADING = "## Refinement Record"
-RECORD_LIMIT_BYTES = 64 * 1024
+RECORD_LIMIT_BYTES = 96 * 1024
 STORY_LIMIT = 256
 SEMANTIC_SKIP = "semantic correctness not reviewed; record completeness is not semantic approval"
 

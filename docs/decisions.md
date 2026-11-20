@@ -2335,3 +2335,30 @@ Enterprise Cloud and on public repositories owned by organizations, and internal
 repositories exist only under an enterprise account. `bryantharpeorg` is
 enterprise-owned and permits internal repositories, so the factory's own
 organization can prove the change live.
+
+## D-083 · The Refinement Record's size bound rises from 64 KiB to 96 KiB (decided)
+
+**Date**: 2026-11-19
+
+**Decision**: `RECORD_LIMIT_BYTES` rises from 64 KiB to 96 KiB. A record over
+96 KiB is refused as before, with a named refusal and no truncation.
+
+Unchanged:
+- the 256-story bound, and every structural and coverage refusal;
+- the YAML-shape refusals that stop a small record expanding into an unbounded
+  object graph;
+- Principle VIII's diff and judge-input bounds (D-060, D-078), which this bound
+  never shared.
+
+**Why**: The Operator's direction on 2026-11-19 was: "For 64kb. Increase it to
+96 or whatever." Two plate-solver drafts reached the bound after their design
+reviews: 037-imaging-run at 65,440 B over 93 scenarios and 036-tracking-from-subs
+at 65,015 B over 113 scenarios. Each still has a review round to fold. Spec 198
+set the bound on review metadata only (198 plan.md, US2), and no other code reads
+it.
+
+The record is not outside model input, though. Prompt assembly pastes the whole
+plan, record included, into every attempt's prompt, and each prompt is recorded
+in the epic's workflow history. So the cost of a larger record is 32 KiB more
+per attempt at most. That is small next to the plans that carry these records:
+257 KiB and 266 KiB.

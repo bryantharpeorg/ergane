@@ -312,7 +312,7 @@ def test_duplicate_record_sections_are_refused(tmp_path):
 @pytest.mark.parametrize(
     "yaml_text,expected",
     [
-        ("x: " + "a" * 70_000, "over the 65536 byte limit"),
+        ("x: " + "a" * 100_000, "over the 98304 byte limit"),
         ("stories:\n" + "- x\n" * 257, "more than 256 stories"),
     ],
 )
@@ -320,6 +320,14 @@ def test_parser_refuses_bounds(tmp_path, yaml_text, expected):
     report = _checked(tmp_path, yaml_text)[4]
     assert len(report.refusals) == 1
     assert expected in report.refusals[0]
+
+
+def test_record_past_the_former_64_kib_bound_is_accepted(tmp_path):
+    record = _pair()
+    record["stories"]["US1"]["tests"][0]["assertion"] += " " + "a" * 80_000
+    assert 64 * 1024 < len(yaml.safe_dump(record, sort_keys=False).encode()) < 96 * 1024
+    report = _checked(tmp_path, record)[4]
+    assert report.refusals == ()
 
 
 def _mutate(record: dict[str, Any], mutation: str) -> None:
