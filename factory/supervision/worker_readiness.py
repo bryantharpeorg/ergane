@@ -62,6 +62,11 @@ class ObservedBuilderHost:
 worker_boot_provider: Callable[[], WorkerBootIdentity] | None = None
 builder_owner_provider: Callable[[], tuple[str, str] | None] | None = None
 
+#: Runners whose subscription credential is a leased owner the attempt must be
+#: admitted to. A missing admission for one of these is `unavailable`; for any
+#: other subscription runner there is no owner, so the check does not apply.
+_OWNED_SUBSCRIPTION_RUNNERS = frozenset({"codex"})
+
 
 def set_worker_boot_provider(provider: Callable[[], WorkerBootIdentity]) -> None:
     """Install the one actual worker's boot facts at process construction."""
@@ -323,6 +328,23 @@ def _check_builder(
                 "owner-admission",
                 "not_applicable",
                 "gateway route has no durable owner",
+                observation_time,
+            )
+        )
+    elif (owner_state is None
+          and getattr(context, "route", "") == "subscription"
+          and getattr(context, "agent", "") not in _OWNED_SUBSCRIPTION_RUNNERS):
+        # Only a Codex subscription attempt holds an owner lease (180, 252-US4).
+        # A Claude one authenticates with the worker's long-lived token, or
+        # with its per-node copy of the host login (125), so there is no owner
+        # to admit and the workflow attaches none. Reading that absence as
+        # `unavailable` refused every claude-code/subscription builder before
+        # its agent started.
+        checks.append(
+            _check(
+                "owner-admission",
+                "not_applicable",
+                "claude subscription route has no durable owner",
                 observation_time,
             )
         )
