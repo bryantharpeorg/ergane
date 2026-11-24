@@ -146,12 +146,15 @@ def test_a_declared_gate_still_records_what_it_wrote(tmp_path: Path) -> None:
     # Not a new `GateStatus` member: a declared writer keeps PASS, so the
     # deterministic decider needs no edit and cannot disagree with this row.
     assert result.status is GateStatus.PASS
+    # Exact snapshot of the members. 142 FR-002 added NEVER_STARTED for a boundary
+    # that refused before forking; a declared writer still adds none of its own.
     assert GateStatus._member_names_ == [
         "PASS",
         "FAIL",
         "TIMEOUT",
         "CONFIG_ERROR",
         "DIRTIED_WORKTREE",
+        "NEVER_STARTED",
     ]
 
 
