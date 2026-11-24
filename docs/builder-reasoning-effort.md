@@ -1,9 +1,18 @@
-# Explicit Codex builder effort
+# Explicit builder effort
 
 A Codex persona on the subscription route may declare `reasoning_effort`,
 including `high` or `xhigh`. It is optional: omission preserves the client's
-existing behavior, and never silently selects a higher effort. Gateway and
-non-Codex personas reject this setting; their routing is unchanged.
+existing behavior, and never silently selects a higher effort. Gateway
+personas reject this setting; their routing is unchanged.
+
+A Claude Code persona on the subscription route may declare it too (D-085),
+from Claude Code's own levels: `low`, `medium`, `high`, `xhigh` or `max`. The
+adapter passes it as `claude -p … --effort <level>`. Codex's `none` and
+`minimal` are refused for Claude. Without a declaration the argv is unchanged
+and the CLI picks its own default for the model, which for Claude Haiku 5.5 is
+`medium`. The per-node home does not inherit the operator's own Claude
+settings, so an `effortLevel` there never reaches a builder. The judge's rules
+are unchanged. The rest of this page is about Codex.
 
 Declare the effort beside the operator-selected model in `personas.yaml`.
 The model and installed client must support that level. Registry validation

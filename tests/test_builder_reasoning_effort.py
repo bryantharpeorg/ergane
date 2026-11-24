@@ -58,8 +58,9 @@ def test_invalid_effort_refuses_at_registry_boundary(effort, tmp_path):
                        declaration(reasoning_effort=effort))
 
 
+# claude-code/subscription left this list under D-085: it now accepts Claude
+# Code's own levels, pinned in tests/test_claude_builder_reasoning_effort.py.
 @pytest.mark.parametrize("agent,route", [("codex", "gateway"),
-                                        ("claude-code", "subscription"),
                                         ("claude-code", "gateway")])
 def test_effort_does_not_silently_change_an_unqualified_route(agent, route, tmp_path):
     entry = declaration(reasoning_effort="xhigh")

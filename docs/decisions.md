@@ -2362,3 +2362,32 @@ plan, record included, into every attempt's prompt, and each prompt is recorded
 in the epic's workflow history. So the cost of a larger record is 32 KiB more
 per attempt at most. That is small next to the plans that carry these records:
 257 KiB and 266 KiB.
+
+## D-085 · A Claude Code builder on the subscription route may declare its effort (decided)
+
+**Date**: 2026-11-23
+
+**Decision**: `reasoning_effort` is no longer Codex-only. A `claude-code`
+persona on the subscription route may declare one of Claude Code's own levels
+(`low`, `medium`, `high`, `xhigh`, `max`), and `ClaudeCodeAdapter` passes it as
+`--effort <level>`. A level outside that set, and any effort on a Claude
+gateway persona, is refused at the registry and again at the adapter.
+
+Unchanged:
+- every Codex rule, the judge's rules and `launch_allowance`;
+- a persona that declares no effort, whose argv is byte-for-byte what it was.
+
+The one test this replaces is the `claude-code`/`subscription` case of
+`test_effort_does_not_silently_change_an_unqualified_route`
+(`tests/test_builder_reasoning_effort.py`). It asserted the refusal this
+decision lifts. `tests/test_claude_builder_reasoning_effort.py` now pins the
+acceptance, and the refusals that remain.
+
+(D-084 is taken by spec 271's open pull request, #920.)
+
+**Why**: The Operator dispatched spec 142 with Claude Haiku 5.5 as the builder on
+2026-11-23 and found it running at `medium`, the model's own default, against
+Sol's `xhigh`. Nothing in the factory could say otherwise: the adapter passed no
+effort and the registry refused one. The Operator's direction was: "i want to
+restart it with effort extra high … operator PR to do that small tweak to effort
+level then restart".
