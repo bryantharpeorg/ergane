@@ -1,8 +1,58 @@
 ---
-state: draft
+state: ready
 fixes:
   - gates/concurrent-epics-collide-on-a-fixed-gate-port
   - ladder/operator-question-consumes-an-attempt
+# FLIPPED TO READY 2026-11-23 9:47 PM CST on Bryan's word ("1. yes", landing the
+# refinement and flipping it ready), for a test build with Claude Haiku as the
+# builder. The builder is pinned per node in a hand-edited graph, not in this
+# Work Graph, so a roadmap dispatch of this spec would still build on the default
+# implementer. ergane-roadmap is paused.
+#
+# RE-ANCHORED 2026-11-23 by the operator session, against ergane-buildout at
+# 381db1b3 (the deployed worker's tree), for a Haiku-built test epic. The trio
+# was eleven weeks and 5,409 inserted lines stale in the files it edits. Of its
+# 348 `file:line` anchors, 320 sat on lines whose text was unchanged and were
+# moved through git's own line diff from 602a92c; the other 28 sat on rewritten
+# lines and were re-read by hand; then every `path:NN` — `symbol` anchor was
+# checked to fall inside that symbol's span with an `ast` sweep, wrapped lines
+# joined (115 checked, 0 outside). Both `fixes:` keys are still open, and
+# nothing under factory/ carries this spec's payload yet: `GateStatus` still
+# has five members and `AttemptRecord` no reason field. What had moved, and
+# what the trio now says about it:
+#
+# - `BwrapGateExecutor.run` was rewritten around a scratch lease. The
+#   missing-binary refusal is now `factory/verify/gates.py:686-687`, and the
+#   toolchain refusal is one arm of a single `except` at
+#   `factory/verify/gates.py:713` that also catches `ScratchError` and a spawn
+#   `OSError`. All three leave `process` at None and keep the 127 default set
+#   at `factory/verify/gates.py:691`. So "the boundary never started a gate" is
+#   now one structural fact, `process is None` at the return, instead of two
+#   call sites. `ExecutionOutcome` gained a fifth field, `scratch_diagnostic`.
+#   US1-S1, FR-001, T001 and T007 follow it.
+# - 252-US1 (bb7343bf, #900) added `launch_ordinal` and `ladder_ordinal` to the
+#   node record. The rendered status line now prints `ladder N` beside
+#   `attempt N` whenever the two differ (`factory/cli/nouns/build.py:573`). The
+#   ladder loop bumps `ladder_ordinal` only for a record that is not a
+#   pre-agent failure (`factory/workgraph/workflow.py:3053-3054`). Chain two's
+#   "every surface over-reports" and trap 12's "the rendered line prints only
+#   `attempt N`" were both false, and are corrected. An uncharged boundary
+#   record must skip that bump as well, so FR-013, US2-S9 and trap 15 were added.
+# - The toolchain arm already had a test at 602a92c, and the first draft missed
+#   it: `tests/test_toolchain_discovery.py:628` —
+#   `test_a_gate_on_a_host_without_uv_refuses_by_name_before_it_forks`. It is
+#   now the seam T001 copies.
+# - The loop digest hashes an explicit field list
+#   (`_LOOP_DIGEST_LADDER_FIELDS`, `factory/verify/models.py:1286`) that leaves
+#   out `max_pre_agent_failures`. The new dial must stay out of it too (trap 16).
+# - A new bound on consecutive boundary refusals would loop forever on a
+#   history that alternated them with pre-agent failures, because each
+#   breaks the other's tail. FR-007, US2-S4 and trap 17 now make pre-agent
+#   records transparent to the new counter.
+# - The diff bound is `diff_refusal_bytes: 98304` (ergane.yaml), not 64 KiB.
+#   Evidence tasks now name files under this spec's `artifacts/`, and none of
+#   them may call the `ergane` CLI, which builders do not have (269).
+#
 # DRAFTED 2026-09-04 by the refinement workflow (refinement-2026-09-04) from
 # docs/triage-2026-09-03-ergane-web-round3.md § "an-attempt-the-story-never-got-is-not-charged-to-it"
 # (lines 221-240), against ergane-buildout at 602a92c. Every `file:line` in
@@ -14,7 +64,7 @@ fixes:
 # `fixes:` and given the paragraph below, because 095 built its half and
 # declined to close it and this spec disclaims its trigger; two chain-one
 # anchors corrected in prose (`factory/verify/ladder.py:218` counts, it does not
-# escalate; `factory/verify/gates.py:1625-1626` is the branch and the
+# escalate; `factory/verify/gates.py:2028-2029` is the branch and the
 # assignment); the measured-cost block now separates the cost 095 has already
 # excluded from what these triggers carry; the answered-question record's
 # verdict named as `FAIL` in the truth table, in FR-009 and in plan trap 7,
@@ -26,10 +76,10 @@ fixes:
 #
 # REPAIRED 2026-09-05 (refinement-2026-09-04), against ergane-buildout at
 # 602a92c, answering an adversarial review: the missing-`bwrap` reproduction is
-# refuted and replaced — `factory/verify/gates.py:1346` — `_resolve_gate_executor`
+# refuted and replaced — `factory/verify/gates.py:1522` — `_resolve_gate_executor`
 # falls back to `SubprocessGateExecutor` when the binary is absent, so moving
 # `bwrap` aside runs the gates on the host and refuses nothing, while the *agent*
-# side hard-refuses (`factory/workgraph/adapter.py:675`) and pages exactly the
+# side hard-refuses (`factory/workgraph/adapter.py:810`) and pages exactly the
 # credential-shaped escalation FR-008 forbids; chain one now names the
 # `ToolchainError` arm as the production-reachable one and the missing-binary arm
 # as a post-selection race, plan trap 13 carries the mechanism, and operator steps
@@ -47,14 +97,14 @@ fixes:
 # 602a92c, answering a second adversarial review. One blocking gap: FR-013 named
 # three append sites and only two were asserted — US2-S1 proves the ladder loop
 # and US2-S7 the recovery, while nothing held the operator's hand-back at
-# `factory/workgraph/workflow.py:2885`, so a two-of-three diff passed every
+# `factory/workgraph/workflow.py:4238`, so a two-of-three diff passed every
 # scenario in the trio while the declared row's own sentence stayed true on that
 # path. US2-S8 and T018b close it, on the seam that already exists
-# (`tests/test_external_completion.py:705` —
+# (`tests/test_external_completion.py:717` —
 # `test_external_completion_fails_when_work_breaks_gates`), and trap 14 now cites
 # both scenarios. Three minor ones: the C-70 paragraph below claimed US1/US2 end
 # that row's charge while the paragraph above it said the boundary refusals have
-# no dated sighting — reconciled, because `factory/verify/gates.py:753` —
+# no dated sighting — reconciled, because `factory/verify/gates.py:863` —
 # `_toolchain` resolves `uv` and `git` off the host, so a worktree that was never
 # prepared does not produce the boundary's refusal and C-70's 127 stays charged by
 # design (trap 2, US1-S3); FR-004 was silent on an empty gate-result list and now
@@ -64,7 +114,7 @@ fixes:
 # called wrong was re-read and kept: `tests/test_sandbox_mount_set.py:133` is the
 # `gates_module` line — 132 is the `adapter_module` one and 134 is blank, so the
 # proposed move would have cited a blank line. The wording beside it was wrong,
-# though: `tests/test_toolchain_discovery.py:131` — `PlantedHost` is a
+# though: `tests/test_toolchain_discovery.py:133` — `PlantedHost` is a
 # module-local helper class the new test imports, not a pytest fixture.
 #
 # WHERE THIS CAME FROM. Four sightings of one mechanism, from three independent
@@ -92,19 +142,19 @@ fixes:
 # expired subscription OAuth session, the agent dying before its first token.
 # 095-US1/US2 landed on 2026-08-30 (5f2208d, 84ffa26) and 095-US3 on 2026-08-31
 # (109ac89), and that trigger is now classified structurally
-# (`factory/workgraph/adapter.py:1577`) and excluded from the count
+# (`factory/workgraph/adapter.py:2714`) and excluded from the count
 # (`factory/verify/ladder.py:389`). So the block above measures what the class
 # cost while it had no fix at all — not what these three triggers are burning
 # today. The two boundary refusals have no dated sighting of their own: they are
-# argued from the code path (`factory/verify/gates.py:583`,
-# `factory/verify/gates.py:605`) rather than from an occurrence, and the
+# argued from the code path (`factory/verify/gates.py:687`,
+# `factory/verify/gates.py:713`) rather than from an occurrence, and the
 # operator-question row's real cost is the hole in the history rather than a
 # rung (chain two). What is measured, still unfixed and still on the paging path
 # is the escalation's silence about elapsed time — C-70's own surviving remedy,
 # which is US4.
 #
 # NOT IN SCOPE. This spec does not give the gate boundary its own network
-# namespace: `factory/verify/gates.py:885` — `_resolver_binds` documents why
+# namespace: `factory/verify/gates.py:995` — `_resolver_binds` documents why
 # `/etc/resolv.conf` and `/etc/ssl` are bound, and `--unshare-net` without a
 # userspace network turns every `uv sync` into a name-resolution failure that
 # reads like a broken dependency. It does not allocate or arbitrate ports — a
@@ -120,9 +170,9 @@ fixes:
 # less than the first draft of this paragraph claimed. That row's chain runs
 # agent-dies -> worktree never prepared -> "the gate found no toolchain and exited
 # 127" -> the gate failure is charged. US1 and US2 end that charge only where the
-# 127 came from the boundary's **own** refusal (`factory/verify/gates.py:583`,
-# `factory/verify/gates.py:605`). C-70's 127 is attributed to neither, and cannot
-# be on the reading trap 2 mandates: `factory/verify/gates.py:753` — `_toolchain`
+# 127 came from the boundary's **own** refusal (`factory/verify/gates.py:687`,
+# `factory/verify/gates.py:713`). C-70's 127 is attributed to neither, and cannot
+# be on the reading trap 2 mandates: `factory/verify/gates.py:863` — `_toolchain`
 # resolves `uv` and `git` off the *host*, which an agent dying in two seconds does
 # not disturb, so a gate command that exited 127 inside a worktree that was never
 # prepared is a command that RAN and must keep costing a rung — US1-S3 exists to
@@ -185,15 +235,15 @@ fixes:
 # TWO: the entry says "gates.py:757-763 returns exit_code=127 for a missing bwrap
 # binary and the toolchain discovery at :770-774 refuses the same way". Those
 # lines are the *docstring* and the `resolve_toolchain` call of
-# `factory/verify/gates.py:753` — `BwrapGateExecutor._toolchain`; neither returns
+# `factory/verify/gates.py:863` — `BwrapGateExecutor._toolchain`; neither returns
 # anything with an exit code. The two 127 refusals this spec turns on are at
-# `factory/verify/gates.py:583` and `factory/verify/gates.py:605`, and only the
+# `factory/verify/gates.py:687` and `factory/verify/gates.py:713`, and only the
 # second involves the toolchain at all.
 #
 # Everything else the entry claimed held on re-reading, including
-# `factory/verify/gates.py:1623-1626` mapping any non-zero exit to FAIL,
-# `factory/verify/models.py:962-964` requiring every result to be PASS,
-# `factory/verify/models.py:76` and `factory/verify/factory_yaml.py:1103`
+# `factory/verify/gates.py:2026-2029` mapping any non-zero exit to FAIL,
+# `factory/verify/models.py:1119-1121` requiring every result to be PASS,
+# `factory/verify/models.py:92` and `factory/verify/factory_yaml.py:1535`
 # reserving CONFIG_ERROR, and `concurrent_gates` having no reader anywhere in the
 # verdict path. No commit has touched any file this spec edits since 2026-09-02,
 # so there are no neighbour landings to route around.
@@ -212,38 +262,47 @@ story.
 
 **Chain one — the boundary that never started.**
 
-1. The gate boundary refuses before it runs anything, in two arms. Toolchain
-   discovery refuses at `factory/verify/gates.py:605` — raised when `uv` or `git`
-   cannot be resolved, or when a system path can be neither mirrored nor bound —
-   and the sandbox backend binary is refused missing at
-   `factory/verify/gates.py:583`. Both return an outcome carrying `exit_code=127`
-   and the reason in its output, deliberately: the code beside them calls it "a
-   127 outcome carrying the reason, not an exception the gate runner has no place
-   to put". The two arms are **not** equally reachable, and the difference decides
-   how this is reproduced. Production selects the backend through
-   `factory/verify/gates.py:1346` — `_resolve_gate_executor`
-   (`factory/activities/verify_activities.py:280` is the call), which returns a
-   `SubprocessGateExecutor` (`factory/verify/gates.py:1366`) unless the binary is
-   present (`factory/verify/gates.py:1364`). So the toolchain arm is the live one;
+1. The gate boundary can refuse before it runs anything, in two places inside
+   `factory/verify/gates.py:686` — `BwrapGateExecutor.run`. First, a missing
+   sandbox backend binary is refused at once, at `factory/verify/gates.py:687`.
+   Second, a single `except` at `factory/verify/gates.py:713` catches three
+   pre-fork refusals:
+   - toolchain discovery's `ToolchainError`, raised out of `_build_argv` when
+     `uv` or `git` cannot be resolved, or when a system path can be neither
+     mirrored nor bound;
+   - the scratch lease's `ScratchError`;
+   - the spawn's `OSError`.
+
+   Every one of them returns with `process` still None and the 127 default set
+   at `factory/verify/gates.py:691` untouched, the reason in the output. This is
+   deliberate: the landed test of the toolchain arm says why, "Exit 127 carrying
+   the reason, like the missing-bwrap refusal beside it — not an exception the
+   gate runner has nowhere to put" (`tests/test_toolchain_discovery.py:633`). The
+   two places are **not** equally reachable, and the difference decides how this
+   is reproduced. Production selects the backend through
+   `factory/verify/gates.py:1522` — `_resolve_gate_executor`
+   (`factory/activities/verify_activities.py:364` is the call), which returns a
+   `SubprocessGateExecutor` (`factory/verify/gates.py:1542`) unless the binary is
+   present (`factory/verify/gates.py:1540`). So the toolchain arm is the live one;
    the missing-binary arm is a post-selection race, or an executor a caller
    injected. Removing `bwrap` does not produce it — see "What this spec is not".
-2. `factory/verify/gates.py:1625-1626` tests **any** non-zero exit and maps it
+2. `factory/verify/gates.py:2028-2029` tests **any** non-zero exit and maps it
    to `GateStatus.FAIL` with no branch on why, inside
-   `factory/verify/gates.py:1583` — `_to_result`, the single line every backend's
+   `factory/verify/gates.py:1985` — `_to_result`, the single line every backend's
    outcome passes through. From here on, a boundary that never started is
    indistinguishable from a suite that ran and failed.
-3. `factory/verify/models.py:950` — `gates_passed` requires every result to be
+3. `factory/verify/models.py:1107` — `gates_passed` requires every result to be
    `PASS`, so the attempt's verdict is FAIL. That part is correct and stays:
    nothing was checked, so nothing may land.
 4. The workflow appends the attempt's history record with exactly one exclusion
-   flag, `factory/workgraph/workflow.py:2109`, which reads
+   flag, `factory/workgraph/workflow.py:3046`, which reads
    `pre_agent=termination == Termination.PRE_AGENT_FAILURE`. That is False here:
-   `Termination.PRE_AGENT_FAILURE` (`factory/usage/models.py:68`) means no agent
+   `Termination.PRE_AGENT_FAILURE` (`factory/usage/models.py:70`) means no agent
    turn ever ran, and in this chain the agent ran and produced a diff. That append
-   is not the only one: `factory/workgraph/workflow.py:2885` —
-   `_apply_external_completion_if_present` and `factory/workgraph/workflow.py:4017`
+   is not the only one: `factory/workgraph/workflow.py:4238` —
+   `_apply_external_completion_if_present` and `factory/workgraph/workflow.py:5946`
    — `_recovery_attempt` each run the same gates on the same host and append their
-   own record, under the node's own persona (`factory/workgraph/workflow.py:3910`
+   own record, under the node's own persona (`factory/workgraph/workflow.py:5751`
    raises the attempt number under a comment reading "a recovery is an attempt
    too"). All three are counted by step 5, so a fix wired to one of them leaves the
    defect standing on the other two — FR-013.
@@ -257,26 +316,33 @@ story.
 
 **Chain two — the question the node was told to ask.** An attempt whose final
 message carries the operator-question marker is reclassified at
-`factory/workgraph/workflow.py:1949` and parks. When the operator answers,
-`factory/workgraph/workflow.py:2058` records the exchange and the loop
-`continue`s to `factory/workgraph/workflow.py:1815`, which increments
-`record.attempt` — while the comment at `factory/workgraph/workflow.py:2053` says
+`factory/workgraph/workflow.py:2876` and parks. When the operator answers,
+`factory/workgraph/workflow.py:2991` records the exchange and the loop
+`continue`s to `factory/workgraph/workflow.py:2658`, which increments
+`record.attempt` — while the comment at `factory/workgraph/workflow.py:2986` says
 in the tree's own words that no history record is appended. **The number moves and
 the history does not.** The ordinary allowance is genuinely preserved, so the
-ledger row's harshest reading is wrong; what is real is that every surface
-rendering "attempt N" now over-reports, and the ladder's history has a hole
-exactly where the pause was, which is why the reporting repository read its own
-node as one rung down. This spec closes the hole and leaves the number alone:
-`record.attempt` is part of the evidence store's upsert key
-(`factory/verify/store.py:260`), so the rendered `attempt N` goes on counting
-dispatches and no story here adds a reason token beside it.
+ledger row's harshest reading is wrong. The rendered count is no longer wrong
+either. Since 252-US1 the node record has carried a `ladder_ordinal` that only
+a history append advances (`factory/workgraph/workflow.py:2980`,
+`factory/workgraph/workflow.py:3053-3054`), and the status line prints `ladder
+N` beside `attempt N` whenever the two differ
+(`factory/cli/nouns/build.py:573`). So an answered question already reads
+`attempt 2  ladder 1`. What is still real is the hole: the ladder's history has
+no record exactly where the pause was, so the history and the number disagree
+about how many attempts there were, and that is why the reporting repository
+read its own node as one rung down. This spec closes the hole and leaves both
+numbers alone. `record.attempt` is part of the evidence store's upsert key
+(`factory/verify/store.py:263`), so `attempt N` goes on counting dispatches,
+`ladder N` goes on counting charged attempts, and no story here adds a reason
+token beside them.
 
 **Chain three — the escalation cannot tell the operator which it was.**
 `factory/notify/messages.py:531`, inside `factory/notify/messages.py:529` —
 `_render_attempt`, renders `Attempt {n} — {verdict}` and a per-gate duration, and
 nothing else about time. "Attempt 4 of 4" and "attempt 4 of 4, three of them in
 seven seconds" call for opposite decisions and render identically today — even
-though `factory/verify/models.py:937` and `factory/verify/models.py:938` already
+though `factory/verify/models.py:1094` and `factory/verify/models.py:1095` already
 carry each attempt's start and finish.
 
 The three chains meet in one function. Fixing them separately would edit
@@ -301,7 +367,7 @@ The cases, complete:
 | the question expired unanswered | none ran | FAIL | **yes — unchanged** (008-US2) |
 
 † `FAIL`, not a blank and not a third verdict: `AttemptRecord.verdict`
-(`factory/verify/models.py:1264`) has no default, so the appended record must
+(`factory/verify/models.py:1462`) has no default, so the appended record must
 carry one, and `factory/verify/ladder.py:209` returns `NextAction.PASSED` the
 moment the last record reads `PASS` — a record written `PASS` to mean "nothing
 failed here" would land the node with nothing verified. The record is uncharged,
@@ -323,11 +389,11 @@ command that started and then failed to bind a port is a gate that ran; the
 platform may only exclude the refusals it issued itself, before the command.
 
 It is not reproduced by removing `bwrap`. That is the tempting experiment and it
-demonstrates the opposite: with the binary gone, `factory/verify/gates.py:1346` —
+demonstrates the opposite: with the binary gone, `factory/verify/gates.py:1522` —
 `_resolve_gate_executor` hands verification a `SubprocessGateExecutor`, the gates
 run on the host and pass or fail normally, while the *agent* launch refuses at
-`factory/workgraph/adapter.py:675` — "never a silent fallback to the host launch"
-(`factory/workgraph/adapter.py:1207` — `_resolve_backend`) — and the node pages on
+`factory/workgraph/adapter.py:810` — "never a silent fallback to the host launch"
+(`factory/workgraph/adapter.py:1531` — `_resolve_backend`) — and the node pages on
 `max_pre_agent_failures`, which is the credential-shaped escalation FR-008 exists
 to forbid. The refusal this spec is about is reached with the boundary's binary in
 place and its toolchain unresolvable.
@@ -335,14 +401,16 @@ place and its toolchain unresolvable.
 It is not a new `OverallVerdict` and not a new `Termination`.
 
 It is not a new operator rendering. The reason field travels to the operator on
-the plumbing that exists: `factory/workgraph/workflow.py:895` puts the whole
+the plumbing that exists: `factory/workgraph/workflow.py:1213` puts the whole
 ladder history in the status query document and
-`factory/cli/nouns/build.py:1175-1188` copies that document and prints it as
+`factory/cli/nouns/build.py:1550-1563` copies that document and prints it as
 JSON, so `ergane build status <epic> --json` reads every record's reason the
-moment it is written. The rendered line
-(`factory/cli/nouns/build.py:503`) still prints only `attempt N`, and `ergane
-build attempts` still prints no gate row at all
-(`factory/cli/nouns/build.py:1390`). Neither gains a reason token here.
+moment it is written. The rendered line (`factory/cli/nouns/build.py:576`)
+prints `attempt N`, plus `ladder N` when the ladder count differs (252-US1). The
+one change here is that a boundary-refused record no longer advances
+`ladder_ordinal` (FR-013), so `ladder N` stays true. `ergane build attempts`
+still prints no gate row at all (`factory/cli/nouns/build.py:1781`). Neither
+surface gains a reason token here.
 
 ## User Scenarios & Testing
 
@@ -360,10 +428,14 @@ one from a command that ran and exited non-zero, and read the two statuses.
 
 **Acceptance Scenarios**:
 
-1. **Given** a gate boundary whose sandbox backend binary is absent, **When** a
-   declared gate is run through it, **Then** the executor's outcome records that
-   the command never started as a field of its own, and a committed test asserts
-   that field rather than inferring it from the exit code.
+1. **Given** a gate boundary whose sandbox backend binary is absent, and one
+   whose binary is present but whose toolchain will not resolve, **When** a
+   declared gate is run through each, **Then** each executor outcome records
+   that the command never started as a field of its own, and a committed test
+   asserts that field for both, never inferring it from the exit code. The same
+   test asserts that the outcome `SubprocessGateExecutor` returns for a command
+   that ran carries the field's default, so the control needs no `bwrap` on the
+   host running the test.
 2. **Given** an outcome flagged as never started, **When** it is turned into a gate
    result, **Then** the result carries a `GateStatus` distinct from `FAIL`,
    `TIMEOUT`, `CONFIG_ERROR` and `DIRTIED_WORKTREE`, and keeps both the boundary's
@@ -420,15 +492,19 @@ composes.
    ordinary allowance counts exactly one, so the exclusion is a property of each
    record rather than of the run, asserted by a committed test.
 4. **Given** a history of consecutive boundary refusals reaching the declared
-   limit, **When** the ladder is asked, **Then** it returns ESCALATE rather than
-   RETRY **and** `exhausted_bound` names the new dial rather than `max_attempts`,
-   asserted by a committed test over both, because a host that will never run a
-   gate must stop rather than retry forever and must say which dial stopped it.
+   limit, and a second history holding the same number of boundary refusals
+   with a pre-agent failure between each pair, **When** the ladder is asked of
+   each, **Then** both return ESCALATE rather than RETRY **and**
+   `exhausted_bound` names the new dial rather than `max_attempts` or
+   `max_pre_agent_failures`, asserted by one committed test over all four
+   answers. A host that will never run a gate must stop rather than retry
+   forever, and it must say which dial stopped it. Records that alternate
+   between two uncharged kinds break both tails and would otherwise never stop.
 5. **Given** that escalation, **When** its bound sentence is composed, **Then** it
    names the new dial and the boundary and names neither the credential nor
    `max_pre_agent_failures` — the three asserted by a committed test over the
    composed string — and the workflow passes the same non-destructive fail-safe
-   default the pre-agent limit passes at `factory/workgraph/workflow.py:2146`,
+   default the pre-agent limit passes at `factory/workgraph/workflow.py:3085`,
    asserted by a committed test over that call, which the composed string never
    carries.
 6. **Given** a manifest declaring the new ladder dial and a manifest declaring none,
@@ -437,7 +513,7 @@ composes.
    one committed test holding both, so the dial is real in the manifest and not
    only in the dataclass. The default the second reads is greater than the default
    `max_attempts` of 3.
-7. **Given** a node driven to a recovery attempt (`factory/workgraph/workflow.py:4017`
+7. **Given** a node driven to a recovery attempt (`factory/workgraph/workflow.py:5946`
    — `_recovery_attempt`) whose scripted gate results say the boundary never ran,
    **When** its history record is appended, **Then** that record carries the same
    reason field the ladder loop's record carries and the ordinary allowance does not
@@ -447,16 +523,24 @@ composes.
    fix wired to one of the three append sites leaves the defect standing on the
    other two.
 8. **Given** a node the ladder has already exhausted whose branch the operator then
-   hands back (`factory/workgraph/workflow.py:2837` —
+   hands back (`factory/workgraph/workflow.py:4190` —
    `_apply_external_completion_if_present`), and whose scripted gate results for
    that hand-back say the boundary never ran, **When** the record at
-   `factory/workgraph/workflow.py:2885` is appended, **Then** it carries the same
+   `factory/workgraph/workflow.py:4238` is appended, **Then** it carries the same
    reason field the ladder loop's record carries and the ordinary allowance counts
    only the genuine attempts that preceded it, asserted by a committed test driving
-   the scripted world at `tests/test_external_completion.py:705` —
+   the scripted world at `tests/test_external_completion.py:717` —
    `test_external_completion_fails_when_work_breaks_gates`, because a diff that
    wires two of the three append sites passes every other scenario here while the
    declared row's own sentence stays true on the third.
+9. **Given** a node whose first ladder-loop attempt's scripted gate results say
+   the boundary never ran, whose second attempt's gates genuinely fail, and an
+   ordinary allowance of one, **When** the epic settles, **Then** the node's
+   history holds two records, only the second charged, and its status reports a
+   `launch_ordinal` of 2 and a `ladder_ordinal` of 1. A committed test asserts
+   this by driving the scripted world US2-S8 uses. The node getting its genuine
+   attempt after the refusal is the ladder loop's exclusion proven end to end;
+   the ordinal is the 252 count staying true for this spec's new uncharged kind.
 
 ### User Story 3 - An answered question leaves a record, not a hole (Priority: P2)
 
@@ -523,11 +607,13 @@ timestamps are known, and read the rendered text.
 
 - **FR-001**: An executor that refused before running the gate command MUST report
   that fact structurally on its outcome, as a field of its own, never by an exit
-  code — a command that ran can exit 127 too.
+  code — a command that ran can exit 127 too. In `BwrapGateExecutor.run` that
+  means the missing-binary return and every return that leaves `process` None.
+  A scratch lease retained after a command that did start is a command that ran.
 - **FR-002**: A gate result built from such an outcome MUST carry a `GateStatus`
   distinct from `FAIL`, `TIMEOUT`, `CONFIG_ERROR` and `DIRTIED_WORKTREE`, and MUST
   keep the boundary's own refusal text and its exit code.
-- **FR-003**: `gates_passed` (`factory/verify/models.py:950` — `gates_passed`) MUST
+- **FR-003**: `gates_passed` (`factory/verify/models.py:1107` — `gates_passed`) MUST
   keep refusing that status so the attempt's verdict stays FAIL, and MUST NOT be
   edited; every existing status MUST keep the verdict it produces today.
 - **FR-004**: A named predicate over a result's gate results MUST answer whether the
@@ -537,12 +623,12 @@ timestamps are known, and read the rendered text.
   a list mixing a boundary refusal with a gate that ran and failed stays charged.
   A list holding **no** gate results at all MUST answer "it ran": fail-closed is
   this module's rule wherever the evidence is missing
-  (`factory/verify/gates.py:1620`), and an empty list read as "never ran" would
-  hand an uncharged rung to the one shape `factory/verify/models.py:950` —
+  (`factory/verify/gates.py:2023`), and an empty list read as "never ran" would
+  hand an uncharged rung to the one shape `factory/verify/models.py:1107` —
   `gates_passed` already documents as not green.
 - **FR-005**: An attempt whose gates never ran MUST NOT count toward the ordinary
   attempt allowance, decided by a predicate of its own; it MUST NOT set
-  `AttemptRecord.pre_agent` (`factory/verify/models.py:1273`) and MUST NOT be
+  `AttemptRecord.pre_agent` (`factory/verify/models.py:1471`) and MUST NOT be
   classified `Termination.PRE_AGENT_FAILURE`, because the agent did start.
 - **FR-006**: A history record that spends no rung MUST name the reason it spent
   none, so the ladder's history distinguishes an uncharged record from an absent
@@ -552,35 +638,47 @@ timestamps are known, and read the rendered text.
   declarable in the manifest beside the other ladder dials, so a host that will
   never run a gate escalates instead of retrying forever. Its shipped default MUST
   be greater than the default `max_attempts` of 3 — 4, for the reason
-  `factory/verify/models.py:1206` gives for `max_pre_agent_failures`: a default at
+  `factory/verify/models.py:1404` gives for `max_pre_agent_failures`: a default at
   or below the ordinary allowance escalates at the same rung the ordinary allowance
   would have, which makes the exclusion unobservable and US2-S2 unprovable.
+  "Consecutive" counts boundary-refused records back from the end of the
+  history and stops at the first charged record. A pre-agent failure neither
+  breaks the run nor extends it, so a history alternating the two kinds of
+  uncharged record still reaches the limit (US2-S4). 095's pre-agent counter
+  is not edited. The dial MUST NOT join the loop digest's field list, for the
+  reason `max_pre_agent_failures` is absent from it.
 - **FR-008**: The escalation raised on that limit MUST name that dial and the
   boundary through `factory/verify/ladder.py:270` — `exhausted_bound`, MUST NOT
   attribute it to the credential, and MUST carry the same non-destructive fail-safe
-  default the pre-agent limit carries at `factory/workgraph/workflow.py:2146`.
+  default the pre-agent limit carries at `factory/workgraph/workflow.py:3085`.
 - **FR-009**: An operator question the operator answered MUST append a history
   record carrying `OverallVerdict.FAIL` and the same reason field FR-006
   introduces, naming the pause, and that record MUST NOT count toward the
-  ordinary attempt allowance. `FAIL` because `AttemptRecord.verdict`
-  (`factory/verify/models.py:1264`) has no default and a record written `PASS`
+  ordinary attempt allowance and MUST NOT advance `ladder_ordinal`. The expiry
+  branch's increment beside it (`factory/workgraph/workflow.py:2980`) is the
+  line not to copy. `FAIL` because `AttemptRecord.verdict`
+  (`factory/verify/models.py:1462`) has no default and a record written `PASS`
   would land the node unverified at `factory/verify/ladder.py:209`.
 - **FR-010**: A question that expired unanswered MUST keep appending the charged
-  FAIL record it appends today at `factory/workgraph/workflow.py:2040`, still
+  FAIL record it appends today at `factory/workgraph/workflow.py:2972`, still
   counted, and a committed test MUST assert it.
 - **FR-011**: The escalation's attempt history MUST state each attempt's elapsed
-  time, computed from `factory/verify/models.py:937` and
-  `factory/verify/models.py:938` and from no clock read at render time.
+  time, computed from `factory/verify/models.py:1094` and
+  `factory/verify/models.py:1095` and from no clock read at render time.
 - **FR-012**: A history holding more than one attempt MUST also state the span from
   the first attempt's start to the last attempt's finish, and a timestamp the
   renderer cannot read MUST make it omit the line rather than raise.
 - **FR-013**: Every site that appends a verification-derived `AttemptRecord` MUST
   set that reason from one shared derivation over the result's gate results —
-  `factory/workgraph/workflow.py:2095` (the ladder loop),
-  `factory/workgraph/workflow.py:2885` — `_apply_external_completion_if_present`
-  and `factory/workgraph/workflow.py:4017` — `_recovery_attempt` — so the exclusion
+  `factory/workgraph/workflow.py:3032` (the ladder loop),
+  `factory/workgraph/workflow.py:4238` — `_apply_external_completion_if_present`
+  and `factory/workgraph/workflow.py:5946` — `_recovery_attempt` — so the exclusion
   is a property of the record wherever the record is written, and no site may
-  re-derive it from an exit code or from message text.
+  re-derive it from an exit code or from message text. The ladder loop's
+  `ladder_ordinal` increment (`factory/workgraph/workflow.py:3053-3054`) MUST
+  skip a record that this reason leaves uncharged, exactly as it already skips
+  a pre-agent failure. The other two sites advance no ordinal today and MUST NOT
+  start to.
 
 ## Work Graph
 
