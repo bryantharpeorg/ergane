@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Sequence
 
@@ -282,7 +283,12 @@ def render_history(results: Sequence[VerificationResult]) -> str:
         # one message shape that actively misleads.
         return _NO_HISTORY
 
-    return "\n\n".join(_render_attempt(result) for result in results)
+    blocks = [_render_attempt(result) for result in results]
+    if len(results) > 1:
+        span = _span_line(results)
+        if span is not None:
+            blocks.append(span)
+    return "\n\n".join(blocks)
 
 
 def render_landing_history(landing: Landing) -> str:
@@ -526,9 +532,54 @@ def resolution_notice(
 # --- rendering internals ----------------------------------------------------
 
 
+def _elapsed(started_at: str, finished_at: str) -> timedelta | None:
+    """The difference of two stored timestamps, or None when either will not read.
+
+    Computed from the two stored values alone: this renders on the paging path,
+    so it never reads a clock, and it never raises — a value it cannot parse,
+    a naive/aware mix, or a finish before its start all answer None.
+    """
+    try:
+        started = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+        finished = datetime.fromisoformat(finished_at.replace("Z", "+00:00"))
+        if started.tzinfo is None or finished.tzinfo is None:
+            return None
+        elapsed = finished - started
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return elapsed if elapsed >= timedelta(0) else None
+
+
+def _elapsed_text(elapsed: timedelta) -> str:
+    """Whole seconds, spelled so an operator reads minutes at a glance."""
+    total = int(elapsed.total_seconds())
+    hours, rest = divmod(total, 3600)
+    minutes, seconds = divmod(rest, 60)
+    if hours:
+        return f"{hours}h {minutes}m {seconds}s"
+    if minutes:
+        return f"{minutes}m {seconds}s"
+    return f"{seconds}s"
+
+
+def _span_line(results: Sequence[VerificationResult]) -> str | None:
+    """The first attempt's start to the last attempt's finish, or None if unreadable."""
+    elapsed = _elapsed(results[0].started_at, results[-1].finished_at)
+    if elapsed is None:
+        return None
+    return (
+        f"Span across {len(results)} attempts, first start to last finish: "
+        f"{_elapsed_text(elapsed)}"
+    )
+
+
 def _render_attempt(result: VerificationResult) -> str:
     """One attempt: a verdict line, a line per gate, then the failing evidence."""
-    lines = [f"Attempt {result.attempt} — {_value(result.verdict)}"]
+    header = f"Attempt {result.attempt} — {_value(result.verdict)}"
+    elapsed = _elapsed(result.started_at, result.finished_at)
+    if elapsed is not None:
+        header += f" (elapsed {_elapsed_text(elapsed)})"
+    lines = [header]
     blocks: list[str] = []
 
     for gate in result.gate_results:
