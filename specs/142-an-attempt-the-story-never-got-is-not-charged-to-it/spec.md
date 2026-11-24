@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 fixes:
   - gates/concurrent-epics-collide-on-a-fixed-gate-port
   - ladder/operator-question-consumes-an-attempt
