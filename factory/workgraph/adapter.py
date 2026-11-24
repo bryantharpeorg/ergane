@@ -78,7 +78,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping, Protocol, Sequence
 
 from factory.sandbox_scratch import ScratchError, ScratchLease, ScratchSlot, finish_scratch, inspection_source
-from factory.config import ROUTE_SUBSCRIPTION, SUBSCRIPTION_AGENT, effective_route
+from factory.config import CLAUDE_CODE_EFFORTS, ROUTE_SUBSCRIPTION, SUBSCRIPTION_AGENT, effective_route
 from factory.usage.models import Termination, UsageSnapshot
 from factory.verify.factory_yaml import FactoryConfigError, MANIFEST_NAME, load_factory_config, resolve_manifest_path
 from factory.verify.gates import BwrapGateExecutor, ordered_binds
@@ -2058,13 +2058,31 @@ class ClaudeCodeAdapter:
     # -- the per-CLI surface (FR-007) -----------------------------------------
 
     def _argv(self, context: AttemptContext) -> list[str]:
-        """The invocation, as the child receives it (R6)."""
+        """The invocation, as the child receives it (R6).
+
+        A declared effort travels as `--effort <level>` (D-085), on the
+        subscription route and from Claude Code's own vocabulary only; anything
+        else refuses here, before a child exists, as the registry already does.
+        With no declared effort the argv is unchanged and the CLI keeps its own
+        default."""
+        effort_arguments: list[str] = []
+        if context.reasoning_effort is not None:
+            if (
+                effective_route(context.route, context.agent) != ROUTE_SUBSCRIPTION
+                or not isinstance(context.reasoning_effort, str)
+                or context.reasoning_effort not in CLAUDE_CODE_EFFORTS
+            ):
+                raise AdapterError(
+                    "declared reasoning effort requires a supported Claude Code subscription setting"
+                )
+            effort_arguments = ["--effort", context.reasoning_effort]
         return [
             self.executable,
             "-p",
             "--dangerously-skip-permissions",
             "--model",
             context.model_alias,
+            *effort_arguments,
             "--session-id",
             context.session_id,
         ]

@@ -160,6 +160,11 @@ ROUTE_DETERMINISTIC = "deterministic"
 #: The no-LLM case a legacy `agent: none` entry reads as (spec §4.1 table).
 ROUTE_NONE = "none"
 
+#: The effort levels `claude --effort` accepts (Claude Code 2.1.330's own help
+#: text). A Claude Code builder on the subscription route may declare one
+#: (D-085). Codex keeps its own, wider vocabulary (`codex_judge.EFFORTS`).
+CLAUDE_CODE_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
+
 #: Every value an explicit `route:` field may declare. Closed by construction:
 #: anything outside it is refused at the load that reads it (FR-001).
 ROUTE_VALUES = frozenset(
@@ -488,10 +493,11 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
             raise fail("subscription judging requires read scope and no worktree")
     elif reasoning_effort is not None:
         from factory.verify.codex_judge import EFFORTS
-        if name == "judge" or agent != "codex" or route != ROUTE_SUBSCRIPTION:
-            raise fail("reasoning_effort requires the codex/subscription route")
-        if not isinstance(reasoning_effort, str) or reasoning_effort not in EFFORTS:
-            raise fail("reasoning_effort must name a supported Codex effort level")
+        if name == "judge" or agent not in ("codex", "claude-code") or route != ROUTE_SUBSCRIPTION:
+            raise fail("reasoning_effort requires the codex or claude-code subscription route")
+        supported = EFFORTS if agent == "codex" else CLAUDE_CODE_EFFORTS
+        if not isinstance(reasoning_effort, str) or reasoning_effort not in supported:
+            raise fail(f"reasoning_effort must name a supported {agent} effort level")
 
     launch_allowance = entry.get("launch_allowance")
     if launch_allowance is not None:
