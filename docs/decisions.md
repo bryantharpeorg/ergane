@@ -2391,3 +2391,87 @@ Sol's `xhigh`. Nothing in the factory could say otherwise: the adapter passed no
 effort and the registry refused one. The Operator's direction was: "i want to
 restart it with effort extra high … operator PR to do that small tweak to effort
 level then restart".
+
+## D-086 · A work graph fans out unless an edge carries something (decided; five narrowings await Bryan)
+
+**Date**: 2026-11-23
+
+**Decision**: Five changes to how a spec's story graph is drawn and run.
+
+- **An edge names what it carries.** A spec opts in by declaring `consumes`
+  on any story, and then declares it on every story. In an opted-in spec,
+  every edge is a merge-edge that names the artifact the dependent consumes:
+  a path, or a path and a symbol. The parent's task slice must name that
+  artifact. A pass-edge is refused, because it puts none of the predecessor's
+  code in the dependent's base. Both spec scaffolds opt new specs in. A spec
+  that does not opt in compiles as before.
+- **A contract story** (`kind: contract`) lands interfaces, types and stubs
+  for its consumers. At least one story must consume it, and only by symbol.
+- **069's slice-contention inference advises by default.** It orders a pair
+  only when the target's manifest declares `slice_contention: order`. This
+  changes 069's FR-007, which made the ordering edge mandatory.
+  `derive_workgraph`'s own default still orders. A manifest that cannot be
+  read is not a declaration (constitution IX). Where two slices overlap,
+  derivation and validation refuse, naming the manifest. They do not fall
+  back to advice.
+- **A collision that 069's free rebase cannot settle reruns only that node.**
+  That is a free sync that conflicts, or a free-rebased tree the queue then
+  rejects for its own checks. The node's branch is archived, and the node
+  reruns from its first rung on the landing branch's current head. The rerun
+  spends one of the landing's free rebases, carried into its next landing,
+  and nothing from the ladder or the recovery cycles. A node is rerun at
+  most once. This sits behind the patch marker `collision-rerun-v1`. A
+  set-aside that fails pages the Operator offering only `KILL` and
+  `KILL_EPIC`, because by then the tree is gone.
+- **The graph's shape is stated.** `spec validate`, `spec derive` and
+  `build status` report its width and its longest chain. For `build status`,
+  `epic_status` carries each node's edges as compiled.
+
+Unchanged:
+- 069's free rebase, its bound and its rejection classifier;
+- 258's ejection reading;
+- the debugger's conflicted-sync recovery, wherever the rerun does not apply;
+- `concurrent_with`, and the Refinement Record's disposition rules. Under
+  advice, a `merge_order` disposition is satisfied by a declared merge-edge.
+  The refine-spec skill and its packaged fixture are updated to say so;
+- every landed and open spec.
+
+Spec 272 makes the code change.
+
+**Why**: Bryan asked on 2026-11-23 for a breakdown that favors parallel
+fan-out, in four parts:
+- a contract-first story;
+- edges that name the artifact consumed, or else stay parallel;
+- 069's ordering edges off by default, with collisions handled after the
+  fact;
+- a reported width.
+
+He answered the Operator's proposed defaults with "agree with all of your
+defaults". The Operator then narrowed five of them while drafting:
+- the rule is opt-in per spec;
+- a pass-edge is refused even with a name;
+- a contract story is consumed only by symbol;
+- the spec has four stories and no contract story of its own;
+- an unreadable manifest refuses rather than advises.
+
+Bryan had not confirmed these when this entry was written, and the title
+says so. 272's Refinement Record holds them as an open question, and `spec
+validate` refuses the spec until it is closed. If he confirms them before
+this entry lands, its title loses the qualifier in the same pull request. A
+change, or a confirmation after it lands, is a new entry that supersedes
+it.
+
+Counted that day across the 243 other specs in the tree, authors had written
+396 merge-edges and 20 pass-edges, and none says what it carries. The rule is
+opt-in because 70 specs had not landed, 46 of those declare edges, and 13 of
+the 46 are `ready`. A mandatory rule would refuse every one of them.
+
+A pass-edge is refused rather than allowed to carry a name, because the name
+would be false. The dependent's base is cut from the landing branch before
+the predecessor merges (`CONTEXT.md`, **Pass-edge**).
+
+The ordering edge is a pessimistic lock. A file named in two task slices is
+not a collision, and since 069 a collision that does happen costs a free
+rebase, not an attempt. What 069's free path could not settle went to a
+charged debugger cycle, which reconciles two trees. A fresh attempt on the
+new head starts from the code that landed instead.
