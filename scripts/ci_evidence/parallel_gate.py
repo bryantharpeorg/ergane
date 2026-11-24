@@ -28,6 +28,28 @@ from scripts.ci_evidence import aggregate, partition, run_partition as raw, timi
 Refusal = raw.Refusal
 ARGS = ("-o", "addopts=", "-q")
 SCHEMA = "ergane.parallel-gate/1"
+#: How often a running gate re-reads the source tree it is testing. An edit
+#: made mid-run means the evidence would describe a tree that is no longer the
+#: one handed off, which `consume` already refuses, but only once every worker
+#: has finished. Re-reading costs about 0.25 s on this repository, so the run
+#: stops within seconds of the edit instead of 20 minutes later.
+SOURCE_RECHECK_S = 10.0
+
+
+def changed_paths(before: dict, after: dict) -> list[str]:
+    """Which files differ between two source identities, HEAD included."""
+    names = set(before["files"]) | set(after["files"])
+    changed = sorted(name for name in names if before["files"].get(name) != after["files"].get(name))
+    if before["head"] != after["head"]:
+        changed.insert(0, "HEAD")
+    return changed
+
+
+def _changed_source_refusal(changed: list[str], elapsed_s: float) -> str:
+    shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+    return (f"source tree changed during the run ({shown}) after {elapsed_s:.0f}s; "
+            "stopped instead of testing a tree that is no longer the one handed off. "
+            "Make no edits while the gate runs, then run it again.")
 
 
 def write(path: Path, value: object) -> None:
@@ -74,8 +96,10 @@ def snapshot(repo: Path, destination: Path, source: dict) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.unlink(missing_ok=True)
         shutil.copy2(repo / name, target, follow_symlinks=False)
-    if source_identity(destination) != source:
-        raise Refusal("independent checkout did not reproduce the exact source")
+    copied = source_identity(destination)
+    if copied != source:
+        raise Refusal("independent checkout did not reproduce the exact source"
+                      f" (differs at: {', '.join(changed_paths(source, copied)[:5])})")
 
 
 def consume(repo: Path, output: Path) -> dict:
@@ -468,11 +492,23 @@ def run(repo: Path, output: Path, *, timeout: float, scaled: bool = False,
     def exclusive(assignment):
         return any(name.startswith('coupled:exclusive-') for name in assignment['group_ids'])
     pending = sorted(plan['partitions'], key=exclusive)
+    run_started = time.monotonic()
+    next_recheck = run_started + SOURCE_RECHECK_S
+    changed: list[str] = []
     try:
         while pending or active:
             if time.monotonic() >= deadline:
                 cancelled = True
                 expired = True
+            if not changed and time.monotonic() >= next_recheck:
+                next_recheck = time.monotonic() + SOURCE_RECHECK_S
+                try:
+                    current = source_identity(repo)
+                except (OSError, subprocess.CalledProcessError):
+                    current = None  # caught mid-write; read it again at the next recheck
+                changed = changed_paths(source, current) if current is not None else []
+                if changed:
+                    cancelled = True
             while pending and len(active) < maximum and not cancelled:
                 if active and (exclusive(pending[0]) or any(exclusive(item[3]) for item in active)):
                     break
@@ -534,6 +570,8 @@ def run(repo: Path, output: Path, *, timeout: float, scaled: bool = False,
         write(output / "supervisor.json", {"schema": SCHEMA, "source": source, "run_id": run_id,
             "workers": sorted(workers, key=lambda worker: worker["index"]),
             "cancelled": cancelled, "maximum_workers": maximum, "cpu_budget": cpus, "cost_usd": None})
+    if changed:
+        raise Refusal(_changed_source_refusal(changed, time.monotonic() - run_started))
     report = consume(repo, output)
     write(output / "aggregate.json", report)
     return report
