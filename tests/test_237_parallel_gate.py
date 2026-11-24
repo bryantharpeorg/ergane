@@ -435,3 +435,52 @@ def test_temporary_contract(tmp_path):
             owned.append(ownership['test_tmpdir'])
             assert not Path(ownership['test_tmpdir']).exists()
         assert len(set(owned)) == 4
+
+
+def test_an_edit_mid_run_stops_the_gate_within_seconds(tmp_path, monkeypatch):
+    """A tree edited while its gate runs is refused at the next recheck, not at the end.
+
+    Seen on spec 142's us4 (2026-11-24): the builder edited a docstring a minute
+    into its gate, and the refusal came 22 minutes later, when a late worker's
+    snapshot no longer matched. The evidence of a changed tree was never going
+    to count (`consume` refuses it too), so the run now stops as soon as a
+    recheck sees the change, and the refusal names the file.
+    """
+    import time
+    root = fixture_repo(tmp_path / "repo")
+    edited = root / "tests/test_3.py"
+    (root / "tests/test_0.py").write_text(
+        "import time\nfrom pathlib import Path\n"
+        "def test_edits_its_own_source_then_waits():\n"
+        f"    Path({str(edited)!r}).write_text('def test_owned():\\n    assert True\\n# edited\\n')\n"
+        "    time.sleep(60)\n")
+    git(root, "commit", "-qam", "a test that edits the source mid-run")
+    monkeypatch.setattr(gate, "SOURCE_RECHECK_S", 0.5)
+    output = root / ".cache/edited"
+    started = time.monotonic()
+    with pytest.raises(gate.Refusal, match=r"source tree changed during the run \(tests/test_3\.py\)"):
+        gate.run(root, output, timeout=120, scaled=True)
+    assert time.monotonic() - started < 40, "the edit was seen at a recheck, not after the sleeper"
+    supervisor = gate.read(output / "supervisor.json")
+    assert supervisor["cancelled"] is True
+    assert not (output / "aggregate.json").exists(), "no aggregate is written for a changed tree"
+
+
+def test_rechecks_of_an_unchanged_tree_never_stop_the_run(tmp_path, monkeypatch):
+    """The control: rechecking often, an untouched tree still passes."""
+    root = fixture_repo(tmp_path / "repo")
+    monkeypatch.setattr(gate, "SOURCE_RECHECK_S", 0.01)
+    rechecks = []
+    original = gate.source_identity
+    monkeypatch.setattr(gate, "source_identity",
+                        lambda repo: rechecks.append(repo) or original(repo))
+    result = gate.run(root, root / ".cache/unchanged", timeout=60, scaled=True)
+    assert result["status"] == "PASS", result
+    assert len(rechecks) > len(result["workers"]) + 2, "the run did recheck its source"
+
+
+def test_changed_paths_names_every_difference_and_a_moved_head():
+    before = {"head": "a", "files": {"x.py": ["100644", "1"], "y.py": ["100644", "2"]}}
+    after = {"head": "b", "files": {"x.py": ["100644", "1"], "y.py": ["100755", "2"], "z.py": ["100644", "3"]}}
+    assert gate.changed_paths(before, after) == ["HEAD", "y.py", "z.py"]
+    assert gate.changed_paths(before, before) == []
