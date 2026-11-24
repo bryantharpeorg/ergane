@@ -104,6 +104,16 @@ class GateStatus(StrEnum):
     shape recorded at `factory/workgraph/prompt.py:722-724`. A worktree whose
     snapshot git refused takes this status too: a tree the check could not read
     is a tree it cannot report as clean (084 FR-006).
+
+    `NEVER_STARTED` is a gate boundary that refused before the command was forked
+    (142 FR-002): its sandbox binary is absent, or its toolchain would not resolve.
+    It is a fact about the host, not about the work, so it is a status of its own.
+    It must not reuse `CONFIG_ERROR`, which reports a manifest the attempt may have
+    broken itself and so stays charged to the node. Were a refusal given that
+    status, the uncharged rule for refusals would reach an unusable manifest too,
+    and an agent could break `factory.yaml` for free. The verdict
+    stays FAIL, because `gates_passed` refuses it like every status that is not
+    PASS. Whether the attempt is charged a rung is the ladder's decision (142 US2).
     """
 
     PASS = "PASS"
@@ -111,6 +121,7 @@ class GateStatus(StrEnum):
     TIMEOUT = "TIMEOUT"
     CONFIG_ERROR = "CONFIG_ERROR"
     DIRTIED_WORKTREE = "DIRTIED_WORKTREE"
+    NEVER_STARTED = "NEVER_STARTED"
 
 
 class JudgeOutcome(StrEnum):
@@ -500,6 +511,8 @@ class GateResult:
 
     `exit_code` is None exactly when there was no exit to read: the command hit
     its deadline (TIMEOUT) or never ran (CONFIG_ERROR, where `name` is `config`).
+    A boundary refusal (`NEVER_STARTED`) keeps the 127 its boundary reported
+    (142 FR-002), so the code is evidence of the refusal and not of a command.
     `output_tail` is the last ≤32 KiB of combined stdout+stderr, and it is
     load-bearing: the retry prompt quotes it verbatim (FR-006, SC-004).
 
@@ -1118,6 +1131,23 @@ def gates_passed(gate_results: Sequence[GateResult]) -> bool:
     """
     return bool(gate_results) and all(
         gate.status == GateStatus.PASS for gate in gate_results
+    )
+
+
+def boundary_never_ran(gate_results: Sequence[GateResult]) -> bool:
+    """Whether the gate boundary refused every gate before any command started.
+
+    True only when there is at least one result and every one of them is
+    `NEVER_STARTED` (142 FR-004). A single result with any other status makes
+    the answer "it ran", so a refusal beside a gate that failed stays charged. An empty list is also "it ran": no gate results is missing evidence,
+    and fail-closed is this module's rule wherever evidence is missing. The
+    answer comes from the status, never from an exit code, which a command that
+    ran can share.
+
+    Statuses are compared by value, the way `gates_passed` compares them.
+    """
+    return bool(gate_results) and all(
+        gate.status == GateStatus.NEVER_STARTED for gate in gate_results
     )
 
 
