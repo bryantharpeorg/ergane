@@ -71,12 +71,15 @@ from dataclasses import dataclass
 from typing import Sequence
 
 from factory.verify.models import (
+    UNCHARGED_BOUNDARY_REFUSED,
     AttemptRecord,
     EscalationChoice,
+    GateResult,
     JudgeOutcome,
     NextAction,
     OverallVerdict,
     VerificationConfig,
+    boundary_never_ran,
 )
 
 #: The one persona the ladder recognises by name — a registry entry, never a
@@ -228,6 +231,13 @@ def next_action(
     if pre_agent_bound_spent(history, config, grants):
         return NextAction.ESCALATE
 
+    # 142-US2 (FR-007): the same shape for a boundary that refused every gate. A
+    # host that can never start a gate spends no rung, so without this bound it
+    # would retry forever; the dial is the one `exhausted_bound` names. Checked
+    # before the grant for the reason the pre-agent bound is.
+    if boundary_bound_spent(history, config, grants):
+        return NextAction.ESCALATE
+
     if attempts_left and not _judge_vetoes_a_retry(history, config, grants):
         return NextAction.RETRY
 
@@ -287,6 +297,9 @@ def exhausted_bound(
 
     - **The pre-agent bound** short-circuits first and means no rung ran at all:
       a dead credential, and more attempts buy nothing until it is fixed.
+    - **The boundary bound** is the same kind of ending for a gate boundary that
+      refused every gate before any command started (142-US2): no rung ran, and
+      the remedy is the host's sandbox, not a credential.
     - **The debugger's cycles**, when that rung is configured and spent. It is
       the last rung the ladder has, so it is the ending even though the ordinary
       attempts were spent before it — granting more attempts does not buy
@@ -317,6 +330,19 @@ def exhausted_bound(
                 "before the agent produced a token, so no rung of the ladder ever "
                 f"ran{granted}. Re-authenticate on the worker host; another "
                 "attempt buys nothing until that is done"
+            ),
+        )
+
+    if boundary_bound_spent(history, config, grants):
+        return ExhaustedBound(
+            dial="max_boundary_refusals",
+            value=config.max_boundary_refusals,
+            note=(
+                f"{boundary_refusals_spent(history)} consecutive attempts were refused "
+                "by the gate boundary before any command started, so no gate measured "
+                f"the work and no rung of the ladder ran{granted}. The worker host's "
+                "sandbox cannot start a gate; another attempt is refused the same way "
+                "until the sandbox backend or the toolchain the gates need is repaired"
             ),
         )
 
@@ -365,6 +391,21 @@ def _ends_the_node(resolution: EscalationChoice | str) -> bool:
     return resolution != EscalationChoice.RETRY
 
 
+def uncharged_reason_for(gate_results: Sequence[GateResult]) -> str:
+    """Why an attempt measured by these gate results spends no rung, or `""` (142 FR-013).
+
+    The one derivation every site that appends a verification-derived
+    `AttemptRecord` calls — the ladder loop, the operator's hand-back and the
+    recovery — so the exclusion is a property of the record wherever it is
+    written, and no site re-derives it from an exit code or from message text.
+    It reads each gate's status, never its exit code: a command that ran can exit
+    127 too (142 US1, plan trap 2). A boundary that refused every gate spent no
+    rung; one gate that ran keeps the attempt charged, and so does an empty list,
+    because no result is missing evidence.
+    """
+    return UNCHARGED_BOUNDARY_REFUSED if boundary_never_ran(gate_results) else ""
+
+
 def _attempts_spent(
     history: Sequence[AttemptRecord], config: VerificationConfig | None = None
 ) -> int:
@@ -377,16 +418,21 @@ def _attempts_spent(
     also excluded when a promotion persona is configured, because it belongs to
     its own rung (US5-S5).  A pre-agent failure is excluded too (095-US2,
     FR-005): the agent never started, so it is not a rung at all — the same
-    argument as the debugger's, from the other end. The exclusion is a property
-    of the record (`AttemptRecord.pre_agent`), not of the config, so it applies
-    even where `config` is None (plan trap 4).
+    argument as the debugger's, from the other end. A record that names an
+    uncharged reason is excluded likewise (142-US2, FR-005): a boundary that never
+    started a gate measured nothing, and the reason — not `pre_agent`, which is a
+    claim about the agent — is what says so. The exclusion is a property of the
+    record, not of the config, so it applies even where `config` is None (plan
+    trap 4).
     """
     promotion_target = config.promotion_persona if config is not None else None
     excluded = {DEBUGGER_PERSONA, promotion_target} if promotion_target else {DEBUGGER_PERSONA}
     return sum(
         1
         for record in history
-        if record.persona not in excluded and not record.pre_agent
+        if record.persona not in excluded
+        and not record.pre_agent
+        and not record.uncharged_reason
     )
 
 
@@ -421,6 +467,44 @@ def pre_agent_bound_spent(
     dead credential.
     """
     return pre_agent_failures_spent(history) >= config.max_pre_agent_failures + grants
+
+
+def boundary_refusals_spent(history: Sequence[AttemptRecord]) -> int:
+    """How many *consecutive* boundary refusals end the history (142-US2, FR-007).
+
+    Counted back from the end, and stopped by the first charged record. A
+    pre-agent failure is stepped over without counting, and so is any other
+    uncharged record, so the two uncharged kinds cannot break each other's run.
+    A copy of `pre_agent_failures_spent`, which stops at any record it does not
+    count, reads a tail of one on an alternating history and never escalates
+    (plan trap 17). That counter is not edited: its tail still breaks on a
+    refusal, which is harmless because this counter bounds the run.
+    """
+    count = 0
+    for record in reversed(history):
+        if record.pre_agent:
+            continue
+        if record.uncharged_reason == UNCHARGED_BOUNDARY_REFUSED:
+            count += 1
+        elif record.uncharged_reason:
+            continue
+        else:
+            break
+    return count
+
+
+def boundary_bound_spent(
+    history: Sequence[AttemptRecord],
+    config: VerificationConfig,
+    grants: int = 0,
+) -> bool:
+    """Whether the consecutive boundary-refusal bound is spent (142-US2, FR-007).
+
+    A grant lifts the bound by one, the way it lifts `pre_agent_bound_spent` and
+    `max_attempts`: one press of RETRY buys one more attempt, refused or not, so
+    the operator can keep saying "try again" past the bound.
+    """
+    return boundary_refusals_spent(history) >= config.max_boundary_refusals + grants
 
 
 def _debugger_cycles_spent(history: Sequence[AttemptRecord]) -> int:
