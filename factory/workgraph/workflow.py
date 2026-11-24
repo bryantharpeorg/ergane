@@ -259,6 +259,7 @@ with workflow.unsafe.imports_passed_through():
     FrozenCompleteInput, ReviewBinding, CompleteInputEvidence, CompleteInputRefused,
         UNKNOWN_BASE_REF,
         UNKNOWN_BUILDER,
+        UNCHARGED_ANSWERED_QUESTION,
         UNRESOLVED_MODEL_ALIAS,
         AttemptRecord,
         CriteriaSet,
@@ -2984,12 +2985,25 @@ class EpicWorkflow:
                             # The operator answered. Carry the exchange verbatim into
                             # the next attempt's prompt under a dedicated section
                             # (FR-003) — the question the agent asked and the answer the
-                            # operator gave, read as the operator's decision. No
-                            # `AttemptRecord` is appended: the QUESTION attempt broke
-                            # the loop before the history append, so `_attempts_spent`
-                            # excludes it by construction and the answer costs no slot
-                            # (FR-001). The retry re-enters the ladder with the same
+                            # operator gave, read as the operator's decision. The
+                            # QUESTION attempt broke the loop before the history append,
+                            # so it has no record of its own. 142-US3 (FR-009) appends
+                            # one now, so the history holds the attempt the number
+                            # already counts. It is uncharged (`uncharged_reason`
+                            # names the pause), so `_attempts_spent` excludes it (FR-005)
+                            # and `ladder_ordinal` does not move. It is a FAIL, never a
+                            # PASS: a PASS would land the node unverified (ladder.py
+                            # next_action). The retry re-enters the ladder with the same
                             # budget it had before the question.
+                            record.history.append(
+                                AttemptRecord(
+                                    attempt=record.attempt,
+                                    persona=persona,
+                                    verdict=OverallVerdict.FAIL,
+                                    model_alias=routing.model_alias,
+                                    uncharged_reason=UNCHARGED_ANSWERED_QUESTION,
+                                )
+                            )
                             record.operator_answer = OperatorAnswer(
                                 question_text=marker.text,
                                 answer_text=answered.answer_text,
