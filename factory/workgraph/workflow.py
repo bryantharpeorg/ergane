@@ -245,12 +245,14 @@ with workflow.unsafe.imports_passed_through():
         DEBUGGER_PERSONA,
         PROMOTION_PERSONA,
         ExhaustedBound,
+        boundary_bound_spent,
         exhausted_bound,
         grant_produces_work,
         is_unoffered,
         next_action,
         offered_choices,
         pre_agent_bound_spent,
+        uncharged_reason_for,
     )
     from factory.versioning import workflow_versioning_behavior
     from factory.verify.models import (
@@ -3029,6 +3031,10 @@ class EpicWorkflow:
                 evidence.append(
                     AttemptEvidence(termination=termination, result=result)
                 )
+                # 142-US2 (FR-005, FR-013): a boundary that refused every gate spent
+                # no rung. Derived from the gate results, once, here and at the two
+                # other sites that append a verification-derived record.
+                uncharged = uncharged_reason_for(result.gate_results)
                 record.history.append(
                     AttemptRecord(
                         attempt=record.attempt,
@@ -3044,13 +3050,17 @@ class EpicWorkflow:
                         # the ladder's accounting excludes it. The flag is the
                         # record's own, keyed on the termination US1 classified.
                         pre_agent=termination == Termination.PRE_AGENT_FAILURE,
+                        uncharged_reason=uncharged,
                         # US1 (FR-005, trap 10): the adapter decided which credential
                         # source a subscription-routed attempt used; record it so
                         # the precedence is legible rather than inferred.
                         credential_source=adapter_result.credential_source,
                     )
                 )
-                if termination != Termination.PRE_AGENT_FAILURE:
+                # 252-US1 / 142-US2 (FR-013, trap 15): the charged-attempt count moves
+                # only for a record the ladder charges — not a pre-agent failure, and
+                # not a refusal the boundary spent no rung on.
+                if termination != Termination.PRE_AGENT_FAILURE and not uncharged:
                     record.ladder_ordinal += 1
 
                 action = next_action(
@@ -3082,9 +3092,15 @@ class EpicWorkflow:
                             # its fail-safe default is PAUSE_EPIC rather than
                             # KILL — a dead credential is fixed by
                             # re-authenticating, not by killing the node.
+                            # 142-US2 (FR-008): a boundary that never starts a gate
+                            # is a host to repair, not a node to kill, so the bound
+                            # it spends takes the same non-destructive default.
                             default_choice=(
                                 EscalationChoice.PAUSE_EPIC
                                 if pre_agent_bound_spent(
+                                    record.history, request.config, len(record.escalations)
+                                )
+                                or boundary_bound_spent(
                                     record.history, request.config, len(record.escalations)
                                 )
                                 else None
@@ -4244,6 +4260,10 @@ class EpicWorkflow:
                 # No alias: the operator's branch is the attempt, so there is no
                 # model this record could honestly name (075-US3 FR-011).
                 model_alias=UNRESOLVED_MODEL_ALIAS,
+                # 142-US2 (FR-013): the hand-back's gates may never have started, and
+                # then the attempt spends no rung, as on the ladder loop. This site
+                # advances no ladder ordinal, and does not start to.
+                uncharged_reason=uncharged_reason_for(result.gate_results),
             )
         )
         await self._record_external_completion(
@@ -5953,6 +5973,10 @@ class EpicWorkflow:
                     # it: a conflicted re-sync runs the debugger's model, and the
                     # record has to say so (075-US3 FR-011).
                     model_alias=routing.model_alias,
+                    # 142-US2 (FR-013): a recovery whose gates never started spends
+                    # no rung, as on the ladder loop. This site advances no ladder
+                    # ordinal today, and does not start to.
+                    uncharged_reason=uncharged_reason_for(result.gate_results),
                     credential_source=adapter_result.credential_source,
                 )
             )

@@ -184,6 +184,7 @@ _LADDER_KEYS = (
     "escalation_timeout_s",
     "promotion_cycles",
     "max_pre_agent_failures",
+    "max_boundary_refusals",
 )
 
 #: Recognised `ladder:` keys that are not integer dials.
@@ -197,6 +198,7 @@ _LADDER_BOUNDS = {
     "escalation_timeout_s": (60, 86400),
     "promotion_cycles": (0, 3),
     "max_pre_agent_failures": (1, 10),
+    "max_boundary_refusals": (1, 10),
 }
 
 #: Reserved gate names in schema v2. They collide with step names or the
@@ -1281,6 +1283,7 @@ def _read_ladder(document: Mapping[Any, Any], source: str) -> "VerificationConfi
         promotion_persona=promotion_persona,
         promotion_cycles=values["promotion_cycles"],
         max_pre_agent_failures=values["max_pre_agent_failures"],
+        max_boundary_refusals=values["max_boundary_refusals"],
     )
 
 

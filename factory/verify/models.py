@@ -1441,6 +1441,15 @@ class VerificationConfig:
     #: exclusion is observable: three pre-agent failures still grant (US2-S1),
     #: while a longer unbroken run escalates on this dial (US2-S4).
     max_pre_agent_failures: int = 4
+    #: 142-US2 (FR-007): how many *consecutive* boundary refusals may run before the
+    #: ladder escalates on a bound of its own. A refusal that never started a gate
+    #: is not a rung, so it does not consume `max_attempts`; without this bound a
+    #: host that can never start a gate would retry forever, holding a worker slot
+    #: (plan trap 5). Defaulted to 4, above the default `max_attempts` of 3, so the
+    #: exclusion is observable: three refusals still grant and a longer run
+    #: escalates on this dial. Not in the loop digest, for the reason
+    #: `max_pre_agent_failures` is not (plan trap 16).
+    max_boundary_refusals: int = 4
 
 
 #: The digest of the unconfigured default loop: v1, default gate names, default
@@ -1467,6 +1476,18 @@ DEFAULT_LOOP_SUMMARY = loop_summary(
 #: the misattribution 075 exists to end (US3-S3). Angle brackets are not legal
 #: in a registry alias, so this can never collide with a real one.
 UNRESOLVED_MODEL_ALIAS = "<unresolved>"
+
+
+#: 142-US2 (FR-006): why a history record spent no rung of the ordinary allowance.
+#: The empty string means charged. One field serves every reason, so a new
+#: trigger adds a constant here and never a boolean beside `pre_agent` (plan trap
+#: 9): the boundary never started a gate, which is a verdict about the host and
+#: not about the agent.
+UNCHARGED_BOUNDARY_REFUSED = "boundary-refused"
+
+#: 142-US3's reason, named here so both constants live in one place: the attempt
+#: an operator answered mid-run, which costs the operator's time and not a rung.
+UNCHARGED_ANSWERED_QUESTION = "answered-question"
 
 
 @dataclass(frozen=True)
@@ -1499,6 +1520,12 @@ class AttemptRecord:
     #: exclusion applies at every call site, including one that passes no config
     #: (plan trap 4).
     pre_agent: bool = False
+    #: 142-US2 (FR-005, FR-006): why this record spent no rung of the ordinary
+    #: allowance, or `""` when it did. A property of the record, like `pre_agent`,
+    #: so the exclusion holds at every call site that passes no config. It is
+    #: never the `pre_agent` flag: that flag is a claim about the agent, and a
+    #: boundary that refused a gate is not one (plan trap 1).
+    uncharged_reason: str = ""
     #: US1: which credential source a subscription-routed attempt used. Recorded
     #: on the ladder history so the operator can read the precedence from
     #: `ergane build status` (FR-005, trap 10). `None` when the attempt was not
