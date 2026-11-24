@@ -37,8 +37,8 @@ of your defaults". The defaults were:
   `build status`, as a report only;
 - about three stories, the spec following its own rule.
 
-**Where this draft departs from those defaults, pending Bryan's
-confirmation** (the open question in `plan.md`'s Refinement Record):
+**Where this draft departs from those defaults.** Bryan confirmed all five
+on 2026-11-23 ("Confirm all five"), after reading them in this list:
 1. **The rule is opt-in per spec, not mandatory.** On 2026-11-23, seventy
    specs had not landed. Forty-six of them declare edges, and thirteen of
    those are `ready`. A mandatory rule would refuse every one. Both scaffolds

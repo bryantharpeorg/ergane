@@ -1051,8 +1051,7 @@ stories:
       other_story: US4
       disposition: concurrent
       reason: US1 adds two defaulted fields at the end of WorkNode and US4 adds six at the end of NodeRecord, about 140 lines apart; both declare concurrent_with, and a collision is a clean sync under 069's free rebase.
-    open_questions:
-    - 'Bryan to confirm the five places this draft narrows the defaults he agreed on 2026-11-23, listed in spec.md Scope: (1) the consumes rule is opt-in per spec rather than applied to every non-landed spec; (2) an opted-in pass-edge is refused, not allowed with consumes; (3) a contract story is consumed only by symbol; (4) four stories, with no contract story of its own; (5) an unreadable manifest refuses where an overlap exists rather than advising. Remove this entry once each is confirmed or changed in the trio.'
+    open_questions: []
   US2:
     tests:
     - path: tests/test_272_us2_width_is_stated.py

@@ -2392,7 +2392,7 @@ effort and the registry refused one. The Operator's direction was: "i want to
 restart it with effort extra high … operator PR to do that small tweak to effort
 level then restart".
 
-## D-086 · A work graph fans out unless an edge carries something (decided; five narrowings await Bryan)
+## D-086 · A work graph fans out unless an edge carries something (decided)
 
 **Date**: 2026-11-23
 
@@ -2454,12 +2454,8 @@ defaults". The Operator then narrowed five of them while drafting:
 - the spec has four stories and no contract story of its own;
 - an unreadable manifest refuses rather than advises.
 
-Bryan had not confirmed these when this entry was written, and the title
-says so. 272's Refinement Record holds them as an open question, and `spec
-validate` refuses the spec until it is closed. If he confirms them before
-this entry lands, its title loses the qualifier in the same pull request. A
-change, or a confirmation after it lands, is a new entry that supersedes
-it.
+Bryan confirmed all five the same day, before this entry landed ("Confirm
+all five").
 
 Counted that day across the 243 other specs in the tree, authors had written
 396 merge-edges and 20 pass-edges, and none says what it carries. The rule is
