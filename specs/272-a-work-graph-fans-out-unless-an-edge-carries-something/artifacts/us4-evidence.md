@@ -424,3 +424,6 @@ Total: 9,632 passed, 56 skipped, one failed:
 `assert_one_page` received two pages, expecting one. That test remains unchanged.
 The Operator answer requires stopping on any failure beyond the eight; the
 three-minute ferry expired without an answer. **T037 remains blocked.**
+Known flake: `test-flake/test-256-retry-restarts-the-bound-pages-twice-under-hosted-load`; its case passed on the rerun.
+Operator answer `81e4d85d7bbb` authorizes one unchanged gate rerun and handoff on PASS; this resolves the blocked T037 note above.
+Rerun on `347805b`: `{"status": "PASS", "errors": []}`; worker-0: 2539 passed, 22 skipped; worker-1: 3389 passed, 1 skipped; worker-2: 3428 passed, 21 skipped; worker-3: 277 passed, 12 skipped; total: 9633 passed, 56 skipped, 0 failed (records: `.cache/parallel-e66d80554e2a428996c336346dc20113`).
