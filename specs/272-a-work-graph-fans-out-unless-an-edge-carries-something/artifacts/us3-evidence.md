@@ -54,49 +54,10 @@ FAILED tests/test_272_us3_slice_contention_advises.py::test_bad_frontmatter_cann
 
 ```
 
-Development run after implementation (verbatim scenario outcomes and suite total):
+Development run after implementation (verbatim suite total):
 
 ```text
 $ uv run pytest -q tests/test_272_us3_slice_contention_advises.py tests/test_colliding_slices_are_ordered.py tests/test_derive.py tests/test_delta.py tests/test_factory_yaml.py tests/test_120_rewrite_carries_forward.py tests/test_133_us3_validate_spec_composition.py tests/test_198_us2_refinement_record.py tests/test_198_us3_refinement_delivery.py tests/test_roadmap_grammar.py tests/test_spec_declares_its_fixes.py tests/test_133_us5_layer_relocation.py tests/test_roadmap_prompt_assembly.py tests/test_final_sweep.py
-tests/test_272_us3_slice_contention_advises.py::test_s1_manifest_modes[-advise] PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s1_manifest_modes[order-order] PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s1_manifest_modes[advise-advise] PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s1_manifest_refuses_other_values[sometimes] PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s1_manifest_refuses_other_values[null] PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s1_manifest_refuses_other_values[[]] PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s1_manifest_refuses_other_values[{}] PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s1_manifest_refuses_other_values[true] PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s1_manifest_refuses_other_values[3] PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s1_v1_refuses_the_key PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s2_s3_default_advice_has_no_edge_and_reports_the_pair PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s4_advice_reports_the_would_be_cycle PASSED [  0%]
-tests/test_272_us3_slice_contention_advises.py::test_s5_order_preserves_069_edges_messages_and_refusals[US1:\n  depends_on: []\n  implements: [FR-001, FR-002]\nUS2:\n  depends_on: []\n  implements: [FR-003]\nUS3:\n  depends_on: []\n  implements: [FR-004]\n] PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s5_order_preserves_069_edges_messages_and_refusals[US1:\n  depends_on: [US2]\n  implements: [FR-001, FR-002]\nUS2:\n  depends_on: [US3]\n  implements: [FR-003]\nUS3:\n  depends_on: []\n  implements: [FR-004]\n] PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s6_waiver_silences_its_pair PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s7_delta_and_real_roadmap_compile_the_declared_mode[order] PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s7_delta_and_real_roadmap_compile_the_declared_mode[advise] PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s8_unreadable_manifest_refuses_only_when_the_mode_decides[False-False] PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s8_unreadable_manifest_refuses_only_when_the_mode_decides[False-True] PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s8_unreadable_manifest_refuses_only_when_the_mode_decides[True-False] PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s8_unreadable_manifest_refuses_only_when_the_mode_decides[True-True] PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s9_library_default_is_still_order_and_invalid_modes_refuse PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s10_packaged_fixture_uses_a_declared_merge_edge PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s11_frontmatter_wins_both_ways[False-order] PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s11_frontmatter_wins_both_ways[False-advise] PASSED [  1%]
-tests/test_272_us3_slice_contention_advises.py::test_s11_frontmatter_wins_both_ways[True-order] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_s11_frontmatter_wins_both_ways[True-advise] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_s12_frontmatter_decides_without_readable_manifest[order] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_s12_frontmatter_decides_without_readable_manifest[advise] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_resolver_names_explicit_manifest_advice_and_legacy_path PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_s13_frontmatter_grammar_and_invalid_values_are_not_cached PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_bad_frontmatter_cannot_supply_a_mode[[]] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_bad_frontmatter_cannot_supply_a_mode[slice_contention: sometimes] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_bad_frontmatter_cannot_supply_a_mode[slice_contention: [] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_bad_frontmatter_cannot_supply_a_mode[null] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_fresh_interpreter_imports[factory.workgraph.contention] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_fresh_interpreter_imports[factory.workgraph.derive] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_fresh_interpreter_imports[factory.workgraph.shape] PASSED [  2%]
-tests/test_272_us3_slice_contention_advises.py::test_fresh_interpreter_imports[factory.spec] PASSED [  3%]
 ============================ 1270 passed in 19.12s =============================
 ```
 
@@ -206,3 +167,68 @@ parallel gate records: .cache/parallel-95550d4a76754dfd814db86124d55255
 
 All four partitions completed over the complete 9,697-test inventory, with no
 failures and 56 skips. Only this evidence addition followed the passing gate.
+
+## Landing recovery: escalation test start race
+
+The failed merge-group run is [45590357389](https://github.com/bryantharpeorg/ergane/actions/runs/45590357389),
+queue revision `da77a88263173a5f02ddb08bdbb5a5ffa715b8d7` over the unchanged
+landing base `785e922b0f840e6e1cf02af31cb8c6db5b05b18f`. Seven workers passed.
+Worker 4's artifact `15011834471` contains this sole failure (verbatim excerpts):
+
+```text
+tests/test_escalation_workflow.py:487: in test_a_test_parent_awaits_the_child_and_owns_no_lifecycle
+    await wait_until_waiting(env.client, answered_child)
+tests/test_escalation_workflow.py:310: in wait_until_waiting
+    status = await client.get_workflow_handle(escalation_id).query(
+E           temporalio.service.RPCError: Execution not found in mutable state: WorkflowId{namespace='default', workflowId='309452f8755f'}
+FAILED tests/test_escalation_workflow.py::test_a_test_parent_awaits_the_child_and_owns_no_lifecycle - temporalio.service.RPCError: Execution not found in mutable state: WorkflowId{namespace='default', workflowId='309452f8755f'}
+===== 1 failed, 1073 passed, 9 skipped, 18 warnings in 1418.62s (0:23:38) ======
+```
+
+Neither `tests/test_escalation_workflow.py` nor `factory/escalation/` differs
+from the frozen base. `ParentUnderTest.run` publishes `_child_id` before
+`execute_child_workflow` acknowledges the child's start, so `wait_for_child`
+can return before the escalation exists. A scratch regression holds that start
+acknowledgement pending and queries the parent's id, deterministically exposing
+the same gap. Verbatim red excerpt, with the helper unchanged:
+
+```text
+$ uv run pytest -q .cache/test_us3_child_start_ack.py --tb=short
+_________ test_child_id_is_queryable_only_after_start_acknowledgement __________
+.cache/test_us3_child_start_ack.py:30: in test_child_id_is_queryable_only_after_start_acknowledgement
+    assert parent.child_id() == ""
+E   AssertionError: assert 'child' == ''
+E     + child
+============================== 1 failed in 0.22s ===============================
+```
+
+The unchanged escalation module's isolated rerun and the unchanged US3
+development command above produced:
+
+```text
+$ uv run pytest -q tests/test_escalation_workflow.py
+============================== 12 passed in 2.59s ==============================
+$ uv run pytest -q tests/test_272_us3_slice_contention_advises.py tests/test_colliding_slices_are_ordered.py tests/test_derive.py tests/test_delta.py tests/test_factory_yaml.py tests/test_120_rewrite_carries_forward.py tests/test_133_us3_validate_spec_composition.py tests/test_198_us2_refinement_record.py tests/test_198_us3_refinement_delivery.py tests/test_roadmap_grammar.py tests/test_spec_declares_its_fixes.py tests/test_133_us5_layer_relocation.py tests/test_roadmap_prompt_assembly.py tests/test_final_sweep.py
+============================ 1270 passed in 19.69s =============================
+```
+
+The proposed synchronization-only repair is to await
+`workflow.start_child_workflow` before publishing the child's id, then await its
+returned handle. It changes only the test parent and preserves every lifecycle
+assertion. This is outside the permitted existing-test edits; an operator
+question was written to `$ATTEMPT_ARCHIVE/question` and no answer arrived within
+the four-minute ferry window. The helper remains untouched. Full downloaded
+logs, the scratch regression, and gate records stay in ignored `.cache/`.
+
+The unchanged declared handoff gate completed before this evidence update:
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-0c92a5d9d6a347798f85dc28e499a435
+{"status": "PASS", "errors": []}
+```
+
+Its aggregate audits all 9,697 collected tests, with 56 skips and all four
+partitions successful. Only this evidence update followed the gate. The
+deterministic scratch reproduction remains red on the unchanged helper; the
+synchronization repair requires the operator's scope decision.
