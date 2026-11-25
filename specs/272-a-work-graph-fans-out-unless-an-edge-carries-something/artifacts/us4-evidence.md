@@ -377,3 +377,35 @@ already approved for the first three historical controls. The marker-present
 US4 controls for spent free rebases, an already-rerun node, and an operator
 RETRY grant remain passing. The four authorized tests and their original
 assertions are listed in the pull request description section above.
+
+
+The new Operator answer resolves that fork. Pull request description, continued:
+these eight authorized cases join the four exceptions listed above (twelve total).
+All assertion ASTs are unchanged; clean/non-recovery parameters retain the marker.
+The shared one-marker fixture is imported; each function cites FR-017.
+
+1. `tests/test_252_us2_ordinary_dispatch_takes_worker_owner.py`: `test_retained_worker_owner_kills_without_further_verification[True]`.
+2. `tests/test_builder_reasoning_effort.py`: `test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort[False-True]` and `[True-True]`; `test_unsettled_bounded_owner_stops_before_further_verification[True]`.
+3. `tests/test_180_us2_owner_bracket.py`: `test_recovery_post_admission_failure_releases_exact_lease[conflicted]`.
+4. `tests/test_239_recorded_persona_snapshot.py`: `test_recorded_landing_recovery_selects_its_own_limits_and_replays`.
+5. `tests/test_252_us1_answered_resume_is_not_charged.py`: `test_plain_launch_retry_and_conflict_recovery_name_no_question`.
+6. `tests/test_rung_resolves_its_own_model.py`: `test_a_conflicted_recovery_carries_the_conflict_rungs_model`.
+
+`uv run pytest -q --tb=short` per module, before / after (same order):
+
+```text
+1 before: 1 failed, 20 passed, 1 warning in 4.41s
+1 after: 21 passed, 1 warning in 3.88s
+2 before: 3 failed, 25 passed in 1.21s
+2 after: 28 passed in 1.26s
+3 before: 1 failed, 9 passed in 16.80s
+3 after: 10 passed in 16.93s
+4 before: 1 failed, 65 passed, 13 warnings in 18.36s
+4 after: 66 passed, 15 warnings in 13.30s
+5 before: 1 failed, 56 passed in 1.76s
+5 after: 57 passed in 1.77s
+6 before: 1 failed, 5 passed in 1.28s
+6 after: 6 passed in 1.26s
+```
+
+Fresh complete US4 development command (same command above): `1418 passed in 112.61s (0:01:52)`.

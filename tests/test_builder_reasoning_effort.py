@@ -22,7 +22,7 @@ from factory.workgraph.codex_credential import (
 )
 from tests.test_interpreter import (
     ScriptedWorld, env, make_graph, make_node, one_node, passing, run_epic,
-    conflict_snapshot, merged_snapshot,
+    conflict_snapshot, merged_snapshot, without_collision_rerun,
 )
 from tests.test_155_us3_codex_subscription import (
     adapter, attempt, codex_bin, factory_root, node_home, operator_home,
@@ -172,8 +172,11 @@ def test_builder_readiness_names_the_dispatched_effort(attempt):
 @pytest.mark.parametrize("recovery", [False, True])
 @pytest.mark.parametrize("bounded_allowance", [False, True])
 async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort(
-    env, monkeypatch, recovery, bounded_allowance, tmp_path, owner_fault=False,
+    env, monkeypatch, recovery, bounded_allowance, tmp_path, request, owner_fault=False,
 ):
+    """FR-017 keeps this debugger route for histories without collision-rerun-v1."""
+    if recovery:
+        request.getfixturevalue("without_collision_rerun")
     registry = {"implementer": persona(), "debugger": persona("debugger", "high")}
     graph = one_node()
     owner = None
@@ -250,6 +253,7 @@ async def test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort
 
 
 @pytest.mark.parametrize("recovery", [False, True])
-async def test_unsettled_bounded_owner_stops_before_further_verification(env, monkeypatch, tmp_path, recovery):
+async def test_unsettled_bounded_owner_stops_before_further_verification(env, monkeypatch, tmp_path, recovery, request):
+    """FR-017 keeps this debugger route for histories without collision-rerun-v1."""
     await test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort(
-        env, monkeypatch, recovery, True, tmp_path, owner_fault=True)
+        env, monkeypatch, recovery, True, tmp_path, request, owner_fault=True)

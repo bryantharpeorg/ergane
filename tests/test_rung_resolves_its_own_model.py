@@ -50,6 +50,7 @@ from tests.test_interpreter import (
     passing,
     run_epic,
     states,
+    without_collision_rerun,
 )
 
 #: The debugger's own alias in the interpreter's test registry — deliberately
@@ -151,6 +152,7 @@ async def test_an_ordinary_attempt_carries_the_nodes_own_model(env: Any) -> None
 # --- T003 [US1] (spec US1-S3) -------------------------------------------------
 
 
+@pytest.mark.usefixtures("without_collision_rerun")
 async def test_a_conflicted_recovery_carries_the_conflict_rungs_model(
     env: Any,
 ) -> None:
@@ -159,6 +161,7 @@ async def test_a_conflicted_recovery_carries_the_conflict_rungs_model(
     The recovery attempt already minted its key for the conflict rung's persona
     (D-026); what it did not do was run that persona's model. Both halves are
     asserted here, because the persona alone is what made this defect invisible.
+    FR-017 keeps this debugger route for histories without collision-rerun-v1.
     """
     script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client)
     script.script_landing("us1", conflict_snapshot(), merged_snapshot())
