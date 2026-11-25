@@ -1,4 +1,5 @@
 <REPO_ROOT>/tests/fixtures/spec_validate/clean-specs/001-clean-trio/spec.md: frontmatter, work-graph derivation, persona registry, scenario coverage, prompt assembly and slice coverage, symbol anchors all pass
+<REPO_ROOT>/tests/fixtures/spec_validate/clean-specs/001-clean-trio/spec.md: shape — 1 story, width 1, longest chain 1 (US1), fan-out 1.0
 <REPO_ROOT>/tests/fixtures/spec_validate/clean-specs/001-clean-trio/spec.md: what the judge will be shown for each node
   the diff — the node's own worktree diff and nothing else: not the tree it changed, not a terminal, not the running system. Carried whole with gate evidence under a 131072-byte judge evidence limit, and refused unjudged above 98304 (`diff_refusal_bytes` in <REPO_ROOT>/tests/fixtures/spec_validate/target-repo/ergane.yaml).
   the criteria — each node is shown its own story's scenarios, snapshotted at dispatch:

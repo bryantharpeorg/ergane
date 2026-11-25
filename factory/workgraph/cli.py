@@ -45,6 +45,7 @@ from factory.workgraph.landed import (
     rescue_trailer,
 )
 from factory.workgraph.prompt import TASKS_DOCUMENT
+from factory.workgraph.shape import graph_shape, shape_sentence
 from factory.workgraph.worktree import landing_branch
 from factory.workgraph.models import (
     WorkGraph,
@@ -462,6 +463,7 @@ def derive_command(args: argparse.Namespace) -> int:
         if args.delta and "result" in locals():
             _print_provenance(result)
         _print_inferred_edges(graph, tasks_text is None)
+        print(f"ergane spec derive — shape: {shape_sentence(graph_shape(graph))}", file=sys.stderr)
         print(destination)
     return EXIT_OK
 

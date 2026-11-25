@@ -121,6 +121,7 @@ def test_the_json_document_matches_its_golden_byte_for_byte(
         "skipped",
         "findings",
         "information",
+        "shape",
         "judge_evidence",
     ]
 
@@ -145,7 +146,7 @@ def test_the_json_document_omits_judge_evidence_when_the_layer_did_not_run(
 
     document: dict[str, Any] = json.loads(json_stdout)
     assert "judge_evidence" not in document, list(document)
-    assert list(document) == ["spec_dir", "checked", "skipped", "findings", "information"]
+    assert list(document) == ["spec_dir", "checked", "skipped", "findings", "information", "shape"]
 
 
 # --- T037 / US9-S3 / FR-008 / trap 2: the CLI composes and constructs nothing --

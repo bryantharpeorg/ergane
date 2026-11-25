@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from factory.spec.evidence import _JudgeEvidenceReport
+    from factory.workgraph.shape import GraphShape
 
 #: The severity a finding carries when its constructor is given none. Refusal is
 #: the default today and stays the default here: a checker that means to advise
@@ -72,6 +73,8 @@ class SpecValidation:
     #: layer did not run — absent rather than empty (trap 21), the same
     #: deliberate shape the `--json` document's key carries.
     judge_evidence: "Any | None" = None
+    #: A separate reading of a compiled graph, never a finding or a layer.
+    shape: "GraphShape | None" = None
 
     @property
     def verdict(self) -> str:

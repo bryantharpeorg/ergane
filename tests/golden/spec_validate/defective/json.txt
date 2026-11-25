@@ -40,6 +40,15 @@
       "message": "tasks.md:5: - [ ] T001 draw the page. ERGANE-TODO: this phase names no acceptance \u2014 not ready to derive"
     }
   ],
+  "shape": {
+    "stories": 1,
+    "width": 1,
+    "longest_chain": [
+      "US1"
+    ],
+    "fan_out": 1.0,
+    "contract_hints": []
+  },
   "judge_evidence": {
     "diff": {
       "judge_evidence_limit_bytes": 131072,

@@ -33,6 +33,7 @@ from pathlib import Path
 from factory.workgraph.cli import SPEC_NAME
 from factory.workgraph.derive import DerivationError, derive_workgraph
 from factory.workgraph.models import WorkGraph
+from factory.workgraph.shape import graph_shape
 from factory.workgraph.preflight import check_prompt_assembly, check_slice_coverage
 
 from factory.spec.report import SpecFinding as _ValidateFinding
@@ -292,6 +293,7 @@ def validate_spec(
         checked=list(checked),
         findings=list(findings),
         judge_evidence=evidence,
+        shape=graph_shape(graph, tasks_text=tasks_text) if graph is not None else None,
     )
 
     return report
