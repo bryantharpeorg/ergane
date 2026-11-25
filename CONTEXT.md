@@ -86,6 +86,23 @@ A content dependency: the predecessor's work must be *merged* before the depende
 worktree is created, so the dependent's base contains that code.
 _Avoid_: hard dependency, strict edge
 
+**Consumed artifact**:
+The file, or file and symbol, a dependent builds on, named in `consumes` on its
+merge-edge.
+_Avoid_: dependency, artifact on its own, which already names `workgraph.json` and
+the `artifacts:` key
+
+**Contract story**:
+A story that lands interfaces, types and stubs for its consumers, and is consumed
+only by symbol. Its files are frozen for every story that builds on it.
+_Avoid_: skeleton, scaffold, which names `ergane spec new`'s output
+
+**Rerun**:
+A node's ladder started again from its first rung, on a fresh worktree cut from the
+landing head, after a collision 069's free rebase could not settle. It is not an
+attempt, a retry or a recovery cycle.
+_Avoid_: restart, redo, run
+
 **Base pin**:
 The commit a node's worktree was created from — the fetched head of the remote's default
 branch, captured once at first dispatch and reused across that node's attempts.
