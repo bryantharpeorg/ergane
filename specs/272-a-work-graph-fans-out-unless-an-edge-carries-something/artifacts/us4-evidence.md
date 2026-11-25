@@ -317,3 +317,63 @@ archive, the failed-discard answer loop, payload defaults, and the unchanged
 queue/payload/poller/status/sweep suites apart from the explicitly authorized
 exceptions above. The factory CLI and native output check were not run (D-081);
 raw git diff bytes are only an estimate.
+
+Complete unchanged declared gate, on source commit `3449f0a`:
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-2053e26c15dc42849127351590686675
+{"status": "FAIL", "errors": ["worker 0: failed: ['exit-1', 'call-failed:tests/test_252_us2_ordinary_dispatch_takes_worker_owner.py::test_retained_worker_owner_kills_without_further_verification[True]']", "worker 1: failed: ['exit-1', 'call-failed:tests/test_builder_reasoning_effort.py::test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort[False-True]', 'call-failed:tests/test_builder_reasoning_effort.py::test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort[True-True]', 'call-failed:tests/test_builder_reasoning_effort.py::test_unsettled_bounded_owner_stops_before_further_verification[True]']", "worker 2: failed: ['exit-1', 'call-failed:tests/test_180_us2_owner_bracket.py::test_recovery_post_admission_failure_releases_exact_lease[conflicted]', 'call-failed:tests/test_239_recorded_persona_snapshot.py::test_recorded_landing_recovery_selects_its_own_limits_and_replays', 'call-failed:tests/test_252_us1_answered_resume_is_not_charged.py::test_plain_launch_retry_and_conflict_recovery_name_no_question', 'call-failed:tests/test_rung_resolves_its_own_model.py::test_a_conflicted_recovery_carries_the_conflict_rungs_model']"]}
+```
+
+Selected raw partition summaries (all four partitions completed):
+
+```text
+worker-0
+FAILED tests/test_252_us2_ordinary_dispatch_takes_worker_owner.py::test_retained_worker_owner_kills_without_further_verification[True]
+1 failed, 2538 passed, 22 skipped, 8 warnings in 782.40s (0:13:02)
+worker-1
+FAILED tests/test_builder_reasoning_effort.py::test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort[False-True]
+FAILED tests/test_builder_reasoning_effort.py::test_real_workflow_dispatch_and_conflict_recovery_keep_selected_effort[True-True]
+FAILED tests/test_builder_reasoning_effort.py::test_unsettled_bounded_owner_stops_before_further_verification[True]
+3 failed, 3386 passed, 1 skipped, 7 warnings in 855.12s (0:14:15)
+worker-2
+FAILED tests/test_180_us2_owner_bracket.py::test_recovery_post_admission_failure_releases_exact_lease[conflicted]
+FAILED tests/test_239_recorded_persona_snapshot.py::test_recorded_landing_recovery_selects_its_own_limits_and_replays
+FAILED tests/test_252_us1_answered_resume_is_not_charged.py::test_plain_launch_retry_and_conflict_recovery_name_no_question
+FAILED tests/test_rung_resolves_its_own_model.py::test_a_conflicted_recovery_carries_the_conflict_rungs_model
+4 failed, 3424 passed, 21 skipped, 32 warnings in 1093.78s (0:18:13)
+worker-3
+277 passed, 12 skipped in 79.16s (0:01:19)
+```
+
+The aggregate retained all 9,689 outcomes: 9,625 passed, 56 skipped, eight
+failed. No source or test edits occurred during the gate. Full process and raw
+pytest records remain under the gate's `.cache/parallel-...` directory, outside
+the judged patch. The final documentation append records that completed run.
+
+**T037 remains blocked, not green.** The eight cases above are seven test
+functions across six additional modules. Each scripts a moved-base rejection
+and a conflicted free sync, but expects the charged debugger route: model and
+persona selection, a forced failure within recovery, an owner-retention check
+on its second attempt, or a recovery prompt without an answered question.
+Their fake archive report is empty, so FR-015 correctly ends the failed discard
+before that expected recovery runs. Routing these cases to charged recovery
+with the marker present would contradict FR-014. These six modules are unchanged.
+
+The supplied Operator answer authorized exactly the four earlier edits and
+said **"No other existing test changes."** A further exception is therefore a
+real scope decision, not permission to alter the remaining controls. The same
+question was written to `$ATTEMPT_ARCHIVE/question`, initially naming the first
+new case, then updated with the complete observed set. No answer arrived within
+the bounded three-minute window, nor by gate completion. No additional wait was
+started and no unapproved fixture was applied.
+
+Operator fork: authorize historical-marker fixtures for exactly these eight
+cases (retaining every assertion, preserving the clean/non-recovery parameters
+with the marker present, and adding FR-017 docstring explanations), or return
+the story for refinement. The implementer's lean is the same narrow fixtures
+already approved for the first three historical controls. The marker-present
+US4 controls for spent free rebases, an already-rerun node, and an operator
+RETRY grant remain passing. The four authorized tests and their original
+assertions are listed in the pull request description section above.
