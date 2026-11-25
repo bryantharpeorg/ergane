@@ -409,3 +409,18 @@ The shared one-marker fixture is imported; each function cites FR-017.
 ```
 
 Fresh complete US4 development command (same command above): `1418 passed in 112.61s (0:01:52)`.
+
+Complete unchanged declared gate on `af7ec20`: **FAIL**. Final partition summaries:
+
+```text
+worker-0: 2539 passed, 22 skipped, 8 warnings in 781.94s (0:13:01)
+worker-1: 1 failed, 3388 passed, 1 skipped, 7 warnings in 853.31s (0:14:13)
+worker-2: 3428 passed, 21 skipped, 34 warnings in 1097.08s (0:18:17)
+worker-3: 277 passed, 12 skipped in 78.38s (0:01:18)
+```
+
+Total: 9,632 passed, 56 skipped, one failed:
+`tests/test_256_us1_landing_rides_out_a_forge_outage.py::test_retry_restarts_the_bound_without_resending_work`.
+`assert_one_page` received two pages, expecting one. That test remains unchanged.
+The Operator answer requires stopping on any failure beyond the eight; the
+three-minute ferry expired without an answer. **T037 remains blocked.**
