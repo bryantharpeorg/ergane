@@ -80,6 +80,7 @@ def derive_delta(
     specs_root: str,
     target_repo: str,
     tasks_text: str | None = None,
+    slice_contention: str = "order",
 ) -> DeltaResult:
     """Derive a workgraph containing only work that remains.
 
@@ -97,6 +98,7 @@ def derive_delta(
         specs_root=specs_root,
         target_repo=target_repo,
         tasks_text=tasks_text,
+        slice_contention=slice_contention,
     )
 
     derived_by_key: dict[str, WorkNode] = {node.story_key: node for node in full.nodes}

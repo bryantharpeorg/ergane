@@ -119,7 +119,7 @@ def test_packaged_stale_reference_refuses(tmp_path: Path) -> None:
     assert any("US1.tests[0].path" in refusal.message for refusal in report.refusals)
 
 
-def test_packaged_shared_decision_write_uses_derived_merge_order(tmp_path: Path) -> None:
+def test_packaged_shared_decision_write_uses_a_declared_merge_order(tmp_path: Path) -> None:
     source = _fixture("shared-decision-write")
     target = _target(
         tmp_path,
@@ -129,6 +129,15 @@ def test_packaged_shared_decision_write_uses_derived_merge_order(tmp_path: Path)
             "factory/integration-input.py": "INPUT = 'ready'\n",
             "tests/test_decisions.py": "def test_decision(): assert True\n",
         },
+    )
+    (target / "ergane.yaml").write_text(
+        "version: 2\nruntime: bwrap\ngates:\n  test: 'uv run pytest -q'\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "-C", str(target), "add", "ergane.yaml"], check=True)
+    subprocess.run(
+        ["git", "-C", str(target), "-c", "user.email=t@example",
+         "-c", "user.name=T", "commit", "-qm", "v2 target"], check=True,
     )
     specs_root = tmp_path / "specs"
     spec_dir = _copy_spec(source, specs_root, name="001-refinement")
@@ -140,7 +149,8 @@ def test_packaged_shared_decision_write_uses_derived_merge_order(tmp_path: Path)
         target_repo=str(target),
         tasks_text=(spec_dir / "tasks.md").read_text(encoding="utf-8"),
     )
-    assert graph.inferred_edges
+    assert next(node for node in graph.nodes if node.id == "us2").depends_on_merged == ["us1"]
+    assert graph.inferred_edges == []
     assert "docs/decisions.md" in (spec_dir / "tasks.md").read_text(encoding="utf-8")
     report = validate_spec(spec_dir, target_repo=str(target), specs_root=str(specs_root))
     assert not report.refusals

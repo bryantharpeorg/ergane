@@ -43,7 +43,9 @@ An unresolved product choice goes in `open_questions` and blocks readiness
 instead of being settled by preference.
 
 For one shared immutable decision log, derive the writer set from actual task
-text. A `merge_order` entry must match an actual edge. An `integration_owner`
+text. A `merge_order` entry must match an actual edge. Under advice, the
+default, that edge is a declared `depends_on_merged`. Inferred edges exist only
+where the target declares `slice_contention: order`. An `integration_owner`
 entry is valid only when exactly one story declares the final shared-file write
 and the other supplies distinct integration inputs. Preserve landed entries
 byte-for-byte. A cross-spec `concurrent` entry is advisory only; the final

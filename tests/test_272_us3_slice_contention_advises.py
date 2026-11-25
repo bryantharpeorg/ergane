@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import sys
 from dataclasses import asdict
@@ -140,7 +139,7 @@ def test_s5_order_preserves_069_edges_messages_and_refusals(tmp_path, capsys, bl
     if block == CHAINED:
         with pytest.raises(DerivationError) as caught:
             derive_workgraph(text, tasks_text=task_text, **identity(repo, epic))
-        assert cli(repo, epic) == 2
+        assert cli(repo, epic) == 1
         assert str(caught.value) in capsys.readouterr().err
         assert not findings(validate(repo, epic))
     else:
@@ -153,7 +152,7 @@ def test_s5_order_preserves_069_edges_messages_and_refusals(tmp_path, capsys, bl
 
 
 def test_s6_waiver_silences_its_pair(tmp_path, capsys):
-    repo, epic = trio(tmp_path, block=work_graph(US3="concurrent_with: [US1]"))
+    repo, epic = trio(tmp_path, block=work_graph(US3="depends_on: []\n  concurrent_with: [US1]"))
     assert cli(repo, epic) == 0
     assert "not ordered" not in capsys.readouterr().err
     assert findings(validate(repo, epic)) == []
@@ -172,6 +171,14 @@ def test_s7_delta_and_real_roadmap_compile_the_declared_mode(tmp_path, capsys, m
     assert json.loads((epic / "workgraph.json").read_text())["inferred_edges"] == [
         asdict(edge) for edge in direct.inferred_edges]
     assert asdict(roadmap(repo, epic)) == asdict(direct)
+    # Subtract a landed, disjoint sibling: the remainder keeps the same mode.
+    from factory.workgraph.delta import fingerprint_for
+    remainder = derive_delta(
+        text, baseline={"US2": {"commit": "landed", "fingerprint": fingerprint_for(text, "US2")}},
+        tasks_text=task_text, slice_contention=mode, **identity(repo, epic),
+    ).graph
+    assert [n.id for n in remainder.nodes] == ["us1", "us3"]
+    assert node(remainder, "us3").depends_on_merged == (["us1"] if mode == "order" else [])
 
 
 @pytest.mark.parametrize("delta", [False, True])
@@ -185,7 +192,7 @@ def test_s8_unreadable_manifest_refuses_only_when_the_mode_decides(
     stderr = capsys.readouterr().err
     report = validate(repo, epic)
     if overlap:
-        assert code == 2
+        assert code == 1
         pair(stderr)
         assert str(path) in stderr
         (finding,) = findings(report)
@@ -283,6 +290,24 @@ def test_s12_frontmatter_decides_without_readable_manifest(tmp_path, capsys, mod
     assert declaration.mode == mode
 
 
+def test_resolver_names_explicit_manifest_advice_and_legacy_path(tmp_path, monkeypatch):
+    from factory.verify import factory_yaml
+    monkeypatch.setattr(factory_yaml, "_DEPRECATED_LEGACY_NAME", None)
+    repo, _ = trio(tmp_path, manifest="slice_contention: advise\n")
+    declaration = contention.declared_contention(repo)
+    assert declaration.mode == "advise"
+    assert declaration.detail == "declared in ergane.yaml"
+    (repo / "ergane.yaml").rename(repo / "factory.yaml")
+    with pytest.warns(DeprecationWarning):
+        declaration = contention.declared_contention(repo)
+    assert declaration.mode == "advise"
+    assert declaration.detail == "declared in factory.yaml"
+    (repo / "factory.yaml").unlink()
+    declaration = contention.declared_contention(repo)
+    assert declaration.mode is None
+    assert str(repo / "ergane.yaml") in declaration.detail
+
+
 def test_s13_frontmatter_grammar_and_invalid_values_are_not_cached(tmp_path):
     repo, epic = trio(tmp_path, front="sometimes")
     with pytest.raises(RoadmapError) as caught:
@@ -297,7 +322,7 @@ def test_s13_frontmatter_grammar_and_invalid_values_are_not_cached(tmp_path):
     assert "'state', 'depends_on_landed', 'fixes', 'slice_contention'" in str(caught.value)
     for value in ("order", "advise"):
         (epic / "spec.md").write_text(f"---\nstate: draft\nslice_contention: {value}\n---\n")
-        assert epic.name in read_roadmap(epic.parent).entries
+        assert [entry.spec_dir for entry in read_roadmap(epic.parent).entries] == [epic.name]
         assert _cacheable_frontmatter({"state": "draft", "slice_contention": value}) is not None
 
 

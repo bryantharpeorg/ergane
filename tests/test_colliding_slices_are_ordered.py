@@ -277,6 +277,10 @@ def test_the_reason_survives_into_the_compiled_artifact(tmp_path: Path) -> None:
     persist, and the same file the document names is the one read back.
     """
     epic = _epic_dir(tmp_path, tasks_text=tasks({"US1": [SHARED], "US3": [SHARED]}))
+    (epic.parent / "ergane.yaml").write_text(
+        "version: 2\nruntime: bwrap\ngates:\n  test: 'uv run pytest -q'\n"
+        "slice_contention: order\n", encoding="utf-8"
+    )
     out = tmp_path / "compiled.json"
 
     code = main(_argv("derive", epic) + ["-o", str(out)])

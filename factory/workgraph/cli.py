@@ -37,7 +37,8 @@ from factory.usage.models import UsageSnapshot
 from factory.verify.criteria import parse_spec
 from factory.verify.models import PacketPolicy, RequirementKind
 from factory.workgraph.delta import DeltaResult, derive_delta
-from factory.workgraph.derive import DerivationError, derive_workgraph
+from factory.workgraph.contention import contention_messages, declared_contention
+from factory.workgraph.derive import DerivationError, contention_advice, derive_workgraph
 from factory.workgraph.landed import (
     LandedKind,
     fingerprint,
@@ -393,6 +394,7 @@ def derive_command(args: argparse.Namespace) -> int:
         args.target_repo, "--target-repo", must_exist=True
     )
     tasks_text = _tasks_text(spec_dir)
+    contention = declared_contention(target_repo, spec_text=spec_text)
     if args.delta:
         # The caller wants the remainder graph. Build a baseline from default-branch
         # landed facts: every landed story pinned at its landing commit.
@@ -406,6 +408,7 @@ def derive_command(args: argparse.Namespace) -> int:
                 specs_root=specs_root,
                 target_repo=target_repo,
                 tasks_text=tasks_text,
+                slice_contention=contention.mode or "advise",
             )
         except DerivationError as error:
             raise _OperatorError(f"{spec_path}: {error}") from error
@@ -428,10 +431,21 @@ def derive_command(args: argparse.Namespace) -> int:
                 specs_root=specs_root,
                 target_repo=target_repo,
                 tasks_text=tasks_text,
+                slice_contention=contention.mode or "advise",
             )
         except DerivationError as error:
             # The whole list, at the point the author can act on all of it at once.
             raise _OperatorError(f"{spec_path}: {error}") from error
+
+    advice = []
+    if contention.mode != "order" and tasks_text is not None:
+        advice = contention_messages(
+            graph, *contention_advice(spec_text, graph, tasks_text), contention
+        )
+        if contention.mode is None and advice:
+            raise _OperatorError(
+                f"{spec_path}: " + "\n".join(message for _pair, message in advice)
+            )
 
     destination = Path(args.output) if args.output else spec_dir / ARTIFACT_NAME
     # A `--json` call with no output path asked to *print*, nothing more
@@ -462,7 +476,14 @@ def derive_command(args: argparse.Namespace) -> int:
     else:
         if args.delta and "result" in locals():
             _print_provenance(result)
-        _print_inferred_edges(graph, tasks_text is None)
+        _print_inferred_edges(
+            graph,
+            tasks_text is None,
+            detail=(contention.detail if contention.mode == "order"
+                    and "frontmatter" in contention.detail else None),
+        )
+        for _pair, message in advice:
+            print(f"ergane spec derive — not ordered: {message}", file=sys.stderr)
         print(f"ergane spec derive — shape: {shape_sentence(graph_shape(graph))}", file=sys.stderr)
         print(destination)
     return EXIT_OK
@@ -481,7 +502,9 @@ def _tasks_text(spec_dir: Path) -> str | None:
         return None
 
 
-def _print_inferred_edges(graph: WorkGraph, unread: bool) -> None:
+def _print_inferred_edges(
+    graph: WorkGraph, unread: bool, *, detail: str | None = None
+) -> None:
     """Say which edges the deriver added that nobody wrote (069-US2 FR-008).
 
     On stderr and never a refusal: an inferred edge is a graph the operator can
@@ -498,7 +521,8 @@ def _print_inferred_edges(graph: WorkGraph, unread: bool) -> None:
     for edge in graph.inferred_edges:
         print(
             f"ergane spec derive — inferred edge: {edge.node_id} waits for the "
-            f"merge of {edge.depends_on_merged}. {edge.reason}",
+            f"merge of {edge.depends_on_merged}. {edge.reason}"
+            + (f" ({detail})" if detail else ""),
             file=sys.stderr,
         )
 

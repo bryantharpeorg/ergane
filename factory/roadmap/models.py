@@ -119,7 +119,7 @@ class LandedKind(StrEnum):
 #: `fixes` is 073-US1's one addition, and the closure is why it is one name and
 #: not a metadata block: widening the grammar is a visible act, and the refusal
 #: below quotes this tuple back at an author who typed anything else.
-_KNOWN_KEYS = ("state", "depends_on_landed", "fixes")
+_KNOWN_KEYS = ("state", "depends_on_landed", "fixes", "slice_contention")
 
 #: The values `state` may take — the members of `SpecState`, spelled out so a
 #: rejection can name the offender without a runtime enum walk producing
@@ -160,6 +160,8 @@ def _cacheable_frontmatter(loaded: object) -> dict | None:
     if not isinstance(loaded, dict):
         return None
     if any(key not in _KNOWN_KEYS for key in loaded):
+        return None
+    if "slice_contention" in loaded and loaded["slice_contention"] not in ("order", "advise"):
         return None
     for key in ("state", "depends_on_landed", "fixes"):
         if key not in loaded:
@@ -483,6 +485,15 @@ def _shape_entry(
             "unknown_key",
             spec_dir,
             f"'fixes' must be a list of finding keys, got {fixes!r}",
+        )
+        return None
+
+    if "slice_contention" in block and block["slice_contention"] not in ("order", "advise"):
+        findings.add(
+            "unknown_key",
+            spec_dir,
+            "'slice_contention' must be 'order' or 'advise', "
+            f"got {block['slice_contention']!r}",
         )
         return None
 

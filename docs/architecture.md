@@ -254,9 +254,11 @@ fingerprint and reopens its landed stories under `--delta`.
 
 Derivation reads a second authored document when one is there: `tasks.md`
 (069-US2). Two stories the spec declares independent whose *task slices* name a
-common file are ordered before either dispatches — the later-declared one gains
-a `depends_on_merged` edge on the earlier — because siblings that collide in a
-file cost whichever lands second a merge-queue rejection. The inference is
+common file are ordered by the inference only when the target's manifest declares
+`slice_contention: order` (or the spec's frontmatter overrides it with `order`):
+the later-declared one gains a `depends_on_merged` edge on the earlier. By
+default the inference advises, the pair runs in parallel, and a collision is
+settled after the fact by 069's free rebase or 272's rerun (D-086). The inference is
 deliberately quiet: a directory, the trio every node is handed, a pair already
 landed in merge order, and a pair the author declared anything about (including
 a `concurrent_with` waiver) are left alone. Each inferred edge carries its

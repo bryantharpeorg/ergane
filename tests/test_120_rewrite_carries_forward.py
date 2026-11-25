@@ -322,6 +322,7 @@ def test_the_interview_gains_no_question_for_a_carried_key() -> None:
         "account_execution",
         "readiness",
         "supervision",
+        "slice_contention",
     ]
     assert not set(carried) & set(init_module._PROMPTS)
 
