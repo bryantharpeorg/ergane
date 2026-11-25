@@ -120,3 +120,164 @@ tests/test_272_us4_collision_reruns_the_node.py::test_node_code_after_a_reruns_f
 tests/test_272_us4_collision_reruns_the_node.py::test_marker_is_consulted_only_after_every_other_rerun_condition PASSED [100%]
 ============================== 31 passed in 5.53s ==============================
 ```
+
+Final declared development run on the current implementation (trailing whitespace omitted):
+
+```text
+$ uv run pytest -q tests/test_272_us4_collision_reruns_the_node.py tests/test_moved_base_is_not_charged.py tests/test_258_us1_ejection_is_noticed.py tests/test_interpreter.py tests/test_temporal_payload_shape.py tests/test_landing_poller_failure_is_visible.py tests/test_workgraph_sweep.py tests/test_127_us2_both_surfaces_print_the_housekeeping.py tests/test_ergane_status.py tests/test_final_sweep.py
+=================================== FAILURES ===================================
+____________ test_a_conflicted_rebase_is_still_the_debuggers_cycle _____________
+
+env = <temporalio.testing._workflow._EphemeralServerWorkflowEnvironment object at 0x71277651bd90>
+
+    async def test_a_conflicted_rebase_is_still_the_debuggers_cycle(
+        env: WorkflowEnvironment,
+    ) -> None:
+        """US1-S3's other half: the debugger budget is still charged where it should be.
+
+        The queue observed a moved target *and* the rebase collides — the node's own
+        work and what landed touch the same lines. That is not "only a moved base"
+        (FR-001's word): reconciling them is work, an agent does it, and the
+        debugger cycle it spends is the shipped budget of exactly one. Without this
+        control, a diff could route every CONFLICT to the free path and never charge
+        the debugger at all, and the attempt-count control above would not notice.
+        """
+        script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client)
+        script.script_landing("us1", moved_base_conflict(), merged_snapshot())
+        script.script_sync(
+            "us1", clean=False, base_ref=SIBLING_LANDED, conflicted_files=("src/calc.py",)
+        )
+
+        status = await run_epic(env, script, graph=one_node())
+
+>       assert states(status) == {"us1": NodeState.MERGED}
+E       AssertionError: assert {'us1': <Node...ED: 'KILLED'>} == {'us1': <Node...ED: 'MERGED'>}
+E
+E         Differing items:
+E         {'us1': <NodeState.KILLED: 'KILLED'>} != {'us1': <NodeState.MERGED: 'MERGED'>}
+E
+E         Full diff:
+E           {
+E         -     'us1': <NodeState.MERGED: 'MERGED'>,...
+E
+E         ...Full output truncated (4 lines hidden), use '-vv' to show
+
+tests/test_moved_base_is_not_charged.py:329: AssertionError
+________ test_conflict_routes_one_bounded_cycle_to_the_debugger_persona ________
+
+env = <temporalio.testing._workflow._EphemeralServerWorkflowEnvironment object at 0x7127810ff850>
+
+    async def test_conflict_routes_one_bounded_cycle_to_the_debugger_persona(
+        env: WorkflowEnvironment,
+    ) -> None:
+        """US2-S2: a sync conflict gives the debugger one bounded cycle.
+
+        The `debugger` persona runs the recovery attempt (its alias carries the
+        persona, D-026), the prompt names the conflicted files, and on pass the
+        branch re-enqueues. `recovery_cycles` is bounded by the config default of 1.
+        """
+        script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client)
+        pr_number = script.script_landing("us1", conflict_snapshot(), merged_snapshot())
+        # The queue conflict surfaces as a sync conflict naming the dirty files.
+        script.script_sync("us1", clean=False, base_ref="c0ffee",
+                           conflicted_files=("src/calc.py",))
+
+        status = await run_epic(env, script, graph=one_node())
+
+>       assert states(status) == {"us1": NodeState.MERGED}
+E       AssertionError: assert {'us1': <Node...ED: 'KILLED'>} == {'us1': <Node...ED: 'MERGED'>}
+E
+E         Differing items:
+E         {'us1': <NodeState.KILLED: 'KILLED'>} != {'us1': <NodeState.MERGED: 'MERGED'>}
+E
+E         Full diff:
+E           {
+E         -     'us1': <NodeState.MERGED: 'MERGED'>,...
+E
+E         ...Full output truncated (4 lines hidden), use '-vv' to show
+
+tests/test_interpreter.py:4990: AssertionError
+____ test_conflict_recovery_runs_no_evidence_fetch_and_prompt_is_unchanged _____
+
+env = <temporalio.testing._workflow._EphemeralServerWorkflowEnvironment object at 0x712780f55550>
+
+    async def test_conflict_recovery_runs_no_evidence_fetch_and_prompt_is_unchanged(
+        env: WorkflowEnvironment,
+    ) -> None:
+        """US2-S5: CONFLICT recovery is unchanged — debugger persona, no fetch."""
+        script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client)
+        pr_number = script.script_landing("us1", conflict_snapshot(), merged_snapshot())
+        script.script_sync("us1", clean=False, base_ref="c0ffee",
+                           conflicted_files=("src/calc.py",))
+        # No check-failure script: a CONFLICT recovery must not fetch.
+
+        status = await run_epic(env, script, graph=one_node())
+
+>       assert states(status) == {"us1": NodeState.MERGED}
+E       AssertionError: assert {'us1': <Node...ED: 'KILLED'>} == {'us1': <Node...ED: 'MERGED'>}
+E
+E         Differing items:
+E         {'us1': <NodeState.KILLED: 'KILLED'>} != {'us1': <NodeState.MERGED: 'MERGED'>}
+E
+E         Full diff:
+E           {
+E         -     'us1': <NodeState.MERGED: 'MERGED'>,...
+E
+E         ...Full output truncated (4 lines hidden), use '-vv' to show
+
+tests/test_interpreter.py:5150: AssertionError
+_____ test_a_node_is_picked_in_one_place_and_an_agent_started_in_one_place _____
+
+    def test_a_node_is_picked_in_one_place_and_an_agent_started_in_one_place() -> None:
+        """SC-002 as a property of the call graph.
+
+        A second scheduler is how "dispatches only when dependencies passed" becomes
+        true of one path and false of another, so the claim is first that there is
+        only one path: `_ready_set` is the only thing that selects a node,
+        `_run_node` is the only thing that runs one, and `run_agent_attempt` is
+        started in exactly one function.
+        """
+        tree = parse(WORKFLOW_MODULE)
+        owner = enclosing_functions(tree)
+
+        def callers(name: str) -> set[str]:
+            return {owner_name(owner, node) for node in calls_to(tree, name)}
+
+        assert callers("_ready_set") == {"run"}
+>       assert callers("_run_node") == {"run"}
+E       AssertionError: assert {'_rerun', 'run'} == {'run'}
+E
+E         Extra items in the left set:
+E         '_rerun'
+E
+E         Full diff:
+E           {
+E         +     '_rerun',
+E               'run',
+E           }
+
+tests/test_workgraph_sweep.py:1533: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_moved_base_is_not_charged.py::test_a_conflicted_rebase_is_still_the_debuggers_cycle
+FAILED tests/test_interpreter.py::test_conflict_routes_one_bounded_cycle_to_the_debugger_persona
+FAILED tests/test_interpreter.py::test_conflict_recovery_runs_no_evidence_fetch_and_prompt_is_unchanged
+FAILED tests/test_workgraph_sweep.py::test_a_node_is_picked_in_one_place_and_an_agent_started_in_one_place
+================== 4 failed, 1414 passed in 117.74s (0:01:57) ==================
+```
+
+Handoff is blocked on the preservation contract, not asserted green. The three
+legacy conflict tests run with the new marker present but assert the old
+charged debugger route. FR-014 replaces precisely that route. Their default
+fake archive report is empty, so the new route correctly refuses to start a
+rerun and ends KILLED. The structural sweep allows only `run` to call
+`_run_node`, while T033 explicitly requires `_rerun` to call it inline.
+
+The operator question was ferried through `$ATTEMPT_ARCHIVE/question`; no answer
+arrived within the bounded three-minute window. No protected test was changed
+except the single status shape line expressly named by T035. The proposed
+exception is historical-marker fixtures for the three old conflict tests and
+an exact `{run, _rerun}` caller assertion, retaining the single agent-start
+invariant. The alternative is refinement of the preservation/inline contract.
+No gate was weakened or omitted to claim a PASS. Complete declared handoff gates
+are deferred pending that decision, and T037 remains incomplete. The factory's
+native output check was not run, per D-081; the raw diff size is only an estimate.
