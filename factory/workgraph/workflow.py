@@ -845,6 +845,12 @@ class NodeStatus:
     #: Launches and charged ladder attempts can diverge after an operator answer.
     launch_ordinal: int = 0
     ladder_ordinal: int = 0
+    #: 272-US4: collision reruns, absent in older query payloads.
+    reruns: int = 0
+    #: 272-US4: the node's compiled pass-edges.
+    depends_on: tuple[str, ...] = ()
+    #: 272-US4: the node's compiled merge-edges.
+    depends_on_merged: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1226,6 +1232,9 @@ class EpicWorkflow:
                         or record.state == NodeState.WAITING_OPERATOR
                     ),
                     queue_state=self._queue_state(record),
+                    reruns=record.reruns,
+                    depends_on=record.depends_on,
+                    depends_on_merged=record.depends_on_merged,
                 )
                 for node_id, record in self._nodes.items()
             },
@@ -1423,6 +1432,8 @@ class EpicWorkflow:
             item.node.id: NodeRecord(
                 node_id=item.node.id,
                 branch=branch_name(graph.epic_id, item.node.id),
+                depends_on=tuple(item.node.depends_on),
+                depends_on_merged=tuple(item.node.depends_on_merged),
             )
             for item in resolved
         }
@@ -2511,6 +2522,13 @@ class EpicWorkflow:
 
     # --- one node's life ----------------------------------------------------
 
+    def _ladder_view(self, record: NodeRecord) -> tuple[list[AttemptRecord], list[str]]:
+        """272-US4: read this tree's ladder without erasing lifetime evidence."""
+        return (
+            record.history[record.ladder_history_start:],
+            record.escalations[record.ladder_escalations_start:],
+        )
+
     async def _run_node(
         self,
         resolved: ResolvedNode,
@@ -2530,16 +2548,19 @@ class EpicWorkflow:
         node = resolved.node
         record = self._nodes[node.id]
 
-        criteria = await workflow.execute_activity(
-            snapshot_criteria,
-            SnapshotCriteriaInput(
-                specs_root=graph.specs_root,
-                feature=graph.feature,
-                spec_ref=node.spec_ref,
-                requirement_keys=list(node.requirement_keys),
-            ),
-            **_FAST,
-        )
+        if record.reruns > 0 and record.criteria is not None:
+            criteria = record.criteria
+        else:
+            criteria = await workflow.execute_activity(
+                snapshot_criteria,
+                SnapshotCriteriaInput(
+                    specs_root=graph.specs_root,
+                    feature=graph.feature,
+                    spec_ref=node.spec_ref,
+                    requirement_keys=list(node.requirement_keys),
+                ),
+                **_FAST,
+            )
         prepared = await workflow.execute_activity(
             prepare_worktree,
             PrepareWorktreeInput(
@@ -3077,8 +3098,9 @@ class EpicWorkflow:
                 if termination != Termination.PRE_AGENT_FAILURE and not uncharged:
                     record.ladder_ordinal += 1
 
+                ladder_history, ladder_escalations = self._ladder_view(record)
                 action = next_action(
-                    record.history, request.config, escalations=record.escalations
+                    ladder_history, request.config, escalations=ladder_escalations
                 )
                 if action == NextAction.ESCALATE:
                     # 035-US1: the ladder is exhausted. Offer the operator hand-back
@@ -3099,7 +3121,7 @@ class EpicWorkflow:
                             # one budget. True on an exhausted ladder — a press
                             # raises `allowed` with it (068 FR-003).
                             retry_grants_work=grant_produces_work(
-                                record.history, request.config, record.escalations
+                                ladder_history, request.config, ladder_escalations
                             ),
                             # 095-US2 (FR-007): an escalation raised on the
                             # pre-agent bound is an authentication escalation, and
@@ -3112,10 +3134,10 @@ class EpicWorkflow:
                             default_choice=(
                                 EscalationChoice.PAUSE_EPIC
                                 if pre_agent_bound_spent(
-                                    record.history, request.config, len(record.escalations)
+                                    ladder_history, request.config, len(ladder_escalations)
                                 )
                                 or boundary_bound_spent(
-                                    record.history, request.config, len(record.escalations)
+                                    ladder_history, request.config, len(ladder_escalations)
                                 )
                                 else None
                             ),
@@ -3128,9 +3150,9 @@ class EpicWorkflow:
                             # no exhausted ladder behind it at all (plan trap 5).
                             exhausted_bound=_bound_sentence(
                                 exhausted_bound(
-                                    record.history,
+                                    ladder_history,
                                     request.config,
-                                    escalations=record.escalations,
+                                    escalations=ladder_escalations,
                                 )
                             ),
                         )
@@ -3149,6 +3171,7 @@ class EpicWorkflow:
                             action = NextAction.KILLED
                             break
                         record.escalations.append(escalation.resolution)
+                        ladder_history, ladder_escalations = self._ladder_view(record)
                         if escalation.resolution != EscalationChoice.RETRY:
                             # FR-005: answered, and the answer ends the node. No
                             # second page is raised for it, whatever else in the
@@ -3169,7 +3192,7 @@ class EpicWorkflow:
                             # cancelled and undispatched nodes never dispatch.
                             self._kill_requested = True
                         action = next_action(
-                            record.history, request.config, escalations=record.escalations
+                            ladder_history, request.config, escalations=ladder_escalations
                         )
                         if action == NextAction.ESCALATE:
                             # 035-US1: one more hand-back chance before KILLED.
@@ -4933,6 +4956,7 @@ class EpicWorkflow:
             branch=record.branch,
             pr_number=opened.number,
             pr_url=opened.url,
+            free_rebases=record.carried_free_rebases,
         )
         record.landing = landing
         record.state = NodeState.PR_OPEN
@@ -5400,11 +5424,12 @@ class EpicWorkflow:
 
     async def _archive_and_clear_remote_branch(
         self, graph: WorkGraph, record: NodeRecord
-    ) -> None:
+    ) -> list[str]:
         """Archive the node's branch and clear its live remote ref (US2 FR-007).
 
-        Called on terminal (non-parked, non-merged) paths after the worktree is
-        gone. Report lines live on the terminal record so the operator can see
+        Terminal (non-parked, non-merged) paths call this after removal; 272-US4
+        calls it before removal so it commits conflicted state. Report lines
+        live on the record so the operator can see
         why a ref was kept — beside the cause in `terminal_reason`, never over
         it (127-US1 FR-002). This site is reached by `_escalate_ref_conflict`'s
         kill path directly, which never passes through `_close_out`, so a fix
@@ -5420,9 +5445,122 @@ class EpicWorkflow:
             **_GIT,
         )
         if report:
-            record.housekeeping_report = "; ".join(report)
+            lines = "; ".join(report)
+            record.housekeeping_report = (
+                f"{record.housekeeping_report}; {lines}"
+                if record.housekeeping_report else lines
+            )
+        return report
 
     # --- the landing-recovery routing (US2, FR-005/006/007/008) ---------------
+
+    def _may_rerun(
+        self, record: NodeRecord, landing: Landing, config: LandingConfig, *, granted: bool
+    ) -> bool:
+        """272-US4: consult the replay marker only at an available trigger."""
+        return (
+            not granted
+            and record.reruns < 1
+            and landing.free_rebases < config.max_free_rebases
+            and workflow.patched("collision-rerun-v1")
+        )
+
+    async def _rerun(
+        self,
+        resolved: ResolvedNode,
+        request: EpicInput,
+        sources: PromptSources,
+        judge: ResolvedPersona,
+        record: NodeRecord,
+        landing: Landing,
+        *,
+        conflicted_files: tuple[str, ...] = (),
+    ) -> None:
+        """272-US4: set aside one collision and start this node's ladder afresh.
+
+        Constitution VI holds because the archive commits the worktree before
+        anything is removed. A refused archive leaves both the branch and the
+        tree alone on close-out, since neither may be assumed safely committed.
+        A failed discard stays on its own ending-only page until it is settled.
+        """
+        graph = request.graph
+        archive_error: str | None = None
+        failure: str | None = None
+        try:
+            report = await self._archive_and_clear_remote_branch(graph, record)
+        except ActivityError as exc:
+            archive_error = _failure_detail(exc)
+            failure = f"the archive failed: {archive_error!r}"
+        else:
+            if not any(line.startswith("deleted ") for line in report):
+                failure = f"the remote head was not retired: {report!r}"
+
+        if failure is None:
+            try:
+                prepared = await workflow.execute_activity(
+                    prepare_worktree,
+                    PrepareWorktreeInput(
+                        epic_id=graph.epic_id,
+                        node_id=record.node_id,
+                        target_repo=graph.target_repo,
+                        standards=sources.standards,
+                    ),
+                    **_GIT,
+                )
+            except ActivityError as exc:
+                failure = f"the fresh worktree failed: {_failure_detail(exc)!r}"
+            else:
+                try:
+                    await workflow.execute_activity(
+                        prove_spec_revision,
+                        ProveSpecRevisionInput(
+                            criteria=record.criteria,
+                            prepared=prepared,
+                            target_repo=graph.target_repo,
+                        ),
+                        **_GIT,
+                    )
+                except ActivityError as exc:
+                    failure = f"the spec revision failed: {_failure_detail(exc)!r}"
+
+        if failure is not None:
+            while True:
+                answer = await self._escalate_landing(
+                    graph, request, record,
+                    retry_grants_work=False,
+                    choices=[EscalationChoice.KILL, EscalationChoice.KILL_EPIC],
+                    cause="landing_rerun_discard_failed",
+                    exhausted_bound=failure,
+                )
+                if self._refuse_unoffered(record, answer):
+                    if len(record.refused_resolutions) < _REFUSALS_BEFORE_FAILSAFE:
+                        continue
+                    record.terminal_reason = _refusal_reason(record)
+                    answer = EscalationChoice.KILL.value
+                if answer == EscalationChoice.KILL_EPIC.value:
+                    self._kill_requested = True
+                await self._end_landing(
+                    graph, resolved.node, record, answer, archive_error=archive_error
+                )
+                return
+
+        record.reruns += 1
+        record.carried_free_rebases = landing.free_rebases + 1
+        record.ladder_history_start = len(record.history)
+        record.ladder_escalations_start = len(record.escalations)
+        record.landing = None
+        record.prepared = None
+        record.base_ref = None
+        record.state = NodeState.PENDING
+        evidence = conflicted_files or landing.outcomes[-1].failing_checks
+        self._observe(
+            "landing", "rerun", node_id=record.node_id,
+            detail=(
+                f"set aside PR #{landing.pr_number}; cause={landing.rejection_cause}; "
+                f"rerun starts after attempt {record.attempt}; evidence={evidence!r}"
+            ),
+        )
+        await self._run_node(resolved, request, sources, judge)
 
     async def _run_recovery(
         self,
@@ -5462,11 +5600,16 @@ class EpicWorkflow:
         Freeing one of those and not the other leaves the node dying at
         whichever was left, which is why both are named in one sentence.
 
-        That path is bounded by `max_free_rebases` (FR-004) and it is narrow: a
-        sync that conflicts is *not* only a moved base — the node's work and the
-        sibling's overlap textually, and reconciling them is work, so it drops
-        back onto the charged cycle below and the debugger gets it exactly as it
-        always did.
+        272-US4 (D-086) reruns a conflicted free sync or a free-rebased tree
+        rejected NODE_CODE, once per node while free rebases remain, behind
+        collision-rerun-v1. The archive preserves the old tree before a fresh
+        ladder starts on the current landing head.
+
+        Without an available rerun, that path is bounded by `max_free_rebases`
+        (FR-004) and it is narrow: a sync that conflicts is *not* only a moved
+        base — the node's work and the sibling's overlap textually, and
+        reconciling them is work, so it drops back onto the charged cycle below
+        and the debugger gets it exactly as it always did.
         """
         graph = request.graph
         record = self._nodes[resolved.node.id]
@@ -5474,6 +5617,13 @@ class EpicWorkflow:
         if landing is None:
             return
         config = request.landing_config
+        if (
+            landing.rejection_cause == RejectionCause.NODE_CODE
+            and landing.requeued_free
+            and self._may_rerun(record, landing, config, granted=granted)
+        ):
+            await self._rerun(resolved, request, sources, judge, record, landing)
+            return
 
         # 069-US1. `granted` is an operator who already answered an escalation:
         # they asked for a cycle, and giving them a silent rebase instead would
@@ -5497,7 +5647,7 @@ class EpicWorkflow:
                 return
 
             record.landing = replace(
-                landing, recovery_cycles=landing.recovery_cycles + 1
+                landing, recovery_cycles=landing.recovery_cycles + 1, requeued_free=False
             )
         last = record.landing.outcomes[-1].outcome
 
@@ -5524,6 +5674,12 @@ class EpicWorkflow:
             return
 
         if free and not sync.clean:
+            if self._may_rerun(record, landing, config, granted=granted):
+                await self._rerun(
+                    resolved, request, sources, judge, record, landing,
+                    conflicted_files=sync.conflicted_files,
+                )
+                return
             # 069-US1: the base moved *and* the node's own work collides with
             # what landed. That is not "only a moved base" (FR-001's word), and
             # resolving it is work — so it is charged, and the gate the free
@@ -5536,6 +5692,7 @@ class EpicWorkflow:
             record.landing = replace(
                 record.landing,
                 recovery_cycles=record.landing.recovery_cycles + 1,
+                requeued_free=False,
             )
 
         # Carry the new branch point into re-verification (D-027 extended): the
@@ -5567,7 +5724,7 @@ class EpicWorkflow:
             # changed nothing must not re-offer the tree the queue just refused,
             # free or not.
             record.landing = replace(
-                record.landing, free_rebases=landing.free_rebases + 1
+                record.landing, free_rebases=landing.free_rebases + 1, requeued_free=True
             )
             await self._reenqueue(
                 graph, request, resolved, sources, judge, record, prepared, earned
@@ -6181,6 +6338,8 @@ class EpicWorkflow:
         retry_grants_work: bool,
         note: str | None = None,
         exhausted_bound: str | None = None,
+        choices: list[EscalationChoice] | None = None,
+        cause: str = "landing_recovery_exhausted",
     ) -> str:
         """Page a human with the rendered queue history and wait out the hour.
 
@@ -6224,12 +6383,15 @@ class EpicWorkflow:
                 epic_id=graph.epic_id,
                 node_id=record.node_id,
                 history_summary=history_summary,
-                choices=offered_choices(retry_grants_work=retry_grants_work),
+                choices=(
+                    offered_choices(retry_grants_work=retry_grants_work)
+                    if choices is None else choices
+                ),
                 timeout_s=request.config.escalation_timeout_s,
                 check_evidence=record.landing.check_evidence,
                 exhausted_bound=exhausted_bound,
             ),
-            cause="landing_recovery_exhausted",
+            cause=cause,
         )
         if outcome is None or not outcome.delivered:
             return EscalationChoice.KILL.value
@@ -6281,7 +6443,7 @@ class EpicWorkflow:
 
     async def _end_landing(
         self, graph: WorkGraph, node: WorkNode, record: NodeRecord, resolution: str,
-        *, from_ride: bool = False,
+        *, from_ride: bool = False, archive_error: str | None = None,
     ) -> None:
         """The common ending, including packet, branch and park semantics.
 
@@ -6317,8 +6479,17 @@ class EpicWorkflow:
         # the node killed. What no longer reaches this line is a resolution
         # nobody offered on its first arrival — that is refused above. US2 then
         # archives the branch and clears the live remote ref.
-        await self._remove_worktree(graph, record.node_id, packet_outcome="killed")
-        await self._archive_and_clear_remote_branch(graph, record)
+        if archive_error is None:
+            await self._remove_worktree(graph, record.node_id, packet_outcome="killed")
+            await self._archive_and_clear_remote_branch(graph, record)
+        else:
+            # 272-US4: the archive may have failed before committing dirty state.
+            await self._collect_node_packet(graph, record.node_id, record, outcome="killed")
+            path = record.prepared.path if record.prepared is not None else "unknown"
+            record.housekeeping_report = (
+                f"kept branch {record.branch} at its live name; "
+                f"worktree {path} left as it is; archive failed: {archive_error}"
+            )
         if from_ride:
             await self._finalize_node_packet(graph, record.node_id, record, outcome="killed")
         if record.landing is not None:

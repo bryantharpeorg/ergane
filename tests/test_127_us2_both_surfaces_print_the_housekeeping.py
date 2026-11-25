@@ -320,6 +320,7 @@ def test_an_epic_with_no_terminal_node_renders_todays_bytes() -> None:
     rendered = render_status(EPIC_ID, document, "RUNNING")
     assert rendered == (
         f"epic {EPIC_ID}  COMPLETED  execution RUNNING\n"
+        "shape  1 story, width 1, longest chain 1 (us1), fan-out 1.0\n"
         "ladder dials  unavailable\n"
         "landing dials  unavailable\n"
         f"{NODE}  RUNNING  attempt 2  factory/127/us1"
