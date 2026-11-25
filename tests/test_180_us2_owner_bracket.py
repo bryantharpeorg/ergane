@@ -43,6 +43,7 @@ from tests.test_interpreter import (
     make_graph,
     make_node,
     merged_snapshot,
+    without_collision_rerun,
 )
 
 WORKFLOW_QUEUE = "owner-bracket"
@@ -281,7 +282,11 @@ async def test_recovery_post_admission_failure_releases_exact_lease(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     recovery_mode: str,
+    request: pytest.FixtureRequest,
 ) -> None:
+    """FR-017 keeps this debugger route for histories without collision-rerun-v1."""
+    if recovery_mode == "conflicted":
+        request.getfixturevalue("without_collision_rerun")
     for failure_point, key_count, teardown_count in (
         ("routing", 0, 0),
         ("standards", 0, 0),

@@ -28,7 +28,7 @@ from tests.test_155_us3_codex_subscription import _write_auth_json
 from tests.test_239_recorded_persona_snapshot import RecordedWorld, registry_file
 from tests.test_interpreter import (
     env, make_graph, make_node, one_node, passing, run_epic, scored, judge_pass,
-    conflict_snapshot, merged_snapshot,
+    conflict_snapshot, merged_snapshot, without_collision_rerun,
 )
 
 
@@ -284,8 +284,11 @@ async def test_non_codex_persona_never_leases_or_carries_epics_codex_owner(
 
 @pytest.mark.parametrize('recovery', [False, True])
 async def test_retained_worker_owner_kills_without_further_verification(
-    env, tmp_path, monkeypatch, routing, declared, recovery,
+    env, tmp_path, monkeypatch, routing, declared, recovery, request,
 ):
+    """FR-017 keeps this debugger route for histories without collision-rerun-v1."""
+    if recovery:
+        request.getfixturevalue('without_collision_rerun')
     world = scripted_world(env, {'us1': [scored(judge_pass()), scored(judge_pass())]}, scenarios=True)
     original = {activity._Definition.must_from_callable(fn).name: fn for fn in world.activities()}
 
