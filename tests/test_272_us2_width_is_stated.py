@@ -250,6 +250,8 @@ def test_s5_no_shape_when_derivation_fails(tmp_path, capsys) -> None:
 
 def test_s6_derive_states_shape_after_inference_on_stderr_and_json_is_quiet(tmp_path, capsys) -> None:
     repo = _gate_repo(tmp_path)
+    manifest = repo / "ergane.yaml"
+    manifest.write_text(manifest.read_text() + "slice_contention: order\n")
     spec_dir = _write_trio(tmp_path / "specs" / "001-shape", spec_body=contract_spec(chained=False),
                            tasks=tasks({f"US{i}": [SHARED] for i in range(1, 5)}))
     argv = ["spec", "derive", str(spec_dir), "--target-repo", str(repo)]

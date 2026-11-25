@@ -166,3 +166,32 @@ width 4. The US3 plan authorizes exactly five existing-test edits and does not
 include this sibling file. An operator question was sent through the attempt
 ferry requesting a one-fixture correction: explicitly declare `order` only in
 US2-S6's scratch target, preserving every assertion. No sibling test was edited.
+
+The Operator answer in this resumed dispatch authorizes a sixth existing-test
+edit: "You may edit tests/test_272_us2_width_is_stated.py in exactly one place"
+and "right after `repo = _gate_repo(tmp_path)`, rewrite that test's own
+`repo / \"ergane.yaml\"` so it also declares `slice_contention: order`."
+Only those two lines were added to US2-S6; its assertions, the shared helper,
+and every other line in that module remain unchanged.
+
+The complete US2 module before the authorized edit (verbatim excerpts):
+
+```text
+$ uv run pytest -q tests/test_272_us2_width_is_stated.py
+tests/test_272_us2_width_is_stated.py::test_s6_derive_states_shape_after_inference_on_stderr_and_json_is_quiet FAILED [ 62%]
+=================== 1 failed, 15 passed, 1 warning in 0.51s ====================
+```
+
+After the authorized edit (verbatim final line):
+
+```text
+$ uv run pytest -q tests/test_272_us2_width_is_stated.py
+======================== 16 passed, 1 warning in 0.52s =========================
+```
+
+The unchanged US3 development command printed above was then rerun (verbatim
+final line):
+
+```text
+============================ 1270 passed in 19.66s =============================
+```
