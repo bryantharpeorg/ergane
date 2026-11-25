@@ -214,3 +214,19 @@ No factory CLI was invoked, including for output measurement (D-081). The
 factory performs its own native output check. No dependency was added.
 The cited symbols resolved in the named files; implementation followed symbols,
 not the plan's historical line hints.
+
+## Declared handoff gate
+
+The unchanged `ergane.yaml` test gate ran on checkpoint `09e343d`, with no
+source edits during the run. All four executors exited successfully and the
+complete 9,632-test inventory was audited. The only subsequent edit is this
+evidence append. The factory's independent pipeline, judgment and protected
+landing remain separate.
+
+```console
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-e12cd9201ce24855bf8524cd3389139f
+{"status": "PASS", "errors": []}
+```
+
+Full gate records remain outside the patch at the directory printed above.
