@@ -100,6 +100,7 @@ from factory.config import (
     with_target_personas,
 )
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
+from factory.workgraph.shape import shape_of_nodes, shape_sentence
 from factory.verify.factory_yaml import FactoryConfigError, load_loop_config, load_packet_policy
 from factory.notify.service import (
     DEFAULT_TEMPORAL_ADDRESS,
@@ -552,6 +553,12 @@ def render_status(
         f"epic {epic_id}  {document['epic_state']}  "
         f"execution {execution_status}"
     ]
+    if nodes and all("depends_on" in node and "depends_on_merged" in node for node in nodes.values()):
+        shape = shape_of_nodes(list(nodes), {
+            node_id: [*node["depends_on"], *node["depends_on_merged"]]
+            for node_id, node in nodes.items()
+        })
+        lines.append(f"shape  {shape_sentence(shape)}")
     lines.extend(_ladder_dial_lines(document))
     lines.extend(_landing_dial_lines(document))
     lines.extend(_halt_after_pass_lines(document))
@@ -577,7 +584,7 @@ def render_status(
             f"{_routing_token(node)}{_base_token(node, landing_head)}"
             f"{live_token}{external_token}{_reason_token(node)}"
             f"{_housekeeping_token(node)}{_forge_unavailable_token(node)}"
-            f"{_queue_token(node)}"
+            f"{_queue_token(node)}{_rerun_token(node)}"
         )
         lines.extend(_attempt_note_lines(node))
     return "\n".join(lines)
@@ -588,6 +595,11 @@ def _queue_token(node: Mapping[str, Any]) -> str:
     if node["state"] == "ENQUEUED" and state:
         return f"  queue: {state}"
     return ""
+
+
+def _rerun_token(node: Mapping[str, Any]) -> str:
+    n = node.get("reruns", 0)
+    return f"  rerun {n}" if n >= 1 else ""
 
 
 #: What the landing half of the base token says when no head was read. It names

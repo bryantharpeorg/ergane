@@ -49,6 +49,7 @@ from factory.workgraph.cli import (
 from factory.workgraph.contention import _BARE_EXTENSIONS, _FILENAME_RE
 from factory.workgraph.derive import DerivationError, derive_workgraph
 from factory.workgraph.prompt import task_slice_bounds
+from factory.workgraph.shape import hint_sentence, shape_sentence
 
 
 def _translate_old_error(error: Exception) -> OperatorError:
@@ -465,6 +466,23 @@ def _render_validation(
             {"layer": n.layer, "message": n.message} for n in report.information
         ],
     }
+    if report.shape is not None:
+        shape = report.shape
+        document["shape"] = {
+            "stories": shape.stories,
+            "width": shape.width,
+            "longest_chain": list(shape.longest_chain),
+            "fan_out": shape.fan_out,
+            "contract_hints": [
+                {
+                    "file": hint.file,
+                    "stories": list(hint.stories),
+                    "longest_chain": hint.longest_chain,
+                    "with_contract": hint.with_contract,
+                }
+                for hint in shape.contract_hints
+            ],
+        }
     # Absent rather than empty when there is no report to make: a test that
     # disables the evidence layer gets a document with no `judge_evidence` key,
     # which is the honest shape — no layer ran, so nothing was answered.
@@ -495,6 +513,10 @@ def _render_validation(
                 )
         else:
             print(f"{spec_path}: {', '.join(all_pass_phrases)} all pass")
+        if report.shape is not None:
+            print(f"{spec_path}: shape — {shape_sentence(report.shape)}")
+            for hint in report.shape.contract_hints:
+                print(f"{spec_path}: contract hint — {hint_sentence(hint)}")
         # The report the author asked for, on stdout with the verdict rather
         # than on the diagnostic stream: it is an answer, not a complaint, and
         # it is printed whatever the verdict — an author being refused is
