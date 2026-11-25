@@ -23,6 +23,12 @@ _CREDENTIAL_RE = re.compile(r"sk-[A-Za-z0-9_\-]{8,}")
 #: Sentinel placed on every mandatory blank in a generated scaffold.
 ERGANE_TODO = "ERGANE-TODO:"
 
+#: 272 / D-086: both authoring paths teach the same edge contract.
+_WORK_GRAPH_ADVICE = (
+    "Leave stories parallel unless one consumes what another lands, and name it in "
+    "`consumes`. A file two stories share is no reason to order them (D-086)."
+)
+
 
 def scaffold_spec(
     *,
@@ -216,12 +222,15 @@ def _build_spec_md_from_slots(
 
     lines.append("## Work Graph")
     lines.append("")
+    lines.append(_WORK_GRAPH_ADVICE)
+    lines.append("")
     lines.append("```yaml")
     for slot in slots:
         story = f"US{slot['number']}"
         fr = f"FR-{slot['number']:03d}"
         lines.append(f"{story}:")
         lines.append("  depends_on: []")
+        lines.append("  consumes: {}")
         lines.append(f"  implements: [{fr}]")
     lines.append("```")
     lines.append("")
@@ -382,12 +391,15 @@ def _build_spec_md(
 
     lines.append("## Work Graph")
     lines.append("")
+    lines.append(_WORK_GRAPH_ADVICE)
+    lines.append("")
     lines.append("```yaml")
     for idx, _finding in enumerate(findings, start=1):
         story = f"US{idx}"
         fr = f"FR-{idx:03d}"
         lines.append(f"{story}:")
         lines.append("  depends_on: []")
+        lines.append("  consumes: {}")
         lines.append(f"  implements: [{fr}]")
     lines.append("```")
     lines.append("")

@@ -240,6 +240,18 @@ cycle, or a malformed block each fail by name and emit nothing. The Spec Kit
 templates under `.specify/templates/` are **not** forked — the convention is
 enforced by validation, which keeps the operator on the upstream upgrade path.
 
+A spec opts in to named consumed artifacts by declaring `consumes` on any story
+(or declaring `kind`); it then declares `consumes` on every story, using `{}` for
+none. Every edge must then be a merge-edge (`depends_on_merged`) naming the file,
+optionally with a `::` symbol, that the dependent consumes from its parent. A
+pass-edge is refused because it puts none of the parent's code in the dependent's
+base. `kind: contract` marks a story whose interfaces, types and stubs others
+build against; it must have consumers, and they consume only by symbol. A contract
+story's files are frozen for every story that waits on its merge; a change to one
+is asked under `## OPERATOR QUESTION`. D-086 records this rule. Opt in only specs
+none of whose stories have landed: adding these declaration keys changes a story's
+fingerprint and reopens its landed stories under `--delta`.
+
 Derivation reads a second authored document when one is there: `tasks.md`
 (069-US2). Two stories the spec declares independent whose *task slices* name a
 common file are ordered before either dispatches — the later-declared one gains

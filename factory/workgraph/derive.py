@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import PurePosixPath
 from typing import Any, Iterator, Mapping, Sequence
 
 import yaml
@@ -52,13 +53,14 @@ from factory.verify.criteria import (
     section_end,
 )
 from factory.verify.models import RequirementKind
-from factory.workgraph.contention import apply_contention_edges
+from factory.workgraph.contention import apply_contention_edges, named_files
 from factory.workgraph.models import (
     WorkGraph,
     WorkGraphDeclaration,
     WorkNode,
     find_cycle,
 )
+from factory.workgraph.prompt import PromptAssemblyError, task_slice_bounds
 
 #: The section that declares the graph. A level-2 header, found with the
 #: fence-masked scan the criteria parser uses: a `## Work Graph` quoted inside a
@@ -79,7 +81,11 @@ _REQUIRED_KEYS = ("depends_on", "implements")
 #: a declaration without it stays valid, unlike omitting a required edge.
 #: `concurrent_with` (069-US2 FR-008) is the author's override of the
 #: slice-contention inference: "I know these two name one file, and it is safe."
-_OPTIONAL_KEYS = ("timeout", "depends_on_merged", "persona", "concurrent_with")
+_OPTIONAL_KEYS = (
+    "timeout", "depends_on_merged", "persona", "concurrent_with", "consumes", "kind",
+)
+
+_ARTIFACT_SYMBOL_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 
 #: The persona every derived node names in the minimal interpreter
 #: (contracts/workgraph-schema.md § Derivation semantics).
@@ -156,7 +162,8 @@ def derive_workgraph(
     order, ids lowercased, `requirement_keys` = `[story_key, *implements]`.
 
     `tasks_text` is the second authored document, **optional in the signature and
-    load-bearing when present** (069-US2). With it, two stories whose task slices
+    load-bearing when present** (069-US2). Consumed artifacts are checked against
+    their parents' slices before contention (272 / D-086). Two stories whose task slices
     name a common file are ordered before either dispatches (FR-007). Without it
     the graph is exactly what the spec declares: purity is unchanged — text in,
     graph out, no file opened either way — and a caller that has not read
@@ -181,7 +188,44 @@ def derive_workgraph(
     )
     if tasks_text is None:
         return graph
+    _check_consumed_slices(graph, tasks_text)
     return _with_contention_edges(graph, declarations, tasks_text)
+
+
+def _check_consumed_slices(graph: WorkGraph, tasks_text: str) -> None:
+    """A consumed file and symbol must be named in the parent's slice (272).
+
+    Missing slices belong to prompt assembly, as they do in `slice_files`;
+    they are skipped rather than reported as slices that name no artifact.
+    """
+    nodes = {node.id: node for node in graph.nodes}
+    lines = tasks_text.splitlines()
+    slices: dict[str, tuple[frozenset[str], str]] = {}
+    for node in graph.nodes:
+        try:
+            start, end = task_slice_bounds(node, tasks_text)
+        except PromptAssemblyError:
+            continue
+        text = "\n".join(lines[start:end])
+        slices[node.id] = (named_files(text), text)
+
+    rejections = _Rejections()
+    for node in graph.nodes:
+        for parent_id, artifacts in node.consumes.items():
+            if parent_id not in slices:
+                continue
+            files, text = slices[parent_id]
+            for artifact in artifacts:
+                path, _separator, symbol = artifact.partition("::")
+                if path not in files or (symbol and symbol not in text):
+                    missing = "path" if path not in files else "symbol"
+                    rejections.add(
+                        "consumes_unwritten", node.story_key,
+                        f"{node.story_key} consumes path {path!r}, symbol "
+                        f"{symbol or '(none)'!r}, from {nodes[parent_id].story_key}; "
+                        f"that parent's task slice does not name the {missing}",
+                    )
+    rejections.raise_if_any()
 
 
 def _with_contention_edges(
@@ -240,6 +284,11 @@ def _node(
             dependency.lower() for dependency in declaration.depends_on_merged
         ],
         timeout_override_s=declaration.timeout,
+        consumes={
+            key.lower(): list(items)
+            for key, items in (declaration.consumes or {}).items()
+        },
+        kind=declaration.kind,
     )
 
 
@@ -518,6 +567,52 @@ def _declaration(
         )
         return None
 
+    consumes = body.get("consumes")
+    if "consumes" in body:
+        if not isinstance(consumes, dict):
+            rejections.add(
+                "consumes", key,
+                f"'consumes' must be a mapping from story ids to non-empty "
+                f"lists of artifacts, got {consumes!r}",
+            )
+            return None
+        for parent, artifacts in consumes.items():
+            if (
+                not isinstance(parent, str)
+                or not isinstance(artifacts, list)
+                or not artifacts
+            ):
+                rejections.add(
+                    "consumes", key,
+                    f"'consumes' needs a string story id and a non-empty list "
+                    f"of artifacts, got {parent!r}: {artifacts!r}",
+                )
+                return None
+            for artifact in artifacts:
+                if isinstance(artifact, str):
+                    path, separator, symbol = artifact.partition("::")
+                    if (
+                        named_files(path) == frozenset({path})
+                        and ".." not in PurePosixPath(path).parts
+                        and (not separator or _ARTIFACT_SYMBOL_RE.fullmatch(symbol))
+                    ):
+                        continue
+                rejections.add(
+                    "consumes", key,
+                    f"'consumes' from {parent!r} names invalid artifact {artifact!r}; "
+                    "name exactly one file as `named_files` reads it, without "
+                    "parent traversal, optionally followed by :: and a symbol "
+                    "matching [A-Za-z_][A-Za-z0-9_.]*",
+                )
+                return None
+
+    kind = body.get("kind")
+    if "kind" in body and kind != "contract":
+        rejections.add(
+            "kind", key, f"'kind' must be the string 'contract', got {kind!r}",
+        )
+        return None
+
     return WorkGraphDeclaration(
         story_id=key,
         depends_on=lists["depends_on"],
@@ -526,6 +621,8 @@ def _declaration(
         depends_on_merged=list(merged),
         persona=persona,
         concurrent_with=list(concurrent),
+        consumes=consumes,
+        kind=kind,
     )
 
 
@@ -585,6 +682,14 @@ def _cross_validate(
             )
     rejections.raise_if_any()
 
+    # 272 / D-086: legacy declarations run none of the consumption rules.
+    if any(
+        item.consumes is not None or item.kind is not None
+        for item in declarations.values()
+    ):
+        _check_consumption(declarations, rejections)
+        rejections.raise_if_any()
+
     cycle = find_cycle(
         {
             story_id: [*declaration.depends_on, *declaration.depends_on_merged]
@@ -599,6 +704,70 @@ def _cross_validate(
             + " → ".join(cycle),
         )
     rejections.raise_if_any()
+
+
+def _check_consumption(
+    declarations: Mapping[str, WorkGraphDeclaration], rejections: _Rejections
+) -> None:
+    """Opted-in edges carry landed code, and contracts carry named interfaces."""
+    for story, declaration in declarations.items():
+        consumes = declaration.consumes or {}
+        if declaration.consumes is None:
+            rejections.add(
+                "consumes", story,
+                f"{story} declares no consumes, and this spec names what its edges "
+                "carry on other stories; declare `consumes: {}` if it consumes nothing",
+            )
+        if declaration.depends_on:
+            parents = ", ".join(declaration.depends_on)
+            rejections.add(
+                "pass_edge", story,
+                f"{story} waits on {parents} with a pass-edge, which puts none of "
+                f"{parents}'s code in {story}'s base; wait on its merge "
+                f"(`depends_on_merged`) and name what {story} consumes from it, "
+                "or remove the edge so the two run in parallel",
+            )
+        unnamed = [
+            parent for parent in declaration.depends_on_merged if parent not in consumes
+        ]
+        if unnamed:
+            rejections.add(
+                "edge_unnamed", story,
+                f"{story} waits on the merge of {_quoted(unnamed)} and names "
+                "nothing it consumes from it; name the artifact in `consumes`, "
+                "or remove the edge so the two run in parallel",
+            )
+        unrelated = [
+            parent for parent in consumes if parent not in declaration.depends_on_merged
+        ]
+        if unrelated:
+            rejections.add(
+                "consumes", story,
+                f"{story} names {_quoted(unrelated)} in `consumes`, but they are "
+                "not its `depends_on_merged` edges",
+            )
+
+    for story, declaration in declarations.items():
+        if declaration.kind != "contract":
+            continue
+        consumers = [
+            (consumer, (other.consumes or {})[story])
+            for consumer, other in declarations.items()
+            if consumer != story and story in (other.consumes or {})
+        ]
+        if not consumers:
+            rejections.add(
+                "contract", story,
+                f"a contract story exists to be built against, and nothing consumes {story}",
+            )
+        for consumer, artifacts in consumers:
+            for artifact in artifacts:
+                if "::" not in artifact:
+                    rejections.add(
+                        "contract", consumer,
+                        f"{consumer} consumes the file {artifact} from contract "
+                        f"{story}; a contract lands named interfaces, so name the symbol",
+                    )
 
 
 def _check_edges(

@@ -195,6 +195,10 @@ class WorkGraphDeclaration:
     #: node field: it is an instruction about an edge *not* to add, and once the
     #: graph is compiled there is nothing left of it to carry.
     concurrent_with: list[str] = field(default_factory=list)
+    #: 272 / D-086: None distinguishes an absent key from explicit opt-in.
+    consumes: dict[str, list[str]] | None = None
+    #: 272 / D-086: a contract lands named interfaces for its consumers.
+    kind: str | None = None
 
 
 # The compiled graph ----------------------------------------------------------
@@ -224,6 +228,10 @@ class WorkNode:
     #: default is empty and every existing graph is unchanged.
     depends_on_merged: list[str] = field(default_factory=list)
     timeout_override_s: int | None = None
+    #: 272 / D-086: landed artifacts by parent id; old graphs consume nothing.
+    consumes: dict[str, list[str]] = field(default_factory=dict)
+    #: 272 / D-086: old graphs have no contract stories.
+    kind: str | None = None
 
 
 @dataclass(frozen=True)
