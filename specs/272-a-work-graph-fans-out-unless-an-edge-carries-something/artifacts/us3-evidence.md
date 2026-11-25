@@ -118,3 +118,51 @@ The unchanged handoff gate is `uv run python -m scripts.ci_evidence.parallel_gat
 --repo . --timeout 3600`, from `ergane.yaml`. The factory performs its native
 output/hygiene measurement independently; no factory output-check CLI was run.
 Full gate logs remain outside the judged patch.
+
+Handoff gate result (verbatim):
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-7a131ce5b2f84beb9849871cea8d8b1f
+{"status": "FAIL", "errors": ["worker 2: failed: ['exit-1', 'call-failed:tests/test_272_us2_width_is_stated.py::test_s6_derive_states_shape_after_inference_on_stderr_and_json_is_quiet']"]}
+```
+
+The one failing test's output (verbatim):
+
+```text
+=================================== FAILURES ===================================
+___ test_s6_derive_states_shape_after_inference_on_stderr_and_json_is_quiet ____
+
+tmp_path = PosixPath('/tmp/ep-q700zoxg/pytest-ergane-lqj285ls/test_s6_derive_states_shape_af0')
+capsys = <_pytest.capture.CaptureFixture object at 0x7dcfec1762d0>
+
+    def test_s6_derive_states_shape_after_inference_on_stderr_and_json_is_quiet(tmp_path, capsys) -> None:
+        repo = _gate_repo(tmp_path)
+        spec_dir = _write_trio(tmp_path / "specs" / "001-shape", spec_body=contract_spec(chained=False),
+                               tasks=tasks({f"US{i}": [SHARED] for i in range(1, 5)}))
+        argv = ["spec", "derive", str(spec_dir), "--target-repo", str(repo)]
+        assert main(argv) == 0
+        output = capsys.readouterr()
+        assert output.out == f"{spec_dir}/workgraph.json\n"
+>       assert output.err.splitlines()[-1] == (
+            "ergane spec derive — shape: 4 stories, width 1, longest chain 4 "
+            "(US1 → US2 → US3 → US4), fan-out 1.0"
+        )
+E       AssertionError: assert 'ergane spec ..., fan-out 4.0' == 'ergane spec ..., fan-out 1.0'
+E         
+E         Skipping 35 identical leading characters in diff, use -v to show
+E         - es, width 1, longest chain 4 (US1 → US2 → US3 → US4), fan-out 1.0
+E         ?           ^                ^     ------------------           ^
+E         + es, width 4, longest chain 1 (US1), fan-out 4.0
+E         ?           ^                ^                ^
+
+tests/test_272_us2_width_is_stated.py:259: AssertionError
+```
+
+The gate audited all 9,697 collected tests. Its only failure is US2-S6, whose
+valid v2 scratch manifest omits `slice_contention`, yet whose assertion expects
+inferred ordering. US3 requires that manifest to advise, yielding the observed
+width 4. The US3 plan authorizes exactly five existing-test edits and does not
+include this sibling file. An operator question was sent through the attempt
+ferry requesting a one-fixture correction: explicitly declare `order` only in
+US2-S6's scratch target, preserving every assertion. No sibling test was edited.
