@@ -316,6 +316,7 @@ with workflow.unsafe.imports_passed_through():
         WorkNode,
         pre_agent_note,
     )
+    from factory.workgraph.contract import frozen_contract_files
     from factory.workgraph.prompt import (
         AttemptEvidence,
         LandingEvidence,
@@ -2726,6 +2727,7 @@ class EpicWorkflow:
                 standards_resolution=standards_resolution,
                 prior_attempts=evidence,
                 operator_answer=record.operator_answer,
+                frozen_files=frozen_contract_files(request.graph, node.id),
                 output_ceiling=output_ceiling,
                 output_check_command=output_check_command,
             )
@@ -3800,6 +3802,7 @@ class EpicWorkflow:
         output_input = CheckOutputInput(
             worktree_path=prepared.path,
             write_scope=write_scope,
+            frozen_files=frozen_contract_files(request.graph, node.id),
             dispatched_spec_dir=dispatched_spec_directory(
                 request.graph.specs_root, request.graph.target_repo, request.graph.feature,
             ),
@@ -5832,6 +5835,7 @@ class EpicWorkflow:
             standards=sources.standards,
             standards_resolution=standards_resolution,
             prior_attempts=(),
+            frozen_files=frozen_contract_files(request.graph, node.id),
             landing_evidence=LandingEvidence(
                 outcome=landing.outcomes[-1].outcome,
                 queue_history=landing.outcomes,

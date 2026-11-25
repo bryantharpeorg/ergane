@@ -466,6 +466,8 @@ class CheckOutputInput:
     #: the node was dispatched against, whose three governing documents may not
     #: be carried in its output diff.
     dispatched_spec_dir: str | None = None
+    #: 272 / D-086: contract paths this node builds against unchanged.
+    frozen_files: dict[str, str] = field(default_factory=dict)
 
 
 @activity.defn
@@ -493,6 +495,7 @@ async def check_output(request: CheckOutputInput) -> OutputCheck:
             request.base_ref,
             diff_size_limit=request.diff_size_limit,
             dispatched_spec_dir=request.dispatched_spec_dir,
+            frozen_files=request.frozen_files,
         )
     except diffcheck.WorktreeMissingError as exc:
         # The path travels with the error: by the time an operator reads this
@@ -542,7 +545,8 @@ def _complete_output_check(request: CheckOutputInput) -> OutputCheck:
         criteria, patch, grant, measured_gates)
     result = diffcheck.check_output(request.worktree_path, request.write_scope,
         request.expected_artifacts, request.base_ref, diff_size_limit=grant.output_bytes,
-        strict=True, dispatched_spec_dir=request.dispatched_spec_dir)
+        strict=True, dispatched_spec_dir=request.dispatched_spec_dir,
+        frozen_files=request.frozen_files)
     evidence = CompleteInputEvidence(request.complete_input.digest, binding, revision,
         candidate['candidate_sha256'], total, total + gate_bytes, gate_bytes, full_bytes,
         grant.provider_receipt, _review_digest(asdict(criteria)),
