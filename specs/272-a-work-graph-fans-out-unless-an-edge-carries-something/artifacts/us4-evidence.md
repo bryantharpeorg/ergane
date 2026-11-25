@@ -71,8 +71,9 @@ FAILED tests/test_272_us4_collision_reruns_the_node.py::test_collision_archives_
 
 The cited workflow symbols were resolved by name at this assignment base.
 The newer `boundary_bound_spent` read receives the same local ladder view as
-the five reads named in the plan. `tests/test_interpreter.py` is unchanged;
-the additional activity answers live entirely in the new subclass.
+the five reads named in the plan. Additional activity answers live entirely
+in the new subclass; the shared fake keeps its original behavior. The operator
+later authorized the marker fixture described below.
 
 Pinned status bytes (only the explicitly authorized shape line changes):
 
@@ -121,7 +122,7 @@ tests/test_272_us4_collision_reruns_the_node.py::test_marker_is_consulted_only_a
 ============================== 31 passed in 5.53s ==============================
 ```
 
-Final declared development run on the current implementation (trailing whitespace omitted):
+Previous attempt: development run before the operator decision (trailing whitespace omitted):
 
 ```text
 $ uv run pytest -q tests/test_272_us4_collision_reruns_the_node.py tests/test_moved_base_is_not_charged.py tests/test_258_us1_ejection_is_noticed.py tests/test_interpreter.py tests/test_temporal_payload_shape.py tests/test_landing_poller_failure_is_visible.py tests/test_workgraph_sweep.py tests/test_127_us2_both_surfaces_print_the_housekeeping.py tests/test_ergane_status.py tests/test_final_sweep.py
@@ -265,19 +266,54 @@ FAILED tests/test_workgraph_sweep.py::test_a_node_is_picked_in_one_place_and_an_
 ================== 4 failed, 1414 passed in 117.74s (0:01:57) ==================
 ```
 
-Handoff is blocked on the preservation contract, not asserted green. The three
-legacy conflict tests run with the new marker present but assert the old
-charged debugger route. FR-014 replaces precisely that route. Their default
-fake archive report is empty, so the new route correctly refuses to start a
-rerun and ends KILLED. The structural sweep allows only `run` to call
-`_run_node`, while T033 explicitly requires `_rerun` to call it inline.
+The previous attempt stopped on the preservation contract: the three conflict
+controls pinned the historical route, and the sweep forbade T033's inline
+caller. The operator has now resolved that fork in the supplied **Operator
+answer**: "yes to both narrow exceptions. Do not return the story." The answer
+identifies these as refinement misses and requires the original assertions,
+marker-present charged-route controls, and single agent-start invariant to stay.
 
-The operator question was ferried through `$ATTEMPT_ARCHIVE/question`; no answer
-arrived within the bounded three-minute window. No protected test was changed
-except the single status shape line expressly named by T035. The proposed
-exception is historical-marker fixtures for the three old conflict tests and
-an exact `{run, _rerun}` caller assertion, retaining the single agent-start
-invariant. The alternative is refinement of the preservation/inline contract.
-No gate was weakened or omitted to claim a PASS. Complete declared handoff gates
-are deferred pending that decision, and T037 remains incomplete. The factory's
-native output check was not run, per D-081; the raw diff size is only an estimate.
+Authorized edits (also the test-change section of the pull request description):
+
+- `tests/test_moved_base_is_not_charged.py::test_a_conflicted_rebase_is_still_the_debuggers_cycle` uses `without_collision_rerun` and gains the required historical-route docstring sentence.
+- `tests/test_interpreter.py::test_conflict_routes_one_bounded_cycle_to_the_debugger_persona` uses that fixture and gains the same sentence.
+- `tests/test_interpreter.py::test_conflict_recovery_runs_no_evidence_fetch_and_prompt_is_unchanged` uses that fixture and gains the same sentence.
+- `tests/test_workgraph_sweep.py::test_a_node_is_picked_in_one_place_and_an_agent_started_in_one_place` now asserts exactly `{run, _rerun}`; its comment names 272 US4/T033 and the existing slot. The `_ready_set` and agent-start assertions are unchanged.
+
+The shared, non-autouse fixture returns false only for `collision-rerun-v1`,
+forwarding every other marker to the original implementation. Every assertion
+in the three conflict tests remains unchanged (also checked by comparing their
+assertion ASTs with the dispatch base). No other existing test changes beyond
+T035's single status line. Marker-present spent-free-rebase, already-rerun and
+RETRY-grant controls remain in the new suite. `_rerun` acquires no scheduler slot.
+
+Fresh reproduction before those edits, covering each affected module:
+
+```text
+$ uv run pytest -q --tb=short tests/test_moved_base_is_not_charged.py tests/test_interpreter.py tests/test_workgraph_sweep.py
+=========================== short test summary info ============================
+FAILED tests/test_moved_base_is_not_charged.py::test_a_conflicted_rebase_is_still_the_debuggers_cycle
+FAILED tests/test_interpreter.py::test_conflict_routes_one_bounded_cycle_to_the_debugger_persona
+FAILED tests/test_interpreter.py::test_conflict_recovery_runs_no_evidence_fetch_and_prompt_is_unchanged
+FAILED tests/test_workgraph_sweep.py::test_a_node_is_picked_in_one_place_and_an_agent_started_in_one_place
+=================== 4 failed, 252 passed in 88.01s (0:01:28) ===================
+```
+
+After the authorized edits, the complete US4 development command passed.
+Selected raw result lines show all four exceptions passing; the complete
+log is retained in `.cache/us4/development.log`, outside the judged patch.
+
+```text
+$ uv run pytest -q tests/test_272_us4_collision_reruns_the_node.py tests/test_moved_base_is_not_charged.py tests/test_258_us1_ejection_is_noticed.py tests/test_interpreter.py tests/test_temporal_payload_shape.py tests/test_landing_poller_failure_is_visible.py tests/test_workgraph_sweep.py tests/test_127_us2_both_surfaces_print_the_housekeeping.py tests/test_ergane_status.py tests/test_final_sweep.py
+tests/test_moved_base_is_not_charged.py::test_a_conflicted_rebase_is_still_the_debuggers_cycle PASSED [  2%]
+tests/test_interpreter.py::test_conflict_routes_one_bounded_cycle_to_the_debugger_persona PASSED [ 12%]
+tests/test_interpreter.py::test_conflict_recovery_runs_no_evidence_fetch_and_prompt_is_unchanged PASSED [ 12%]
+tests/test_workgraph_sweep.py::test_a_node_is_picked_in_one_place_and_an_agent_started_in_one_place PASSED [ 35%]
+======================= 1418 passed in 112.84s (0:01:52) =======================
+```
+
+This includes all 31 US4 tests, both-marker replays, the real mid-merge
+archive, the failed-discard answer loop, payload defaults, and the unchanged
+queue/payload/poller/status/sweep suites apart from the explicitly authorized
+exceptions above. The factory CLI and native output check were not run (D-081);
+raw git diff bytes are only an estimate.
