@@ -48,7 +48,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Callable, Sequence
+from typing import Callable, Mapping, Sequence
 
 from factory.mergequeue.models import CheckFailure, ObservedOutcome, QueueOutcome
 from factory.usage.models import Termination
@@ -511,6 +511,7 @@ _GATE_WROTE_INTO_THE_WORKTREE = (
 _STORY_HEADING = "## Story"
 _PLAN_HEADING = "## Plan"
 _SLICE_HEADING = "## Your task slice"
+_FROZEN_HEADING = "## Frozen contract files"
 _EVIDENCE_HEADING = "## Prior attempt evidence"
 _LANDING_HEADING = "## Landing rejection"
 #: 008-US2: the dedicated section an operator's answer renders under (FR-003).
@@ -576,6 +577,7 @@ def build_attempt_prompt(
     operator_answer: OperatorAnswer | None = None,
     output_check_command: str | None = None,
     output_ceiling: OutputCeiling | None = None,
+    frozen_files: Mapping[str, str] | None = None,
 ) -> str:
     """Assemble one attempt's prompt (contracts/prompt-assembly.md § Prompt shape).
 
@@ -672,6 +674,20 @@ def build_attempt_prompt(
     parts.append("\n\n".join([_STORY_HEADING, _STORY_PREAMBLE, *sections]))
     parts.append("\n\n".join([_PLAN_HEADING, _PLAN_PREAMBLE, plan_text.strip()]))
     parts.append("\n\n".join([_SLICE_HEADING, _SLICE_PREAMBLE, slice_text]))
+    if frozen_files:
+        listing = "\n".join(
+            f"- `{path}` — landed by `{frozen_files[path]}`"
+            for path in sorted(frozen_files)
+        )
+        parts.append(
+            _FROZEN_HEADING + "\n\n"
+            "These files are landed by a contract story that other stories build\n"
+            "against in parallel. Build against them; do not edit them.\n\n"
+            + listing + "\n\n"
+            "If one of them must change for your story to work, stop and ask under\n"
+            "`## OPERATOR QUESTION`, naming the file and the change. An attempt that\n"
+            "edits one is refused."
+        )
     if landing_evidence is not None:
         parts.append(_landing_section(landing_evidence))
     if operator_answer is not None:

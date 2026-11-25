@@ -102,7 +102,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from factory.config import WriteScope
 from factory.env import ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, resolve_env_path
@@ -186,6 +186,7 @@ def check_output(
     diff_size_limit: int | None = DIFF_REFUSAL_THRESHOLD,
     strict: bool = False,
     dispatched_spec_dir: str | None = None,
+    frozen_files: Mapping[str, str] | None = None,
 ) -> OutputCheck:
     """Read the worktree and decide whether this node proved it did work.
 
@@ -259,6 +260,7 @@ def check_output(
     )
     if scope in DIFF_SCOPES:
         violations.extend(dispatched_spec_violations(changed, dispatched_spec_dir))
+        violations.extend(frozen_contract_violations(changed, frozen_files))
     # Diff scopes only, and only when there is a diff to weigh: an empty diff
     # has already failed on `has_diff`, and a read node's patch is evidence
     # rather than the criterion, so neither is worth a read of the tree. One
@@ -385,6 +387,25 @@ def dispatched_spec_violations(
         for path in dict.fromkeys(paths)
         if Path(path).parent == directory
         and Path(path).name in {"spec.md", "plan.md", "tasks.md"}
+    ]
+
+
+def frozen_contract_violations(
+    paths: Sequence[str], frozen: Mapping[str, str] | None,
+) -> list[HygieneViolation]:
+    """Refuse a changed interface path, sending its consumer to the Operator."""
+    if not frozen:
+        return []
+    return [
+        HygieneViolation(
+            path=path,
+            rule=(
+                f"frozen contract: {frozen[path]} lands this file for the stories "
+                "built on it; if it must change, ask under ## OPERATOR QUESTION"
+            ),
+        )
+        for path in dict.fromkeys(paths)
+        if path in frozen
     ]
 
 
