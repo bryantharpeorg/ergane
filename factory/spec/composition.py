@@ -31,7 +31,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from factory.workgraph.cli import SPEC_NAME
-from factory.workgraph.derive import DerivationError, derive_workgraph
+from factory.workgraph.contention import contention_messages, declared_contention
+from factory.workgraph.derive import DerivationError, contention_advice, derive_workgraph
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.shape import graph_shape
 from factory.workgraph.preflight import check_prompt_assembly, check_slice_coverage
@@ -108,6 +109,7 @@ def validate_spec(
     # only ordering would close a cycle is a refusal an author must meet here
     # rather than at `spec derive`.
     tasks_text = _tasks_text(spec_dir)
+    contention = declared_contention(target_repo, spec_text=spec_text)
     graph: WorkGraph | None = None
     try:
         graph = derive_workgraph(
@@ -117,6 +119,7 @@ def validate_spec(
             specs_root=specs_root,
             target_repo=target_repo,
             tasks_text=tasks_text,
+            slice_contention=contention.mode or "advise",
         )
     except DerivationError as error:
         findings.append(_ValidateFinding("workgraph", str(error)))
@@ -199,10 +202,22 @@ def validate_spec(
     # author is owed is that their declared independence and their own task
     # prose disagree.
     if graph is not None and tasks_text is not None:
-        for edge in graph.inferred_edges:
-            findings.append(
-                _ValidateFinding("slice_contention", edge.reason, severity="advisory")
-            )
+        if contention.mode == "order":
+            for edge in graph.inferred_edges:
+                message = edge.reason
+                if "frontmatter" in contention.detail:
+                    message += f" ({contention.detail})"
+                findings.append(
+                    _ValidateFinding("slice_contention", message, severity="advisory")
+                )
+        else:
+            for _pair, message in contention_messages(
+                graph, *contention_advice(spec_text, graph, tasks_text), contention
+            ):
+                findings.append(_ValidateFinding(
+                    "slice_contention", message,
+                    severity="refusal" if contention.mode is None else "advisory",
+                ))
         checked.append("slice_contention")
     else:
         skipped.append(

@@ -167,12 +167,12 @@ def test_the_closed_grammar_is_exactly_the_keys_named_here(tmp_path: Path) -> No
     private constant — every listed key parses, and one that is not listed is
     refused.
     """
-    assert _KNOWN_KEYS == ("state", "depends_on_landed", "fixes")
+    assert _KNOWN_KEYS == ("state", "depends_on_landed", "fixes", "slice_contention")
 
     specs_root = tmp_path / "specs"
     (specs_root / "001-all").mkdir(parents=True)
     (specs_root / "001-all" / "spec.md").write_text(
-        "---\nstate: ready\ndepends_on_landed: []\nfixes: [category/slug]\n---\n\n"
+        "---\nstate: ready\ndepends_on_landed: []\nfixes: [category/slug]\nslice_contention: advise\n---\n\n"
         "# Feature Specification: every key at once\n",
         encoding="utf-8",
     )

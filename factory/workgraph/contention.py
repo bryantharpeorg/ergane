@@ -33,8 +33,18 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Mapping, Sequence
 
+import yaml
+
+from factory.roadmap.models import _split_frontmatter
+from factory.verify.factory_yaml import (
+    MANIFEST_NAME,
+    FactoryConfigError,
+    load_factory_config,
+    resolve_manifest_path,
+)
 from factory.workgraph.models import InferredEdge, WorkGraph, WorkNode
 from factory.workgraph.prompt import (
     PLAN_DOCUMENT,
@@ -72,6 +82,60 @@ _UNIVERSAL_DOCUMENTS = frozenset({SPEC_DOCUMENT, PLAN_DOCUMENT, TASKS_DOCUMENT})
 
 
 @dataclass(frozen=True)
+class ContentionMode:
+    """The declared mode and its source; None means no usable declaration."""
+
+    mode: str | None
+    detail: str
+
+
+def declared_contention(
+    repo: Path | str, *, spec_text: str | None = None, spec_name: str = "spec.md"
+) -> ContentionMode:
+    """Read the spec first, then its target's manifest, without an ambient fallback.
+
+    An unreadable declaration matters only where an overlap needs a decision;
+    callers inspect the same inference before refusing it (272 / D-086).
+    """
+    if spec_text is not None:
+        block, _body = _split_frontmatter(spec_text)
+        if block is not None:
+            source = f"{spec_name}'s frontmatter"
+            try:
+                loaded = yaml.safe_load(block)
+            except yaml.YAMLError as error:
+                return ContentionMode(None, f"{source} is not valid YAML ({error})")
+            if not isinstance(loaded, dict):
+                return ContentionMode(None, f"{source} holds {loaded!r}, not a mapping")
+            if "slice_contention" in loaded:
+                value = loaded["slice_contention"]
+                if value in ("order", "advise"):
+                    return ContentionMode(value, f"declared in {source}")
+                return ContentionMode(
+                    None, f"{source} declares slice_contention: {value!r}; "
+                    "it must be order or advise",
+                )
+
+    manifest_path = Path(repo) / MANIFEST_NAME
+    try:
+        manifest_path, name = resolve_manifest_path(repo)
+        config = load_factory_config(manifest_path)
+        # The typed config holds the schema default too. Read the declaration
+        # to distinguish that default from an author's explicit advice.
+        document = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
+    except (FactoryConfigError, OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        return ContentionMode(
+            None, f"the manifest at {manifest_path} could not be read ({error})"
+        )
+    if "slice_contention" in document:
+        return ContentionMode(config.slice_contention, f"declared in {name}")
+    return ContentionMode(
+        "advise", f"not declared in {spec_name}'s frontmatter or in {name}; "
+        "advice is the default",
+    )
+
+
+@dataclass(frozen=True)
 class ContentionRefusal:
     """An overlap whose only available ordering contradicts a declared one.
 
@@ -84,6 +148,48 @@ class ContentionRefusal:
 
     stories: tuple[str, str]
     problem: str
+
+
+def contention_messages(
+    graph: WorkGraph,
+    edges: Sequence[InferredEdge],
+    refusals: Sequence[ContentionRefusal],
+    declaration: ContentionMode,
+) -> list[tuple[tuple[str, str], str]]:
+    """One shared wording for advice and missing-declaration refusals."""
+    keys = {node.id: node.story_key for node in graph.nodes}
+    messages: list[tuple[tuple[str, str], str]] = []
+    for edge in edges:
+        pair = (keys[edge.depends_on_merged], keys[edge.node_id])
+        files = ", ".join(f"`{path}`" for path in edge.shared_files)
+        overlap = f"{pair[0]} and {pair[1]} both name {files}"
+        if declaration.mode is None:
+            message = overlap
+        else:
+            message = (
+                f"{overlap} in their task slices and are not ordered: "
+                f"slice contention is advice here ({declaration.detail}). "
+                "They run in parallel. If they collide, the second to land is "
+                "rebased, or rerun on the new head. Declare `depends_on_merged` "
+                "to order them, or `concurrent_with` to silence this."
+            )
+        messages.append((pair, message))
+    for refusal in refusals:
+        message = refusal.problem
+        if declaration.mode is not None:
+            message = (
+                "not ordered, because slice contention is advice here "
+                f"({declaration.detail}): {message}"
+            )
+        messages.append((refusal.stories, message))
+    if declaration.mode is None:
+        return [
+            (pair, f"{message}; whether to order them is `slice_contention` in "
+             "the spec's frontmatter or the target's manifest, and "
+             f"{declaration.detail}")
+            for pair, message in messages
+        ]
+    return messages
 
 
 def named_files(text: str) -> frozenset[str]:
