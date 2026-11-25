@@ -272,3 +272,11 @@ Final development rerun after the mapping compatibility fix, selected output:
 $ uv run pytest -q tests/test_272_us5_contract_files_are_frozen.py tests/test_diffcheck.py tests/test_prompt_assembly.py tests/test_operator_question.py tests/test_interpreter.py tests/test_temporal_payload_shape.py tests/test_258_us1_ejection_is_noticed.py tests/test_workgraph_sweep.py tests/test_final_sweep.py
 ================= 1404 passed, 2 warnings in 102.49s (0:01:42) =================
 ```
+
+Final unchanged declared handoff gate, after the compatibility fix:
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-db24c1e7032e40d89060e096029f22ab
+{"status": "PASS", "errors": []}
+```
