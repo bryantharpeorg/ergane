@@ -2,11 +2,16 @@
 
 ## Reviewed source
 
-Reviewed at `d04c22390c2be2de10121ebd4d401f5e021e876b` on `ergane-buildout`
-(#923), plus this spec's own pull request, which adds D-086. The anchors
-were read at `b83ac67f` (#921). #922 and #923 touch none of the files cited
-here, and the validator re-resolved every anchor at `d04c2239`. Recheck every anchor by its symbol at your
-assignment base (Principle X). The line numbers are hints.
+Reviewed at `f83c43900bcfdf6f92bdfde1927c6215617921af` on `ergane-buildout`
+(#931), plus this spec's own pull request, which adds D-086. The draft was
+first reviewed at `d04c2239` (#923). Spec 142's four stories then landed
+(#926 to #929, #931), with #930, and moved anchors in
+`factory/workgraph/workflow.py`, `factory/verify/factory_yaml.py` and
+`factory/verify/models.py`. The validator re-resolved every anchor at
+`f83c4390`. US5, US2's fan-out and contract hint, US3's spec-level mode and
+the authoring sentences were added on 2026-11-24 (spec § Scope). Recheck every
+anchor by its symbol at your assignment base (Principle X). The line numbers
+are hints.
 
 **Derivation and the graph (US1, US3)**
 
@@ -41,25 +46,46 @@ assignment base (Principle X). The line numbers are hints.
 **The manifest (US3)**
 
 - `_V2_TOP_LEVEL_KEYS` (`factory/verify/factory_yaml.py:155`)
-- `factory/verify/factory_yaml.py:235` — `parse_factory_config`
-- `factory/verify/factory_yaml.py:724` — `_read_landing_branch` (the reader shape to copy)
-- `factory/verify/models.py:399` — `FactoryConfig`
+- `factory/verify/factory_yaml.py:238` — `parse_factory_config`
+- `factory/verify/factory_yaml.py:727` — `_read_landing_branch` (the reader shape to copy)
+- `factory/verify/models.py:411` — `FactoryConfig`
 - `factory/workgraph/worktree.py:1523` — `resolve_landing_base` (the manifest read and its fallback, the pattern US3 copies)
 
 **The landing and the rerun (US4)**
 
-- `factory/workgraph/workflow.py:757` — `NodeStatus`, and `factory/workgraph/workflow.py:1173` — `epic_status`
-- `factory/workgraph/workflow.py:2511` — `_run_node`: the criteria snapshot at `factory/workgraph/workflow.py:2530`, `prepare_worktree` at `factory/workgraph/workflow.py:2540`, and the ladder reads at `factory/workgraph/workflow.py:3056` (`next_action`), `factory/workgraph/workflow.py:3078` (`grant_produces_work`), `factory/workgraph/workflow.py:3088` (`pre_agent_bound_spent`), `factory/workgraph/workflow.py:3101` (`exhausted_bound`) and `factory/workgraph/workflow.py:3141` (`next_action`)
-- `factory/workgraph/workflow.py:4853` — `_land` (it builds a fresh `Landing` at `factory/workgraph/workflow.py:4897`)
-- `factory/workgraph/workflow.py:5393` — `_run_recovery` (the free path's test at `factory/workgraph/workflow.py:5451`, the sync at `factory/workgraph/workflow.py:5478`, the conflicted free sync falling to a charged cycle at `factory/workgraph/workflow.py:5492`, the free requeue at `factory/workgraph/workflow.py:5528`)
-- `factory/workgraph/workflow.py:5984` — `_reenqueue`
-- `factory/workgraph/workflow.py:6137` — `_escalate_landing`, and `factory/workgraph/workflow.py:6200` — `_apply_landing_resolution`
+- `factory/workgraph/workflow.py:761` — `NodeStatus`, and `factory/workgraph/workflow.py:1177` — `epic_status`
+- `factory/workgraph/workflow.py:2515` — `_run_node`: the criteria snapshot at `factory/workgraph/workflow.py:2534`, `prepare_worktree` at `factory/workgraph/workflow.py:2544`, and the ladder reads at `factory/workgraph/workflow.py:3080` (`next_action`), `factory/workgraph/workflow.py:3102` (`grant_produces_work`), `factory/workgraph/workflow.py:3116` (`pre_agent_bound_spent`), `factory/workgraph/workflow.py:3132` (`exhausted_bound`) and `factory/workgraph/workflow.py:3172` (`next_action`)
+- `factory/workgraph/workflow.py:4888` — `_land` (it builds a fresh `Landing` at `factory/workgraph/workflow.py:4932`)
+- `factory/workgraph/workflow.py:5428` — `_run_recovery` (the free path's test at `factory/workgraph/workflow.py:5486`, the sync at `factory/workgraph/workflow.py:5513`, the conflicted free sync falling to a charged cycle at `factory/workgraph/workflow.py:5527`, the free requeue at `factory/workgraph/workflow.py:5563`)
+- `factory/workgraph/workflow.py:6023` — `_reenqueue`
+- `factory/workgraph/workflow.py:6176` — `_escalate_landing`, and `factory/workgraph/workflow.py:6239` — `_apply_landing_resolution`
 - `factory/workgraph/models.py:366` — `NodeRecord`
 - `factory/mergequeue/models.py:157` — `Landing` (`free_rebases` at `factory/mergequeue/models.py:200`)
 - `factory/mergequeue/models.py:445` — `LandingConfig` (`max_free_rebases = 3`)
 - `factory/activities/agent_activities.py:1142` — `archive_and_clear_remote_branch`, with `ArchiveAndClearRemoteBranchInput` (`factory/activities/agent_activities.py:1133`)
 - `factory/workgraph/worktree.py:1786` — `archive_and_clear_remote_branch`, `factory/workgraph/worktree.py:1902` — `_archive_node`, `factory/workgraph/worktree.py:1954` — `_clear_remote_branch`, `factory/workgraph/worktree.py:2053` — `_archive_holding`
 - `factory/workgraph/worktree.py:443` — `ensure`
+
+**The spec's frontmatter (US3)**
+
+- `_KNOWN_KEYS` (`factory/roadmap/models.py:122`): the frontmatter grammar's closed key set
+- `factory/roadmap/models.py:158` — `_cacheable_frontmatter`, `factory/roadmap/models.py:331` — `_split_frontmatter`, `factory/roadmap/models.py:351` — `_parse_frontmatter`
+- `factory/roadmap/models.py:419` — `_shape_entry` (each key's refusal), and `factory/roadmap/models.py:534` — `read_roadmap` (one finding refuses the whole corpus)
+
+**The contract hint (US2)**
+
+- `_UNIVERSAL_DOCUMENTS` (`factory/workgraph/contention.py:71`): the spec's three documents, which are never contention
+- `factory/workgraph/contention.py:121` — `slice_files`
+
+**The frozen contract (US5)**
+
+- `factory/verify/diffcheck.py:180` — `check_output`, and `factory/verify/diffcheck.py:370` — `dispatched_spec_violations` (137's refusal by path, the shape US5 copies)
+- `factory/verify/models.py:564` — `HygieneViolation`
+- `factory/activities/verify_activities.py:429` — `CheckOutputInput` (its `dispatched_spec_dir` field), and `factory/activities/verify_activities.py:472` — `check_output`, which calls `diffcheck.check_output` itself and again through `_complete_output_check` (`factory/activities/verify_activities.py:508`)
+- `factory/workgraph/workflow.py:3800` — the one `CheckOutputInput` the workflow builds, beside `dispatched_spec_directory`
+- `factory/workgraph/prompt.py:565` — `build_attempt_prompt`, called at `factory/workgraph/workflow.py:2719`, `factory/workgraph/workflow.py:5826` and `factory/workgraph/preflight.py:213`
+- `_HYGIENE_REFUSED` (`factory/workgraph/prompt.py:463`), and `factory/workgraph/prompt.py:1062` — `_hygiene_listing` (how a retry is shown a hygiene refusal)
+- `factory/verify/question.py` — the `## OPERATOR QUESTION` marker, which the base prompt already teaches
 
 **Tests to build on**
 
@@ -147,6 +173,13 @@ edges.
 
 **Scaffolds.** In `_build_spec_md_from_slots` and `_build_spec_md`, add
 `lines.append("  consumes: {}")` right after `lines.append("  depends_on: []")`.
+In both, after the `## Work Graph` heading and its blank line, and before the
+fence, write the authoring sentence and one blank line:
+"Leave stories parallel unless one consumes what another lands, and name it in
+`consumes`. A file two stories share is no reason to order them (D-086)."
+Hold it in one module constant both builders use, so the two cannot drift.
+`_work_graph_block` reads the one fenced block in the section, and prose
+before it is ignored, as prose after it already is in this spec.
 
 **Documents.** In `docs/architecture.md` § 3.1, after the paragraph on the
 fenced YAML block, add one paragraph:
@@ -155,6 +188,9 @@ fenced YAML block, add one paragraph:
 - an edge must then be a merge-edge that names what the dependent consumes;
 - a pass-edge is refused, because it puts no code in the dependent's base;
 - `kind: contract` marks a story whose stubs others build against;
+- a contract story's files are frozen for every story that waits on its
+  merge, and a change to one is asked under `## OPERATOR QUESTION` (US5
+  enforces it);
 - this was decided in D-086.
 
 In `CONTEXT.md`, after **Merge-edge**, add three entries in the shape of
@@ -164,8 +200,9 @@ number, since no entry there carries one.
   named in `consumes` on its merge-edge. _Avoid_: dependency, artifact on its
   own, which already names `workgraph.json` and the `artifacts:` key.
 - **Contract story**: a story that lands interfaces, types and stubs for its
-  consumers, and is consumed only by symbol. _Avoid_: skeleton, scaffold,
-  which names `ergane spec new`'s output.
+  consumers, and is consumed only by symbol. Its files are frozen for every
+  story that builds on it. _Avoid_: skeleton, scaffold, which names
+  `ergane spec new`'s output.
 - **Rerun**: a node's ladder started again from its first rung, on a fresh
   worktree cut from the landing head, after a collision 069's free rebase
   could not settle. It is not an attempt, a retry or a recovery cycle.
@@ -194,10 +231,11 @@ than editing that module.
   and for S3 and S4 asserting the message names both ways out.
 - **S9:** write a `workgraph.json` without the two keys, as one compiled
   before this spec would be, and load it through both `load_workgraph`s.
-- **S10:** call both scaffold builders, assert the `consumes: {}` lines, and
+- **S10:** call both scaffold builders, assert the `consumes: {}` lines and
+  the authoring sentence on the line after the heading's blank line, and
   derive each result.
-- **S11:** read both documents, and assert the three terms, and `D-086` in
-  § 3.1.
+- **S11:** read both documents, and assert the three terms, `D-086` in § 3.1,
+  and that § 3.1 says a contract story's files are frozen.
 
 **Evidence** in `specs/272-a-work-graph-fans-out-unless-an-edge-carries-something/artifacts/us1-evidence.md`:
 the new tests failing on your unchanged base, then the passing development
@@ -219,25 +257,40 @@ Expect 30 to 45 KB. If it passes 70 KB, stop and ask rather than trimming.
 ## US2 design
 
 **A new module, `factory/workgraph/shape.py`.** It is pure and imports only
-`dataclasses`, `typing` and `factory.workgraph.models`.
+`dataclasses`, `pathlib`, `typing`, `factory.workgraph.models` and, for the
+contract hint, `slice_files` and `_UNIVERSAL_DOCUMENTS` from
+`factory.workgraph.contention`.
 
 ```python
+@dataclass(frozen=True)
+class ContractHint:
+    file: str
+    stories: tuple[str, ...]
+    longest_chain: int
+    with_contract: int
+
 @dataclass(frozen=True)
 class GraphShape:
     stories: int
     width: int
     longest_chain: tuple[str, ...]
+    fan_out: float = 0.0
+    contract_hints: tuple[ContractHint, ...] = ()
 ```
 
-- `graph_shape(graph: WorkGraph) -> GraphShape` names the chain by
-  `story_key`.
+- `graph_shape(graph: WorkGraph, *, tasks_text: str | None = None) -> GraphShape`
+  names the chain by `story_key`, and computes the hints only when
+  `tasks_text` is given.
 - `shape_of_nodes(order: Sequence[str], parents: Mapping[str, Sequence[str]]) -> GraphShape`
-  is the same computation over plain ids. `graph_shape` calls it, then maps
-  the ids to story keys. `build status` calls it directly.
+  is the same computation over plain ids, without hints. `graph_shape` calls
+  it, then maps the ids to story keys. `build status` calls it directly.
 - `shape_sentence(shape: GraphShape) -> str` returns
-  `"N stories, width W, longest chain L (A → B → C)"`. With a chain of one, it
-  drops the arrow and names the one story. For an empty graph it returns
+  `"N stories, width W, longest chain L (A → B → C), fan-out F"`, with `F`
+  printed to at most two places (`2.5`, `1.0`). With a chain of one, it drops
+  the arrow and names the one story. For an empty graph it returns
   `"0 stories"`.
+- `hint_sentence(hint: ContractHint) -> str` returns
+  `"US1, US2, US3, US4 all name factory/x.py and wait on each other in a chain of 4; one contract story for it would make the longest chain 2"`.
 
 The computation, over `parents[v] = depends_on + depends_on_merged`, which
 already holds the inferred edges:
@@ -258,15 +311,44 @@ already holds the inferred edges:
    the earliest-declared node of maximal `length`. At each step, move to the
    earliest-declared dependent `w` with `length[w] == length[current] - 1`.
    This yields the longest chain that comes first in declaration order (S3).
+4. **Fan-out** is `round(stories / len(longest_chain), 2)`, and `0.0` for an
+   empty graph (S9). It is a reading for later limits, never a limit here.
+
+**The contract hint** (S10, S11), only with `tasks_text`:
+1. Read `slice_files(graph, tasks_text=tasks_text)`. Drop any path whose
+   last segment is in `_UNIVERSAL_DOCUMENTS`, so the spec's own documents
+   never count. Write no second scanner (trap 6).
+2. Group the node ids that name each remaining file, in declaration order.
+   Skip a file named by fewer than three.
+3. For each file, build a second parent map. Among the file's stories,
+   remove every edge that is declared. Keep every edge that
+   `graph.inferred_edges` lists (an `InferredEdge`'s `node_id` waits on its
+   `depends_on_merged`), because a contract does not stop two stories writing
+   one file. Add one new id that every one of the file's stories waits on,
+   placed first in the order.
+4. Compute that map's longest chain with `shape_of_nodes`. When it is two or
+   more stories shorter than the graph's own, emit a `ContractHint` with the
+   file, the stories by `story_key`, and both lengths. Emit hints in path
+   order.
+
+The new id must not collide with a node id. Use one that is not a valid
+story key, such as `"<contract>"`. This is the second prompt's auto trigger
+("three or more stories share a component, and parallel cuts the chain by
+more than one story"), stated as advice.
 
 **Validation.** On `SpecValidation`, add `shape: "GraphShape | None" = None`.
-In `validate_spec`, set it from `graph_shape(graph)` when the graph
-compiled. In `_render_validation`, add `document["shape"] = {"stories": ...,
-"width": ..., "longest_chain": [...]}` after `information` and before
-`judge_evidence`, only when `report.shape` is not `None`. In human output,
-print `f"{spec_path}: shape — {shape_sentence(report.shape)}"` on stdout.
-It goes after the verdict line, or where the verdict line would be when a
-refusal suppressed it, and before the evidence report's lines.
+In `validate_spec`, set it from `graph_shape(graph, tasks_text=...)` when the
+graph compiled, passing the `tasks.md` text it already read, or `None` when
+there is none. In `_render_validation`, add `document["shape"] = {"stories":
+..., "width": ..., "longest_chain": [...], "fan_out": ..., "contract_hints":
+[{"file": ..., "stories": [...], "longest_chain": ..., "with_contract":
+...}]}` after `information` and before `judge_evidence`, only when
+`report.shape` is not `None`. `contract_hints` is `[]` when there are none.
+In human output, print `f"{spec_path}: shape — {shape_sentence(report.shape)}"`
+on stdout, then `f"{spec_path}: contract hint — {hint_sentence(hint)}"` for
+each hint. They go after the verdict line, or where the verdict line would be
+when a refusal suppressed it, and before the evidence report's lines. In
+`shape_sentence`, write `1 story` for one story and `N stories` otherwise.
 
 **Derive.** In `derive_command`, outside `--json`, print
 `f"ergane spec derive — shape: {shape_sentence(graph_shape(graph))}"` on
@@ -293,8 +375,10 @@ otherwise, and put it after `_queue_token(node)` in the node line. The
 - `tests/golden/spec_validate/defective/stdout.txt` and `json.txt`. That
   trio's graph compiles; only its other layers refuse.
 
-Edit them by hand. The diff must show only the shape line and the `shape`
-key. Never re-run a capture script to regenerate them (trap 7).
+Each trio has one story, so each golden gains the line
+`shape — 1 story, width 1, longest chain 1 (US1), fan-out 1.0` and a `shape`
+key whose `contract_hints` is `[]`. Edit them by hand. The diff must show only
+the shape line and the `shape` key. Never re-run a capture script to regenerate them (trap 7).
 `tests/test_133_us9_verb_renders_the_composition.py` pins the `--json` key
 list twice: over both trios, at
 `tests/test_133_us9_verb_renders_the_composition.py:118`, and with the
@@ -317,8 +401,16 @@ each in the evidence.
   subset. Assert every one agrees.
 - **S4–S6:** drive `validate_spec` and `_render_validation`, and
   `derive_command` through `main`, with `capsys`, over trios the test
-  writes.
+  writes. `spec derive` calls `graph_shape(graph)` without `tasks_text`, so
+  its stderr line carries the fan-out and never a hint.
 - **S7–S8:** call `render_status` with hand-built documents.
+- **S9:** `fan_out` over the three graphs S1 builds.
+- **S10–S11:** build each graph with the `work_graph` and `tasks` helpers
+  from `tests/test_colliding_slices_are_ordered.py`, imported rather than
+  edited. For S11's inferred-edge case, derive the four stories through
+  `derive_workgraph` with `tasks_text`, so 069 orders them, and assert there
+  is no hint. Then validate S10's trio and assert the hint line on stdout and
+  the `contract_hints` entry in `--json`.
 
 **Evidence** in `specs/272-a-work-graph-fans-out-unless-an-edge-carries-something/artifacts/us2-evidence.md`:
 the new tests failing first, then the passing run, then the shape line of
@@ -342,7 +434,8 @@ the new tests failing first, then the passing run, then the shape line of
 
 **Development**: `uv run pytest -q tests/test_272_us2_width_is_stated.py tests/test_133_us1_typed_report_and_golden_captures.py tests/test_133_us3_validate_spec_composition.py tests/test_133_us9_verb_renders_the_composition.py tests/test_prompt_assembly.py tests/test_slice_coverage.py tests/test_ergane_spec.py tests/test_status_shows_the_dials_in_force.py tests/test_258_us2_status_names_the_queue_state.py tests/test_127_us2_both_surfaces_print_the_housekeeping.py tests/test_status_names_the_agent_that_is_working.py tests/test_ergane_status.py tests/test_attempt_reports_persona_and_model.py tests/test_final_sweep.py`
 
-Expect 25 to 40 KB. If it passes 64 KB, stop and ask.
+Expect 30 to 48 KB with the fan-out and the hint. If it passes 64 KB, stop
+and ask.
 
 ## US3 design
 
@@ -362,16 +455,37 @@ same tuple object, so `ergane init` carries the key without a prompt.
 `tests/test_120_rewrite_carries_forward.py` pins that tuple's order, so its
 carried-key list gains the key (below).
 
+**The spec's frontmatter** (S11 to S13, FR-021). In
+`factory/roadmap/models.py`, append `"slice_contention"` to `_KNOWN_KEYS`,
+which makes the closed grammar four names. In `_shape_entry`, after the
+`fixes` check, refuse a declared value other than `order` or `advise` with
+rule `unknown_key`: "'slice_contention' must be 'order' or 'advise', got
+<value>". In `_cacheable_frontmatter`, return `None` for any other value, so
+a bad value is never cached as good. `SpecEntry` gains no field, because
+nothing on the roadmap schedules from the mode. The derivation callers read
+it from the spec text below.
+
 **Reading the mode.** In `factory/workgraph/contention.py`, add
 `ContentionMode` (frozen: `mode: str | None`, `detail: str`) and
-`declared_contention(repo: Path | str) -> ContentionMode`. It reads the
-manifest the way `resolve_landing_base` does: `resolve_manifest_path`, then
-`load_factory_config`, catching `(FactoryConfigError, OSError)`. Unlike that
-function, it does not fall back (trap 12).
+`declared_contention(repo: Path | str, *, spec_text: str | None = None, spec_name: str = "spec.md") -> ContentionMode`.
+The spec's frontmatter is read first, with `_split_frontmatter` from
+`factory.roadmap.models` and `yaml.safe_load`, the import
+`factory/spec/anchors.py` already makes:
+- When the frontmatter declares `slice_contention` as `order` or `advise`,
+  `mode` is that value and `detail` is "declared in <spec_name>'s
+  frontmatter". The manifest is not read (S12).
+- When the frontmatter does not load as a mapping, or declares any other
+  value, `mode` is `None` and `detail` names the spec's frontmatter and what
+  it holds. That refuses where an overlap exists, as below.
+
+Otherwise it reads the manifest the way `resolve_landing_base` does:
+`resolve_manifest_path`, then `load_factory_config`, catching
+`(FactoryConfigError, OSError)`. Unlike that function, it does not fall back
+(trap 12).
 - When the manifest declares the key, `mode` is its value and `detail` is
   "declared in <name>".
 - When it is silent, `mode` is `advise` and `detail` is "not declared in
-  <name>; advice is the default".
+  <spec_name>'s frontmatter or in <name>; advice is the default".
 - When it cannot be read, `mode` is `None` and `detail` is "the manifest at
   <path> could not be read (<error>)".
 
@@ -393,8 +507,9 @@ and returns `infer_contention_edges(graph, tasks_text=..., waived=...)`.
 Validation and `spec derive` report from it. `derive_delta` gains the same
 keyword with the same default, and passes it through.
 
-**The callers.** Each reads `declared_contention(target_repo)` once and
-passes `.mode`:
+**The callers.** Each reads
+`declared_contention(target_repo, spec_text=spec_text)` once, with the spec
+text it is about to derive, and passes `.mode`:
 - `derive_command`, both the `--delta` and the fresh path;
 - `validate_spec`, before its derivation;
 - `_derive_from_git`, from `request.target_repo`, the clone it already reads
@@ -405,7 +520,8 @@ When `.mode` is `None`, the caller derives under `advise`, passing
 then asks `contention_advice`. When that finds nothing, the mode decided nothing and
 nothing is said. When it finds an overlap, the caller refuses, naming
 `.detail` and each pair: "<A> and <B> both name <files>; whether to order
-them is `slice_contention` in the target's manifest, and <detail>".
+them is `slice_contention` in the spec's frontmatter or the target's
+manifest, and <detail>".
 - `derive_command` raises it as the `_OperatorError` its other refusals use.
 - `validate_spec` appends it as a `slice_contention` finding at refusal
   severity, one per pair. Under `None`, these refusals replace layer 7's
@@ -443,7 +559,9 @@ edge.
   the matching ownership" with: "Inspect the actual derived graph. Inferred
   edges exist only where the target declares `slice_contention: order`.
   Under the default, advice, order a shared write with a declared
-  `depends_on_merged`, or declare the matching ownership".
+  `depends_on_merged`, or declare the matching ownership". Follow it with:
+  "Do not add an edge for caution. Two stories that only share a file stay
+  parallel; order them only when one consumes what the other lands."
 - In `.agents/skills/refine-spec/references/review-record.md`, after "A
   `merge_order` entry must match an actual edge.", add: "Under advice, the
   default, that edge is a declared `depends_on_merged`."
@@ -507,9 +625,20 @@ modelled on `tests/test_factory_yaml.py`'s fixtures. Drive the real
   target whose manifest declares no `slice_contention`, and asserts no
   refusal. It reads `SKILL.md` and `references/review-record.md`, and
   asserts each names `slice_contention: order` and a declared
-  `depends_on_merged`.
+  `depends_on_merged`, and that `SKILL.md` carries the caution sentence.
+- **S11** derives and validates one overlapping pair four ways: frontmatter
+  `order` over a silent manifest, frontmatter `advise` over a manifest
+  declaring `order`, and each again through `derive_delta`. Assert the
+  edges, the advisories, and that each line names the spec's frontmatter.
+- **S12** gives the spec frontmatter `slice_contention: order`, and the
+  target a manifest that does not parse. Assert that none of the three
+  callers refuses, and that the 069 edge is compiled.
+- **S13** reads a corpus whose one spec declares `slice_contention:
+  sometimes` through `read_roadmap`, and asserts one `unknown_key` finding
+  naming the key, the value and both allowed values. A second corpus with an
+  unknown key asserts the four-name grammar in the refusal.
 
-Three existing tests change (trap 13):
+Five existing tests change (trap 13):
 - `test_the_reason_survives_into_the_compiled_artifact`
   (`tests/test_colliding_slices_are_ordered.py:269`) derives through the CLI
   and asserts an inferred edge in the artifact. Its target, `epic.parent`,
@@ -520,6 +649,19 @@ Three existing tests change (trap 13):
   (`tests/test_120_rewrite_carries_forward.py:316`) gains
   `"slice_contention"` at its end.
 - The refine-spec fixture's test, above.
+- `test_the_closed_grammar_is_exactly_the_keys_named_here`
+  (`tests/test_roadmap_grammar.py:156`) pins `_KNOWN_KEYS` as three names.
+  It becomes four, with `"slice_contention"` last, and its every-key spec
+  gains `slice_contention: advise` and still reads. Change nothing else in
+  the module.
+- `test_the_moved_bodies_keep_their_refusal_strings`
+  (`tests/test_133_us5_layer_relocation.py:427`) pins the unknown-key
+  refusal's grammar list. It gains `, 'slice_contention'`, and nothing else
+  in the module changes.
+
+`test_a_misspelled_fixes_is_refused_and_the_grammar_names_all_three`
+(`tests/test_spec_declares_its_fixes.py:348`) checks each old name is in the
+refusal, so it passes unedited. Run it.
 
 **Evidence** in `specs/272-a-work-graph-fans-out-unless-an-edge-carries-something/artifacts/us3-evidence.md`:
 the new tests failing first, then the passing run.
@@ -527,6 +669,7 @@ the new tests failing first, then the passing run.
 **Writes**:
 - `factory/verify/factory_yaml.py`
 - `factory/verify/models.py`
+- `factory/roadmap/models.py`
 - `factory/workgraph/contention.py`
 - `factory/workgraph/derive.py`
 - `factory/workgraph/delta.py`
@@ -541,12 +684,16 @@ the new tests failing first, then the passing run.
 - `tests/test_colliding_slices_are_ordered.py`
 - `tests/test_120_rewrite_carries_forward.py`
 - `tests/test_198_us3_refinement_delivery.py`
+- `tests/test_roadmap_grammar.py`
+- `tests/test_133_us5_layer_relocation.py`
 - `tests/test_272_us3_slice_contention_advises.py`
 - `specs/272-a-work-graph-fans-out-unless-an-edge-carries-something/artifacts/us3-evidence.md`
 
-**Development**: `uv run pytest -q tests/test_272_us3_slice_contention_advises.py tests/test_colliding_slices_are_ordered.py tests/test_derive.py tests/test_delta.py tests/test_factory_yaml.py tests/test_120_rewrite_carries_forward.py tests/test_133_us3_validate_spec_composition.py tests/test_198_us2_refinement_record.py tests/test_198_us3_refinement_delivery.py tests/test_roadmap_prompt_assembly.py tests/test_final_sweep.py`
+**Development**: `uv run pytest -q tests/test_272_us3_slice_contention_advises.py tests/test_colliding_slices_are_ordered.py tests/test_derive.py tests/test_delta.py tests/test_factory_yaml.py tests/test_120_rewrite_carries_forward.py tests/test_133_us3_validate_spec_composition.py tests/test_198_us2_refinement_record.py tests/test_198_us3_refinement_delivery.py tests/test_roadmap_grammar.py tests/test_spec_declares_its_fixes.py tests/test_133_us5_layer_relocation.py tests/test_roadmap_prompt_assembly.py tests/test_final_sweep.py`
 
-Expect 30 to 45 KB. If it passes 64 KB, stop and ask.
+Expect 40 to 55 KB with the spec-level mode. If it passes 64 KB, stop and
+ask. The split is the spec-level mode (FR-021, S11 to S13), which would wait
+on this story's merge.
 
 ## US4 design
 
@@ -561,8 +708,8 @@ Expect 30 to 45 KB. If it passes 64 KB, stop and ask.
 - On `NodeRecord`, also add `depends_on: tuple[str, ...] = ()` and
   `depends_on_merged: tuple[str, ...] = ()`. Fill them where `run` builds
   each record from its resolved node
-  (`factory/workgraph/workflow.py:1420`), as the summary writer builds its
-  edge tuples (`factory/workgraph/workflow.py:1701`). `epic_status` reads
+  (`factory/workgraph/workflow.py:1424`), as the summary writer builds its
+  edge tuples (`factory/workgraph/workflow.py:1705`). `epic_status` reads
   only `self._nodes`, and `resolved` is local to `run`, so the record is
   where it can find them. This sets state and issues no command, so it needs
   no replay marker.
@@ -572,9 +719,9 @@ Expect 30 to 45 KB. If it passes 64 KB, stop and ask.
   two edge keys (FR-018).
 
 **Who sets `requeued_free`.** In `_run_recovery`, the free requeue's
-`replace` (the `free_rebases + 1` at `factory/workgraph/workflow.py:5536`)
+`replace` (the `free_rebases + 1` at `factory/workgraph/workflow.py:5571`)
 also sets `requeued_free=True`. Both charged increments of `recovery_cycles`
-(`factory/workgraph/workflow.py:5466` and `factory/workgraph/workflow.py:5504`) set it to `False`.
+(`factory/workgraph/workflow.py:5501` and `factory/workgraph/workflow.py:5539`) set it to `False`.
 
 **The ladder view.** Add a method `_ladder_view(record) -> tuple[list[AttemptRecord], list[str]]`
 returning
@@ -622,10 +769,10 @@ reached a trigger with the rerun available.
 **`_rerun(resolved, request, sources, judge, record, landing)`**, in this
 order:
 1. Archive through the workflow's own `_archive_and_clear_remote_branch`
-   (`factory/workgraph/workflow.py:5367`). Change it to return the report it
+   (`factory/workgraph/workflow.py:5402`). Change it to return the report it
    already records on `housekeeping_report`. Its other callers ignore the
    return value. On an `ActivityError`, set aside nothing more, keep
-   `_failure_detail(exc)` (`factory/workgraph/workflow.py:593`) as
+   `_failure_detail(exc)` (`factory/workgraph/workflow.py:597`) as
    `archive_error`, since the `ActivityError`'s own text is only "Activity
    task failed", and escalate (step 5) naming "the
    archive". The activity's docstring says it never raises, but
@@ -648,7 +795,7 @@ order:
    worktree". Then execute `prove_spec_revision` with
    `ProveSpecRevisionInput(criteria=record.criteria, prepared=<the new
    prepared>, target_repo=...)`, as `_run_node` does at
-   `factory/workgraph/workflow.py:2558`. A spec edit that landed since
+   `factory/workgraph/workflow.py:2562`. A spec edit that landed since
    dispatch fails it non-retryably (`SPEC_REVISION_PROOF_FAILED`). Catch that
    `ActivityError` and escalate naming "the spec revision", so the node is
    not killed by a crash. `_run_node`'s own proof then passes on the same
@@ -692,7 +839,7 @@ order:
    `_rerun` acts on the answer itself. It never calls
    `_apply_landing_resolution`, and never returns a failed discard to the
    scheduler (trap 29). The forge-unavailable page already has this loop:
-   copy its shape (`factory/workgraph/workflow.py:5087`), with the narrowed
+   copy its shape (`factory/workgraph/workflow.py:5122`), with the narrowed
    choices.
    - **A refused answer.** When `self._refuse_unoffered(record, answer)` is
      true and `len(record.refused_resolutions) < _REFUSALS_BEFORE_FAILSAFE`,
@@ -700,7 +847,7 @@ order:
      `record.terminal_reason = _refusal_reason(record)` and then
      `answer = EscalationChoice.KILL.value`. Do not copy
      `_apply_landing_resolution`'s fail-safe, which passes the refused name
-     on (`factory/workgraph/workflow.py:6233`). That is harmless on a page
+     on (`factory/workgraph/workflow.py:6272`). That is harmless on a page
      that offers `PAUSE_EPIC`, but here a refused `PAUSE_EPIC` would reach
      the park branch and crash in its close-out.
    - **`KILL_EPIC`** sets `self._kill_requested = True` first, as
@@ -823,6 +970,115 @@ independent of the rerun. The story split off carries `depends_on_merged:
 without it would send a refused answer back to the scheduler (trap 29). The
 diff refusal is 96 KiB (`ergane.yaml`).
 
+## US5 design
+
+**Which files are frozen, and for whom.** A new pure module,
+`factory/workgraph/contract.py`, imports only `typing` and
+`factory.workgraph.models`. It holds
+`frozen_contract_files(graph: WorkGraph, node_id: str) -> dict[str, str]`,
+mapping each frozen path to its contract's `story_key`:
+1. Find the nodes whose `kind == "contract"`.
+2. For each contract, collect the path part (before any `::`) of every
+   artifact any node's `consumes` names under that contract's id.
+3. A node is frozen against a contract when it waits on the contract,
+   directly or through other nodes, over `depends_on` and
+   `depends_on_merged`. In an opted-in spec every edge is a merge-edge, so
+   that is a wait on the contract's merge. Walk the parents from `node_id`;
+   do not import `shape.py`, which US2 writes.
+4. The contract node itself, and any node that does not wait on it, get
+   nothing. A graph with no contract, or one that has not opted in, gives
+   every node `{}`.
+
+When two contracts would freeze one path for one node, keep the
+earliest-declared contract. Say so in the docstring.
+
+**The check.** In `factory/verify/diffcheck.py`, beside
+`dispatched_spec_violations`, add
+`frozen_contract_violations(paths, frozen: Mapping[str, str] | None) -> list[HygieneViolation]`.
+It returns one violation per changed path that is a key of `frozen`, with
+rule `"frozen contract: <story> lands this file for the stories built on it; if it must change, ask under ## OPERATOR QUESTION"`.
+`check_output` gains the keyword `frozen_files: Mapping[str, str] | None = None`,
+and for diff scopes extends `violations` with it, right after the
+dispatched-spec line. `None` and `{}` change nothing (S3). Copy 137's
+refusal shape exactly: a path in, a `HygieneViolation` out, and
+`decide_passed` deciding as it already does.
+
+**The activity.** On `CheckOutputInput`, add
+`frozen_files: dict[str, str] = field(default_factory=dict)` after
+`dispatched_spec_dir`. The `check_output` activity passes
+`frozen_files=request.frozen_files` to its `diffcheck.check_output` call, and
+`_complete_output_check` passes it to its own. Miss either one and the
+complete-input path verifies without the freeze (trap 34).
+
+**The workflow.** Where `_run_node`'s verification builds `CheckOutputInput`
+(`factory/workgraph/workflow.py:3800`), pass
+`frozen_files=frozen_contract_files(request.graph, node.id)`. That is a pure
+read of the workflow's own input, so it is deterministic, and an activity
+input field needs no patch marker: 137 added `dispatched_spec_dir` the same
+way. Prove both sides with a replay (S7, trap 33).
+
+**The prompt.** `build_attempt_prompt` gains the keyword
+`frozen_files: Mapping[str, str] | None = None`. When it is non-empty, add
+one part right after the task-slice part, whose heading is `_SLICE_HEADING`
+(`factory/workgraph/prompt.py:513`), and before the landing section. Head it
+`## Frozen contract files`, held in a `_FROZEN_HEADING` constant beside the
+others:
+
+> These files are landed by a contract story that other stories build
+> against in parallel. Build against them; do not edit them.
+>
+> - `<path>` — landed by `<story>`
+>
+> If one of them must change for your story to work, stop and ask under
+> `## OPERATOR QUESTION`, naming the file and the change. An attempt that
+> edits one is refused.
+
+Paths are listed in sorted order. With `None` or `{}` the prompt is
+byte-for-byte today's (S4). Pass
+`frozen_files=frozen_contract_files(request.graph, node.id)` at both
+`build_attempt_prompt` calls in `factory/workgraph/workflow.py`. Leave the
+call in `factory/workgraph/preflight.py` unchanged: it proves a slice
+assembles, and the section cannot make assembly fail.
+
+**What a retry sees.** Nothing new. A refused attempt's hygiene violation
+reaches the next prompt through `_HYGIENE_REFUSED` and `_hygiene_listing`,
+path and rule (S6).
+
+**Tests** in `tests/test_272_us5_contract_files_are_frozen.py`:
+- **S1, S2:** build `WorkGraph`s from `WorkNode`s directly, with `kind` and
+  `consumes` set, and assert `frozen_contract_files` for every node.
+- **S3:** drive the real `check_output` over scratch git worktrees, one
+  changing a frozen file and one changing only other files, and once with
+  no frozen files, comparing that result with a call that omits the
+  keyword.
+- **S4, S6:** call `build_attempt_prompt` with and without frozen files, and
+  with a prior attempt carrying a frozen-file violation. Compare the
+  no-frozen prompt with one built without the keyword, byte for byte.
+- **S5:** subclass the interpreter's `ScriptedWorld` in the new module, as
+  US4 does (trap 23). Record the prompt and the `CheckOutputInput` the
+  workflow sends for a consumer of a contract and for a node in a graph with
+  no contract. Patch `diffcheck.check_output` to record both of the
+  activity's calls.
+- **S7:** decode a `CheckOutputInput` payload without the field through
+  `decode_as`, and replay a history recorded before this story through the
+  replay pattern in `tests/test_258_us1_ejection_is_noticed.py`.
+
+**Evidence** in `specs/272-a-work-graph-fans-out-unless-an-edge-carries-something/artifacts/us5-evidence.md`:
+the new tests failing first, then the passing run.
+
+**Writes**:
+- `factory/workgraph/contract.py`
+- `factory/verify/diffcheck.py`
+- `factory/activities/verify_activities.py`
+- `factory/workgraph/prompt.py`
+- `factory/workgraph/workflow.py`
+- `tests/test_272_us5_contract_files_are_frozen.py`
+- `specs/272-a-work-graph-fans-out-unless-an-edge-carries-something/artifacts/us5-evidence.md`
+
+**Development**: `uv run pytest -q tests/test_272_us5_contract_files_are_frozen.py tests/test_diffcheck.py tests/test_prompt_assembly.py tests/test_operator_question.py tests/test_interpreter.py tests/test_temporal_payload_shape.py tests/test_258_us1_ejection_is_noticed.py tests/test_workgraph_sweep.py tests/test_final_sweep.py`
+
+Expect 25 to 40 KB. If it passes 64 KB, stop and ask.
+
 ## Named traps
 
 1. **ENFORCEMENT_WORDS** (all). `tests/test_final_sweep.py` scans every module
@@ -868,8 +1124,11 @@ diff refusal is 96 KiB (`ergane.yaml`).
 11. **Import order** (US3). `factory.verify.factory_yaml` sits on a cycle
     through `factory.verify.gates` and `factory.mergequeue.gh`.
     `factory/workgraph/worktree.py` imports it safely. Prove
-    `import factory.workgraph.contention`, `import factory.workgraph.derive`
-    and `import factory.spec` each succeed first in a fresh interpreter. If
+    `import factory.workgraph.contention`, `import factory.workgraph.derive`,
+    `import factory.workgraph.shape` (US2's, which imports contention) and
+    `import factory.spec` each succeed first in a fresh interpreter. The
+    frontmatter read adds `factory.roadmap.models`, which imports
+    `factory.workgraph.models` and nothing that imports contention. If
     one fails, move the import into `declared_contention`. `derive.py` itself
     stays pure, with no file read (its module docstring, FR-011).
 12. **Declared, never ambient** (US3, Principle IX). `advise` is the
@@ -881,11 +1140,13 @@ diff refusal is 96 KiB (`ergane.yaml`).
     `resolve_landing_base` falls back to HEAD: do not copy that half of it.
 13. **The library default stays 069's** (US3). `derive_workgraph`'s keyword
     defaults to `order`. 069's tests call it directly and run unedited. Only
-    the callers that read a manifest change. Three existing tests change, and
+    the callers that read a manifest change. Five existing tests change, and
     only these:
     - the 069 CLI derive, whose target gains `slice_contention: order`;
     - `test_120`'s carried-key list;
-    - the refine-spec fixture's test.
+    - the refine-spec fixture's test;
+    - `test_roadmap_grammar`'s closed-grammar pin;
+    - `test_133_us5`'s pinned unknown-key refusal.
 
     Any other test that fails is a regression, not a test to edit.
 14. **Each landing's bound resets** (US4). `_land` builds a fresh `Landing`,
@@ -919,7 +1180,7 @@ diff refusal is 96 KiB (`ergane.yaml`).
     `WorktreeError` on an archive name it would overwrite, and the activity
     does not catch it. Catch the `ActivityError`. A deterministic refusal
     raises again on every call, and `_end_landing`'s `KILL` path calls the
-    archive a second time (`factory/workgraph/workflow.py:6284`), after a
+    archive a second time (`factory/workgraph/workflow.py:6323`), after a
     removal that would `--force` away a tree the archive may not have
     committed. So end a node whose archive failed with `archive_error` set,
     and give the fake a failure that repeats.
@@ -957,23 +1218,46 @@ diff refusal is 96 KiB (`ergane.yaml`).
 29. **A refused answer goes back to the scheduler** (US4).
     `_apply_landing_resolution` returns without acting on an unoffered
     answer, and leaves the landing REJECTED for the scheduler to recover
-    again (`factory/workgraph/workflow.py:6227`). After a discard there is no
+    again (`factory/workgraph/workflow.py:6266`). After a discard there is no
     tree to recover. The next recovery's sync is refused on the missing
     worktree, and its page offers `PAUSE_EPIC`, whose close-out crashes. So
     `_rerun` keeps the question until it has an answer it can apply.
+30. **The worker reads every spec's frontmatter** (US3). `read_roadmap`
+    refuses the whole corpus on one finding, and the roadmap runs the
+    worker's installed grammar. A spec in `specs/` that declares
+    `slice_contention` before every worker runs this landing stops the
+    roadmap for every spec. Declare it only in corpora under `tmp_path`.
+31. **The hint never removes an inferred edge** (US2). An inferred edge says
+    two stories write one file, and a contract does not stop that. Remove
+    only the declared edges among the file's stories. S11's derived graph
+    exists to catch a hint that removes them all.
+32. **A slice names what it reads** (US5). Do not refuse at derivation
+    because a consumer's slice names a frozen file: the slice may only be
+    reading it. The diff is the evidence, so the check reads the diff.
+33. **A field, not a marker** (US5). The frozen files ride the activity
+    input, as 137's `dispatched_spec_dir` does, and the workflow computes them
+    from its own input. No history replays differently, so no patch marker is
+    needed. S7's replay proves it. If the replay fails, stop and ask rather
+    than adding a marker.
+34. **The activity checks twice** (US5). The `check_output` activity calls
+    `diffcheck.check_output` itself, and again through
+    `_complete_output_check`. Pass `frozen_files` to both.
+35. **Without frozen files the prompt is today's bytes** (US5).
+    `tests/test_prompt_assembly.py` compares prompts byte for byte. Add the
+    section only when there is a frozen file.
 
 ## Refinement Record
 
 ```yaml
 version: 1
-reviewed_revision: d04c22390c2be2de10121ebd4d401f5e021e876b
+reviewed_revision: f83c43900bcfdf6f92bdfde1927c6215617921af
 stories:
   US1:
     tests:
     - path: tests/test_272_us1_edges_name_what_they_carry.py
       status: new
       disposition: add
-      assertion: Every spec in the corpus that has not opted in derives with no new rule and default consumes and kind, and at least 200 are swept; an opted-in spec compiles named merge-edges, refuses pass-edges, unnamed edges, partial opt-in, malformed consumes, artifacts the parent's slice does not name, unconsumed contracts and path-only contract artifacts by rule and story; pre-272 artifacts load; both scaffolds write consumes {} and derive; architecture.md names the rule and D-086, and CONTEXT.md defines Consumed artifact, Contract story and Rerun.
+      assertion: Every spec in the corpus that has not opted in derives with no new rule and default consumes and kind, and at least 200 are swept; an opted-in spec compiles named merge-edges, refuses pass-edges, unnamed edges, partial opt-in, malformed consumes, artifacts the parent's slice does not name, unconsumed contracts and path-only contract artifacts by rule and story; pre-272 artifacts load; both scaffolds write consumes {} and the authoring sentence after the Work Graph heading, and derive; architecture.md names the rule, the contract story's frozen files and D-086, and CONTEXT.md defines Consumed artifact, Contract story and Rerun.
       decision: spec.md FR-001 to FR-006; docs/decisions.md D-086
     - path: tests/test_derive.py
       status: existing
@@ -1057,8 +1341,8 @@ stories:
     - path: tests/test_272_us2_width_is_stated.py
       status: new
       disposition: add
-      assertion: graph_shape returns stories, the Dilworth width and the declaration-order-first longest chain, including a graph that both depth and height layerings under-report, and agrees with brute force over seeded DAGs of up to seven stories; validate reports a shape key after information and one stdout line only for a compiled graph; derive prints the shape on stderr; build status prints a shape line for documents carrying both edge keys and a rerun token for reruns of one or more, and renders older documents as before.
-      decision: spec.md FR-007 to FR-009; docs/decisions.md D-086
+      assertion: graph_shape returns stories, the Dilworth width, the declaration-order-first longest chain and the fan-out ratio, including a graph that both depth and height layerings under-report, and agrees with brute force over seeded DAGs of up to seven stories; with tasks_text it hints a contract for a file four chained stories name and not for three, for unconnected stories, for stories ordered only by inferred edges or for the spec's own documents, and never without tasks_text; validate reports a shape key after information with fan_out and contract_hints, one stdout line and one line per hint only for a compiled graph; derive prints the shape on stderr; build status prints a shape line for documents carrying both edge keys and a rerun token for reruns of one or more, and renders older documents as before.
+      decision: spec.md FR-007 to FR-009, FR-019, FR-020; docs/decisions.md D-086
     - path: tests/test_133_us9_verb_renders_the_composition.py
       status: existing
       disposition: replace
@@ -1067,7 +1351,7 @@ stories:
     - path: tests/test_133_us1_typed_report_and_golden_captures.py
       status: existing
       disposition: preserve
-      assertion: Both trios still match their goldens, which gain exactly the shape line and key.
+      assertion: Both trios still match their goldens, which gain exactly the shape line and the shape key, with fan_out and an empty contract_hints.
       decision: spec.md FR-008
     - path: tests/test_133_us3_validate_spec_composition.py
       status: existing
@@ -1152,8 +1436,8 @@ stories:
     - path: tests/test_272_us3_slice_contention_advises.py
       status: new
       disposition: add
-      assertion: The v2 manifest parses order, advise and absence to order, advise and advise and refuses other values and the v1 key; under advise derive adds no edge and names the overlap on stderr, validate reports one advisory per overlap and per would-be cycle naming both stories and the files, and a waiver silences its pair; under order everything is 069's; delta and the roadmap pass the declared mode; an unreadable manifest refuses each of the three callers where an overlap exists, naming the manifest path and the pair, and is silent where none does; the library default still orders; the refine-spec fixture validates on its declared merge-edge and the skill text names both.
-      decision: spec.md FR-010 to FR-013; docs/decisions.md D-086
+      assertion: The v2 manifest parses order, advise and absence to order, advise and advise and refuses other values and the v1 key; under advise derive adds no edge and names the overlap on stderr, validate reports one advisory per overlap and per would-be cycle naming both stories and the files, and a waiver silences its pair; under order everything is 069's; delta and the roadmap pass the declared mode; an unreadable manifest refuses each of the three callers where an overlap exists, naming the manifest path and the pair, and is silent where none does; the library default still orders; a spec's frontmatter mode wins over the manifest's in both directions, decides when the manifest cannot be read, and is named as the source; the frontmatter grammar refuses any other value and names four keys; the refine-spec fixture validates on its declared merge-edge and the skill text names both and the caution sentence.
+      decision: spec.md FR-010 to FR-013, FR-021; docs/decisions.md D-086
     - path: tests/test_colliding_slices_are_ordered.py
       status: existing
       disposition: replace
@@ -1184,6 +1468,21 @@ stories:
       disposition: replace
       assertion: test_packaged_shared_decision_write_uses_derived_merge_order becomes test_packaged_shared_decision_write_uses_a_declared_merge_order, asserting us2 waits on the merge of us1 by a declared edge, no inferred edge, and no validate refusal against a target whose valid v2 manifest declares no slice_contention; every other test and skill-text phrase check is unchanged.
       decision: spec.md FR-011, FR-012; docs/decisions.md D-086
+    - path: tests/test_roadmap_grammar.py
+      status: existing
+      disposition: replace
+      assertion: test_the_closed_grammar_is_exactly_the_keys_named_here pins _KNOWN_KEYS as state, depends_on_landed, fixes and slice_contention, and its every-key spec declares slice_contention advise and still reads; every other test in the module is unchanged.
+      decision: spec.md FR-021; docs/decisions.md D-086
+    - path: tests/test_133_us5_layer_relocation.py
+      status: existing
+      disposition: replace
+      assertion: test_the_moved_bodies_keep_their_refusal_strings pins the unknown-key refusal naming the grammar as 'state', 'depends_on_landed', 'fixes', 'slice_contention'; every other byte and test in the module is unchanged.
+      decision: spec.md FR-021; docs/decisions.md D-086
+    - path: tests/test_spec_declares_its_fixes.py
+      status: existing
+      disposition: preserve
+      assertion: A misspelled fixes is still refused naming each of the older keys, and fixes still parses.
+      decision: spec.md FR-021
     - path: tests/test_133_us3_validate_spec_composition.py
       status: existing
       disposition: preserve
@@ -1207,17 +1506,19 @@ stories:
     preserved_behavior:
     - A target declaring slice_contention order derives and validates exactly as 069 does.
     - derive_workgraph and derive_delta called without the keyword order as 069 does.
+    - A spec whose frontmatter does not declare slice_contention reads, shapes and caches exactly as before.
     - concurrent_with keeps its meaning, and the Refinement Record's dispositions keep their rules; under advice a merge_order disposition is satisfied by a declared merge-edge, as it already is.
     checks:
       development:
-      - uv run pytest -q tests/test_272_us3_slice_contention_advises.py tests/test_colliding_slices_are_ordered.py tests/test_derive.py tests/test_delta.py tests/test_factory_yaml.py tests/test_120_rewrite_carries_forward.py tests/test_133_us3_validate_spec_composition.py tests/test_198_us2_refinement_record.py tests/test_198_us3_refinement_delivery.py tests/test_roadmap_prompt_assembly.py tests/test_final_sweep.py
+      - uv run pytest -q tests/test_272_us3_slice_contention_advises.py tests/test_colliding_slices_are_ordered.py tests/test_derive.py tests/test_delta.py tests/test_factory_yaml.py tests/test_120_rewrite_carries_forward.py tests/test_133_us3_validate_spec_composition.py tests/test_198_us2_refinement_record.py tests/test_198_us3_refinement_delivery.py tests/test_roadmap_grammar.py tests/test_spec_declares_its_fixes.py tests/test_133_us5_layer_relocation.py tests/test_roadmap_prompt_assembly.py tests/test_final_sweep.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
-      - 'release owner: Operator; the CLI advises as soon as the checkout carries the landing, and the roadmap only on a worker deployed at or past it, on Bryan''s word. No manifest may declare slice_contention until every worker that gates its nodes runs the landing, or the config gate refuses the manifest. The plate-solver seat is told before its next derivation. Re-run ergane skills install after the landing, because a personal skill copy shadows the repository''s refine-spec.'
+      - 'release owner: Operator; the CLI advises as soon as the checkout carries the landing, and the roadmap only on a worker deployed at or past it, on Bryan''s word. No manifest may declare slice_contention until every worker that gates its nodes runs the landing, or the config gate refuses the manifest. No spec in specs/ may declare it in frontmatter until every worker runs the landing, or read_roadmap refuses the whole corpus. The plate-solver seat is told before its next derivation. Re-run ergane skills install after the landing, because a personal skill copy shadows the repository''s refine-spec.'
     writes:
     - factory/verify/factory_yaml.py
     - factory/verify/models.py
+    - factory/roadmap/models.py
     - factory/workgraph/contention.py
     - factory/workgraph/derive.py
     - factory/workgraph/delta.py
@@ -1232,6 +1533,8 @@ stories:
     - tests/test_colliding_slices_are_ordered.py
     - tests/test_120_rewrite_carries_forward.py
     - tests/test_198_us3_refinement_delivery.py
+    - tests/test_roadmap_grammar.py
+    - tests/test_133_us5_layer_relocation.py
     - tests/test_272_us3_slice_contention_advises.py
     - specs/272-a-work-graph-fans-out-unless-an-edge-carries-something/artifacts/us3-evidence.md
     no_write_reason: ""
@@ -1315,5 +1618,84 @@ stories:
       other_story: US1
       disposition: concurrent
       reason: US4 adds six defaulted fields at the end of NodeRecord and US1 adds two at the end of WorkNode, about 140 lines apart; both declare concurrent_with, and a collision is a clean sync under 069's free rebase.
+    - path: factory/workgraph/workflow.py
+      other_spec: 272-a-work-graph-fans-out-unless-an-edge-carries-something
+      other_story: US5
+      disposition: concurrent
+      reason: US4 changes _run_recovery, _land, the ladder reads and epic_status, and US5 adds one keyword argument to the CheckOutputInput construction and to each build_attempt_prompt call; both declare concurrent_with, and a collision is settled by 069's free rebase.
+    open_questions: []
+  US5:
+    tests:
+    - path: tests/test_272_us5_contract_files_are_frozen.py
+      status: new
+      disposition: add
+      assertion: frozen_contract_files gives every story that waits on a contract's merge, directly or transitively, each path consumed from that contract with its story key, and gives the contract, unrelated stories and graphs without a contract nothing; check_output refuses a diff changing a frozen file with a hygiene violation naming the contract and the operator-question route, passes other diffs, and is unchanged without frozen files; the prompt carries the frozen-file section only when there are frozen files and is otherwise byte-identical; the scripted world sends a consumer's frozen files on its CheckOutputInput and both activity checks receive them; a retry quotes the refusal; an old payload decodes to no frozen files, and an old history replays.
+      decision: spec.md FR-022 to FR-024; docs/decisions.md D-086
+    - path: tests/test_diffcheck.py
+      status: existing
+      disposition: preserve
+      assertion: Every existing output check, hygiene rule, dispatched-spec refusal and size check is unchanged when no frozen files are passed.
+      decision: spec.md FR-023
+    - path: tests/test_prompt_assembly.py
+      status: existing
+      disposition: preserve
+      assertion: Every prompt assembled without frozen files is byte-for-byte as before.
+      decision: spec.md FR-024
+    - path: tests/test_operator_question.py
+      status: existing
+      disposition: preserve
+      assertion: The operator-question marker is detected and classified as before.
+      decision: spec.md FR-023
+    - path: tests/test_interpreter.py
+      status: existing
+      disposition: preserve
+      assertion: The interpreter's scripted world and every test on it behave as before.
+      decision: spec.md FR-023
+    - path: tests/test_temporal_payload_shape.py
+      status: existing
+      disposition: preserve
+      assertion: Recorded payloads still decode.
+      decision: spec.md FR-023
+    - path: tests/test_258_us1_ejection_is_noticed.py
+      status: existing
+      disposition: preserve
+      assertion: Its replay pattern, which this story reuses, still replays both sides.
+      decision: spec.md FR-023
+    - path: tests/test_workgraph_sweep.py
+      status: existing
+      disposition: preserve
+      assertion: No dispatch path has unmet dependencies and no credential leaks.
+      decision: spec.md FR-023
+    - path: tests/test_final_sweep.py
+      status: existing
+      disposition: preserve
+      assertion: No enforcement word is spelled under factory/.
+      decision: docs/decisions.md D-021
+    preserved_behavior:
+    - A node with no frozen files is verified and prompted exactly as before.
+    - Every history recorded before this story replays to the same commands.
+    - The operator-question route and the hygiene refusal listing are unchanged; the freeze uses both as they are.
+    checks:
+      development:
+      - uv run pytest -q tests/test_272_us5_contract_files_are_frozen.py tests/test_diffcheck.py tests/test_prompt_assembly.py tests/test_operator_question.py tests/test_interpreter.py tests/test_temporal_payload_shape.py tests/test_258_us1_ejection_is_noticed.py tests/test_workgraph_sweep.py tests/test_final_sweep.py
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - 'release owner: Operator; workflow and activity code, so a contract''s files are frozen only for an epic that starts on a worker deployed at or past the landing commit, on Bryan''s word. No graph carries a contract story until a spec opts in under US1.'
+    writes:
+    - factory/workgraph/contract.py
+    - factory/verify/diffcheck.py
+    - factory/activities/verify_activities.py
+    - factory/workgraph/prompt.py
+    - factory/workgraph/workflow.py
+    - tests/test_272_us5_contract_files_are_frozen.py
+    - specs/272-a-work-graph-fans-out-unless-an-edge-carries-something/artifacts/us5-evidence.md
+    no_write_reason: ""
+    shared_writes:
+    - path: factory/workgraph/workflow.py
+      other_spec: 272-a-work-graph-fans-out-unless-an-edge-carries-something
+      other_story: US4
+      disposition: concurrent
+      reason: US5 adds one keyword argument to the CheckOutputInput construction and to each build_attempt_prompt call, and US4 changes _run_recovery, _land, the ladder reads and epic_status; both declare concurrent_with, and a collision is settled by 069's free rebase.
     open_questions: []
 ```

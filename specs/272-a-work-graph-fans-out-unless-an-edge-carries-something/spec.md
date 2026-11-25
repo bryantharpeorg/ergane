@@ -1,5 +1,5 @@
 ---
-state: draft
+state: ready
 depends_on_landed: []
 ---
 
@@ -61,6 +61,27 @@ D-086 lands with this spec's pull request. It records the change to 069's
 FR-007, which made the ordering edges mandatory. 271 and D-084 belong to the
 open pull request #920, and D-085 landed with #923.
 
+**Four additions, 2026-11-24.** Bryan brought a second prompt for wider
+fan-out and asked which of its parts belong here. The Operator proposed four,
+and Bryan answered "Ok yes":
+1. **A spec may declare its own mode.** `slice_contention` in a spec's
+   frontmatter wins over the target's manifest for that spec (US3).
+2. **The shape states a fan-out ratio and a contract hint.** `spec validate`
+   names a file that three or more stories name and wait on each other over,
+   where a contract story would cut the longest chain by two or more stories
+   (US2). The hint is advice. Nothing adds a story.
+3. **Whoever writes a Work Graph is told not to add an edge for caution.**
+   Both scaffolds (US1) and the refine-spec skill (US3) say so.
+4. **A contract story's files are frozen for every story that builds on it**
+   (US5). A change to one is asked as an operator question, and an attempt
+   that edits one anyway is refused.
+
+US5 makes five stories. This spec still has no contract story of its own.
+The prompt's other parts are out of scope, and Out of scope says why: three
+strictness levels, a contract story added automatically, a contract the
+planner writes, stacking consumers on an unmerged contract, and a lighter gate
+for an interface-only contract.
+
 ## What happened
 
 **Nothing asks an author why an edge exists.** The grammar accepts any edge
@@ -99,6 +120,16 @@ wrong with a graph. Nothing reports how wide it is. The observability bundle's
 "DAG critical path" is a duration measured after a run
 (`factory/observability/bundle.py`). That is a different fact.
 
+**A chain over one file is not named either.** Width says how narrow a graph
+is, not why. When three or more stories name one file and wait on each other
+in a line, their edges may be carrying that file's interfaces, which one small
+contract story could land first. Nothing points that out.
+
+**Nothing keeps a contract fixed.** A story that lands interfaces for others
+to build against is only useful while those interfaces hold. A consumer whose
+attempt edits them moves the ground under every sibling building in parallel,
+and nothing says so. The sibling finds out at its own landing.
+
 ## User Scenarios & Testing
 
 ### User Story 1 - An edge names what it carries, and a contract story is one (Priority: P1)
@@ -125,8 +156,8 @@ derive it.
 7. **Given** an opted-in spec derived with `tasks_text`, where `US2` consumes `factory/x.py::Widget` from `US1`, **When** `US1`'s task slice does not name `factory/x.py`, or names it but does not contain `Widget`, **Then** derivation is refused with rule `consumes_unwritten` on `US2`, naming `US1`, the path and the symbol. **And** when `US1`'s slice names both, it compiles. **And** derived without `tasks_text`, the same spec compiles.
 8. **Given** a declaration carrying `kind: contract`, **When** no other declaration consumes from it, or a story consumes a path from it without a `::` symbol, **Then** derivation is refused with rule `contract`. **And** a `kind` with any other value is refused with rule `kind`. **And** a contract story consumed only by symbol compiles, its node carrying `kind == "contract"`.
 9. **Given** a `workgraph.json` written before this spec, **When** it is loaded as a `WorkGraph`, **Then** it loads unchanged, with every node's `consumes` empty and `kind` `None`.
-10. **Given** `ergane spec new` and `ergane doctor`'s promotion scaffold, **When** each writes a spec, **Then** every story's declaration in its Work Graph carries `consumes: {}`, and the scaffold derives.
-11. **Given** `docs/architecture.md` § 3.1 and `CONTEXT.md`, **When** they are read, **Then** § 3.1 states the opt-in, the merge-edge rule and the contract story and names D-086. **And** `CONTEXT.md` defines **Consumed artifact**, **Contract story** and **Rerun**, in the shape of its other entries.
+10. **Given** `ergane spec new` and `ergane doctor`'s promotion scaffold, **When** each writes a spec, **Then** every story's declaration in its Work Graph carries `consumes: {}`, the line after the `## Work Graph` heading's blank line is the sentence "Leave stories parallel unless one consumes what another lands, and name it in `consumes`. A file two stories share is no reason to order them (D-086).", and the scaffold derives.
+11. **Given** `docs/architecture.md` § 3.1 and `CONTEXT.md`, **When** they are read, **Then** § 3.1 states the opt-in, the merge-edge rule, the contract story, and that a contract story's files are frozen for the stories that build on it, and names D-086. **And** `CONTEXT.md` defines **Consumed artifact**, **Contract story** and **Rerun**, in the shape of its other entries.
 
 ---
 
@@ -135,7 +166,8 @@ derive it.
 As an Operator, I want `spec validate`, `spec derive` and `build status` to
 state how many stories a graph can run at once and how long its longest chain
 is. Then a graph that serializes without reason is visible before I dispatch
-it. During a build, I also want `build status` to say which nodes US4 reran,
+it, and so is a chain over one file that a contract story would shorten.
+During a build, I also want `build status` to say which nodes US4 reran,
 because a node that was landing is suddenly running again.
 
 **Independent Test**: Compute the shape of known graphs through
@@ -148,26 +180,31 @@ the output.
 1. **Given** graphs of known shape, **When** `graph_shape` reads each, **Then** it returns the story count, the width and the longest chain: five independent stories give width 5 and a chain of one; a five-story chain gives width 1 and the five stories in order; one root with four merge-edge dependents gives width 4 and a chain of two, the root first. Both edge kinds count, and so do inferred edges.
 2. **Given** a graph where the largest set of mutually unconnected stories is wider than any level of a layering by depth or by height, **When** `graph_shape` reads it, **Then** the width is that set's size. **And** over every acyclic graph of up to seven stories drawn by a seeded generator, the width equals a brute-force search's.
 3. **Given** two longest chains of equal length, **When** `graph_shape` reads the graph, **Then** it returns the chain whose stories come first in declaration order, the same answer on every run.
-4. **Given** a spec whose graph compiles, **When** `ergane spec validate --json` runs, **Then** the document carries a `shape` object with `stories`, `width` and `longest_chain` (story keys) after `information`. The human output prints one stdout line, `<spec.md path>: shape — N stories, width W, longest chain L (USa → USb)`. Neither is a finding, and the verdict is unchanged.
+4. **Given** a spec whose graph compiles, **When** `ergane spec validate --json` runs, **Then** the document carries a `shape` object with `stories`, `width`, `longest_chain` (story keys), `fan_out` and `contract_hints` after `information`. The human output prints one stdout line, `<spec.md path>: shape — N stories, width W, longest chain L (USa → USb), fan-out F`, and one more line per contract hint. Neither is a finding, and the verdict is unchanged.
 5. **Given** a spec whose graph does not compile, **When** `ergane spec validate` runs, **Then** there is no `shape` key and no shape line.
 6. **Given** `ergane spec derive` without `--json`, **When** the graph compiles, **Then** stderr carries one line, `ergane spec derive — shape: N stories, width W, longest chain L (...)`, beside the inferred-edge lines.
 7. **Given** an `epic_status` document whose nodes carry `depends_on` and `depends_on_merged`, which US4 adds to the query, **When** `build status` renders it, **Then** a `shape` line follows the epic's line and states the same three facts over the nodes the document holds. **And** a document whose nodes lack those keys, as every document from a worker without US4 does, renders exactly as before, with no shape line.
 8. **Given** an `epic_status` document where a node carries `reruns: 1`, **When** `build status` renders it, **Then** that node's line carries `rerun 1`. **And** a node with `reruns: 0`, or with no `reruns` key, renders exactly as before.
+9. **Given** graphs of known shape, **When** `graph_shape` reads each, **Then** `fan_out` is the story count divided by the longest chain's length, rounded to two places: five independent stories give 5.0, a five-story chain gives 1.0, and one root with four merge-edge dependents gives 2.5.
+10. **Given** a spec whose `US1` to `US4` each wait on the previous story's merge, and whose four task slices each name `factory/x.py`, **When** `graph_shape` reads it with `tasks_text`, **Then** it returns one contract hint naming `factory/x.py`, the four stories in declaration order, a longest chain of 4 now and 2 with a contract. **And** `spec validate` prints `<spec.md path>: contract hint — US1, US2, US3, US4 all name factory/x.py and wait on each other in a chain of 4; one contract story for it would make the longest chain 2`.
+11. **Given** three such stories in a chain, four stories that name one file and declare no edges, four stories ordered only by edges 069 inferred, or slices that share only the spec's own `spec.md`, `plan.md` and `tasks.md`, **When** `graph_shape` reads each with `tasks_text`, **Then** `contract_hints` is empty. **And** read without `tasks_text`, every graph's `contract_hints` is empty.
 
 ---
 
 ### User Story 3 - Slice contention advises unless a repository asks it to order (Priority: P2)
 
 As an Operator, I want 069's same-file inference to report the overlaps it
-finds without adding edges, unless the target repository's manifest asks for
-the edges. Then stories that might collide run in parallel, and the collision,
-if it happens, is handled after the fact by 069's free rebase and US4's rerun.
+finds without adding edges, unless the spec or the target repository's
+manifest asks for the edges. Then stories that might collide run in parallel,
+and the collision, if it happens, is handled after the fact by 069's free
+rebase and US4's rerun. A spec I judge risky can still ask for the edges.
 
 **Independent Test**: Derive and validate a spec whose two independent stories
 name one file, against target repositories whose `ergane.yaml` declares
-`slice_contention: order`, `slice_contention: advise`, and nothing. Read the
-compiled edges, the advisories and the stderr lines. Run the manifest parser
-over each spelling.
+`slice_contention: order`, `slice_contention: advise`, and nothing, and with
+the spec's frontmatter declaring each mode and nothing. Read the compiled
+edges, the advisories and the stderr lines. Run the manifest parser and the
+roadmap's frontmatter grammar over each spelling.
 
 **Acceptance Scenarios**:
 
@@ -180,7 +217,10 @@ over each spelling.
 7. **Given** `derive_delta` and the roadmap's derivation from a target clone, **When** each compiles a graph, **Then** each passes the target's declared mode, so a remainder graph is ordered exactly as a fresh one is.
 8. **Given** a target whose manifest cannot be read, **When** `spec derive`, `spec validate` or the roadmap's derivation runs over the overlapping pair, **Then** it refuses, naming the manifest path it tried and the pair: whether to order them is the manifest's declaration, and it is missing. **And** over a spec with no overlap, the mode decides nothing, and nothing is added to any output.
 9. **Given** `derive_workgraph` called directly with `tasks_text` and no mode, **When** it compiles, **Then** it orders as 069 does. The library default is unchanged, and only callers that read a manifest change.
-10. **Given** the refine-spec skill's `shared-decision-write` fixture, **When** it is validated against a target that declares no `slice_contention`, **Then** its `merge_order` entry is satisfied by the merge-edge the fixture now declares. **And** the skill's `SKILL.md` and `references/review-record.md` say that inferred edges exist only where the target declares `slice_contention: order`, and that a shared write is otherwise ordered by a declared `depends_on_merged`.
+10. **Given** the refine-spec skill's `shared-decision-write` fixture, **When** it is validated against a target that declares no `slice_contention`, **Then** its `merge_order` entry is satisfied by the merge-edge the fixture now declares. **And** the skill's `SKILL.md` and `references/review-record.md` say that inferred edges exist only where the target declares `slice_contention: order`, and that a shared write is otherwise ordered by a declared `depends_on_merged`. **And** `SKILL.md` says not to add an edge for caution: two stories that only share a file stay parallel.
+11. **Given** a spec whose frontmatter declares `slice_contention: order` and a target whose manifest declares no `slice_contention`, **When** it is derived and validated, **Then** the edges and advisories are exactly 069's. **And** a spec whose frontmatter declares `slice_contention: advise`, against a target whose manifest declares `order`, is advised. **And** each stderr line and advisory names the spec's frontmatter as where the mode was declared.
+12. **Given** a spec whose frontmatter declares `slice_contention` and a target whose manifest cannot be read, **When** `spec derive`, `spec validate` and the roadmap's derivation run over an overlapping pair, **Then** none of them refuses, because the spec's declaration decides.
+13. **Given** a spec whose frontmatter declares `slice_contention: sometimes`, **When** the roadmap grammar reads it, **Then** it is refused with rule `unknown_key`, naming the key, the value and both allowed values. **And** a refusal for an unknown key names the grammar as `'state', 'depends_on_landed', 'fixes', 'slice_contention'`.
 
 ---
 
@@ -211,6 +251,32 @@ Replay a recorded history of each case on both sides of the marker.
 8. **Given** an operator's `RETRY` grant, **When** the granted cycle runs, **Then** it is today's charged cycle, never a rerun.
 9. **Given** a history recorded without the `collision-rerun-v1` marker, **When** it replays through either trigger, **Then** it takes today's route, and a history recorded with the marker replays on the new code without nondeterminism.
 10. **Given** a rerun node, **When** `epic_status` is read, **Then** the node carries `reruns: 1`, and every other node carries `reruns: 0`. **And** every node carries its `depends_on` and `depends_on_merged`, as compiled.
+
+---
+
+### User Story 5 - A contract story's files are frozen for every story that builds on it (Priority: P2)
+
+As an Operator, when a spec has a contract story, I want every story that
+builds on it told which files it may not change, and an attempt that changes
+one refused. Then no sibling building in parallel is surprised by a moved
+interface, and a change the contract needs comes back to me as a question.
+
+**Independent Test**: Read frozen files from built graphs through
+`frozen_contract_files`. Run `check_output` over scratch worktrees whose diffs
+do and do not touch a frozen file. Assemble attempt prompts with and without
+frozen files. Drive the interpreter's scripted world through one consumer's
+dispatch and verification, and read the prompt and the `CheckOutputInput` it
+sent.
+
+**Acceptance Scenarios**:
+
+1. **Given** an opted-in graph where `US1` is `kind: contract`, `US2` consumes `factory/x.py::Widget` and `factory/y.py::Gadget` from it, and `US3` waits on `US2`'s merge, **When** `frozen_contract_files` reads it, **Then** `us2` and `us3` each get `factory/x.py` and `factory/y.py`, each owned by `US1`, and `us1` gets none. **And** a story that does not wait on `US1`'s merge, directly or through others, gets none.
+2. **Given** an opted-in graph with no contract story, or a graph that has not opted in, **When** `frozen_contract_files` reads it, **Then** every node gets none.
+3. **Given** a frozen file and a worktree whose diff changes it, **When** `check_output` runs for a diff scope, **Then** it does not pass, and it carries one hygiene violation on that path whose rule names the contract story and `## OPERATOR QUESTION`. **And** a diff that changes only other files gets no such violation. **And** with no frozen files, the result is exactly today's.
+4. **Given** a node with frozen files, **When** its attempt prompt is assembled, **Then** it carries a section that lists each frozen file with its contract story, says to build against them and not edit them, and says to ask under `## OPERATOR QUESTION` if one must change. **And** a node with none assembles byte-for-byte as before.
+5. **Given** a consumer node in the scripted world, **When** it is dispatched and verified, **Then** its first attempt's prompt carries the frozen-file section, and the `CheckOutputInput` the workflow sends for it carries its frozen files. **And** the `check_output` activity passes them to both of its `diffcheck.check_output` calls. **And** a node in a graph with no contract story receives exactly today's prompt and sends exactly today's input.
+6. **Given** an attempt refused for a frozen file, **When** the next attempt's prompt is assembled, **Then** the existing hygiene listing quotes the path and the rule.
+7. **Given** a `CheckOutputInput` payload recorded before this story, **When** it is decoded, **Then** its frozen files are empty. **And** a history recorded before this story replays on the new code without nondeterminism.
 
 ---
 
@@ -249,6 +315,23 @@ Replay a recorded history of each case on both sides of the marker.
 - **A node set aside after a pass-edge dependent has started.** The dependent
   keeps running. Under US1 an opted-in spec has no pass-edges, and in a legacy
   spec the dependent never had the node's code in its base.
+- **A consumer that needs the contract changed.** It asks under
+  `## OPERATOR QUESTION`, and the node parks for the Operator by the route
+  that already exists. An attempt that edits a frozen file anyway is refused,
+  and the next attempt is shown why, as for any hygiene refusal.
+- **A story that does not build on the contract edits its file.** Nothing
+  freezes it. Its landing collides or it does not, and 069's rebase or US4's
+  rerun settles it.
+- **A frozen file named in a consumer's own task slice.** Derivation does not
+  refuse it, because a slice names the files a story reads as well as the
+  files it writes. US5 reads the diff.
+- **A contract hint that is wrong.** The edges among the named stories may
+  carry something other than the file's interfaces. The hint is advice. It is
+  never a finding, and nothing adds a story.
+- **A spec that declares `slice_contention` before the worker runs US3.** The
+  roadmap's frontmatter grammar on an older worker refuses the unknown key, and
+  the roadmap cannot read the corpus. No spec in this repository declares it
+  until every worker runs the landing.
 
 ## Functional Requirements
 
@@ -257,23 +340,29 @@ Replay a recorded history of each case on both sides of the marker.
 - **FR-003**: When `tasks_text` is supplied, each consumed artifact's path MUST be a file the parent's task slice names, as `factory.workgraph.contention.named_files` reads it, and its symbol, when given, MUST occur in that slice's text. Otherwise derivation MUST be refused with rule `consumes_unwritten`.
 - **FR-004**: A declaration MAY carry `kind: contract`, and no other value. A contract story MUST be consumed by at least one story, and every artifact consumed from it MUST name a symbol. Otherwise derivation MUST be refused with rule `contract` (or `kind` for a value).
 - **FR-005**: `WorkNode` MUST carry `consumes` (story ids lowercased) and `kind`, both with defaults, so a graph or `workgraph.json` without them is unchanged.
-- **FR-006**: Both spec scaffolds MUST write `consumes: {}` on every story. `docs/architecture.md` § 3.1 MUST describe the opt-in, the merge-edge rule and the contract story, naming D-086. `CONTEXT.md` MUST define **Consumed artifact**, **Contract story** and **Rerun**.
+- **FR-006**: Both spec scaffolds MUST write `consumes: {}` on every story, and MUST open the `## Work Graph` section with the sentence telling the author to leave stories parallel unless one consumes what another lands. `docs/architecture.md` § 3.1 MUST describe the opt-in, the merge-edge rule, the contract story and its frozen files, naming D-086. `CONTEXT.md` MUST define **Consumed artifact**, **Contract story** and **Rerun**.
 - **FR-007**: `graph_shape(graph)` MUST return the story count, the width and the longest chain of a compiled graph. Width is the size of the largest set of stories no two of which are joined by a path of edges of either kind. The longest chain is a longest such path's stories in order, with ties broken by declaration order. Inferred edges count.
-- **FR-008**: `ergane spec validate` MUST report a compiled graph's shape: a `shape` object after `information` in `--json`, and one stdout line in human output. It MUST NOT be a finding and MUST NOT change the verdict, and it is absent when the graph did not compile.
+- **FR-008**: `ergane spec validate` MUST report a compiled graph's shape: a `shape` object after `information` in `--json`, carrying the fan-out and the contract hints, and in human output one stdout line plus one line per contract hint. It MUST NOT be a finding and MUST NOT change the verdict, and it is absent when the graph did not compile.
 - **FR-009**: `ergane spec derive` MUST print the shape on stderr outside `--json`. `ergane build status` MUST print a shape line after the epic's line when the status document's nodes carry their edges, and MUST put `rerun N` on the line of a node whose `reruns` is N ≥ 1. A document without those keys MUST render exactly as before.
 - **FR-010**: A v2 manifest MAY declare `slice_contention: order` or `slice_contention: advise`. Absent means `advise`. Any other value MUST be refused naming the key, and v1 MUST refuse the key as unknown.
-- **FR-011**: Under `advise`, derivation MUST add no inferred edge and MUST NOT refuse a contention cycle. `spec validate` MUST report each overlap the inference would have ordered or refused as a `slice_contention` advisory naming both stories and the files, and `spec derive` MUST name each on stderr as not ordered. A `concurrent_with` waiver MUST still silence its pair. The refine-spec skill and its `shared-decision-write` fixture MUST say, and show, that a `merge_order` disposition under advice needs a declared merge-edge.
+- **FR-011**: Under `advise`, derivation MUST add no inferred edge and MUST NOT refuse a contention cycle. `spec validate` MUST report each overlap the inference would have ordered or refused as a `slice_contention` advisory naming both stories and the files, and `spec derive` MUST name each on stderr as not ordered. A `concurrent_with` waiver MUST still silence its pair. The refine-spec skill and its `shared-decision-write` fixture MUST say, and show, that a `merge_order` disposition under advice needs a declared merge-edge, and the skill MUST say not to add an edge for caution.
 - **FR-012**: Under `order`, derivation and validation MUST be exactly 069's.
-- **FR-013**: `spec derive` (with and without `--delta`), `spec validate` and the roadmap's derivation MUST pass the target manifest's declared mode. When the manifest cannot be read and the inference finds an overlap, each MUST refuse, naming the manifest path and the pair. When it finds none, the mode MUST change nothing. `derive_workgraph`'s own default MUST stay 069's ordering.
+- **FR-013**: `spec derive` (with and without `--delta`), `spec validate` and the roadmap's derivation MUST pass the declared mode: the spec's frontmatter declaration when it has one (FR-021), and otherwise the target manifest's. When the spec declares none, the manifest cannot be read and the inference finds an overlap, each MUST refuse, naming the manifest path and the pair. When it finds none, the mode MUST change nothing. `derive_workgraph`'s own default MUST stay 069's ordering.
 - **FR-014**: With the `collision-rerun-v1` marker present, a landing rejected `BASE_MOVED` whose free-path sync conflicts, and a landing whose last requeue was a free rebase and whose tree is then rejected `NODE_CODE`, MUST each set the node aside and rerun it instead of taking the charged recovery. This holds while the landing has free rebases left and the node has not been rerun.
 - **FR-015**: Setting a node aside MUST run `archive_and_clear_remote_branch` for it, which commits the worktree's state, archives the branch and retires the remote head. It MUST NOT change any other node. The node MUST escalate in four cases: the archive is refused; its report says the remote head was left in place; the fresh worktree cannot be made; or the fresh worktree's spec no longer proves the first criteria snapshot. It MUST escalate through the existing escalation child, naming what failed and offering only `KILL` and `KILL_EPIC`. An answer it did not offer MUST be refused and the same page raised again, never returned to the scheduler. A node whose archive was refused MUST end without a second archive and without removing a tree the archive did not commit, its branch kept under its live name. It MUST NOT start an attempt.
 - **FR-016**: A rerun MUST run the node's ladder from its first rung on a fresh worktree whose base is the landing branch's fetched head. The ladder MUST read only the rerun's own attempts and escalations. Attempt numbers and launch ordinals MUST keep counting up. The criteria MUST be the node's first snapshot. The landing the rerun opens MUST carry the set-aside landing's free rebases plus one, and MUST start with no recovery cycles.
 - **FR-017**: A node MUST be rerun at most once. With the node already rerun, the free rebases spent, an operator's `RETRY` grant, or the marker absent, the routing MUST be exactly today's.
 - **FR-018**: `epic_status` MUST carry each node's rerun count, defaulting to 0, and its compiled `depends_on` and `depends_on_merged`, defaulting to empty. A payload without them MUST decode to those defaults.
+- **FR-019**: `GraphShape` MUST carry `fan_out`: the story count divided by the longest chain's length, rounded to two places, and 0 for a graph with no stories.
+- **FR-020**: When `tasks_text` is supplied, the shape MUST carry one contract hint per file that the task slices of three or more stories name, as `slice_files` reads them, leaving out the spec's own three documents. A hint is carried only when this holds: remove the declared edges among those stories, have each of them wait on one new story instead, and the longest chain becomes two or more stories shorter. Inferred edges MUST NOT be removed. A hint MUST name the file, the stories in declaration order, the longest chain's length now and with the contract. A hint MUST NOT be a finding and MUST NOT change the verdict. Without `tasks_text` there are none.
+- **FR-021**: A spec's frontmatter MAY declare `slice_contention: order` or `slice_contention: advise`. The spec's declaration MUST decide that spec's mode over the target manifest's, and MUST decide it when the manifest cannot be read. The frontmatter grammar's closed key set MUST gain exactly this one name, and any other value MUST be refused by name, naming both allowed values.
+- **FR-022**: `frozen_contract_files(graph, node_id)` MUST return, for a node that waits on a `kind: contract` story's merge, directly or through other stories, every path any story consumes from that contract, each with the contract's story key. Every other node MUST get none.
+- **FR-023**: `check_output` MUST refuse a diff-scope attempt whose diff changes one of its frozen files, as a hygiene violation whose rule names the contract story and `## OPERATOR QUESTION`. With no frozen files it MUST be exactly today's. The workflow MUST pass each node's frozen files on its `CheckOutputInput`, the activity MUST pass them to both of its `diffcheck.check_output` calls, and a payload without them MUST decode to none.
+- **FR-024**: The attempt prompt of a node with frozen files MUST carry a section naming each file and its contract story, and saying to ask under `## OPERATOR QUESTION` if one must change. A node with none MUST assemble byte-for-byte as before.
 
 ## Success Criteria
 
-- **SC-001**: `validate_spec` over this spec's directory states four stories, width 2, longest chain 2.
+- **SC-001**: `validate_spec` over this spec's directory states five stories, width 3, longest chain 2 and fan-out 2.5, with no contract hint.
 - **SC-002**: Every spec in the tree that has not opted in derives exactly as it did at `b83ac67f`.
 - **SC-003**: A scripted collision is set aside and rerun. The pasted run shows the activity order, the ladder's counts before and after, and the new landing's free rebases.
 - **SC-004**: After the first epics that run under advice on a worker with US4, the Operator compares the tokens reruns spent against the tokens charged recoveries spent, reading the usage ledger's rows for each rerun node by epic, node and attempt. A rerun's attempts are those after the attempt number its `rerun` event records. This is a measurement, not a gate, and it is what settles the trade-off named in the edge cases.
@@ -285,15 +374,40 @@ Replay a recorded history of each case on both sides of the marker.
 - **What a contract story's diff contains.** Whether a contract story landed
   only stubs is its judge's question, read from its scenarios (D-037). No
   check reads its diff.
-- **The prompt.** No attempt is told it is a contract story or what it
-  consumes. Its task slice says what to build.
+- **The prompt, beyond US5's frozen files.** No attempt is told it is a
+  contract story or what it consumes. Its task slice says what to build. A
+  story that builds on a contract is told only which files it may not change.
+- **Three strictness levels.** There are two, `order` and `advise`. The
+  prompt's middle level, "order only when one story needs something another
+  creates", is US1's `consumes`, declared on the edge. Reading "creates" out
+  of task prose would break on a rewording, which 069 refused (the module
+  docstring of `factory/workgraph/contention.py`).
+- **A contract story added automatically.** Derivation compiles the stories a
+  spec declares and never writes one. US2's hint tells the author where one
+  would help.
+- **A contract the planner writes during refinement.** That would put code in
+  a spec's pull request, where no judge reads it against scenarios. Bryan has
+  not ruled on it.
+- **Stacking consumers on an unmerged contract.** Neither edge starts a story
+  from another story's unmerged commit. A pass-edge dependent starts from the
+  landing branch's head, and a merge-edge dependent waits for the merge
+  (`CONTEXT.md`, **Pass-edge** and **Base pin**). Stacking also needs the
+  merge queue to land the contract with its first consumer, and a contract
+  ejected from the queue invalidates every consumer built on it. That is a
+  later spec, after SC-004's measurement.
+- **A lighter gate for an interface-only contract.** The factory gate is one
+  declared command, which 229 kept whole. Deciding that a diff holds only
+  interfaces needs a reading of its content, which this spec leaves to the
+  judge. The merge group runs the full suite in any case.
 - **The classifier and the debugger.** `rejection_cause` is unchanged, and the
   conflicted-sync recovery is unchanged wherever US4 does not replace it.
-- **Any manifest.** Ergane's and plate-solver's manifests declare nothing new.
-  Each target gets `advise` once the Operator runs this spec's landing. Whether
-  either declares `order` is an Operator decision.
-- **Deploying the change.** US4 reaches an epic only on a worker that runs the
-  landing commit, and US3 reaches the roadmap the same way. Deploying it is an
+- **Any manifest, and any spec's frontmatter.** Ergane's and plate-solver's
+  manifests declare nothing new, and no spec in either declares
+  `slice_contention`. Each target gets `advise` once the Operator runs this
+  spec's landing. Whether either, or any spec, declares `order` is an Operator
+  decision.
+- **Deploying the change.** US4 and US5 reach an epic only on a worker that
+  runs the landing commit, and US3 reaches the roadmap the same way. Deploying it is an
   Operator action on Bryan's word.
 - **spec-html.** The rendered page shows what the validator reports. Drawing
   `consumes` on the DAG is a later change.
@@ -314,20 +428,25 @@ US1:
   concurrent_with: [US4]
 US2:
   depends_on: []
-  implements: [FR-007, FR-008, FR-009]
+  implements: [FR-007, FR-008, FR-009, FR-019, FR-020]
 US3:
   depends_on: []
   depends_on_merged: [US1, US2]
-  implements: [FR-010, FR-011, FR-012, FR-013]
+  implements: [FR-010, FR-011, FR-012, FR-013, FR-021]
 US4:
   depends_on: []
   depends_on_merged: [US2]
   implements: [FR-014, FR-015, FR-016, FR-017, FR-018]
-  concurrent_with: [US1]
+  concurrent_with: [US1, US5]
+US5:
+  depends_on: []
+  depends_on_merged: [US1]
+  implements: [FR-022, FR-023, FR-024]
+  concurrent_with: [US4]
 ```
 
 The graph is written in today's grammar, because the factory that builds it
-does not have US1's yet. Three pairs share files, and one edge carries
+does not have US1's yet. Four pairs share files, and two edges carry
 behaviour rather than a file:
 
 - US4 waits on US2's merge. US2's `render_status` prints the shape line
@@ -353,5 +472,13 @@ behaviour rather than a file:
   and US4 edits `NodeRecord`, 140 lines apart. They waive the inference with
   `concurrent_with`. If they collide, 069's free rebase absorbs it. That is
   the bet this spec makes, and it takes the bet on itself first.
+- US5 waits on US1's merge. `frozen_contract_files` reads `WorkNode.kind` and
+  `WorkNode.consumes`, which US1 adds. In US1's grammar it would read
+  `consumes: {US1: [factory/workgraph/models.py::WorkNode]}`.
+- US4 and US5 both edit `factory/workgraph/workflow.py`. US5 adds one argument
+  to each of the two `CheckOutputInput` constructions and to each
+  `build_attempt_prompt` call. US4 changes `_run_recovery`, `_land`, the
+  ladder's reads and `epic_status`. They waive the inference with
+  `concurrent_with`, on the same bet.
 
-The shape is four stories, width 2, longest chain 2 (US1 → US3).
+The shape is five stories, width 3, longest chain 2 (US1 → US3), fan-out 2.5.

@@ -2404,13 +2404,18 @@ level then restart".
   a path, or a path and a symbol. The parent's task slice must name that
   artifact. A pass-edge is refused, because it puts none of the predecessor's
   code in the dependent's base. Both spec scaffolds opt new specs in. A spec
-  that does not opt in compiles as before.
+  that does not opt in compiles as before. Both scaffolds, and the
+  refine-spec skill, tell the author not to add an edge for caution.
 - **A contract story** (`kind: contract`) lands interfaces, types and stubs
   for its consumers. At least one story must consume it, and only by symbol.
+  Its files are frozen for every story that waits on its merge. Such a
+  story's prompt names them, a change to one is asked under
+  `## OPERATOR QUESTION`, and an attempt whose diff changes one is refused.
 - **069's slice-contention inference advises by default.** It orders a pair
   only when the target's manifest declares `slice_contention: order`. This
-  changes 069's FR-007, which made the ordering edge mandatory.
-  `derive_workgraph`'s own default still orders. A manifest that cannot be
+  changes 069's FR-007, which made the ordering edge mandatory. A spec may
+  declare `slice_contention` in its frontmatter, and its declaration wins
+  over the manifest's. `derive_workgraph`'s own default still orders. A manifest that cannot be
   read is not a declaration (constitution IX). Where two slices overlap,
   derivation and validation refuse, naming the manifest. They do not fall
   back to advice.
@@ -2424,8 +2429,11 @@ level then restart".
   set-aside that fails pages the Operator offering only `KILL` and
   `KILL_EPIC`, because by then the tree is gone.
 - **The graph's shape is stated.** `spec validate`, `spec derive` and
-  `build status` report its width and its longest chain. For `build status`,
-  `epic_status` carries each node's edges as compiled.
+  `build status` report its width, its longest chain and its fan-out ratio.
+  For `build status`, `epic_status` carries each node's edges as compiled.
+  `spec validate` also names a file that three or more stories name and wait
+  on each other over, where one contract story would shorten the longest
+  chain by two or more stories. That is advice; nothing adds a story.
 
 Unchanged:
 - 069's free rebase, its bound and its rejection classifier;
@@ -2456,6 +2464,19 @@ defaults". The Operator then narrowed five of them while drafting:
 
 Bryan confirmed all five the same day, before this entry landed ("Confirm
 all five").
+
+On 2026-11-24, before this entry landed, Bryan brought a second prompt for
+wider fan-out. The Operator proposed folding four of its parts in, and Bryan
+answered "Ok yes": the spec-level mode, the fan-out ratio and contract hint,
+the caution sentence, and the frozen contract files. That made five stories.
+The prompt's other parts were left out:
+- its middle strictness level, which is `consumes` declared on the edge,
+  since 069 refused to read "creates" out of prose;
+- a contract story added automatically;
+- a contract the planner writes during refinement, on which Bryan has not
+  ruled;
+- consumers stacked on an unmerged contract, which neither edge expresses;
+- a lighter gate for an interface-only contract.
 
 Counted that day across the 243 other specs in the tree, authors had written
 396 merge-edges and 20 pass-edges, and none says what it carries. The rule is
