@@ -79,3 +79,13 @@ PASSED
 ```
 
 D-081: no factory CLI was run, including no output-check CLI. The factory performs its native output/hygiene measurement; raw git diff size is only an estimate. No sibling-story code or spec trio was edited.
+
+The unchanged declared handoff gate, on implementation checkpoint `5088fc5` (complete raw records remain under the ignored `.cache/` directory):
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-cd7a0e73be784badad01f2afb73db433
+{"status": "PASS", "errors": []}
+```
+
+The aggregate audited all 9,605 inventory items. The final commit adds only this gate evidence; implementation and tests are unchanged from the tested checkpoint. The independent pipeline, judge and protected landing remain the factory’s handoff.
