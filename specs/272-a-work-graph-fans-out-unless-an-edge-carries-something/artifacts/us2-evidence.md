@@ -89,3 +89,64 @@ parallel gate records: .cache/parallel-cd7a0e73be784badad01f2afb73db433
 ```
 
 The aggregate audited all 9,605 inventory items. The final commit adds only this gate evidence; implementation and tests are unchanged from the tested checkpoint. The independent pipeline, judge and protected landing remain the factory’s handoff.
+
+
+Landing rejection investigation (attempt 2)
+
+CI run `45566566974`, `worker-1`, artifact `15001796271` contains the actual
+failure below. The other seven workers passed. `test` refused its failed
+worker dependency; its missing aggregate artifact was a consequence.
+`tests/test_codex_judge.py` is unchanged from the frozen base `9c0ecf4`.
+
+```text
+_______________ test_scoring_reaps_its_own_descendants[timeout] ________________
+>                   if stat.read_text().split(")", 1)[1].split()[0] == "Z":
+                       ^^^^^^^^^^^^^^^^
+tests/test_codex_judge.py:297:
+E           ProcessLookupError: [Errno 3] No such process
+/usr/lib/python3.12/pathlib.py:1030: ProcessLookupError
+FAILED tests/test_codex_judge.py::test_scoring_reaps_its_own_descendants[timeout] - ProcessLookupError: [Errno 3] No such process
+====== 1 failed, 956 passed, 1 skipped, 3 warnings in 1096.67s (0:18:16) =======
+```
+
+Fresh checks before any repair (logs under `.cache/us2/rejection/`):
+
+```text
+$ uv run pytest -q tests/test_codex_judge.py::test_scoring_reaps_its_own_descendants
+============================== 3 passed in 0.64s ===============================
+$ uv run pytest -q tests/test_272_us2_width_is_stated.py tests/test_133_us1_typed_report_and_golden_captures.py tests/test_133_us3_validate_spec_composition.py tests/test_133_us9_verb_renders_the_composition.py tests/test_prompt_assembly.py tests/test_slice_coverage.py tests/test_ergane_spec.py tests/test_status_shows_the_dials_in_force.py tests/test_258_us2_status_names_the_queue_state.py tests/test_127_us2_both_surfaces_print_the_housekeeping.py tests/test_status_names_the_agent_that_is_working.py tests/test_ergane_status.py tests/test_attempt_reports_persona_and_model.py tests/test_final_sweep.py
+======================= 1044 passed, 1 warning in 16.88s =======================
+```
+
+The `/proc` poll catches `FileNotFoundError` but not `ProcessLookupError` when
+the same recorded child vanishes during the read. A narrow test-only repair
+requires permission to write outside US2's declared files; the question was
+sent through `$ATTEMPT_ARCHIVE/question`.
+
+
+A disposable diagnostic under the ignored `.cache/us2/rejection/` directory
+calls the unchanged failing test with synthetic judge boundaries and injects
+`ProcessLookupError(errno.ESRCH, 'No such process')` only for its own recorded
+child's `/proc` path. It reproduces the same failure deterministically, without
+starting any child or changing the test or product implementation:
+
+```text
+$ uv run pytest -q -o asyncio_mode=auto .cache/us2/rejection/test_proc_read_race.py
+>       await scorer.test_scoring_reaps_its_own_descendants('timeout', tmp_path, monkeypatch)
+tests/test_codex_judge.py:297: in test_scoring_reaps_its_own_descendants
+    if stat.read_text().split(")", 1)[1].split()[0] == "Z":
+>           raise ProcessLookupError(errno.ESRCH, 'No such process')
+E           ProcessLookupError: [Errno 3] No such process
+FAILED .cache/us2/rejection/test_proc_read_race.py::test_recorded_child_disappearing_during_read_is_an_ended_child
+============================== 1 failed in 0.21s ===============================
+```
+
+All status renderers and the spec's own shape were also checked afresh:
+
+```text
+$ uv run pytest -q $(rg -l '\brender_status\b' tests --glob '*.py')
+======================= 205 passed, 1 warning in 12.00s ========================
+$ uv run pytest -q -s tests/test_272_us2_width_is_stated.py::test_own_spec_shape_is_printed_by_the_validation_renderer
+tests/test_272_us2_width_is_stated.py::test_own_spec_shape_is_printed_by_the_validation_renderer /home/tharpeboxadmin/code/ergane/.factory/worktrees/272-a-work-graph-fans-out-unless-an-edge-carries-something/us2/specs/272-a-work-graph-fans-out-unless-an-edge-carries-something/spec.md: shape — 5 stories, width 3, longest chain 2 (US1 → US3), fan-out 2.5
+========================= 1 passed, 1 warning in 0.42s =========================
+```
