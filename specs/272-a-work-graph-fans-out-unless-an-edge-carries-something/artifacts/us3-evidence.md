@@ -195,3 +195,14 @@ final line):
 ```text
 ============================ 1270 passed in 19.66s =============================
 ```
+
+The unchanged handoff gate rerun after the authorized fixture correction:
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-95550d4a76754dfd814db86124d55255
+{"status": "PASS", "errors": []}
+```
+
+All four partitions completed over the complete 9,697-test inventory, with no
+failures and 56 skips. Only this evidence addition followed the passing gate.
