@@ -230,3 +230,64 @@ parallel gate records: .cache/parallel-e12cd9201ce24855bf8524cd3389139f
 ```
 
 Full gate records remain outside the patch at the directory printed above.
+
+## Landing rejection investigation
+
+The required `test` check in run `45562098807` reports a failed worker
+dependency. The underlying failure is in worker 3, job `139028555260`:
+https://github.com/bryantharpeorg/ergane/actions/runs/45562098807/job/139028555260
+
+Downloaded its uploaded artifact `14999390366` through the GitHub connector.
+The raw artifact is retained outside the patch under
+`.cache/us1/landing-rejection/worker-3/`. These excerpts are pasted from
+`record/artifacts/child-output.txt`:
+
+```console
+tests/test_272_us1_edges_name_what_they_carry.py ....................... [ 38%]
+..............................                                           [ 40%]
+tests/test_subscription_judge_workflow.py ......F                        [ 96%]
+```
+
+```console
+tests/test_subscription_judge_workflow.py:133: AssertionError
+```
+
+```console
+FAILED tests/test_subscription_judge_workflow.py::test_epic_kill_reaches_and_reaps_an_in_flight_subscription_scorer[delayed-result] - AssertionError: subscription scorer survived epic kill for 1.385s
+assert 1.3848940919999677 < 1.25
+====== 1 failed, 1316 passed, 8 skipped, 12 warnings in 620.98s (0:10:20) ======
+```
+
+All 53 US1 tests passed in that hosted worker. Its sole failure was the
+subscription scorer cancellation deadline. The failing test, scorer transport,
+verification activity and workflow are unchanged from the assigned base:
+
+```console
+$ git diff --exit-code 9c0ecf4 -- tests/test_subscription_judge_workflow.py factory/verify/codex_judge.py factory/workgraph/workflow.py factory/activities/verify_activities.py
+```
+
+That command exited 0 with no output. A focused local run on the unchanged
+rejected source also passed; this does not resolve or invalidate the hosted
+failure:
+
+```console
+$ uv run pytest -q tests/test_subscription_judge_workflow.py
+======================== 7 passed, 5 warnings in 6.52s =========================
+```
+
+US1's complete development command was rerun on the same source, with all
+existing suites still unedited. Full output is in
+`.cache/us1/landing-rejection/development.log`; the pasted summary is:
+
+```console
+$ uv run pytest -q tests/test_272_us1_edges_name_what_they_carry.py tests/test_derive.py tests/test_colliding_slices_are_ordered.py tests/test_delta.py tests/test_doctor_scaffold.py tests/test_ergane_scaffold.py tests/test_slice_coverage.py tests/test_133_us4_corpus_parity.py tests/test_final_sweep.py
+====================== 1017 passed, 5 warnings in 35.93s =======================
+```
+
+No US1 defect has been identified that explains the scorer cancellation
+failure. A repair to that test or its cancellation path lies outside the seven
+US1 write paths. The hosted rejection remains unresolved and requires an
+Operator scope decision. This recovery changes only this evidence artifact;
+the previous declared-gate result above remains the earlier run, not a fresh
+hosted acceptance. `ATTEMPT_ARCHIVE` is unavailable in this recovery process,
+so the blocking question is returned through the final-message marker.
