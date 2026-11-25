@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from typing import Any, Sequence
 
@@ -276,13 +277,24 @@ def render_history(results: Sequence[VerificationResult]) -> str:
     the same text the retry prompts fed back to the agent (FR-006, SC-004); only
     an oversized block is clipped, and then it keeps its tail and says how much
     it dropped.
+
+    US4 (FR-011/FR-012): each attempt's line states its elapsed time, and a
+    history of more than one attempt closes with the span from the first start
+    to the last finish. Both come from the stored timestamps alone. The span is
+    the last block on purpose: `_compose` clips the history from the front, so
+    the one line that sums the whole history is the one that survives a clip.
     """
     if not results:
         # Blank reads as "no failures". An escalation with an empty body is the
         # one message shape that actively misleads.
         return _NO_HISTORY
 
-    return "\n\n".join(_render_attempt(result) for result in results)
+    blocks = [_render_attempt(result) for result in results]
+    if len(results) > 1:
+        span = _span_line(results)
+        if span is not None:
+            blocks.append(span)
+    return "\n\n".join(blocks)
 
 
 def render_landing_history(landing: Landing) -> str:
@@ -527,8 +539,15 @@ def resolution_notice(
 
 
 def _render_attempt(result: VerificationResult) -> str:
-    """One attempt: a verdict line, a line per gate, then the failing evidence."""
-    lines = [f"Attempt {result.attempt} — {_value(result.verdict)}"]
+    """One attempt: a verdict line, a line per gate, then the failing evidence.
+
+    The verdict line names the attempt's elapsed time when its stored timestamps
+    can be read (FR-011). When they cannot, the clause is omitted and nothing
+    else on the line changes: this renderer sits on the paging path.
+    """
+    head = f"Attempt {result.attempt} — {_value(result.verdict)}"
+    elapsed = _elapsed_text(result.started_at, result.finished_at)
+    lines = [head if elapsed is None else f"{head}, elapsed {elapsed}"]
     blocks: list[str] = []
 
     for gate in result.gate_results:
@@ -548,6 +567,70 @@ def _render_attempt(result: VerificationResult) -> str:
             blocks += _remediation_blocks(result.judge.feedback)
 
     return "\n".join([*lines, *blocks])
+
+
+def _span_line(results: Sequence[VerificationResult]) -> str | None:
+    """The span across a history of more than one attempt, or None if unreadable.
+
+    It runs from the first attempt's start to the last attempt's finish, which
+    is the order `render_history` documents. Either end unreadable omits the line.
+    """
+    elapsed = _elapsed_seconds(results[0].started_at, results[-1].finished_at)
+    if elapsed is None:
+        return None
+    return (
+        f"Span across {len(results)} attempts: {_format_elapsed(elapsed)}, "
+        "from the first start to the last finish"
+    )
+
+
+def _elapsed_text(started_at: object, finished_at: object) -> str | None:
+    """The human elapsed for one attempt, or None when either stamp is unreadable."""
+    elapsed = _elapsed_seconds(started_at, finished_at)
+    return None if elapsed is None else _format_elapsed(elapsed)
+
+
+def _elapsed_seconds(started_at: object, finished_at: object) -> int | None:
+    """Whole seconds from one stored stamp to another, or None if either is unreadable.
+
+    Both values are read off the record and nothing else. A stamp that is not a
+    string, does not parse, or carries no offset is unreadable, and so is a
+    finish before its start: a negative span is not a duration an operator can
+    act on, so it is omitted rather than printed.
+    """
+    start, end = _instant(started_at), _instant(finished_at)
+    if start is None or end is None:
+        return None
+    seconds = int((end - start).total_seconds())
+    return seconds if seconds >= 0 else None
+
+
+def _instant(stored: object) -> datetime | None:
+    """A stored timestamp as a zone-aware instant, or None if it cannot be read.
+
+    The factory writes `YYYY-MM-DDTHH:MM:SSZ`, and the `Z` is spelled `+00:00`
+    before parsing so the offset is explicit. Naive stamps are refused, because
+    a naive value cannot be subtracted from an aware one, and a raise here would
+    be a page that never arrives.
+    """
+    if not isinstance(stored, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(stored.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def _format_elapsed(seconds: int) -> str:
+    """`7s`, `3m 07s`, or `1h 05m 00s` — the form an operator reads off a page at a glance."""
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m {secs:02d}s"
+    if minutes:
+        return f"{minutes}m {secs:02d}s"
+    return f"{secs}s"
 
 
 def _remediation_blocks(feedback: str) -> list[str]:

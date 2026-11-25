@@ -296,6 +296,10 @@ class ExecutionOutcome:
     the timeout case; `timed_out` says so explicitly rather than leaving the
     mapping to infer it, because a gate killed by an unrelated signal reports a
     negative code and is an ordinary failure, not a deadline.
+
+    `never_started` says the same for a boundary that refused before forking
+    (142 FR-001), for the same reason: a command that ran can exit 127 too, so
+    the refusal is a field of its own and never an inference from the code.
     """
 
     exit_code: int | None
@@ -303,6 +307,8 @@ class ExecutionOutcome:
     duration_s: float
     timed_out: bool
     scratch_diagnostic: str = ""
+    #: True exactly when the command never started. The default means it started.
+    never_started: bool = False
 
 
 class GateExecutor(Protocol):
@@ -684,7 +690,7 @@ class BwrapGateExecutor:
     def run(self, invocation: GateInvocation) -> ExecutionOutcome:
         started = time.monotonic()
         if not BWRAP_BACKEND_BINARY.is_file():
-            return ExecutionOutcome(127, f"sandbox backend 'bwrap' not available: {BWRAP_BACKEND_BINARY} missing on this host", 0.0, False)
+            return ExecutionOutcome(127, f"sandbox backend 'bwrap' not available: {BWRAP_BACKEND_BINARY} missing on this host", 0.0, False, never_started=True)
         lease = process = drain = None
         buffer = _TailBuffer()
         timed_out = False
@@ -738,8 +744,12 @@ class BwrapGateExecutor:
         if process is None or lease.status.startswith('retained'):
             if report:
                 output += ('\n' if output else '') + report
+        # `process is None` is exactly "the fork never happened": the three
+        # pre-fork arms of the `except` above. A lease retained after a fork is a
+        # command that ran, and it keeps its field False.
         return ExecutionOutcome(exit_code, output, time.monotonic() - started,
-                                timed_out, scratch_diagnostic=report)
+                                timed_out, scratch_diagnostic=report,
+                                never_started=process is None)
 
     @staticmethod
     def _group_dead(pgid: int) -> bool:
@@ -2025,6 +2035,11 @@ def _to_result(
     """
     if outcome.timed_out:
         status, exit_code = GateStatus.TIMEOUT, None
+    elif outcome.never_started:
+        # 142 FR-002: the boundary refused before the command ran. Its own exit
+        # code is kept as it was reported, and the status is read from the field,
+        # never from the 127 both a refusal and a failing command can carry.
+        status, exit_code = GateStatus.NEVER_STARTED, outcome.exit_code
     elif outcome.exit_code != 0:
         status, exit_code = GateStatus.FAIL, outcome.exit_code
     elif snapshot_error:
