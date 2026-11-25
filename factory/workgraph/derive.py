@@ -53,8 +53,14 @@ from factory.verify.criteria import (
     section_end,
 )
 from factory.verify.models import RequirementKind
-from factory.workgraph.contention import apply_contention_edges, named_files
+from factory.workgraph.contention import (
+    ContentionRefusal,
+    apply_contention_edges,
+    infer_contention_edges,
+    named_files,
+)
 from factory.workgraph.models import (
+    InferredEdge,
     WorkGraph,
     WorkGraphDeclaration,
     WorkNode,
@@ -153,6 +159,7 @@ def derive_workgraph(
     specs_root: str,
     target_repo: str,
     tasks_text: str | None = None,
+    slice_contention: str = "order",
 ) -> WorkGraph:
     """Compile one epic spec into the graph the interpreter runs (FR-011, R7).
 
@@ -164,7 +171,8 @@ def derive_workgraph(
     `tasks_text` is the second authored document, **optional in the signature and
     load-bearing when present** (069-US2). Consumed artifacts are checked against
     their parents' slices before contention (272 / D-086). Two stories whose task slices
-    name a common file are ordered before either dispatches (FR-007). Without it
+    name a common file are ordered before either dispatches under `order`
+    (FR-007); `advise` leaves the declared edges intact (272 / D-086). Without it
     the graph is exactly what the spec declares: purity is unchanged — text in,
     graph out, no file opened either way — and a caller that has not read
     `tasks.md` gets the graph it always got, not an inference drawn from a
@@ -172,6 +180,8 @@ def derive_workgraph(
 
     Raises `DerivationError` carrying every rejection; nothing is emitted.
     """
+    if slice_contention not in ("order", "advise"):
+        raise ValueError("slice_contention must be 'order' or 'advise'")
     stories = _spec_stories(spec_text)
     declarations = _declarations(spec_text)
     _cross_validate(declarations, stories)
@@ -189,7 +199,22 @@ def derive_workgraph(
     if tasks_text is None:
         return graph
     _check_consumed_slices(graph, tasks_text)
+    if slice_contention == "advise":
+        return graph
     return _with_contention_edges(graph, declarations, tasks_text)
+
+
+def contention_advice(
+    spec_text: str, graph: WorkGraph, tasks_text: str
+) -> tuple[list[InferredEdge], list[ContentionRefusal]]:
+    """Report 069's inference, including waivers, without applying its edges."""
+    waived = {
+        declaration.story_id.lower(): [
+            other.lower() for other in declaration.concurrent_with
+        ]
+        for declaration in _declarations(spec_text).values()
+    }
+    return infer_contention_edges(graph, tasks_text=tasks_text, waived=waived)
 
 
 def _check_consumed_slices(graph: WorkGraph, tasks_text: str) -> None:

@@ -67,10 +67,15 @@ code, tests, spec, plan, tasks, or skill changes or after a failure.
 ## Derive ownership from the actual task text
 
 Use actual task text, not a paraphrase, when classifying writes. Inspect the
-actual derived graph, including inferred edges. For a shared write, use the
-existing merge edge or declare the matching ownership; do not remove a path
-from tasks to hide contention. For append-only decision logs, name one
-integration writer, preserve landed entries byte-for-byte, and compare candidate
+actual derived graph. Inferred edges exist only where the target declares
+`slice_contention: order`. Under the default, advice, order a shared write with a
+declared `depends_on_merged`, or declare the matching ownership; do not remove a
+path from tasks to hide contention.
+
+Do not add an edge for caution. Two stories that only share a file stay
+parallel; order them only when one consumes what the other lands.
+
+For append-only decision logs, name one integration writer, preserve landed entries byte-for-byte, and compare candidate
 epics in the release DAG: an intra-epic graph says nothing about another epic's
 writers. Cross-spec concurrency is advisory only.
 

@@ -208,6 +208,8 @@ class Landing:
     enqueue_unconfirmed: bool = False
     #: An unexplained lost arm gets one automatic enqueue resend per landing.
     rearmed_once: bool = False
+    #: 272-US4: the last requeue was a free rebase.
+    requeued_free: bool = False
 
 
 @dataclass(frozen=True)

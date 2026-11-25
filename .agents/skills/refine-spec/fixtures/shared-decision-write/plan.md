@@ -27,7 +27,7 @@ stories:
         other_spec: 001-refinement
         other_story: US2
         disposition: merge_order
-        reason: the derived edge lands US1 before US2
+        reason: the declared merge-edge lands US1 before US2
     open_questions: []
   US2:
     tests:

@@ -1530,7 +1530,9 @@ def test_a_node_is_picked_in_one_place_and_an_agent_started_in_one_place() -> No
         return {owner_name(owner, node) for node in calls_to(tree, name)}
 
     assert callers("_ready_set") == {"run"}
-    assert callers("_run_node") == {"run"}
+    # 272 US4 (T033): _rerun runs the node on the slot it already holds,
+    # so no second scheduler exists.
+    assert callers("_run_node") == {"run", "_rerun"}
     assert callers("run_agent_attempt") == set(), (
         "the activity is referenced, never called, inside workflow code"
     )

@@ -469,7 +469,7 @@ def test_the_moved_bodies_keep_their_refusal_strings(
     spec_noun._check_frontmatter(spec_dir, "001-trio", findings)
     assert [f.message for f in findings] == [
         "001-trio: [unknown_key] frontmatter carries unknown key(s) 'bogus'; "
-        "the grammar is 'state', 'depends_on_landed', 'fixes'"
+        "the grammar is 'state', 'depends_on_landed', 'fixes', 'slice_contention'"
     ]
 
     spec_dir_ok = specs_root / "002-ok"

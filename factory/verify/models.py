@@ -503,6 +503,7 @@ class FactoryConfig:
     #: today's behaviour exactly: collect nothing, and change no gate verdict.
     artifacts: tuple[ArtifactDeclaration, ...] = ()
     packet_policy: PacketPolicy = field(default_factory=PacketPolicy)
+    slice_contention: str = "advise"
 
 
 @dataclass(frozen=True)

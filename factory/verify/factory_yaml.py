@@ -161,6 +161,7 @@ _V2_TOP_LEVEL_KEYS = _TOP_LEVEL_KEYS + (
     "account_execution",
     "readiness",
     "supervision",
+    "slice_contention",
 )
 
 _READINESS_KEYS = ("required_tools", "static_cache_ttl_s")
@@ -288,6 +289,7 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
         account_execution=account_execution,
         readiness=readiness,
         supervision=supervision,
+        slice_contention=_read_slice_contention(document, source),
     )
 
 
@@ -721,6 +723,21 @@ def _read_standards(document: Mapping[Any, Any], source: str) -> str | None:
     # where a missing file fails the dispatch loudly (research R11). Normalising
     # it here would be a filesystem opinion in a pure parser.
     return standards
+
+
+def _read_slice_contention(document: Mapping[Any, Any], source: str) -> str:
+    """Shared slices advise unless the v2 declaration asks for ordering."""
+    if "slice_contention" not in document:
+        return "advise"
+    value = document["slice_contention"]
+    if value not in ("order", "advise"):
+        raise FactoryConfigError(
+            "slice_contention",
+            f"declares `slice_contention: {value!r}`; when declared it must be "
+            "`order` or `advise`",
+            source=source,
+        )
+    return value
 
 
 def _read_landing_branch(document: Mapping[Any, Any], source: str) -> str:

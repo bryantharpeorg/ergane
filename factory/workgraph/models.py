@@ -500,6 +500,18 @@ class NodeRecord:
     #: without this the only way back onto the queue would be to run an agent,
     #: which is the charge the story removes. `None` until the ladder PASSes.
     last_result: VerificationResult | None = None
+    #: 272-US4: one collision may start the ladder afresh.
+    reruns: int = 0
+    #: 272-US4: current ladder's first attempt in the lifetime history.
+    ladder_history_start: int = 0
+    #: 272-US4: current ladder's first escalation in the lifetime history.
+    ladder_escalations_start: int = 0
+    #: 272-US4: free rebases inherited by the next landing.
+    carried_free_rebases: int = 0
+    #: 272-US4: compiled pass-edges, retained for the status query.
+    depends_on: tuple[str, ...] = ()
+    #: 272-US4: compiled merge-edges, retained for the status query.
+    depends_on_merged: tuple[str, ...] = ()
 
 
 # The adapter seam's payloads (FR-005) ----------------------------------------

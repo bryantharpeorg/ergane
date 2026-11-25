@@ -85,6 +85,7 @@ from tests.test_interpreter import (
     passing,
     run_epic,
     states,
+    without_collision_rerun,
 )
 
 #: The head the harness's `prepare_worktree` pins every node to — the base every
@@ -306,6 +307,7 @@ async def test_a_failing_check_on_an_unmoved_base_is_still_charged(
     assert len(script.key_requests) == 2
 
 
+@pytest.mark.usefixtures("without_collision_rerun")
 async def test_a_conflicted_rebase_is_still_the_debuggers_cycle(
     env: WorkflowEnvironment,
 ) -> None:
@@ -317,6 +319,7 @@ async def test_a_conflicted_rebase_is_still_the_debuggers_cycle(
     debugger cycle it spends is the shipped budget of exactly one. Without this
     control, a diff could route every CONFLICT to the free path and never charge
     the debugger at all, and the attempt-count control above would not notice.
+    This pins the route histories recorded without collision-rerun-v1 take, which FR-017 keeps.
     """
     script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client)
     script.script_landing("us1", moved_base_conflict(), merged_snapshot())

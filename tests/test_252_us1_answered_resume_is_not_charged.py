@@ -25,7 +25,7 @@ from tests.test_239_recorded_persona_snapshot import RecordedWorld, registry_fil
 from tests.test_interpreter import (
     ANSWER_HEADING, ANSWER_TEXT, EPIC_ID, QUESTION_BODY,
     conflict_snapshot, env, failing, make_graph, make_node, merged_snapshot,
-    passing, run_epic,
+    passing, run_epic, without_collision_rerun,
 )
 
 def test_answered_question_is_admitted_after_all_charged_slots(bounded, factory_root):
@@ -264,9 +264,11 @@ async def test_expired_question_keeps_every_launch_charged(env, subscription_reg
     assert len(status.nodes["us1"].history) == 2  # Expiry still spends a FAIL.
 
 
+@pytest.mark.usefixtures("without_collision_rerun")
 async def test_plain_launch_retry_and_conflict_recovery_name_no_question(
     env, subscription_registry,
 ):
+    """FR-017 keeps this debugger route for histories without collision-rerun-v1."""
     world = AnswerWorld({"us1": [passing(), passing(), passing()]},
                         client=env.client, fail_at=1)
     world.script_landing("us1", conflict_snapshot(), merged_snapshot())

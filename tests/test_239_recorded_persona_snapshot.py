@@ -20,6 +20,7 @@ from factory.workgraph.workflow import EpicWorkflow
 from tests.test_interpreter import (
     ScriptedWorld, env, one_node, run_epic, scored, judge_pass, judge_retry,
     passing, start_epic, wait_for, make_graph, make_node, conflict_snapshot, merged_snapshot,
+    without_collision_rerun,
 )
 from tests.test_ergane_build_status_refusal import _invoke
 import factory.cli.nouns as nouns
@@ -464,7 +465,9 @@ async def test_supported_status_reads_the_owned_closed_runs_genuine_result(
         assert result['nodes']['us1']['base_ref'] == terminal.nodes['us1'].base_ref
 
 
+@pytest.mark.usefixtures("without_collision_rerun")
 async def test_recorded_landing_recovery_selects_its_own_limits_and_replays(env, tmp_path, monkeypatch):
+    """FR-017 keeps this debugger route for histories without collision-rerun-v1."""
     path, entries = registry_file(tmp_path, monkeypatch)
     world = RecordedWorld({'us1': [passing(), passing()]}, client=env.client)
     world.script_landing('us1', conflict_snapshot(), merged_snapshot())

@@ -1991,6 +1991,17 @@ def _node_of_worktree(path: str) -> str:
 
 
 @pytest.fixture
+def without_collision_rerun(monkeypatch: pytest.MonkeyPatch) -> None:
+    """272-US4: retain the route recorded before this one patch marker."""
+    original = workflow_module.workflow.patched
+    monkeypatch.setattr(
+        workflow_module.workflow,
+        "patched",
+        lambda name: False if name == "collision-rerun-v1" else original(name),
+    )
+
+
+@pytest.fixture
 async def env() -> AsyncIterator[WorkflowEnvironment]:
     """Temporal with a clock the test owns — an hour of silence costs nothing."""
     environment = await WorkflowEnvironment.start_time_skipping()
@@ -4970,6 +4981,7 @@ async def test_checks_failed_syncs_reenqueues_and_increments_recovery(
     assert "c0ffee" not in landing_section
 
 
+@pytest.mark.usefixtures("without_collision_rerun")
 async def test_conflict_routes_one_bounded_cycle_to_the_debugger_persona(
     env: WorkflowEnvironment,
 ) -> None:
@@ -4978,6 +4990,7 @@ async def test_conflict_routes_one_bounded_cycle_to_the_debugger_persona(
     The `debugger` persona runs the recovery attempt (its alias carries the
     persona, D-026), the prompt names the conflicted files, and on pass the
     branch re-enqueues. `recovery_cycles` is bounded by the config default of 1.
+    This pins the route histories recorded without collision-rerun-v1 take, which FR-017 keeps.
     """
     script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client)
     pr_number = script.script_landing("us1", conflict_snapshot(), merged_snapshot())
@@ -5135,10 +5148,14 @@ async def test_checks_failed_recovery_prompt_carries_failing_check_evidence(
     assert checks_failed_outcome.failing_checks == ("lint",)
 
 
+@pytest.mark.usefixtures("without_collision_rerun")
 async def test_conflict_recovery_runs_no_evidence_fetch_and_prompt_is_unchanged(
     env: WorkflowEnvironment,
 ) -> None:
-    """US2-S5: CONFLICT recovery is unchanged — debugger persona, no fetch."""
+    """US2-S5: CONFLICT recovery is unchanged — debugger persona, no fetch.
+
+    This pins the route histories recorded without collision-rerun-v1 take, which FR-017 keeps.
+    """
     script = ScriptedWorld({"us1": [passing(), passing()]}, client=env.client)
     pr_number = script.script_landing("us1", conflict_snapshot(), merged_snapshot())
     script.script_sync("us1", clean=False, base_ref="c0ffee",

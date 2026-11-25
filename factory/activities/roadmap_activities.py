@@ -57,7 +57,7 @@ from factory.mergequeue.models import TargetRepoProfile
 from factory.roadmap.models import LandedKind, LandedStatus
 from factory.supervision.worker_readiness import freeze_builder_requirements
 from factory.usage.litellm_client import LiteLLMClient
-from factory.workgraph.derive import DerivationError
+from factory.workgraph.derive import DerivationError, Rejection, contention_advice
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.preflight import (
     PreflightFinding,
@@ -407,6 +407,7 @@ def _derive_from_git(request: DeriveInput) -> WorkGraph:
     from pathlib import Path
 
     from factory.workgraph.delta import derive_delta
+    from factory.workgraph.contention import contention_messages, declared_contention
     from factory.workgraph.landed import landed_facts
 
     facts = landed_facts(
@@ -423,6 +424,8 @@ def _derive_from_git(request: DeriveInput) -> WorkGraph:
         }
         for story_key, fact in facts.items()
     }
+    contention = declared_contention(request.target_repo, spec_text=request.spec_text)
+    tasks_text = _tasks_text(request.specs_root, request.epic_id)
     delta = derive_delta(
         request.spec_text,
         baseline=baseline,
@@ -435,8 +438,20 @@ def _derive_from_git(request: DeriveInput) -> WorkGraph:
         # is where siblings actually race — an inference wired only into the
         # operator's `spec derive` would never reach the fan-out it exists to
         # order. The activity reads them; the workflow cannot.
-        tasks_text=_tasks_text(request.specs_root, request.epic_id),
+        tasks_text=tasks_text,
+        slice_contention=contention.mode or "advise",
     )
+    if contention.mode is None and tasks_text is not None:
+        messages = contention_messages(
+            delta.graph,
+            *contention_advice(request.spec_text, delta.graph, tasks_text),
+            contention,
+        )
+        if messages:
+            raise DerivationError([
+                Rejection(rule="slice_contention", story=pair[1], problem=message)
+                for pair, message in messages
+            ])
     return delta.graph
 
 
