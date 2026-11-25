@@ -192,3 +192,83 @@ live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_I
 ```
 
 No factory CLI was run. The native factory output/hygiene measurement is left to the factory under D-081; the raw git diff is only an estimate. No dependency or manifest change is needed.
+
+The first declared gate found three failures in the unchanged interpreter-subclass suite. It was cancelled through the driver's SIGINT handler after diagnosing the new reader's failure on nested node mappings; it is not a complete passing run. Selected raw output:
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+  File "/home/tharpeboxadmin/code/ergane/.factory/worktrees/272-a-work-graph-fans-out-unless-an-edge-carries-something/us5/.cache/parallel-22e932dbab234bcb92ce183b657f91c4/worker-1/checkout/factory/workgraph/workflow.py", line 2730, in _run_node
+    frozen_files=frozen_contract_files(request.graph, node.id),
+                 ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/tharpeboxadmin/code/ergane/.factory/worktrees/272-a-work-graph-fans-out-unless-an-edge-carries-something/us5/.cache/parallel-22e932dbab234bcb92ce183b657f91c4/worker-1/checkout/factory/workgraph/contract.py", line 14, in frozen_contract_files
+    nodes = {node.id: node for node in graph.nodes}
+             ^^^^^^^
+AttributeError: 'dict' object has no attribute 'id'
+FAILED tests/test_interpreter_us1.py::test_unhandled_exception_leaves_other_nodes_untouched
+FAILED tests/test_interpreter_us1.py::test_unhandled_exception_during_pause_drains_cleanly
+FAILED tests/test_interpreter_us1.py::test_no_op_when_no_unhandled_exceptions
+3 failed, 2701 passed, 2 skipped, 15 warnings in 847.59s (0:14:07)
+```
+
+A regression test for that payload shape, before the compatibility fix:
+
+```text
+$ uv run pytest -o addopts= -q tests/test_272_us5_contract_files_are_frozen.py -k payload_mappings --tb=short
+FF                                                                       [100%]
+=================================== FAILURES ===================================
+___ test_nodes_reconstructed_as_payload_mappings_keep_the_same_freeze[False] ___
+tests/test_272_us5_contract_files_are_frozen.py:114: in test_nodes_reconstructed_as_payload_mappings_keep_the_same_freeze
+    assert frozen_contract_files(restored, node.id) == frozen_contract_files(graph, node.id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+factory/workgraph/contract.py:14: in frozen_contract_files
+    nodes = {node.id: node for node in graph.nodes}
+             ^^^^^^^
+E   AttributeError: 'dict' object has no attribute 'id'
+___ test_nodes_reconstructed_as_payload_mappings_keep_the_same_freeze[True] ____
+tests/test_272_us5_contract_files_are_frozen.py:114: in test_nodes_reconstructed_as_payload_mappings_keep_the_same_freeze
+    assert frozen_contract_files(restored, node.id) == frozen_contract_files(graph, node.id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+factory/workgraph/contract.py:14: in frozen_contract_files
+    nodes = {node.id: node for node in graph.nodes}
+             ^^^^^^^
+E   AttributeError: 'dict' object has no attribute 'id'
+================================== live tiers ==================================
+live_capacity   did not run — runs when a server answers at TEMPORAL_ADDRESS/TEMPORAL_NAMESPACE
+live_epic       did not run — runs when Tier 1 env is set
+live_merge      did not run — runs when FACTORY_SAMPLE_REPO is set and gh is authenticated
+live_onramp     did not run — runs when every prerequisite in docs/onramp-exercise.md is present
+live_proxy      did not run — runs when LITELLM_PROXY_URL and LITELLM_MASTER_KEY are set
+live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set
+=========================== short test summary info ============================
+FAILED tests/test_272_us5_contract_files_are_frozen.py::test_nodes_reconstructed_as_payload_mappings_keep_the_same_freeze[False]
+FAILED tests/test_272_us5_contract_files_are_frozen.py::test_nodes_reconstructed_as_payload_mappings_keep_the_same_freeze[True]
+2 failed, 25 deselected in 0.12s
+```
+
+The reader now reconstructs nested mappings with WorkNode's existing defaults. The old interpreter tests are unchanged. Focused confirmation:
+
+```text
+$ uv run pytest -o addopts= -q tests/test_272_us5_contract_files_are_frozen.py tests/test_interpreter_us1.py --tb=short
+................................                                         [100%]
+=============================== warnings summary ===============================
+tests/test_272_us5_contract_files_are_frozen.py::test_activity_passes_frozen_files_to_both_output_readers
+  /home/tharpeboxadmin/code/ergane/.factory/worktrees/272-a-work-graph-fans-out-unless-an-edge-carries-something/us5/factory/verify/diffcheck.py:334: DeprecationWarning: ERGANE_ROOT and FACTORY_ROOT are both set; ERGANE_ROOT wins ('/tmp/pytest-ergane-a0urupnd/test_activity_passes_frozen_fi0/operator/runtime' vs '/tmp/pytest-ergane-a0urupnd/session-factory-root')
+    override = resolve_env_path(ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, default="")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================== live tiers ==================================
+live_capacity   did not run — runs when a server answers at TEMPORAL_ADDRESS/TEMPORAL_NAMESPACE
+live_epic       did not run — runs when Tier 1 env is set
+live_merge      did not run — runs when FACTORY_SAMPLE_REPO is set and gh is authenticated
+live_onramp     did not run — runs when every prerequisite in docs/onramp-exercise.md is present
+live_proxy      did not run — runs when LITELLM_PROXY_URL and LITELLM_MASTER_KEY are set
+live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set
+32 passed, 1 warning in 2.72s
+```
+
+Final development rerun after the mapping compatibility fix, selected output:
+
+```text
+$ uv run pytest -q tests/test_272_us5_contract_files_are_frozen.py tests/test_diffcheck.py tests/test_prompt_assembly.py tests/test_operator_question.py tests/test_interpreter.py tests/test_temporal_payload_shape.py tests/test_258_us1_ejection_is_noticed.py tests/test_workgraph_sweep.py tests/test_final_sweep.py
+================= 1404 passed, 2 warnings in 102.49s (0:01:42) =================
+```

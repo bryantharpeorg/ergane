@@ -99,6 +99,21 @@ def test_graphs_without_a_contract_freeze_nothing(opted_in):
     assert all(frozen_contract_files(graph, n.id) == {} for n in graph.nodes)
 
 
+@pytest.mark.parametrize("contract", [False, True])
+def test_nodes_reconstructed_as_payload_mappings_keep_the_same_freeze(contract):
+    from factory.workgraph.contract import frozen_contract_files
+    from factory.workgraph.models import WorkGraph
+
+    graph = contract_graph()
+    if not contract:
+        graph = replace(graph, nodes=[replace(n, kind=None) for n in graph.nodes])
+    # The existing interpreter subclasses reconstruct WorkGraph this way. Its
+    # nested nodes remain dicts, as on an untyped workflow entry point.
+    restored = WorkGraph(**asdict(graph))
+    for node in graph.nodes:
+        assert frozen_contract_files(restored, node.id) == frozen_contract_files(graph, node.id)
+
+
 @pytest.fixture
 def scratch_tree(tmp_path):
     repo = build_target_repo(tmp_path / "repo")
