@@ -243,7 +243,6 @@ with workflow.unsafe.imports_passed_through():
     from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
     from factory.verify.ladder import (
         DEBUGGER_PERSONA,
-        PROMOTION_PERSONA,
         ExhaustedBound,
         boundary_bound_spent,
         exhausted_bound,
@@ -252,6 +251,7 @@ with workflow.unsafe.imports_passed_through():
         next_action,
         offered_choices,
         pre_agent_bound_spent,
+        rung_personas,
         uncharged_reason_for,
     )
     from factory.versioning import workflow_versioning_behavior
@@ -2064,18 +2064,8 @@ class EpicWorkflow:
 
     @staticmethod
     def _rung_personas(config: VerificationConfig) -> list[str]:
-        """Every persona a rung may select that no node need declare.
-
-        `PROMOTION_PERSONA` is deliberately not among them: it is the
-        `"__promotion__"` sentinel `_promotion_cycles_spent` counts against when
-        no persona is configured, and resolving it would look up a registry entry
-        that must never exist (trap 6).
-        """
-        names = [DEBUGGER_PERSONA]
-        promotion = config.promotion_persona
-        if promotion and promotion != PROMOTION_PERSONA:
-            names.append(promotion)
-        return names
+        """Every persona a rung may select that no node need declare."""
+        return rung_personas(config)
 
     @staticmethod
     def _agent_of(registry: dict[str, Persona], persona_name: str) -> str:

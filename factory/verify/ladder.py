@@ -92,6 +92,25 @@ DEBUGGER_PERSONA = "debugger"
 #: has been configured.  It must not collide with any real registry name.
 PROMOTION_PERSONA = "__promotion__"
 
+
+def rung_personas(config: VerificationConfig | None) -> list[str]:
+    """Every persona a rung may select that no node need declare.
+
+    `PROMOTION_PERSONA` is deliberately not among them: it is the
+    `"__promotion__"` sentinel `_promotion_cycles_spent` counts against when
+    no persona is configured, and resolving it would look up a registry entry
+    that must never exist (trap 6).
+
+    The epic's persona snapshot and builder readiness both read this list, so
+    the rungs the workflow may climb and the runners dispatch allows for them
+    cannot drift apart.
+    """
+    names = [DEBUGGER_PERSONA]
+    promotion = config.promotion_persona if config is not None else None
+    if promotion and promotion != PROMOTION_PERSONA:
+        names.append(promotion)
+    return names
+
 #: Every choice that ends the node, in the order the buttons render — and so
 #: every choice executable on any node at any moment, because ending spends no
 #: budget (079-US1, FR-003). `KILL_EPIC` is last for 068-US2's reason: it is the

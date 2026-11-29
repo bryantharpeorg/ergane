@@ -102,6 +102,7 @@ from factory.config import (
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.workgraph.shape import shape_of_nodes, shape_sentence
 from factory.verify.factory_yaml import FactoryConfigError, load_loop_config, load_packet_policy
+from factory.verify.ladder import rung_personas
 from factory.notify.service import (
     DEFAULT_TEMPORAL_ADDRESS,
     DEFAULT_TEMPORAL_NAMESPACE,
@@ -1078,6 +1079,7 @@ async def _start_epic(
         graph,
         diff_refusal_bytes=diff_refusal_bytes,
         registry=with_target_personas(_preflight_registry(), graph.target_repo),
+        rung_personas=rung_personas(config),
     )
     if landing_config is None:
         # A caller that named no dials, not an operator who lowered one to
