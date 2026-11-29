@@ -34,6 +34,7 @@ from factory.supervision.readiness_receipt import (
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.config import load_personas, with_target_personas
 from factory.verify.factory_yaml import resolve_manifest_path
+from factory.verify.ladder import DEBUGGER_PERSONA
 from factory.workgraph.models import WorkGraph
 
 
@@ -126,12 +127,19 @@ def freeze_builder_requirements(
     *,
     diff_refusal_bytes: int = DIFF_REFUSAL_THRESHOLD,
     registry: Mapping[str, Any] | None = None,
+    rung_personas: Iterable[str] = (DEBUGGER_PERSONA,),
 ) -> dict[str, Any]:
     """Freeze the target's policy and executable requirements at dispatch.
 
     This is the common construction for direct and roadmap dispatch. It reads
     the target's actual committed declaration, not a CLI default or a path
     inferred from the process working directory.
+
+    `rung_personas` names the personas a ladder rung may run a node as
+    (`factory.verify.ladder.rung_personas`). Their runners are frozen beside
+    each node's own, because a debugger or promotion attempt runs under its
+    rung's persona: a Haiku node's debugger is Sol on Codex, and comparing that
+    attempt with the node's own runner refused every one of them.
     """
     target = Path(graph.target_repo)
     manifest = _manifest_path(target)
@@ -172,6 +180,9 @@ def freeze_builder_requirements(
         if isinstance(tool, str)
     )
     required_tools = sorted({*declared_tools, *runners.values()})
+    rung_runners = sorted(
+        {registry[name].agent for name in rung_personas if name in registry}
+    )
     return {
         "schema_version": BUILDER_REQUIREMENTS_VERSION,
         "policy_version": f"builder-readiness-v{BUILDER_REQUIREMENTS_VERSION}",
@@ -180,6 +191,7 @@ def freeze_builder_requirements(
         "standards": str(declared_standards or ""),
         "required_tools": required_tools,
         "runners": runners,
+        "rung_runners": rung_runners,
         "diff_bound": int(diff_refusal_bytes),
     }
 
@@ -315,7 +327,12 @@ def _check_builder(
 
     runners = requirements.get("runners", {})
     selected = runners.get(getattr(context, "node_id", ""))
-    if selected is not None and selected != getattr(context, "agent", ""):
+    # A rung's attempt runs under the rung's persona, so its runner is one the
+    # dispatch allowed too. Requirements frozen before the field have none,
+    # and keep the node-only comparison they were frozen under.
+    rung_runners = requirements.get("rung_runners", ())
+    agent = getattr(context, "agent", "")
+    if selected is not None and agent != selected and agent not in rung_runners:
         checks.append(
             _check("runner", "mismatch", "selected runner changed after dispatch", observation_time)
         )

@@ -70,6 +70,7 @@ from factory.workgraph.workflow import JUDGE_PERSONA
 from factory.workgraph.worktree import landing_branch
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
 from factory.verify.factory_yaml import load_loop_config, load_packet_policy
+from factory.verify.ladder import rung_personas
 from factory.verify.models import PacketPolicy, VerificationConfig
 
 from factory.activities.merge_activities import (
@@ -956,6 +957,7 @@ async def read_loop_config(request: ReadLoopConfigInput) -> ReadLoopConfigResult
                 request.graph,
                 diff_refusal_bytes=diff_refusal_bytes,
                 registry=with_target_personas(load_personas(), request.graph.target_repo),
+                rung_personas=rung_personas(config),
             )
             if request.graph is not None
             else None
