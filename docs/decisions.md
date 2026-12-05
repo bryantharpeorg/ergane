@@ -2492,3 +2492,77 @@ not a collision, and since 069 a collision that does happen costs a free
 rebase, not an attempt. What 069's free path could not settle went to a
 charged debugger cycle, which reconciles two trees. A fresh attempt on the
 new head starts from the code that landed instead.
+
+## D-087 · A story may name more than one builder, and a target may limit each persona's concurrency (decided)
+
+**Date**: 2026-12-05
+
+**Decision**: Three changes to who builds a story, made at dispatch rather
+than at derivation.
+
+- **A Work Graph entry may declare `personas:`**, a list of two or more
+  persona names in order of preference, instead of `persona:`. It compiles
+  to `WorkNode.personas`, and `WorkNode.persona` stays the first entry, so
+  every reader that does not choose still sees one persona. Every
+  candidate is held to the rules a single `persona:` is held to:
+  validation, the dispatch preflight's key aliases, and builder readiness's
+  frozen runners.
+- **A target's manifest may declare `persona_concurrency:`**, a mapping
+  from persona name to a positive integer. Within one epic, no more nodes
+  routed to that persona are in flight at once than its number. The number
+  is per epic, the way `max_concurrent_nodes` is. A host-wide limit, shared
+  across epics the way the Codex owner lease is, is deferred.
+- **At dispatch, a node that names more than one builder takes the first
+  one with a free slot**, and keeps it for the rest of its life in that
+  epic. Ladder retries, judge retries, a recovery's clean re-sync and
+  D-086's collision rerun all run as the chosen persona. The promotion and
+  debugger rungs override it exactly as they override `persona:` today. A
+  new choice happens only in a new epic.
+
+Unchanged:
+- `max_concurrent_nodes`, `max_concurrent_subscription_nodes` and the
+  Codex owner lease;
+- the ladder, its rungs and its bounds;
+- the judge and its inputs (D-037);
+- every graph that declares `persona:` or neither key, and every epic
+  whose target declares no `persona_concurrency`.
+
+Spec 273 makes the code change.
+
+**Why**: On 2026-12-05 the plate-solver seat asked, on Bryan's behalf, for a
+choice of builder at dispatch with a limit per builder. Plate-solver splits
+its stories between Sol (Codex on the subscription, one lease) and
+`ergo-implementer` (claude-code over the gateway), and the owner wants:
+- the hardest stories on Sol;
+- Ergo kept busy;
+- at most two Ergo builds at once.
+
+Today a story's persona is fixed by its Work Graph entry. The seat could
+only shape the split so that no wave made more than two Ergo stories ready,
+and that left one builder idle whenever a story waited for the other.
+
+The Operator answered with a view:
+- the choice point already exists, because every attempt is routed by
+  persona name through the epic's snapshot;
+- the scheduler already skips a node whose class is full;
+- a limit kept inside the epic is deterministic and cheap.
+
+Bryan ruled on the two open questions that day. On scope: "Per epic is fine
+for now for the cap." On retries: "Yes, sticky".
+
+A per-epic limit holds a persona to its number across the host only while
+one epic runs at a time. Plate-solver's roadmap allows four, so the seat
+keeps `max_concurrent_epics` at 1 while the limit matters, or shapes its
+splits. A host-wide pool would generalize the Codex owner lease from one
+credential to named pools: an activity that admits the first free
+candidate, with expiry, release on kill and reaping. That is the larger,
+riskier change, and it waits for a need.
+
+The choice is sticky because a retry means the same builder with new
+evidence. A retry that switched builders would be a promotion nobody
+configured, and it would blur each persona's first-try rate. A target that
+wants "Ergo fails, then Sol" configures `promotion_persona`.
+
+The manifest key is `persona_concurrency`, not a word for a cap, because
+`tests/test_final_sweep.py` keeps enforcement vocabulary out of code under
+`factory/` (D-021).
