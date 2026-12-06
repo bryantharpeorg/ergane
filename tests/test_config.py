@@ -499,7 +499,7 @@ class _AntigravityStandIn:
         return await asyncio.create_subprocess_exec(
             sys.executable,
             "-c",
-            "import sys; sys.stdin.buffer.read()",
+            "import os, sys; f = open(os.path.join(os.environ['ATTEMPT_ARCHIVE'], 'antigravity-events.jsonl'), 'w'); sys.stdin.buffer.read(); f.write('{\"type\":\"result\",\"result\":{\"status\":\"SUCCESS\"}}\\n'); f.close()",
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,

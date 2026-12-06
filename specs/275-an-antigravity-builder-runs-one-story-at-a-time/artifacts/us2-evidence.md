@@ -78,4 +78,79 @@ E       AssertionError: assert <Termination....'agent_error'> == <Termination...
 They pass on this story's base. Their stand-in child drains stdin, prints no
 events and exits 0. US2 FR-008 and acceptance scenario 5 say such an attempt
 is not `COMPLETED`, so this story's change to the adapter is what fails them.
-`tests/test_config.py` is not in this story's `writes` and was not edited.
+`tests/test_config.py` is not in this story's `writes`. The gate above was
+run before the edit the next section records; it is not rerun here.
+
+## The ruling on `tests/test_config.py` (attempt 2)
+
+This file is in the diff because of an operator ruling. The fork was put to
+the operator on attempt 1, and the operator's answer, on Bryan's word
+("Yes agree with builders proposal", 2026-12-06), was:
+
+- Option 1 is approved. `tests/test_config.py` may be edited for this one
+  change and is treated as declared for it, because the compiled graph cannot
+  change mid-epic.
+- In the two US1 tests, `test_antigravity_child_environment_is_the_home_and_passthrough_only`
+  and `test_antigravity_seeded_home_holds_the_git_identity_and_no_credential`,
+  the stand-in child is to print one `SUCCESS` result before it exits 0.
+- Both tests' assertions, names and every other line of the file stay as they
+  are. FR-008 and its scenario stand: an exit-0 attempt with no `result` is
+  not `COMPLETED`.
+
+**The edit is one line, in `_AntigravityStandIn.launch`,** the backend both
+tests share. The command given to the child changed from draining stdin to
+this, and nothing else in the file changed:
+
+```
+-import sys; sys.stdin.buffer.read()
++import os, sys; f = open(os.path.join(os.environ['ATTEMPT_ARCHIVE'], 'antigravity-events.jsonl'), 'w'); sys.stdin.buffer.read(); f.write('{"type":"result","result":{"status":"SUCCESS"}}\n'); f.close()
+```
+
+**Why the child writes the file instead of calling `print`.** The ruling's
+word is "print", and a plain `print` was tried first. It left both tests
+failing with `AGENT_ERROR`. The cause is in the stand-in backend, not in the
+adapter: its `launch` sends the child's stdout to `DEVNULL`, so nothing a
+child prints reaches `antigravity-events.jsonl`, and an empty stream holds no
+`result`. `HostAgentBackend` and `BwrapBackend` bind the child's stdout to
+that file; this stand-in does not. Rerouting its stdout would be a second
+edit to a line the ruling said to leave alone. The child's environment carries
+`ATTEMPT_ARCHIVE`, so the child writes its one result line to the file where
+the real launch delivers stdout.
+
+The consequences, stated plainly:
+
+- The class docstring still says the child "only drains stdin". It is now
+  slightly out of date, and it was left alone because the ruling keeps every
+  other line as it is.
+- No factory code changed for this. `factory/` is as it was at commit
+  `4307e7e`.
+
+**The run after the edit.** US2's development command, the two
+`tests/test_config.py` tests added as the operator directed. The whole module
+is what ran; it holds both of them:
+
+```
+$ uv run pytest -q tests/test_275_us2_an_antigravity_attempt_leaves_its_evidence.py tests/test_adapter.py tests/test_160_us2_codex_attempt_evidence.py tests/test_160_us3_typed_classification.py tests/test_155_us2_codex_refusal.py tests/test_codex_usage_evidence.py tests/test_usage_accounting_repair.py tests/test_operator_question.py tests/test_attestation_archive.py tests/test_workgraph_sweep.py tests/test_final_sweep.py tests/test_config.py
+1241 passed, 3 warnings in 45.52s
+
+$ uv run pytest -q tests/test_config.py::test_antigravity_child_environment_is_the_home_and_passthrough_only tests/test_config.py::test_antigravity_seeded_home_holds_the_git_identity_and_no_credential
+2 passed in 0.09s
+```
+
+The declared gate was not rerun after the edit; the factory runs it after
+this attempt returns.
+
+## What this diff covers
+
+The development run above covers these modules, with the existing ones unedited:
+
+| Module | What it proves |
+| --- | --- |
+| `tests/test_275_us2_an_antigravity_attempt_leaves_its_evidence.py` | Scenarios 1 to 7 and the packet exclusion |
+| `tests/test_adapter.py`, `tests/test_workgraph_sweep.py` | Claude Code launch, classification and the exit-status sweep are unchanged |
+| `tests/test_160_us2_codex_attempt_evidence.py`, `tests/test_160_us3_typed_classification.py`, `tests/test_155_us2_codex_refusal.py` | A Codex archive, its classification and its refusal marker are unchanged |
+| `tests/test_codex_usage_evidence.py`, `tests/test_usage_accounting_repair.py` | Claude and Codex usage documents are unchanged |
+| `tests/test_operator_question.py` | Operator questions are still read from `stdout.log` |
+| `tests/test_attestation_archive.py` | Packet export is unchanged |
+| `tests/test_final_sweep.py` | No enforcement word and no new import |
+| `tests/test_config.py` | The US1 persona and adapter rules, including the two edited-stand-in tests |
