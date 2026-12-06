@@ -39,6 +39,11 @@ from tests.test_220_partition_execution import (
 
 OLD_RESULT_LIMIT = 1024 * 1024
 OBSERVED_REPORT_BYTES = 2_354_293
+#: The interrupted runs' overall deadline. It only stops a hang. The control's
+#: entry arms the timeout that interrupts the run. At 120 seconds this raced a
+#: 6,000-test prefix on a busy host (276, 2026-12-06). It stays under the
+#: 900-second limit _worker puts on the whole subprocess.
+INTERRUPTED_BACKSTOP_SECONDS = 600
 
 
 def _scalable_suite() -> dict[str, str]:
@@ -102,6 +107,8 @@ class CapacityRun:
     lab: object
     record_dir: Path
     result_path: Path
+    #: The overall deadline given to the run. The failed run is given none and keeps the default.
+    backstop_seconds: float = INTERRUPTED_BACKSTOP_SECONDS
 
     def aggregate_lab(self, *, output: Path) -> AggregateLab:
         return AggregateLab(
@@ -394,7 +401,10 @@ def test_publication_is_idempotent_atomic_and_content_locked(tmp_path: Path, mon
         aggregate._decode_result(absent)
 
 
-def _run_non_success(tmp_path: Path, *, suite: dict[str, str], interrupted: bool):
+def _run_non_success(
+    tmp_path: Path, *, suite: dict[str, str], interrupted: bool,
+    backstop_seconds: float = INTERRUPTED_BACKSTOP_SECONDS,
+):
     ready = tmp_path / "ready"
     lab = _lab(
         tmp_path / "fixture",
@@ -406,6 +416,7 @@ def _run_non_success(tmp_path: Path, *, suite: dict[str, str], interrupted: bool
         lab=lab,
         record_dir=tmp_path / "record",
         result_path=tmp_path / "result.json",
+        backstop_seconds=backstop_seconds,
     )
     worker = {
         "job_id": f"{PARTITION_JOB}-0",
@@ -421,7 +432,7 @@ def _run_non_success(tmp_path: Path, *, suite: dict[str, str], interrupted: bool
             job_id=worker["job_id"],
             extra=[
                 "--timeout-seconds",
-                "120",
+                str(backstop_seconds),
                 "--ready-file",
                 str(ready),
                 "--arm-timeout-on",
@@ -435,6 +446,14 @@ def _run_non_success(tmp_path: Path, *, suite: dict[str, str], interrupted: bool
     return run, process
 
 
+def _require_control_entered(run: CapacityRun, backstop_seconds: float) -> dict:
+    entered = run.record_dir.parent / "interrupted-entered"
+    assert entered.is_file(), (
+        f"the control never entered before the {backstop_seconds:g} second backstop "
+        "ended the run; the prefix outlasted it")
+    return json.loads(entered.read_bytes())
+
+
 def _assert_interrupted_entry(run: CapacityRun):
     nodeid = "test_generated_capacity.py::test_interrupted_control"
     result = json.loads(run.result_path.read_bytes())
@@ -444,7 +463,7 @@ def _assert_interrupted_entry(run: CapacityRun):
     rows = [json.loads(line) for line in (run.record_dir / "events.jsonl").read_text().splitlines()]
     assert rows[0]["event"] == "collection" and rows[0]["nodeids"] == assignment
     phases = [row for row in rows if row["event"] == "phase"]
-    entered = json.loads((run.record_dir.parent / "interrupted-entered").read_bytes())
+    entered = _require_control_entered(run, run.backstop_seconds)
     # This snapshot was taken by the hanging control before arming. It must
     # match the retained durable setup event, with every prefix phase present.
     assert entered == {"setup": phases[-1], "phase_rows": 3 * (len(assignment) - 1) + 1}
@@ -534,6 +553,7 @@ def test_large_failed_and_interrupted_results_stay_fail_closed(tmp_path: Path):
         interrupted.record_dir / "packet.json"
     )
     assert "seal" not in _packet(interrupted.record_dir)
+    _require_control_entered(interrupted, interrupted.backstop_seconds)
     interrupted_setup = interrupted_result["outcomes"][
         "test_generated_capacity.py::test_interrupted_control"
     ]["setup"]
@@ -543,3 +563,16 @@ def test_large_failed_and_interrupted_results_stay_fail_closed(tmp_path: Path):
     interrupted_aggregate = _aggregate(interrupted_lab, _manifest(interrupted_lab))
     assert interrupted_aggregate["status"] == "FAIL", interrupted_aggregate["errors"]
     assert "raw evidence is not complete" in " ".join(interrupted_aggregate["errors"])
+
+
+def test_a_backstop_that_ends_the_run_before_the_control_says_so(tmp_path: Path):
+    """A run the backstop ends fails naming the backstop, not with a KeyError."""
+    interrupted, process = _run_non_success(
+        tmp_path,
+        suite=_interrupted_suite(count=3, slow_prefix_seconds=3),
+        interrupted=True,
+        backstop_seconds=1,
+    )
+    assert process.returncode == 124, process.stderr
+    with pytest.raises(AssertionError, match="never entered before the 1 second backstop"):
+        _require_control_entered(interrupted, interrupted.backstop_seconds)
