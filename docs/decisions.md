@@ -2591,3 +2591,36 @@ each story's development command.
 The pull request's hosted run is left to a later spec. Cutting it changes a CI
 workflow that is frozen by a sha256 contract and pinned by six test modules,
 and a defect there breaks the required check for every pull request.
+
+## D-091 · A stale hosted timing hint is flagged, not failed (decided)
+
+**Date**: 2026-12-06
+
+**Decision**: `tests/test_251_balanced_shards.py` no longer fails when the
+committed hosted timings cover fewer than 95% of the collected test modules. It
+raises `HostedCoverageWarning`, which names the counts and the refresh command,
+and the run continues. It still fails when no hosted timing observation is
+declared at all. Every other assertion in the module stands, including the
+extra spec's growth allowance, and the 780 s budget stays a flag.
+
+The 95% of 251 US1-S4 remains a property of each refresh. `ingest_junit` still
+refuses a refresh that misses any node of its run or that has a failed case.
+
+**Why**: On 2026-12-06 the floor failed four pieces of correct work, each at
+501 of 528 modules: 275 US1, 276 US1 and 276 US2 in the factory gate, and #941
+in hosted CI. A committed hosted observation is complete for its own run, so
+coverage under 100% only ever counts modules added since the refresh. Adding a
+test module is the normal way to deliver a story. #944's refresh could not
+reach the 276 nodes, because a node's worktree base is pinned when the worktree
+is made. Each node that hit the floor cost a builder question and an operator
+answer, and two moved their tests into modules that already had timings.
+
+A module with no hosted timing is already planned safely. The planner charges
+it the hosted unknown-group estimate, and every test still runs exactly once.
+Only shard balance suffers, which the 780 s flag reports. Bryan asked for this
+fix on 2026-12-06, so that a missing timing degrades the balance, not the gate.
+That extends his 2026-10-15 ruling on the 780 s budget, for the same reason: a hard
+bound failed builders' handoffs over a check outside their writes.
+
+Until spec 277 lands, the Operator refreshes the hosted timings after a batch of
+landings and counts a spec's new test modules at refinement.
