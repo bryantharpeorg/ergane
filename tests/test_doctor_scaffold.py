@@ -6,14 +6,18 @@ the module lands, tests here fail at import.
 
 from __future__ import annotations
 
+import hashlib
+import re
 from pathlib import Path
 
 import pytest
 
 from factory.doctor.models import Finding, Severity, Status
+from factory.doctor.scaffold import scaffold_spec
 from factory.verify.criteria import parse_spec
 from factory.verify.models import RequirementKind
 from factory.workgraph.derive import DerivationError, derive_workgraph
+from tests.test_198_us2_refinement_record import _checked, _pair
 
 
 @pytest.fixture
@@ -167,3 +171,116 @@ def test_scaffold_rejects_zero_findings() -> None:
 
     with pytest.raises(ValueError):
         scaffold_spec(slug="empty", findings=[], specs_root="specs", target_repo=".")
+
+
+# --- 276 US2 (D-090): a story ends at its development command. ------------
+# The factory runs the declared gates on the builder's worktree after it
+# stops, so no scaffold or skill text tells the builder to run them. These
+# tests live here, and not in a new module, by operator ruling of 2026-12-06.
+
+VERIFICATION_TASK = (
+    "- [ ] Development command passes green; "
+    "the factory runs the declared gates after you stop."
+)
+#: The builder-facing text this spec removes from every scaffold.
+OLD_TEXT = ("Final gate command passes green", "run the gate command")
+SKILL = Path(__file__).resolve().parent.parent / ".agents" / "skills" / "refine-spec" / "SKILL.md"
+
+#: The demonstration scaffold's `tasks.md` bytes, recorded at base 8d7885a
+#: before any edit.
+DEMONSTRATION_TASKS_SHA256 = "2429127963bba7e162b1b276f8bf09c4f6a2313680545e60629bb181337b4822"
+
+_SLOT_INPUTS = {
+    "slug": "276-demo",
+    "title": "Demo title",
+    "anchor": "factory/doctor/scaffold.py:33 — scaffold_spec",
+}
+
+
+def _collapsed(text: str) -> str:
+    return " ".join(text.split())
+
+
+@pytest.mark.parametrize("fixes", [[], ["a declared fix"]])
+def test_scaffold_without_findings_ends_at_the_development_command(fixes: list[str]) -> None:
+    _spec, _plan, tasks_md = scaffold_spec(**_SLOT_INPUTS, fixes=fixes)
+
+    assert tasks_md.endswith(f"## Verification\n\n{VERIFICATION_TASK}")
+    for old in OLD_TEXT:
+        assert old not in tasks_md
+
+
+def test_scaffold_from_findings_ends_at_the_development_command(
+    sample_findings: list[Finding],
+) -> None:
+    _spec, _plan, tasks_md = scaffold_spec(
+        slug="276-findings", findings=sample_findings, specs_root="specs", target_repo="."
+    )
+
+    first, second = (finding.key for finding in sample_findings)
+    assert (
+        f"- [ ] T001 Implement the fix for `{first}` and run its focused tests." in tasks_md
+    )
+    assert (
+        f"- [ ] T002 Implement the fix for `{second}` and run its focused tests." in tasks_md
+    )
+    assert tasks_md.endswith(f"## Verification\n\n{VERIFICATION_TASK}\n")
+    for old in OLD_TEXT:
+        assert old not in tasks_md
+
+
+@pytest.mark.parametrize("fixes", [[], ["a declared fix"]])
+def test_demonstration_scaffold_is_byte_for_byte_unchanged(fixes: list[str]) -> None:
+    _spec, _plan, tasks_md = scaffold_spec(**_SLOT_INPUTS, fixes=fixes, demonstration=True)
+
+    assert hashlib.sha256(tasks_md.encode()).hexdigest() == DEMONSTRATION_TASKS_SHA256
+    assert "## Verification" not in tasks_md
+    for old in OLD_TEXT:
+        assert old not in tasks_md
+
+
+def test_refine_spec_skill_leaves_the_declared_gates_to_the_factory() -> None:
+    skill = SKILL.read_text(encoding="utf-8")
+    match = re.search(
+        r"^## Separate checks by boundary\n(.*?)(?=^## |\Z)", skill, re.MULTILINE | re.DOTALL
+    )
+    assert match, "the skill lost its '## Separate checks by boundary' section"
+    section = _collapsed(match.group(1))
+
+    bullet = _collapsed(
+        "- `checks.handoff` is the literal `declared_gates`: the gates the factory "
+        "runs on the worktree after the builder stops. No development subset is the "
+        "handoff boundary. No task tells the builder to run the declared gates; a "
+        "story's last task runs `checks.development`."
+    )
+    assert bullet in section
+    assert section.count("`checks.handoff`") == 1
+
+
+def _boundary_refusals(root: Path, field: str, value: str) -> tuple[str, ...]:
+    record = _pair()
+    record["stories"]["US1"]["checks"][field] = value
+    report = _checked(root, record)[4]
+    return tuple(item for item in report.refusals if f"checks.{field}" in item)
+
+
+@pytest.mark.parametrize("field,literal", [
+    ("handoff", "declared_gates"), ("independent", "declared_pipeline"),
+])
+@pytest.mark.parametrize("value", ["pytest -q tests/test_one.py", "", "development", "None"])
+def test_refinement_record_still_refuses_a_boundary_other_than_its_literal(
+    tmp_path: Path, field: str, literal: str, value: str,
+) -> None:
+    refusals = _boundary_refusals(tmp_path, field, value)
+
+    assert len(refusals) == 1
+    assert f"must be literal '{literal}'" in refusals[0]
+
+
+@pytest.mark.parametrize("field,literal", [
+    ("handoff", "declared_gates"), ("independent", "declared_pipeline"),
+])
+def test_refinement_record_still_accepts_the_declared_boundary_literals(
+    tmp_path: Path, field: str, literal: str,
+) -> None:
+    assert _boundary_refusals(tmp_path, field, literal) == ()
