@@ -15,13 +15,27 @@ lands, every test here fails at import.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 
 from factory.config import ConfigError, Persona, WriteScope, load_personas
+from factory.usage.models import Termination
+from factory.workgraph.adapter import (
+    ATTEMPT_ARCHIVE_ENV,
+    PASSTHROUGH_ENV,
+    AdapterError,
+    CLAUDE_CODE_OAUTH_TOKEN,
+    _ADAPTERS,
+    adapter_for,
+    attempt_env,
+)
+from factory.workgraph.models import AttemptContext
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SHIPPED_REGISTRY = REPO_ROOT / "personas.yaml"
@@ -390,3 +404,288 @@ def test_timeout_s_in_yaml_is_rejected_as_an_unknown_field(tmp_path: Path) -> No
     assert "timeout_s" in str(excinfo.value)
     assert "unknown" in str(excinfo.value)
     assert "implementer" in str(excinfo.value)
+
+
+# --- 275-US1: a persona can name the Antigravity runner ----------------------
+#
+# Everything above this line is the module as it was. Below are new functions
+# only (the operator's answer of 2026-12-06): the plan's own new module had no
+# hosted timing observation.
+
+ANTIGRAVITY = "antigravity"
+ANTIGRAVITY_MODEL = "gemini-4-neon"
+ANTIGRAVITY_EPIC = "275-an-antigravity-builder-runs-one-story-at-a-time"
+ANTIGRAVITY_HOME = f"homes/{ANTIGRAVITY_EPIC}/us1"
+CLAUDE_TEST_TOKEN = "sk-ant-oat-must-stay-with-claude-code"
+
+#: The launch, exactly as US1-S6 writes it. `--effort <level>` goes straight
+#: after the model when the persona declares one, and nowhere else.
+ANTIGRAVITY_ARGV = [
+    "agy",
+    "-p=",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--model",
+    ANTIGRAVITY_MODEL,
+    "--dangerously-skip-permissions",
+    "--disable-slash-commands",
+    "--print-timeout",
+    "0s",
+]
+
+#: A worker host carrying every secret the launch must not forward.
+ANTIGRAVITY_WORKER_ENV = {
+    CLAUDE_CODE_OAUTH_TOKEN: CLAUDE_TEST_TOKEN,
+    "LITELLM_MASTER_KEY": "sk-master-must-never-reach-an-agent",
+    "TELEGRAM_BOT_TOKEN": "1234567:telegram-token-must-never-reach-an-agent",
+    "CODEX_HOME": "/operator/codex-home",
+}
+
+
+def _antigravity_entry(**overrides: Any) -> dict[str, Any]:
+    """The registry entry US1-S1 names; one field changes per override."""
+    fields: dict[str, Any] = {
+        "agent": ANTIGRAVITY,
+        "route": "subscription",
+        "model": ANTIGRAVITY_MODEL,
+        "reasoning_effort": "high",
+        "write_scope": "worktree",
+        "needs_worktree": True,
+        "timeout": 14400,
+    }
+    return fields | overrides
+
+
+def _antigravity_refusal(tmp_path: Path, entry: dict[str, Any]) -> str:
+    with pytest.raises(ConfigError) as caught:
+        load_personas(_write_registry(tmp_path, {"antigravity-implementer": entry}))
+    return str(caught.value)
+
+
+def _antigravity_attempt(worktree: Path, home: Path, **overrides: Any) -> AttemptContext:
+    fields: dict[str, Any] = {
+        "epic_id": ANTIGRAVITY_EPIC,
+        "node_id": "us1",
+        "attempt": 1,
+        "prompt": "Implement US1.\n",
+        "worktree_path": str(worktree),
+        "home_path": str(home),
+        "proxy_url": "http://litellm.test:4000",
+        "virtual_key": "sk-virtual-275-us1",
+        "model_alias": ANTIGRAVITY_MODEL,
+        "session_id": "9b1f5d4e-3a2c-4f80-9c1a-7e6d5b4a3c99",
+        "timeout_s": 60,
+        "agent": ANTIGRAVITY,
+        "route": "subscription",
+        "reasoning_effort": "high",
+    }
+    return AttemptContext(**(fields | overrides))
+
+
+@dataclasses.dataclass
+class _AntigravityStandIn:
+    """A backend that records the invocation and starts a child that only drains stdin.
+
+    No `agy` is installed and none runs: the child is the test interpreter.
+    """
+
+    name: str = "stand-in"
+    invocations: list[Any] = dataclasses.field(default_factory=list)
+
+    async def launch(self, invocation: Any) -> asyncio.subprocess.Process:
+        self.invocations.append(invocation)
+        return await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-c",
+            "import sys; sys.stdin.buffer.read()",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+            cwd=str(invocation.worktree),
+            env=invocation.env,
+        )
+
+
+async def _run_antigravity_stand_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **overrides: Any
+) -> tuple[Any, _AntigravityStandIn]:
+    """One attempt through the real adapter and shared policy, on a worker host
+    that carries every secret in `ANTIGRAVITY_WORKER_ENV`."""
+    from factory.workgraph.adapter import AntigravityAdapter
+
+    for name, value in ANTIGRAVITY_WORKER_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PATH", "/stand-in/bin")
+    monkeypatch.setenv("LANG", "en_US.UTF-8")
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    backend = _AntigravityStandIn()
+
+    result = await AntigravityAdapter(backend=backend).run_attempt(
+        _antigravity_attempt(worktree, tmp_path / ANTIGRAVITY_HOME, **overrides),
+        factory_root=tmp_path / ".factory",
+    )
+
+    return result, backend
+
+
+def test_antigravity_persona_loads_on_the_subscription_route(tmp_path: Path) -> None:
+    """US1-S1: the persona loads, and its effective route is `subscription`."""
+    personas = load_personas(_write_registry(tmp_path, {"antigravity-implementer": _antigravity_entry()}))
+
+    assert personas["antigravity-implementer"].route == "subscription"
+
+
+@pytest.mark.parametrize("route", ["gateway", None])
+def test_antigravity_persona_on_any_other_route_is_refused(tmp_path: Path, route: Any) -> None:
+    """US1-S2: `route: gateway`, and no `route` at all (which derives to the
+    gateway), are each refused naming the runner and the one route it takes."""
+    entry = _antigravity_entry()
+    if route is None:
+        del entry["route"]
+    else:
+        entry["route"] = route
+
+    assert "agent 'antigravity' runs only on route 'subscription'" in _antigravity_refusal(tmp_path, entry)
+
+
+@pytest.mark.parametrize("model", ["gpt-5", "claude-sonnet-5-5", "gemini", "Gemini-4-neon"])
+def test_antigravity_persona_whose_model_is_not_gemini_is_refused(
+    tmp_path: Path, model: str
+) -> None:
+    """US1-S3: the model must start with `gemini-`, and the refusal names the model."""
+    message = _antigravity_refusal(tmp_path, _antigravity_entry(model=model))
+
+    assert model in message
+    assert "gemini-" in message
+
+
+def test_antigravity_persona_with_a_fallback_is_refused(tmp_path: Path) -> None:
+    """FR-001: the runner has no fallback model."""
+    assert "fallback" in _antigravity_refusal(tmp_path, _antigravity_entry(fallback="gemini-4-other"))
+
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+def test_antigravity_persona_accepts_each_listed_effort_and_no_effort(
+    tmp_path: Path, effort: str
+) -> None:
+    registry = {"antigravity-implementer": _antigravity_entry(reasoning_effort=effort)}
+    loaded = load_personas(_write_registry(tmp_path, registry))["antigravity-implementer"].reasoning_effort
+    del registry["antigravity-implementer"]["reasoning_effort"]
+    unlisted = load_personas(_write_registry(tmp_path, registry))["antigravity-implementer"]
+
+    assert loaded == effort
+    assert unlisted.reasoning_effort is None
+
+
+@pytest.mark.parametrize("effort", ["none", "minimal", "ultra", "", True, 1])
+def test_antigravity_persona_with_an_unlisted_effort_is_refused(tmp_path: Path, effort: Any) -> None:
+    """US1-S4: an effort outside the five levels is refused at load."""
+    assert "reasoning_effort" in _antigravity_refusal(tmp_path, _antigravity_entry(reasoning_effort=effort))
+
+
+def test_adapter_for_antigravity_returns_the_antigravity_adapter() -> None:
+    """US1-S5: `name` is `antigravity` and the executable is `agy`."""
+    resolved = adapter_for(ANTIGRAVITY)
+
+    assert _ADAPTERS["antigravity"] is type(resolved)
+    assert type(resolved).__name__ == "AntigravityAdapter"
+    assert resolved.name == "antigravity"
+    assert resolved.executable == "agy"
+
+
+def test_antigravity_argv_is_the_exact_launch_with_the_effort_after_the_model(tmp_path: Path) -> None:
+    """US1-S6: the exact list, `--effort high` straight after the model, and
+    the prompt in none of it."""
+    context = _antigravity_attempt(tmp_path, tmp_path)
+
+    argv = adapter_for(ANTIGRAVITY)._argv(context)
+
+    assert argv == ANTIGRAVITY_ARGV[:8] + ["--effort", "high"] + ANTIGRAVITY_ARGV[8:]
+    assert context.prompt not in argv
+    assert context.prompt not in " ".join(argv)
+
+
+def test_antigravity_argv_carries_no_effort_flag_when_none_is_declared(tmp_path: Path) -> None:
+    context = _antigravity_attempt(tmp_path, tmp_path, reasoning_effort=None)
+
+    assert adapter_for(ANTIGRAVITY)._argv(context) == ANTIGRAVITY_ARGV
+
+
+def test_antigravity_argv_refuses_an_effort_the_runner_does_not_take(tmp_path: Path) -> None:
+    """An effort outside the five levels is an `AdapterError` before a child
+    exists; the registry refuses it already, and the launch does not pass it
+    through."""
+    context = _antigravity_attempt(tmp_path, tmp_path, reasoning_effort="minimal")
+
+    with pytest.raises(AdapterError, match="effort"):
+        adapter_for(ANTIGRAVITY)._argv(context)
+
+
+async def test_antigravity_child_environment_is_the_home_and_passthrough_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """US1-S7 / FR-003: `HOME`, the pass-through variables and the archive
+    directory. No Claude token, no Anthropic variable, no gateway key, no
+    `CODEX_HOME` — although the worker carries each of them."""
+    result, backend = await _run_antigravity_stand_in(tmp_path, monkeypatch, context_window=200000)
+
+    assert result.termination == Termination.COMPLETED
+    env = backend.invocations[0].env
+    assert env["HOME"] == str(tmp_path / ANTIGRAVITY_HOME)
+    assert {name: env[name] for name in PASSTHROUGH_ENV if name in env} == {
+        "PATH": "/stand-in/bin",
+        "LANG": "en_US.UTF-8",
+    }
+    assert set(env) == {"HOME", "PATH", "LANG", ATTEMPT_ARCHIVE_ENV}
+    for name in (
+        CLAUDE_CODE_OAUTH_TOKEN,
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_API_KEY",
+        "CODEX_HOME",
+    ):
+        assert name not in env
+    for secret in (*ANTIGRAVITY_WORKER_ENV.values(), "sk-virtual-275-us1"):
+        assert secret not in str(env)
+
+
+def test_claude_code_subscription_attempt_still_receives_the_token(tmp_path: Path) -> None:
+    """US1-S7 / FR-003: the token is Claude Code's, and a Claude Code
+    subscription attempt gets it exactly as before — from the same worker
+    environment an Antigravity attempt gets nothing from."""
+    context = _antigravity_attempt(tmp_path, tmp_path, agent="claude-code")
+
+    env = attempt_env(context, environ=ANTIGRAVITY_WORKER_ENV, routes_through_gateway=False)
+
+    assert env[CLAUDE_CODE_OAUTH_TOKEN] == CLAUDE_TEST_TOKEN
+
+
+def test_antigravity_credential_stage_needs_no_credential_path(tmp_path: Path) -> None:
+    """FR-003: the runner's credential is the desktop keyring, which Ergane
+    never reads, so its stage carries no path."""
+    stage = adapter_for(ANTIGRAVITY)._credential(_antigravity_attempt(tmp_path, tmp_path))
+
+    assert stage.keyring is True
+    assert stage.path is None
+
+
+async def test_antigravity_seeded_home_holds_the_git_identity_and_no_credential(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """US1-S8 / FR-004: `.gitconfig` carries the git identity, and it is the
+    only file the attempt put in the home (constitution II: the difference,
+    not the directory listing)."""
+    before = set(tmp_path.rglob("*"))
+
+    result, _ = await _run_antigravity_stand_in(tmp_path, monkeypatch)
+
+    home = tmp_path / ANTIGRAVITY_HOME
+    added = set(tmp_path.rglob("*")) - before
+    assert result.termination == Termination.COMPLETED
+    assert {path.relative_to(home) for path in added if home in path.parents} == {Path(".gitconfig")}
+    config = (home / ".gitconfig").read_text(encoding="utf-8")
+    assert "Ergane Factory" in config
+    assert "factory@ergane.invalid" in config

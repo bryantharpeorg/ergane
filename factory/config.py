@@ -165,6 +165,21 @@ ROUTE_NONE = "none"
 #: (D-085). Codex keeps its own, wider vocabulary (`codex_judge.EFFORTS`).
 CLAUDE_CODE_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 
+# The third runner (275-US1, D-089) --------------------------------------------
+#
+#: The `agent` value that selects Google's `agy` runner. It has one route,
+#: `subscription`: Ergane never reads, copies or refreshes its login, which
+#: `agy` fetches itself from the desktop keyring over the session bus.
+ANTIGRAVITY_AGENT = "antigravity"
+#: The binary the runner resolves from the child's `PATH` (R6).
+ANTIGRAVITY_EXECUTABLE = "agy"
+#: The host tool that carries the keyring into a sandboxed attempt (275-US3).
+#: Named here, not in the adapter, so readiness can require it without
+#: importing the adapter.
+ANTIGRAVITY_BUS_PROXY = "xdg-dbus-proxy"
+#: The effort levels `agy --effort` takes: the five `claude --effort` takes.
+ANTIGRAVITY_EFFORTS = CLAUDE_CODE_EFFORTS
+
 #: Every value an explicit `route:` field may declare. Closed by construction:
 #: anything outside it is refused at the load that reads it (FR-001).
 ROUTE_VALUES = frozenset(
@@ -469,6 +484,23 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
     elif model is None:
         raise fail(f"field 'model' is required when agent is '{agent}'")
 
+    # 275-US1 (FR-001): the Antigravity runner has one route, takes Gemini
+    # models only and has no fallback. A missing `route` derives to the gateway
+    # above, so it is refused by the same rule as a declared `gateway`.
+    if agent == ANTIGRAVITY_AGENT:
+        if route != ROUTE_SUBSCRIPTION:
+            raise fail(f"agent '{ANTIGRAVITY_AGENT}' runs only on route '{ROUTE_SUBSCRIPTION}'")
+        if not model.startswith("gemini-"):
+            raise fail(
+                f"field 'model' must start with 'gemini-' when agent is "
+                f"'{ANTIGRAVITY_AGENT}', got {model!r}"
+            )
+        if fallback is not None:
+            raise fail(
+                f"field 'fallback' must be null when agent is '{ANTIGRAVITY_AGENT}', "
+                f"got {fallback!r}"
+            )
+
     raw_scope = entry["write_scope"]
     try:
         write_scope = WriteScope(raw_scope)
@@ -493,9 +525,14 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
             raise fail("subscription judging requires read scope and no worktree")
     elif reasoning_effort is not None:
         from factory.verify.codex_judge import EFFORTS
-        if name == "judge" or agent not in ("codex", "claude-code") or route != ROUTE_SUBSCRIPTION:
+        if name == "judge" or agent not in ("codex", "claude-code", ANTIGRAVITY_AGENT) or route != ROUTE_SUBSCRIPTION:
             raise fail("reasoning_effort requires the codex or claude-code subscription route")
-        supported = EFFORTS if agent == "codex" else CLAUDE_CODE_EFFORTS
+        if agent == "codex":
+            supported = EFFORTS
+        elif agent == ANTIGRAVITY_AGENT:
+            supported = ANTIGRAVITY_EFFORTS
+        else:
+            supported = CLAUDE_CODE_EFFORTS
         if not isinstance(reasoning_effort, str) or reasoning_effort not in supported:
             raise fail(f"reasoning_effort must name a supported {agent} effort level")
 
