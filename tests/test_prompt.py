@@ -420,7 +420,7 @@ def test_exact_output_preflight_is_optional_and_precedes_handoff_context() -> No
     section = section_of(prompted, "## Exact output preflight")
     normalized = " ".join(section.split())
     assert command in section
-    assert "before the complete declared handoff gates" in normalized
+    assert "once your development command passes" in normalized
     assert "again immediately before return" in normalized
     assert "negative controls" in normalized
     assert prompted.index("## Exact output preflight") < prompted.index(
@@ -441,7 +441,7 @@ def test_inner_loop_is_stated_as_advisory_fast_feedback() -> None:
     assert "fast feedback" in inner.lower()
     inner = " ".join(inner.lower().split())
     assert "focused development checks" in inner
-    assert "complete declared handoff gates" in inner
+    assert "the factory runs them on your worktree as soon as you stop" in inner
     assert "one commit per task" not in inner.lower()
 
 
