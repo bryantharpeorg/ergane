@@ -1480,6 +1480,18 @@ class SharedAttemptPolicy:
                         context, worktree, env
                     ),
                 )
+                # 275-US2 FR-008: a CLI that exits 0 on failure has declared
+                # how to read its result, and its stream says the attempt did
+                # not succeed. The exit status was read once, in `_monitor`,
+                # and is not read again: this is the result demoting the
+                # completion it produced, to the class an ordinary failed
+                # attempt has.
+                if (
+                    termination is Termination.COMPLETED
+                    and getattr(self._cli, "_result_unsuccessful", None) is not None
+                    and self._cli._result_unsuccessful({ATTEMPT_ARCHIVE_ENV: str(archive)})
+                ):
+                    termination = Termination.AGENT_ERROR
             except BaseException:
                 # Cancellation (the workflow's kill) and any failure of the
                 # monitor itself end identically: the process group dies and the
@@ -1605,7 +1617,8 @@ class SharedAttemptPolicy:
         if getattr(self._cli, "output_policy", None) is not InvocationOutputPolicy.SEPARATE:
             return
         status: dict[str, object] = {}
-        for name in (CODEX_EVENTS_NAME, CODEX_STDERR_NAME):
+        events_name, stderr_name, status_name = self._raw_names()
+        for name in (events_name, stderr_name):
             path = archive / name
             original = path.stat().st_size if path.is_file() else 0
             if original > CODEX_RAW_MAX_BYTES:
@@ -1620,21 +1633,34 @@ class SharedAttemptPolicy:
                 "completeness": "incomplete" if truncated else "complete",
             }
             os.chmod(path, 0o600)
-        status_path = archive / CODEX_RAW_STATUS_NAME
+        status_path = archive / status_name
         status_path.write_text(json.dumps(status), encoding="utf-8")
         os.chmod(status_path, 0o600)
 
+    def _raw_names(self) -> tuple[str, str, str]:
+        """The CLI's own raw stream, stderr and status file names (275-US2).
+
+        A CLI that keeps its raw output separate declares the names its archive
+        uses; one that declares none keeps the Codex names the policy was
+        written with, so a Codex archive is what it has always been."""
+        return (
+            getattr(self._cli, "raw_events_name", CODEX_EVENTS_NAME),
+            getattr(self._cli, "raw_stderr_name", CODEX_STDERR_NAME),
+            getattr(self._cli, "raw_status_name", CODEX_RAW_STATUS_NAME),
+        )
+
     def _rotate_raw_files(self, archive: Path, context: AttemptContext) -> None:
         """Retain declared raw history for one archive without losing identity."""
-        for name in (CODEX_EVENTS_NAME, CODEX_STDERR_NAME):
+        events_name, stderr_name, _ = self._raw_names()
+        for name in (events_name, stderr_name):
             path = archive / name
             if path.is_file() and path.stat().st_size > 0:
                 preserved = archive / f"{Path(name).stem}-{context.session_id}{path.suffix}"
                 with contextlib.suppress(OSError):
                     path.replace(preserved)
-        for prefix in ("codex-events-", "codex-stderr-"):
+        for name in (events_name, stderr_name):
             candidates = sorted(
-                archive.glob(f"{prefix}*"),
+                archive.glob(f"{Path(name).stem}-*"),
                 key=lambda path: path.stat().st_mtime_ns,
                 reverse=True,
             )
@@ -1654,13 +1680,14 @@ class SharedAttemptPolicy:
         """Open the sinks for one launch and close them after it is reaped."""
         if getattr(self._cli, "output_policy", None) is InvocationOutputPolicy.SEPARATE:
             self._rotate_raw_files(archive, context)
+        events_name, stderr_name, _ = self._raw_names()
         with (archive / STDOUT_LOG_NAME).open("wb") as log:
             if getattr(self._cli, "output_policy", None) is InvocationOutputPolicy.SEPARATE:
-                with (archive / CODEX_EVENTS_NAME).open("wb") as event_log, (
-                    archive / CODEX_STDERR_NAME
+                with (archive / events_name).open("wb") as event_log, (
+                    archive / stderr_name
                 ).open("wb") as stderr_log:
-                    os.chmod(archive / CODEX_EVENTS_NAME, 0o600)
-                    os.chmod(archive / CODEX_STDERR_NAME, 0o600)
+                    os.chmod(archive / events_name, 0o600)
+                    os.chmod(archive / stderr_name, 0o600)
                     yield self._invocation(
                         context, worktree, target_repo, env, log,
                         event_log, stderr_log, InvocationOutputPolicy.SEPARATE,
@@ -2290,6 +2317,9 @@ class CodexAdapter:
     name = "codex"
 
     output_policy = InvocationOutputPolicy.SEPARATE
+    raw_events_name = CODEX_EVENTS_NAME
+    raw_stderr_name = CODEX_STDERR_NAME
+    raw_status_name = CODEX_RAW_STATUS_NAME
 
     def __init__(
         self,
@@ -2690,13 +2720,19 @@ class AntigravityAdapter:
     desktop keyring over the session bus, so the per-node home holds nothing
     but the git identity and the environment holds no credential variable.
 
-    Everything agent-agnostic is the shared policy's. What this class adds
-    about the run's evidence — where the raw stream is kept, how a turn and a
-    failed result are read — belongs to 275-US2; until then the stream is
-    interleaved into `stdout.log` like Claude's.
+    Everything agent-agnostic is the shared policy's. What this class adds is
+    the run's evidence (275-US2): the stream is archived as `agy` wrote it,
+    under the runner's own names; a turn is an `agent_response` or `tool`
+    step; and because `agy` exits 0 on every outcome, the result's status, not
+    the exit status, is what says whether the attempt completed.
     """
 
     name = ANTIGRAVITY_AGENT
+
+    output_policy = InvocationOutputPolicy.SEPARATE
+    raw_events_name = "antigravity-events.jsonl"
+    raw_stderr_name = "antigravity-stderr.log"
+    raw_status_name = "antigravity-raw-status.json"
 
     def __init__(
         self,
@@ -2826,9 +2862,80 @@ class AntigravityAdapter:
         stream it prints is the attempt's evidence."""
         return []
 
+    def _antigravity_events(self, env: Mapping[str, str]) -> list[dict[str, Any]]:
+        """This attempt's stream, as JSON objects, in the order `agy` wrote it.
+
+        The archive comes from `env[ATTEMPT_ARCHIVE_ENV]`. The file is split
+        into lines as bytes and each line is decoded on its own, so one line
+        the CLI wrote malformed or truncated is skipped, and the attempt
+        keeps the evidence around it. Unreadable or absent is an empty list:
+        the launch then produced no stream, which is the fact being reported.
+        """
+        archive = env.get(ATTEMPT_ARCHIVE_ENV)
+        if not archive:
+            return []
+        try:
+            raw = (Path(archive) / self.raw_events_name).read_bytes()
+        except OSError:
+            return []
+        events: list[dict[str, Any]] = []
+        for line in raw.splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict):
+                events.append(event)
+        return events
+
+    def _last_result(self, env: Mapping[str, str]) -> dict[str, Any] | None:
+        """The `result` payload of the stream's last `result` event, if any."""
+        for event in reversed(self._antigravity_events(env)):
+            if event.get("type") == "result" and isinstance(event.get("result"), dict):
+                return event["result"]
+        return None
+
+    def _archive_final_message(
+        self, env: Mapping[str, str], archive: Path
+    ) -> None:
+        """The result's response, as plain text, for the readers of `stdout.log`.
+
+        Nothing is written when the stream holds no `result`: there is no
+        final message to publish, and the raw stream stays the evidence. A
+        write that fails is not an attempt's failure — the stream is already
+        archived, and losing a finished attempt over an unwritable log is the
+        trade `_archive_session` refuses."""
+        result = self._last_result(env)
+        if result is None or not isinstance(result.get("response"), str):
+            return
+        with contextlib.suppress(OSError):
+            (archive / STDOUT_LOG_NAME).write_text(f"{result['response']}\n", encoding="utf-8")
+
     def _turn_happened(self, context: AttemptContext, worktree: Path, env: Mapping[str, str]) -> bool:
-        """Answer no until 275-US2 reads the turn from the stream."""
+        """The structural tell that a turn ran (095-US1), as `agy` writes it.
+
+        A `step_update` whose `step_type` is `agent_response` or `tool` is
+        model-authored work. The `init` event and `user_input` steps are
+        startup bookkeeping and the prompt coming back, and are no turn."""
+        for event in self._antigravity_events(env):
+            step = event.get("step_update")
+            if (
+                event.get("type") == "step_update"
+                and isinstance(step, dict)
+                and step.get("step_type") in ("agent_response", "tool")
+            ):
+                return True
         return False
+
+    def _result_unsuccessful(self, env: Mapping[str, str]) -> bool:
+        """Whether the stream says this attempt did not succeed.
+
+        `agy` exits 0 after a failed result, a cancelled one, and even a
+        missing login, so an exit status of 0 is no evidence of success. A
+        stream with no `result`, or whose last `result` is not `SUCCESS`, did
+        not complete (275-US2 FR-008)."""
+        result = self._last_result(env)
+        return result is None or result.get("status") != "SUCCESS"
 
     def _refusal_markers(self) -> tuple[str, ...]:
         """The marker that means `agy` refused the login rather than merely

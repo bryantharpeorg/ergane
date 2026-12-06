@@ -146,7 +146,8 @@ def main(argv: list[str]) -> int:
     # stub is up" waits on the file that proves the prompt arrived in whole.
     (directory / "stdin.bin").write_bytes(sys.stdin.buffer.read())
 
-    sys.stdout.write("".join(f"{json.dumps(event)}\n" for event in control.events or default_events()))
+    events = control.events if control.events is not None else default_events()
+    sys.stdout.write("".join(f"{json.dumps(event)}\n" for event in events))
     sys.stdout.flush()
     if control.stderr:
         sys.stderr.write(control.stderr)

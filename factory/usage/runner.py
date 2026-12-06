@@ -128,6 +128,30 @@ def parse_codex(events: Iterable[Mapping[str, Any]], *, since: str) -> Aggregate
     return _codex(events, since)[0]
 
 
+def _last_antigravity_result(events: Iterable[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """The payload of the stream's last `result` event, if it holds one."""
+    results = [event['result'] for event in events
+               if event.get('type') == 'result' and isinstance(event.get('result'), dict)]
+    return results[-1] if results else None
+
+
+def _antigravity(events: Iterable[Mapping[str, Any]]) -> tuple[AggregatedUsage, bool]:
+    """The last `result` event's usage, as `agy` reports it once per attempt.
+
+    Thinking tokens are completion tokens. Clean only when a result exists and
+    each of its counts is a non-negative integer; a stream with no result is
+    unknown usage, never zero (275-US2 FR-009).
+    """
+    result = _last_antigravity_result(events) or {}
+    usage = result.get('usage')
+    counts = {name: _number(usage.get(name)) if isinstance(usage, dict) else None
+              for name in ('input_tokens', 'output_tokens', 'thinking_tokens', 'cache_read_tokens')}
+    completion = None if counts['output_tokens'] is None else counts['output_tokens'] + (counts['thinking_tokens'] or 0)
+    aggregate = AggregatedUsage(counts['input_tokens'], completion, counts['cache_read_tokens'],
+                                None, request_count=None, spend_usd=0.0)
+    return aggregate, all(value is not None for value in counts.values())
+
+
 def _read_events(path: Path) -> tuple[list[dict[str, Any]], bool]:
     events = []
     clean = True
@@ -155,16 +179,22 @@ def archive_execution_usage(root: Path, context: Any, started_at: str, completed
     if not archive.is_dir():
         return
     paths = ([archive / f'{context.session_id}.jsonl'] if context.agent in ('claude-code', 'subscription')
-             else sorted(archive.glob('rollout-*.jsonl')) if context.agent == 'codex' else [])
+             else sorted(archive.glob('rollout-*.jsonl')) if context.agent == 'codex'
+             else [archive / 'antigravity-events.jsonl'] if context.agent == 'antigravity' else [])
     usages = []
     clean = completed
+    conversation_id = None
     for path in paths:
         if not path.is_file():
             clean = False
             continue
         events, parsed = _read_events(path)
         clean &= parsed
-        if context.agent == 'codex':
+        if context.agent == 'antigravity':
+            usage, parsed = _antigravity(events)
+            clean &= parsed
+            conversation_id = (_last_antigravity_result(events) or {}).get('conversation_id')
+        elif context.agent == 'codex':
             usage, parsed = _codex(events, started_at)
             clean &= parsed
         else:
@@ -184,6 +214,8 @@ def archive_execution_usage(root: Path, context: Any, started_at: str, completed
         'status': 'complete' if complete else 'partial' if measured else 'unknown',
         'aggregate': asdict(aggregate),
     }
+    if context.agent == 'antigravity':
+        document['conversation_id'] = conversation_id
     target = archive / f'usage-{context.session_id}.json'
     temporary = target.with_suffix('.tmp')
     temporary.write_text(json.dumps(document) + '\n')

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from dataclasses import replace
 from typing import Any, Callable
 
 import pytest
@@ -127,7 +128,7 @@ async def test_the_child_receives_one_user_line_then_end_of_input(
 ) -> None:
     prompt = PROMPT if size == len(PROMPT) else "x" * (size - len(PROMPT)) + PROMPT
 
-    termination = await run(replace_prompt(context, prompt))
+    termination = await run(replace(context, prompt=prompt))
 
     assert termination == Termination.COMPLETED
     assert last_invocation(worktree)["stdin"] == user_line(prompt)
@@ -139,9 +140,10 @@ async def test_the_child_receives_one_user_line_then_end_of_input(
 async def test_stdout_and_stderr_are_archived_under_the_runners_own_names(
     context: AttemptContext, worktree: Path, node_home: Path, factory_root: Path
 ) -> None:
-    events = [{"type": "init", "cwd": "/tmp"}, *steps("agent_response"), "not json", result("SUCCESS", response="Done.")]
+    events = [{"type": "init", "cwd": "/tmp"}, *steps("agent_response"), result("SUCCESS", response="Done.")]
+    write_control(node_home, events=events, stderr="agy: diagnostic\n")
 
-    await run(context)
+    assert await run(context) == Termination.COMPLETED
 
     folder = archive(factory_root)
     assert (folder / EVENTS_NAME).read_bytes() == "".join(f"{json.dumps(event)}\n" for event in events).encode()
@@ -149,6 +151,23 @@ async def test_stdout_and_stderr_are_archived_under_the_runners_own_names(
     assert not (folder / "codex-events.jsonl").exists()
     assert not (folder / "codex-stderr.log").exists()
     assert (folder / "stdout.log").read_bytes() == b"Done.\n"
+
+
+def test_a_line_that_is_not_a_json_object_is_skipped(tmp_path: Path) -> None:
+    """The stream is read by splitting bytes; a malformed or truncated line is not fatal."""
+    from factory.workgraph.adapter import AntigravityAdapter
+
+    adapter = AntigravityAdapter()
+    (tmp_path / EVENTS_NAME).write_bytes(
+        b'not json\n[1, 2]\n{"type":"step_update","step_update":{"step_type":"tool"}}\n{"type":"res'
+    )
+
+    assert adapter._antigravity_events({ATTEMPT_ARCHIVE_ENV: str(tmp_path)}) == [
+        {"type": "step_update", "step_update": {"step_type": "tool"}}
+    ]
+    assert adapter._turn_happened(None, tmp_path, {ATTEMPT_ARCHIVE_ENV: str(tmp_path)}) is True
+    assert adapter._result_unsuccessful({ATTEMPT_ARCHIVE_ENV: str(tmp_path)}) is True
+    assert adapter._antigravity_events({ATTEMPT_ARCHIVE_ENV: str(tmp_path / "missing")}) == []
 
 
 async def test_a_stream_with_no_result_writes_no_final_text(
@@ -160,6 +179,18 @@ async def test_a_stream_with_no_result_writes_no_final_text(
 
     assert termination == Termination.AGENT_ERROR
     assert (archive(factory_root) / "stdout.log").read_bytes() == b""
+
+
+def test_a_final_text_write_that_fails_is_not_the_attempts_failure(tmp_path: Path) -> None:
+    from factory.workgraph.adapter import AntigravityAdapter
+
+    adapter = AntigravityAdapter()
+    (tmp_path / EVENTS_NAME).write_text(json.dumps(result("SUCCESS", response="Done.")) + "\n")
+    (tmp_path / "stdout.log").mkdir()
+
+    adapter._archive_final_message({ATTEMPT_ARCHIVE_ENV: str(tmp_path)}, tmp_path)
+
+    assert (tmp_path / "stdout.log").is_dir()
 
 
 # --- US2-S4: a turn is an agent response or a tool step ------------------------
@@ -215,18 +246,18 @@ async def test_exit_zero_without_a_success_result_is_not_completed(
 # --- US2-S6: a logged-out runner is an authentication failure ------------------
 
 
-@pytest.mark.parametrize("termination_text", [AUTH_REQUIRED, "Authentication required"])
+@pytest.mark.parametrize("stderr_text", [f"{AUTH_REQUIRED}\nhttps://accounts.google.com/signin\n", "Authentication required"])
 async def test_authentication_required_on_stderr_is_an_auth_failure(
-    context: AttemptContext, node_home: Path, factory_root: Path, termination_text: str
+    context: AttemptContext, node_home: Path, factory_root: Path, stderr_text: str
 ) -> None:
     write_control(
         node_home,
         events=[result("ERROR", error="authentication failed or timed out")],
-        stderr=f"{termination_text}\nhttps://accounts.google.com/signin\n",
+        stderr=stderr_text,
     )
 
     assert await run(context) == Termination.AUTH_FAILURE
-    assert AUTH_REQUIRED in (archive(factory_root) / STDERR_NAME).read_text()
+    assert "Authentication required" in (archive(factory_root) / STDERR_NAME).read_text()
 
 
 # --- US2-S7: the result's usage is the attempt's usage document ---------------
@@ -275,6 +306,7 @@ async def test_a_stream_with_no_result_is_unknown_usage_never_zero(
     document = usage_document(factory_root)
     assert document["status"] == "unknown"
     assert document["source"] == "antigravity"
+    assert document["conversation_id"] is None
     assert document["aggregate"] == {
         "prompt_tokens": None,
         "completion_tokens": None,
@@ -292,7 +324,7 @@ async def test_a_packet_excludes_the_antigravity_raw_files(tmp_path: Path) -> No
     from factory.attestation.archive import PacketError, _open_bounded, export_packet
     from factory.attestation.archive import ArchiveLimits
     from factory.verify.models import ArtifactType
-    from tests.test_attestation_archive import SUBJECT, _capture_artifact, _write
+    from tests.test_attestation_archive import SUBJECT, _capture_artifact, _read_zip, _write
 
     root = tmp_path / "evidence"
     _write(root)
@@ -302,16 +334,14 @@ async def test_a_packet_excludes_the_antigravity_raw_files(tmp_path: Path) -> No
         root, 11, raw, kind=ArtifactType.OPAQUE, declared_path=EVENTS_NAME
     )
 
-    item = export_packet(root, SUBJECT, output=root / "raw.zip", selectors=(selector,)).items[0]
+    packet = export_packet(root, SUBJECT, output=root / "raw.zip", selectors=(selector,))
 
-    assert item.status == "refused"
-    assert "raw CLI transcript" in item.reason
-    assert not list((root / "artifacts").rglob(STDERR_NAME))
+    assert packet.items[0].status == "refused"
+    assert "raw CLI transcript" in packet.items[0].reason
+    assert b"alicesecret" not in b"".join(_read_zip(root / "raw.zip")[1].values())
     with pytest.raises(PacketError, match="raw CLI transcripts are excluded"):
-        _open_bounded(root / "artifacts" / "167" / "US3" / ".antigravity" / "events.jsonl", root / "artifacts", ArchiveLimits())
-
-
-def replace_prompt(context: AttemptContext, prompt: str) -> AttemptContext:
-    from dataclasses import replace
-
-    return replace(context, prompt=prompt)
+        _open_bounded(
+            root / "artifacts" / "167" / "US3" / ".antigravity" / "events.jsonl",
+            root / "artifacts",
+            ArchiveLimits(),
+        )

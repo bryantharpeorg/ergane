@@ -30,3 +30,52 @@ unknown usage (US2-S7).
 | `test_the_results_usage_becomes_the_usage_document` | status `complete` expected, got `unknown` |
 | `test_a_result_without_integer_counts_is_not_complete` | status `partial` expected, got `unknown` |
 | `test_a_packet_excludes_the_antigravity_raw_files` | packet item `included`, not `refused` |
+
+## The development check (T013)
+
+US2's development command from the plan, with the ten existing modules it
+names unedited:
+
+```
+$ uv run pytest -q tests/test_275_us2_an_antigravity_attempt_leaves_its_evidence.py tests/test_adapter.py tests/test_160_us2_codex_attempt_evidence.py tests/test_160_us3_typed_classification.py tests/test_155_us2_codex_refusal.py tests/test_codex_usage_evidence.py tests/test_usage_accounting_repair.py tests/test_operator_question.py tests/test_attestation_archive.py tests/test_workgraph_sweep.py tests/test_final_sweep.py
+1170 passed, 3 warnings in 43.04s
+```
+
+A wider run, over the 62 test modules that touch the seams this story edits
+(`stub_codex`, `stub_agent`, `_classify_auth_failure`, `archive_execution_usage`,
+the raw-file names, `SharedAttemptPolicy`, `run_agent_attempt`), before the last
+two edits to `factory/`:
+
+```
+1187 passed, 12 skipped in 292.88s (0:04:52)
+```
+
+What proves a Codex archive unchanged: `CodexAdapter` now declares the three
+names the policy already used, and `_raw_names` falls back to those same three
+constants, so `_finish_raw_files`, `_rotate_raw_files` and `_open_invocation`
+open, rotate, bound and record the same files in the same order.
+`tests/test_160_us2_codex_attempt_evidence.py` and
+`tests/test_160_us3_typed_classification.py` pass unedited above.
+
+## The declared gate: FAIL
+
+The unchanged declared gate, run alone on this tree:
+
+```
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+{"status": "FAIL", "errors": ["worker 2: failed: ['exit-1', 'call-failed:tests/test_config.py::test_antigravity_child_environment_is_the_home_and_passthrough_only', 'call-failed:tests/test_config.py::test_antigravity_seeded_home_holds_the_git_identity_and_no_credential'"]}
+```
+
+Both are 275-US1 tests, and both fail on one assertion, `COMPLETED` expected
+and `AGENT_ERROR` returned:
+
+```
+$ uv run pytest -q tests/test_config.py -k antigravity
+2 failed, 24 passed, 45 deselected in 0.15s
+E       AssertionError: assert <Termination....'agent_error'> == <Termination....: 'completed'>
+```
+
+They pass on this story's base. Their stand-in child drains stdin, prints no
+events and exits 0. US2 FR-008 and acceptance scenario 5 say such an attempt
+is not `COMPLETED`, so this story's change to the adapter is what fails them.
+`tests/test_config.py` is not in this story's `writes` and was not edited.
