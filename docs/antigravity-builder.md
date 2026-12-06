@@ -53,6 +53,23 @@ An Antigravity attempt's home holds the git identity and no credential file.
 Its environment holds `HOME`, the pass-through variables and the archive
 directory, and no Claude, gateway or Codex variable.
 
+## The terms (D-089)
+
+Google's Antigravity Additional Terms, as read on 2026-12-06, permit using
+the Antigravity CLI in headless mode and calling it as a tool from another
+harness. They forbid using Antigravity's OAuth tokens outside the official
+runtime, and pooling an entitlement across users.
+
+Ergane stays inside both lines by running the unmodified `agy` binary and by
+never reading a token. The terms say nothing about concurrent sessions. The
+one lease is therefore prudence, not a term.
+
+**Residual risk.** The Secret Service API is the keyring's own API. An
+unlocked keyring answers any secret it holds, not only Antigravity's, so a
+builder attempt on this host can read them. The proxy limits which service
+the sandbox reaches; it cannot limit which secret that service returns. Read
+this before adding an Antigravity persona to a worker host.
+
 ## The launch
 
 The attempt runs:
