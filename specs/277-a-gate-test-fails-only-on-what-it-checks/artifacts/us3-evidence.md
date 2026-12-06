@@ -1,9 +1,9 @@
 # US3 evidence: the release path reads the wheel's name without racing its own pipe
 
 Epic 277, US3 (FR-011 to FR-014). Base `b6db0117e0cf2082227a9a83eb08b39a83df3b9b`.
-The factory's output check was not run here (D-081). This file is untracked
-when it says so, so it is not in the estimate: `git diff <base> | wc -c` read
-7,764 bytes for the two tracked files.
+The factory's output check was not run here (D-081). As an estimate only, with
+this file committed, `git diff <base> | wc -c` read about 15.5 KiB against the
+98,304-byte ceiling.
 
 ## T010: the tests fail on the unchanged base
 
@@ -87,14 +87,35 @@ tests/test_release_rehearsal.py::test_us1_rehearsal_job_uses_no_hardcoded_owner_
 
 The dry-run tests exercise the mirror, not the workflow file. As a further check,
 not a committed test, the workflow step's own `run` text was run under `bash`
-with a freshly built wheel and sdist, once with the real `unzip` and three times
-with a controlled one:
+with a freshly built wheel and sdist in a scratch directory, once with the real
+`unzip` and three times with a controlled one:
 
 ```text
-[real]        rc=0 eof=yes   Validation passed for dist/ergane_cli-0.8.0-py3-none-any.whl
-[early_name] rc=0 eof=yes   Validation passed for dist/ergane_cli-0.8.0-py3-none-any.whl
-[nameless]    rc=1 eof=yes  VALIDATION-FAIL: wheel Name is , expected ergane-cli
+[real]        rc=1 eof=n/a  passed the name and listing reads
+[early_name]  rc=1 eof=yes  passed the name and listing reads
+[nameless]    rc=1 eof=yes VALIDATION-FAIL: wheel Name is , expected ergane-cli
 [fail]        rc=1 eof=no   VALIDATION-FAIL: unable to read wheel METADATA (unzip status 9)
 ```
+
+`eof` is whether the controlled producer reached its end; `n/a` is the real
+`unzip`. The first two runs ended at the step's unchanged last line,
+`validate-release --dist dist`, with `CANONICAL-ROOT-MISSING: .agents/skills`.
+That check reads the repository relative to the working directory, and the
+runs were in a scratch directory. It is not part of the changed block, and
+`test_release_path_builds_validates_and_stops_without_pypi_credentials` runs it
+from the repository root with the real `unzip` and passes.
+
+## Attempt 1's gate
+
+Attempt 1's `test` gate failed outside this story's files:
+
+```text
+worker 4:  tests/test_234_partition_result_capacity.py::test_large_failed_and_interrupted_results_stay_fail_closed
+worker 7:  tests/test_us4_boundary.py::test_hanging_agent_is_killed_at_deadline_with_no_survivors
+```
+
+Neither file is changed here (`git diff --stat <base>` lists the workflow, this
+module and this file). Both tests were run again on this worktree: `2 passed
+in 129.73s`.
 
 No tag, credential or publish was involved in any run.
