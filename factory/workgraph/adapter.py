@@ -78,7 +78,15 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping, Protocol, Sequence
 
 from factory.sandbox_scratch import ScratchError, ScratchLease, ScratchSlot, finish_scratch, inspection_source
-from factory.config import CLAUDE_CODE_EFFORTS, ROUTE_SUBSCRIPTION, SUBSCRIPTION_AGENT, effective_route
+from factory.config import (
+    ANTIGRAVITY_AGENT,
+    ANTIGRAVITY_EFFORTS,
+    ANTIGRAVITY_EXECUTABLE,
+    CLAUDE_CODE_EFFORTS,
+    ROUTE_SUBSCRIPTION,
+    SUBSCRIPTION_AGENT,
+    effective_route,
+)
 from factory.usage.models import Termination, UsageSnapshot
 from factory.verify.factory_yaml import FactoryConfigError, MANIFEST_NAME, load_factory_config, resolve_manifest_path
 from factory.verify.gates import BwrapGateExecutor, ordered_binds
@@ -1183,8 +1191,13 @@ def attempt_env(
         # neither the token nor any gateway variable — the CLI would read a
         # Claude token as its own and the credential's provenance would read
         # wrong in the evidence.
+        #
+        # 275-US1 (FR-003): Antigravity keeps no credential in its environment
+        # either. `agy` reads its login from the desktop keyring over the
+        # session bus, and a Claude token in its environment would be a
+        # credential the runner was never given.
         oauth_token = source.get(CLAUDE_CODE_OAUTH_TOKEN)
-        if oauth_token and context.agent != CodexAdapter.name:
+        if oauth_token and context.agent not in (CodexAdapter.name, ANTIGRAVITY_AGENT):
             env[CLAUDE_CODE_OAUTH_TOKEN] = oauth_token
     if context.context_window is not None:
         env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = str(context.context_window)
@@ -1245,6 +1258,11 @@ class CredentialStage:
     #: from a variable name only one CLI uses. `None` for a gateway attempt,
     #: whose credential is the attempt's virtual key (constitution V).
     source: str | None = None
+    #: True when the CLI needs no credential file at all because it reads its
+    #: login from somewhere the factory never touches (275-US1 FR-003:
+    #: Antigravity's desktop keyring). Such a stage carries no `path`, and the
+    #: policy does not refuse it for that.
+    keyring: bool = False
 
 
 class SharedAttemptPolicy:
@@ -1357,7 +1375,7 @@ class SharedAttemptPolicy:
         stage = self._cli._credential(context)
         credential_path = stage.path
         if not stage.gateway:
-            if credential_path is None:
+            if credential_path is None and not stage.keyring:
                 raise AdapterError(stage.error or "subscription credential not found")
             if stage.expired:
                 return AdapterResult(
@@ -2661,9 +2679,168 @@ def _codex_rollouts(env: Mapping[str, str]) -> list[Path]:
         return []
 
 
+class AntigravityAdapter:
+    """`agy -p= --input-format stream-json --output-format stream-json --model
+    <alias> --dangerously-skip-permissions --disable-slash-commands
+    --print-timeout 0s`, the prompt on stdin as one stream-json user message.
+
+    The third CLI behind the seam (275, D-089), selected by `agent:
+    antigravity`. It has one route, `subscription`, and it is the first runner
+    whose credential the factory never sees: `agy` reads its login from the
+    desktop keyring over the session bus, so the per-node home holds nothing
+    but the git identity and the environment holds no credential variable.
+
+    Everything agent-agnostic is the shared policy's. What this class adds
+    about the run's evidence — where the raw stream is kept, how a turn and a
+    failed result are read — belongs to 275-US2; until then the stream is
+    interleaved into `stdout.log` like Claude's.
+    """
+
+    name = ANTIGRAVITY_AGENT
+
+    def __init__(
+        self,
+        *,
+        executable: str = ANTIGRAVITY_EXECUTABLE,
+        grace_s: float = DEFAULT_GRACE_S,
+        backend: AgentBackend | None = None,
+    ) -> None:
+        self.executable = executable
+        self.grace_s = grace_s
+        self._backend = backend
+
+    async def run_attempt(
+        self,
+        context: AttemptContext,
+        *,
+        factory_root: Path | str,
+        heartbeat: Callable[[UsageSnapshot | None], Awaitable[None] | None] | None = None,
+        heartbeat_interval_s: float = DEFAULT_HEARTBEAT_INTERVAL_S,
+        read_usage: Callable[[], Awaitable[UsageSnapshot]] | None = None,
+        poll_interval_s: float = DEFAULT_POLL_INTERVAL_S,
+        send_ferry_question: Callable[[str], Awaitable[str]] | None = None,
+        read_ferry_answer: Callable[[str], Awaitable[str | None]] | None = None,
+        ferry_interval_s: float = DEFAULT_FERRY_INTERVAL_S,
+    ) -> AdapterResult:
+        """Run one attempt to its end, whatever that end is.
+
+        The whole body is the shared policy (FR-007): this delegate supplies
+        the per-CLI surface to it and answers for nothing else.
+        """
+        return await SharedAttemptPolicy(self).run_attempt(
+            context,
+            factory_root=factory_root,
+            heartbeat=heartbeat,
+            heartbeat_interval_s=heartbeat_interval_s,
+            read_usage=read_usage,
+            poll_interval_s=poll_interval_s,
+            send_ferry_question=send_ferry_question,
+            read_ferry_answer=read_ferry_answer,
+            ferry_interval_s=ferry_interval_s,
+        )
+
+    # -- the per-CLI surface (FR-007) -----------------------------------------
+
+    def _argv(self, context: AttemptContext) -> list[str]:
+        """The invocation, as the child receives it (275-US1-S6).
+
+        A declared effort travels as `--effort <level>` straight after the
+        model, from the five levels `agy` takes; anything else refuses here,
+        before a child exists, as the registry already does. The prompt is
+        never in it: it arrives on stdin (`_deliver_prompt`)."""
+        effort: list[str] = []
+        if context.reasoning_effort is not None:
+            if (
+                effective_route(context.route, context.agent) != ROUTE_SUBSCRIPTION
+                or not isinstance(context.reasoning_effort, str)
+                or context.reasoning_effort not in ANTIGRAVITY_EFFORTS
+            ):
+                raise AdapterError(
+                    "declared reasoning effort requires a supported Antigravity "
+                    "subscription setting"
+                )
+            effort = ["--effort", context.reasoning_effort]
+        return [
+            self.executable,
+            "-p=",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--model",
+            context.model_alias,
+            *effort,
+            "--dangerously-skip-permissions",
+            "--disable-slash-commands",
+            "--print-timeout",
+            "0s",
+        ]
+
+    def _provider_env(self, env: dict[str, str], context: AttemptContext) -> dict[str, str]:
+        """Drop every other runner's variable; the runner adds none.
+
+        `agy` reads its login from the desktop keyring, so the environment it
+        receives is `HOME`, the passthrough and the archive directory — no
+        Anthropic pair, no Claude token or context window, no gateway key. The
+        variables are removed rather than never added because `attempt_env` is
+        shared and keeps its one assembly site (constitution IX)."""
+        env.pop("ANTHROPIC_AUTH_TOKEN", None)
+        env.pop("ANTHROPIC_BASE_URL", None)
+        env.pop("CLAUDE_CODE_MAX_CONTEXT_TOKENS", None)
+        env.pop(CLAUDE_CODE_OAUTH_TOKEN, None)
+        return env
+
+    async def _deliver_prompt(self, process: asyncio.subprocess.Process, prompt: str) -> None:
+        """`agy` reads stream-json on stdin: one user message, then end of input."""
+        await _feed_prompt(
+            process, json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
+        )
+
+    def _credential(self, context: AttemptContext) -> CredentialStage:
+        """Discover this CLI's credential for the attempt's route.
+
+        Nothing to discover and nothing to copy: `agy` fetches its own login
+        from the desktop keyring, so the stage declares a keyring and carries
+        no path. A missing login is not known here — it is the runner's
+        refusal, which the attempt records (275-US2)."""
+        return CredentialStage(
+            gateway=False,
+            path=None,
+            keyring=True,
+            source="desktop keyring over the session bus",
+        )
+
+    def _seed_home(
+        self, home: Path, credential_path: Path | None, context: AttemptContext | None = None
+    ) -> None:
+        """Seed the per-node home with the git identity and nothing else.
+
+        There is no credential to place (FR-004): the runner's login stays in
+        the desktop keyring, which the factory never reads or copies."""
+        _seed_node_home(home, None)
+
+    def _transcripts(
+        self, context: AttemptContext, worktree: Path, env: Mapping[str, str]
+    ) -> list[Path]:
+        """No session file is archived: `agy` keeps its own elsewhere, and the
+        stream it prints is the attempt's evidence."""
+        return []
+
+    def _turn_happened(self, context: AttemptContext, worktree: Path, env: Mapping[str, str]) -> bool:
+        """Answer no until 275-US2 reads the turn from the stream."""
+        return False
+
+    def _refusal_markers(self) -> tuple[str, ...]:
+        """The marker that means `agy` refused the login rather than merely
+        failed. It exits 0 on every outcome, so the marker is read with the
+        result's status, never an exit status (275-US2)."""
+        return ("Authentication required",)
+
+
 _ADAPTERS: dict[str, type[Any]] = {
     ClaudeCodeAdapter.name: ClaudeCodeAdapter,
     CodexAdapter.name: CodexAdapter,
+    AntigravityAdapter.name: AntigravityAdapter,
 }
 
 # the pre-agent failure, classified structurally (095-US1) ---------------------
