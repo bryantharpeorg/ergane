@@ -3,7 +3,81 @@
 Base: `8d7885a1a01ee2db7750f51fa044e7964e35df65`. The output-size and hygiene
 check is the factory's own (D-081); it was not run here.
 
-## Where the tests live
+## Current handoff: attempt 6
+
+The current operator answer requires the diff to stay within US2's declared
+files and leaves the release repair to separate work. Restored
+`tests/test_doctor_scaffold.py` byte for byte to base and placed all sixteen
+US2 cases at the plan's declared new-module path,
+`tests/test_276_us2_scaffolds_end_at_the_development_command.py`.
+The inherited test-placement approval and its timing-coverage diagnosis are
+retained below as history; the final placement follows this attempt's
+explicit declared-file instruction.
+
+The demonstration test now compares literal UTF-8 bytes, independently
+recovered from the frozen base; those bytes have the same previously recorded
+SHA-256, `2429127963bba7e162b1b276f8bf09c4f6a2313680545e60629bb181337b4822`.
+Boundary tests check the complete refusal list, with positive controls for
+both `declared_gates` and `declared_pipeline`.
+
+The exact development command from the plan passed on this final test and
+implementation state:
+
+```text
+$ uv run pytest -q tests/test_276_us2_scaffolds_end_at_the_development_command.py tests/test_doctor_scaffold.py tests/test_ergane_scaffold.py tests/test_ergane_spec_new.py tests/test_089_spec_new_fixes.py tests/test_slice_coverage.py tests/test_198_us3_refinement_delivery.py tests/test_final_sweep.py
+======================= 927 passed, 1 warning in 15.58s ========================
+```
+
+The warning is the existing `factory.yaml` deprecation from
+`test_slice_coverage`. All seven existing modules in that command,
+`factory/spec/refinement.py`, `.github/workflows/release.yml` and
+`tests/test_release_path.py` match base byte for byte. The skill differs only
+by the prescribed handoff bullet. No release retry, skip or expected failure
+was added. The operator confirms the inherited release exit 141 is an
+intermittent SIGPIPE that predates US2 and is assigned to separate work.
+Earlier evidence also records a hosted-timing coverage failure with a new
+module; no timing policy, history or gate was changed or run in this attempt.
+
+The factory CLI and declared gates were not run. Verification is left to the
+factory after stopping.
+
+## Original T006 failure at the declared new-module path
+
+Recovered verbatim from the first implementation checkpoint, `25f6006`:
+
+
+US2's development command, with every source file still unedited:
+
+```
+$ uv run pytest -q tests/test_276_us2_scaffolds_end_at_the_development_command.py tests/test_doctor_scaffold.py tests/test_ergane_scaffold.py tests/test_ergane_spec_new.py tests/test_089_spec_new_fixes.py tests/test_slice_coverage.py tests/test_198_us3_refinement_delivery.py tests/test_final_sweep.py
+  E       assert False
+  E        +  where False = <built-in method endswith of str object at 0x41998130>('## Verification\n\n- [ ] Dev…
+  E        +    where <built-in method endswith of str object at 0x41998130> = "# Tasks: 276-demo\n\n## Phase 1:…
+  E        +  where False = <built-in method endswith of str object at 0x41b4d6d0>('## Verification\n\n- [ ] Dev…
+  E        +    where <built-in method endswith of str object at 0x41b4d6d0> = "# Tasks: 276-demo\n\n## Phase 1:…
+  E       AssertionError: assert '- [ ] T001 Implement the fix for `interpreter/fire-and-forget-node-tasks` and …
+  E       assert "- `checks.handoff` is the literal `declared_gates`: the gates the factory runs on the worktree…
+  FAILED tests/test_276_us2_scaffolds_end_at_the_development_command.py::test_scaffold_without_findings_ends_at_the_development_command[fixes0]
+  FAILED tests/test_276_us2_scaffolds_end_at_the_development_command.py::test_scaffold_without_findings_ends_at_the_development_command[fixes1]
+  FAILED tests/test_276_us2_scaffolds_end_at_the_development_command.py::test_scaffold_from_findings_ends_at_the_development_command
+  FAILED tests/test_276_us2_scaffolds_end_at_the_development_command.py::test_refine_spec_skill_leaves_the_declared_gates_to_the_factory
+  ================== 4 failed, 918 passed, 1 warning in 16.23s ===================
+```
+
+The four failures are the intended ones: both slot scaffolds still wrote
+`Final gate command passes green`, the findings scaffold still said
+`run the gate command`, and the skill still carried the old `checks.handoff`
+bullet. The demonstration tests and the five `check_refinement_record` tests
+passed at base: they pin behaviour this story preserves, not behaviour it
+changes.
+
+
+## Historical test placement and attempt 3–5 evidence
+
+The sections below describe their respective earlier attempts, rather than
+the current placement above.
+
+### Where the tests lived in attempts 3–5
 
 By operator ruling (Bryan, 2026-12-06, "Yes, move the tests"), US2's new
 tests are at the end of `tests/test_doctor_scaffold.py`, and
