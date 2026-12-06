@@ -2548,3 +2548,46 @@ residual risk is accepted, not removed. The Secret Service API is the
 keyring's own API, so a builder can ask the unlocked login keyring for any
 secret it holds, not only Antigravity's. Bryan sees this before any
 Antigravity persona is added to the worker host.
+
+## D-090 · A builder leaves the full declared gates to the factory's run after it stops (decided)
+
+**Date**: 2026-12-06
+
+**Decision**: A builder runs its story's focused development checks and its
+development command, then stops. It does not run the complete declared gates
+itself. The factory already runs them on the worktree as soon as the builder
+stops, and that run is the handoff gate, as before. A task that tells a builder
+to run the declared gates is satisfied by the factory's run. New scaffolds and
+the refine-spec skill end a story at its development command.
+
+This supersedes one sentence of 198 FR-001: the advice that a builder run "the
+complete declared handoff gates" when its slice is ready. The rest of 198
+stands:
+- focused checks while editing;
+- reruns after a relevant change or failure;
+- no full gate after every task;
+- `checks.handoff: declared_gates` and `checks.independent:
+  declared_pipeline`, enforced by the refinement record exactly as before.
+
+Unchanged: the factory gate, the judge, the pull request's CI and the
+merge-group build.
+
+**Why**: Bryan asked on 2026-12-06 to slim down "multiple rounds of full
+regression tests in the pipeline". Each Ergane story ran the full suite four
+times: the builder's own `parallel_gate`, the factory gate, the pull request's
+hosted run and the merge-group build. Only the last gates landing. The
+builder's run cost about 10 of a Sol attempt's 23 minutes on 270 US1, and 46 of
+about 50 minutes for Haiku on 142, which ran it twice. It sits on the critical
+path of every attempt and competes for the worker host's CPU with every other
+node's gate.
+
+The trade is accepted with a measurement. On 142 US1 the builder's own run
+caught an enum-pinning test before the factory gate did, and without it such a
+miss costs a failed gate and a retry. Spec 276's SC-003 watches the
+first-attempt gate pass rate over the next ten stories, and the Operator
+reports to Bryan if it falls below 70%. Refinement owns the size and reach of
+each story's development command.
+
+The pull request's hosted run is left to a later spec. Cutting it changes a CI
+workflow that is frozen by a sha256 contract and pinned by six test modules,
+and a defect there breaks the required check for every pull request.
