@@ -74,13 +74,13 @@ def _collapsed(text: str) -> str:
     return " ".join(text.split())
 
 
-def test_inner_loop_advises_focused_checks_and_complete_handoff_gates() -> None:
+def test_inner_loop_advises_focused_checks_and_leaves_handoff_gates_to_the_factory() -> None:
     prompt = _build()
     inner_loop = _inner_loop(prompt)
 
     inner_loop = _collapsed(inner_loop).lower()
     assert "focused development checks" in inner_loop
-    assert "complete declared handoff gates" in inner_loop
+    assert "do not run the complete declared gates yourself" in inner_loop
     assert "rerun relevant checks" in inner_loop
     assert "after subsequent changes or failures" in inner_loop
     assert "full gate" not in inner_loop.lower()

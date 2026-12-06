@@ -202,8 +202,11 @@ the verdict on your work:
    and do not start work the slice does not name.
 2. Test first — write the failing test before the code that makes it pass.
 3. Read the plan's check and checkpoint contract before editing. Use focused
-   development checks while editing; run the complete declared handoff gates
-   when the slice is ready.
+   development checks while editing, and run the story's development command
+   when the slice is ready. Do not run the complete declared gates yourself:
+   the factory runs them on your worktree as soon as you stop, and a failure
+   comes back to your next attempt with its tail. A task that tells you to run
+   the declared gates is satisfied by that run.
 4. Rerun relevant checks after subsequent changes or failures. After a relevant
    edit or failure, a previously green check no longer covers the current state.
 5. Follow any checkpoint/commit contract declared by the plan. Absent one, make
@@ -288,8 +291,8 @@ worktree and invisible to the tool."""
 
 _OUTPUT_PREFLIGHT = """## Exact output preflight
 
-Run the factory's exact read-only output-size and hygiene check before the
-complete declared handoff gates, and run it again immediately before return:
+Run the factory's exact read-only output-size and hygiene check once your
+development command passes, and run it again immediately before return:
 
 ```bash
 {command}
