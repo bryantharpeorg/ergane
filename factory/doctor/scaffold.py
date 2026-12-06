@@ -29,6 +29,14 @@ _WORK_GRAPH_ADVICE = (
     "`consumes`. A file two stories share is no reason to order them (D-086)."
 )
 
+#: 276 / D-090: a story ends at its development command. The factory runs the
+#: declared gates on the worktree after the builder stops, so no scaffold tells
+#: the builder to run them.
+_VERIFICATION_TASK = (
+    "- [ ] Development command passes green; "
+    "the factory runs the declared gates after you stop."
+)
+
 
 def scaffold_spec(
     *,
@@ -280,7 +288,7 @@ def _build_tasks_md_from_slots(
     if not demonstration:
         lines.append("## Verification")
         lines.append("")
-        lines.append("- [ ] Final gate command passes green.")
+        lines.append(_VERIFICATION_TASK)
     return "\n".join(lines)
 
 
@@ -432,7 +440,7 @@ def _build_tasks_md(slug: str, findings: list[Finding]) -> str:
     ]
     for idx, finding in enumerate(findings, start=1):
         lines.append(
-            f"- [ ] T{idx:03d} Implement the fix for `{finding.key}` and run the gate command."
+            f"- [ ] T{idx:03d} Implement the fix for `{finding.key}` and run its focused tests."
         )
-    lines.extend(["", "## Verification", "", "- [ ] Final gate command passes green.", ""])
+    lines.extend(["", "## Verification", "", _VERIFICATION_TASK, ""])
     return "\n".join(lines)
