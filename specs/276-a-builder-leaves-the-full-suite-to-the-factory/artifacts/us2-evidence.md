@@ -99,9 +99,9 @@ FAILED tests/test_251_balanced_shards.py::test_extra_spec_keeps_hosted_balance_a
 1 failed, 1132 passed, 11 skipped, 5 warnings in 368.32s (0:06:08)
 ```
 
-Commit the already authorized relocation before handoff so the gate clone's
+Committed the already authorized relocation before handoff so the gate clone's
 index also records the deletion. No change to the scratch-copy test or gate
-runner is needed. Added acceptance and refusal cases for `checks.independent`
+runner was needed. Added acceptance and refusal cases for `checks.independent`
 alongside the existing `checks.handoff` cases; `factory/spec/refinement.py`
 remains unedited. Current development run:
 
@@ -109,3 +109,16 @@ remains unedited. Current development run:
 $ uv run pytest -q tests/test_doctor_scaffold.py tests/test_ergane_scaffold.py tests/test_ergane_spec_new.py tests/test_089_spec_new_fixes.py tests/test_slice_coverage.py tests/test_198_us3_refinement_delivery.py tests/test_final_sweep.py
 ======================= 927 passed, 1 warning in 15.93s ========================
 ```
+
+The unedited module containing attempt 3's failure, after that checkpoint:
+
+```text
+$ uv run pytest -q tests/test_251_balanced_shards.py
+======================= 10 passed, 4 warnings in 30.12s ========================
+```
+
+The warnings flag the existing hosted time estimate. The test module, timing
+history and gate runner are unchanged. A source comparison also confirmed
+that all nine original fixture/test definitions in `test_doctor_scaffold.py`
+are unchanged, and the committed HEAD no longer tracks the relocated module.
+Declared gates remain for the factory to run after stopping.
