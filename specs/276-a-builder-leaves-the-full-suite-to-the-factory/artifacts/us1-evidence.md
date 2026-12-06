@@ -8,7 +8,7 @@ All runs below were made in this story's worktree on branch
 `tests/test_prompt.py`, not in `tests/test_276_us1_the_builder_stops_after_its_development_checks.py`,
 by the operator's ruling of 2026-12-06, which approved that move for US1. The
 plan and `tasks.md` still name the separate module; read every mention of it as
-`tests/test_prompt.py`. No such module was created, so the collected module
+`tests/test_prompt.py`. No separate module remains, so the collected module
 count is what it was at base.
 
 ## 1. Red run on the unchanged base (T001)
@@ -129,8 +129,62 @@ $ uv run pytest -q tests/test_251_balanced_shards.py
 `tests/test_234_partition_result_capacity.py` are not this story's and were not
 edited.
 
-## 6. Not run
+## 6. Retry after the factory's attempt 3
 
-The builder ran the development command and the one rerun above. The complete
+The implementation and tests from the previous attempt were retained. A fresh
+development run on 2026-12-06 passed:
+
+```console
+$ uv run pytest -q tests/test_prompt.py tests/test_198_us1_testing_brief.py tests/test_269_us1_prompt_names_no_factory_cli.py tests/test_prompt_assembly.py tests/test_workgraph_sweep.py tests/test_final_sweep.py
+collecting ... collected 1060 items
+======================= 1060 passed, 1 warning in 18.73s =======================
+```
+
+The complete output is in the ignored `.cache/us1-development-current.log`.
+Direct comparisons with frozen base `8d7885a` also returned:
+
+```text
+prompt.py equals base plus only the two exact replacements: PASS
+_OUTER_LOOP recorded bytes equal frozen base: PASS
+_GATE_BOUNDARY recorded bytes equal frozen base: PASS
+All four preserved development modules equal frozen base: PASS
+All original test_prompt.py content preserved except the two approved assertions and added import: PASS
+test_198_us1_testing_brief.py equals base plus only the approved assertion and test rename: PASS
+Previously failing partition-evidence test equals frozen base: PASS
+```
+
+The factory's attempt-3 log, at
+`.cache/parallel-5968862e6d2146568a8c97ae8f02d845/worker-4/record/artifacts/child-output.txt`,
+identifies the remaining failure:
+
+```text
+>       interrupted_setup = interrupted_result["outcomes"][
+            "test_generated_capacity.py::test_interrupted_control"
+        ]["setup"]
+E       KeyError: 'test_generated_capacity.py::test_interrupted_control'
+
+tests/test_234_partition_result_capacity.py:537: KeyError
+```
+
+That test generates 6,000 passing cases before its interruption control. Its
+recorder has a 120-second overall timeout and a separate five-second timeout
+armed by the control's entry marker. The gate result lacked the control's
+setup event. Neither that test nor the recorder was edited for US1.
+
+The unchanged failing case passed when run alone:
+
+```console
+$ uv run pytest -q tests/test_234_partition_result_capacity.py::test_large_failed_and_interrupted_results_stay_fail_closed
+collecting ... collected 1 item
+tests/test_234_partition_result_capacity.py::test_large_failed_and_interrupted_results_stay_fail_closed PASSED [100%]
+======================== 1 passed in 141.96s (0:02:21) =========================
+```
+
+Full output is in the ignored `.cache/us1-prior-gate-recheck.log`. The fresh
+parallel-gate outcome remains for the factory to determine.
+
+## 7. Not run
+
+The builder ran the development command and focused reruns. The complete
 declared gates and the merge-group checks are run by the factory after this
 builder stops. The factory's CLI was not run (D-081).
