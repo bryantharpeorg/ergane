@@ -220,7 +220,20 @@ if [ -z "$WHEEL" ]; then
     exit 1
 fi
 
-NAME=$(unzip -p "$WHEEL" '*.dist-info/METADATA' | grep -m1 '^Name:' | sed 's/^Name: //')
+set +e
+METADATA=$(unzip -p "$WHEEL" '*.dist-info/METADATA')
+METADATA_STATUS=$?
+set -e
+if [ "$METADATA_STATUS" -ne 0 ]; then
+    echo "VALIDATION-FAIL: unable to read wheel METADATA (unzip status $METADATA_STATUS)"
+    exit 1
+fi
+NAME=""
+while IFS= read -r METADATA_LINE || [ -n "$METADATA_LINE" ]; do
+    case "$METADATA_LINE" in
+        "Name: "*) NAME="${METADATA_LINE#Name: }"; break ;;
+    esac
+done <<<"$METADATA"
 if [ "$NAME" != "ergane-cli" ]; then
     echo "VALIDATION-FAIL: wheel name is $NAME"
     exit 1
