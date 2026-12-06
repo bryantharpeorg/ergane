@@ -139,35 +139,45 @@ is reported by status and was never quoted. The scratch copy was discarded.
 ## The declared gate
 
 The unchanged gate, `uv run python -m scripts.ci_evidence.parallel_gate --repo
-. --timeout 3600`, run once to completion on the final tree with no edit during
-the run (worker durations 1108 s, 1288 s, 1182 s, 84 s; load average 3.8 to
-6.2). **It did not pass.**
+. --timeout 3600`, run on the final tree `ad51b1a`, with no edit during any
+run. **It has not passed: three runs, and the failing tests differ between
+them.** Each record holds 9786 passed and 56 skipped.
 
-```
-{"status": "FAIL", "errors": ["worker 1: failed: ['exit-1', 'call-failed:tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_failed_read_during_unconfirmed_enqueue_never_sends_a_blind_retry']", "worker 2: failed: ['exit-1', 'call-failed:tests/test_release_path.py::test_long_listing_with_present_member_reaches_the_no_publish_stop', 'call-failed:tests/test_release_path.py::test_matching_tag_rehearsal_denies_external_children_and_does_not_publish']"]}
-```
-
-The gate's own record holds 9786 passed, 3 failed and 56 skipped. The three
-failures:
-
-| Test | Its failure in the gate | Same test, same tree, run alone |
+| Run (UTC) | Load average when it ended | Failed calls |
 | --- | --- | --- |
-| `test_release_path.py::test_long_listing_with_present_member_reaches_the_no_publish_stop` | `FileNotFoundError: …/listing-eof` | passed, 5 runs of 5 |
-| `test_release_path.py::test_matching_tag_rehearsal_denies_external_children_and_does_not_publish` | `matching rehearsal failed:` with the rehearsal's stdout and stderr in the message | passed, 5 runs of 5 |
-| `test_256_us2_open_and_enqueue_ride_out_an_outage.py::test_failed_read_during_unconfirmed_enqueue_never_sends_a_blind_retry` | `AssertionError: KILLED == MERGED` | passed, 5 runs of 5 |
+| first | not noted | 1: `test_256_us2_…::test_failed_read_during_unconfirmed_enqueue_never_sends_a_blind_retry` (`KILLED == MERGED`) |
+| 21:25 to 21:38 | 21 | 3: that test again, and `test_release_path.py::test_long_listing_with_present_member_reaches_the_no_publish_stop` (`FileNotFoundError: …/listing-eof`) and `::test_matching_tag_rehearsal_denies_external_children_and_does_not_publish` |
+| 21:42 to 22:02 | 3.7 | 3: `test_256_us1_…::test_retry_restarts_the_bound_without_resending_work` (a second page), and `test_release_path.py::test_release_path_builds_validates_and_stops_without_pypi_credentials` and `::test_matching_tag_rehearsal_denies_external_children_and_does_not_publish` (both `assert 141 == 0`) |
+
+```
+{"status": "FAIL", "errors": ["worker 2: failed: ['exit-1', 'call-failed:tests/test_256_us1_landing_rides_out_a_forge_outage.py::test_retry_restarts_the_bound_without_resending_work', 'call-failed:tests/test_release_path.py::test_release_path_builds_validates_and_stops_without_pypi_credentials', 'call-failed:tests/test_release_path.py::test_matching_tag_rehearsal_denies_external_children_and_does_not_publish']"]}
+```
+
+That line is the third run. The three modules of the table's last two rows, run alone on the final tree
+after the third run:
+
+```
+$ uv run pytest -q tests/test_release_path.py tests/test_256_us1_landing_rides_out_a_forge_outage.py tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py
+50 passed in 15.05s
+```
 
 What is known, and what is not:
 
-- Neither `tests/test_release_path.py` nor
-  `tests/test_256_us2_open_and_enqueue_ride_out_an_outage.py` imports
-  `factory.supervision.worker_readiness` or `factory.supervision.antigravity`,
-  and neither is in this story's write list. No test was edited to make it pass.
-- The first failure is the one US1's evidence records on a tree without this
-  story's change: a missing `listing-eof` file.
-- The gate was **not** run on the base, so this evidence does not show that
-  these three fail there under the same load. It shows that they fail in the
-  gate and pass alone on this tree, and that the code they run is not the code
-  this story changed.
+- The three modules do not import `factory.supervision.worker_readiness`
+  or `factory.supervision.antigravity`, and none is in this story's write
+  list. No test was edited to make it pass.
+- These tests fail in the gate and pass alone, and which ones fail changes
+  from one run to the next. That is consistent with a shared host under
+  load, not with a change to the code they run.
+- The gate was run once on an export of the base `e318bac` (`git archive`
+  into a new repository). **That is not a base measurement.** The export
+  has no history, so 348 tests fail there (65 calls and 283 setups), and the
+  most common error is `the advertised default branch refs/heads/master does
+  not contain baseline …`. One fact from it does hold: the two
+  `test_release_path` tests of the third run failed in it as well, with the
+  same `141`.
+- Whether the `test_256` failures also happen on the base under the same
+  load is not known.
 
 ## Design choices the plan left open
 
