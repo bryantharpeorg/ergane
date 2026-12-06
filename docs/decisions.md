@@ -2492,3 +2492,59 @@ not a collision, and since 069 a collision that does happen costs a free
 rebase, not an attempt. What 069's free path could not settle went to a
 charged debugger cycle, which reconciles two trees. A fresh attempt on the
 new head starts from the code that landed instead.
+
+## D-089 · Antigravity is a third builder runner, on the subscription route, one attempt at a time (decided)
+
+**Date**: 2026-12-06
+
+**Decision**: A persona may declare `agent: antigravity`. Ergane then runs
+Google's own `agy` binary headless in the node's worktree, with the prompt on
+stdin as stream-json and the result read from stream-json on stdout. The runner
+has one route, `subscription`, and takes Gemini models only. Ergane never
+reads, copies or refreshes the Antigravity login. `agy` fetches it from the
+desktop keyring over the session bus.
+
+At most one Antigravity attempt runs on a host at any moment, under a lease of
+its own, separate from every Codex lease. A second attempt waits or is refused
+as busy, and is never charged an attempt.
+
+Before each attempt takes the lease, Ergane reads `agy usage --output-format
+json`, which spends no model turn. A missing login stops the node with a reason.
+An empty Gemini bucket takes no lease and charges no attempt. The node waits
+until the bucket's reset time, or six hours if that is sooner, and tries again.
+
+Inside bwrap, `agy` reaches the keyring through a per-attempt `xdg-dbus-proxy`
+that passes only `org.freedesktop.secrets`. Its socket is bound read-only at the
+sandbox's `/run/user/<uid>/bus`. No other runner's sandbox gets a bus.
+
+Unchanged:
+- every Claude Code and Codex rule, route and lease;
+- the judge, which stays on its own persona;
+- every persona that names no Antigravity runner, whose launch is
+  byte-for-byte what it was.
+
+(D-087 and D-088 are taken by the open pull requests for specs 273 and 274,
+#939 and #940.)
+
+**Why**: Bryan asked on 2026-12-06 for "antigravity as a coder agent as well",
+with a "similar single lease like codex has ideally. Think they ban you for
+doing multiple." Google's Antigravity Additional Terms, read that day, permit
+"using the Antigravity CLI in headless mode" and "calling it as a tool or
+subagent from another harness". They forbid using Antigravity's OAuth tokens
+outside the official runtime and pooling an entitlement across users. They say
+nothing about concurrent sessions, so the one lease is prudence rather than a
+term. Running the unmodified binary keeps Ergane inside what the terms permit,
+and reading no token keeps it outside what they forbid.
+
+The quota check is there because the measured quota is small for a builder.
+On 2026-12-06, about 100,000 tokens of probes took the account's Gemini buckets
+from 100% to 98%, while a Codex builder attempt on Ergane reads about 4.8
+million prompt tokens. An empty bucket must stop a launch before it spends an
+attempt.
+
+The proxy is there because `agy` cannot log in without the bus, and the whole
+bus would also reach the user service manager that runs the worker. The
+residual risk is accepted, not removed. The Secret Service API is the
+keyring's own API, so a builder can ask the unlocked login keyring for any
+secret it holds, not only Antigravity's. Bryan sees this before any
+Antigravity persona is added to the worker host.
