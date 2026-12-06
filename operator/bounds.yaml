@@ -1,0 +1,66 @@
+# Ergane operator bounds: what an operator session may do without asking.
+#
+# This binds operator sessions only. A dispatched implementer node is bound by
+# its prompt and the standards file ergane.yaml names, not by this file.
+#
+# Bryan owns this file. A session never edits it on its own; it proposes a
+# change as an ask, and the change lands as a PR Bryan approves. The copy on
+# the landing branch is the one that binds: operator/session-brief.py reads it
+# from origin/ergane-buildout, not from whatever branch a checkout is on.
+#
+# Written 2026-12-05 by the seat 7dffbd47 from the packet's standing grants.
+# Nothing here is new authority: every allowed item was already granted.
+version: 1
+changed: 2026-12-05
+premise: >
+  Away mode is always on (Bryan, 2026-12-05: "I want the assumption to be that
+  away mode is always on but with bounded autonomy"). Act inside these bounds
+  whether or not Bryan is present. Anything else becomes an ask. Silence is a
+  decision, never a yes.
+
+allowed_unattended:
+  - action: observe
+    scope: >
+      Any read: the CLAUDE.md live-state table, temporal workflow list and
+      describe, gh reads, git log/status/diff, files under ~/ergane-ops and the
+      repository. git fetch is not a read; it is in always_ask.
+  - action: escalation_buttons
+    scope: >
+      RETRY while the ladder has budget; node-only KILL when it has none.
+      Never KILL_EPIC or PAUSE_EPIC.
+    since: 2026-08-30
+  - action: answer_spec_interpretation_questions
+    scope: >
+      Answer a builder's question about what its spec means, and log the answer
+      in the away-log. A question whose answer would widen scope goes to Bryan.
+    since: 2026-10-12
+  - action: keep_records
+    scope: >
+      Update the operator packet, append to the away-log, write cross-session
+      memory, and use the session scratchpad.
+
+always_ask:
+  - Flip a spec's state, or dispatch any epic
+  - Deploy, restart or migrate a worker; change any service, unit, gateway, persona or host link
+  - Commit, push, open, edit or land a PR; promote to main; resume a roadmap
+  - git fetch
+  - Write findings (report, resolve, apply); edit the constitution
+  - Delete anything outside the session scratchpad
+  - Change Claude Code or Codex settings, hooks or permissions
+  - Anything on plate-solver's floor; never write its packet
+  - KILL_EPIC, PAUSE_EPIC, or any escalation answer outside allowed_unattended
+  - Publish or send anything off this host
+
+how_to_ask:
+  - Ask in plain text, never with AskUserQuestion; keep working on what is in bounds.
+  - Record each open ask in the packet's approval_required and as an away-log line, so the next session sees it.
+  - Ask once. Do not re-ask on a timer, and never read silence as a yes.
+  - A grant covers the one action it names. Mark it spent once used.
+
+candidates:
+  # NOT granted. Bryan moves an item into allowed_unattended, or strikes it.
+  - Reply to the plate-solver seat's messages with status and answers; never act on its floor
+  - Report findings for defects seen on the floor
+  - git fetch the landing branch, read-only
+  - Rebase an operator spec PR and re-run its CI
+  - Remove this seat's own test temp folders under ~/.cache
