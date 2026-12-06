@@ -122,3 +122,81 @@ history and gate runner are unchanged. A source comparison also confirmed
 that all nine original fixture/test definitions in `test_doctor_scaffold.py`
 are unchanged, and the committed HEAD no longer tracks the relocated module.
 Declared gates remain for the factory to run after stopping.
+
+## Attempt 5: current development checks and release-path diagnosis
+
+The inherited implementation and the operator-approved test placement are
+unchanged. The current development run, using that approved placement:
+
+```text
+$ uv run pytest -q tests/test_doctor_scaffold.py tests/test_ergane_scaffold.py tests/test_ergane_spec_new.py tests/test_089_spec_new_fixes.py tests/test_slice_coverage.py tests/test_198_us3_refinement_delivery.py tests/test_final_sweep.py
+======================= 927 passed, 1 warning in 17.30s ========================
+```
+
+The latest factory gate's worker-4 output records successful wheel creation
+followed by exit 141 in `test_release_path_builds_validates_and_stops_without_pypi_credentials`.
+The other failure has no `listing-eof` file: execution stopped before the
+controlled archive-listing producer ran. The two unedited tests pass alone:
+
+```text
+$ uv run pytest -q tests/test_release_path.py::test_long_listing_with_present_member_reaches_the_no_publish_stop tests/test_release_path.py::test_release_path_builds_validates_and_stops_without_pypi_credentials
+============================== 2 passed in 2.74s ===============================
+```
+
+The release workflow and its test mirror both extract the wheel's metadata
+name using `unzip -p ... | grep -m1 '^Name:' | sed 's/^Name: //'` with
+`pipefail`. `grep -m1` can exit before `unzip` finishes, making the upstream
+process receive SIGPIPE. The current wheel's metadata is 10,307 bytes. A
+controlled small-pipe probe reproduces this independently of the archive
+listing, with no edit to the workflow or test helper:
+
+```python
+import collections
+import fcntl
+import os
+import subprocess
+from pathlib import Path
+
+wheel = next(Path('.cache/us2-attempt5-release-probe').glob('*.whl')).resolve()
+for pattern in (['grep', '-m1', '^Name:'], ['grep', '^Name:']):
+    counts = collections.Counter()
+    for _ in range(20):
+        read_end, write_end = os.pipe()
+        fcntl.fcntl(write_end, fcntl.F_SETPIPE_SZ, 4096)
+        consumer = subprocess.Popen(pattern, stdin=read_end,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        producer = subprocess.Popen(
+            ['unzip', '-p', str(wheel), '*.dist-info/METADATA'],
+            stdout=write_end, stderr=subprocess.PIPE)
+        os.close(read_end)
+        os.close(write_end)
+        out, err = consumer.communicate()
+        _, producer_err = producer.communicate()
+        counts[(producer.returncode, consumer.returncode)] += 1
+        assert out.strip() == b'Name: ergane-cli', (out, err, producer_err)
+    print(f'4096-byte pipe, {pattern!r}, 20 runs, (unzip, grep) exits: {dict(counts)}')
+```
+
+The wheel was produced by `uv build --wheel --out-dir .cache/us2-attempt5-release-probe`.
+Actual probe output:
+
+```text
+4096-byte pipe, ['grep', '-m1', '^Name:'], 20 runs, (unzip, grep) exits: {(-13, 0): 20}
+4096-byte pipe, ['grep', '^Name:'], 20 runs, (unzip, grep) exits: {(0, 0): 20}
+```
+
+Python's `-13` denotes SIGPIPE; the shell reports it as 128 + 13 = 141.
+Reading the complete input retains the same name and lets both processes
+finish. The metadata pipeline, release tests, workflow, `pyproject.toml`,
+`README.md`, and `factory/spec/refinement.py` are unchanged from base. The
+release-path repair is outside US2's declared writes; a scope question was
+sent through `$ATTEMPT_ARCHIVE/question` before editing either file. No
+factory CLI or declared gate was run by this attempt.
+
+A comparison with base also checks the original test/fixture ASTs and the
+skill's complete text; `git diff --check` passed:
+
+```text
+All 9 original test/fixture definitions are unchanged.
+Skill change is exactly the prescribed handoff bullet replacement.
+```
