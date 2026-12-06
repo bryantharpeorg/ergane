@@ -79,7 +79,7 @@ They pass on this story's base. Their stand-in child drains stdin, prints no
 events and exits 0. US2 FR-008 and acceptance scenario 5 say such an attempt
 is not `COMPLETED`, so this story's change to the adapter is what fails them.
 `tests/test_config.py` is not in this story's `writes`. The gate above was
-run before the edit the next section records; it is not rerun here.
+run before the edit the next section records.
 
 ## The ruling on `tests/test_config.py` (attempt 2)
 
@@ -137,8 +137,7 @@ $ uv run pytest -q tests/test_config.py::test_antigravity_child_environment_is_t
 2 passed in 0.09s
 ```
 
-The declared gate was not rerun after the edit; the factory runs it after
-this attempt returns.
+The declared gate was run again after the edit (attempt 3). See the last section.
 
 ## What this diff covers
 
@@ -154,3 +153,44 @@ The development run above covers these modules, with the existing ones unedited:
 | `tests/test_attestation_archive.py` | Packet export is unchanged |
 | `tests/test_final_sweep.py` | No enforcement word and no new import |
 | `tests/test_config.py` | The US1 persona and adapter rules, including the two edited-stand-in tests |
+
+## The declared gate after the edit (attempt 3)
+
+On the tree as returned, with no file changed in this attempt, the unchanged
+gate command was run four times:
+
+```
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+default profile (local-4):  {"status": "PASS", "errors": []}
+$ ERGANE_LOCAL_PROFILE=local-8 uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+run 1: {"status": "FAIL", "errors": ["worker 4: failed: ['exit-1', 'call-failed:tests/test_234_partition_result_capacity.py::test_large_failed_and_interrupted_results_stay_fail_closed']"]}
+run 2: {"status": "FAIL", "errors": ["worker 4: failed: ['exit-1', 'call-failed:tests/test_220_partition_inventory.py::test_collection_timeout_stops_actual_descendant', 'call-failed:tests/test_234_partition_result_capacity.py::test_large_failed_and_interrupted_results_stay_fail_closed']"]}
+```
+
+The factory's own gate for attempt 2 ran the `local-8` profile and failed on
+`tests/test_180_us1_stop_before_attempt.py::test_gateway_continues_while_subscription_owner_is_busy`
+(a 10 s `asyncio.wait_for` that returned at 10030 ms; 213 ms in a passing run).
+
+**A control on the unmodified base.** The same `local-8` command was run on a
+clean checkout of the base, `e318bace`, and failed the same way:
+
+```
+{"status": "FAIL", "errors": ["worker 4: failed: ['exit-1', 'call-failed:tests/test_234_partition_result_capacity.py::test_large_failed_and_interrupted_results_stay_fail_closed']", "worker 6: failed: ['exit-1', 'call-failed:tests/test_release_path.py::test_long_listing_without_member_fails_with_named_missing_member']"]}
+E       KeyError: 'test_generated_capacity.py::test_interrupted_control'
+```
+
+Each failing test is in the gate's own evidence tooling
+(`tests/test_220_partition_inventory.py`, `tests/test_234_partition_result_capacity.py`,
+`tests/test_release_path.py`) or the epic interpreter (`tests/test_180_us1_stop_before_attempt.py`).
+None is edited by this diff, none imports the adapter, the usage runner, the
+packet archive or the agent activities, and this diff changes nothing under
+`scripts/`. Two of them, `test_large_failed_and_interrupted_results_stay_fail_closed`
+and `test_gateway_continues_while_subscription_owner_is_busy`, passed when run
+alone, `2 passed` three times; the other two were not run alone.
+
+So the `local-8` failures are the same on the base with this story's change
+absent. This diff does not cause them. It did not make the suite pass under
+`local-8` on this host either, and no test was edited to make it do so. The
+suite passed under the default `local-4` profile (9775 passed, 3 skipped).
+Whether the gate runs `local-4` or `local-8` for this attempt is the
+factory's, on the worker host.
