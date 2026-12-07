@@ -1,6 +1,10 @@
 # 275-US3 evidence: the sandbox reaches the keyring and nothing else on the bus
 
-Base: `d780d5c29e57860c76e07305cf960710dfb5c09b`. Every run below was made in
+Base: `d780d5c29e57860c76e07305cf960710dfb5c09b` when the runs below were first
+made. The branch was later merged with the landing branch at
+`02ab514a1a243d4a4c0aa394bb582d7f03a8522f`, now the base of this diff, and the
+gate and the development command were run again on that merged tree (see
+"Rerun after the sync merge"). Every run below was made in
 this worktree. No real bus, keyring, `xdg-dbus-proxy` or `agy` was used by any
 test (plan trap 14): the proxy is a script each test writes into `tmp_path`,
 which creates a plain file where the real one binds a socket.
@@ -158,3 +162,31 @@ being drafted while the gate ran, and the gate stopped itself after 50
 seconds with "source tree changed during the run". It tested nothing and is
 not the run above. The PASS above is of the tree as returned, apart from
 these lines.
+
+## Rerun after the sync merge
+
+The runs above were made on `d780d5c` plus this story's four files. The branch
+was then merged with the landing branch at `02ab514`, which brought in other
+stories' work and none of this one's. The diff against that base is the same
+four files: no line of `factory/` or `tests/` in this story changed after the
+runs above. The gate was therefore run again on the merged tree, with nothing
+else running and no file edited while it ran:
+
+```
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-7aa24c3663ef4866bbbcf23ea5706fd0
+{"status": "PASS", "errors": []}
+
+worker-0: 2797 passed, 19 skipped, 33 warnings in 836.19s (0:13:56)
+worker-1: 3856 passed, 7 warnings in 1862.72s (0:31:02)
+worker-2: 3022 passed, 25 skipped, 10 warnings in 938.49s (0:15:38)
+worker-3: 279 passed, 12 skipped in 78.84s (0:01:18)
+```
+
+That is 9954 passed and 56 skipped. The development command, rerun on the
+merged tree with the seven existing modules still unedited:
+
+```
+$ uv run pytest -q -o addopts= tests/test_275_us3_the_sandbox_reaches_only_the_keyring.py tests/test_sandbox_mount_set.py tests/test_164_us2_sandbox_launch.py tests/test_190_us2_confinement.py tests/test_adapter.py tests/test_160_us2_codex_attempt_evidence.py tests/test_workgraph_sweep.py tests/test_final_sweep.py
+1141 passed in 48.84s
+```
