@@ -93,6 +93,43 @@ job can upload `/secure/team-artifacts/US1-packet.zip` to an existing private
 artifact store under the run's naming policy. The command above names the
 downloadable file; it does not choose a public default.
 
+## Spec rollup on landing
+
+When the roadmap sees a spec land — its child finished and every story's
+landing merged — and the target's manifest turned packets on for that
+dispatch, the roadmap rolls the spec up once, in the same run. The rollup
+reads the journal's launches, the story packets already on disk, and the
+landing branch's history. It fetches nothing, and a target whose packets are
+off gets nothing written.
+
+The archive is written under the evidence root, at
+`attestation/packets/<target>/<spec>/_spec/`, and is named by the digest of its
+own bytes. Running the rollup again with the same evidence writes nothing new.
+
+The rollup holds one revision of the spec: the newest, being the spec revision
+of the epic run that recorded a launch most recently. Executions of an older
+spec revision are listed in the manifest as excluded, and a story whose
+launches all belong to them is reported missing, so the rollup says it is
+incomplete rather than leaving the story out without a word.
+
+A rollup that cannot be built — no journal, no launch for the spec — is
+reported through the roadmap's failure channel. The landing itself stands.
+
+To roll up any spec yourself, with the evidence root and the target clone:
+
+```bash
+ergane attestation rollup \
+  --spec specs/069-x \
+  --target-repo /srv/factory/targets/library \
+  --root /secure/evidence
+```
+
+`--spec` takes the spec's folder, with or without the `specs/` prefix, and
+builds the rollup's input from the evidence root; the command prints the
+archive, its revision and whether it is complete. `--target` records a target
+other than the repository's path. `--input` and `--spec` are alternatives:
+exactly one is required.
+
 ## Story and spec rollup
 
 `attestation show` selects an explicit subject and optional revision; ambiguity
