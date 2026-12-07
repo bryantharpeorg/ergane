@@ -380,7 +380,12 @@ def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPo
 
 
 def _with_intake(policy: PacketPolicy) -> PacketPolicy:
-    """Check `packet.intake` (274 FR-011), rule by rule, in declared order."""
+    """Check `packet.intake` (274 FR-011), rule by rule, in declared order.
+
+    A rule arrives as a mapping, from the manifest, or as an `IntakeRule`, from a
+    policy already validated and carried into a workflow: both are held to the
+    same checks.
+    """
     if not isinstance(policy.intake, (list, tuple)):
         raise ValueError(
             "packet_intake_type: packet intake must be a list of rules,"
@@ -389,18 +394,22 @@ def _with_intake(policy: PacketPolicy) -> PacketPolicy:
     rules = []
     for position, entry in enumerate(policy.intake, start=1):
         where = f"packet intake rule {position}"
-        if not isinstance(entry, Mapping):
+        if isinstance(entry, IntakeRule):
+            values = {"artifact": entry.artifact, "files": entry.files, "category": entry.category}
+        elif isinstance(entry, Mapping):
+            missing = sorted({"artifact", "files", "category"} - set(entry))
+            extra = sorted(map(str, set(entry) - {"artifact", "files", "category"}))
+            if missing or extra:
+                raise ValueError(f"packet_intake_rule: {where} must hold exactly artifact, files and category"
+                                 + (f"; missing {', '.join(missing)}" if missing else "")
+                                 + (f"; extra {', '.join(extra)}" if extra else ""))
+            values = {"artifact": entry["artifact"], "files": entry["files"], "category": entry["category"]}
+        else:
             raise ValueError(f"packet_intake_rule: {where} must be a mapping")
-        missing = sorted({"artifact", "files", "category"} - set(entry))
-        extra = sorted(map(str, set(entry) - {"artifact", "files", "category"}))
-        if missing or extra:
-            raise ValueError(f"packet_intake_rule: {where} must hold exactly artifact, files and category"
-                             + (f"; missing {', '.join(missing)}" if missing else "")
-                             + (f"; extra {', '.join(extra)}" if extra else ""))
         for name in ("artifact", "files", "category"):
-            if type(entry[name]) is not str or not entry[name].strip():
+            if type(values[name]) is not str or not values[name].strip():
                 raise ValueError(f"packet_intake_value: {where} {name} must be a non-blank string")
-        category = entry["category"]
+        category = values["category"]
         if category not in PACKET_CATEGORIES:
             raise ValueError(f"packet_intake_category: {where} names category {category}, which Ergane does not know")
         if policy.categories and category not in policy.categories:
@@ -408,7 +417,7 @@ def _with_intake(policy: PacketPolicy) -> PacketPolicy:
                 f"packet_intake_unselected: {where} names category {category},"
                 " which the packet's categories do not select"
             )
-        rules.append(IntakeRule(entry["artifact"], entry["files"], category))
+        rules.append(IntakeRule(values["artifact"], values["files"], category))
     return replace(policy, intake=tuple(rules))
 
 

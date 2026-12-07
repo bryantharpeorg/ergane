@@ -10,14 +10,23 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import inspect
 import json
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from temporalio import activity
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
+
+from factory.activities import attestation_activities
+from factory.activities.attestation_activities import (
+    CollectLandedEvidenceInput,
+    CollectLandedEvidenceOutput,
+    FinalizePacketOutput,
+)
 
 from factory.attestation.attachments import read_attachment_content, read_attachment_events
 from factory.attestation.intake import IntakeUnfinished, collect_landed_evidence
@@ -25,6 +34,8 @@ from factory.attestation.journal import read_packets, record_launch
 from factory.attestation.models import LaunchRecord, RungSelection
 from factory.mergequeue.forge import DeliveryRun, LandedChange, RunArtifact
 from factory.verify.models import IntakeRule, PacketPolicy
+from factory.workgraph.models import EpicState, NodeState
+from tests.test_interpreter import EPIC_ID, TARGET_REPO, ScriptedWorld, passing, run_epic, states
 from tests.fake_forge import FakeForge, RepositoryModel
 
 TARGET = "team/target"
@@ -597,3 +608,127 @@ def test_the_packet_intake_publishes_is_a_successor_of_the_native_packet(tmp_pat
     successor = export_packet(root, SUBJECT)
     assert successor.revision != native.revision
     assert successor.predecessor_revision == native.revision
+
+
+# --- US3-S9, US3-S10: intake at an epic's end --------------------------------
+
+MARKER = "landed-evidence-v1"
+INTAKE = (IntakeRule("attestation-*", "*.json", "integration"),)
+all_passing = {"us1": [passing()], "us2": [passing()], "us3": [passing()]}
+
+
+@pytest.fixture
+async def env() -> Any:
+    environment = await WorkflowEnvironment.start_time_skipping()
+    yield environment
+    await environment.shutdown()
+
+
+def intake_world(env: WorkflowEnvironment, script: Any, behaviour: Any) -> Any:
+    """`script`, with the intake activity stubbed by name: `behaviour(request)`
+    answers each call after it is logged. The epic packet is stubbed too, so the
+    order of the two is read from one log."""
+    base = script.activities
+
+    @activity.defn(name="collect_landed_evidence")
+    async def observed_intake(request: CollectLandedEvidenceInput) -> CollectLandedEvidenceOutput:
+        script._log("collect_landed_evidence", request.node_id)
+        script.intake_requests.append(request)
+        answer = behaviour(request)
+        return await answer if inspect.isawaitable(answer) else answer
+
+    @activity.defn(name="finalize_epic_packet")
+    async def observed_epic_packet(request: Any) -> FinalizePacketOutput:
+        script._log("finalize_epic_packet")
+        return FinalizePacketOutput()
+
+    script.intake_requests = []
+    script.activities = lambda: base() + [observed_intake, observed_epic_packet]
+    return script
+
+
+async def intake_requests(env: WorkflowEnvironment, behaviour: Any = None, *, script: Any = None,
+                          intake: Any = INTAKE, enabled: bool = True) -> tuple[Any, Any]:
+    """Run an epic to its end under the given packet policy and hand back its
+    status, with what intake was asked."""
+    world = intake_world(env, script or ScriptedWorld(all_passing, client=env.client),
+                         behaviour or (lambda request: CollectLandedEvidenceOutput(request.node_id)))
+    status = await run_epic(env, world, packet_policy=policy(enabled=enabled, intake=intake or ()))
+    return status, world
+
+
+async def test_each_merged_node_has_intake_run_once_with_its_merge_commit_before_the_epic_packet(env: WorkflowEnvironment) -> None:
+    """US3-S9: once per MERGED node, in graph order, with its merge commit."""
+    status, world = await intake_requests(env)
+
+    assert [(request.node_id, request.landed_revision) for request in world.intake_requests] == [
+        ("us1", "merge-commit-sha"), ("us2", "merge-commit-sha"), ("us3", "merge-commit-sha")]
+    asked = world.intake_requests
+    assert {request.target for request in asked} == {TARGET_REPO} and {request.epic_id for request in asked} == {EPIC_ID}
+    assert len({request.epic_run_id for request in asked}) == 1 and asked[0].epic_run_id
+    first = world.calls.index("collect_landed_evidence")
+    assert first < world.calls.index("finalize_epic_packet")
+    assert world.calls.count("finalize_epic_packet") == 1
+    assert status.epic_state == EpicState.COMPLETED and set(states(status).values()) == {NodeState.MERGED}
+
+
+async def test_intake_runs_only_behind_its_marker_and_only_when_rules_are_declared(env: WorkflowEnvironment,
+                                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    """US3-S9, US3-S10: the marker is consulted when rules exist, and never when
+    packets are off or no rule is declared."""
+    import factory.workgraph.workflow as wm
+
+    consulted: list[str] = []
+    original = wm.workflow.patched
+    monkeypatch.setattr(wm.workflow, "patched", lambda name: (consulted.append(name), original(name))[1])
+
+    await intake_requests(env)
+    assert consulted.count(MARKER) == 1
+
+    for label, options in (("no rule is declared", {"intake": ()}), ("packets are off", {"enabled": False})):
+        consulted.clear()
+        status, world = await intake_requests(env, **options)
+
+        assert MARKER not in consulted, label
+        assert world.intake_requests == [] and status.epic_state == EpicState.COMPLETED, label
+
+
+async def test_an_intake_failure_or_refusal_changes_no_node_state_and_not_the_epic_outcome(env: WorkflowEnvironment) -> None:
+    """US3-S9: intake is evidence, never a verdict; its failure is a warning."""
+    refused = lambda request: CollectLandedEvidenceOutput(request.node_id, status="refused", reason="no run on the landing side")  # noqa: E731
+    status, world = await intake_requests(env, refused)
+    assert status.epic_state == EpicState.COMPLETED and set(states(status).values()) == {NodeState.MERGED}
+    assert len(world.intake_requests) == 3
+
+    failing = lambda request: (_ for _ in ()).throw(ApplicationError("the forge would not answer", non_retryable=True))  # noqa: E731
+    status, world = await intake_requests(env, failing)
+    assert status.epic_state == EpicState.COMPLETED and len(world.intake_requests) == 3
+    assert {node.state for node in status.nodes.values()} == {NodeState.MERGED}
+
+
+async def test_intake_waits_for_an_unfinished_run_through_eight_retries(env: WorkflowEnvironment) -> None:
+    """FR-016: about thirty minutes of retries, so nine attempts in all."""
+    attempts: list[str] = []
+
+    async def unfinished(request: CollectLandedEvidenceInput) -> CollectLandedEvidenceOutput:
+        attempts.append(request.node_id)
+        raise ApplicationError("a run is in progress", type="IntakeUnfinished")
+
+    status, world = await intake_requests(env, unfinished)
+
+    assert attempts == ["us1"] * 9 + ["us2"] * 9 + ["us3"] * 9
+    assert status.epic_state == EpicState.COMPLETED and set(states(status).values()) == {NodeState.MERGED}
+
+
+async def test_a_killed_epic_runs_no_intake_and_still_ends(env: WorkflowEnvironment) -> None:
+    """The spec's edge case: a killed epic runs no intake. The epic must still end,
+    with the policy under which intake would otherwise run."""
+    from tests.test_interpreter import KILL_SIGNAL
+
+    script = ScriptedWorld(all_passing, client=env.client, signal_during={"us1": KILL_SIGNAL}, await_cancel=True)
+    world = intake_world(env, script, lambda request: CollectLandedEvidenceOutput(request.node_id))
+
+    status = await run_epic(env, world, packet_policy=policy(intake=INTAKE))
+
+    assert status.epic_state == EpicState.KILLED
+    assert world.intake_requests == [] and "collect_landed_evidence" not in world.calls

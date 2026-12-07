@@ -4,11 +4,15 @@ from contextlib import closing
 from pathlib import Path
 
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from dataclasses import dataclass
 from factory.attestation.archive import ArchiveLimits, export_epic_packet, export_packet
+from factory.attestation.intake import IntakeUnfinished, collect_landed_evidence as collect_intake
+from factory.mergequeue.forge import resolve_forge_for_repo
 from factory.attestation.journal import complete_packet, connect_readonly, journal_path, record_packet_evidence, record_packet_intent
 from factory.attestation.models import PacketEvidence, PacketFile, PacketRecord
+from factory.verify.models import PacketPolicy
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,17 @@ class PacketNode: node_id: str; state: str; reason: str = ""; packet_reference: 
 class FinalizeEpicPacketInput:
     packet_id: str; target: str; epic_id: str; outcome: str; nodes: tuple[PacketNode, ...] = ()
     max_evidence_bytes: int = 64 * 1024
+
+
+@dataclass(frozen=True)
+class CollectLandedEvidenceInput:
+    target: str = ""; epic_id: str = ""; node_id: str = ""; landed_revision: str = ""
+    epic_run_id: str = ""; packet_policy: PacketPolicy = PacketPolicy()
+
+
+@dataclass(frozen=True)
+class CollectLandedEvidenceOutput:
+    node_id: str = ""; status: str = ""; reason: str = ""; attached: int = 0; skipped: tuple[str, ...] = (); revision: str = ""
 
 
 @dataclass(frozen=True)
@@ -86,6 +101,33 @@ async def collect_packet_evidence(request: CollectPacketEvidenceInput) -> Collec
         source_root is not None and source_root.is_dir() and all(not item.truncated for item in retained))
     record_packet_evidence(journal, evidence)
     return CollectPacketEvidenceOutput(record, evidence)
+
+
+def _forge_name(repo_path: str) -> str:
+    """The forge name the target's manifest declares, read the way the forge door
+    reads it: a manifest unreadable for any reason but its `forge` key resolves
+    the default, and a bad `forge` key is refused rather than guessed."""
+    from factory.verify.factory_yaml import DEFAULT_FORGE_NAME, FactoryConfigError, load_factory_config, resolve_manifest_path
+
+    try:
+        return load_factory_config(resolve_manifest_path(repo_path)[0]).forge
+    except FactoryConfigError as error:
+        if error.rule == "forge": raise
+        return DEFAULT_FORGE_NAME
+
+
+@activity.defn
+async def collect_landed_evidence(request: CollectLandedEvidenceInput) -> CollectLandedEvidenceOutput:
+    """Attach the CI evidence of one landed story (274 FR-016). Reads the target's
+    forge; a refusal comes back as data, and an unfinished run as a retryable error."""
+    target_repo = request.target
+    try:
+        result = collect_intake(journal_path().parent, request.packet_policy, resolve_forge_for_repo(repo_path=target_repo),
+                               target=target_repo, epic_id=request.epic_id, node_id=request.node_id, landed_revision=request.landed_revision,
+                               packet_id=f"{request.epic_id}:{request.node_id}:evidence:{request.epic_run_id}", forge_name=forge_name(target_repo))
+    except IntakeUnfinished as error:
+        raise ApplicationError(error.reason, type="IntakeUnfinished") from error
+    return CollectLandedEvidenceOutput(request.node_id, result.status, result.reason, result.attached, result.skipped, result.revision)
 
 
 @activity.defn
