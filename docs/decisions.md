@@ -2720,3 +2720,40 @@ Intake runs at epic end rather than right after each merge:
 
 Ergane-side fail-closed was left out on Bryan's ruling. The target's own
 required GitHub check is the before-landing gate.
+
+## D-094 · The operator becomes stateless, in four phases, starting with a wake that only records (decided)
+
+**Date**: 2026-12-06
+
+**Decision**: The Operator stops being one long-lived session. It becomes:
+- a model-free wake that records Ergane's floor every two minutes;
+- rows in `operator.db`, outside git, for what the Operator knows and was granted;
+- short headless operator turns that act only through fixed scripts, within `operator/bounds.yaml`.
+
+Any session in the operator checkout can then act within the bounds, so no
+session is appointed and nothing is handed off. `operator/STATELESS-DESIGN.md`
+describes the design. It is built as factory specs, one per phase:
+- **Phase 0, spec 280.** The wake, in dry-run. It records snapshots and
+  classified events, and acts on nothing.
+- **Phase 1.** Asks, grants, queued actions, work and claims become rows, and
+  the packet goes.
+- **Phase 2.** The seat check is removed first. Then turns act, under
+  `dontAsk` with an allowlist of wrapper scripts and no MCP servers: deadline
+  turns for escalations first, then queued actions, then other events.
+- **Phase 3.** The handoff skills, the seat memory and the packet are retired.
+
+The wake reads only, imports only the standard library, and runs from the
+current worker version's deployed tree. It records only Ergane's epics, chosen
+by each epic's `target_repo` origin and never by id or spec number. Installing
+its timer and repointing the session hook are Operator actions on Bryan's word.
+
+**Why**: Every watcher lived in the seat's session, so when the session ended
+nothing watched the floor. An escalation expires after an hour and expiry kills
+the node: 269 US1 on 2026-10-31 and plate-solver 063 us15 on 2026-12-05 died
+that way, unseen. Ownership was a session id, which made every new session a
+handoff. The packet was one shared file, rewritten whole and near its 16 KiB
+bound. Bryan asked on 2026-12-06 to "get to more of a stateless operator so I
+dont have to do handoffs". He approved this design that evening ("i approve of
+the design"), with no MCP server for now, and asked for it to be broken into
+specs. Phase 0 only records, so one night of its events can be compared with
+the away-log before anything is allowed to act.
