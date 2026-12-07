@@ -13,6 +13,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
+from factory.supervision.antigravity import (
+    MINIMUM_AGY_VERSION,
+    read_agy_version,
+    read_antigravity_limits,
+)
 from factory.supervision.readiness_checks import (
     local_executable_identity,
 )
@@ -32,7 +37,13 @@ from factory.supervision.readiness_receipt import (
     unavailable,
 )
 from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
-from factory.config import load_personas, with_target_personas
+from factory.config import (
+    ANTIGRAVITY_AGENT,
+    ANTIGRAVITY_BUS_PROXY,
+    ANTIGRAVITY_EXECUTABLE,
+    load_personas,
+    with_target_personas,
+)
 from factory.verify.factory_yaml import resolve_manifest_path
 from factory.verify.ladder import DEBUGGER_PERSONA
 from factory.workgraph.models import WorkGraph
@@ -140,6 +151,10 @@ def freeze_builder_requirements(
     each node's own, because a debugger or promotion attempt runs under its
     rung's persona: a Haiku node's debugger is Sol on Codex, and comparing that
     attempt with the node's own runner refused every one of them.
+
+    An Antigravity node requires the executables its runner uses, `agy` and
+    `xdg-dbus-proxy`, rather than the runner's own name (275-US5). Every other
+    runner still requires an executable named for itself.
     """
     target = Path(graph.target_repo)
     manifest = _manifest_path(target)
@@ -179,7 +194,14 @@ def freeze_builder_requirements(
         )
         if isinstance(tool, str)
     )
-    required_tools = sorted({*declared_tools, *runners.values()})
+    runner_tools: tuple[str, ...] = ()
+    for runner in runners.values():
+        runner_tools += (
+            (ANTIGRAVITY_EXECUTABLE, ANTIGRAVITY_BUS_PROXY)
+            if runner == ANTIGRAVITY_AGENT
+            else (runner,)
+        )
+    required_tools = sorted({*declared_tools, *runner_tools})
     rung_runners = sorted(
         {registry[name].agent for name in rung_personas if name in registry}
     )
@@ -339,6 +361,12 @@ def _check_builder(
     else:
         checks.append(_check("runner", "satisfied", "selected runner matched dispatch", observation_time))
 
+    if ANTIGRAVITY_AGENT in runners.values():
+        # Only a graph with an Antigravity node asks its host for `agy`. Its
+        # version and login are read here, before the attempt is charged
+        # (275-US5). Every other graph runs nothing.
+        checks.append(_antigravity_check(observation_time))
+
     if owner_state is None and getattr(context, "route", "") == "gateway":
         checks.append(
             _check(
@@ -386,6 +414,26 @@ def _check_builder(
         if boot.deployment_identity is not None
         else unavailable("deployment identity is unavailable"),
     )
+
+
+def _antigravity_check(observation_time: datetime) -> CheckRecord:
+    """Confirm `agy` is new enough and logged in, or say which one it is not."""
+    version = read_agy_version()
+    limits = read_antigravity_limits()
+    oldest = ".".join(str(part) for part in MINIMUM_AGY_VERSION)
+    if version is None:
+        seen = "agy --version printed no version"
+        if limits.refusal:
+            seen = f"{seen}; {limits.refusal}"
+        return _check("antigravity", "unavailable", seen, observation_time)
+    if version < MINIMUM_AGY_VERSION:
+        found = ".".join(str(part) for part in version)
+        return _check(
+            "antigravity", "mismatch", f"agy {found} is older than {oldest}", observation_time
+        )
+    if limits.refusal:
+        return _check("antigravity", "unavailable", limits.refusal, observation_time)
+    return _check("antigravity", "satisfied", f"agy is {oldest} or newer and is logged in", observation_time)
 
 
 def _receipt_id(context: Any, delivery_id: str, host_id: str) -> str:
