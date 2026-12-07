@@ -22,6 +22,7 @@ than get a scripted answer back.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Sequence
 
 from factory.mergequeue.forge import (
@@ -29,6 +30,7 @@ from factory.mergequeue.forge import (
     APPLIED,
     ForgeError,
     LandingPolicy,
+    LandedChange,
     Proposal,
     RepositoryDescription,
     WiringRefused,
@@ -81,6 +83,14 @@ class RepositoryModel:
     #: world, and only the second one can fail.
     mutations: list[str] = field(default_factory=list)
     branches: dict[str, BranchPolicy] = field(default_factory=dict)
+    #: 274-US2: the landed changes this repository holds, by landed revision.
+    #: A revision absent here is the landing of no change.
+    landed_changes: dict[str, LandedChange] = field(default_factory=dict)
+    #: 274-US2: each run artifact's files, by `(run_id, name)`, as
+    #: `(path under the artifact, text)`.
+    artifact_files: dict[tuple[int, str], tuple[tuple[str, str], ...]] = field(
+        default_factory=dict
+    )
     #: 069-US3: the heads this repository holds, name → tip. A *ref store*, not a
     #: policy table (`branches` above is what a branch does to a proposal), and
     #: the thing a rebuilt node's push collides with when a reset left it behind.
@@ -296,6 +306,36 @@ class FakeForge:
             )
             for name in check_names
         )
+
+    # --- the evidence half (274-US2) -----------------------------------------
+
+    def landed_change_runs(self, landed_revision: str) -> LandedChange:
+        self._must_be_reachable()
+        change = self.model.landed_changes.get(landed_revision)
+        if change is None:
+            raise ForgeError(
+                "FORGE_NOT_FOUND",
+                f"landed revision {landed_revision} is the merge commit of "
+                "0 merged changes, not exactly one",
+            )
+        return change
+
+    def download_run_artifact(
+        self, run_id: int, name: str, destination: Path
+    ) -> None:
+        self._must_be_reachable()
+        files = self.model.artifact_files.get((run_id, name))
+        if files is None:
+            raise ForgeError("FORGE_NOT_FOUND", f"run {run_id} kept no artifact {name}")
+        root = Path(destination)
+        for relative, text in files:
+            target = (root / relative).resolve()
+            if not target.is_relative_to(root.resolve()):
+                raise ForgeError(
+                    "FORGE_REFUSED", f"artifact {name} holds a file outside its folder"
+                )
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
 
 
 # --- the landing half's model (049-US3) ---------------------------------------

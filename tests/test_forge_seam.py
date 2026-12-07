@@ -27,9 +27,12 @@ import pytest
 from factory.activities.merge_activities import onboard_target_repo
 from factory.mergequeue.forge import (
     DEFAULT_FORGE,
+    DeliveryRun,
     Forge,
     LandingPolicy,
+    LandedChange,
     RepositoryDescription,
+    RunArtifact,
     UnknownForgeError,
     WiringStep,
     register_forge,
@@ -63,8 +66,12 @@ WIRING_OPERATIONS = {"apply_landing_policy"}
 #: — nothing here runs while an epic is alive, and `ergane build reset` refuses
 #: to run while its workflow is.
 RESET_OPERATIONS = {"close_proposal", "retire_head"}
+
+#: The evidence half (274-US2, FR-007): what tested a landing, and its files.
+EVIDENCE_OPERATIONS = {"landed_change_runs", "download_run_artifact"}
 SEAM_OPERATIONS = (
-    READING_OPERATIONS | LANDING_OPERATIONS | WIRING_OPERATIONS | RESET_OPERATIONS
+    READING_OPERATIONS | LANDING_OPERATIONS | WIRING_OPERATIONS
+    | RESET_OPERATIONS | EVIDENCE_OPERATIONS
 )
 
 #: Verbs that would mean a forge had started deciding. Classifying, settling and
@@ -104,7 +111,10 @@ def public_methods(cls: type) -> set[str]:
 def declared_names() -> list[str]:
     """Every name the seam declares: its operations and its records' fields."""
     names = sorted(public_methods(Forge))
-    for record in (RepositoryDescription, LandingPolicy, WiringStep):
+    for record in (
+        RepositoryDescription, LandingPolicy, WiringStep,
+        LandedChange, DeliveryRun, RunArtifact,
+    ):
         names.extend(f.name for f in dataclasses.fields(record))
     return names
 

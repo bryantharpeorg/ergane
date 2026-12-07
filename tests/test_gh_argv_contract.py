@@ -182,6 +182,18 @@ def _extract_argvs(method_name: str) -> list[list[str]]:
             )
         elif method_name == "remove_ref":
             method("owner/repo", "heads/factory/069-epic/us1")
+        # 274-US2's evidence reads. Each endpoint carries the `{owner}/{repo}`
+        # placeholders, and the download hands `gh` a folder to write into.
+        elif method_name == "commit_change_list":
+            method("0123456789abcdef0123456789abcdef01234567")
+        elif method_name == "workflow_runs":
+            method("0123456789abcdef0123456789abcdef01234567")
+        elif method_name == "run_jobs":
+            method(503)
+        elif method_name == "run_artifacts":
+            method(503)
+        elif method_name == "download_run_artifact":
+            method(503, "logs", "/tmp/ergane-evidence")
         else:
             raise AssertionError(f"_extract_argvs does not know how to call {method_name}")
     finally:

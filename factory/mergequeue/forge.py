@@ -28,6 +28,7 @@ construction rather than because somebody widened a list.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from importlib import import_module
 from typing import Any, Callable, Protocol, Sequence, runtime_checkable
 
@@ -179,11 +180,11 @@ class ForgeError(RuntimeError):
 
 @runtime_checkable
 class Forge(Protocol):
-    """The seam: two reading operations, six landing, one wiring, two cleanup.
+    """The seam: two reading, six landing, one wiring, two cleanup, two evidence.
 
-    Eleven, and no twelfth: an operation added here is a question every forge
-    must answer, so the count is part of the contract rather than an accident of
-    what one caller wanted.
+    Thirteen, and no fourteenth: an operation added here is a question every
+    forge must answer, so the count is part of the contract rather than an
+    accident of what one caller wanted.
     """
 
     def describe_repository(self) -> RepositoryDescription:
@@ -311,6 +312,71 @@ class Forge(Protocol):
         looks wired, which is worse than one gating on none.
         """
         ...
+
+    # --- the evidence half (274-US2, FR-007) ---------------------------------
+    #
+    # What a landing was tested by. Neither reads a verdict into anything: the
+    # runs are reported with their jobs, and what they mean is the caller's.
+
+    def landed_change_runs(self, landed_revision: str) -> "LandedChange":
+        """The runs that tested the change landed as `landed_revision`.
+
+        Raises `ForgeError` when the revision is the landing of no change, or of
+        more than one: evidence read off the wrong change would be attributed to
+        this one.
+        """
+        ...
+
+    def download_run_artifact(
+        self, run_id: int, name: str, destination: Path
+    ) -> None:
+        """Write the files of run `run_id`'s artifact `name` under `destination`,
+        and nothing outside it. Raises `ForgeError` when there is no such
+        artifact or the forge cannot hand it over."""
+        ...
+
+
+@dataclass(frozen=True)
+class RunArtifact:
+    """One artifact a run kept: its `name`, its `size` in bytes, and whether the
+    forge has `expired` it."""
+
+    name: str = ""
+    size: int = 0
+    expired: bool = False
+
+
+@dataclass(frozen=True)
+class DeliveryRun:
+    """One run that tested a landing, on one of its two sides.
+
+    `side` is `"proposal"` for a run on the change before it landed and
+    `"landing"` for one on the landed revision itself. `attempt` is which run of
+    that workflow this is. A `conclusion`, or a job's, is `""` while none is
+    recorded: the run is still going, or the forge states none. `jobs` and
+    `artifacts` are as the forge reports them, not judged.
+    """
+
+    side: str = ""
+    workflow: str = ""
+    run_id: int = 0
+    attempt: int = 0
+    head_revision: str = ""
+    status: str = ""
+    conclusion: str = ""
+    jobs: tuple[tuple[str, str], ...] = ()
+    artifacts: tuple[RunArtifact, ...] = ()
+
+
+@dataclass(frozen=True)
+class LandedChange:
+    """A landed change: which proposal landed, from what head, as which revision,
+    and the runs (`DeliveryRun`) that tested it on each side."""
+
+    proposal: int = 0
+    head_revision: str = ""
+    landed_revision: str = ""
+    runs: tuple[DeliveryRun, ...] = ()
 
 
 class UnknownForgeError(ValueError):

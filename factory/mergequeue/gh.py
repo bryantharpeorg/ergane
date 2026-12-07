@@ -631,6 +631,53 @@ class GhClient:
             )
         return updated if isinstance(updated, dict) else {}
 
+    # --- 274-US2: a landed change's runs, and their files ---------------------
+
+    def commit_change_list(self, sha: str) -> list[dict[str, Any]]:
+        """The pull requests containing `sha`, as the forge reports each.
+
+        A payload that is not a list reads as none: the caller then refuses the
+        commit for mapping to no change, which is the truth of what it read.
+        """
+        payload = self._run_json("api", f"repos/{{owner}}/{{repo}}/commits/{sha}/pulls")
+        if not isinstance(payload, list):
+            return []
+        return [entry for entry in payload if isinstance(entry, dict)]
+
+    def workflow_runs(self, head_sha: str) -> list[dict[str, Any]]:
+        """The workflow runs whose head is `head_sha`."""
+        payload = self._run_json(
+            "api",
+            f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={head_sha}&per_page=100",
+        )
+        return _entries(payload, "workflow_runs")
+
+    def run_jobs(self, run_id: int) -> list[dict[str, Any]]:
+        """The jobs of one workflow run."""
+        payload = self._run_json(
+            "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100"
+        )
+        return _entries(payload, "jobs")
+
+    def run_artifacts(self, run_id: int) -> list[dict[str, Any]]:
+        """The artifacts one workflow run kept."""
+        payload = self._run_json(
+            "api",
+            f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/artifacts?per_page=100",
+        )
+        return _entries(payload, "artifacts")
+
+    def download_run_artifact(self, run_id: int, name: str, directory: str) -> None:
+        """`gh run download <id> --name <name> --dir <directory>`.
+
+        `gh` writes the artifact's files itself, under `directory`, which it
+        creates. Nothing comes back through the runner, whose stdout is text:
+        an artifact is a zip, and decoding one would corrupt it.
+        """
+        self._run(
+            "run", "download", str(run_id), "--name", name, "--dir", directory
+        )
+
     # --- plumbing ------------------------------------------------------------
 
     def _run_json(self, *args: str) -> dict[str, Any] | list[Any]:
@@ -1007,6 +1054,18 @@ def _json_body(payload: dict[str, Any]):
             os.unlink(handle.name)
         except OSError:
             pass
+
+
+def _entries(payload: Any, key: str) -> list[dict[str, Any]]:
+    """The object entries listed under `key` in an Actions listing's payload.
+
+    A payload that lists none under `key` reads as none, as `pr_checks` reads a
+    missing rollup.
+    """
+    listed = payload.get(key) if isinstance(payload, dict) else None
+    if not isinstance(listed, list):
+        return []
+    return [entry for entry in listed if isinstance(entry, dict)]
 
 
 def _tail(text: str, limit: int = _STDERR_TAIL_LIMIT) -> str:
