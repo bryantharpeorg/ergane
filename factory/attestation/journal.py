@@ -305,7 +305,10 @@ def _canonical(value: object) -> str:
 
 
 def _launch_from_row(row: sqlite3.Row) -> LaunchRecord:
-    data = dict(row)
+    return _launch_from_values(dict(row))
+
+
+def _launch_from_values(data: dict[str, object]) -> LaunchRecord:
     data["actual_rung"] = _selection(data.pop("actual_rung"))
     data["ladder"] = tuple(_selection(item) for item in json.loads(data.pop("ladder")))
     return LaunchRecord(**data)
@@ -385,13 +388,33 @@ def read_launches(path: str | Path) -> tuple[LaunchRecord, ...]:
             ]
     except FileNotFoundError:
         return ()
-    records = []
-    for values in rows:
-        data = dict(zip(columns, values))
-        data["actual_rung"] = _selection(data.pop("actual_rung"))
-        data["ladder"] = tuple(_selection(item) for item in json.loads(data.pop("ladder")))
-        records.append(LaunchRecord(**data))
+    records = [
+        _launch_from_values(dict(zip(columns, values)))
+        for values in rows
+    ]
     return tuple(records)
+
+
+def latest_launch(
+    path: str | Path, target: str, epic_id: str, node_id: str
+) -> LaunchRecord | None:
+    """Return the subject's launch the journal recorded last, or None.
+
+    `launch_ordinal` restarts in every epic run, so it cannot order a
+    relaunched subject; journal row order can.
+    """
+    try:
+        with closing(connect_readonly(path)) as connection:
+            connection.row_factory = sqlite3.Row
+            row = connection.execute(
+                "SELECT * FROM launches"
+                " WHERE target = ? AND epic_id = ? AND node_id = ?"
+                " ORDER BY rowid DESC LIMIT 1",
+                (target, epic_id, node_id),
+            ).fetchone()
+    except FileNotFoundError:
+        return None
+    return None if row is None else _launch_from_row(row)
 
 
 def record_readiness_receipt(path: str | Path, record: Receipt) -> Receipt:
