@@ -94,7 +94,7 @@ from factory.supervision.worker_readiness import (
     WorkerBootIdentity,
     set_worker_boot_provider,
 )
-from factory.workgraph import codex_credential, builder_allowance
+from factory.workgraph import antigravity_lease, builder_allowance, codex_credential
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +138,9 @@ ACTIVITIES = [
     builder_allowance.resolve_allowance_owner,
     builder_allowance.resolve_worker_codex_owner,
     codex_credential.release_codex_owner,
+    # 275-US4 — the host's one Antigravity lease and its release (D-089).
+    antigravity_lease.admit_antigravity_lease,
+    antigravity_lease.release_antigravity_lease,
     codex_credential.gateway_credential_tick,
     # 001 — the attribution bracket around every attempt.
     usage_activities.issue_attempt_key,
