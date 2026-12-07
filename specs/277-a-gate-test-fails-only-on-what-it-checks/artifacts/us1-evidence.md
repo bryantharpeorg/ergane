@@ -60,6 +60,31 @@ HostedCoverageWarning: committed policy: committed hosted timings cover 527 of 5
 The extra-spec test's scratch run still exits 0 with the new tests present,
 and its growth allowance still asserts.
 
+## Rerun at the merged base
+
+The branch was then merged forward to `785cf49`, which adds one test module,
+so the same commands were run again on that tree. The test module itself is
+unchanged since the run above.
+
+```
+$ uv run pytest -q -o addopts= tests/test_251_balanced_shards.py tests/test_237_timing_history.py tests/test_220_partition_inventory.py tests/test_253_local_gate_width.py
+tests/test_251_balanced_shards.py::test_modules_added_since_the_refresh_flag_and_still_plan
+  tests/test_251_balanced_shards.py:186: HostedBudgetWarning: committed policy: planned hosted max worker 926.282s exceeds the 780s budget; refresh scripts/ci_evidence/hosted-timings.json (251 FR-003)
+    _flag_hosted_budget(max(plans['hosted']['report']['worker_seconds']), 'committed policy')
+157 passed, 1 warning in 76.08s (0:01:16)
+
+$ uv run pytest -q -o addopts= -rP -s tests/test_251_balanced_shards.py -k 'added_since or extra_spec'
+unchanged live check: 11 passed, 3 deselected in 4.88s
+extra-spec live check: 11 passed, 3 deselected in 4.82s
+scratch hosted-8: before=731.283s after=732.294s added_cases=2 allowance=624.432s
+coverage before: 527 of 529; modules added: 26
+HostedCoverageWarning: committed policy: committed hosted timings cover 527 of 555 collected test modules (0.9495), under the 0.95 floor; refresh scripts/ci_evidence/hosted-timings.json (251 FR-003)
+2 passed, 12 deselected, 1 warning in 34.87s
+```
+
+At that base `git status --short` prints nothing, and `git diff
+--name-status 785cf49 -- tests` lists no added or removed file.
+
 ## No new test module
 
 ```
