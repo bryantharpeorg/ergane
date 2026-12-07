@@ -104,18 +104,26 @@ def _busy() -> AntigravityAdmission:
     return AntigravityAdmission(busy_retry_after_s=BUSY_RETRY_S)
 
 
-def _read_active(root: Path) -> AntigravityLease | None:
-    """The stored lease, or `None` when there is none an attempt can still hold.
+def _read_active(root: Path) -> tuple[AntigravityLease | None, datetime | None]:
+    """The stored lease and when it expires, or `(None, None)`.
 
-    A file that cannot be read as a lease with an expiry is treated as expired:
-    it names no holder that is known to be using the account, and replacing it
-    is what an expired lease gets anyway.
+    A file that is not a lease with an id and a readable expiry is treated as
+    no lease at all: it names no holder that can be released or known to be
+    using the account, and replacing it is what an expired lease gets anyway.
+    Reading the expiry here keeps a damaged file from raising inside `admit`,
+    where a raised error would fail the activity on every retry and wedge the
+    host until someone deleted the file by hand.
     """
     try:
-        lease = AntigravityLease(**json.loads((root / _ACTIVE_NAME).read_text(encoding="utf-8")))
+        stored = json.loads((root / _ACTIVE_NAME).read_text(encoding="utf-8"))
+        lease = AntigravityLease(
+            lease_id=stored["lease_id"], epic_id=stored.get("epic_id", ""),
+            node_id=stored.get("node_id", ""), expires_at=stored["expires_at"],
+        )
+        expires_at = datetime.fromisoformat(lease.expires_at)
     except (OSError, ValueError, TypeError, KeyError):
-        return None
-    return lease
+        return None, None
+    return (lease, expires_at) if lease.lease_id else (None, None)
 
 
 def _write_active(root: Path, lease: AntigravityLease) -> None:
@@ -135,8 +143,8 @@ def admit(
     root = lease_root()
     try:
         with exclusive_lock(root / "transaction", timeout_s=0):
-            held = _read_active(root)
-            if held is not None and datetime.fromisoformat(held.expires_at) > now:
+            held, expires_at = _read_active(root)
+            if expires_at is not None and expires_at > now:
                 return _busy()
             limits = read_limits()
             if limits.refusal:
@@ -171,7 +179,7 @@ def release(lease: AntigravityLease) -> None:
         return
     root = lease_root()
     with exclusive_lock(root / "transaction", timeout_s=_RELEASE_LOCK_WAIT_S):
-        held = _read_active(root)
+        held, _ = _read_active(root)
         if held is not None and held.lease_id == lease.lease_id:
             (root / _ACTIVE_NAME).unlink()
 

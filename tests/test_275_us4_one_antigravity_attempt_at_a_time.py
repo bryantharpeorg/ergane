@@ -20,12 +20,12 @@ from uuid import uuid4
 
 import pytest
 from temporalio import activity, workflow
-from temporalio.exceptions import ApplicationError
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 from temporalio.converter import default as default_data_converter
 
 from factory.config import Persona, WriteScope
 from factory.locking import exclusive_lock
+from factory.workgraph.codex_credential import CredentialBusy, CredentialOwnerAdmissionResult
 from factory.supervision.antigravity import AntigravityLimits, LimitBucket
 from factory.workgraph import antigravity_lease as lease_module
 from factory.workgraph.antigravity_lease import (
@@ -42,6 +42,7 @@ from factory.workgraph.antigravity_lease import (
 )
 from factory.workgraph.models import NodeState
 from factory.workgraph.workflow import EpicInput, EpicWorkflow
+from tests.test_180_us1_stop_before_attempt import declaration_for_epic
 from tests.test_interpreter import (
     PERSONAS,
     ScriptedWorld,
@@ -191,6 +192,25 @@ def test_an_expired_lease_is_replaced_and_its_holder_journaled(state_home: Path)
     assert entry["replaced_at"] == (NOW + timedelta(seconds=ANTIGRAVITY_LEASE_EXPIRY_S)).isoformat()
 
 
+@pytest.mark.parametrize(
+    "damaged",
+    ["not json", '{"lease_id": "a", "expires_at": "not a time"}', "{}", '{"expires_at": "2999-01-01T00:00:00+00:00"}'],
+    ids=["not-json", "unreadable-expiry", "empty", "no-id"],
+)
+def test_a_damaged_lease_file_is_no_lease_and_never_wedges_admission(
+    state_home: Path, damaged: str,
+) -> None:
+    """A file nobody can release must not fail every admission until it is deleted."""
+    state_home.mkdir(parents=True)
+    (state_home / "active-lease.json").write_text(damaged)
+
+    seen = admit_now(state_home)
+
+    assert seen.lease is not None and seen.lease.lease_id
+    assert json.loads(active(state_home) or b"{}")["lease_id"] == seen.lease.lease_id
+    assert journal(state_home) == []
+
+
 def test_a_release_removes_only_the_lease_it_names(state_home: Path) -> None:
     held = admit_now(state_home)
     assert held.lease is not None
@@ -263,6 +283,8 @@ class LeaseWorld(ScriptedWorld):
         self.limit_reset_time = ""
         #: Every patch marker the workflow consulted.
         self.consulted: list[str] = []
+        #: Every Codex owner admission the workflow asked for.
+        self.codex_owner_requests: list[Any] = []
 
     def activities(self) -> list[Any]:
         world = self
@@ -292,7 +314,12 @@ class LeaseWorld(ScriptedWorld):
             noted(RELEASE, lease.node_id, lease)
             await release_antigravity_lease(lease)
 
-        return [*super().activities(), admit_lease, release_lease]
+        @activity.defn(name="admit_codex_owner")
+        async def admit_codex_owner(request: Any) -> CredentialOwnerAdmissionResult:
+            world.codex_owner_requests.append(request)
+            return CredentialOwnerAdmissionResult(busy=CredentialBusy(1.0))
+
+        return [*super().activities(), admit_lease, release_lease, admit_codex_owner]
 
 
 def agy_node(node_id: str = "us1") -> Any:
@@ -562,6 +589,26 @@ async def test_a_codex_node_runs_while_an_antigravity_node_waits_for_the_lease(
     assert busy and max(busy) < codex_attempt < min(granted)
     assert [node for _, kind, node, _ in world.trace if kind == RELEASE] == ["agy"]
     assert kinds(history).count("issue_attempt_key") == 2
+
+
+async def test_an_antigravity_node_never_takes_the_epics_codex_owner(
+    env: Any, state_home: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """The lease replaces the Codex owner, so none may be taken and left behind.
+
+    An Antigravity persona is subscription-routed, so an epic that carries an
+    explicit Codex owner would otherwise admit it for this node too.
+    """
+    world = LeaseWorld({"us1": [passing()]}, client=env.client)
+
+    status, history = await run_epic_to_the_end(
+        env, monkeypatch, world, graph_of(agy_node()), codex_owner=declaration_for_epic(tmp_path),
+    )
+
+    assert status.nodes["us1"].state == NodeState.PASSED
+    assert world.codex_owner_requests == []
+    assert "admit_codex_owner" not in kinds(history) and "release_codex_owner" not in kinds(history)
+    assert kinds(history).count(ADMIT) == kinds(history).count(RELEASE) == 1
 
 
 async def test_a_refused_limits_read_takes_no_lease_and_charges_no_attempt(

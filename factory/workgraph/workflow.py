@@ -3449,8 +3449,14 @@ class EpicWorkflow:
         record: NodeRecord,
         persona: str,
     ) -> _OwnerAdmission:
-        """Acquire the Codex owner at the effective rung before charging it."""
+        """Acquire the Codex owner at the effective rung before charging it.
+
+        An Antigravity persona holds the host's own lease instead (275-US4), and
+        never this owner: its admission would be put aside for the lease's, and
+        a Codex owner nobody releases blocks every later Codex attempt on the host.
+        """
         if (self._codex_owner is None or not self._is_subscription_node(persona)
+            or self._is_antigravity(persona)
             or (self._owner_handback and self._personas[persona].agent != "codex")):
             return _OwnerAdmission()
         if (self._owner_handback and self._personas[persona].launch_allowance is None
