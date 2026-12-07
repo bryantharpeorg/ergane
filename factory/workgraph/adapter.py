@@ -75,7 +75,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Mapping, Protocol, Sequence
+from typing import Any, Awaitable, Callable, Iterator, Mapping, Protocol, Sequence
 
 from factory.sandbox_scratch import ScratchError, ScratchLease, ScratchSlot, finish_scratch, inspection_source
 from factory.config import (
@@ -116,6 +116,7 @@ from factory.workgraph.codex_credential import (
 )
 from factory.workgraph.codex_events import INVALID_JSON, decode_codex_events, typed_auth_refusal
 from factory.workgraph.models import AdapterResult, AttemptContext
+from factory.workgraph.session_bus import SessionBusError, keyring_bus, sandbox_bus_path
 from factory.locking import LockUnavailable
 from factory.workgraph.worktree import SALVAGE_AUTHOR_EMAIL, SALVAGE_AUTHOR_NAME
 
@@ -356,6 +357,11 @@ class AgentInvocation:
     output_policy: InvocationOutputPolicy = InvocationOutputPolicy.COMBINED
     stderr_log: Any | None = None
     scratch: ScratchSlot = field(default_factory=ScratchSlot)
+    #: The socket of the attempt's own keyring bus proxy (275-US3). Only a
+    #: sandbox needs one, and only a runner whose login is the desktop keyring:
+    #: the host launch reaches the session bus as it always did, and every
+    #: other runner's sandbox is handed none and binds none.
+    session_bus: Path | None = None
 
 
 class AgentBackend(Protocol):
@@ -711,6 +717,12 @@ class BwrapBackend(AgentBackendBase):
         source = scratch.mount_source if scratch is not None else str(inspection_source())
         binds = [bind for bind in binds if bind[2] != "/tmp"]
         binds.append(("--bind", source, "/tmp"))
+        # The keyring's bus (275-US3): the attempt's own proxy socket, bound
+        # read-only where the runner looks for the session bus. The host's bus
+        # itself is never bound, so nothing else on it is reachable. The runner
+        # finds the bus at that path by itself; no variable tells it where.
+        if invocation.session_bus is not None:
+            binds.append(("--ro-bind", str(invocation.session_bus), sandbox_bus_path()))
         argv.extend(ordered_binds(binds))
         # Mask the host lease parent if a read-only ancestor exposes it.
         argv.extend(["--tmpfs", str(scratch.path.parent if scratch else inspection_source().parent)])
@@ -1668,6 +1680,39 @@ class SharedAttemptPolicy:
                 with contextlib.suppress(OSError):
                     path.unlink()
 
+    def _keyring_bus_scope(
+        self,
+        worktree: Path,
+        target_repo: Path | None,
+        archive: Path,
+    ) -> Any:
+        """The attempt's keyring bus proxy, for the one launch that needs it.
+
+        A runner whose login is the desktop keyring (`needs_keyring_bus`)
+        reaches it through a proxy only when a sandbox separates them: on the
+        host backend the runner reaches the session bus as it always did, and
+        no proxy is started (275-US3 FR-011). Every other runner is handed an
+        empty scope, and nothing about its launch is asked of this method.
+
+        A proxy that cannot serve the attempt is an adapter failure naming it,
+        raised here so that it precedes the launch: the runner is never
+        started without the bus its login is on.
+        """
+        if not getattr(self._cli, "needs_keyring_bus", False):
+            return contextlib.nullcontext()
+        if not isinstance(self._resolve_backend(worktree, target_repo), BwrapBackend):
+            return contextlib.nullcontext()
+
+        @contextlib.contextmanager
+        def scoped() -> Iterator[Path]:
+            try:
+                with keyring_bus(archive / "keyring-bus", env=os.environ) as socket:
+                    yield socket
+            except SessionBusError as error:
+                raise AdapterError(str(error)) from error
+
+        return scoped()
+
     @contextlib.contextmanager
     def _open_invocation(
         self,
@@ -1677,7 +1722,12 @@ class SharedAttemptPolicy:
         env: dict[str, str],
         archive: Path,
     ):
-        """Open the sinks for one launch and close them after it is reaped."""
+        """Open the sinks for one launch and close them after it is reaped.
+
+        A launch that needs the keyring's bus also opens its proxy here, so
+        the proxy lives exactly as long as the invocation (275-US3): it is up
+        before the runner starts and down after the runner has been reaped.
+        """
         if getattr(self._cli, "output_policy", None) is InvocationOutputPolicy.SEPARATE:
             self._rotate_raw_files(archive, context)
         events_name, stderr_name, _ = self._raw_names()
@@ -1688,15 +1738,19 @@ class SharedAttemptPolicy:
                 ).open("wb") as stderr_log:
                     os.chmod(archive / events_name, 0o600)
                     os.chmod(archive / stderr_name, 0o600)
-                    yield self._invocation(
-                        context, worktree, target_repo, env, log,
-                        event_log, stderr_log, InvocationOutputPolicy.SEPARATE,
-                    )
+                    with self._keyring_bus_scope(worktree, target_repo, archive) as session_bus:
+                        yield self._invocation(
+                            context, worktree, target_repo, env, log,
+                            event_log, stderr_log, InvocationOutputPolicy.SEPARATE,
+                            session_bus,
+                        )
                 return
-            yield self._invocation(
-                context, worktree, target_repo, env, log,
-                None, None, InvocationOutputPolicy.COMBINED,
-            )
+            with self._keyring_bus_scope(worktree, target_repo, archive) as session_bus:
+                yield self._invocation(
+                    context, worktree, target_repo, env, log,
+                    None, None, InvocationOutputPolicy.COMBINED,
+                    session_bus,
+                )
 
     def _invocation(
         self,
@@ -1708,6 +1762,7 @@ class SharedAttemptPolicy:
         event_log: Any,
         stderr_log: Any,
         output_policy: InvocationOutputPolicy,
+        session_bus: Path | None = None,
     ) -> AgentInvocation:
         if output_policy is InvocationOutputPolicy.SEPARATE:
             return AgentInvocation(
@@ -1720,6 +1775,7 @@ class SharedAttemptPolicy:
                 output_policy=output_policy,
                 standards_path=self._standards_path(worktree, target_repo),
                 model_alias=context.model_alias,
+                session_bus=session_bus,
             )
         return AgentInvocation(
             argv=self._cli._argv(context),
@@ -1730,6 +1786,7 @@ class SharedAttemptPolicy:
             output_policy=output_policy,
             standards_path=self._standards_path(worktree, target_repo),
             model_alias=context.model_alias,
+            session_bus=session_bus,
         )
 
     def _standards_path(
@@ -2733,6 +2790,10 @@ class AntigravityAdapter:
     raw_events_name = "antigravity-events.jsonl"
     raw_stderr_name = "antigravity-stderr.log"
     raw_status_name = "antigravity-raw-status.json"
+
+    #: The login is the desktop keyring, on the session bus. A sandbox has no
+    #: bus, so a sandboxed attempt is given one through a proxy (275-US3).
+    needs_keyring_bus = True
 
     def __init__(
         self,
