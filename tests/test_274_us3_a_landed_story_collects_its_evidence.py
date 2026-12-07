@@ -19,11 +19,11 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
 
 from factory.attestation.attachments import read_attachment_content, read_attachment_events
-from factory.attestation.intake import IntakeRule, IntakeUnfinished, collect_landed_evidence
+from factory.attestation.intake import IntakeUnfinished, collect_landed_evidence
 from factory.attestation.journal import record_launch
 from factory.attestation.models import LaunchRecord, RungSelection
 from factory.mergequeue.forge import DeliveryRun, LandedChange, RunArtifact
-from factory.verify.models import PacketPolicy
+from factory.verify.models import IntakeRule, PacketPolicy
 from tests.fake_forge import FakeForge, RepositoryModel
 
 TARGET = "team/target"
@@ -117,3 +117,71 @@ def test_a_landed_storys_rustfmt_attestation_is_attached_as_code_quality(tmp_pat
     assert (record.category, record.relationship) == ("code_quality", "branch")
     assert content == b"bytes of rustfmt.json\n"
     assert record.content_sha256 == hashlib.sha256(content).hexdigest()
+
+
+# --- US3-S1, US3-S2: intake rules in the manifest (T015) ---------------------
+
+
+def manifest(packet: object) -> str:
+    import yaml
+
+    return yaml.safe_dump({"version": 2, "runtime": "bwrap",
+                           "gates": {"test": "uv run pytest -q"}, "packet": packet}, sort_keys=False)
+
+
+DECLARED = [
+    {"artifact": "attestation-rustfmt", "files": "*.json", "category": "code_quality"},
+    {"artifact": "attestation-*", "files": "*.json", "category": "integration"},
+    {"artifact": "sbom", "files": "*.cdx.json", "category": "sbom"},
+]
+
+
+def test_intake_rules_load_in_the_order_the_manifest_declares_them(tmp_path: Path) -> None:
+    """US3-S1: three rules, in order, as the last field of the packet policy."""
+    from factory.verify.factory_yaml import load_packet_policy
+
+    target = tmp_path / "target"; target.mkdir()
+    (target / "ergane.yaml").write_text(manifest({"enabled": True, "intake": DECLARED}))
+
+    loaded = load_packet_policy(target)
+
+    assert loaded.intake == RULES
+    assert loaded.categories == (), "a rule's category is not a selected category"
+    assert PacketPolicy(True, 4096, 2).intake == (), "intake is empty by default"
+
+
+@pytest.mark.parametrize(("intake", "rule_name", "cause"), [
+    ({"artifact": "sbom"}, "packet_intake_type", "not a list"),
+    ("sbom", "packet_intake_type", "not a list"),
+    ([{"artifact": "sbom", "files": "*.json"}], "packet_intake_rule", "category"),
+    ([{"artifact": "sbom", "files": "*.json", "category": "sbom", "extra": 1}], "packet_intake_rule", "extra"),
+    (["sbom"], "packet_intake_rule", "mapping"),
+    ([{"artifact": " ", "files": "*.json", "category": "sbom"}], "packet_intake_value", "artifact"),
+    ([{"artifact": "sbom", "files": "", "category": "sbom"}], "packet_intake_value", "files"),
+    ([{"artifact": "sbom", "files": "*.json", "category": None}], "packet_intake_value", "category"),
+    ([{"artifact": "sbom", "files": "*.json", "category": "quality"}], "packet_intake_category", "quality"),
+    ([{"artifact": "sbom", "files": "*.json", "category": "code_quality"}], "packet_intake_unselected", "code_quality"),
+])
+def test_a_malformed_or_unselected_intake_rule_is_refused(tmp_path: Path, intake: object,
+                                                          rule_name: str, cause: str) -> None:
+    """US3-S2: every refusal names `packet`, its own `packet_intake_` rule and its cause."""
+    from factory.verify.factory_yaml import FactoryConfigError, load_packet_policy
+
+    target = tmp_path / "target"; target.mkdir()
+    (target / "ergane.yaml").write_text(manifest({
+        "enabled": True, "categories": ["integration", "sbom"], "intake": intake}))
+
+    with pytest.raises(FactoryConfigError) as raised:
+        load_packet_policy(target)
+
+    assert raised.value.rule == "packet"
+    assert rule_name in str(raised.value) and cause in str(raised.value)
+
+
+def test_an_unselected_category_is_refused_only_when_categories_are_declared(tmp_path: Path) -> None:
+    """US3-S2: the selection narrows rules only where a selection exists."""
+    from factory.verify.factory_yaml import load_packet_policy
+
+    target = tmp_path / "target"; target.mkdir()
+    (target / "ergane.yaml").write_text(manifest({"enabled": True, "intake": DECLARED}))
+    assert load_packet_policy(target).intake == RULES

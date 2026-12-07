@@ -320,6 +320,24 @@ class ArtifactDeclaration:
 MAX_ARTIFACT_STORED_BYTES = 64 * 1024
 
 
+#: Every category an attachment may be filed under, and so every category an
+#: intake rule may name.
+PACKET_CATEGORIES = frozenset(
+    {"integration", "uat", "security", "code_quality", "sbom", "coverage"}
+)
+
+
+@dataclass(frozen=True)
+class IntakeRule:
+    """One `packet.intake` rule (274 FR-011): files of artifacts named by the
+    `artifact` glob, whose path matches `files`, are attached under `category`.
+    The first rule that matches an artifact owns all of its files."""
+
+    artifact: str = ""
+    files: str = ""
+    category: str = ""
+
+
 @dataclass(frozen=True)
 class PacketPolicy:
     enabled: bool = False
@@ -330,6 +348,7 @@ class PacketPolicy:
     max_attachment_bytes: int = 8 * 1024 * 1024
     max_total_attachment_bytes: int = 32 * 1024 * 1024
     retention: str = "preserve"
+    intake: tuple[IntakeRule, ...] = ()
 
 
 def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPolicy:
@@ -349,7 +368,7 @@ def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPo
         if value > 2**31 - 1:
             raise ValueError(f"packet_{name}_max: packet policy {name} exceeds its finite ceiling")
     for category in policy.categories:
-        if category not in {"integration", "uat", "security", "code_quality", "sbom", "coverage"}:
+        if category not in PACKET_CATEGORIES:
             raise ValueError(f"packet_attachment_category: unknown attachment category {category}")
     if type(policy.require_complete) is not bool:
         raise ValueError("packet_require_complete_type: packet policy require_complete must be a boolean")
@@ -357,7 +376,37 @@ def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPo
         raise ValueError("packet_retention: packet policy retention must be preserve or days:<positive integer>")
     if policy.max_attachment_bytes > policy.max_total_attachment_bytes:
         raise ValueError("packet_attachment_size_relation: max_attachment_bytes exceeds max_total_attachment_bytes")
-    return policy
+    return _with_intake(policy)
+
+
+def _with_intake(policy: PacketPolicy) -> PacketPolicy:
+    """Check `packet.intake` (274 FR-011), rule by rule, in declared order."""
+    if not isinstance(policy.intake, (list, tuple)):
+        raise ValueError("packet_intake_type: packet intake must be a list of rules")
+    rules = []
+    for position, entry in enumerate(policy.intake, start=1):
+        where = f"packet intake rule {position}"
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"packet_intake_rule: {where} must be a mapping")
+        missing = sorted({"artifact", "files", "category"} - set(entry))
+        extra = sorted(map(str, set(entry) - {"artifact", "files", "category"}))
+        if missing or extra:
+            raise ValueError(f"packet_intake_rule: {where} must hold exactly artifact, files and category"
+                             + (f"; missing {', '.join(missing)}" if missing else "")
+                             + (f"; extra {', '.join(extra)}" if extra else ""))
+        for name in ("artifact", "files", "category"):
+            if type(entry[name]) is not str or not entry[name].strip():
+                raise ValueError(f"packet_intake_value: {where} {name} must be a non-blank string")
+        category = entry["category"]
+        if category not in PACKET_CATEGORIES:
+            raise ValueError(f"packet_intake_category: {where} names category {category}, which Ergane does not know")
+        if policy.categories and category not in policy.categories:
+            raise ValueError(
+                f"packet_intake_unselected: {where} names category {category},"
+                " which the packet's categories do not select"
+            )
+        rules.append(IntakeRule(entry["artifact"], entry["files"], category))
+    return replace(policy, intake=tuple(rules))
 
 
 @dataclass(frozen=True)

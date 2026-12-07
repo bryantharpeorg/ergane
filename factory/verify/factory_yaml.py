@@ -130,7 +130,7 @@ _TOP_LEVEL_KEYS = (
 
 _ARTIFACT_KEYS = ("gate", "path", "type")
 _PACKET_KEYS = ("enabled", "max_evidence_bytes", "max_attempts", "categories", "require_complete",
-                "max_attachment_bytes", "max_total_attachment_bytes", "retention")
+                "max_attachment_bytes", "max_total_attachment_bytes", "retention", "intake")
 
 #: The keys one `caches:` entry may declare (101 FR-004).
 _CACHE_KEYS = ("path", "env")
