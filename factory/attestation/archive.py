@@ -275,7 +275,7 @@ def _open_bounded(source: Path, artifact_root: Path, limits: ArchiveLimits) -> b
         raise PacketError("artifact path escapes artifact containment") from error
     if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
         raise PacketError("artifact path escapes artifact containment")
-    if any(part in {".codex", "sessions"} or "rollout" in part for part in relative.parts):
+    if any(part in {".codex", ".antigravity", "sessions"} or "rollout" in part for part in relative.parts):
         raise PacketError("raw CLI transcripts are excluded")
 
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
@@ -329,7 +329,7 @@ def _source_status(root: Path, artifact: GateArtifact, limits: ArchiveLimits) ->
         return artifact.status, artifact.reason or f"artifact status is {artifact.status}", None
     if not artifact.stored_path:
         return "missing", "artifact bytes were not retained", None
-    if artifact.type == ArtifactType.OPAQUE and ("codex" in artifact.path or "session" in artifact.path or "rollout" in artifact.path):
+    if artifact.type == ArtifactType.OPAQUE and ("codex" in artifact.path or "antigravity" in artifact.path or "session" in artifact.path or "rollout" in artifact.path):
         return "refused", "raw CLI transcripts are excluded", None
     source = Path(artifact.stored_path)
     try:

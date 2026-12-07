@@ -773,7 +773,9 @@ def _classify_auth_failure(adapter: Any, result: AdapterResult) -> AdapterResult
 
     archive = Path(result.transcript_path)
     log_paths = [archive / STDOUT_LOG_NAME]
-    separate_stderr = archive / CODEX_STDERR_NAME
+    # 275-US2: a CLI that keeps stderr separate names its own file; one that
+    # names none keeps the Codex file the scanner has always read.
+    separate_stderr = archive / getattr(adapter, "raw_stderr_name", CODEX_STDERR_NAME)
     if separate_stderr.is_file():
         log_paths.append(separate_stderr)
     log_text = ""
