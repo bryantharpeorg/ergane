@@ -12,13 +12,14 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from temporalio import activity, workflow
-from temporalio.client import WorkflowFailureError
 from temporalio.exceptions import ApplicationError
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 from temporalio.converter import default as default_data_converter
@@ -102,9 +103,13 @@ def state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return lease_root()
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def recorded_limits(monkeypatch: pytest.MonkeyPatch) -> list[AntigravityLimits]:
-    """What the activity's limits reader answers, in the order it is asked."""
+    """What the activity's limits reader answers, in the order it is asked.
+
+    Autouse, so no test in this module can start a real `agy`: without a
+    recorded answer the reader says every bucket is full (plan trap 14).
+    """
     answers: list[AntigravityLimits] = []
     monkeypatch.setattr(
         lease_module, "read_antigravity_limits",
@@ -143,8 +148,6 @@ def test_an_unheld_lease_is_written_with_a_new_id_the_node_and_an_expiry(
     state_home: Path,
 ) -> None:
     first = admit_now(state_home)
-    release(first.lease)
-    second = admit_now(state_home)
 
     assert first.lease is not None and first.refusal == "" and first.limit_bucket == ""
     written = json.loads(active(state_home) or b"{}")
@@ -155,8 +158,10 @@ def test_an_unheld_lease_is_written_with_a_new_id_the_node_and_an_expiry(
         "expires_at": (NOW + timedelta(seconds=ANTIGRAVITY_LEASE_EXPIRY_S)).isoformat(),
     }
     assert first.lease == AntigravityLease(**written)
-    assert second.lease is not None
-    assert first.lease.lease_id != second.lease.lease_id
+    release(first.lease)
+    second = admit_now(state_home)
+    assert second.lease is not None and first.lease.lease_id != second.lease.lease_id
+    assert json.loads(active(state_home) or b"{}")["lease_id"] == second.lease.lease_id
 
 
 def test_a_held_lease_answers_busy_and_writes_nothing(state_home: Path) -> None:
@@ -262,7 +267,7 @@ class LeaseWorld(ScriptedWorld):
         world = self
 
         def noted(kind: str, node_id: str, result: Any) -> None:
-            world.trace.append((time.monotonic(), kind, node_id, result))
+            world.trace.append((time.monotonic() - world._start_time, kind, node_id, result))
 
         @activity.defn(name=ADMIT)
         async def admit_lease(request: AntigravityLeaseInput) -> AntigravityAdmission:
@@ -316,50 +321,72 @@ def timers(history: Any, after: int, until: int) -> list[float]:
 
 
 def patched_names(history: Any) -> list[str]:
+    """Every marker the run recorded, as the history holds it."""
     found = []
     for event in history.events:
         for detail in (event.marker_recorded_event_attributes.details.values()
                        if event.HasField("marker_recorded_event_attributes") else ()):
-            try:
-                found.append(json.loads(detail.data).get("id", ""))
-            except ValueError:
-                pass
+            for payload in detail.payloads:
+                try:
+                    found.append(json.loads(payload.data).get("id", ""))
+                except ValueError:
+                    pass
     return found
 
 
-def held_leases(world: LeaseWorld) -> list[tuple[float, str]]:
-    """When each lease was admitted and released, walking the trace in order."""
+def lease_steps(world: LeaseWorld) -> list[str]:
+    """Each lease admitted and released, in the order the activities returned."""
     steps = []
-    for when, kind, node_id, result in world.trace:
+    for _, kind, _, result in world.trace:
         if kind == ADMIT and result.lease is not None:
-            steps.append((when, f"admit {result.lease.lease_id}"))
+            steps.append(f"admit {result.lease.lease_id}")
         elif kind == RELEASE:
-            steps.append((when, f"release {result.lease_id}"))
+            steps.append(f"release {result.lease_id}")
     return steps
 
 
-async def run_epic_to_the_end(
-    env: Any, monkeypatch: pytest.MonkeyPatch, world: LeaseWorld, graph: Any,
-    **overrides: Any,
-) -> tuple[Any, Any]:
-    """Install the registry, run one epic to its end and hand back status and history."""
+def lease_registry(monkeypatch: pytest.MonkeyPatch) -> dict[str, Persona]:
+    """The harness registry with one Antigravity persona and one Codex persona."""
     registry = {**PERSONAS, "antigravity": antigravity(), "codex-builder": codex()}
     monkeypatch.setattr("factory.config.load_personas", lambda path=None: registry)
     monkeypatch.setattr("tests.test_interpreter.PERSONAS", registry)
+    return registry
+
+
+def watch_patch_markers(monkeypatch: pytest.MonkeyPatch, world: LeaseWorld) -> None:
+    """Record every marker the workflow consults, and answer as it would."""
     original = workflow.patched
     monkeypatch.setattr(
-        workflow, "patched",
-        lambda name: (world.patched.append(name), original(name))[1],
+        workflow, "patched", lambda name: (world.patched.append(name), original(name))[1],
     )
+
+
+@asynccontextmanager
+async def start_lease_epic(
+    env: Any, world: LeaseWorld, graph: Any, workflow_id: str, **overrides: Any,
+) -> Any:
+    """Start one epic against the lease stubs and hand back its handle."""
     async with Worker(
         env.client, task_queue="us4-lease", workflows=[EpicWorkflow],
         activities=world.activities(), workflow_runner=UnsandboxedWorkflowRunner(),
     ):
         handle = await env.client.start_workflow(
             EpicWorkflow.run,
-            EpicInput(graph=graph, proxy_url="https://gateway.invalid", **overrides),
-            id=f"us4-{graph.epic_id}-{len(world.trace)}-{world.limit_reset_time}", task_queue="us4-lease",
+            EpicInput(
+                graph=graph, proxy_url="https://gateway.invalid", halt_after_pass=True, **overrides,
+            ),
+            id=workflow_id, task_queue="us4-lease",
         )
+        yield handle
+
+
+async def run_epic_to_the_end(
+    env: Any, monkeypatch: pytest.MonkeyPatch, world: LeaseWorld, graph: Any, **overrides: Any,
+) -> tuple[Any, Any]:
+    """Run one epic to its end and hand back its status and history."""
+    lease_registry(monkeypatch)
+    watch_patch_markers(monkeypatch, world)
+    async with start_lease_epic(env, world, graph, f"us4-{uuid4().hex}", **overrides) as handle:
         status = await asyncio.wait_for(handle.result(), timeout=90)
         return status, await handle.fetch_history()
 
@@ -376,9 +403,10 @@ async def test_the_lease_is_admitted_before_each_attempt_and_released_after_it_h
     assert [step for step in kinds(history) if step in (ADMIT, "issue_attempt_key", RELEASE)] == [
         ADMIT, "issue_attempt_key", RELEASE, ADMIT, "issue_attempt_key", RELEASE,
     ]
-    steps = held_leases(world)
-    assert [step.split()[0] for step, _ in steps] == ["admit", "release", "admit", "release"]
-    assert len({step.split()[1] for step, _ in steps}) == 2
+    steps = lease_steps(world)
+    assert [step.split()[0] for step in steps] == ["admit", "release", "admit", "release"]
+    assert {step.split()[1] for step in steps[::2]} == {
+        step.split()[1] for step in steps[1::2]} and len(steps) == 4
     assert MARKER in patched_names(history)
     assert active(state_home) is None and journal(state_home) == []
 
@@ -398,7 +426,8 @@ async def test_a_busy_lease_is_waited_for_with_backoff_and_no_attempt_is_charged
     assert status.nodes["us1"].state == NodeState.PASSED
     assert [attempt.attempt for attempt in world.attempts] == [1]
     assert len(world.key_requests) == 1
-    assert [kind for kind, *_ in world.trace] == [ADMIT] * 4 + [RELEASE]
+    assert [item[1] for item in world.trace] == [ADMIT] * 4 + [RELEASE]
+    assert [item[3].busy_retry_after_s for item in world.trace[:3]] == [1.0, 1.0, 1.0]
 
 
 async def test_two_antigravity_nodes_hold_the_hosts_lease_one_at_a_time(
@@ -459,31 +488,28 @@ async def test_a_kill_ends_either_wait_and_no_attempt_is_charged(
 ) -> None:
     world = LeaseWorld({"us1": [passing()]}, client=env.client, answer=lambda node_id, nth: waiting_on)
     world.limit_reset_time = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
-    registry = {**PERSONAS, "antigravity": antigravity()}
-    monkeypatch.setattr("tests.test_interpreter.PERSONAS", registry)
-    async with Worker(
-        env.client, task_queue="us4-lease", workflows=[EpicWorkflow],
-        activities=world.activities(), workflow_runner=UnsandboxedWorkflowRunner(),
-    ):
-        handle = await env.client.start_workflow(
-            EpicWorkflow.run,
-            EpicInput(graph=graph_of(agy_node()), proxy_url="https://gateway.invalid"),
-            id=f"us4-killed-{waiting_on}", task_queue="us4-lease",
-        )
+    lease_registry(monkeypatch)
+    async with start_lease_epic(env, world, graph_of(agy_node()), f"us4-killed-{waiting_on}") as handle:
+        # No clock skipping while the epic runs at its own pace, so the wait the
+        # kill lands in is one that is really in flight.
         await wait_for(lambda: bool(world.trace), what="the first admission")
         await handle.signal("kill_epic")
         status = await asyncio.wait_for(handle.result(), timeout=30)
         history = await handle.fetch_history()
 
-    assert [node for _, _, node, result in world.trace
-            if result.lease is not None or result.refusal] == []
-    assert [kind for kind, *_ in world.trace] == [ADMIT]
-    started = [event for event in history.events if event.HasField("timer_started_event_attributes")]
-    assert started and all(
-        event.timer_canceled_event_attributes.started_event_id in {t.event_id for t in started}
-        for event in history.events if event.HasField("timer_canceled_event_attributes")
-    ) and not any(event.timer_fired_event_attributes.started_event_id in {t.event_id for t in started}
-                  for event in history.events if event.HasField("timer_fired_event_attributes"))
+    assert all(kind == ADMIT and result.lease is None and not result.refusal
+               for _, kind, _, result in world.trace)
+    signal = next(event.event_id for event in history.events
+                  if event.HasField("workflow_execution_signaled_event_attributes")
+                  and event.workflow_execution_signaled_event_attributes.signal_name == "kill_epic")
+    waiting_on_timer = [event for event in history.events
+                        if event.HasField("timer_started_event_attributes") and event.event_id < signal]
+    assert waiting_on_timer and waiting_on_timer[-1].event_id > event_id_of(history, ADMIT)
+    last = waiting_on_timer[-1].event_id
+    assert [event.timer_canceled_event_attributes.started_event_id
+            for event in history.events if event.HasField("timer_canceled_event_attributes")] == [last]
+    assert not any(event.timer_fired_event_attributes.started_event_id == last
+                   for event in history.events if event.HasField("timer_fired_event_attributes"))
     assert "issue_attempt_key" not in kinds(history) and "run_agent_attempt" not in kinds(history)
     assert RELEASE not in kinds(history) and not world.key_requests and not world.attempts
     assert status.epic_state.value == "KILLED"
@@ -523,7 +549,7 @@ async def test_a_codex_node_runs_while_an_antigravity_node_waits_for_the_lease(
     )
 
     assert [status.nodes[node].state for node in ("agy", "codex")] == [NodeState.PASSED] * 2
-    codex_attempt = world.call_times[world.node_calls.index(("codex", "run_agent_attempt"))]
+    codex_attempt = world.call_times[world.calls.index("run_agent_attempt")]
     admissions = [(when, result) for when, kind, node, result in world.trace if kind == ADMIT]
     busy = [when for when, result in admissions if result.busy_retry_after_s]
     granted = [when for when, result in admissions if result.lease is not None]
@@ -538,9 +564,11 @@ async def test_a_refused_limits_read_takes_no_lease_and_charges_no_attempt(
     world = LeaseWorld({"us1": [passing()]}, client=env.client,
                        answer=lambda node_id, nth: "agy usage could not start agy")
 
-    with pytest.raises(WorkflowFailureError) as failure:
-        await run_epic_to_the_end(env, monkeypatch, world, graph_of(agy_node()))
+    status, history = await run_epic_to_the_end(env, monkeypatch, world, graph_of(agy_node()))
 
-    assert "agy usage could not start agy" in str(failure.value.__cause__)
-    assert not world.key_requests and not world.attempts
-    assert RELEASE not in [kind for kind, *_ in world.trace]
+    assert status.nodes["us1"].state == NodeState.KILLED
+    assert "agy usage could not start agy" in status.nodes["us1"].terminal_reason
+    assert kinds(history).count(ADMIT) == 1 and RELEASE not in kinds(history)
+    assert "issue_attempt_key" not in kinds(history)
+    assert not world.key_requests and not world.attempts and status.nodes["us1"].attempt == 0
+    assert active(state_home) is None

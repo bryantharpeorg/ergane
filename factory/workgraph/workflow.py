@@ -298,10 +298,20 @@ with workflow.unsafe.imports_passed_through():
         account_execution_run_refusal,
     )
     from factory.config import (
+        ANTIGRAVITY_AGENT,
         Persona,
         ROUTE_SUBSCRIPTION,
         SUBSCRIPTION_AGENT,
         effective_route,
+    )
+    from factory.workgraph.antigravity_lease import (
+        ANTIGRAVITY_LEASE_PATCH,
+        ANTIGRAVITY_LIMIT_WAIT_MAX_S,
+        ANTIGRAVITY_LIMIT_WAIT_UNPARSED_S,
+        AntigravityAdmission,
+        AntigravityLeaseInput,
+        admit_antigravity_lease,
+        release_antigravity_lease,
     )
     from factory.workgraph.models import (
         AdapterResult,
@@ -445,6 +455,22 @@ _ISSUE_KEY_RETRIES = RetryPolicy(
 )
 
 OWNER_BUSY_WAIT_MAX_S = 60.0
+
+
+def _antigravity_limit_wait_s(reset_time: str, now: datetime) -> float:
+    """Seconds to wait for a used-up Gemini limit that resets at `reset_time`.
+
+    A reset time that does not read as a timestamp waits an hour, and then the
+    limits are read again. The wait never runs past
+    `ANTIGRAVITY_LIMIT_WAIT_MAX_S`.
+    """
+    try:
+        reset = datetime.fromisoformat(reset_time)
+    except ValueError:
+        return ANTIGRAVITY_LIMIT_WAIT_UNPARSED_S
+    if reset.tzinfo is None:
+        reset = reset.replace(tzinfo=timezone.utc)
+    return max(0.0, min((reset - now).total_seconds(), ANTIGRAVITY_LIMIT_WAIT_MAX_S))
 
 #: Onboarding checks that describe how an epic would LAND, and therefore say
 #: nothing about an epic dispatched with --halt-after-pass. Every one of them
@@ -922,9 +948,12 @@ class _Escalation:
 
 @dataclass(frozen=True)
 class _OwnerAdmission:
-    """The result of asking for the credential owner before an attempt."""
+    """The result of asking for the credential owner before an attempt.
 
-    result: CredentialOwnerAdmissionResult | None = None
+    `result` is the Codex owner's answer, or the Antigravity lease's (275-US4).
+    """
+
+    result: CredentialOwnerAdmissionResult | AntigravityAdmission | None = None
     killed_before_attempt: bool = False
 
 
@@ -2638,11 +2667,17 @@ class EpicWorkflow:
                 record,
                 persona,
             )
+            # 275-US4: an Antigravity attempt holds the host's own lease instead.
+            antigravity = self._is_antigravity(persona)
+            if antigravity:
+                owner_admission = await self._acquire_antigravity_lease(
+                    graph, node.id, persona,
+                )
             if owner_admission.killed_before_attempt:
                 action = NextAction.KILLED
                 break
             owner = owner_admission.result
-            owner_bracket = self._codex_owner_bracket(owner_admission, record)
+            owner_bracket = self._owner_bracket_for(owner_admission, record, antigravity=antigravity)
             await owner_bracket.__aenter__()
             self._owner_brackets[node.id] = owner_bracket
 
@@ -3489,6 +3524,90 @@ class EpicWorkflow:
     ) -> _OwnerBracket:
         """Open the bracket immediately after a successful admission."""
         return _OwnerBracket(admission, release=self._release_codex_owner, record=record)
+
+    def _is_antigravity(self, persona: str) -> bool:
+        """Whether an attempt on this persona runs on the Antigravity runner (275-US4)."""
+        routing = self._personas.get(persona)
+        return routing is not None and routing.agent == ANTIGRAVITY_AGENT
+
+    async def _acquire_antigravity_lease(
+        self,
+        graph: WorkGraph,
+        node_id: str,
+        persona: str,
+    ) -> _OwnerAdmission:
+        """Admit the host's Antigravity lease before the attempt is charged.
+
+        At most one attempt holds the lease on a host (FR-012), and none is
+        started while a Gemini limit is used up (FR-013). A busy host or a used-up
+        limit is waited for, without charging an attempt, and a kill ends either
+        wait (FR-014). Only an Antigravity persona reaches the lease or its patch
+        marker: every other persona answers before either is consulted (FR-015).
+        """
+        if not self._is_antigravity(persona):
+            return _OwnerAdmission()
+        if not workflow.patched(ANTIGRAVITY_LEASE_PATCH):
+            return _OwnerAdmission()
+        busy = 0
+        while True:
+            if self._kill_requested:
+                return _OwnerAdmission(killed_before_attempt=True)
+            admission = await workflow.execute_activity(
+                admit_antigravity_lease,
+                AntigravityLeaseInput(epic_id=graph.epic_id, node_id=node_id),
+                start_to_close_timeout=_PROXY["start_to_close_timeout"],
+                retry_policy=_ISSUE_KEY_RETRIES,
+            )
+            if admission.refusal:
+                raise ApplicationError(
+                    admission.refusal,
+                    type=GRAPH_INVALID,
+                    non_retryable=True,
+                )
+            if admission.lease is not None:
+                return _OwnerAdmission(result=admission)
+            if admission.limit_bucket:
+                wait_s = _antigravity_limit_wait_s(
+                    admission.limit_reset_time, workflow.now(),
+                )
+            else:
+                wait_s = min(
+                    admission.busy_retry_after_s * 2 ** busy,
+                    OWNER_BUSY_WAIT_MAX_S,
+                )
+                busy += 1
+            try:
+                await workflow.wait_condition(
+                    lambda: self._kill_requested,
+                    timeout=timedelta(seconds=wait_s),
+                )
+            except asyncio.TimeoutError:
+                pass
+
+    async def _release_antigravity_lease(self, result: AntigravityAdmission | None) -> None:
+        """Give back the Antigravity lease on every attempt termination path."""
+        if result is None or result.lease is None:
+            return
+        await workflow.execute_activity(
+            release_antigravity_lease,
+            result.lease,
+            start_to_close_timeout=_PROXY["start_to_close_timeout"],
+            retry_policy=_ISSUE_KEY_RETRIES,
+        )
+
+    def _owner_bracket_for(
+        self,
+        admission: _OwnerAdmission,
+        record: NodeRecord,
+        *,
+        antigravity: bool,
+    ) -> _OwnerBracket:
+        """Open the bracket that gives back whichever lease this attempt holds."""
+        if antigravity:
+            return _OwnerBracket(
+                admission, release=self._release_antigravity_lease, record=record,
+            )
+        return self._codex_owner_bracket(admission, record)
 
     async def _close_codex_owner_bracket(
         self,
@@ -5927,8 +6046,24 @@ class EpicWorkflow:
                 state=NodeState.KILLED,
             )
             return _PRE_ATTEMPT_KILL
+        # 275-US4: an Antigravity attempt holds the host's own lease instead.
+        antigravity = self._is_antigravity(persona)
+        if antigravity:
+            owner_admission = await self._acquire_antigravity_lease(graph, node.id, persona)
+            if owner_admission.killed_before_attempt:
+                record.terminal_reason = "killed before antigravity lease admission"
+                await self._close_out(
+                    graph,
+                    node,
+                    record,
+                    Termination.KILLED,
+                    state=NodeState.KILLED,
+                )
+                return _PRE_ATTEMPT_KILL
         owner = owner_admission.result
-        owner_bracket = self._codex_owner_bracket(owner_admission, record)
+        owner_bracket = self._owner_bracket_for(
+            owner_admission, record, antigravity=antigravity,
+        )
         await owner_bracket.__aenter__()
         self._owner_brackets[node.id] = owner_bracket
 

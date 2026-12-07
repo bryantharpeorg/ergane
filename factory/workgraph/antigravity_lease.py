@@ -30,7 +30,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Callable
 
 from factory.locking import LockUnavailable, exclusive_lock
 from factory.registry import resolve_state_home
@@ -45,6 +45,13 @@ from temporalio import activity
 ANTIGRAVITY_LEASE_EXPIRY_S = 6 * 3600
 #: The longest a used-up limit is waited for before the limits are read again.
 ANTIGRAVITY_LIMIT_WAIT_MAX_S = 6 * 3600
+#: How long a used-up limit whose reset time does not read as a timestamp is
+#: waited for, before the limits are read again.
+ANTIGRAVITY_LIMIT_WAIT_UNPARSED_S = 3600.0
+#: The patch marker an epic consults before it takes the lease. Only an
+#: Antigravity persona reaches it, so every history recorded before this story
+#: replays exactly as it ran.
+ANTIGRAVITY_LEASE_PATCH = "antigravity-lease-v1"
 
 #: How long an admission told to wait asks again (D-089).
 BUSY_RETRY_S = 1.0
