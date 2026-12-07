@@ -54,8 +54,10 @@ The record separates development, handoff, independent verification, and
 release qualification:
 
 - `checks.development` contains focused commands useful while editing.
-- `checks.handoff` is the literal `declared_gates`; no development subset is
-  the handoff boundary.
+- `checks.handoff` is the literal `declared_gates`: the gates the factory runs
+  on the worktree after the builder stops. No development subset is the
+  handoff boundary. No task tells the builder to run the declared gates; a
+  story's last task runs `checks.development`.
 - `checks.independent` is the literal `declared_pipeline`; no local run is the
   independent boundary.
 - `checks.release` names the applicable release requirements and evidence

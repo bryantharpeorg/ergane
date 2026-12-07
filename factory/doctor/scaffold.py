@@ -23,6 +23,13 @@ _CREDENTIAL_RE = re.compile(r"sk-[A-Za-z0-9_\-]{8,}")
 #: Sentinel placed on every mandatory blank in a generated scaffold.
 ERGANE_TODO = "ERGANE-TODO:"
 
+#: The last task of every scaffold. A story ends at its development command;
+#: the factory runs the declared gates on the worktree after the builder stops.
+_VERIFICATION_TASK = (
+    "- [ ] Development command passes green; "
+    "the factory runs the declared gates after you stop."
+)
+
 #: 272 / D-086: both authoring paths teach the same edge contract.
 _WORK_GRAPH_ADVICE = (
     "Leave stories parallel unless one consumes what another lands, and name it in "
@@ -280,7 +287,7 @@ def _build_tasks_md_from_slots(
     if not demonstration:
         lines.append("## Verification")
         lines.append("")
-        lines.append("- [ ] Final gate command passes green.")
+        lines.append(_VERIFICATION_TASK)
     return "\n".join(lines)
 
 
@@ -432,7 +439,7 @@ def _build_tasks_md(slug: str, findings: list[Finding]) -> str:
     ]
     for idx, finding in enumerate(findings, start=1):
         lines.append(
-            f"- [ ] T{idx:03d} Implement the fix for `{finding.key}` and run the gate command."
+            f"- [ ] T{idx:03d} Implement the fix for `{finding.key}` and run its focused tests."
         )
-    lines.extend(["", "## Verification", "", "- [ ] Final gate command passes green.", ""])
+    lines.extend(["", "## Verification", "", _VERIFICATION_TASK, ""])
     return "\n".join(lines)
