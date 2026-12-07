@@ -94,7 +94,7 @@ The eleven existing modules are byte-identical to base `b7035f3`.
 
 ## 4. Size
 
-`git diff b7035f3 | wc -c` gives about 91,300 bytes: an estimate, never the
+`git diff b7035f3 | wc -c` gives about 93,000 bytes: an estimate, never the
 factory's measurement, against a 98,304-byte ceiling. That is close to the
 ceiling. The test module is the largest file. No test or control was removed
 or shortened to make room; section 5 adds one control, a five-line fix and
@@ -140,10 +140,16 @@ $ uv run pytest -q tests/test_roadmap_failure_notifications.py
 ============================== 13 passed in 3.13s ===============================
 ```
 
-The plan's development command was not run as one command after the fix. Its
-twelve modules, and two roadmap modules it does not list, were run as four
-separate invocations, each unedited. Each line below is the last line of one
-of them:
+The plan's development command, run unedited as one command on the commit
+that carries the fix:
+
+```
+================= 1288 passed, 1 warning in 122.10s (0:02:02) ==================
+```
+
+That is the twelve listed modules: 1287 before the fix, plus the control above.
+Two roadmap modules the plan does not list were also run, unedited, in groups
+that together cover those twelve and the two. The last line of each group:
 
 ```
 ============================ 1133 passed in 20.43s =============================
@@ -159,8 +165,10 @@ of them:
 | 3 | `test_roadmap_failure_notifications` | 13 |
 | 4 | `test_attestation_lifecycle`, `test_attestation_ci_examples`, `test_attestation_cli`, `test_120_rewrite_carries_forward`, `test_forge_seam` | 14 + 2 + 4 + 21 + 13 = 54 |
 
-That is 1341 passing tests, the number the fourteen modules collect. The
-per-module counts come from `pytest --collect-only` on the fixed tree.
+That is 1341 passing tests, the number the fourteen modules collect, with
+the story's module at 61 tests. The
+per-module counts come from `pytest --collect-only` on the tree that carries
+the control.
 `test_roadmap_scheduler` and `test_roadmap_failure_notifications` are outside
 this story's write scope and were not edited.
 
