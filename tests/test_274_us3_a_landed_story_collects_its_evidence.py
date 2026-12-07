@@ -96,6 +96,14 @@ def two_sided(proposal: DeliveryRun | None = None, landing: DeliveryRun | None =
     ))
 
 
+def launch(root: Path, node: str, revision: str = SPEC_REVISION, *, target: str = TARGET,
+          epic: str = EPIC, invocation: str = "invocation") -> None:
+    """Record one launch, as an epic does when it builds a story."""
+    record_launch(root / "attestation.db", LaunchRecord(
+        str(target), revision, "f" * 64, epic, "workflow", "run", node, invocation, 1, 1,
+        "builder", "attempt", None, None, None, "alias", None, RungSelection(), (), "test"))
+
+
 def world(tmp_path: Path, landed: LandedChange | None = None, artifacts: dict | None = None,
          *, launched: bool = True) -> tuple[Path, RepositoryModel]:
     """A real evidence root holding one launched subject, and the forge model it reads.
@@ -105,9 +113,7 @@ def world(tmp_path: Path, landed: LandedChange | None = None, artifacts: dict | 
     root = tmp_path / "evidence-root"
     root.mkdir(exist_ok=True)
     if launched:
-        record_launch(root / "attestation.db", LaunchRecord(
-            TARGET, SPEC_REVISION, "f" * 64, EPIC, "workflow", "run", NODE, "invocation", 1, 1,
-            "builder", "attempt", None, None, None, "alias", None, RungSelection(), (), "test"))
+        launch(root, NODE)
     model = RepositoryModel(landed_changes={LANDED: landed or change()},
                             artifact_files=artifacts or {(503, "attestation-rustfmt"): files("rustfmt.json")})
     return root, model
@@ -283,16 +289,22 @@ def test_a_verdict_is_left_out_when_the_packet_does_not_select_integration(tmp_p
     assert sorted(delivered(root)) == ["landing-702-1-sbom_target.cdx.json"]
 
 
-def test_members_are_attached_by_the_files_pattern_of_their_rules(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("pattern", "taken"), [
+    ("sub/*.json", ("attestation-rustfmt_sub_b.json",)),
+    # A pattern with no separator reaches a member in a folder, and only a
+    # member of that shape.
+    ("*.json", ("attestation-rustfmt_a.json", "attestation-rustfmt_sub_b.json")),
+    ("a.json", ("attestation-rustfmt_a.json",)),
+])
+def test_members_are_attached_by_the_files_pattern_of_their_rules(tmp_path: Path, pattern: str,
+                                                                taken: tuple[str, ...]) -> None:
     """US3-S3: a member is taken when its path under the artifact matches `files`."""
     root, model = world(tmp_path, two_sided(run_("proposal", "CI", 503, artifacts=(rustfmt(),))),
                         {(503, "attestation-rustfmt"): files("a.json", "sub/b.json", "c.txt", "d.jsx")})
 
-    collect(root, FakeForge(model), (rule("attestation-*", "sub/*.json", "coverage"),))
+    collect(root, FakeForge(model), (rule("attestation-*", pattern, "coverage"),))
 
-    assert sorted(delivered(root)) == sorted([
-        "landing-702-1-verdict", "proposal-503-1-verdict", "proposal-503-1-attestation-rustfmt_sub_b.json",
-    ])
+    assert sorted(delivered(root)) == sorted(["landing-702-1-verdict", "proposal-503-1-verdict", *("proposal-503-1-" + n for n in taken)])
 
 
 def test_only_a_matched_artifacts_files_are_attached_by_an_empty_rule_list(tmp_path: Path) -> None:
@@ -378,9 +390,7 @@ def test_an_attachment_carries_its_run_its_submitter_and_a_job_or_run_conclusion
 def test_the_subject_revision_is_the_launch_recorded_last(tmp_path: Path) -> None:
     """US3-S4: a relaunched story is attached under its newest launch's revision."""
     root, model = world(tmp_path)
-    record_launch(root / "attestation.db", LaunchRecord(
-        TARGET, SHA, "f" * 64, EPIC, "workflow", "run-2", NODE, "invocation-2", 1, 1,
-        "builder", "attempt", None, None, None, "alias", None, RungSelection(), (), "test"))
+    launch(root, NODE, SHA, invocation="invocation-2")
 
     collect(root, FakeForge(model))
 
@@ -815,9 +825,7 @@ def back_fill(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, facts: dict[str, 
         {"enabled": True, "intake": [{"artifact": "attestation-*", "files": "*.json", "category": "integration"}]}
         if declared else {"enabled": True}))
     for node, commit in facts.items():
-        record_launch(root / "attestation.db", LaunchRecord(
-            str(recorded), SPEC_REVISION, "f" * 64, "069-demo", "workflow", "run", node, node, 1, 1,
-            "builder", "attempt", None, None, None, "alias", None, RungSelection(), (), "test"))
+        launch(root, node, target=recorded, epic="069-demo", invocation=node)
         if node not in absent:
             model.landed_changes[commit] = LandedChange(9, HEAD, commit, (run_("proposal", "CI", 1), run_("landing", "CI", 2)))
     asked: list[tuple[str, ...]] = []

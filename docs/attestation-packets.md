@@ -3,9 +3,11 @@
 An attestation packet is a private, immutable ZIP archive containing a
 machine-readable `manifest.json`, a readable `report.md`, a digest of the
 manifest, and exact retained report bytes under `attachments/`. The local CLI
-never fetches a URL, runs report content, starts an inbound listener, or
-uploads anywhere. Publication to your existing private CI artifact store is a
-separate CI step that you configure.
+runs report content, starts an inbound listener, or uploads nowhere. It does
+read a landed story's CI evidence: `attestation intake` asks the target's forge
+for the runs that tested the change and for the artifacts a `packet.intake`
+rule matches, through the forge and for nothing else. Publication to your
+existing private CI artifact store is a separate CI step that you configure.
 
 ## Local setup
 
@@ -71,6 +73,57 @@ Use `merge_group` with `--attempted-revision` for native merge-group testing,
 `landed` or `post_landing` with `--landed-revision` for later evidence, and the
 category `uat`, `security`, `code_quality`, `sbom`, or `coverage` as
 appropriate. Producers and submitters are claims, not authenticated identity.
+
+## Intake after landing
+
+With packets on, a story's CI evidence can be collected by Ergane itself, with
+no seat writing to the journal. Declare ordered `packet.intake` rules in the
+target's manifest; each names one artifact, the files to take from it, and the
+category to file them under:
+
+```yaml
+packet:
+  enabled: true
+  intake:
+    - {artifact: attestation-rustfmt, files: "*.json", category: code_quality}
+    - {artifact: "attestation-*", files: "*.json", category: integration}
+    - {artifact: sbom, files: "*.cdx.json", category: sbom}
+```
+
+A rule is exactly those three keys, each a non-blank string, and its category
+must be one Ergane knows and, when `categories` is set, one the packet selects.
+The first rule whose `artifact` matches an artifact owns it; an artifact no
+rule matches is never downloaded.
+
+Intake runs for each story that ends `MERGED` when its epic ends, before the
+epic packet, and never for a killed epic. For every run that tested the landed
+change on its proposal and on its landing it attaches:
+
+- the run's verdict, as `integration`;
+- the files of a matched artifact whose path matches the rule's `files`, under
+  the rule's category.
+
+A run that is still going makes intake retry for about thirty minutes. A story
+whose runs did not all succeed, whose change cannot be found on both sides, or
+whose matched artifact has expired is refused and nothing is attached for it.
+A file that is a link, that resolves outside its download folder, or that is
+larger than `max_attachment_bytes` is skipped and reported. Intake then exports
+a successor of the story's packet; repeating it changes nothing.
+
+Back-fill stories landed before intake was deployed, or a killed epic's merged
+stories, with the same run:
+
+```bash
+ergane attestation intake specs/069-x --root /secure/evidence --target-repo /srv/target [--target TARGET] [--story us3]
+```
+
+It reads the target's landing branch without fetching and prints one line per
+landed story; it fails when any story was refused. `--target` is the target
+string the journal recorded; it defaults to the resolved `--target-repo`.
+
+Intake can only read what the forge still keeps. Plate-solver's CI keeps its
+quality report for 30 days and its other artifacts for 90, so back-fill a
+story within those windows of its landing; after them intake refuses it.
 
 ## Export and publish
 
