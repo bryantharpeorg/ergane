@@ -149,8 +149,8 @@ def _write(root: Path) -> None:
     ))
     record_scoring_evaluation(journal, _evaluation("judge-1", 1, "parse_error"))
     record_scoring_evaluation(journal, _evaluation("judge-2", 2, "valid"))
-    _usage(root / "usage.db", "US3", 1, "partial")
-    _usage(root / "usage.db", "US3", 2, "complete")
+    _usage(root / "ledger.db", "US3", 1, "partial")
+    _usage(root / "ledger.db", "US3", 2, "complete")
 
 
 def _selector(ordinal: int) -> tuple[str, str, str, str]:
@@ -232,7 +232,7 @@ def test_export_scopes_evidence_to_the_selected_subject(tmp_path: Path) -> None:
         model_alias="judge", scenario_results=((US3_S1, True, "another node"),),
         feedback="unrelated judge",
     ))
-    _usage(root / "usage.db", "US4", 99, "complete")
+    _usage(root / "ledger.db", "US4", 99, "complete")
     export_packet(root, SUBJECT, output=root / "scoped.zip", selectors=(_selector(2),))
     report = _read_zip(root / "scoped.zip")[1]["report.md"].decode()
     assert "other" not in report and "9.99" not in report

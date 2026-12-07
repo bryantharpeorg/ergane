@@ -121,21 +121,31 @@ def attach_attachment(
     connection.execute("PRAGMA busy_timeout = 30000")
     try:
         connection.execute("BEGIN IMMEDIATE")
-        subject_launch = connection.execute(
-            "SELECT spec_revision FROM launches"
-            " WHERE target = ? AND epic_id = ? AND node_id = ? LIMIT 1",
-            (target, epic_id, node_id),
-        ).fetchone()
-        if subject_launch is None:
+        recorded = sorted(
+            str(row[0])
+            for row in connection.execute(
+                "SELECT DISTINCT spec_revision FROM launches"
+                " WHERE target = ? AND epic_id = ? AND node_id = ?",
+                (target, epic_id, node_id),
+            )
+        )
+        if not recorded:
             raise ValueError(f"unknown subject: {input_value.subject}")
-        if str(subject_launch[0]) != input_value.subject_revision:
-            raise ValueError(f"subject revision mismatch: {input_value.subject_revision}")
+        if input_value.subject_revision not in recorded:
+            raise ValueError(
+                f"subject revision mismatch: {input_value.subject_revision}"
+                f" is not one of the subject's recorded revisions: {', '.join(recorded)}"
+            )
         existing = connection.execute(
-            "SELECT event_revision, content_sha256 FROM attachment_events"
+            "SELECT content_sha256, subject_revision, tested_revision, run_id, producer,"
+            " submitter, claimed_status, category, relationship, attempted_revision,"
+            " landed_revision FROM attachment_events"
             " WHERE target = ? AND epic_id = ? AND node_id = ? AND delivery_id = ?",
             (target, epic_id, node_id, input_value.delivery_id),
         ).fetchone()
-        if existing is not None and existing[1] == digest:
+        if existing is not None and existing[0] == digest:
+            if tuple(existing[1:]) != _metadata(input_value):
+                raise ValueError("delivery conflict: same delivery ID has different metadata")
             record = next((record for record in read_attachment_events(
                 path, input_value.subject
             ) if record.delivery_id == input_value.delivery_id), None)
@@ -194,6 +204,15 @@ def attach_attachment(
         connection.close()
     return next(record for record in read_attachment_events(path, input_value.subject)
                 if record.event_revision == event_revision)
+
+
+def _metadata(value: AttachmentInput) -> tuple[object, ...]:
+    """The fields that tell one delivery of one ID from another."""
+    return (
+        value.subject_revision, value.tested_revision, value.run_id, value.producer,
+        value.submitter, value.claimed_status, value.category, value.relationship,
+        value.attempted_revision, value.landed_revision,
+    )
 
 
 def _subject(value: str) -> tuple[str, str, str]:

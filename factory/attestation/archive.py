@@ -22,12 +22,14 @@ from typing import Mapping, NamedTuple, Sequence
 
 from factory.attestation.journal import (
     connect_readonly,
+    latest_launch,
     read_launches,
     read_receipt_store,
     read_scoring_evaluations,
 )
 from factory.attestation.attachments import read_attachment_content, read_attachment_events
 from factory.attestation.usage import read_usage_evidence
+from factory.env import FACTORY_LEDGER_PATH_ENV, ERGANE_LEDGER_PATH_ENV, resolve_env_path
 from factory.supervision.readiness_receipt import (
     ReceiptValidationError,
     project_receipt,
@@ -351,7 +353,10 @@ def _redact(value: object) -> str:
 
 
 def _usage_rows(root: Path, launches: Sequence[dict[str, object]]) -> list[dict[str, object]]:
-    ledger = root / "usage.db"
+    # The ledger beside the evidence root wins; otherwise the operator names one.
+    ledger = root / "ledger.db"
+    if not ledger.is_file():
+        ledger = resolve_env_path(ERGANE_LEDGER_PATH_ENV, FACTORY_LEDGER_PATH_ENV, ledger)
     if not ledger.is_file():
         return []
     aliases = {str(launch.get("key_alias")) for launch in launches if launch.get("key_alias")}
@@ -406,6 +411,34 @@ def _read_existing_manifests(directory: Path) -> list[dict[str, object]]:
     return manifests
 
 
+def _chain_length(revision: str, predecessors: dict[str, object]) -> int:
+    """Count the packets from the chain's first link up to and including `revision`."""
+    length, seen = 1, {revision}
+    while predecessors.get(revision) in predecessors and predecessors[revision] not in seen:
+        revision = str(predecessors[revision])
+        seen.add(revision)
+        length += 1
+    return length
+
+
+def packet_chain_head(directory: Path) -> str | None:
+    """Return the revision no other packet in `directory` names as its predecessor.
+
+    A fork leaves several. The one ending the longest chain wins, then the
+    greatest revision.
+    """
+    manifests = _read_existing_manifests(directory)
+    predecessors = {
+        str(item.get("content_revision")): item.get("predecessor_revision")
+        for item in manifests
+    }
+    named = set(predecessors.values())
+    heads = [revision for revision in sorted(predecessors) if revision not in named]
+    if not heads:
+        return None
+    return max(heads, key=lambda head: (_chain_length(head, predecessors), head))
+
+
 def export_packet(
     root: Path,
     subject: str,
@@ -426,7 +459,10 @@ def export_packet(
     selected_launches = _selected_launches(launches, parsed)
     if not selected_launches:
         raise PacketError(f"no subject {subject}")
-    subject_launch = selected_launches[0]
+    # A relaunched subject is exported under the launch recorded last.
+    subject_launch = latest_launch(journal, parsed.target, parsed.epic_id, parsed.node_id)
+    if subject_launch is None:
+        raise PacketError(f"no subject {subject}")
 
     if verification_path.is_file():
         connection = connect_readonly(verification_path)
@@ -552,7 +588,7 @@ def export_packet(
         revision = str(matching[0]["content_revision"])
         predecessor = matching[0].get("predecessor_revision")
     else:
-        predecessor = max((str(item.get("content_revision")) for item in existing), default=None)
+        predecessor = packet_chain_head(directory)
         revision = hashlib.sha256(
             f"{subject}\0{FORMAT}\0{subject_launch.spec_revision}\0{subject_launch.spec_fingerprint}\0{content_digest}\0{predecessor}".encode()
         ).hexdigest()

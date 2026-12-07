@@ -149,7 +149,7 @@ def _seed(root: Path) -> None:
         record_scoring_evaluation(journal, _evaluation(
             fixture, fixture.judge_invocation, fixture.judge_usage_alias
         ))
-    ledger = root / "usage.db"
+    ledger = root / "ledger.db"
     _usage(ledger, FIRST.usage_alias, 0.01)
     _usage(ledger, FIRST.judge_usage_alias, 0.02)
     _usage(ledger, SECOND.usage_alias, 0.04)
@@ -226,8 +226,8 @@ def test_orphan_evaluation_is_unattributed_and_selected_calls_remain_ordered(tmp
         feedback="orphan-feedback",
     )
     record_scoring_evaluation(journal, orphan)
-    _usage(root / "usage.db", FIRST.usage_alias, 0.01)
-    _usage(root / "usage.db", FIRST.judge_usage_alias, 0.02)
+    _usage(root / "ledger.db", FIRST.usage_alias, 0.01)
+    _usage(root / "ledger.db", FIRST.judge_usage_alias, 0.02)
 
     export_packet(root, f"{FIRST.target}:181/US4", output=root / "packet.zip")
     with zipfile.ZipFile(root / "packet.zip") as packet:
