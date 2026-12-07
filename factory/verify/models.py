@@ -351,6 +351,14 @@ class PacketPolicy:
     intake: tuple[IntakeRule, ...] = ()
 
 
+# The workflow module takes `PacketPolicy` from this module outside the workflow
+# sandbox, so a sandboxed workflow decodes a policy while this module is not in
+# its module table. A string annotation would be resolved against that table and
+# name `IntakeRule` as undefined, which leaves a roadmap waiting on a child that
+# never starts. The resolved type needs no lookup.
+PacketPolicy.__annotations__["intake"] = tuple[IntakeRule, ...]
+
+
 def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPolicy:
     if isinstance(policy, dict): policy = PacketPolicy(**policy)
     if type(policy.enabled) is not bool:

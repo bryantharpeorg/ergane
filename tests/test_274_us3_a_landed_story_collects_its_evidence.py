@@ -179,6 +179,31 @@ def test_intake_rules_load_in_the_order_the_manifest_declares_them(tmp_path: Pat
     assert PacketPolicy(True, 4096, 2).intake == (), "intake is empty by default"
 
 
+async def test_a_policy_with_intake_rules_decodes_where_its_module_is_not_registered() -> None:
+    """US3-S1 / FR-011: the policy travels into a workflow as an argument.
+
+    The workflow module takes `PacketPolicy` from the module it was imported in
+    outside the workflow sandbox, so a sandboxed workflow decodes a child's
+    policy while that module is not in its module table. The intake field is
+    the policy's first annotation that names a class from its own module, so
+    its type must resolve without that table. A roadmap handing a child its
+    policy waits forever when it does not (US3-S9).
+    """
+    import sys
+    from temporalio.converter import DataConverter
+
+    policy = PacketPolicy(True, 4096, 2, (), False, 1024, 4096, "preserve", RULES)
+    payloads = await DataConverter.default.encode([policy])
+    registered = sys.modules.pop("factory.verify.models")
+
+    try:
+        decoded = await DataConverter.default.decode(payloads, [PacketPolicy])
+    finally:
+        sys.modules["factory.verify.models"] = registered
+
+    assert decoded[0] == policy, "the rules did not survive the decode"
+
+
 @pytest.mark.parametrize(("intake", "rule_name", "cause"), [
     ({"artifact": "sbom"}, "packet_intake_type", "must be a list"),
     ("sbom", "packet_intake_type", "must be a list"),
