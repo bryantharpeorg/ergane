@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from temporalio.testing import ActivityEnvironment, WorkflowEnvironment
 
 from factory.attestation.attachments import read_attachment_content, read_attachment_events
 from factory.attestation.intake import IntakeUnfinished, collect_landed_evidence
-from factory.attestation.journal import record_launch
+from factory.attestation.journal import read_packets, record_launch
 from factory.attestation.models import LaunchRecord, RungSelection
 from factory.mergequeue.forge import DeliveryRun, LandedChange, RunArtifact
 from factory.verify.models import IntakeRule, PacketPolicy
@@ -74,25 +75,34 @@ def files(*members: str) -> tuple[tuple[str, str], ...]:
     return tuple((member, f"bytes of {member}\n") for member in members)
 
 
-def world(tmp_path: Path, model: RepositoryModel | None = None, *, launched: bool = True) -> tuple[Path, FakeForge]:
-    """A real evidence root holding one launched subject, and the forge it reads."""
+def two_sided(proposal: DeliveryRun | None = None, landing: DeliveryRun | None = None) -> LandedChange:
+    """A landed change with a run on each side, so intake has a story to judge."""
+    return LandedChange(77, HEAD, LANDED, (
+        proposal if proposal is not None else run_("proposal", "CI", 503),
+        landing if landing is not None else run_("landing", "CI", 702),
+    ))
+
+
+def world(tmp_path: Path, landed: LandedChange | None = None, artifacts: dict | None = None,
+         *, launched: bool = True) -> tuple[Path, RepositoryModel]:
+    """A real evidence root holding one launched subject, and the forge model it reads.
+
+    `artifacts` is each artifact's files by `(run_id, name)`.
+    """
     root = tmp_path / "evidence-root"
     root.mkdir()
     if launched:
         record_launch(root / "attestation.db", LaunchRecord(
             TARGET, SPEC_REVISION, "f" * 64, EPIC, "workflow", "run", NODE, "invocation", 1, 1,
             "builder", "attempt", None, None, None, "alias", None, RungSelection(), (), "test"))
-    forge_model = model if model is not None else RepositoryModel()
-    forge_model.landed_changes[LANDED] = change()
-    forge_model.artifact_files[(503, "attestation-rustfmt")] = files("rustfmt.json")
-    return root, FakeForge(forge_model)
+    model = RepositoryModel(landed_changes={LANDED: landed or change()},
+                            artifact_files=artifacts or {(503, "attestation-rustfmt"): files("rustfmt.json")})
+    return root, model
 
 
-def collect(root: Path, forge: FakeForge, intake: Any = RULES, packet_id: str = PACKET_ID,
-            landed: str = LANDED, **extra: Any) -> Any:
-    return collect_landed_evidence(root, policy(intake=intake), forge, target=TARGET, epic_id=EPIC,
-                                  node_id=NODE, landed_revision=landed, packet_id=packet_id,
-                                  forge_name="forge", **extra)
+def collect(root: Path, forge: Any, intake: Any = RULES, landed: str = LANDED, **policy_extra: Any) -> Any:
+    return collect_landed_evidence(root, policy(intake=intake, **policy_extra), forge, target=TARGET, epic_id=EPIC,
+                                  node_id=NODE, landed_revision=landed, packet_id=PACKET_ID, forge_name="forge")
 
 
 def delivered(root: Path) -> dict[str, tuple[Any, bytes]]:
@@ -101,22 +111,22 @@ def delivered(root: Path) -> dict[str, tuple[Any, bytes]]:
     return {record.delivery_id: (record, read_attachment_content(journal, record.event_revision))
             for record in read_attachment_events(journal, SUBJECT)}
 
-
 # --- US3-S3: the control (T014) -----------------------------------------------
 
 
 def test_a_landed_storys_rustfmt_attestation_is_attached_as_code_quality(tmp_path: Path) -> None:
     """US3-S3: a succeeded run's matched artifact reaches the story's packet."""
-    root, forge = world(tmp_path)
+    root, model = world(tmp_path)
     assert read_attachment_events(root / "attestation.db", SUBJECT) == ()
 
-    result = collect(root, forge)
+    result = collect(root, FakeForge(model))
 
     assert result.status == "attached", result.reason
-    record, content = delivered(root)["proposal-503-1-rustfmt.json"]
+    record, content = delivered(root)["proposal-503-1-attestation-rustfmt_rustfmt.json"]
     assert (record.category, record.relationship) == ("code_quality", "branch")
     assert content == b"bytes of rustfmt.json\n"
     assert record.content_sha256 == hashlib.sha256(content).hexdigest()
+
 
 
 # --- US3-S1, US3-S2: intake rules in the manifest (T015) ---------------------
@@ -151,8 +161,8 @@ def test_intake_rules_load_in_the_order_the_manifest_declares_them(tmp_path: Pat
 
 
 @pytest.mark.parametrize(("intake", "rule_name", "cause"), [
-    ({"artifact": "sbom"}, "packet_intake_type", "not a list"),
-    ("sbom", "packet_intake_type", "not a list"),
+    ({"artifact": "sbom"}, "packet_intake_type", "must be a list"),
+    ("sbom", "packet_intake_type", "must be a list"),
     ([{"artifact": "sbom", "files": "*.json"}], "packet_intake_rule", "category"),
     ([{"artifact": "sbom", "files": "*.json", "category": "sbom", "extra": 1}], "packet_intake_rule", "extra"),
     (["sbom"], "packet_intake_rule", "mapping"),
@@ -185,3 +195,405 @@ def test_an_unselected_category_is_refused_only_when_categories_are_declared(tmp
     target = tmp_path / "target"; target.mkdir()
     (target / "ergane.yaml").write_text(manifest({"enabled": True, "intake": DECLARED}))
     assert load_packet_policy(target).intake == RULES
+
+# --- US3-S3: verdicts, rule-matched files, and what is never downloaded -------
+
+
+class RememberingForge(FakeForge):
+    """The unedited fake, keeping the names it was asked to download."""
+
+    def __init__(self, model: RepositoryModel) -> None:
+        super().__init__(model)
+        self.downloads: list[tuple[int, str]] = []
+
+    def download_run_artifact(self, run_id: int, name: str, destination: Path) -> None:
+        self.downloads.append((run_id, name))
+        super().download_run_artifact(run_id, name, destination)
+
+
+RUST = "proposal-503-1-attestation-rustfmt_"
+
+
+def rich_world(tmp_path: Path) -> tuple[Path, RememberingForge]:
+    """Two runs, each holding one artifact a rule matches and one no rule does."""
+    root, model = world(tmp_path, LandedChange(77, HEAD, LANDED, (
+        run_("proposal", "CI", 503, artifacts=(RunArtifact("attestation-rustfmt", 200), RunArtifact("logs", 50))),
+        run_("landing", "CI", 702, artifacts=(RunArtifact("sbom", 300), RunArtifact("sbom.sig", 10))),
+    )), {
+        (503, "attestation-rustfmt"): files("rustfmt.json", "lint.json", "readme.txt"),
+        (702, "sbom"): files("target.cdx.json", "notes.md"),
+        (503, "logs"): files("debug.log"),
+        (702, "sbom.sig"): files("sig.bin"),
+    })
+    return root, RememberingForge(model)
+
+
+def test_each_runs_verdict_is_integration_and_each_matched_file_takes_its_first_rules_category(tmp_path: Path) -> None:
+    """US3-S3: verdicts are integration, files take their first matching rule's
+    category, an unmatched member is left out, and an artifact no rule matches
+    is never downloaded."""
+    root, forge = rich_world(tmp_path)
+
+    result = collect(root, forge)
+
+    assert result.status == "attached", result.reason
+    got = delivered(root)
+    assert sorted(got) == sorted([
+        "proposal-503-1-verdict", "landing-702-1-verdict",
+        RUST + "rustfmt.json", RUST + "lint.json", "landing-702-1-sbom_target.cdx.json",
+    ])
+    assert {name: record.category for name, (record, _) in got.items()} == {
+        "proposal-503-1-verdict": "integration", "landing-702-1-verdict": "integration",
+        # The rustfmt artifact is matched by two rules; the first owns its files,
+        # so `lint.json` is code quality, not integration.
+        RUST + "rustfmt.json": "code_quality", RUST + "lint.json": "code_quality",
+        "landing-702-1-sbom_target.cdx.json": "sbom",
+    }
+    assert forge.downloads == [(503, "attestation-rustfmt"), (702, "sbom")]
+    assert json.loads(got["proposal-503-1-verdict"][1]) == {
+        "workflow": "CI", "side": "proposal", "run_id": 503, "attempt": 1,
+        "head_revision": HEAD, "conclusion": "success", "jobs": [["build", "success"]],
+    }
+    producers = {name: record.producer for name, (record, _) in got.items()}
+    assert producers[RUST + "rustfmt.json"] == "forge:CI/attestation-rustfmt"
+    assert producers["proposal-503-1-verdict"] == "forge:CI/verdict"
+    assert result.attached == 5 and result.revision
+
+
+def test_a_verdict_is_left_out_when_the_packet_does_not_select_integration(tmp_path: Path) -> None:
+    """US3-S3: `categories` narrows a verdict like any other attachment."""
+    root, forge = rich_world(tmp_path)
+
+    # A policy that selects sbom alone may declare only a rule naming it.
+    collect(root, forge, (rule("sbom", "*.cdx.json", "sbom"),), categories=("sbom",))
+
+    assert sorted(delivered(root)) == ["landing-702-1-sbom_target.cdx.json"]
+
+
+def test_members_are_attached_by_the_files_pattern_of_their_rules(tmp_path: Path) -> None:
+    """US3-S3: a member is taken when its path under the artifact matches `files`."""
+    root, model = world(tmp_path, two_sided(run_("proposal", "CI", 503, artifacts=(rustfmt(),))),
+                        {(503, "attestation-rustfmt"): files("a.json", "sub/b.json", "c.txt", "d.jsx")})
+
+    collect(root, FakeForge(model), (rule("attestation-*", "sub/*.json", "coverage"),))
+
+    assert sorted(delivered(root)) == sorted([
+        "landing-702-1-verdict", "proposal-503-1-verdict", "proposal-503-1-attestation-rustfmt_sub_b.json",
+    ])
+
+
+def test_only_a_matched_artifacts_files_are_attached_by_an_empty_rule_list(tmp_path: Path) -> None:
+    """US3-S3: with no rule, nothing is downloaded; the verdict alone is taken."""
+    root, forge = rich_world(tmp_path)
+
+    collect(root, forge, intake=())
+
+    assert sorted(delivered(root)) == ["landing-702-1-verdict", "proposal-503-1-verdict"]
+    assert forge.downloads == []
+
+
+# --- US3-S4: what the attachments say when they are read back ----------------
+
+
+SHA = "e" * 40
+
+
+def json_files(*documents: str) -> tuple[tuple[str, str], ...]:
+    return tuple((f"{number}.json", document) for number, document in enumerate(documents))
+
+
+@pytest.mark.parametrize(("documents", "expected"), [
+    (['{"tested_sha": "%s"}' % SHA], SHA),
+    (['{"commit_sha": "%s", "note": "x"}' % SHA], SHA),
+    (['{"tested_sha": "%s", "commit_sha": "%s"}' % (HEAD, SHA)], SHA),
+    (['{"tested_sha": "not-a-revision", "commit_sha": "%s"}' % SHA], SHA),
+    # The first file names only the change's head; the second names another revision.
+    (['{"tested_sha": "%s"}' % HEAD, '{"commit_sha": "%s"}' % SHA], SHA),
+    (['{"tested_sha": "%s"}' % HEAD], "proposal-77-merge@" + HEAD),
+    (['{"commit_sha": "%s"}' % HEAD], "proposal-77-merge@" + HEAD),
+    (['{"other": "%s"}' % SHA], "proposal-77-merge@" + HEAD),
+    (["not json at all"], "proposal-77-merge@" + HEAD),
+    (['{"job": {"commit_sha": "%s"}}' % SHA], SHA),
+    (['{"tested_sha": "%s"}' % HEAD, "not json", "not json"], "proposal-77-merge@" + HEAD),
+])
+def test_proposal_evidence_is_branch_evidence_tested_at_the_revision_its_json_names(tmp_path: Path, documents: list[str],
+                                                                                   expected: str) -> None:
+    """US3-S4: the tested revision is the first 40-hex `tested_sha` or
+    `commit_sha` in the run's JSON files that is not the change's head; a run
+    naming none is the proposal's merge of the head."""
+    root, model = world(tmp_path, two_sided(run_("proposal", "CI", 503, artifacts=(rustfmt(),))),
+                        {(503, "attestation-rustfmt"): json_files(*documents)})
+
+    collect(root, FakeForge(model))
+
+    record = delivered(root)[RUST + "0.json"][0]
+    assert (record.relationship, record.attempted_revision, record.tested_revision) == ("branch", HEAD, expected)
+    assert (record.landed_revision, record.subject_revision) == (LANDED, SPEC_REVISION)
+
+
+def test_landing_evidence_is_merge_group_evidence_tested_at_the_landed_revision(tmp_path: Path) -> None:
+    """US3-S4: the landing side is tested at its own head, from the change head."""
+    root, model = world(tmp_path, two_sided(landing=run_("landing", "CI", 702, attempt=3, artifacts=(RunArtifact("sbom", 10),))),
+                        {(702, "sbom"): files("target.cdx.json")})
+
+    collect(root, FakeForge(model))
+
+    record = delivered(root)["landing-702-3-sbom_target.cdx.json"][0]
+    assert (record.relationship, record.attempted_revision, record.tested_revision) == ("merge_group", HEAD, LANDED)
+    assert (record.run_id, record.landed_revision) == ("702.3", LANDED)
+
+
+def test_an_attachment_carries_its_run_its_submitter_and_a_job_or_run_conclusion(tmp_path: Path) -> None:
+    """US3-S4: a member named for a job claims that job's conclusion; a member
+    named for no job, and the verdict, claim the run's."""
+    root, model = world(tmp_path, two_sided(
+        run_("proposal", "CI", 503, jobs=(("rustfmt", "skipped"), ("build", "success")), artifacts=(rustfmt(),))),
+        {(503, "attestation-rustfmt"): files("rustfmt.json", "build.json", "report.json")})
+
+    collect(root, FakeForge(model))
+
+    got = delivered(root)
+    claimed = {name: record.claimed_status for name, (record, _) in got.items()}
+    assert claimed == {RUST + "rustfmt.json": "skipped", RUST + "build.json": "success",
+                        RUST + "report.json": "success",
+                        "proposal-503-1-verdict": "success", "landing-702-1-verdict": "success"}
+    record = got[RUST + "rustfmt.json"][0]
+    assert (record.run_id, record.submitter) == ("503.1", "ergane-intake")
+    assert record.content_sha256 == hashlib.sha256(b"bytes of rustfmt.json\n").hexdigest()
+
+
+def test_the_subject_revision_is_the_launch_recorded_last(tmp_path: Path) -> None:
+    """US3-S4: a relaunched story is attached under its newest launch's revision."""
+    root, model = world(tmp_path)
+    record_launch(root / "attestation.db", LaunchRecord(
+        TARGET, SHA, "f" * 64, EPIC, "workflow", "run-2", NODE, "invocation-2", 1, 1,
+        "builder", "attempt", None, None, None, "alias", None, RungSelection(), (), "test"))
+
+    collect(root, FakeForge(model))
+
+    assert {record.subject_revision for record, _ in delivered(root).values()} == {SHA}
+
+
+# --- US3-S5: a run that has not finished -------------------------------------
+
+
+@pytest.mark.parametrize("side", ["proposal", "landing"])
+def test_an_unfinished_run_raises_and_attaches_nothing(tmp_path: Path, side: str) -> None:
+    """US3-S5: `IntakeUnfinished`, naming the run, while any chosen run has not
+    finished. The other side's run is complete, so the waiting run is the cause."""
+    waiting = run_(side, "CI", 900, status="in_progress", conclusion="")
+    root, model = world(tmp_path, two_sided(*[waiting], landing=run_("landing", "CI", 702)) if side == "proposal"
+                        else two_sided(landing=waiting))
+    forge = RememberingForge(model)
+
+    with pytest.raises(IntakeUnfinished, match=side):
+        collect(root, forge)
+
+    assert forge.downloads == [] and delivered(root) == {}
+    assert read_packets(root / "attestation.db") == ()
+
+
+# --- US3-S6: refusals --------------------------------------------------------
+
+
+def runs_world(tmp_path: Path, runs: tuple[DeliveryRun, ...]) -> tuple[Path, RememberingForge]:
+    """A story whose landed change has exactly `runs`."""
+    root, model = world(tmp_path, LandedChange(77, HEAD, LANDED, tuple(runs)),
+                        {(503, "attestation-rustfmt"): files("rustfmt.json"), (900, "attestation-rustfmt"): files("rustfmt.json")})
+    return root, RememberingForge(model)
+
+
+@pytest.mark.parametrize(("runs", "named"), [
+    ((run_("proposal", "CI", 503, conclusion="failure"), run_("landing", "CI", 702)), ("proposal", "503", "failure")),
+    ((run_("proposal", "CI", 503, conclusion=""), run_("landing", "CI", 702)), ("proposal", "503", "not success")),
+    ((run_("landing", "CI", 702), run_("landing", "Lint", 703)), ("no run", "proposal")),
+    ((run_("proposal", "CI", 503), run_("proposal", "Lint", 504)), ("no run", "landing")),
+    ((), ("no run", "proposal")),
+])
+def test_a_failed_run_or_a_side_with_no_run_refuses_and_attaches_nothing(
+    tmp_path: Path, runs: tuple[DeliveryRun, ...], named: tuple[str, ...]
+) -> None:
+    """US3-S6: a run that did not succeed, or a side with no run, is a refusal
+    that names the cause."""
+    root, forge = runs_world(tmp_path, runs)
+
+    result = collect(root, forge)
+
+    assert result.status == "refused" and (result.attached, result.revision) == (0, "")
+    assert all(word in result.reason for word in named), result.reason
+    assert forge.downloads == [] and delivered(root) == {}
+    assert read_packets(root / "attestation.db") == ()
+
+
+def test_an_expired_matched_artifact_refuses_and_attaches_nothing(tmp_path: Path) -> None:
+    """US3-S6: an expired artifact a rule matches is a refusal naming it."""
+    root, forge = runs_world(tmp_path, (
+        run_("proposal", "CI", 503, artifacts=(rustfmt(expired=True),)), run_("landing", "CI", 702)))
+
+    result = collect(root, forge)
+
+    assert result.status == "refused" and "attestation-rustfmt" in result.reason and "run 503" in result.reason
+    assert forge.downloads == [] and delivered(root) == {}
+
+
+def test_an_expired_artifact_no_rule_matches_is_no_refusal(tmp_path: Path) -> None:
+    """US3-S6: only the expiry of an artifact a rule matches refuses the story."""
+    root, forge = rich_world(tmp_path)
+    forge.model.artifact_files.pop((702, "sbom.sig"))
+    forge.model.landed_changes[LANDED] = replace(
+        forge.model.landed_changes[LANDED],
+        runs=(run_("proposal", "CI", 503, artifacts=(rustfmt(), RunArtifact("logs", 9, expired=True))),
+              run_("landing", "CI", 702, artifacts=(RunArtifact("sbom", 300),))))
+
+    assert collect(root, forge).status == "attached"
+    assert forge.downloads == [(503, "attestation-rustfmt"), (702, "sbom")]
+
+
+def test_a_story_with_no_launch_is_refused_before_the_forge_is_asked(tmp_path: Path) -> None:
+    """The subject must exist in the journal before anything is read."""
+    root, model = world(tmp_path, launched=False)
+    forge = RememberingForge(model)
+    forge.model.landed_changes.clear()
+
+    result = collect(root, forge)
+
+    assert result.status == "refused" and "no launch" in result.reason and SUBJECT in result.reason
+
+
+# --- US3-S7: files intake will not read --------------------------------------
+
+
+class PlantingForge(FakeForge):
+    """The unedited fake, plus files a forge might hand over unwelcome ones.
+
+    Each `(kind, member)` is planted under the first artifact's folder after
+    its scripted files: `link` is a link to a file outside the download folder,
+    `link-in` a link whose target is inside it, `away` a link to a folder
+    outside it holding `escaped.json`, and `big` a file of 5000 bytes.
+    """
+
+    def __init__(self, model: RepositoryModel, planted: tuple[str, ...], outside: Path) -> None:
+        super().__init__(model)
+        self.planted, self.outside = planted, outside
+
+    def download_run_artifact(self, run_id: int, name: str, destination: Path) -> None:
+        super().download_run_artifact(run_id, name, destination)
+        folder = destination
+        for kind in self.planted:
+            if kind == "link":
+                self.outside.write_text("outside\n"); (folder / "link.json").symlink_to(self.outside)
+            elif kind == "link-in":
+                (folder / "alias.json").symlink_to("kept.json")
+            elif kind == "away":
+                (folder / "away").symlink_to(self.outside.parent, target_is_directory=True)
+                (folder / "away" / "escaped.json").write_text("escaped\n")
+            elif kind == "big":
+                (folder / "big.json").write_text("x" * 5000)
+
+
+def planted_world(tmp_path: Path, planted: tuple[str, ...], **policy_extra: Any) -> tuple[Path, PlantingForge]:
+    root, model = world(tmp_path)
+    return root, PlantingForge(model, planted, tmp_path / "outside.json")
+
+
+def test_links_escaping_and_oversized_files_are_skipped_and_reported_and_the_rest_attached(tmp_path: Path) -> None:
+    """US3-S7: a link, a file that resolves outside the download folder and a
+    file larger than `max_attachment_bytes` are each skipped and reported."""
+    root, forge = planted_world(tmp_path, ("link", "away", "big"))
+
+    result = collect(root, forge)
+
+    assert result.status == "attached", result.reason
+    assert sorted(delivered(root)) == sorted([RUST + "rustfmt.json", "proposal-503-1-verdict", "landing-702-1-verdict"])
+    # A linked folder is reported as the link it is and is never walked into.
+    assert sorted(result.skipped) == sorted([
+        "proposal: attestation-rustfmt/away is a link",
+        "proposal: attestation-rustfmt/big.json is larger than the limit max_attachment_bytes",
+        "proposal: attestation-rustfmt/link.json is a link",
+    ])
+    assert "escaped" not in "".join(name for name in delivered(root))
+
+
+def test_a_file_reached_through_a_linked_folder_resolves_outside_and_is_not_read(tmp_path: Path) -> None:
+    """US3-S7: a regular file whose path leaves the download folder once
+    resolved is refused by the guard that reads each file, wherever the link
+    that leads to it sits."""
+    from factory.attestation.intake import _unreadable
+
+    folder = tmp_path / "download"
+    (folder / "artifact").mkdir(parents=True)
+    (tmp_path / "elsewhere").mkdir()
+    (folder / "artifact" / "away").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    escaped = folder / "artifact" / "away" / "escaped.json"
+    escaped.write_text("{}")
+    kept = folder / "artifact" / "kept.json"
+    kept.write_text("{}")
+
+    assert not escaped.is_symlink() and escaped.is_file(), "the fixture must be a regular file behind a link"
+    assert _unreadable(escaped, folder / "artifact", 4096) == "resolves outside its download folder"
+    assert _unreadable(kept, folder / "artifact", 4096) is None
+
+
+def test_a_link_is_skipped_wherever_it_points(tmp_path: Path) -> None:
+    """US3-S7: a link is a link, whether it leaves the download folder or not."""
+    root, forge = planted_world(tmp_path, ("link-in",))
+
+    result = collect(root, forge)
+
+    assert result.status == "attached", result.reason
+    assert result.skipped == ("proposal: attestation-rustfmt/alias.json is a link",)
+    assert sorted(delivered(root)) == sorted([RUST + "rustfmt.json", "proposal-503-1-verdict", "landing-702-1-verdict"])
+
+
+def test_the_intake_work_folder_is_removed_after_intake(tmp_path: Path) -> None:
+    """Trap 10: downloads live under the evidence root and leave nothing behind."""
+    root, forge = planted_world(tmp_path, ())
+    seen: list[Path] = []
+    inner = forge.download_run_artifact
+
+    def remember(run_id: int, name: str, destination: Path) -> None:
+        seen.append(destination); inner(run_id, name, destination)
+
+    forge.download_run_artifact = remember  # type: ignore[method-assign]
+
+    collect(root, forge)
+
+    work = root / "attestation" / "intake-work"
+    assert seen and all(path.is_relative_to(work) for path in seen)
+    assert list(work.iterdir()) == []
+
+
+# --- US3-S8: a completed intake, made again ----------------------------------
+
+
+def test_a_completed_intake_repeated_changes_nothing_and_keeps_the_packet_revision(tmp_path: Path) -> None:
+    """US3-S8: every delivery is a no-op and the re-export is the same packet."""
+    root, forge = rich_world(tmp_path)
+    first = collect(root, forge)
+    assert first.status == "attached"
+    before = {name: (record.event_revision, content) for name, (record, content) in delivered(root).items()}
+    archive = read_packets(root / "attestation.db")[0].archive_path
+    written = (root / archive).read_bytes()
+
+    again = collect(root, forge)
+
+    assert again.status == "attached" and again.revision == first.revision
+    assert {name: (record.event_revision, content) for name, (record, content) in delivered(root).items()} == before
+    assert len(list((root / "attestation" / "packets").rglob("*.zip"))) == 1
+    assert (root / archive).read_bytes() == written
+    packet = read_packets(root / "attestation.db")[0]
+    assert (packet.packet_id, packet.status, packet.revision) == (PACKET_ID, "completed", first.revision)
+
+
+def test_the_packet_intake_publishes_is_a_successor_of_the_native_packet(tmp_path: Path) -> None:
+    """FR-015: intake's packet follows the packet the node's end made."""
+    from factory.attestation.archive import export_packet
+
+    root, forge = rich_world(tmp_path)
+    native = export_packet(root, SUBJECT)
+
+    result = collect(root, forge)
+
+    successor = export_packet(root, SUBJECT)
+    assert successor.revision != native.revision
+    assert successor.predecessor_revision == native.revision

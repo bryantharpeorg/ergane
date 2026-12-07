@@ -382,7 +382,10 @@ def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPo
 def _with_intake(policy: PacketPolicy) -> PacketPolicy:
     """Check `packet.intake` (274 FR-011), rule by rule, in declared order."""
     if not isinstance(policy.intake, (list, tuple)):
-        raise ValueError("packet_intake_type: packet intake must be a list of rules")
+        raise ValueError(
+            "packet_intake_type: packet intake must be a list of rules,"
+            f" not {type(policy.intake).__name__}"
+        )
     rules = []
     for position, entry in enumerate(policy.intake, start=1):
         where = f"packet intake rule {position}"
