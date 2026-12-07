@@ -21,6 +21,8 @@ from factory.attestation.rollup import (
     resolve_spec_rollup,
 )
 
+from factory.attestation.spec_rollup import roll_up_spec
+
 from factory.attestation.archive import (
     PacketError,
     export_packet,
@@ -101,13 +103,23 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     status.add_argument("--root", type=Path, required=True); status.add_argument("--target", required=True); status.add_argument("--epic", required=True)
     status.set_defaults(run=_status_command)
 
-    rollup = verbs.add_parser("rollup", help="export an explicitly resolved spec packet")
-    rollup.add_argument("--input", type=Path, required=True)
-    rollup.add_argument("--output", type=Path, required=True)
-    rollup.add_argument("--target", required=True)
-    rollup.add_argument("--spec-name", required=True)
-    rollup.add_argument("--spec-revision", required=True)
-    rollup.add_argument("--spec-fingerprint", required=True)
+    # `--spec` would otherwise be an ambiguous abbreviation of the three
+    # `--spec-*` options below, so only whole option names are accepted here.
+    rollup = verbs.add_parser(
+        "rollup", help="export a spec packet", allow_abbrev=False,
+        description="Export a spec packet from its retained evidence (--spec), or from explicitly "
+        "resolved execution rows (--input).",
+    )
+    source = rollup.add_mutually_exclusive_group(required=True)
+    source.add_argument("--input", type=Path, help="the execution rows to resolve, as a JSON document")
+    source.add_argument("--spec", help="the spec to roll up from the evidence root, as `specs/<name>` or `<name>`")
+    rollup.add_argument("--target-repo", help="with --spec: the target repository its stories landed in")
+    rollup.add_argument("--root", type=Path, help="with --spec: the evidence root that holds the journal")
+    rollup.add_argument("--output", type=Path, help="with --input: where to write the archive")
+    rollup.add_argument("--target", help="the target; with --input it is required")
+    rollup.add_argument("--spec-name")
+    rollup.add_argument("--spec-revision")
+    rollup.add_argument("--spec-fingerprint")
     rollup.add_argument("--selection", action="append", default=[], type=_parse_selection)
     rollup.set_defaults(run=_rollup_command)
 
@@ -335,6 +347,10 @@ def _finalize_command(args: argparse.Namespace) -> int:
 
 
 def _rollup_command(args: argparse.Namespace) -> int:
+    if args.spec is not None:
+        return _rollup_from_evidence(args)
+    if args.output is None or args.target is None:
+        raise OperatorError("--input requires --output and --target")
     try:
         document = json.loads(args.input.read_text(encoding="utf-8"))
         if not isinstance(document, dict):
@@ -365,6 +381,28 @@ def _rollup_command(args: argparse.Namespace) -> int:
         "complete": result.complete,
         "manifest": result.manifest,
         "rollup": _rollup_summary(resolved),
+    }, indent=2, sort_keys=True))
+    return EXIT_OK
+
+
+def _rollup_from_evidence(args: argparse.Namespace) -> int:
+    """The `--spec` branch of `rollup`: build the input from retained evidence."""
+    if args.target_repo is None or args.root is None:
+        raise OperatorError("--spec requires --target-repo and --root")
+    if args.output is not None:
+        raise OperatorError("--output does not apply to --spec: the archive is written under the evidence root")
+    spec_dir = args.spec.removeprefix("specs/")
+    try:
+        rolled = roll_up_spec(args.root, args.target_repo, spec_dir, target=args.target)
+    except (OSError, ValueError, KeyError, TypeError, PacketError, RollupError) as error:
+        raise OperatorError(str(error)) from error
+    print(json.dumps({
+        "archive": str(rolled.export.archive),
+        "revision": rolled.export.revision,
+        "content_digest": rolled.export.content_digest,
+        "complete": rolled.export.complete,
+        "manifest": rolled.export.manifest,
+        "rollup": _rollup_summary(rolled.rollup),
     }, indent=2, sort_keys=True))
     return EXIT_OK
 
