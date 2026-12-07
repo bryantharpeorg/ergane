@@ -33,6 +33,7 @@ from factory.attestation.intake import IntakeUnfinished, collect_landed_evidence
 from factory.attestation.journal import read_packets, record_launch
 from factory.attestation.models import LaunchRecord, RungSelection
 from factory.mergequeue.forge import DeliveryRun, LandedChange, RunArtifact
+from factory.verify.factory_yaml import FactoryConfigError
 from factory.verify.models import IntakeRule, PacketPolicy
 from factory.workgraph.models import EpicState, NodeState
 from tests.test_interpreter import EPIC_ID, TARGET_REPO, ScriptedWorld, passing, run_epic, states
@@ -732,3 +733,59 @@ async def test_a_killed_epic_runs_no_intake_and_still_ends(env: WorkflowEnvironm
 
     assert status.epic_state == EpicState.KILLED
     assert world.intake_requests == [] and "collect_landed_evidence" not in world.calls
+
+
+# --- FR-016: the activity -----------------------------------------------------
+
+
+async def test_the_activity_reads_the_journal_root_and_the_targets_forge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The activity runs intake for the worker's journal root, through the forge
+    the target declares, under a packet id naming the epic run. A refusal is data;
+    an unfinished run is a retryable error of type `IntakeUnfinished`."""
+    root, model = world(tmp_path)
+    monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(root / "attestation.db"))
+    monkeypatch.setenv("FACTORY_ATTESTATION_DB", str(root / "attestation.db"))
+    resolved: list[str] = []
+    monkeypatch.setattr(attestation_activities, "resolve_forge_for_repo",
+                        lambda *, repo_path: resolved.append(repo_path) or RememberingForge(model))
+    monkeypatch.setattr(attestation_activities, "_forge_name", lambda repo_path: "the-declared-forge")
+    request = CollectLandedEvidenceInput("team/target", EPIC, NODE, LANDED, "run-7", policy(intake=RULES))
+
+    output = await ActivityEnvironment().run(attestation_activities.collect_landed_evidence, request)
+
+    assert resolved == ["team/target"]
+    assert (output.node_id, output.status, output.attached) == (NODE, "attached", 3)  # two verdicts, one file
+    assert delivered(root)[RUST + "rustfmt.json"][0].producer == "the-declared-forge:CI/attestation-rustfmt"
+    packet = read_packets(root / "attestation.db")[0]
+    assert packet.packet_id == f"{EPIC}:{NODE}:evidence:run-7" and packet.status == "completed"
+
+    waiting = replace(LANDED and model.landed_changes[LANDED],
+                       runs=(run_("proposal", "CI", 503, status="queued", conclusion=""), run_("landing", "CI", 702)))
+    model.landed_changes[LANDED] = waiting
+    with pytest.raises(ApplicationError, match="proposal run 503") as raised:
+        await ActivityEnvironment().run(attestation_activities.collect_landed_evidence, request)
+    assert raised.value.type == "IntakeUnfinished"
+
+    model.landed_changes[LANDED] = replace(waiting, runs=(run_("landing", "CI", 702),))
+    output = await ActivityEnvironment().run(attestation_activities.collect_landed_evidence, request)
+    assert (output.status, output.reason) == ("refused", "no run tested the change on its proposal side")
+
+
+def test_the_forge_name_is_the_one_the_target_declares(tmp_path: Path) -> None:
+    """Constitution IX: the forge name is read from the manifest, never assumed.
+    A manifest that declares one is honoured; one that cannot be read for any
+    reason but its `forge` key resolves the default; a bad `forge` key is refused."""
+    from factory.verify.factory_yaml import DEFAULT_FORGE_NAME
+
+    target = tmp_path / "target"; target.mkdir()
+    (target / "ergane.yaml").write_text(manifest({"enabled": True}) + f"forge: {DEFAULT_FORGE_NAME}\n")
+    assert attestation_activities._forge_name(str(target)) == DEFAULT_FORGE_NAME
+
+    (target / "ergane.yaml").write_text("version: 2\nforge: unknown-forge\n")
+    with pytest.raises(FactoryConfigError) as raised:
+        attestation_activities._forge_name(str(target))
+    assert raised.value.rule == "forge"
+
+    (target / "ergane.yaml").write_text("version: 7\n")
+    assert attestation_activities._forge_name(str(target)) == DEFAULT_FORGE_NAME
+    assert attestation_activities._forge_name(str(tmp_path / "nowhere")) == DEFAULT_FORGE_NAME

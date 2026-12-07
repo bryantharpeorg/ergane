@@ -124,7 +124,7 @@ async def collect_landed_evidence(request: CollectLandedEvidenceInput) -> Collec
     try:
         result = collect_intake(journal_path().parent, request.packet_policy, resolve_forge_for_repo(repo_path=target_repo),
                                target=target_repo, epic_id=request.epic_id, node_id=request.node_id, landed_revision=request.landed_revision,
-                               packet_id=f"{request.epic_id}:{request.node_id}:evidence:{request.epic_run_id}", forge_name=forge_name(target_repo))
+                               packet_id=f"{request.epic_id}:{request.node_id}:evidence:{request.epic_run_id}", forge_name=_forge_name(target_repo))
     except IntakeUnfinished as error:
         raise ApplicationError(error.reason, type="IntakeUnfinished") from error
     return CollectLandedEvidenceOutput(request.node_id, result.status, result.reason, result.attached, result.skipped, result.revision)
