@@ -25,14 +25,18 @@ visibility (FR-007) — as does `landing_title_remedy`.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Sequence
 
 from factory.mergequeue.forge import (
     DEFAULT_FORGE,
+    DeliveryRun,
     ForgeError,
     LandingPolicy,
+    LandedChange,
     Proposal,
     RepositoryDescription,
+    RunArtifact,
     WiringStep,
     register_forge,
 )
@@ -315,6 +319,103 @@ class GithubForge:
             results.append(CheckFailure(name, entry.link, log, ""))
         return tuple(results)
 
+    # --- the evidence half (274-US2, FR-008) ---------------------------------
+
+    def landed_change_runs(self, landed_revision: str) -> LandedChange:
+        """The change whose merge commit is `landed_revision`, and what tested it.
+
+        A commit can sit in several pull requests; only one landed as it. The
+        proposal side is the change's own head, under the `pull_request` event;
+        the landing side is the landed revision, under `merge_group`. On each
+        side a workflow is reported by its run with the greatest id — the latest
+        one — and only those runs have their jobs and artifacts read.
+        """
+        try:
+            changes = [
+                change
+                for change in self.client.commit_change_list(landed_revision)
+                if change.get("merge_commit_sha") == landed_revision
+                and change.get("state") == "MERGED"
+            ]
+        except GhError as error:
+            raise _refused(error) from error
+        if len(changes) != 1:
+            raise ForgeError(
+                "FORGE_NOT_FOUND" if not changes else "FORGE_AMBIGUOUS",
+                f"landed revision {landed_revision} is the merge commit of "
+                f"{len(changes)} merged pull requests, not exactly one",
+            )
+        try:
+            return self._change_runs(changes[0], landed_revision)
+        except GhError as error:
+            raise _refused(error) from error
+        except (KeyError, TypeError, ValueError) as error:
+            raise _unreadable(error) from error
+
+    def _change_runs(
+        self, change: dict[str, Any], landed_revision: str
+    ) -> LandedChange:
+        """The change and its runs, as the forge reported them.
+
+        This raises rather than translates: a `GhError` is the forge refusing
+        to answer, and a `KeyError`, `TypeError` or `ValueError` is an entry
+        this reader cannot make sense of. The caller turns each into the seam's
+        own refusal.
+        """
+        head = str((change.get("head") or {}).get("sha") or "")
+        runs: list[DeliveryRun] = []
+        for side, revision, event in (
+            ("proposal", head, "pull_request"),
+            ("landing", landed_revision, "merge_group"),
+        ):
+            latest: dict[str, dict[str, Any]] = {}
+            for run in self.client.workflow_runs(revision):
+                if run.get("event") == event:
+                    _keep_latest(latest, run)
+            runs.extend(
+                self._delivery_run(latest[workflow], side) for workflow in sorted(latest)
+            )
+        return LandedChange(
+            proposal=int(change["number"]),
+            head_revision=head,
+            landed_revision=landed_revision,
+            runs=tuple(runs),
+        )
+
+    def _delivery_run(self, run: dict[str, Any], side: str) -> DeliveryRun:
+        """One workflow run with its jobs and artifacts, as the seam's record."""
+        run_id = int(run["id"])
+        return DeliveryRun(
+            side=side,
+            workflow=str(run.get("name") or ""),
+            run_id=run_id,
+            attempt=int(run.get("run_attempt") or 0),
+            head_revision=str(run.get("head_sha") or ""),
+            status=str(run.get("status") or ""),
+            conclusion=_stated(run.get("conclusion")),
+            jobs=tuple(
+                (str(job.get("name") or ""), _stated(job.get("conclusion")))
+                for job in self.client.run_jobs(run_id)
+            ),
+            artifacts=tuple(
+                RunArtifact(
+                    name=str(artifact.get("name") or ""),
+                    size=int(artifact.get("size_in_bytes") or 0),
+                    expired=bool(artifact.get("expired")),
+                )
+                for artifact in self.client.run_artifacts(run_id)
+            ),
+        )
+
+    def download_run_artifact(
+        self, run_id: int, name: str, destination: Path
+    ) -> None:
+        """`gh run download`, with `destination` as the folder `gh` writes into."""
+        try:
+            self.client.download_run_artifact(run_id, name, str(destination))
+        except GhError as error:
+            raise _refused(error) from error
+
 
 def _readiness_visibility_finding(
     visibility: str,
@@ -380,6 +481,23 @@ def _readiness_title_remedy(address: str, title_source: str | None) -> str:
 def _refused(error: GhError) -> ForgeError:
     """Carry `gh`'s own taxonomy across the seam rather than flattening it."""
     return ForgeError(error.kind, str(error), error.stderr_tail)
+
+
+def _keep_latest(latest: dict[str, dict[str, Any]], run: dict[str, Any]) -> None:
+    """Hold `run` for its workflow name unless a greater run id is held already."""
+    workflow = str(run.get("name") or "")
+    if workflow not in latest or int(run["id"]) > int(latest[workflow]["id"]):
+        latest[workflow] = run
+
+
+def _stated(value: Any) -> str:
+    """A conclusion as the forge stated it, or `""` while it states none."""
+    return "" if value is None else str(value)
+
+
+def _unreadable(error: Exception) -> ForgeError:
+    """An entry the forge listed that this reader cannot make sense of."""
+    return ForgeError("FORGE_REFUSED", f"the forge's listing could not be read: {error}")
 
 
 def _queue_from_rules(rules: list[dict[str, Any]]) -> tuple[bool, list[str] | None]:

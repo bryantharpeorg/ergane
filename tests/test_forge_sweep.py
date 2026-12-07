@@ -64,10 +64,13 @@ from pathlib import Path
 import pytest
 
 from factory.mergequeue.forge import (
+    DeliveryRun,
     Forge,
     LandingPolicy,
+    LandedChange,
     Proposal,
     RepositoryDescription,
+    RunArtifact,
     WiringStep,
 )
 from tests.test_final_sweep import ENFORCEMENT_WORDS
@@ -319,14 +322,18 @@ def test_nothing_the_seam_declares_spells_a_reserved_word() -> None:
         *(name for name in vars(Forge) if not name.startswith("_")),
         *(
             field.name
-            for record in (RepositoryDescription, LandingPolicy, Proposal, WiringStep)
+            for record in (
+                RepositoryDescription, LandingPolicy, Proposal, WiringStep,
+                LandedChange, DeliveryRun, RunArtifact,
+            )
             for field in dataclasses.fields(record)
         ),
     ]
-    # 25 until 069-US3 added the cleanup half's two operations. Pinned as a
-    # literal so a seam that quietly stopped declaring names fails here rather
-    # than passing over an empty list.
-    assert len(declared) == 28, sorted(declared)
+    # 25 until 069-US3 added the cleanup half's two operations; 28 until 274-US2
+    # added the evidence half's two operations and their three records' sixteen
+    # fields. Pinned as a literal so a seam that quietly stopped declaring names
+    # fails here rather than passing over an empty list.
+    assert len(declared) == 46, sorted(declared)
 
     spoken = sorted(
         {
