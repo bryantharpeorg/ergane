@@ -2664,3 +2664,59 @@ story at a time gave 177 cuts across 50 plans, and every cut re-parsed exactly.
 The largest removed 47.6 KiB of a 199.4 KiB plan. The seat's second option,
 slicing plan prose by story tags in its headings, was not taken: a missing or
 wrong tag would silently drop context an attempt needed.
+
+## D-088 · Ergane fetches a landed story's CI evidence and rolls up a landed spec itself (decided)
+
+**Date**: 2026-12-05
+
+**Decision**: For a target that turns packets on, Ergane writes its own CI
+evidence into the attestation journal. No seat writes there.
+
+- **Intake at epic end.** For each node of an epic that ends `MERGED`, the
+  worker asks the target's forge which runs tested the landed change:
+  - the newest run of each workflow on its proposal;
+  - the newest run of each workflow on its landing.
+
+  It attaches each run's verdict, plus the artifact files the target's
+  `packet.intake` rules match, under the category each rule names, then
+  re-exports the story packet. This happens only when the target declares
+  intake rules.
+- **Through the forge seam.** The forge gains two reading operations:
+  `landed_change_runs` and `download_run_artifact`. Nothing outside the
+  forge's own modules speaks GitHub. This reverses the packet guide's
+  statement that the CLI never fetches a URL.
+- **A refusal is data.** Intake attaches nothing for a story whose runs did
+  not all succeed, or whose matched artifacts have expired. It never changes
+  a node's state or an epic's outcome.
+- **Rollup on landing.** When the roadmap reaps a child that turns a spec
+  landed, and that child was dispatched with packets on, it builds the
+  rollup's input from the journal, the packet folders and the landed facts.
+  It writes the spec packet into the spec's `_spec` folder.
+- **Back-fill.** The Operator runs the same two functions for earlier stories
+  and specs, with `ergane attestation intake` and `ergane attestation rollup
+  --spec`.
+
+Unchanged:
+- native packet collection and finalization at each node's end;
+- the rollup's one-spec-revision rule;
+- `require_complete`, which is still read only at export.
+
+Spec 274 makes the code change.
+
+**Why**: Bryan made this the priority on 2026-12-05. Every landed story
+should get a complete packet automatically and every finished spec a rollup,
+"with no seat writing into Ergane's journal". The plate-solver seat had shown
+the shape with glue scripts outside Ergane that write the worker's live
+journal. A dry run on 069 US9 passed `attestation verify --strict`, and the
+export refused while the SBOM was missing.
+
+Intake runs at epic end rather than right after each merge:
+- A node's task holds its slot until it returns. The scheduler wakes only
+  when a task finishes.
+- A merge-queue run can still be running jobs that aren't required when the
+  merge happens.
+- Waiting inside the node would delay its dependents. At epic end the runs
+  are done.
+
+Ergane-side fail-closed was left out on Bryan's ruling. The target's own
+required GitHub check is the before-landing gate.
