@@ -12,7 +12,9 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -24,10 +26,16 @@ from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 from temporalio.converter import default as default_data_converter
 
 from factory.config import Persona, WriteScope
+from factory.escalation.question import QuestionWorkflow
+from factory.escalation.workflow import EscalationWorkflow
+from factory.mergequeue.models import LandingConfig
 from factory.locking import exclusive_lock
-from factory.workgraph.codex_credential import CredentialBusy, CredentialOwnerAdmissionResult
+from factory.usage.models import Termination
+from factory.workgraph.codex_credential import (
+    CredentialBusy, CredentialOwnerAdmissionInput, CredentialOwnerAdmissionResult,
+)
 from factory.supervision.antigravity import AntigravityLimits, LimitBucket
-from factory.workgraph import antigravity_lease as lease_module
+from factory.workgraph import antigravity_lease as lease_module, workflow as workflow_module
 from factory.workgraph.antigravity_lease import (
     ANTIGRAVITY_LEASE_EXPIRY_S,
     ANTIGRAVITY_LIMIT_WAIT_MAX_S,
@@ -46,12 +54,15 @@ from tests.test_180_us1_stop_before_attempt import declaration_for_epic
 from tests.test_interpreter import (
     PERSONAS,
     ScriptedWorld,
+    checks_failed_snapshot,
     env,
     failing,
     make_graph,
     make_node,
+    merged_snapshot,
     passing,
     wait_for,
+    wait_for_status,
 )
 
 MARKER = "antigravity-lease-v1"
@@ -172,10 +183,30 @@ def test_a_held_lease_answers_busy_and_writes_nothing(state_home: Path) -> None:
     held = admit_now(state_home, node_id="other")
 
     assert held.lease is None and held.busy_retry_after_s == 1.0 and held.refusal == ""
-    locked = admit_now(state_home)
     with exclusive_lock(state_home / "transaction"):
+        locked = admit_now(state_home)
         assert locked.busy_retry_after_s == 1.0 and locked.lease is None
     assert {path.name: path.read_bytes() for path in state_home.iterdir()} == before
+
+
+def test_a_locked_transaction_takes_no_lease_or_limits_read(state_home: Path) -> None:
+    with exclusive_lock(state_home / "transaction"):
+        result = admit(
+            AntigravityLeaseInput(), now=NOW,
+            read_limits=lambda: pytest.fail("limits read without the transaction lock"),
+        )
+    assert result.busy_retry_after_s == 1.0 and result.lease is None
+    assert active(state_home) is None and journal(state_home) == []
+
+
+def test_simultaneous_admissions_grant_exactly_one_lease(state_home: Path) -> None:
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda n: admit_now(state_home, node_id=str(n)), range(8)))
+    granted = [result.lease for result in results if result.lease is not None]
+    assert len(granted) == 1
+    assert all(result.lease is not None or result.busy_retry_after_s == 1.0 for result in results)
+    assert json.loads(active(state_home) or b"{}")["lease_id"] == granted[0].lease_id
+
 
 def test_an_expired_lease_is_replaced_and_its_holder_journaled(state_home: Path) -> None:
     stale = admit_now(state_home, node_id="old")
@@ -190,6 +221,23 @@ def test_an_expired_lease_is_replaced_and_its_holder_journaled(state_home: Path)
     assert entry["lease_id"] == stale.lease.lease_id
     assert entry["node_id"] == "old"
     assert entry["replaced_at"] == (NOW + timedelta(seconds=ANTIGRAVITY_LEASE_EXPIRY_S)).isoformat()
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_expired_holder_is_journaled_before_limits_are_read(
+    state_home: Path, refused: bool,
+) -> None:
+    stale = admit_now(state_home).lease
+    assert stale is not None
+    later = NOW + timedelta(seconds=ANTIGRAVITY_LEASE_EXPIRY_S)
+
+    def read_limits() -> AntigravityLimits:
+        assert journal(state_home) == [{**vars(stale), "replaced_at": later.isoformat()}]
+        return limits(refusal="login required") if refused else limits(left(0.0))
+
+    result = admit(AntigravityLeaseInput(), now=later, read_limits=read_limits)
+    assert result.lease is None
+    assert result.refusal == "login required" if refused else result.limit_bucket == "gemini-3-pro"
 
 
 @pytest.mark.parametrize(
@@ -273,9 +321,9 @@ class LeaseWorld(ScriptedWorld):
     """
 
     def __init__(
-        self, script: dict[str, list[Any]], *, client: Any, answer: Any = None,
+        self, script: dict[str, list[Any]], *, client: Any, answer: Any = None, **options: Any,
     ) -> None:
-        super().__init__(script, client=client)
+        super().__init__(script, client=client, **options)
         self.answer = answer or (lambda node_id, nth: None)
         #: `(when, kind, node id, what the activity returned)` for the two lease
         #: activities, in the order they returned.
@@ -315,7 +363,7 @@ class LeaseWorld(ScriptedWorld):
             await release_antigravity_lease(lease)
 
         @activity.defn(name="admit_codex_owner")
-        async def admit_codex_owner(request: Any) -> CredentialOwnerAdmissionResult:
+        async def admit_codex_owner(request: CredentialOwnerAdmissionInput) -> CredentialOwnerAdmissionResult:
             world.codex_owner_requests.append(request)
             return CredentialOwnerAdmissionResult(busy=CredentialBusy(1.0))
 
@@ -395,13 +443,15 @@ async def start_lease_epic(
 ) -> Any:
     """Start one epic against the lease stubs and hand back its handle."""
     async with Worker(
-        env.client, task_queue="us4-lease", workflows=[EpicWorkflow],
+        env.client, task_queue="us4-lease",
+        workflows=[EpicWorkflow, EscalationWorkflow, QuestionWorkflow],
         activities=world.activities(), workflow_runner=UnsandboxedWorkflowRunner(),
     ):
         handle = await env.client.start_workflow(
             EpicWorkflow.run,
             EpicInput(
-                graph=graph, proxy_url="https://gateway.invalid", halt_after_pass=True, **overrides,
+                graph=graph, proxy_url="https://gateway.invalid",
+                **{"halt_after_pass": True, **overrides},
             ),
             id=workflow_id, task_queue="us4-lease",
         )
@@ -439,39 +489,130 @@ async def test_the_lease_is_admitted_before_each_attempt_and_released_after_it_h
     assert active(state_home) is None and journal(state_home) == []
 
 
+@pytest.mark.parametrize("termination", [Termination.TIMEOUT, Termination.AGENT_ERROR])
+async def test_an_unsuccessful_agent_releases_its_lease(
+    env: Any, state_home: Path, monkeypatch: pytest.MonkeyPatch, termination: Termination,
+) -> None:
+    world = LeaseWorld({"us1": [replace(passing(), termination=termination)]}, client=env.client)
+    _, history = await run_epic_to_the_end(env, monkeypatch, world, graph_of(agy_node()))
+    assert world.teardowns[0].termination == termination
+    assert kinds(history).count(ADMIT) == kinds(history).count(RELEASE) == 1
+    assert lease_steps(world)[0].split()[1] == lease_steps(world)[1].split()[1]
+    assert active(state_home) is None
+
+
+async def test_a_kill_during_an_admitted_attempt_releases_the_lease(
+    env: Any, state_home: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = LeaseWorld({"us1": [passing()]}, client=env.client,
+                       signal_during={"us1": "kill_epic"}, await_cancel=True)
+    status, history = await run_epic_to_the_end(env, monkeypatch, world, graph_of(agy_node()))
+    assert status.nodes["us1"].state == NodeState.KILLED
+    assert world.cancellations == ["us1"]
+    assert world.teardowns[0].termination == Termination.KILLED
+    assert kinds(history).count(ADMIT) == kinds(history).count(RELEASE) == 1
+    assert active(state_home) is None
+
+
+@pytest.mark.parametrize("recovery", [False, True], ids=["ordinary", "recovery"])
+@pytest.mark.parametrize("failure_point", ["standards", "prompt", "key"])
+async def test_post_admission_failures_release_the_exact_lease(
+    env: Any, state_home: Path, monkeypatch: pytest.MonkeyPatch,
+    recovery: bool, failure_point: str,
+) -> None:
+    world = LeaseWorld({"us1": [passing(), passing()]}, client=env.client)
+    world.failure_points = frozenset({failure_point})
+    world.failure_attempt = 2 if recovery else 1
+    if recovery:
+        world.script_landing("us1", checks_failed_snapshot(), merged_snapshot())
+        world.script_sync("us1")
+    original = workflow_module.build_attempt_prompt
+
+    def prompt(**kwargs: Any) -> str:
+        if failure_point == "prompt" and (not recovery or kwargs.get("landing_evidence") is not None):
+            raise RuntimeError("forced prompt construction failure")
+        return original(**kwargs)
+
+    monkeypatch.setattr("factory.workgraph.workflow.build_attempt_prompt", prompt)
+    status, history = await run_epic_to_the_end(
+        env, monkeypatch, world, graph_of(agy_node()), halt_after_pass=not recovery,
+        landing_config=LandingConfig(max_recovery_cycles=1),
+    )
+    assert status.nodes["us1"].state == NodeState.KILLED
+    assert kinds(history).count(ADMIT) == kinds(history).count(RELEASE) == world.failure_attempt
+    steps = lease_steps(world)
+    assert [step.split()[0] for step in steps] == ["admit", "release"] * world.failure_attempt
+    assert [step.split()[1] for step in steps[::2]] == [step.split()[1] for step in steps[1::2]]
+    assert len(world.attempts) == int(recovery)
+    assert active(state_home) is None
+
+
+async def test_a_recovery_attempt_admits_before_charging_and_releases_afterward(
+    env: Any, state_home: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = LeaseWorld({"us1": [passing(), passing()]}, client=env.client)
+    world.script_landing("us1", checks_failed_snapshot(), merged_snapshot())
+    world.script_sync("us1")
+    status, history = await run_epic_to_the_end(
+        env, monkeypatch, world, graph_of(agy_node()), halt_after_pass=False,
+        landing_config=LandingConfig(max_recovery_cycles=1),
+    )
+    assert status.nodes["us1"].state == NodeState.MERGED
+    assert [attempt.attempt for attempt in world.attempts] == [1, 2]
+    assert [step for step in kinds(history) if step in (ADMIT, "issue_attempt_key", RELEASE)] == [
+        ADMIT, "issue_attempt_key", RELEASE, ADMIT, "issue_attempt_key", RELEASE,
+    ]
+    assert active(state_home) is None
+
+
+async def test_an_old_antigravity_history_without_the_patch_skips_the_lease(
+    env: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = LeaseWorld({"us1": [passing()]}, client=env.client)
+    original = workflow.patched
+    monkeypatch.setattr(workflow, "patched", lambda name: False if name == MARKER else original(name))
+    status, history = await run_epic_to_the_end(env, monkeypatch, world, graph_of(agy_node()))
+    assert status.nodes["us1"].state == NodeState.PASSED
+    assert world.trace == [] and ADMIT not in kinds(history) and RELEASE not in kinds(history)
+    assert MARKER not in patched_names(history)
+
+
 async def test_a_busy_lease_is_waited_for_with_backoff_and_no_attempt_is_charged(
     env: Any, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = LeaseWorld({"us1": [passing()]}, client=env.client,
-                       answer=lambda node_id, nth: "busy" if nth < 3 else None)
+                       answer=lambda node_id, nth: "busy" if nth < 8 else None)
 
     status, history = await run_epic_to_the_end(env, monkeypatch, world, graph_of(agy_node()))
 
-    first, granted = event_id_of(history, ADMIT), event_id_of(history, ADMIT, 3)
-    assert kinds(history).count(ADMIT) == 4
-    assert timers(history, first, granted) == [1.0, 2.0, 4.0]
+    first, granted = event_id_of(history, ADMIT), event_id_of(history, ADMIT, 8)
+    assert kinds(history).count(ADMIT) == 9
+    assert timers(history, first, granted) == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0]
     assert event_id_of(history, "issue_attempt_key") > granted
     assert status.nodes["us1"].state == NodeState.PASSED
     assert [attempt.attempt for attempt in world.attempts] == [1]
     assert len(world.key_requests) == 1
-    assert [item[1] for item in world.trace] == [ADMIT] * 4 + [RELEASE]
-    assert [item[3].busy_retry_after_s for item in world.trace[:3]] == [1.0, 1.0, 1.0]
+    assert [item[1] for item in world.trace] == [ADMIT] * 9 + [RELEASE]
+    assert [item[3].busy_retry_after_s for item in world.trace[:8]] == [1.0] * 8
 
 
 async def test_two_antigravity_nodes_hold_the_hosts_lease_one_at_a_time(
     env: Any, state_home: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    world = LeaseWorld({"us1": [passing()], "us2": [passing()]}, client=env.client)
+    world = LeaseWorld({"us1": [passing()], "us2": [passing()], "codex": [passing()]}, client=env.client)
     us1_holds = lambda: any(kind == ADMIT and node == "us1" for _, kind, node, _ in world.trace)
     #: us2 asks only once us1 holds the lease, so its first answer is the real
     #: file store's and not a race against us1's attempt.
     world.answer = lambda node_id, nth: "busy" if (node_id == "us2" and not us1_holds()) else None
 
     status, history = await run_epic_to_the_end(
-        env, monkeypatch, world, graph_of(agy_node(), agy_node("us2")), max_concurrent_nodes=2,
+        env, monkeypatch, world,
+        graph_of(agy_node(), agy_node("us2"), make_node("codex", "US1", persona="codex-builder", **LEAF)),
+        max_concurrent_nodes=3,
     )
 
-    assert [status.nodes[node].state for node in ("us1", "us2")] == [NodeState.PASSED] * 2
+    assert [status.nodes[node].state for node in ("us1", "us2", "codex")] == [NodeState.PASSED] * 3
+    assert {node for _, _, node, _ in world.trace} == {"us1", "us2"}
     held = False
     overlapped = False
     for _, kind, _, result in world.trace:
@@ -609,6 +750,31 @@ async def test_an_antigravity_node_never_takes_the_epics_codex_owner(
     assert world.codex_owner_requests == []
     assert "admit_codex_owner" not in kinds(history) and "release_codex_owner" not in kinds(history)
     assert kinds(history).count(ADMIT) == kinds(history).count(RELEASE) == 1
+
+
+async def test_an_antigravity_node_runs_while_the_codex_owner_is_busy(
+    env: Any, state_home: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    registry = lease_registry(monkeypatch)
+    registry["codex-builder"] = replace(registry["codex-builder"], route="subscription")
+    world = LeaseWorld({"us1": [passing()], "codex": [passing()]}, client=env.client)
+    graph = graph_of(make_node("codex", "US1", persona="codex-builder", **LEAF), agy_node())
+    async with start_lease_epic(
+        env, world, graph, f"us4-independent-{uuid4().hex}", max_concurrent_nodes=2,
+        codex_owner=declaration_for_epic(tmp_path),
+    ) as handle:
+        finished = await wait_for_status(
+            handle, lambda status: "us1" in status.nodes and status.nodes["us1"].state == NodeState.PASSED,
+            what="Antigravity to finish beside the busy Codex owner",
+        )
+        await handle.signal("kill_epic")
+        status = await asyncio.wait_for(handle.result(), timeout=30)
+    assert world.codex_owner_requests and {request.node_id for request in world.codex_owner_requests} == {"codex"}
+    assert [attempt.node_id for attempt in world.attempts] == ["us1"]
+    assert finished.nodes["us1"].attempt == 1 and finished.nodes["codex"].attempt == 0
+    assert status.nodes["codex"].attempt == 0 and status.epic_state.value == "KILLED"
+    assert [kind for _, kind, _, _ in world.trace] == [ADMIT, RELEASE]
+    assert active(state_home) is None
 
 
 @pytest.mark.parametrize("with_a_codex_node", [False, True])

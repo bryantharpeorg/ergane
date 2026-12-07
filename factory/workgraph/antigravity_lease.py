@@ -146,6 +146,8 @@ def admit(
             held, expires_at = _read_active(root)
             if expires_at is not None and expires_at > now:
                 return _busy()
+            if held is not None:
+                _journal(root, held, now)
             limits = read_limits()
             if limits.refusal:
                 return AntigravityAdmission(refusal=limits.refusal)
@@ -161,8 +163,6 @@ def admit(
                 expires_at=(now + timedelta(seconds=ANTIGRAVITY_LEASE_EXPIRY_S)).isoformat(),
             )
             _write_active(root, granted)
-            if held is not None:
-                _journal(root, held, now)
             return AntigravityAdmission(lease=granted)
     except LockUnavailable:
         return _busy()
