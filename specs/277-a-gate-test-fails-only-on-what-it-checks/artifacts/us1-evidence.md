@@ -134,3 +134,33 @@ floor and the refresh pointer, and passes.
 
 `git status` after the run lists two paths: `tests/test_251_balanced_shards.py`
 and this file. The added modules exist only in the scratch copies under `tmp`.
+
+## The merge queue's first rejection (attempt 2)
+
+The queue refused this branch with `CHECKS_FAILED`: one hosted worker of the
+`test` job failed (`required dependency worker was failure`). The notice
+carries only the aggregate step's log tail, which does not name the failing
+test, and this repository is private, so the worker's log was not readable
+here. The cause is not identified.
+
+What could be checked was, on the committed module bytes (sha256 `f7d2834d`):
+
+- The factory's gate record for attempt 1, `.cache/parallel-3e1d34c9fad1411bbe2c868020f8f9f6/aggregate.json`,
+  is `PASS` with no failed outcome among its 9,888 recorded test outcomes, and it records that same hash for
+  `tests/test_251_balanced_shards.py`. Its worker 5 ran this module's 14 tests,
+  and all 14 passed; the extra-spec test took 106.1 s.
+- A fresh `git clone` of this branch, as a hosted checkout would be, with an
+  empty `HOME` and the worktree's interpreter, with default `addopts`:
+
+```text
+$ python -m pytest -q -rA tests/test_251_balanced_shards.py
+14 passed, 1 warning in 95.43s (0:01:35)
+```
+
+The 14 lines above it are one `PASSED` line per test of this module. The one
+warning is the `HostedBudgetWarning` the committed-plan check raises at line
+159, which the earlier run also shows.
+
+No test outside this module reads it, so nothing here says which hosted test
+failed or why. The code is unchanged in this attempt. If the queue refuses
+again, the worker's pytest output is what names the failing test.
