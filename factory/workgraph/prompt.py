@@ -15,7 +15,9 @@ Four rules do the work here:
   of a traceback has been handed a description of the bug instead of the bug,
   and the tails are the whole reason a second attempt is worth spending.
   Bounding prompt size is the operator's authoring concern (story-sized slices),
-  never a silent transform in here.
+  never a silent transform in here. The one exception is the plan's Refinement
+  Record, which is cut to the node's own story's entry as that entry's own lines,
+  never re-serialized or summarized, and refused loudly when it cannot be (D-084).
 
 - **The slice is the scope fence.** A node is given its own story's tasks and no
   others. Carrying the whole `tasks.md` would invite an attempt to work a
@@ -68,6 +70,7 @@ from factory.workgraph.models import (
     StandardsResolution,
     WorkNode,
 )
+from factory.workgraph.story_record import narrow_to_story
 from factory.workgraph.worktree import branch_name
 
 
@@ -391,6 +394,14 @@ _PLAN_PREAMBLE = (
     "epic shares:"
 )
 
+#: 271 / D-084: the plan section's preamble when the Refinement Record was cut
+#: to the node's own entry. `_PLAN_PREAMBLE` stays as it was, byte for byte.
+_PLAN_PREAMBLE_STORY_RECORD = (
+    "The epic's implementation plan, whole except its Refinement Record, which\n"
+    "carries only your story's entry, {story_key}. Every other story's entry is\n"
+    "left out by design (D-084):"
+)
+
 _SLICE_PREAMBLE = (
     "Your tasks, verbatim from the epic's `tasks.md`. This is your entire scope:"
 )
@@ -581,6 +592,7 @@ def build_attempt_prompt(
     output_check_command: str | None = None,
     output_ceiling: OutputCeiling | None = None,
     frozen_files: Mapping[str, str] | None = None,
+    story_record_only: bool = False,
 ) -> str:
     """Assemble one attempt's prompt (contracts/prompt-assembly.md § Prompt shape).
 
@@ -629,9 +641,17 @@ def build_attempt_prompt(
     wins when both are given, and a prompt given neither renders exactly the
     bytes it rendered before 269.
 
+    `story_record_only` narrows the plan's Refinement Record to the node's own
+    story's entry (271, D-084): every other story's entry is removed as its own
+    lines and the preamble says so. A plan with no record, or one whose record
+    holds only this story, renders the bytes it renders with the flag off, which
+    is the default and what a history recorded before 271 is handed.
+
     Raises `PromptAssemblyError` when the spec declares no section for one of the
     node's `requirement_keys`, or when `tasks.md` has no phase naming the node's
-    story — the dispatch fails there, before a key is issued.
+    story — the dispatch fails there, before a key is issued. With
+    `story_record_only` it also raises, naming `plan.md` and the story, when the
+    record cannot be narrowed; it never falls back to the whole record.
     """
     if standards_resolution is not None and not standards:
         raise PromptAssemblyError(
@@ -642,6 +662,21 @@ def build_attempt_prompt(
 
     sections = _requirement_sections(node, spec_text)
     slice_text = _task_slice(node, tasks_text)
+    plan = plan_text
+    if story_record_only:
+        try:
+            plan = narrow_to_story(plan_text, node.story_key)
+        except ValueError as error:
+            raise PromptAssemblyError(
+                f"node '{node.id}': the Refinement Record cannot be narrowed to "
+                f"{node.story_key}: {error}",
+                document=PLAN_DOCUMENT,
+            ) from error
+    plan_preamble = (
+        _PLAN_PREAMBLE
+        if plan == plan_text
+        else _PLAN_PREAMBLE_STORY_RECORD.format(story_key=node.story_key)
+    )
 
     parts = [
         _ROLE.format(
@@ -675,7 +710,7 @@ def build_attempt_prompt(
         if standards_resolution is not None:
             parts.append(_standards_source_section(node, standards_resolution))
     parts.append("\n\n".join([_STORY_HEADING, _STORY_PREAMBLE, *sections]))
-    parts.append("\n\n".join([_PLAN_HEADING, _PLAN_PREAMBLE, plan_text.strip()]))
+    parts.append("\n\n".join([_PLAN_HEADING, plan_preamble, plan.strip()]))
     parts.append("\n\n".join([_SLICE_HEADING, _SLICE_PREAMBLE, slice_text]))
     if frozen_files:
         listing = "\n".join(
