@@ -121,6 +121,7 @@ def _run_release_workflow_dry_run(
     *,
     env: dict[str, str] | None = None,
     listing_producer: Path | None = None,
+    metadata_producer: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run the release workflow in dry-run mode using act (if available) or a script mirror.
 
@@ -151,16 +152,24 @@ def _run_release_workflow_dry_run(
         )
         stub.chmod(0o700)
     run_env["PATH"] = f"{controlled_bin}:{run_env.get('PATH', '')}"
-    if listing_producer is not None:
+    if listing_producer is not None or metadata_producer is not None:
         real_unzip = shutil.which("unzip")
         assert real_unzip, "unzip must be on PATH to exercise the dry-run seam"
         controlled_unzip = controlled_bin / "unzip"
+        branches = "".join(
+            f'if [ "${{1:-}}" = "{flag}" ]; then\n'
+            f'    exec python3 "{producer}"\n'
+            "fi\n"
+            for flag, producer in (
+                ("-l", listing_producer),
+                ("-p", metadata_producer),
+            )
+            if producer is not None
+        )
         controlled_unzip.write_text(
             "#!/usr/bin/env bash\n"
-            'if [ "${1:-}" = "-l" ]; then\n'
-            f'    exec python3 "{listing_producer}"\n'
-            "fi\n"
-            f'    exec "{real_unzip}" "$@"\n',
+            + branches
+            + f'    exec "{real_unzip}" "$@"\n',
             encoding="utf-8",
         )
         controlled_unzip.chmod(0o700)
@@ -211,7 +220,20 @@ if [ -z "$WHEEL" ]; then
     exit 1
 fi
 
-NAME=$(unzip -p "$WHEEL" '*.dist-info/METADATA' | grep -m1 '^Name:' | sed 's/^Name: //')
+set +e
+METADATA=$(unzip -p "$WHEEL" '*.dist-info/METADATA')
+METADATA_STATUS=$?
+set -e
+if [ "$METADATA_STATUS" -ne 0 ]; then
+    echo "VALIDATION-FAIL: unable to read wheel METADATA (unzip status $METADATA_STATUS)"
+    exit 1
+fi
+NAME=""
+while IFS= read -r METADATA_LINE || [ -n "$METADATA_LINE" ]; do
+    case "$METADATA_LINE" in
+        "Name: "*) NAME="${METADATA_LINE#Name: }"; break ;;
+    esac
+done <<<"$METADATA"
 if [ "$NAME" != "ergane-cli" ]; then
     echo "VALIDATION-FAIL: wheel name is $NAME"
     exit 1
@@ -340,6 +362,114 @@ def test_long_listing_without_member_fails_with_named_missing_member(
     assert result.returncode != 0, result.stdout
     assert "VALIDATION-FAIL: personas.yaml missing from wheel" in result.stdout
     assert "PUBLISH:" not in result.stdout
+
+
+_LONG_METADATA_LINE = "Description: " + "0" * 100
+_LONG_METADATA_LINES = 4096
+_LONG_METADATA_TRAILING_BYTES = _LONG_METADATA_LINES * (len(_LONG_METADATA_LINE) + 1)
+
+
+def _write_long_metadata_producer(
+    tmp_path: Path,
+    *,
+    name_present: bool,
+    exit_status: int = 0,
+) -> Path:
+    """Create a producer that emits METADATA: its name early, then a pipe-filling body."""
+    producer = tmp_path / "controlled-metadata.py"
+    body = (
+        "import pathlib\n"
+        "import signal\n"
+        "import sys\n"
+        "import time\n"
+        "\n"
+        f"if {exit_status}:\n"
+        f"    sys.exit({exit_status})\n"
+        "signal.signal(signal.SIGPIPE, signal.SIG_DFL)\n"
+        "sys.stdout.write('Metadata-Version: 2.4\\n')\n"
+    )
+    if name_present:
+        body += "sys.stdout.write('Name: ergane-cli\\n')\n"
+    body += (
+        "sys.stdout.flush()\n"
+        "time.sleep(0.1)\n"
+        f"for _ in range({_LONG_METADATA_LINES}):\n"
+        f"    sys.stdout.write({_LONG_METADATA_LINE + chr(10)!r})\n"
+        "sys.stdout.flush()\n"
+        "pathlib.Path(__file__).resolve().parent.joinpath('metadata-eof').write_text('METADATA-EOF\\n')\n"
+    )
+    producer.write_text(body, encoding="utf-8")
+    producer.chmod(0o700)
+    return producer
+
+
+def test_long_metadata_with_an_early_name_reaches_the_no_publish_stop(
+    tmp_path: Path,
+) -> None:
+    """A reader that quits at the name must not cut the METADATA producer short."""
+    producer = _write_long_metadata_producer(tmp_path, name_present=True)
+    assert _LONG_METADATA_TRAILING_BYTES > 4 * 64 * 1024
+
+    result = _run_release_workflow_dry_run(tmp_path, metadata_producer=producer)
+
+    metadata_eof = (tmp_path / "metadata-eof")
+    assert metadata_eof.read_text() == "METADATA-EOF\n", (
+        f"controlled producer did not reach EOF:\nstdout={result.stdout}\n"
+        f"stderr={result.stderr}"
+    )
+    assert result.returncode == 0, (
+        f"ergane-cli was falsely refused:\nstdout={result.stdout}\n"
+        f"stderr={result.stderr}"
+    )
+    assert "PUBLISH:" not in result.stdout
+    assert "STOP:" in result.stdout
+
+
+def test_metadata_without_a_name_is_refused_by_name(tmp_path: Path) -> None:
+    """A nameless METADATA is read whole, then refused by name."""
+    producer = _write_long_metadata_producer(tmp_path, name_present=False)
+
+    result = _run_release_workflow_dry_run(tmp_path, metadata_producer=producer)
+
+    assert (tmp_path / "metadata-eof").read_text() == "METADATA-EOF\n"
+    assert result.returncode != 0, result.stdout
+    assert "VALIDATION-FAIL: wheel name is" in result.stdout
+    assert "PUBLISH:" not in result.stdout
+
+
+def test_an_unreadable_metadata_is_refused_with_its_status(tmp_path: Path) -> None:
+    """A failed METADATA read is refused, naming the unzip status."""
+    producer = _write_long_metadata_producer(
+        tmp_path, name_present=True, exit_status=9,
+    )
+
+    result = _run_release_workflow_dry_run(tmp_path, metadata_producer=producer)
+
+    assert result.returncode != 0, result.stdout
+    assert "unzip status 9" in result.stdout
+    assert "PUBLISH:" not in result.stdout
+
+
+def test_neither_release_read_pipes_unzip_into_another_command() -> None:
+    """The workflow step and its mirror capture METADATA whole before scanning it."""
+    workflow = _load_release_workflow()
+    step = next(
+        step
+        for step in workflow["jobs"]["build-and-publish"]["steps"]
+        if step.get("name") == "Validate wheel and source distribution"
+    )
+    for label, text in (
+        ("release.yml", step["run"]),
+        ("_RELEASE_DRY_RUN_SCRIPT", _RELEASE_DRY_RUN_SCRIPT),
+    ):
+        piped = [
+            line for line in text.splitlines()
+            if "unzip -p" in line and "|" in line
+        ]
+        assert piped == [], f"{label} pipes unzip -p into another command: {piped}"
+        assert "METADATA=$(unzip -p" in text, (
+            f"{label} does not capture METADATA whole before scanning it"
+        )
 
 
 def test_release_path_builds_validates_and_stops_without_pypi_credentials(
