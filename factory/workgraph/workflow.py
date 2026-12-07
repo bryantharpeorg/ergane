@@ -215,7 +215,8 @@ with workflow.unsafe.imports_passed_through():
     )
     from factory.attestation.models import GitFileChange, RungSelection
     from factory.activities.attestation_activities import (CollectPacketEvidenceInput, FinalizeAttemptPacketInput,
-        FinalizeEpicPacketInput, PacketNode, collect_packet_evidence, finalize_attempt_packet, finalize_epic_packet)
+        FinalizeEpicPacketInput, PacketNode, CollectLandedEvidenceInput, collect_packet_evidence, collect_landed_evidence,
+        finalize_attempt_packet, finalize_epic_packet)
     from factory.activities.observability_activities import (
         FinalizeObservabilityInput,
         finalize_observability_bundle,
@@ -1685,6 +1686,7 @@ class EpicWorkflow:
         )
         if self._observability_enabled:
             await self._finalize_observability(graph, request, resolved)
+        await self._collect_landed_evidence(graph)
         await self._finalize_epic_packet(graph)
         return self.epic_status()
 
@@ -1841,6 +1843,31 @@ class EpicWorkflow:
             return
         self._observability_bundle = output.directory or None
         self._observability_error = output.error
+
+    async def _collect_landed_evidence(self, graph: WorkGraph) -> None:
+        """Attach each merged node's CI evidence, once, before the epic packet.
+
+        Only a target with packets on and intake rules declared reaches the
+        marker, so every epic that declares none replays as it did. Intake is
+        evidence, never a verdict: whatever an activity does, no node record and
+        no epic outcome changes here.
+        """
+        if not (self._packet_policy.enabled and self._packet_policy.intake): return
+        if not workflow.patched("landed-evidence-v1"): return
+        for node in graph.nodes:
+            record = self._nodes[node.id]
+            merge_commit = record.landing.merge_commit_sha if record.landing else None
+            if record.state != NodeState.MERGED or not merge_commit: continue
+            try:
+                await workflow.execute_activity(collect_landed_evidence, CollectLandedEvidenceInput(
+                    target=graph.target_repo, epic_id=graph.epic_id, node_id=node.id,
+                    landed_revision=merge_commit, epic_run_id=workflow.info().run_id,
+                    packet_policy=self._packet_policy),
+                    start_to_close_timeout=timedelta(minutes=10),
+                    retry_policy=RetryPolicy(initial_interval=timedelta(seconds=60), backoff_coefficient=2.0,
+                        maximum_interval=timedelta(seconds=300), maximum_attempts=9))
+            except Exception as error:
+                workflow.logger.warning("landed evidence collection for %s/%s failed: %s", graph.epic_id, node.id, error)
 
     async def _finalize_epic_packet(self, graph: WorkGraph) -> None:
         if not self._packet_policy.enabled: return

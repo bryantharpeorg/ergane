@@ -321,6 +321,19 @@ MAX_ARTIFACT_STORED_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
+class IntakeRule:
+    """One `packet.intake` rule: the run artifacts `artifact` names (a glob), the
+    `files` inside them to attach (a pattern on the path inside the artifact),
+    and the `category` they are attached under (274-US3).
+
+    A rule is a payload field of its own, so every field is defaulted."""
+
+    artifact: str = ""
+    files: str = ""
+    category: str = ""
+
+
+@dataclass(frozen=True)
 class PacketPolicy:
     enabled: bool = False
     max_evidence_bytes: int = 64 * 1024
@@ -330,14 +343,58 @@ class PacketPolicy:
     max_attachment_bytes: int = 8 * 1024 * 1024
     max_total_attachment_bytes: int = 32 * 1024 * 1024
     retention: str = "preserve"
+    intake: tuple[IntakeRule, ...] = ()
+
+
+# Child arguments decode before the sandbox imports this module. Bind this
+# nested type here so the converter need not look it up in the sandbox table.
+PacketPolicy.__annotations__["intake"] = tuple[IntakeRule, ...]
+
+
+#: The categories the packet policy may declare and select.
+ATTACHMENT_CATEGORIES = frozenset(
+    {"integration", "uat", "security", "code_quality", "sbom", "coverage"}
+)
+
+
+def _intake_rules(value: object, categories: tuple[str, ...]) -> tuple[IntakeRule, ...]:
+    """Validate each rule in order, allowing the policy's decoded tuple form."""
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("packet_intake_type: packet intake must be a list of rules")
+    rules: list[IntakeRule] = []
+    for entry in value:
+        if isinstance(entry, IntakeRule):
+            rule = entry
+        else:
+            if not isinstance(entry, Mapping) or set(entry) != {"artifact", "files", "category"}:
+                raise ValueError(
+                    "packet_intake_rule: each packet intake rule must be a mapping"
+                    " with exactly the keys artifact, files and category"
+                )
+            rule = IntakeRule(entry["artifact"], entry["files"], entry["category"])
+        if any(not isinstance(item, str) or not item.strip() for item in (rule.artifact, rule.files, rule.category)):
+            raise ValueError("packet_intake_value: every packet intake rule value must be a non-blank string")
+        if rule.category not in ATTACHMENT_CATEGORIES:
+            raise ValueError(f"packet_intake_category: unknown attachment category {rule.category}")
+        if categories and rule.category not in categories:
+            raise ValueError(
+                f"packet_intake_unselected: packet intake category {rule.category}"
+                " is not selected by packet categories"
+            )
+        rules.append(rule)
+    return tuple(rules)
 
 
 def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPolicy:
-    if isinstance(policy, dict): policy = PacketPolicy(**policy)
+    if isinstance(policy, dict):
+        if "intake" in policy and not isinstance(policy["intake"], list):
+            raise ValueError("packet_intake_type: packet intake must be a list of rules")
+        policy = PacketPolicy(**policy)
     if type(policy.enabled) is not bool:
         raise ValueError("packet_enabled_type: packet policy enabled must be a boolean")
     if isinstance(policy.categories, list):
         policy = replace(policy, categories=tuple(policy.categories))
+    policy = replace(policy, intake=_intake_rules(policy.intake, policy.categories))
     for name, value in (("max_evidence_bytes", policy.max_evidence_bytes),
                         ("max_attempts", policy.max_attempts),
                         ("max_attachment_bytes", policy.max_attachment_bytes),
@@ -349,7 +406,7 @@ def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPo
         if value > 2**31 - 1:
             raise ValueError(f"packet_{name}_max: packet policy {name} exceeds its finite ceiling")
     for category in policy.categories:
-        if category not in {"integration", "uat", "security", "code_quality", "sbom", "coverage"}:
+        if category not in ATTACHMENT_CATEGORIES:
             raise ValueError(f"packet_attachment_category: unknown attachment category {category}")
     if type(policy.require_complete) is not bool:
         raise ValueError("packet_require_complete_type: packet policy require_complete must be a boolean")

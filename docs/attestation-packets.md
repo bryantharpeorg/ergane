@@ -2,10 +2,12 @@
 
 An attestation packet is a private, immutable ZIP archive containing a
 machine-readable `manifest.json`, a readable `report.md`, a digest of the
-manifest, and exact retained report bytes under `attachments/`. The local CLI
-never fetches a URL, runs report content, starts an inbound listener, or
-uploads anywhere. Publication to your existing private CI artifact store is a
-separate CI step that you configure.
+manifest, and exact retained report bytes under `attachments/`. The CLI runs
+no report content, starts no inbound listener, and uploads nowhere. It reads
+one thing from outside the evidence root: the CI evidence of a landed story,
+which `ergane attestation intake` fetches through the target's forge.
+Publication to your existing private CI artifact store is a separate CI step
+that you configure.
 
 ## Local setup
 
@@ -92,6 +94,99 @@ Upload is your CI's own step and destination. For example, after export, a CI
 job can upload `/secure/team-artifacts/US1-packet.zip` to an existing private
 artifact store under the run's naming policy. The command above names the
 downloadable file; it does not choose a public default.
+
+## Intake after landing
+
+A story that lands through the merge queue is tested twice: on its own branch
+and on the landed revision. Intake attaches what tested each landed story, so
+no one writes that evidence by hand. It reads the runs through the forge the
+target declares and attaches only what the forge reports.
+
+A target opts in by declaring ordered `intake` rules under `packet`. Each rule
+names a run artifact, the files inside it, and the category they are attached
+under:
+
+```yaml
+packet:
+  enabled: true
+  categories: [integration, code_quality, sbom]
+  intake:
+    - artifact: attestation-rustfmt
+      files: "*.json"
+      category: code_quality
+    - artifact: attestation-*
+      files: "*.json"
+      category: integration
+    - artifact: sbom
+      files: "*.cdx.json"
+      category: sbom
+```
+
+- `artifact` is a glob matched against the artifact's name. The first rule that
+  matches an artifact decides; an artifact no rule matches is never downloaded.
+- `files` is a pattern on a file's path inside the artifact.
+- `category` must be one Ergane knows, and one `categories` selects when that
+  list is not empty.
+
+A malformed list is refused when the manifest loads, under a
+`packet_intake_` rule naming the cause.
+
+### When intake runs
+
+When the last landing of an epic ends, each story that merged gets its intake
+once, in graph order, before the epic packet. For the newest run of each
+workflow on each side, intake attaches:
+
+- the run's verdict document, as `integration`;
+- every file a rule matches, under the rule's category.
+
+Proposal-side evidence is recorded as `branch` evidence, tested at the commit
+the run's reports name. Landing-side evidence is recorded as `merge_group`
+evidence, tested at the landed revision.
+
+A link, a file that resolves outside its download folder, and a file larger
+than `max_attachment_bytes` are skipped and reported. The rest are attached.
+
+Intake attaches nothing for a story whose runs did not all succeed, where a
+side has no run, or where a matched artifact has expired. The refusal is
+recorded under the story's evidence packet. While a run is still going, intake
+waits and asks again for about thirty minutes. Intake never changes a story's
+state or an epic's outcome. Running it again is safe: every delivery is a
+no-op, and the re-exported packet keeps its revision.
+
+A target that turns packets off, or declares no intake rules, ends its epics
+exactly as before and never reaches intake.
+
+### Back-fill stories landed earlier
+
+Intake reaches epics that end after the worker runs this change. For stories
+that landed before, back-fill them with:
+
+```bash
+ergane attestation intake specs/069-x \
+  --root /secure/evidence \
+  --target-repo /srv/factory/targets/library
+```
+
+The command reads the landing branch without fetching, runs intake for each
+landed story of the spec, and prints one line per story. `--story` narrows it
+to one story and can be repeated. `--target` records a target string other
+than the repository's path, which is what an epic records by default. It fails
+when any story was refused.
+
+### Retention windows
+
+Intake can attach only what the forge still keeps:
+
+- A run's artifacts are kept for the forge's artifact retention period. Once
+  one expires, a rule that matches it makes intake refuse that story, and a
+  later back-fill cannot recover the file. Back-fill soon after landing.
+- A run's verdict is read from the run's own record, not from an artifact, so
+  it outlasts the run's artifacts. How long the forge keeps that record is the
+  forge's to say; once it is gone, intake refuses that story as having no run.
+
+Packet `retention` (`preserve`, or `days:<n>`) records how long a packet's
+evidence is meant to be kept. It does not extend what the forge keeps.
 
 ## Spec rollup on landing
 

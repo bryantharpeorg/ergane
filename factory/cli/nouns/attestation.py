@@ -7,10 +7,11 @@ import asyncio
 import base64
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Mapping
 
-from factory.activities.attestation_activities import FinalizeAttemptPacketInput, finalize_attempt_packet
+from factory.activities.attestation_activities import FinalizeAttemptPacketInput, finalize_attempt_packet, _forge_name
+from factory.attestation.intake import IntakeUnfinished, collect_landed_evidence
 from factory.attestation.journal import read_packet, read_packets
 from factory.attestation.rollup import (
     RollupError,
@@ -21,6 +22,7 @@ from factory.attestation.rollup import (
 )
 
 from factory.attestation.spec_rollup import roll_up_spec
+from factory.mergequeue.forge import resolve_forge_for_repo
 
 from factory.attestation.archive import (
     PacketError,
@@ -31,10 +33,12 @@ from factory.attestation.archive import (
     verify_spec_rollup,
 )
 from factory.supervision.readiness_receipt import render_receipt_text
+from factory.workgraph.landed import landed_facts
+from factory.workgraph.worktree import landing_branch
 from factory.attestation.attachments import attach_attachment
 from factory.cli.errors import EXIT_OK, OperatorError
 from factory.cli.nouns import Noun
-from factory.verify.factory_yaml import parse_factory_config
+from factory.verify.factory_yaml import load_packet_policy, parse_factory_config
 
 
 def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
@@ -70,6 +74,14 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     attach.add_argument("--landed-revision")
     attach.add_argument("--file", type=Path, required=True)
     attach.set_defaults(run=_attach_command)
+
+    intake = verbs.add_parser("intake", help="attach the CI evidence of a spec's landed stories")
+    intake.add_argument("spec", help="the spec whose landed stories to collect, as `specs/<name>` or `<name>`")
+    intake.add_argument("--root", type=Path, required=True)
+    intake.add_argument("--target-repo", required=True, help="the target clone its stories landed in")
+    intake.add_argument("--target", help="the target string the epic recorded; defaults to --target-repo")
+    intake.add_argument("--story", action="append", default=[], help="only this story; repeatable")
+    intake.set_defaults(run=_intake_command)
 
     export = verbs.add_parser("export", help="export one subject as a ZIP packet")
     export.add_argument("--root", type=Path, required=True)
@@ -154,6 +166,43 @@ def _attach_command(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         raise OperatorError(str(error)) from error
     print(json.dumps(record.__dict__, indent=2, sort_keys=True))
+    return EXIT_OK
+
+
+def _intake_command(args: argparse.Namespace) -> int:
+    target_repo = Path(args.target_repo).resolve()
+    spec = PurePosixPath(args.spec).name
+    policy = load_packet_policy(target_repo)
+    if not policy.enabled:
+        raise OperatorError(f"{target_repo} turns packets off, so there is no intake")
+    if not policy.intake:
+        raise OperatorError(f"{target_repo} declares no packet intake rules")
+    forge = resolve_forge_for_repo(repo_path=str(target_repo))
+    # A launch records the target clone the epic ran against, so that is the
+    # target a back-fill must name to find the subject.
+    target = args.target or str(target_repo)
+    forge_name = _forge_name(forge, target)
+    facts = landed_facts(target_repo, spec, default_branch=landing_branch(target_repo), fetch=False)
+    wanted = {story.lower() for story in args.story}
+    refused = False
+    for story, fact in facts.items():
+        node = story.lower()
+        if wanted and node not in wanted:
+            continue
+        try:
+            result = collect_landed_evidence(args.root, policy, forge, target=target, epic_id=spec, node_id=node,
+                landed_revision=fact.commit, packet_id=f"{spec}:{node}:evidence:cli", forge_name=forge_name)
+        except IntakeUnfinished as error:
+            print(f"{spec}/{node}: unfinished ({error})")
+            refused = True
+            continue
+        refused = refused or result.status != "attached"
+        detail = result.reason if result.status != "attached" else (
+            f"{len(result.attached)} attached, {len(result.skipped)} skipped, packet {result.revision}"
+            + (f"; skipped {', '.join(result.skipped)}" if result.skipped else ""))
+        print(f"{spec}/{node}: {result.status} ({detail})")
+    if refused:
+        raise OperatorError(f"intake was refused for at least one landed story of {spec}")
     return EXIT_OK
 
 

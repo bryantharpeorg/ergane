@@ -130,7 +130,7 @@ _TOP_LEVEL_KEYS = (
 
 _ARTIFACT_KEYS = ("gate", "path", "type")
 _PACKET_KEYS = ("enabled", "max_evidence_bytes", "max_attempts", "categories", "require_complete",
-                "max_attachment_bytes", "max_total_attachment_bytes", "retention")
+                "max_attachment_bytes", "max_total_attachment_bytes", "retention", "intake")
 
 #: The keys one `caches:` entry may declare (101 FR-004).
 _CACHE_KEYS = ("path", "env")
@@ -1334,7 +1334,7 @@ def _read_packet_policy(document: Mapping[Any, Any], source: str) -> PacketPolic
     if not isinstance(block, Mapping) or not block:
         raise FactoryConfigError("packet", f"declares `packet: {block!r}`; it must be a non-empty mapping from {_names(_PACKET_KEYS)}", source=source)
     try:
-        return validate_packet_policy(PacketPolicy(**block))
+        return validate_packet_policy(dict(block))
     except (TypeError, ValueError) as error:
         raise FactoryConfigError("packet", str(error), source=source) from error
 

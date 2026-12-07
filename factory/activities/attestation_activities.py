@@ -1,14 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import closing
 from pathlib import Path
 
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from dataclasses import dataclass
 from factory.attestation.archive import ArchiveLimits, export_epic_packet, export_packet
+from factory.attestation.intake import IntakeResult, IntakeUnfinished
+from factory.attestation.intake import collect_landed_evidence as intake_evidence
 from factory.attestation.journal import complete_packet, connect_readonly, journal_path, record_packet_evidence, record_packet_intent
 from factory.attestation.models import PacketEvidence, PacketFile, PacketRecord
+from factory.mergequeue.forge import Forge, ForgeError, resolve_forge_for_repo
+from factory.verify.models import PacketPolicy
 
 
 @dataclass(frozen=True)
@@ -40,6 +46,19 @@ class CollectPacketEvidenceOutput: record: PacketRecord | None = None; evidence:
 
 @dataclass(frozen=True)
 class FinalizePacketOutput: record: PacketRecord | None = None
+
+
+@dataclass(frozen=True)
+class CollectLandedEvidenceInput:
+    """What one landed node owes: which change landed, and the packet policy its
+    intake rules come from (274-US3)."""
+
+    target: str = ""
+    epic_id: str = ""
+    node_id: str = ""
+    landed_revision: str = ""
+    epic_run_id: str = ""
+    packet_policy: PacketPolicy = PacketPolicy()
 
 
 def _safe_target(target: str) -> str:
@@ -114,3 +133,37 @@ async def finalize_epic_packet(request: FinalizeEpicPacketInput) -> FinalizePack
         record = _record(journal, request, "failed", "epic finalization failed", str(error))
         return FinalizePacketOutput(record)
     return _publish(journal, request, result, record)
+
+
+#: The retryable activity error a run that has not finished raises as.
+INTAKE_UNFINISHED = "IntakeUnfinished"
+
+
+def _forge_name(forge: Forge, fallback: str) -> str:
+    """The name the forge gives its repository, for an attachment's producer."""
+    try:
+        return forge.describe_repository().address or fallback
+    except ForgeError:
+        return fallback
+
+
+@activity.defn
+async def collect_landed_evidence(request: CollectLandedEvidenceInput) -> IntakeResult:
+    """Attach the CI evidence of the change one merged node landed as.
+
+    A refusal is data, recorded under the node's evidence packet ID. A run that
+    has not finished raises a retryable error, so the workflow asks again.
+    """
+    try:
+        return await asyncio.to_thread(_collect, request)
+    except IntakeUnfinished as error:
+        raise ApplicationError(str(error), type=INTAKE_UNFINISHED) from error
+
+
+def _collect(request: CollectLandedEvidenceInput) -> IntakeResult:
+    root = journal_path().parent
+    forge = resolve_forge_for_repo(repo_path=request.target)
+    return intake_evidence(root, request.packet_policy, forge, target=request.target, epic_id=request.epic_id,
+        node_id=request.node_id, landed_revision=request.landed_revision,
+        packet_id=f"{request.epic_id}:{request.node_id}:evidence:{request.epic_run_id}",
+        forge_name=_forge_name(forge, request.target))
