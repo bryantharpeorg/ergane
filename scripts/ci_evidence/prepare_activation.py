@@ -630,6 +630,80 @@ def _full_plan(args):
     # The shared writer binds the independently collected lane document too.
     return _seal_plan(args, repo, fresh, lane_inventory, selection, full=True)
 
+# 2026-12-07, specs 025/071: since 221 a red worker's job log said only "exit code 1",
+# so the `gh run view --log-failed` tail quoted to recovery named no test. Each of its
+# lines carries a ~480-byte job/step/time prefix and only 4096 bytes are kept, so the
+# compact FAILED lines print last and five of them fit beside the step's closing error.
+# The whole run's tail still ends in the aggregate `test` job's lines (run 47841688658),
+# so recovery sees these names only once the factory tails each failed job on its own.
+_SUMMARY_TESTS, _SUMMARY_TEXT_BYTES, _SUMMARY_ANNOTATIONS = 10, 2048, 10
+_SUMMARY_FAILED_LINES, _SUMMARY_NODEID_CHARS, _SUMMARY_OUTPUT_BYTES = 5, 200, 2048
+
+def _escape_data(value: str) -> str:
+    return value.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+
+def _escape_property(value: str) -> str:
+    return _escape_data(value).replace(':', '%3A').replace(',', '%2C')
+
+def _tail_text(text: str, limit: int) -> str:
+    encoded = text.encode('utf-8', errors='replace')
+    return text if len(encoded) <= limit else '...' + encoded[-limit:].decode('utf-8', errors='ignore')
+
+def _junit_failures(junit_path: Path) -> dict[str, list[tuple[str, str]]]:
+    """Node id -> (message, text) per failing or erroring testcase, in run order."""
+    import xml.etree.ElementTree as ElementTree
+    failures: dict[str, list[tuple[str, str]]] = {}
+    for case in ElementTree.parse(junit_path).iter('testcase'):
+        bad = [child for child in case if child.tag in ('failure', 'error')]
+        if not bad:
+            continue
+        # The lanes plugin records pytest's exact node id; classname loses `/` and `::`.
+        nodeid = next((prop.get('value') for prop in case.iter('property')
+                       if prop.get('name') == 'test_lanes_nodeid' and prop.get('value')), None)
+        classname, name = case.get('classname') or '', case.get('name') or '?'
+        nodeid = nodeid or (f'{classname}::{name}' if classname else name)
+        failures.setdefault(nodeid, []).extend(
+            ((child.get('message') or child.tag).strip(), (child.text or child.get('message') or child.tag).rstrip())
+            for child in bad)
+    return failures
+
+def failure_summary(output: Path) -> str:
+    """A red worker's stdout: detail groups, annotations, then compact FAILED lines last."""
+    import secrets
+    token, junit_path, lines = secrets.token_hex(16), output / 'lane-junit.xml', []
+    try:
+        failures = _junit_failures(junit_path)
+        problem = '' if failures else f'{junit_path.name} names no failing or erroring test'
+    except Exception as error:
+        failures, problem = {}, f'{junit_path.name} is missing or unparseable ({type(error).__name__}: {error})'
+    if problem:
+        # Test output may print workflow commands; stop them, and never resume, so the
+        # raw tails (pytest's own short summary last) are what ends the log.
+        lines += [f'ergane: {problem}; raw output tails follow', f'::stop-commands::{token}']
+        for relative in ('supervisor-output.txt', 'record/artifacts/child-output.txt'):
+            try:
+                text = _tail_text((output / relative).read_text(encoding='utf-8', errors='replace'), _SUMMARY_OUTPUT_BYTES)
+            except OSError as error:
+                text = f'unreadable ({type(error).__name__})'
+            lines += [f'--- {relative} (last {_SUMMARY_OUTPUT_BYTES} bytes) ---', text.rstrip()]
+        return '\n'.join(lines)
+    ids = list(failures)
+    lines.append(f'ergane: {len(ids)} failing tests in {junit_path.name}; the first'
+                 f' {min(len(ids), _SUMMARY_FAILED_LINES)} are named on the last lines')
+    for nodeid in ids[:_SUMMARY_TESTS]:
+        text = _tail_text('\n'.join(text for _, text in failures[nodeid]), _SUMMARY_TEXT_BYTES)
+        lines += [f'::group::{_escape_data("FAILED " + nodeid)}', f'::stop-commands::{token}',
+                  text, f'::{token}::', '::endgroup::']
+    if len(ids) > _SUMMARY_TESTS:
+        lines.append(f'ergane: {len(ids) - _SUMMARY_TESTS} more failing tests are in {junit_path.name}')
+    for nodeid in ids[:_SUMMARY_ANNOTATIONS]:
+        message = failures[nodeid][0][0]
+        message = message if len(message) <= 512 else message[:512] + '...'
+        lines.append(f'::error title={_escape_property(nodeid)}::{_escape_data(f"{nodeid}: {message}")}')
+    lines += [f'FAILED {nodeid if len(nodeid) <= _SUMMARY_NODEID_CHARS else nodeid[:_SUMMARY_NODEID_CHARS] + "..."}'
+              for nodeid in ids[:_SUMMARY_FAILED_LINES]]
+    return '\n'.join(lines)
+
 def _worker(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     plan, activation_binding, assignment, partition_index = _plan_and_assignment(args)
@@ -668,6 +742,15 @@ def _worker(args: argparse.Namespace) -> int:
         except (run_partition.Refusal, KeyError, OSError) as error:
             result['reasons'].append(f'record unreadable: {error}')
     _write_json(output / 'result.json', result)
+    if process.returncode:
+        try:  # a courtesy to the job log; it never decides the job
+            summary = failure_summary(output)
+        except Exception as error:
+            summary = f'ergane: failure summary unavailable ({type(error).__name__}: {error})'
+        try:
+            print(summary, flush=True)
+        except Exception:
+            pass
     return process.returncode
 
 def _validate_worker(plan: dict[str, Any], args: argparse.Namespace, worker_index: int, assignment: list[str], activation_binding: dict[str, Any], selection: dict[str, Any], lane_inventory: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
