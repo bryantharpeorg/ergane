@@ -105,6 +105,39 @@ $ uv run pytest -q tests/test_roadmap_scheduler.py tests/test_runtime_root.py te
 That warning-count failure was not reproduced or claimed fixed. Its record
 does not identify the two extra warnings. No unrelated code or test was changed.
 
+## Merge queue rejection on 2026-12-07 (attempt 6)
+
+The queue refused the landed branch: `test` reported `required dependency
+worker was failure` (run 47876560137). That tail names no test, the job log
+is not readable from the node (`gh` unauthenticated, API 404), and the node
+was not told which `worker-<n>` job failed.
+
+The same tree (`e617745`; the salvage commit `a4fbdbe` adds nothing) passed
+the declared gate locally before handoff, 8 partitions:
+
+```text
+.cache/parallel-9a843410e672406db731868223d6c83a/aggregate.json
+"status": "PASS", "errors": [], 10123 outcomes
+```
+
+A second full run of the same command with an empty `HOME` ran all 10123
+tests. Its one failure was caused by that cleared environment, which dropped
+the git author identity a fixture's `git commit` needs; it is not evidence
+about CI:
+
+```text
+FAILED tests/test_us3_boundary.py::test_write_to_target_repo_working_tree_fails_and_leaves_tree_unchanged
+E  subprocess.CalledProcessError: Command '['git', '-C', ..., 'commit', '--quiet', '-m',
+   'operator file the agent must not touch']' returned non-zero exit status 128.
+Author identity unknown
+1 failed, 3752 passed, 17 skipped in 887.19s
+```
+
+The failure was not reproduced here, and no file was changed in this attempt.
+The failing CI test id was requested from the operator; no answer arrived.
+
+## Gates
+
 The factory runs unchanged declared gates and independent verification after
 handoff, per the implementer instruction. Neither the declared complete gate
 nor `ergane` was run here. Output size is estimated only with raw `git diff`;
