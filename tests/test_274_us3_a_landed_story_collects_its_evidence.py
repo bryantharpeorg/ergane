@@ -781,7 +781,8 @@ def test_the_forge_name_is_the_one_the_target_declares(tmp_path: Path) -> None:
     (target / "ergane.yaml").write_text(manifest({"enabled": True}) + f"forge: {DEFAULT_FORGE_NAME}\n")
     assert attestation_activities._forge_name(str(target)) == DEFAULT_FORGE_NAME
 
-    (target / "ergane.yaml").write_text("version: 2\nforge: unknown-forge\n")
+    (target / "ergane.yaml").write_text(
+        manifest({"enabled": True}) + "forge: a-forge-nothing-is-registered-under\n")
     with pytest.raises(FactoryConfigError) as raised:
         attestation_activities._forge_name(str(target))
     assert raised.value.rule == "forge"
