@@ -16,11 +16,13 @@ FAILED tests/test_275_us4_one_antigravity_attempt_at_a_time.py::test_expired_hol
 ```
 
 Base: `785cf4925595e48f6434627a11b78a275a1bb9f2`. Every run below was made in this
-worktree. No real `agy`, bus or keyring was involved (plan trap 14): the lease
+worktree. Current tests use no real `agy`, bus or keyring (plan trap 14): the lease
 runs under a temporary state home, the limits reader answers from recorded
 envelopes, and the two lease activities are stubbed by name in the epic runs.
 
-The factory's CLI was not run (D-081). The size below is a `git diff` estimate.
+The factory's CLI was not run (D-081); native output measurement belongs to the
+factory. The final raw `git diff` estimate is about 64 KiB, below the declared
+96 KiB refusal. Source citations were resolved by symbol.
 
 ## The failing tests first (T022)
 
@@ -54,20 +56,6 @@ from an early harness that let the real limits reader run, and it started `agy`
 on this host (it is not installed). No login was reached, but that is trap 14
 broken by a test, so the recorded reader is now an autouse fixture for the whole
 module and no test there can start `agy`.
-
-## Prior attempt development command (T026)
-
-The prior attempt's development command from the plan, on its then-current tree, with the nine
-existing modules it names unedited (`git diff --quiet` on all nine against the
-base, after the run):
-
-```
-$ uv run pytest -q tests/test_275_us4_one_antigravity_attempt_at_a_time.py tests/test_interpreter.py tests/test_252_us2_ordinary_dispatch_takes_worker_owner.py tests/test_252_us5_owner_busy_backoff.py tests/test_159_us2_codex_owner.py tests/test_180_us2_owner_bracket.py tests/test_worker.py tests/test_temporal_payload_shape.py tests/test_workgraph_sweep.py tests/test_final_sweep.py
-1365 passed, 1 warning in 121.24s (0:02:01)
-```
-
-1365 is the new module's 25 tests and 1340 from the nine unedited modules. The
-one warning is a ledger-path deprecation raised by another test.
 
 ## What the preservation suites cover
 
@@ -177,4 +165,18 @@ $ env -u TERM uv run pytest -q tests/test_config.py::test_antigravity_child_envi
 The second full gate clears TERM in its invoking shell, then runs the unchanged
 manifest command, with no test selection or source changes:
 
-SECOND_GATE_RESULT_PENDING
+At `d40ca38`, with TERM cleared before invoking the manifest's exact command:
+
+```text
+$ unset TERM
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-4e1a7b0c18fe4572ad71cfea9cbfdbae
+{"status": "PASS", "errors": []}
+```
+
+The gate's fresh plan assigned all 9910 collected tests. Its final audit passed,
+including the previously failing configuration test and the release-path tests.
+Only this evidence artifact was edited after the successful run; implementation
+and tests are the exact versions it verified. No existing suite, gate, manifest,
+or acceptance criterion was edited. The independent pipeline, judge and protected
+landing remain the factory's responsibility.
