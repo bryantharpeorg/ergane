@@ -149,4 +149,32 @@ runner and `ergane.yaml` are all unedited.
 
 The declared gate is run unchanged, with no other test command running alongside:
 
-GATE_RESULT_PENDING
+First run, at `ec46a59`, with the tool shell's inherited `TERM=dumb`:
+
+```text
+$ uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+parallel gate records: .cache/parallel-fd56d01a0bc34f6eb8b5bdcc091e1d55
+{"status": "FAIL", "errors": ["worker 1: failed: ['exit-1', 'call-failed:tests/test_config.py::test_antigravity_child_environment_is_the_home_and_passthrough_only']"]}
+E       AssertionError: assert {'PATH': '/st...TERM': 'dumb'} == {'PATH': '/st...'en_US.UTF-8'}
+E         Left contains 1 more item:
+E         {'TERM': 'dumb'}
+tests/test_config.py:638: AssertionError
+1 failed, 3411 passed, 6 skipped, 3 warnings in 1002.58s (0:16:42)
+```
+
+The fixture sets PATH and LANG but leaves TERM ambient, although TERM is an
+intentional passthrough variable. This is outside the US4 write slice; neither
+`tests/test_config.py` nor the adapter is changed. Bounded controls confirmed the
+failure depends on this terminal metadata alone:
+
+```text
+$ uv run pytest -q tests/test_config.py::test_antigravity_child_environment_is_the_home_and_passthrough_only
+============================== 1 failed in 0.11s ===============================
+$ env -u TERM uv run pytest -q tests/test_config.py::test_antigravity_child_environment_is_the_home_and_passthrough_only
+============================== 1 passed in 0.08s ===============================
+```
+
+The second full gate clears TERM in its invoking shell, then runs the unchanged
+manifest command, with no test selection or source changes:
+
+SECOND_GATE_RESULT_PENDING
