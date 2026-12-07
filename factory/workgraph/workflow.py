@@ -2741,6 +2741,9 @@ class EpicWorkflow:
                 frozen_files=frozen_contract_files(request.graph, node.id),
                 output_ceiling=output_ceiling,
                 output_check_command=output_check_command,
+                # 271 / D-084: a history recorded before 271 has no such marker,
+                # so it renders its original plan section, whole record included.
+                story_record_only=workflow.patched("attempt-story-record-only-v1"),
             )
             lease = await workflow.execute_activity(
                 issue_attempt_key,
@@ -5992,6 +5995,9 @@ class EpicWorkflow:
             ),
             output_ceiling=output_ceiling,
             output_check_command=output_check_command,
+            # 271 / D-084: a history recorded before 271 has no such marker, so
+            # it renders its original plan section, whole record included.
+            story_record_only=workflow.patched("attempt-story-record-only-v1"),
         )
 
         if landing.outcomes[-1].detail:
