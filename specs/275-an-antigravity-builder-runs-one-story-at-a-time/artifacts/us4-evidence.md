@@ -105,14 +105,15 @@ ran its attempt with no lease activity scheduled.
 ## The declared gate
 
 `ergane.yaml` declares `uv run python -m scripts.ci_evidence.parallel_gate --repo
-. --timeout 3600`. It was run unchanged three times. It has **not** passed on the
+. --timeout 3600`. It was run unchanged four times. It has **not** passed on the
 final tree.
 
 | Run | Commit it bound to | Result | What else of this attempt was running |
 | --- | --- | --- | --- |
 | 1 | `bc2f977` | FAIL: 1 test, `tests/test_220_partition_inventory.py::test_collection_timeout_stops_actual_descendant` | The development command, started at the same time on the same four CPUs |
 | 2 | `bc2f977` | PASS | Nothing |
-| 3 | `bab29e0` (final) | FAIL: 5 tests, four in `tests/test_release_path.py` and one in `tests/test_234_partition_result_capacity.py` | Nothing |
+| 3 | `bab29e0` | FAIL: 5 tests, four in `tests/test_release_path.py` and one in `tests/test_234_partition_result_capacity.py` | Nothing |
+| 4 | `b1a1e8e` (final) | FAIL: 2 tests, both in `tests/test_release_path.py` | Nothing |
 
 ```
 run 1: worker 1: failed: tests/test_220_partition_inventory.py::test_collection_timeout_stops_actual_descendant
@@ -126,6 +127,10 @@ run 3: worker 0: failed: tests/test_release_path.py::test_long_listing_with_pres
        E       FileNotFoundError: [Errno 2] No such file or directory: '.../listing-eof'
        E       assert 141 == 0        (a dry-run release build)
        E       KeyError: 'test_generated_capacity.py::test_interrupted_control'
+run 4: worker 0: failed: tests/test_release_path.py::test_release_path_builds_validates_and_stops_without_pypi_credentials
+                 tests/test_release_path.py::test_matching_tag_rehearsal_denies_external_children_and_does_not_publish
+       E       assert 141 == 0
+       2 failed, 3465 passed, 28 skipped in 963.26s (0:16:03)
 ```
 
 None of the three files is touched by this story (`git diff --quiet` on each
@@ -138,12 +143,34 @@ $ uv run pytest -q tests/test_release_path.py tests/test_234_partition_result_ca
 ```
 
 That includes every test the gate failed on, so each one passes on its own on
-this tree. The cause of the gate failures is **not established**. Run 1 is
-consistent with a timing race under the load this attempt itself added, but run 3
-ran with nothing else of this attempt on the machine and failed on different
-tests, so load from this attempt does not explain all three. This attempt does
-not claim the declared gate is green, and it does not claim the failures are
-unrelated to this change.
+this tree.
+
+**The release-path failures are a race in the base's test.** Each one ends in
+`assert 141 == 0`. 141 is SIGPIPE. The test's dry-run script reads the wheel's
+name with `unzip -p ... METADATA | grep -m1 '^Name:'` under `set -o
+pipefail`: when `grep` closes the pipe before `unzip` has finished writing,
+the script exits 141. Two tests of that module were then pinned to one CPU
+shared with three busy loops, with nothing else changed:
+
+```
+$ taskset -c 0 uv run pytest -q tests/test_release_path.py::test_release_path_builds_validates_and_stops_without_pypi_credentials tests/test_release_path.py::test_matching_tag_rehearsal_denies_external_children_and_does_not_publish
+21 runs finished: 17 passed, 4 failed
+E       assert 141 == 0
+```
+
+Idle, the whole module passes in about five seconds, and twelve copies run at
+once all pass.
+
+The fix is on the landing branch but not in this base. `ergane-buildout` holds
+it as 277 US3 (#949, `938fc63`), which reads the METADATA whole before scanning
+it. This node's base, `785cf49`, was pinned before that commit.
+
+**The other two failures are not established.** Run 1's `collector left a live
+child` came while the development command shared the same four CPUs, which fits
+a race under load. Run 3's `test_234` failure came with nothing else running.
+
+This attempt does not claim the declared gate is green. Of four runs, one passed
+and three failed.
 
 ## Two departures from the plan's US4 design
 
