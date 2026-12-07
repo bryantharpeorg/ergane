@@ -1,5 +1,6 @@
 """Reviewed module splits affect hosted and local scheduling with exact ownership."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,8 @@ from tests.test_220_partition_inventory import (
 
 #: The hosted shard budget: the largest of the 8 hosted workers' planned seconds.
 HOSTED_WORKER_BUDGET_S = 780
+#: The share of collected test modules the committed hosted timings should cover.
+HOSTED_COVERAGE_FLOOR = 0.95
 
 
 class HostedBudgetWarning(UserWarning):
@@ -31,6 +34,26 @@ def _flag_hosted_budget(seconds, label):
         warnings.warn(HostedBudgetWarning(
             f'{label}: planned hosted max worker {seconds:.3f}s exceeds the '
             f'{HOSTED_WORKER_BUDGET_S}s budget; refresh '
+            'scripts/ci_evidence/hosted-timings.json (251 FR-003)'), stacklevel=2)
+
+
+class HostedCoverageWarning(UserWarning):
+    """The committed hosted timings cover too few collected modules. This flags; it never fails."""
+
+
+def _flag_hosted_coverage(covered, collected, label):
+    # D-091, 2026-12-06: a missing timing degrades the balance, not the gate.
+    # A committed hosted observation covers its own run completely
+    # (ingest_junit refuses less), so coverage under 100% only counts modules
+    # added since the refresh. The planner charges each of them the hosted
+    # unknown-group estimate. A worktree pinned before a refresh cannot see it,
+    # so a hard floor failed correct work (275 US1, 276 US1 and US2, #941).
+    ratio = covered / collected
+    if ratio < HOSTED_COVERAGE_FLOOR:
+        warnings.warn(HostedCoverageWarning(
+            f'{label}: committed hosted timings cover {covered} of {collected} '
+            f'collected test modules ({ratio:.4f}), under the '
+            f'{HOSTED_COVERAGE_FLOOR} floor; refresh '
             'scripts/ci_evidence/hosted-timings.json (251 FR-003)'), stacklevel=2)
 
 
@@ -117,7 +140,8 @@ def _committed_plans(repo, tmp_path):
     covered = {m for o in hosted for m in o.get('modules', {})} | {
         n.split('::', 1)[0] for o in hosted for n in o.get('nodes', {})}
     modules = {n.split('::', 1)[0] for n in ids}
-    assert len(covered & modules) / len(modules) >= .95
+    assert hosted, 'no hosted timing observation is declared'
+    _flag_hosted_coverage(len(covered & modules), len(modules), 'committed policy')
     binding = partition._timing_binding(inventory, checkout, (repo / 'uv.lock').read_bytes())
     arguments = dict(inventory=inventory, checkout_sha=checkout,
         dependency_lock_path=repo / 'uv.lock', groups_path=policy_path)
@@ -163,22 +187,35 @@ def test_committed_policy_balances_hosted_inventory_and_splits_local_219_237_onl
     _committed_plans(Path(__file__).resolve().parents[1], tmp_path)
 
 
-def test_extra_spec_keeps_hosted_balance_and_live_repository_check(tmp_path):
-    repo = Path(__file__).resolve().parents[1]
-    scratch = tmp_path / 'repository'
-    scratch.mkdir()
+def _commit_scratch(scratch):
+    subprocess.run(['git', '-C', str(scratch), 'add', '-A'], check=True)
+    subprocess.run(['git', '-C', str(scratch), '-c', 'user.name=fixture',
+        '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'scratch'], check=True)
+
+
+def _copy_current_source(repo, scratch):
     # Copy current source, including uncommitted implementation, without caches.
     paths = subprocess.check_output(['git', '-C', str(repo), 'ls-files', '-z',
         '--cached', '--others', '--exclude-standard'], text=True).split('\0')
     for name in sorted(set(paths) - {''}):
         source = repo / name
+        if not os.path.lexists(source):
+            # Listed by the index but gone from the tree: a staged file the
+            # builder then moved or deleted (276 US2, 2026-12-06). The tree as
+            # it stands is what this copies, so it is left out.
+            continue
         target = scratch / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target, follow_symlinks=False)
     subprocess.run(['git', 'init', '-q', str(scratch)], check=True)
-    subprocess.run(['git', '-C', str(scratch), 'add', '-A'], check=True)
-    subprocess.run(['git', '-C', str(scratch), '-c', 'user.name=fixture',
-        '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'scratch'], check=True)
+    _commit_scratch(scratch)
+
+
+def test_extra_spec_keeps_hosted_balance_and_live_repository_check(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    scratch = tmp_path / 'repository'
+    scratch.mkdir()
+    _copy_current_source(repo, scratch)
     plans = []
     for label in ('unchanged', 'extra-spec'):
         if label == 'extra-spec':
@@ -248,3 +285,73 @@ def test_an_over_budget_hosted_plan_is_flagged_not_failed():
     with warnings.catch_warnings():
         warnings.simplefilter('error', HostedBudgetWarning)
         _flag_hosted_budget(float(HOSTED_WORKER_BUDGET_S), 'control')
+
+
+def test_a_short_hosted_coverage_is_flagged_not_failed():
+    with pytest.warns(HostedCoverageWarning, match='501 of 528 collected test modules'):
+        _flag_hosted_coverage(501, 528, 'control')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', HostedCoverageWarning)
+        for covered, collected in ((95, 100), (528, 528)):
+            _flag_hosted_coverage(covered, collected, 'control')
+
+
+def test_modules_added_since_the_refresh_flag_and_still_plan(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    scratch = tmp_path / 'repository'
+    scratch.mkdir()
+    _copy_current_source(repo, scratch)
+    inventory = partition.collect_inventory(scratch, ('-o', 'addopts=', '-q'))
+    modules = {e['nodeid'].split('::', 1)[0] for e in inventory['selected']}
+    hosted = [o for o in timing_history.declared(scratch) if o['provenance']['runner_class'] == 'hosted']
+    covered = {m for o in hosted for m in o.get('modules', {})} | {
+        n.split('::', 1)[0] for o in hosted for n in o.get('nodes', {})}
+    # The least whole number of uncovered modules that takes coverage under the
+    # floor: one, if the tree is already under it.
+    short = max(1, int(len(covered & modules) / HOSTED_COVERAGE_FLOOR - len(modules)) + 1)
+    assert len(covered & modules) / (len(modules) + short) < HOSTED_COVERAGE_FLOOR
+    added = []
+    for number in range(short):
+        added.append(f'tests/test_277_added_since_refresh_{number}.py')
+        (scratch / added[-1]).write_text('def test_case(): pass\n')
+    _commit_scratch(scratch)
+    with pytest.warns(HostedCoverageWarning, match='collected test modules'):
+        plans = _committed_plans(scratch, tmp_path / 'plans')
+    estimates = plans['hosted']['timing_records']['estimates']
+    for module in added:
+        assert estimates['module_estimates'][module] == estimates['unknown_group_seconds']
+
+
+def test_no_declared_hosted_observation_still_fails(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    scratch = tmp_path / 'repository'
+    scratch.mkdir()
+    _copy_current_source(repo, scratch)
+    policy_path = scratch / 'scripts/ci_evidence/groups.json'
+    policy = json.loads(policy_path.read_text())
+    del policy['timing_history_file']
+    policy_path.write_text(json.dumps(policy))
+    _commit_scratch(scratch)
+    with pytest.raises(AssertionError, match='no hosted timing observation is declared'):
+        _committed_plans(scratch, tmp_path / 'plans')
+
+
+def test_a_staged_file_deleted_from_the_tree_is_left_out_of_the_copy(tmp_path):
+    repo = tmp_path / 'repository'
+    repo.mkdir()
+    for name in ('kept.txt', 'gone.txt'):
+        (repo / name).write_text(name)
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    _commit_scratch(repo)
+    # A staged deletion, an uncommitted edit, an untracked file and a symlink.
+    (repo / 'gone.txt').unlink()
+    (repo / 'kept.txt').write_text('kept.txt, edited')
+    (repo / 'new.txt').write_text('new.txt')
+    (repo / 'link').symlink_to('kept.txt')
+    copy = tmp_path / 'copy'
+    copy.mkdir()
+    _copy_current_source(repo, copy)
+    assert (copy / 'kept.txt').read_text() == 'kept.txt, edited'
+    assert (copy / 'new.txt').read_text() == 'new.txt'
+    assert (copy / 'link').is_symlink() and os.readlink(copy / 'link') == 'kept.txt'
+    assert not (copy / 'gone.txt').exists()
