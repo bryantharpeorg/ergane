@@ -105,24 +105,45 @@ ran its attempt with no lease activity scheduled.
 ## The declared gate
 
 `ergane.yaml` declares `uv run python -m scripts.ci_evidence.parallel_gate --repo
-. --timeout 3600`. It was run unchanged, twice, on the same committed tree
-`bc2f977`:
+. --timeout 3600`. It was run unchanged three times. It has **not** passed on the
+final tree.
+
+| Run | Commit it bound to | Result | What else of this attempt was running |
+| --- | --- | --- | --- |
+| 1 | `bc2f977` | FAIL: 1 test, `tests/test_220_partition_inventory.py::test_collection_timeout_stops_actual_descendant` | The development command, started at the same time on the same four CPUs |
+| 2 | `bc2f977` | PASS | Nothing |
+| 3 | `bab29e0` (final) | FAIL: 5 tests, four in `tests/test_release_path.py` and one in `tests/test_234_partition_result_capacity.py` | Nothing |
 
 ```
-run 1: {"status": "FAIL", "errors": ["worker 1: failed: ['exit-1', 'call-failed:tests/test_220_partition_inventory.py::test_collection_timeout_stops_actual_descendant'"]}
+run 1: worker 1: failed: tests/test_220_partition_inventory.py::test_collection_timeout_stops_actual_descendant
        E       AssertionError: collector left a live child
 run 2: {"status": "PASS", "errors": []}
+run 3: worker 0: failed: tests/test_release_path.py::test_long_listing_with_present_member_reaches_the_no_publish_stop
+                 tests/test_release_path.py::test_long_listing_without_member_fails_with_named_missing_member
+                 tests/test_release_path.py::test_release_path_builds_validates_and_stops_without_pypi_credentials
+                 tests/test_release_path.py::test_matching_tag_rehearsal_denies_external_children_and_does_not_publish
+       worker 2: failed: tests/test_234_partition_result_capacity.py::test_large_failed_and_interrupted_results_stay_fail_closed
+       E       FileNotFoundError: [Errno 2] No such file or directory: '.../listing-eof'
+       E       assert 141 == 0        (a dry-run release build)
+       E       KeyError: 'test_generated_capacity.py::test_interrupted_control'
 ```
 
-Both runs bound to `checkout_sha bc2f977d1222996a929e931659365e35b4694930`.
+None of the three files is touched by this story (`git diff --quiet` on each
+against the base). Run after run 3, the three files were run alone on the final
+tree:
 
-The first run failed on one test in a file this story does not touch, a wall-clock
-test that starts a real sleeping process. That run overlapped with the
-development command, which was started at the same time on the same four CPUs.
-The test passed alone afterwards (1 passed in 2.08s). The second run was made
-alone, with nothing else of this attempt on the machine, and passed. That is one
-failure and one pass of the same gate on the same revision; the cause of the first
-is not shown here to be anything more specific than a timing race under load.
+```
+$ uv run pytest -q tests/test_release_path.py tests/test_234_partition_result_capacity.py tests/test_220_partition_inventory.py
+77 passed in 251.02s (0:04:11)
+```
+
+That includes every test the gate failed on, so each one passes on its own on
+this tree. The cause of the gate failures is **not established**. Run 1 is
+consistent with a timing race under the load this attempt itself added, but run 3
+ran with nothing else of this attempt on the machine and failed on different
+tests, so load from this attempt does not explain all three. This attempt does
+not claim the declared gate is green, and it does not claim the failures are
+unrelated to this change.
 
 ## Two departures from the plan's US4 design
 
