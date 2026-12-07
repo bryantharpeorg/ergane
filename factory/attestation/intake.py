@@ -22,7 +22,7 @@ from factory.attestation.archive import export_packet
 from factory.attestation.attachments import attach_attachment
 from factory.attestation.journal import complete_packet, latest_launch, record_packet_intent
 from factory.attestation.models import PacketRecord
-from factory.mergequeue.forge import DeliveryRun, Forge, LandedChange
+from factory.mergequeue.forge import DeliveryRun, Forge, ForgeError, LandedChange
 from factory.verify.models import IntakeRule, PacketPolicy
 
 #: Where intake's downloads live: under the evidence root, never the default
@@ -76,8 +76,9 @@ def collect_landed_evidence(
     """Attach the CI evidence of the change the forge says landed as `landed_revision`.
 
     Attaches nothing and raises `IntakeUnfinished` while a chosen run has not
-    finished. Attaches nothing and refuses when a side has no run, when a run
-    did not succeed, or when an artifact a rule matches has expired. Otherwise
+    finished. Attaches nothing and refuses when the forge cannot report the
+    change, when a side has no run, when a run did not succeed, or when an
+    artifact a rule matches has expired. Otherwise
     it attaches each run's verdict as `integration` and the files of matched
     artifacts under each rule's category, then re-exports the packet and records
     it under `packet_id`.
@@ -86,7 +87,12 @@ def collect_landed_evidence(
     launch = latest_launch(root / "attestation.db", target, epic_id, node_id)
     if launch is None:
         return _refused(f"no launch is recorded for subject {subject}")
-    change = forge.landed_change_runs(landed_revision)
+    try:
+        change = forge.landed_change_runs(landed_revision)
+    except ForgeError as error:
+        # The forge cannot say what tested this revision: a refusal for this
+        # story, not a failure of the run that asked.
+        return _refused(f"the forge cannot report the change landed as {landed_revision}: {error}")
 
     unfinished = [f"{run.side} run {run.run_id} of {run.workflow} is {run.status or 'starting'}"
                   for run in change.runs if run.status != "completed"]

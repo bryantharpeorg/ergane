@@ -33,6 +33,7 @@ from factory.attestation.intake import IntakeUnfinished, collect_landed_evidence
 from factory.attestation.journal import read_packets, record_launch
 from factory.attestation.models import LaunchRecord, RungSelection
 from factory.mergequeue.forge import DeliveryRun, LandedChange, RunArtifact
+from factory.cli.errors import OperatorError
 from factory.verify.factory_yaml import FactoryConfigError
 from factory.verify.models import IntakeRule, PacketPolicy
 from factory.workgraph.models import EpicState, NodeState
@@ -102,7 +103,7 @@ def world(tmp_path: Path, landed: LandedChange | None = None, artifacts: dict | 
     `artifacts` is each artifact's files by `(run_id, name)`.
     """
     root = tmp_path / "evidence-root"
-    root.mkdir()
+    root.mkdir(exist_ok=True)
     if launched:
         record_launch(root / "attestation.db", LaunchRecord(
             TARGET, SPEC_REVISION, "f" * 64, EPIC, "workflow", "run", NODE, "invocation", 1, 1,
@@ -790,3 +791,96 @@ def test_the_forge_name_is_the_one_the_target_declares(tmp_path: Path) -> None:
     (target / "ergane.yaml").write_text("version: 7\n")
     assert attestation_activities._forge_name(str(target)) == DEFAULT_FORGE_NAME
     assert attestation_activities._forge_name(str(tmp_path / "nowhere")) == DEFAULT_FORGE_NAME
+
+
+# --- US3-S11: the back-fill verb ----------------------------------------------
+
+
+def back_fill(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, facts: dict[str, Any], *stories: str,
+              absent: tuple[str, ...] = (), declared: bool = True, recorded: str = TARGET,
+              flag: str = TARGET) -> tuple[Any, list[str], list[tuple[str, ...]]]:
+    """Run `ergane attestation intake` for one spec, with landed facts and the
+    forge door answered in place of git and the network. A story in `absent` is
+    one the forge holds no landed change for. Returns the command's result, what
+    it printed, and what each read was asked."""
+    from factory.cli.nouns import attestation as cli
+    from factory.workgraph.landed import LandedFact, LandedKind
+
+    root, model = world(tmp_path)
+    model.landed_changes = {}
+    target = tmp_path / "target"; target.mkdir(exist_ok=True)
+    # A landed story was built, so the journal holds its launch, under the
+    # target each epic recorded it: `recorded`.
+    (target / "ergane.yaml").write_text(manifest(
+        {"enabled": True, "intake": [{"artifact": "attestation-*", "files": "*.json", "category": "integration"}]}
+        if declared else {"enabled": True}))
+    for node, commit in facts.items():
+        record_launch(root / "attestation.db", LaunchRecord(
+            str(recorded), SPEC_REVISION, "f" * 64, "069-demo", "workflow", "run", node, node, 1, 1,
+            "builder", "attempt", None, None, None, "alias", None, RungSelection(), (), "test"))
+        if node not in absent:
+            model.landed_changes[commit] = LandedChange(9, HEAD, commit, (run_("proposal", "CI", 1), run_("landing", "CI", 2)))
+    asked: list[tuple[str, ...]] = []
+    printed: list[str] = []
+    monkeypatch.setattr(cli, "landing_branch", lambda repo: asked.append(("landing_branch", str(repo))) or "trunk")
+    monkeypatch.setattr(cli, "landed_facts", lambda repo, spec, **kw: asked.append(("landed_facts", repo, spec, kw)) or {
+        node: LandedFact(node, commit, LandedKind.OBSERVED) for node, commit in facts.items()})
+    monkeypatch.setattr(cli, "resolve_forge_for_repo",
+                        lambda *, repo_path: asked.append(("forge", repo_path)) or FakeForge(model))
+    monkeypatch.setattr("builtins.print", lambda line="": printed.append(str(line)), raising=False)
+    arguments = argparse.Namespace(spec=str(tmp_path / "specs" / "069-demo"), root=root, target_repo=str(target),
+                                  target=flag, story=list(stories))
+    return cli._intake_command(arguments), printed, asked
+
+
+def test_the_back_fill_runs_intake_for_every_landed_story_and_prints_one_line_each(tmp_path: Path,
+                                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    """US3-S11: every landed story on the landing branch, in order, once each."""
+    code, printed, asked = back_fill(tmp_path, monkeypatch, {"us2": "2" * 40, "us1": "1" * 40})
+
+    assert code == 0
+    # The local read comes first; the forge, the one call that can leave the
+    # machine, is resolved last, once there is a story to intake.
+    assert asked[:2] == [("landing_branch", str(tmp_path / "target")),
+                         ("landed_facts", str(tmp_path / "target"), "069-demo", {"default_branch": "trunk", "fetch": False})]
+    assert asked[2:] == [("forge", str(tmp_path / "target"))]
+    assert [(line.split()[0], line.split()[2].rstrip(":")) for line in printed] == [("us2", "attached"), ("us1", "attached")]
+    assert all(line.split()[1] == fact[:12] for line, fact in zip(printed, ("2" * 40, "1" * 40)))
+    assert {packet.packet_id for packet in read_packets(tmp_path / "evidence-root" / "attestation.db")} == {
+        "069-demo:us1:evidence:cli", "069-demo:us2:evidence:cli"}
+
+
+def test_the_back_fill_is_narrowed_by_story_and_fails_when_a_story_was_refused(tmp_path: Path,
+                                                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    """US3-S11: `--story` narrows the run; a refusal makes the command fail."""
+    facts = {"us1": "1" * 40, "us2": "2" * 40, "us3": "3" * 40}
+    code, printed, asked = back_fill(tmp_path, monkeypatch, facts, "us3")
+    assert code == 0 and [(line.split()[0], line.split()[2].rstrip(":")) for line in printed] == [("us3", "attached")]
+
+    code, printed, asked = back_fill(tmp_path, monkeypatch, facts, "us1", "us2", absent=("us2",))
+    assert code == 1 and [(line.split()[0], line.split()[2].rstrip(":")) for line in printed] == [("us1", "attached"), ("us2", "refused")]
+    assert "refused: the forge cannot report the change" in printed[-1] and "0 merged changes" in printed[-1]
+
+
+def test_the_back_fill_defaults_the_recorded_target_to_the_resolved_target_repo(tmp_path: Path,
+                                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    """With `--target` omitted, the command addresses the resolved
+    `--target-repo`: a journal that recorded that string is found, and one that
+    recorded another string refuses the story rather than attaching to a subject
+    that does not exist."""
+    fact = {"us1": "1" * 40}
+    code, printed, _ = back_fill(tmp_path, monkeypatch, fact, recorded=str(tmp_path / "target"), flag="")
+    assert code == 0 and printed[0].startswith("us1 111111111111 attached: 2 attached, 0 skipped, packet ")
+
+    # Another journal, whose launch for the story recorded a different target.
+    other = tmp_path / "other"
+    other.mkdir()
+    code, printed, _ = back_fill(other, monkeypatch, fact, recorded="elsewhere/target", flag="")
+    assert code == 1 and "no launch is recorded" in printed[0]
+    assert str(tmp_path / "other" / "target") + ":069-demo/us1" in printed[0]
+
+
+def test_the_back_fill_refuses_a_target_without_intake_rules(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A target that turns packets off, or declares no rule, has nothing to back-fill."""
+    with pytest.raises(OperatorError, match="intake"):
+        back_fill(tmp_path, monkeypatch, {"us1": "1" * 40}, declared=False)

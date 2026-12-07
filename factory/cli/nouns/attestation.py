@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Mapping
 
 from factory.activities.attestation_activities import FinalizeAttemptPacketInput, finalize_attempt_packet
+from factory.activities.attestation_activities import _forge_name
 from factory.attestation.journal import read_packet, read_packets
 from factory.attestation.rollup import (
     RollupError,
@@ -30,9 +31,14 @@ from factory.attestation.archive import (
 )
 from factory.supervision.readiness_receipt import render_receipt_text
 from factory.attestation.attachments import attach_attachment
-from factory.cli.errors import EXIT_OK, OperatorError
+from factory.attestation.intake import collect_landed_evidence
+from factory.cli.errors import EXIT_OK, EXIT_USER, OperatorError
 from factory.cli.nouns import Noun
+from factory.mergequeue.forge import resolve_forge_for_repo
 from factory.verify.factory_yaml import parse_factory_config
+from factory.verify.factory_yaml import load_packet_policy
+from factory.workgraph.landed import landed_facts
+from factory.workgraph.worktree import landing_branch
 
 
 def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
@@ -68,6 +74,14 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     attach.add_argument("--landed-revision")
     attach.add_argument("--file", type=Path, required=True)
     attach.set_defaults(run=_attach_command)
+
+    intake = verbs.add_parser("intake", help="attach the CI evidence of a spec's landed stories")
+    intake.add_argument("spec", type=Path)
+    intake.add_argument("--root", type=Path, required=True)
+    intake.add_argument("--target-repo", required=True)
+    intake.add_argument("--target", help="the recorded target string; defaults to the resolved --target-repo")
+    intake.add_argument("--story", action="append", default=[])
+    intake.set_defaults(run=_intake_command)
 
     export = verbs.add_parser("export", help="export one subject as a ZIP packet")
     export.add_argument("--root", type=Path, required=True)
@@ -143,6 +157,36 @@ def _attach_command(args: argparse.Namespace) -> int:
         raise OperatorError(str(error)) from error
     print(json.dumps(record.__dict__, indent=2, sort_keys=True))
     return EXIT_OK
+
+
+def _intake_command(args: argparse.Namespace) -> int:
+    """Back-fill the CI evidence of a spec's landed stories (274 FR-017).
+
+    Runs the same intake an epic's end runs, for every story landed on the
+    target's landing branch, read without fetching. One line per story; a
+    refused story makes the command fail, after every story has been reported.
+    """
+    target_repo = str(Path(args.target_repo).resolve())
+    policy = load_packet_policy(target_repo)
+    if not policy.enabled or not policy.intake:
+        raise OperatorError(f"{args.target_repo} declares no packet intake rules, so there is nothing to intake")
+    spec = Path(args.spec).name
+    target = args.target or target_repo
+    refused = False
+    facts = landed_facts(target_repo, spec, default_branch=landing_branch(Path(target_repo)), fetch=False)
+    forge = resolve_forge_for_repo(repo_path=target_repo)
+    for story, fact in facts.items():
+        if args.story and story not in args.story:
+            continue
+        result = collect_landed_evidence(
+            args.root, policy, forge, target=target, epic_id=spec, node_id=story, landed_revision=fact.commit,
+            packet_id=f"{spec}:{story}:evidence:cli", forge_name=_forge_name(target_repo),
+        )
+        refused = refused or result.status == "refused"
+        detail = f"{result.attached} attached, {len(result.skipped)} skipped, packet {result.revision}" \
+            if result.status == "attached" else result.reason
+        print(f"{story} {fact.commit[:12]} {result.status}: {detail}")
+    return EXIT_USER if refused else EXIT_OK
 
 
 def _parse_selector(value: str) -> tuple[str, str, str, str]:
