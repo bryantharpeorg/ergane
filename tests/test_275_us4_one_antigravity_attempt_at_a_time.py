@@ -611,17 +611,31 @@ async def test_an_antigravity_node_never_takes_the_epics_codex_owner(
     assert kinds(history).count(ADMIT) == kinds(history).count(RELEASE) == 1
 
 
+@pytest.mark.parametrize("with_a_codex_node", [False, True])
 async def test_a_refused_limits_read_takes_no_lease_and_charges_no_attempt(
-    env: Any, state_home: Path, monkeypatch: pytest.MonkeyPatch,
+    env: Any, state_home: Path, monkeypatch: pytest.MonkeyPatch, with_a_codex_node: bool,
 ) -> None:
-    world = LeaseWorld({"us1": [passing()]}, client=env.client,
-                       answer=lambda node_id, nth: "agy usage could not start agy")
+    """A refusal ends the Antigravity node and takes nothing; another node still runs."""
+    nodes = [agy_node()]
+    script: dict[str, list[Any]] = {"us1": [passing()]}
+    if with_a_codex_node:
+        nodes.append(make_node("codex", "US1", persona="codex-builder", **LEAF))
+        script["codex"] = [passing()]
+    world = LeaseWorld(script, client=env.client,
+                       answer=lambda node_id, nth: "agy usage could not start agy" if node_id == "us1" else None)
 
-    status, history = await run_epic_to_the_end(env, monkeypatch, world, graph_of(agy_node()))
+    status, history = await run_epic_to_the_end(
+        env, monkeypatch, world, graph_of(*nodes), max_concurrent_nodes=2 if with_a_codex_node else 1,
+    )
 
-    assert status.nodes["us1"].state == NodeState.KILLED
-    assert "agy usage could not start agy" in status.nodes["us1"].terminal_reason
+    node = status.nodes["us1"]
+    assert node.state == NodeState.KILLED and node.attempt == 0
+    assert "agy usage could not start agy" in node.terminal_reason
     assert kinds(history).count(ADMIT) == 1 and RELEASE not in kinds(history)
-    assert "issue_attempt_key" not in kinds(history)
-    assert not world.key_requests and not world.attempts and status.nodes["us1"].attempt == 0
+    assert [key.node_id for key in world.key_requests] == [attempt.node_id for attempt in world.attempts] == (
+        ["codex"] if with_a_codex_node else []
+    )
+    assert (status.nodes["codex"].state if with_a_codex_node else None) == (
+        NodeState.PASSED if with_a_codex_node else None
+    )
     assert active(state_home) is None
