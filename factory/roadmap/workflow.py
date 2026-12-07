@@ -97,6 +97,7 @@ with workflow.unsafe.imports_passed_through():
         PreflightInput,
         ReadLoopConfigInput,
         ReadLoopConfigResult,
+        SpecRollupInput,
         clone_target,
         count_open_epics,
         derive_spec,
@@ -105,6 +106,7 @@ with workflow.unsafe.imports_passed_through():
         onboard_target,
         preflight_spec,
         read_loop_config,
+        roll_up_landed_spec,
         tree_revision_activity,
         worker_revision_activity,
     )
@@ -649,6 +651,11 @@ class RoadmapWorkflow:
         #: US4 drift cache: spec_dir -> bool, refreshed each pass so the
         #: `roadmap_status` query can report drift without executing activities.
         self._drift: dict[str, bool] = {}
+        #: 274-US4 (FR-023): spec_dir -> whether the dispatch's manifest turned
+        #: packets on. Read when the child is reaped. A child is always reaped
+        #: in the run that started it, so the answer never needs to cross
+        #: continue-as-new and the carry-over does not carry it.
+        self._packets_on: dict[str, bool] = {}
         #: US3's roadmap-owned landed cache: spec_dir -> LandedStatus. It is
         #: refreshed once per pass, only for ready specs, and serves both the
         #: dispatch loop and the read-only status query from the same answer.
@@ -1046,6 +1053,12 @@ class RoadmapWorkflow:
                         continue
                     self._landed[spec_dir] = self._landed_status_for(status)
                     completed_this_run = True
+                    if (
+                        self._landed[spec_dir].landed
+                        and self._packets_on.get(spec_dir, False)
+                        and workflow.patched("spec-rollup-on-landing-v1")
+                    ):
+                        await self._roll_up_landed(request, spec_dir)
                 # A child concluded and zero are open now: continue-as-new at
                 # quiescence (FR-007). The boundary is safe only here — no
                 # completion event can be lost across it because no child is in
@@ -1179,6 +1192,34 @@ class RoadmapWorkflow:
                 return cause.message
             return str(cause)
         return str(exc)
+
+    async def _roll_up_landed(self, request: RoadmapInput, spec_dir: str) -> None:
+        """Roll up one landed spec; a failure is reported and changes nothing (FR-023).
+
+        Called once per spec, in the run that reaped its landed child, only when
+        the dispatch's manifest turned packets on. The landing recorded in
+        `_landed` stands whatever the rollup does: the activity's refusals come
+        back as data, and an exception here is reported through the failure
+        channel without parking the spec or touching the carry-over.
+        """
+        try:
+            await workflow.execute_activity(
+                roll_up_landed_spec,
+                SpecRollupInput(target_repo=request.target_repo, spec_dir=spec_dir),
+                start_to_close_timeout=timedelta(minutes=5),
+                schedule_to_close_timeout=timedelta(minutes=10),
+                retry_policy=RetryPolicy(maximum_attempts=3),
+            )
+        except Exception as exc:
+            failure_text = self._roadmap_failure_message(exc)
+            try:
+                await self._report_roadmap_failure(
+                    request, f"roll_up_landed_spec({spec_dir}) failed: {failure_text}"
+                )
+            except Exception as report_exc:
+                workflow.logger.exception(
+                    "roll_up_landed_spec(%s) failure reporting raised: %s", spec_dir, report_exc
+                )
 
     async def _report_roadmap_failure(
         self, request: RoadmapInput, failure_text: str
@@ -1425,6 +1466,9 @@ class RoadmapWorkflow:
             # (FR-006: one bad manifest must not stall the line).
             self._park(spec_dir, "manifest", self._roadmap_failure_message(exc))
             return
+        # 274-US4: remember what this dispatch's manifest said about packets. The
+        # rollup at the reap reads it; the child received the same policy above.
+        self._packets_on[spec_dir] = loop_config.packet_policy.enabled
 
         # 7. The 156 skew refusal (FR-004): a worker whose boot revision differs
         # from the revision its own tree is at would wedge the child's first

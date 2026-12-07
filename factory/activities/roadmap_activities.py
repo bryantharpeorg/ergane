@@ -52,6 +52,10 @@ from typing import Any, Awaitable, Callable, Mapping
 
 from temporalio import activity
 
+from factory.attestation.archive import PacketError
+from factory.attestation.journal import journal_path
+from factory.attestation.rollup import RollupError
+from factory.attestation.spec_rollup import roll_up_spec
 from factory.config import Persona, load_personas, with_target_personas
 from factory.mergequeue.models import TargetRepoProfile
 from factory.roadmap.models import LandedKind, LandedStatus
@@ -566,6 +570,60 @@ def _landed_from_git(request: LandedInput) -> LandedStatus | None:
     if all(story_key in facts for story_key in declared):
         return LandedStatus(landed=True, kind=LandedKind.OBSERVED)
     return None
+
+
+@dataclass(frozen=True)
+class SpecRollupInput:
+    """The spec a just-landed child leaves behind, and the clone its stories landed in."""
+
+    target_repo: str = ""
+    spec_dir: str = ""
+
+
+@dataclass(frozen=True)
+class SpecRollupResult:
+    """What the rollup of one landed spec came to.
+
+    `status` is `written`, `off` (the target turns packets off, so nothing was
+    written) or `refused` (`reason` names the refusal). `archive` is the path
+    of the rollup archive, and `complete` says whether it names a gap.
+    """
+
+    status: str = ""
+    reason: str = ""
+    archive: str = ""
+    complete: bool = False
+
+
+@activity.defn
+async def roll_up_landed_spec(request: SpecRollupInput) -> SpecRollupResult:
+    """Roll up a spec the roadmap just saw land, from the evidence the worker holds.
+
+    The target's own packet policy decides whether anything is written: a
+    target that turns packets off gets `status: "off"` and no file. The
+    blocking work runs on a worker thread for the same reason `landed_for_spec`
+    does (FR-012). A refusal is returned as data, never raised: the roadmap
+    records it and keeps the landing it observed.
+    """
+    return await asyncio.to_thread(_roll_up_from_evidence, request)
+
+
+def _roll_up_from_evidence(request: SpecRollupInput) -> SpecRollupResult:
+    """The blocking half of the rollup: the manifest read, the journal and git."""
+    try:
+        policy = load_packet_policy(request.target_repo)
+    except Exception as error:
+        # An unreadable manifest is not a target that turned packets off.
+        return SpecRollupResult(status="refused", reason=str(error))
+    if not policy.enabled:
+        return SpecRollupResult(status="off", reason="packets are off")
+    try:
+        result = roll_up_spec(journal_path().parent, request.target_repo, request.spec_dir).export
+    except (OSError, PacketError, RollupError) as error:
+        return SpecRollupResult(status="refused", reason=str(error))
+    return SpecRollupResult(
+        status="written", archive=str(result.archive), complete=result.complete
+    )
 
 
 @activity.defn
