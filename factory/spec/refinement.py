@@ -11,10 +11,12 @@ from typing import Any, Mapping
 
 import yaml
 
-from factory.verify.criteria import HEADER_RE, mask_fences, parse_spec
+from factory.verify.criteria import parse_spec
 from factory.workgraph.models import WorkGraph
+# The fence scan and the heading moved to a leaf module the prompt can import
+# (D-084); `refinement.SECTION_HEADING` still resolves through this import.
+from factory.workgraph.story_record import SECTION_HEADING, record_span  # noqa: F401
 
-SECTION_HEADING = "## Refinement Record"
 RECORD_LIMIT_BYTES = 96 * 1024
 STORY_LIMIT = 256
 SEMANTIC_SKIP = "semantic correctness not reviewed; record completeness is not semantic approval"
@@ -73,49 +75,8 @@ def _reject_non_string_keys(value: Any) -> None:
 
 
 def _extract_record(plan_text: str) -> str:
-    lines = plan_text.splitlines()
-    in_code = mask_fences(lines)
-    headings = [index for index, line in enumerate(lines) if not in_code[index] and line.strip() == SECTION_HEADING]
-    if len(headings) > 1:
-        raise ValueError("plan contains more than one '## Refinement Record' section")
-    if not headings:
-        raise LookupError("plan has no refinement record")
-
-    start = headings[0]
-    end = len(lines)
-    for index in range(start + 1, len(lines)):
-        if in_code[index]:
-            continue
-        match = HEADER_RE.match(lines[index])
-        if match and len(match.group(1)) <= 2:
-            end = index
-            break
-
-    fences: list[list[str]] = []
-    fence_width = 0
-    block: list[str] = []
-    for line in lines[start:end]:
-        stripped = line.lstrip()
-        if not fence_width:
-            if not stripped.startswith("```"):
-                continue
-            fence_width = len(stripped) - len(stripped.lstrip("`"))
-            block = [stripped[fence_width:].strip()]
-        elif stripped.startswith("`" * fence_width) and stripped.strip() == "`" * fence_width:
-            fences.append(block)
-            fence_width = 0
-            block = []
-        else:
-            block.append(line)
-    if fence_width:
-        raise ValueError("refinement record fence is not closed")
-    if len(fences) != 1:
-        raise ValueError(
-            f"plan contains {len(fences)} fenced refinement record blocks; exactly one is required"
-        )
-    if fences[0][0].lower() not in {"yaml", "yml"}:
-        raise ValueError("refinement record fence must be labelled yaml")
-    yaml_text = "\n".join(fences[0][1:]).strip()
+    start, end = record_span(plan_text)
+    yaml_text = "\n".join(plan_text.splitlines()[start:end]).strip()
     if not yaml_text:
         raise ValueError("empty refinement record")
     return yaml_text

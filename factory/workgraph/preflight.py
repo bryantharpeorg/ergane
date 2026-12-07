@@ -197,6 +197,10 @@ def assembly_findings(
     the bytes it just read, with no risk that the two surfaces answer
     differently.
 
+    A new dispatch narrows the plan's Refinement Record to each node's own
+    entry (271, D-084), so this check does too: a record that cannot be
+    narrowed is that node's `plan.md` finding here, before any key is issued.
+
     Every node is attempted, and one node's refusal never stops the next: an
     author fixing one heading per run, with the second revealed only after the
     first is fixed, is the failure mode the deriver's collected rejections
@@ -217,6 +221,7 @@ def assembly_findings(
                 plan_text=plan_text,
                 tasks_text=tasks_text,
                 standards=standards,
+                story_record_only=True,
             )
         except PromptAssemblyError as exc:
             findings.append(
