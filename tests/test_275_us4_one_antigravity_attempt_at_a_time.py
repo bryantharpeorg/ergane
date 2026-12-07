@@ -261,7 +261,8 @@ class LeaseWorld(ScriptedWorld):
         #: activities, in the order they returned.
         self.trace: list[tuple[float, str, str, Any]] = []
         self.limit_reset_time = ""
-        self.patched: list[str] = []
+        #: Every patch marker the workflow consulted.
+        self.consulted: list[str] = []
 
     def activities(self) -> list[Any]:
         world = self
@@ -354,10 +355,10 @@ def lease_registry(monkeypatch: pytest.MonkeyPatch) -> dict[str, Persona]:
 
 
 def watch_patch_markers(monkeypatch: pytest.MonkeyPatch, world: LeaseWorld) -> None:
-    """Record every marker the workflow consults, and answer as it would."""
+    """Record every marker the workflow consults, answering each as it would."""
     original = workflow.patched
     monkeypatch.setattr(
-        workflow, "patched", lambda name: (world.patched.append(name), original(name))[1],
+        workflow, "patched", lambda name: (world.consulted.append(name), original(name))[1],
     )
 
 
@@ -530,7 +531,12 @@ async def test_an_epic_with_no_antigravity_persona_never_touches_the_lease(
 
     assert [status.nodes[node].state for node in ("us1", "us3")] == [NodeState.PASSED] * 2
     assert world.trace == [] and ADMIT not in kinds(history) and RELEASE not in kinds(history)
-    assert MARKER not in world.patched and MARKER not in patched_names(history)
+    # Two witnesses: the consultations the workflow made, and what the history
+    # recorded. Each is checked against markers known to be there, so neither an
+    # empty run nor a blind reader can pass.
+    assert world.consulted and MARKER not in world.consulted
+    recorded = patched_names(history)
+    assert recorded and MARKER not in recorded and set(world.consulted) == set(recorded)
 
 
 async def test_a_codex_node_runs_while_an_antigravity_node_waits_for_the_lease(
