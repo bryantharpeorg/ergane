@@ -100,3 +100,54 @@ the UTC clock passed to `main`.
 The complete declared gates and independent pipeline are left to the factory
 after return, per the implementer handoff instruction. No factory output-check
 CLI was invoked; the native output/hygiene measurement belongs to the factory.
+
+## Retry: restore the launcher's checkout permission
+
+The reported gate failure reproduces without changing the US2 implementation.
+The launcher is tracked as executable (`100755`), but its worktree permission
+was `0775`. The unchanged spec 280 test requires `0755`.
+
+Command: `uv run pytest -q tests/test_280_us3_the_brief_shows_the_wake.py::test_the_launcher_is_an_executable_posix_shell_script -o addopts=''`
+
+Tool output (failure excerpt):
+
+```text
+    def test_the_launcher_is_an_executable_posix_shell_script():
+>       assert stat.S_IMODE(LAUNCHER.stat().st_mode) == 0o755
+E       AssertionError: assert 509 == 493
+FAILED tests/test_280_us3_the_brief_shows_the_wake.py::test_the_launcher_is_an_executable_posix_shell_script
+1 failed in 0.09s
+```
+
+Restored the local checkout permission with `chmod 755 operator/wake-current.sh`.
+This creates no git diff; the launcher's contents and executable bit, the
+spec 280 test, and the US1 test module remain unchanged.
+
+Command: `stat -c '%a %n' operator/wake-current.sh`
+
+```text
+755 operator/wake-current.sh
+```
+
+Command: `uv run pytest -q tests/test_280_us3_the_brief_shows_the_wake.py -o addopts=''`
+
+Tool output (result excerpt):
+
+```text
+................                                                         [100%]
+16 passed in 0.40s
+```
+
+Command: `uv run pytest -q tests/test_281_us2_a_queued_action_is_claimed_once.py tests/test_281_us1_asks_grants_and_work_are_rows.py`
+
+Tool output (result excerpt):
+
+```text
+collecting ... collected 139 items
+tests/test_281_us2_a_queued_action_is_claimed_once.py::test_several_simultaneous_claimers_have_exactly_one_winner PASSED [ 47%]
+tests/test_281_us1_asks_grants_and_work_are_rows.py::test_two_processes_append_100_whole_lines PASSED [100%]
+============================= 139 passed in 2.81s ==============================
+```
+
+The complete declared gates remain for the factory to run after return, as
+the current implementer handoff instruction requires.
