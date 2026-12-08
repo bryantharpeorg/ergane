@@ -300,7 +300,11 @@ def check_requires(requires, worker, runner):
     for item in running:
         try:
             execution = item["execution"]
-            status = epic_status(runner, execution["workflowId"], execution.get("runId"))
+            workflow_id, run_id = execution["workflowId"], execution.get("runId")
+            if (not isinstance(workflow_id, str) or not workflow_id
+                    or (run_id is not None and (not isinstance(run_id, str) or not run_id))):
+                raise TypeError
+            status = epic_status(runner, workflow_id, run_id)
         except (KeyError, TypeError) as error:
             raise Refused("requires no_draining_pinned_epics: unreadable running epic") from error
         if status.get("worker_revision") != worker:
@@ -410,8 +414,10 @@ def main(argv, now=None, runner=run):
     try:
         args = command.parse_args(argv)
         turn_dir = os.environ.get("ERGANE_TURN_DIR")
-        if turn_dir and any(getattr(args, name) is not None for name in ("db", "store", "away_log")):
+        if turn_dir is not None and any(getattr(args, name) is not None for name in ("db", "store", "away_log")):
             command.error("no path flags inside a turn")
+        if turn_dir is not None and not turn_dir:
+            command.error("ERGANE_TURN_DIR must name the turn directory")
         args.db = args.db if args.db is not None else DEFAULT_DB
         args.store = args.store if args.store is not None else STORE
         args.away_log = args.away_log if args.away_log is not None else DEFAULT_AWAY_LOG

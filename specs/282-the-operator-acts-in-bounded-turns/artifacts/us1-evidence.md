@@ -39,15 +39,15 @@ monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7e6e1b542fd0>
                                    ^^^^^^^^^^^
                                root=tmp_path, runner=Recorder())
 
-tests/test_282_us1_a_turn_acts_through_one_script.py:65: 
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_282_us1_a_turn_acts_through_one_script.py:65:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 tests/test_282_us1_a_turn_acts_through_one_script.py:25: in load
     spec.loader.exec_module(module)
 <frozen importlib._bootstrap_external>:755: in exec_module
     ???
 <frozen importlib._bootstrap_external>:892: in get_code
     ???
-_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 self = <_frozen_importlib_external.SourceFileLoader object at 0x7e6e1af9c830>
 path = '/home/tharpeboxadmin/code/ergane/.factory/worktrees/282-the-operator-acts-in-bounded-turns/us1/operator/act.py'
@@ -70,3 +70,25 @@ live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_I
 =========================== short test summary info ============================
 ERROR tests/test_282_us1_a_turn_acts_through_one_script.py::test_press_runs_only_the_deployed_resolve_and_logs_it
 =============================== 1 error in 0.24s ===============================
+........................................................................ [ 51%]
+....................................................................     [100%]
+================================== live tiers ==================================
+live_capacity   did not run — runs when a server answers at TEMPORAL_ADDRESS/TEMPORAL_NAMESPACE
+live_epic       did not run — runs when Tier 1 env is set
+live_merge      did not run — runs when FACTORY_SAMPLE_REPO is set and gh is authenticated
+live_onramp     did not run — runs when every prerequisite in docs/onramp-exercise.md is present
+live_proxy      did not run — runs when LITELLM_PROXY_URL and LITELLM_MASTER_KEY are set
+live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set
+140 passed in 21.81s
+........................................................................ [ 31%]
+........................................................................ [ 63%]
+........................................................................ [ 94%]
+............                                                             [100%]
+================================== live tiers ==================================
+live_capacity   did not run — runs when a server answers at TEMPORAL_ADDRESS/TEMPORAL_NAMESPACE
+live_epic       did not run — runs when Tier 1 env is set
+live_merge      did not run — runs when FACTORY_SAMPLE_REPO is set and gh is authenticated
+live_onramp     did not run — runs when every prerequisite in docs/onramp-exercise.md is present
+live_proxy      did not run — runs when LITELLM_PROXY_URL and LITELLM_MASTER_KEY are set
+live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set
+228 passed in 9.96s

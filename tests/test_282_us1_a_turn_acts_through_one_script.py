@@ -216,7 +216,7 @@ def question(rig):
         ("b" * 64,))
 
 
-@pytest.mark.parametrize("text", ["  literal ; $(command) 'quoted'\nanswer  ", "x" * 4000])
+@pytest.mark.parametrize("text", ["  literal ; $(command) 'quoted'\nanswer  ", "x" * 4000], ids=["literal", "4000-chars"])
 def test_answer_is_one_stripped_argument_and_logs_first_200_characters(rig, text):
     question(rig)
     assert invoke(rig, "answer", QUESTION, text, "--by", "X") == 0
@@ -499,7 +499,7 @@ def test_defer_cannot_abandon_an_escalation_the_bounds_answer(rig, monkeypatch, 
     assert rig.runner.calls == []
 
 
-@pytest.mark.parametrize("reason", [" \n\t", "x" * 401])
+@pytest.mark.parametrize("reason", [" \n\t", "x" * 401], ids=["empty", "too-long"])
 def test_defer_requires_a_bounded_reason(rig, monkeypatch, reason):
     monkeypatch.setenv("ERGANE_TURN_DIR", str(rig.root / "turns/9"))
     before = state(rig)
@@ -596,3 +596,38 @@ def test_module_imports_only_standard_library_and_loads_wake_only_lazily(rig, mo
     spec.loader.exec_module(module)
     assert module.TREE == REPO
     assert module.ergane("build", "status", EPIC)[0] == str(REPO / ".venv/bin/ergane")
+
+
+@pytest.mark.parametrize("execution", [{"workflowId": None}, {"workflowId": 7},
+                                       {"workflowId": ""}, {"workflowId": "epic-x", "runId": 7}])
+def test_unreadable_running_epic_identity_refuses_without_running_row(rig, execution):
+    queued(rig)
+    rig.runner.responses["list"] = json.dumps([{"execution": execution}])
+    before = state(rig)
+    assert run_queued(rig) == 1
+    assert state(rig) == before
+    assert all(Recorder.kind(argv) not in ("row", "finish") for argv, _ in rig.runner.calls)
+
+
+def test_an_empty_turn_variable_cannot_bypass_the_path_guard(rig, monkeypatch):
+    monkeypatch.setenv("ERGANE_TURN_DIR", "")
+    before = state(rig)
+    assert invoke(rig, "press", ESC, "RETRY", "--by", "X") == 2
+    assert rig.runner.calls == [] and state(rig) == before
+
+
+def test_real_runner_keeps_shell_syntax_literal_and_evaluates_only_the_fixed_env_script(rig):
+    checkout = rig.act.CHECKOUT
+    (checkout / "scripts").mkdir(parents=True)
+    env_script = checkout / "scripts/ergane-env.sh"
+    env_script.write_text("#!/bin/sh\necho 'export WRAPPED_TEST=from-script'\n")
+    env_script.chmod(0o755)
+    receiver = rig.root / "receive.py"
+    receiver.write_text("import json, os, sys\nprint(json.dumps([sys.argv[1:], os.environ['WRAPPED_TEST'], os.environ['EXTRA_TEST']]))\n")
+    unwanted = rig.root / "injected"
+    argument = f"literal ; $(touch {unwanted})\n'quoted'"
+    result = rig.act.run([sys.executable, "-I", str(receiver), argument], env_script=True,
+                         extra_env={"EXTRA_TEST": "one literal value"})
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [[argument], "from-script", "one literal value"]
+    assert not unwanted.exists()
