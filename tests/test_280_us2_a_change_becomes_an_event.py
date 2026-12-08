@@ -34,7 +34,8 @@ ERGANE_ORIGIN = "git@github.com:bryantharpeorg/ergane.git"
 PLATE_ORIGIN = "https://github.com/bryantharpeorg/plate-solver/"
 CHECKOUT_ORIGIN = "https://github.com/bryantharpeorg/ergane.git\n"
 OTHER_TIP = "b" * 40
-COMPLETED, TERMINATED, TIMED_OUT = ("WORKFLOW_EXECUTION_STATUS_" + s for s in ("COMPLETED", "TERMINATED", "TIMED_OUT"))
+COMPLETED, TERMINATED, TIMED_OUT = ("WORKFLOW_EXECUTION_STATUS_" + name for name in
+                                     ("COMPLETED", "TERMINATED", "TIMED_OUT"))
 WOULD = {"deadline": "start a deadline turn", "needs_judgment": "start an ordinary turn",
          "milestone": "re-evaluate queued actions"}
 
@@ -99,7 +100,7 @@ def floor(*, epics=None, escalations=(), questions=(), tip=TIP, origins=(), ende
     if ended:  # the one run that left the list, or none
         (wf, run), status, final = ended
         if status is not None:  # an Exception is the answer: the read fails
-            answer = status if isinstance(status, Exception) else json.dumps({"workflowExecutionInfo": {"status": status}})
+            answer = status if isinstance(status, Exception) else describe_json(status)
             table.append((f"describe -w {wf} --namespace factory --run-id {run} ", answer))
         if final is not None:
             table.append((answer_for(wf, run), final if isinstance(final, Exception) else epic(final)))
@@ -111,6 +112,10 @@ def floor(*, epics=None, escalations=(), questions=(), tip=TIP, origins=(), ende
 def gone(workflow_id: str, run_id: str, status, final) -> tuple:
     """One `ended` entry for `floor`: how the run ended, and its final answer (None where a read failed)."""
     return ((workflow_id, run_id), status, final)
+
+
+def describe_json(status: str) -> str:
+    return json.dumps({"workflowExecutionInfo": {"status": status}})
 
 
 def answer_for(workflow_id: str, run_id: str) -> str:
@@ -358,9 +363,10 @@ def test_only_ergane_s_epics_are_recorded_and_another_repository_s_are_counted(s
         "epic-1-empty": ("run-1", answer(repo="")),  # the worker told nothing of its repository
         "epic-1-gone": ("run-1", answer(repo="/repos/gone")),  # its origin cannot be read
     })
+    moved = {"us1": node("MERGED", 1, "MERGED", 7), "us2": node("RUNNING", 2)}  # an event and a noise
     after = floor(escalations=waiting_workflows, origins=origins, tip=OTHER_TIP, epics={
-        "epic-1-alpha": ("run-1", answer(nodes={"us1": node("MERGED", 1, "MERGED", 7), "us2": node("RUNNING", 2)})),
-        "epic-1-beta": ("run-1", answer(repo=PLATE, nodes={"us1": node("MERGED", 1, "MERGED", 7), "us2": node("RUNNING", 2)})),
+        "epic-1-alpha": ("run-1", answer(nodes=moved)),
+        "epic-1-beta": ("run-1", answer(repo=PLATE, nodes=moved)),  # the same change, on the other repository
         "epic-1-empty": ("run-1", answer(repo="", nodes={"us1": node("KILLED", 2)})),
         "epic-1-gone": ("run-1", answer(repo="/repos/gone", nodes={"us1": node("MERGED", 1, "MERGED", 7)})),
     })
@@ -411,7 +417,7 @@ def test_every_way_of_naming_a_repository_normalizes_to_one(rig, url):
 
 def test_the_same_change_recorded_twice_leaves_one_row(stage):
     """US2-S8: `event_id` is the SHA-256 of kind and subject, so a repeated change changes nothing."""
-    _, _, tmp, db = stage
+    wake, _, tmp, db = stage
     store = tmp / "store" / "again.db"
     build_store(store, questions={}, escalations={"d6e134bc0df6": ("275-a-spec", "us1", "2026-12-08T02:00:00+00:00")})
     epics = {"epic-275-a-spec": ("run-1", answer())}
@@ -420,12 +426,11 @@ def test_the_same_change_recorded_twice_leaves_one_row(stage):
 
     play(stage, db, [floor(epics=epics), changed, changed], store)  # the third wake is the second run again
 
-    expected = {("escalation_pending", "d6e134bc0df6"): hashlib.sha256(b"escalation_pending\nd6e134bc0df6").hexdigest(),
-                ("node_merged", "epic-275-a-spec/run-1/us1"): hashlib.sha256(b"node_merged\nepic-275-a-spec/run-1/us1").hexdigest()}
-    kept = rows(db, "SELECT event_id, kind, subject, wake_id FROM events ORDER BY rowid")
-    assert [(r[1], r[2]) for r in kept] == list(expected)
-    assert [r[0] for r in kept] == list(expected.values())
-    assert [r[3] for r in kept] == [2, 2]  # recorded at the wake that first saw it
+    kept = rows(db, "SELECT kind, subject, wake_id, event_id FROM events ORDER BY rowid")
+    assert [(r[0], r[1], r[2]) for r in kept] == [
+        ("escalation_pending", "d6e134bc0df6", 2), ("node_merged", "epic-275-a-spec/run-1/us1", 2)]  # wake 2 saw both
+    for kind, subject, _, found_id in kept:  # the hash of the kind and the subject together
+        assert found_id == hashlib.sha256(f"{kind}\n{subject}".encode()).hexdigest() == wake.event_id(kind, subject)
 
 
 def test_the_first_ok_wake_records_only_what_waits_on_the_operator(stage):
