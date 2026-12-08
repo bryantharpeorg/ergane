@@ -307,7 +307,10 @@ async def test_failed_read_during_unconfirmed_enqueue_never_sends_a_blind_retry(
         enqueues={"us1": [CONNECTION, None]},
         polls={"us1": [failure()] * 3 + [pending_snapshot(), merged_snapshot()]},
     )
-    status = await run(env, world)
+    # The bound is not under test here, and real time spent in activities adds
+    # to the skipped clock: under hosted load three failed reads crossed SMALL's
+    # 5 s, paged, and the unanswered page killed the node.
+    status = await run(env, world, replace(SMALL, forge_unavailable_after_s=60))
     assert status.nodes["us1"].state == NodeState.MERGED
     assert len(world.landing_requests) == 1
     assert len(world.enqueue_requests) == 2
