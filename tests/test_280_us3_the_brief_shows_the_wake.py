@@ -230,17 +230,18 @@ def test_the_service_is_a_flocked_oneshot_the_timer_runs_every_two_minutes():
 
 FAKE_TEMPORAL = """\
 #!/bin/sh
-printf 'temporal env=%s\\n' "$ERGANE_TEST" >> "$RECORD"
-printf 'temporal'; printf ' %s' "$@" >> "$RECORD"; printf '\\n' >> "$RECORD"
+# Its stdout is only what Temporal prints; the record shows what it was asked.
+{ printf 'temporal env=%s' "$ERGANE_TEST"; printf ' %s' "$@"; printf '\\n'; } >> "$RECORD"
 [ -n "${FAKE_VERSION:-}" ] && echo "CurrentVersionBuildID  $FAKE_VERSION"
 exit 0
 """
 FAKE_PYTHON = """\
 #!/bin/sh
-printf 'python'; printf ' %s' "$@" >> "$RECORD"; printf '\\n' >> "$RECORD"
+{ printf 'python'; printf ' %s' "$@"; printf '\\n'; } >> "$RECORD"
 """
 DEPLOYMENTS = Path(".local") / "state" / "ergane" / "supervision" / "deployments"
-QUERY = "temporal worker deployment describe --namespace factory --name ergane-worker"
+TEMPORAL = Path(".temporalio") / "bin" / "temporal"
+QUERY = "temporal env=1 worker deployment describe --namespace factory --name ergane-worker"
 
 
 @pytest.fixture
@@ -250,19 +251,22 @@ def floor(tmp_path) -> dict:
     record = tmp_path / "record"
     checkout = home / "code" / "ergane"
     (checkout / "scripts").mkdir(parents=True)
-    (checkout / "scripts" / "ergane-env.sh").write_text('echo "export ERGANE_TEST=1"\n')
+    env_script = checkout / "scripts" / "ergane-env.sh"  # executable, as the real one is
+    env_script.write_text('echo "export ERGANE_TEST=1"\n')
+    env_script.chmod(0o755)
     tree = home / DEPLOYMENTS / "be2bdf68" / "tree"
     (tree / "operator").mkdir(parents=True)
     (tree / "operator" / "wake.py").write_text("raise SystemExit('the real wake must not run here')\n")
     binaries = home / "bin"
     binaries.mkdir()
-    for name, text in (("temporal", FAKE_TEMPORAL), ("python3", FAKE_PYTHON)):
-        (binaries / name).write_text(text)
-        (binaries / name).chmod(0o755)
+    (home / TEMPORAL).parent.mkdir(parents=True)
+    for path, text in ((home / TEMPORAL, FAKE_TEMPORAL), (binaries / "python3", FAKE_PYTHON)):
+        path.write_text(text)
+        path.chmod(0o755)
     return {
         "home": home, "tree": tree, "checkout": checkout, "record": record,
         "paths": {"ERGANE_OPERATOR_CHECKOUT": str(checkout), "ERGANE_DEPLOYMENTS_DIR": str(home / DEPLOYMENTS),
-                  "ERGANE_TEMPORAL_BIN": str(binaries / "temporal")},
+                  "ERGANE_TEMPORAL_BIN": str(home / TEMPORAL)},
     }
 
 
@@ -283,7 +287,7 @@ def test_the_launcher_runs_the_current_versions_deployed_wake_in_dry_run(floor):
 
     assert (result.returncode, result.stderr) == (0, "")
     assert ran(floor["record"]) == [
-        f"temporal env=1 {QUERY}",
+        QUERY,
         f"python -I {floor['tree']}/operator/wake.py --dry-run --checkout {floor['checkout']}",
     ]
 
@@ -293,7 +297,7 @@ def test_the_launcher_defaults_to_the_home_paths(floor):
 
     assert (result.returncode, result.stderr) == (0, "")
     assert ran(floor["record"]) == [
-        f"temporal env=1 {QUERY}",
+        QUERY,
         f"python -I {floor['tree']}/operator/wake.py --dry-run --checkout {floor['checkout']}",
     ]
 
@@ -303,7 +307,7 @@ def test_no_current_version_exits_4_and_names_it_without_running_the_wake(floor)
 
     assert result.returncode == 4
     assert "worker version" in result.stderr and "CurrentVersionBuildID" in result.stderr
-    assert ran(floor["record"]) == [f"temporal env=1 {QUERY}"]
+    assert ran(floor["record"]) == [QUERY]
 
 
 def test_a_version_with_no_wake_script_exits_4_and_names_it_without_running_the_wake(floor):
@@ -313,7 +317,7 @@ def test_a_version_with_no_wake_script_exits_4_and_names_it_without_running_the_
 
     assert result.returncode == 4
     assert "operator/wake.py" in result.stderr and str(floor["tree"]) in result.stderr
-    assert ran(floor["record"]) == [f"temporal env=1 {QUERY}"]
+    assert ran(floor["record"]) == [QUERY]
 
 
 def test_the_launcher_is_an_executable_posix_shell_script():
