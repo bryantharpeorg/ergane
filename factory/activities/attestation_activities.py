@@ -4,11 +4,16 @@ from contextlib import closing
 from pathlib import Path
 
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from dataclasses import dataclass
 from factory.attestation.archive import ArchiveLimits, export_epic_packet, export_packet
 from factory.attestation.journal import complete_packet, connect_readonly, journal_path, record_packet_evidence, record_packet_intent
 from factory.attestation.models import PacketEvidence, PacketFile, PacketRecord
+from factory.attestation.intake import IntakeResult, IntakeUnfinished, collect_landed_evidence as intake_landed_evidence
+from factory.mergequeue.forge import resolve_forge_for_repo
+from factory.verify.factory_yaml import load_factory_config_with_name
+from factory.verify.models import PacketPolicy
 
 
 @dataclass(frozen=True)
@@ -40,6 +45,31 @@ class CollectPacketEvidenceOutput: record: PacketRecord | None = None; evidence:
 
 @dataclass(frozen=True)
 class FinalizePacketOutput: record: PacketRecord | None = None
+
+
+@dataclass(frozen=True)
+class CollectLandedEvidenceInput:
+    target: str = ""
+    epic_id: str = ""
+    node_id: str = ""
+    landed_revision: str = ""
+    epic_run_id: str = ""
+    packet_policy: PacketPolicy = PacketPolicy()
+
+
+@activity.defn
+async def collect_landed_evidence(request: CollectLandedEvidenceInput) -> IntakeResult:
+    config, _ = load_factory_config_with_name(request.target)
+    try:
+        return intake_landed_evidence(
+            journal_path().parent, request.packet_policy,
+            resolve_forge_for_repo(repo_path=request.target), target=request.target,
+            epic_id=request.epic_id, node_id=request.node_id, landed_revision=request.landed_revision,
+            packet_id=f"{request.epic_id}:{request.node_id}:evidence:{request.epic_run_id}",
+            forge_name=config.forge,
+        )
+    except IntakeUnfinished as error:
+        raise ApplicationError(str(error), type="IntakeUnfinished") from error
 
 
 def _safe_target(target: str) -> str:

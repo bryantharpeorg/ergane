@@ -321,6 +321,13 @@ MAX_ARTIFACT_STORED_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
+class IntakeRule:
+    artifact: str = ""
+    files: str = ""
+    category: str = ""
+
+
+@dataclass(frozen=True)
 class PacketPolicy:
     enabled: bool = False
     max_evidence_bytes: int = 64 * 1024
@@ -330,10 +337,33 @@ class PacketPolicy:
     max_attachment_bytes: int = 8 * 1024 * 1024
     max_total_attachment_bytes: int = 32 * 1024 * 1024
     retention: str = "preserve"
+    intake: tuple[IntakeRule, ...] = ()
 
 
 def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPolicy:
     if isinstance(policy, dict): policy = PacketPolicy(**policy)
+    from collections.abc import Mapping
+
+    rules = policy.intake
+    if not isinstance(rules, list) and not (
+        isinstance(rules, tuple) and all(isinstance(rule, IntakeRule) for rule in rules)
+    ):
+        raise ValueError("packet_intake_type: packet intake must be a list")
+    converted = []
+    for rule in rules:
+        if not isinstance(rule, IntakeRule):
+            if not isinstance(rule, Mapping) or set(rule) != {"artifact", "files", "category"}:
+                raise ValueError("packet_intake_rule: packet intake needs artifact, files and category only")
+            rule = IntakeRule(**rule)
+        if any(not isinstance(value, str) or not value.strip()
+               for value in (rule.artifact, rule.files, rule.category)):
+            raise ValueError("packet_intake_value: packet intake values must be non-blank strings")
+        if rule.category not in {"integration", "uat", "security", "code_quality", "sbom", "coverage"}:
+            raise ValueError(f"packet_intake_category: unknown packet intake category {rule.category}")
+        if policy.categories and rule.category not in policy.categories:
+            raise ValueError(f"packet_intake_unselected: packet intake category {rule.category} is not selected")
+        converted.append(rule)
+    policy = replace(policy, intake=tuple(converted))
     if type(policy.enabled) is not bool:
         raise ValueError("packet_enabled_type: packet policy enabled must be a boolean")
     if isinstance(policy.categories, list):
