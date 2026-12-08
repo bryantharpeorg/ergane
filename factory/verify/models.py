@@ -340,6 +340,12 @@ class PacketPolicy:
     intake: tuple[IntakeRule, ...] = ()
 
 
+# Temporal can decode a passed-through PacketPolicy before this module exists
+# in the sandbox's module table. Bind the nested record type eagerly so its
+# converter does not need module globals to resolve this annotation.
+PacketPolicy.__annotations__["intake"] = tuple[IntakeRule, ...]
+
+
 def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPolicy:
     if isinstance(policy, dict): policy = PacketPolicy(**policy)
     rules = policy.intake

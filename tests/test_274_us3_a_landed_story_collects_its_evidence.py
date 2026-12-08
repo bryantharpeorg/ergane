@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
@@ -9,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 import yaml
 from temporalio import activity
+from temporalio.converter import default as default_data_converter
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
@@ -90,6 +92,23 @@ def test_manifest_loads_ordered_rules():
     assert policy.intake == POLICY.intake
     assert list(policy.__dataclass_fields__)[-1] == "intake"
     assert parse_factory_config(manifest(enabled=True)).packet_policy.intake == ()
+
+
+@pytest.mark.parametrize("policy, historical", [(POLICY, False), (PacketPolicy(), False), (PacketPolicy(), True)])
+def test_packet_policy_decodes_before_its_module_is_imported_in_sandbox(monkeypatch, policy, historical):
+    converter = default_data_converter().payload_converter
+    payload = converter.to_payload(policy)
+    if historical:
+        document = json.loads(payload.data)
+        del document["intake"]
+        payload.data = json.dumps(document).encode()
+    # A passed-through EpicInput can refer to PacketPolicy before the sandbox
+    # imports factory.verify.models into its own module table.
+    with monkeypatch.context() as scoped:
+        scoped.delitem(sys.modules, PacketPolicy.__module__)
+        decoded = converter.from_payload(payload, PacketPolicy)
+    assert decoded == policy
+    assert all(isinstance(rule, IntakeRule) for rule in decoded.intake)
 
 
 @pytest.mark.parametrize("rules, selected, rule", [
