@@ -7,22 +7,22 @@ Reviewed at `3d886042beb2deeca6e8aaa9795b55c68fcebd96` on `ergane-buildout`
 every anchor by symbol at your assignment base. The line numbers are hints.
 
 **Packets (US1)**
-- `factory/attestation/archive.py:353` — `_usage_rows` (reads `root / "usage.db"`)
-- `factory/attestation/archive.py:163` — `_selected_launches`; `factory/attestation/archive.py:409` — `export_packet` (the first selected launch supplies the spec identity, and the predecessor is chosen at `factory/attestation/archive.py:555`)
-- `factory/attestation/archive.py:398` — `_read_existing_manifests`
-- `factory/attestation/attachments.py:96` — `attach_attachment` (the launch check at `factory/attestation/attachments.py:124`, the repeat check at `factory/attestation/attachments.py:138`)
-- `factory/attestation/journal.py:224` — `journal_path`; `factory/attestation/journal.py:375` — `read_launches` (ordered by `launch_ordinal`, which restarts in every epic run)
+- `factory/attestation/archive.py:355` — `_usage_rows` (reads `root / "usage.db"`)
+- `factory/attestation/archive.py:165` — `_selected_launches`; `factory/attestation/archive.py:442` — `export_packet` (the first selected launch supplies the spec identity, and the predecessor is chosen at `factory/attestation/archive.py:591`)
+- `factory/attestation/archive.py:403` — `_read_existing_manifests`
+- `factory/attestation/attachments.py:96` — `attach_attachment` (the launch check at `factory/attestation/attachments.py:124`, the repeat check at `factory/attestation/attachments.py:146`)
+- `factory/attestation/journal.py:224` — `journal_path`; `factory/attestation/journal.py:378` — `read_launches` (ordered by `launch_ordinal`, which restarts in every epic run)
 - `factory/attestation/models.py:20` — `LaunchRecord`
 - `factory/attestation/usage.py:90` — `read_usage_evidence` (reads the ledger's `usage_records` and `codex_usage_evidence`)
 - `factory/env.py:48` — `resolve_env_path`; `ERGANE_LEDGER_PATH_ENV` (`factory/env.py:19`) and `FACTORY_LEDGER_PATH_ENV` (`factory/env.py:34`)
 - `factory/activities/observability_activities.py:53` — the ledger resolution to follow
 
 **Forge (US2)**
-- `factory/mergequeue/forge.py:181` — `Forge`; `factory/mergequeue/forge.py:250` — `failing_check_evidence` (the reading pattern); `factory/mergequeue/forge.py:395` — `resolve_forge_for_repo`
-- `factory/mergequeue/github_forge.py:66` — `GithubForge`; `factory/mergequeue/github_forge.py:273` — `failing_check_evidence`; `factory/mergequeue/github_forge.py:426` — `_build_github` (the only place a `GhClient` is built)
-- `factory/mergequeue/gh.py:204` — `GhClient`; `factory/mergequeue/gh.py:390` — `pr_checks`; `factory/mergequeue/gh.py:636` — `_run_json`; `factory/mergequeue/gh.py:654` — `_run`; `factory/mergequeue/gh.py:691` — `_subprocess_runner` (runs `gh` with `text=True`)
-- `tests/fake_forge.py:163` — `FakeForge`
-- `SEAM_OPERATIONS` (`tests/test_forge_seam.py:66`); `FORGE_NATIVE_WORDS` (`tests/test_forge_seam.py:79`); `tests/test_forge_seam.py:104` — `declared_names`
+- `factory/mergequeue/forge.py:182` — `Forge`; `factory/mergequeue/forge.py:251` — `failing_check_evidence` (the reading pattern); `factory/mergequeue/forge.py:461` — `resolve_forge_for_repo`
+- `factory/mergequeue/github_forge.py:70` — `GithubForge`; `factory/mergequeue/github_forge.py:277` — `failing_check_evidence`; `factory/mergequeue/github_forge.py:544` — `_build_github` (the only place a `GhClient` is built)
+- `factory/mergequeue/gh.py:204` — `GhClient`; `factory/mergequeue/gh.py:390` — `pr_checks`; `factory/mergequeue/gh.py:683` — `_run_json`; `factory/mergequeue/gh.py:701` — `_run`; `factory/mergequeue/gh.py:738` — `_subprocess_runner` (runs `gh` with `text=True`)
+- `tests/fake_forge.py:173` — `FakeForge`
+- `SEAM_OPERATIONS` (`tests/test_forge_seam.py:72`); `FORGE_NATIVE_WORDS` (`tests/test_forge_seam.py:86`); `tests/test_forge_seam.py:111` — `declared_names`
 - `tests/test_gh_argv_contract.py:96` — `_extract_argvs` (it refuses a method it does not know)
 
 **Intake (US3)**
@@ -36,17 +36,17 @@ every anchor by symbol at your assignment base. The line numbers are hints.
 - `factory/workgraph/workflow.py:5436` — the MERGED branch (it sets the landing's merge commit)
 - `_RETRIES` (`factory/workgraph/workflow.py:424`), `_PROXY` (`factory/workgraph/workflow.py:503`)
 - `factory/workgraph/landed.py:130` — `landed_facts`; `factory/workgraph/landed.py:95` — `LandedFact`
-- `factory/cli/nouns/attestation.py:38` — `add_attestation_parser`; `factory/cli/nouns/attestation.py:124` — `_attach_command`
+- `factory/cli/nouns/attestation.py:40` — `add_attestation_parser`; `factory/cli/nouns/attestation.py:136` — `_attach_command`
 
 **Rollup (US4)**
 - `factory/attestation/rollup.py:72` — `resolve_spec_rollup` (excludes executions of another spec revision)
-- `factory/attestation/archive.py:621` — `export_spec_rollup` (with no output it writes `spec/<digest>.zip` under the working directory); `factory/attestation/archive.py:599` — `_atomic_archive_write` (refuses different bytes at one path); `factory/attestation/archive.py:736` — `verify_spec_rollup`; `factory/attestation/archive.py:770` — `_verify_nested_spec_packet`
-- `factory/attestation/journal.py:605` — `read_usage_observations`
+- `factory/attestation/archive.py:657` — `export_spec_rollup` (with no output it writes `spec/<digest>.zip` under the working directory); `factory/attestation/archive.py:635` — `_atomic_archive_write` (refuses different bytes at one path); `factory/attestation/archive.py:772` — `verify_spec_rollup`; `factory/attestation/archive.py:806` — `_verify_nested_spec_packet`
+- `factory/attestation/journal.py:628` — `read_usage_observations`
 - `factory/workgraph/landed.py:407` — `fingerprint`
-- `factory/activities/roadmap_activities.py:528` — `landed_for_spec`; `factory/activities/roadmap_activities.py:543` — `_landed_from_git` (the landing branch and the no-fetch read to copy)
-- `factory/roadmap/workflow.py:1047` — the reap that sets a spec's landed status; `factory/roadmap/workflow.py:1653` — `_landed_status_for`
-- `factory/roadmap/workflow.py:1309` — `_dispatch` (reads `read_loop_config` at `factory/roadmap/workflow.py:1418`, and passes `packet_policy` to the child at `factory/roadmap/workflow.py:1491`)
-- `factory/cli/nouns/attestation.py:293` — `_rollup_command`
+- `factory/activities/roadmap_activities.py:532` — `landed_for_spec`; `factory/activities/roadmap_activities.py:547` — `_landed_from_git` (the landing branch and the no-fetch read to copy)
+- `factory/roadmap/workflow.py:1054` — the reap that sets a spec's landed status; `factory/roadmap/workflow.py:1697` — `_landed_status_for`
+- `factory/roadmap/workflow.py:1350` — `_dispatch` (reads `read_loop_config` at `factory/roadmap/workflow.py:1459`, and passes `packet_policy` to the child at `factory/roadmap/workflow.py:1535`)
+- `factory/cli/nouns/attestation.py:305` — `_rollup_command`
 
 **Tests**
 - `tests/test_attestation_lifecycle.py:72` — the packet activity stubs registered by name (the pattern for US3-S9)
@@ -643,22 +643,10 @@ stories:
     - tests/test_274_us3_a_landed_story_collects_its_evidence.py
     - specs/274-a-landed-story-collects-its-own-evidence/artifacts/us3-evidence.md
     no_write_reason: ""
-    shared_writes:
-    - path: factory/worker.py
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US4
-      disposition: concurrent
-      reason: US3 registers its activity after the packet activities and US4 beside landed_for_spec, seventy lines apart; both declare concurrent_with, and a collision is a clean sync under 069's free rebase.
-    - path: factory/cli/nouns/attestation.py
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US4
-      disposition: concurrent
-      reason: US3 adds the intake verb next to attach and US4 edits the rollup parser and _rollup_command in place; both declare concurrent_with.
-    - path: docs/attestation-packets.md
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US4
-      disposition: concurrent
-      reason: Each story adds its own section; both declare concurrent_with.
+    # Retired 2026-12-07 for the US3 delta re-dispatch: US4 landed 2026-12-07 as #964 (40e11d7a), so the
+    # three concurrent shared writes with US4 (factory/worker.py,
+    # factory/cli/nouns/attestation.py, docs/attestation-packets.md) can no longer collide.
+    shared_writes: []
     open_questions: []
   US4:
     tests:
@@ -722,21 +710,9 @@ stories:
     - tests/test_274_us4_a_landed_spec_gets_its_rollup.py
     - specs/274-a-landed-story-collects-its-own-evidence/artifacts/us4-evidence.md
     no_write_reason: ""
-    shared_writes:
-    - path: factory/worker.py
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US3
-      disposition: concurrent
-      reason: US4 registers its activity beside landed_for_spec and US3 after the packet activities; both declare concurrent_with.
-    - path: factory/cli/nouns/attestation.py
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US3
-      disposition: concurrent
-      reason: US4 edits the rollup parser and _rollup_command in place and US3 adds the intake verb next to attach; both declare concurrent_with.
-    - path: docs/attestation-packets.md
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US3
-      disposition: concurrent
-      reason: Each story adds its own section; both declare concurrent_with.
+    # Retired 2026-12-07 for the US3 delta re-dispatch: US4 itself landed 2026-12-07 as #964 (40e11d7a), so the
+    # three concurrent shared writes with US3 (factory/worker.py,
+    # factory/cli/nouns/attestation.py, docs/attestation-packets.md) can no longer collide.
+    shared_writes: []
     open_questions: []
 ```
