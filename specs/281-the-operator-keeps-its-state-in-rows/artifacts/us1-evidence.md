@@ -112,3 +112,47 @@ tests/test_280_us3_the_brief_shows_the_wake.py::test_the_launcher_is_an_executab
 tests/test_280_us3_the_brief_shows_the_wake.py::test_the_readme_drops_the_old_limit_and_documents_the_wake_and_its_install PASSED [100%]
 ============================== 62 passed in 5.21s ==============================
 ```
+
+## Attempt 2: focused recheck after the factory gate failure
+
+The factory's prior complete gate failed in the unchanged
+`tests/test_220_partition_inventory.py::test_collection_timeout_stops_actual_descendant`.
+Its saved `worker-0/record/artifacts/child-output.txt` contains:
+
+```text
+>           assert not state.exists() or state.read_text().split(") ", 1)[1][0] == "Z", "collector left a live child"
+E           AssertionError: collector left a live child
+E           assert (not True or 'R' == 'Z'
+tests/test_220_partition_inventory.py:494: AssertionError
+1 failed, 1098 passed, 17 warnings in 503.67s (0:08:23)
+```
+
+Focused rerun, with that test and its implementation unedited:
+`uv run pytest -q tests/test_220_partition_inventory.py::test_collection_timeout_stops_actual_descendant`
+
+Output excerpt (exit 0):
+
+```text
+collecting ... collected 1 item
+tests/test_220_partition_inventory.py::test_collection_timeout_stops_actual_descendant PASSED [100%]
+============================== 1 passed in 2.10s ===============================
+```
+
+Repeated the story's development command:
+`uv run pytest -q tests/test_281_us1_asks_grants_and_work_are_rows.py tests/test_operator_bounds.py`
+
+Output excerpt (exit 0):
+
+```text
+collecting ... collected 72 items
+tests/test_281_us1_asks_grants_and_work_are_rows.py::test_isolated_file_and_source_write_equivalent_rows PASSED [ 93%]
+tests/test_281_us1_asks_grants_and_work_are_rows.py::test_two_processes_append_100_whole_lines PASSED [ 94%]
+tests/test_operator_bounds.py::test_the_bounds_parse_with_every_section PASSED [ 95%]
+tests/test_operator_bounds.py::test_the_brief_injects_nothing_outside_the_operator_checkout PASSED [ 97%]
+tests/test_operator_bounds.py::test_the_landed_copy_run_without_a_file_needs_the_checkout_named PASSED [ 98%]
+tests/test_operator_bounds.py::test_the_landed_copy_honours_the_named_checkout PASSED [100%]
+============================== 72 passed in 1.51s ==============================
+```
+
+No code or tests changed during this recheck. The focused result does not
+replace the failed complete gate; the factory must rerun the unchanged gates.
