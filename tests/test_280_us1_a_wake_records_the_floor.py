@@ -168,18 +168,24 @@ def test_a_wake_records_the_floor(rig):
     text = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
     assert wakes(db) == [(1, TAKEN_AT, "ok", hashlib.sha256(text.encode()).hexdigest(), text)]
     assert len(wakes(db)[0][3]) == 64 and set(wakes(db)[0][3]) <= set("0123456789abcdef")
-    assert rows(db, "SELECT * FROM events") == []
+    # The first ok wake records only what waits on the operator: the pending escalation,
+    # whose epic is not running, so its target is unknown (US2-S9, FR-007).
+    assert rows(db, "SELECT wake_id, class, kind, subject, target, would FROM events") == [
+        (1, "deadline", "escalation_pending", "d6e134bc0df6", "unknown", "start a deadline turn")]
+    assert rows(db, "SELECT event_id FROM events") == [
+        (hashlib.sha256(b"escalation_pending\nd6e134bc0df6").hexdigest(),)]
 
 
 def test_an_unchanged_floor_keeps_the_digest_and_stores_no_snapshot(rig):
     wake, _, _, db = rig
     wake.wake(sources(wake, answers(), rig), db, TAKEN)
+    before = rows(db, "SELECT count(*) FROM events")[0][0]
 
     assert wake.wake(sources(wake, answers(), rig), db, TAKEN) == 2
 
     first, second = wakes(db)
     assert second[:4] == (2, TAKEN_AT, "ok", first[3]) and second[4] is None
-    assert rows(db, "SELECT count(*) FROM events")[0][0] == 0
+    assert rows(db, "SELECT count(*) FROM events")[0][0] == before == 1
 
 
 def test_a_changed_floor_stores_its_snapshot(rig):
@@ -350,10 +356,14 @@ def test_every_command_is_a_read_and_nothing_else_is_written(rig):
     assert floor.describe("epic-1-old", run_id="run-0")["status"] == "WORKFLOW_EXECUTION_STATUS_RUNNING"
     assert floor.remote_url(checkout) == "https://github.com/bryantharpeorg/ergane.git"
 
-    # Each wake reads the list and the tip once and each epic once; then describe and origin.
+    # Each wake reads the list and the tip once and each epic once, then the
+    # operator checkout's origin and each running epic's `target_repo` origin
+    # once (FR-007); then describe and origin.
+    floor_reads = [["workflow", "list"], ["workflow", "query"], ["workflow", "query"],
+                   ["api", "repos/{owner}/{repo}/branches/ergane-buildout"]]
+    origins = [["remote", "get-url"]] * 3
     assert [a[1:3] if a[0] != "git" else a[3:5] for a, _ in recorder.calls] == (
-        [["workflow", "list"], ["workflow", "query"], ["workflow", "query"], ["api", "repos/{owner}/{repo}/branches/ergane-buildout"]] * 2
-        + [["workflow", "describe"], ["remote", "get-url"]])
+        floor_reads + origins) * 2 + [["workflow", "describe"], ["remote", "get-url"]]
     for argv, env_script in recorder.calls:
         assert is_a_read(argv), argv
         if argv[0].endswith("temporal"):

@@ -68,39 +68,60 @@ ended rule: KILLED no longer wins over the status:         RED  3 failed, 31 pas
 ended rule: COMPLETED/COMPLETED needs judgment, not a milestone: RED 1 failed, 33 passed
 ```
 
-## US1's test module: three tests fail, and the story cannot fix them
+## US1's test module, and the operator's ruling on three assertions
 
-The plan asks for this development command, with US1's module unedited:
+The development command is:
 
 ```
 uv run pytest -q tests/test_280_us2_a_change_becomes_an_event.py tests/test_280_us1_a_wake_records_the_floor.py
 ```
 
-With the US2 design as the plan gives it, 9 of US1's 12 tests pass and 3 fail:
+With US1's module as US1 landed it, 9 of its 12 tests passed and 3 failed. Each
+failed on an assertion that the US2 design contradicts, not on a defect in the
+code under test:
 
 ```
-FAILED test_a_wake_records_the_floor
-FAILED test_an_unchanged_floor_keeps_the_digest_and_stores_no_snapshot
-FAILED test_every_command_is_a_read_and_nothing_else_is_written
+FAILED tests/test_280_us1_a_wake_records_the_floor.py::test_a_wake_records_the_floor
+>       assert rows(db, "SELECT * FROM events") == []
+E         - []
+E         + [
+E         +     (...
+E         ...Full output truncated (11 lines hidden), use '-vv' to show
+tests/test_280_us1_a_wake_records_the_floor.py:171: AssertionError
+FAILED tests/test_280_us1_a_wake_records_the_floor.py::test_an_unchanged_floor_keeps_the_digest_and_stores_no_snapshot
+>       assert rows(db, "SELECT count(*) FROM events")[0][0] == 0
+E       assert 1 == 0
+tests/test_280_us1_a_wake_records_the_floor.py:182: AssertionError
+FAILED tests/test_280_us1_a_wake_records_the_floor.py::test_every_command_is_a_read_and_nothing_else_is_written
+E       At index 4 diff: ['remote', 'get-url'] != ['workflow', 'list']
+E       Left contains 6 more items
+tests/test_280_us1_a_wake_records_the_floor.py:354: AssertionError
+========================= 3 failed, 43 passed in 5.02s ====================
 ```
 
-Each fails on an assertion that the US2 design contradicts, not on a defect
-in the code under test:
+US1's module was outside this story's write scope, so the question went to
+the operator. **Ruling (Bryan, 2026-12-08 6:49 AM CST):** US2's write scope
+widens to `tests/test_280_us1_a_wake_records_the_floor.py` for these three
+assertions only, and no test is deleted. T013's "US1 test module unedited" is
+superseded for them. Nothing else in that file changed: `git diff d13d6c3` on
+it shows 15 lines added and 5 removed, all inside the three tests.
 
-- `test_a_wake_records_the_floor` (line 171) asserts `SELECT * FROM events`
-  is empty, and `test_an_unchanged_floor_keeps_the_digest_and_stores_no_snapshot`
-  (line 182) asserts the event count is 0. Their floor holds a pending
-  escalation on the first `ok` wake. US2-S9 and US2-S1 require one row for it.
-- `test_every_command_is_a_read_and_nothing_else_is_written` (line 354)
-  asserts the exact list of commands two wakes run, and it allows no
-  `git remote get-url` inside a wake. FR-007 requires each epic's
-  `target_repo` to be resolved through `CliSources.remote_url`, which runs
-  `git -C <path> remote get-url origin` once for the operator checkout and
-  once per distinct `target_repo` in each wake. Each of those is still a read
-  the module's own `is_a_read` accepts.
+| Test | What changed | Why |
+| --- | --- | --- |
+| `test_a_wake_records_the_floor` | The empty-events assertion became an exact one: the first `ok` wake records exactly one row, `(1, deadline, escalation_pending, d6e134bc0df6, unknown, start a deadline turn)`, and its `event_id` is the SHA-256 of `escalation_pending\nd6e134bc0df6`. The target is `unknown` because the escalation's epic is not in the snapshot. | US2-S9 and US2-S1 |
+| `test_an_unchanged_floor_keeps_the_digest_and_stores_no_snapshot` | The event count is taken before and after the second wake, and the second adds no row (`before == 1`). | US1-S2's own wording |
+| `test_every_command_is_a_read_and_nothing_else_is_written` | The command list is still an exact, ordered equality. Each wake's four floor reads are followed by three `git -C <path> remote get-url origin` reads: the operator checkout's origin, then each running epic's `target_repo` origin. Every other check in the test is unchanged, including `is_a_read` on every argv. | FR-007 |
 
-US1's module is outside this story's write scope, so it was left unedited.
-An operator question about it is open; see the story's final message.
+## The passing run of the development command (T013)
+
+```
+uv run pytest -q tests/test_280_us2_a_change_becomes_an_event.py tests/test_280_us1_a_wake_records_the_floor.py
+
+============================== 46 passed in 5.58s ==============================
+```
+
+34 are US2's and 12 are US1's. The `ergane check output` command was not run:
+the factory measures the change itself.
 
 ## What the plan does not record
 
