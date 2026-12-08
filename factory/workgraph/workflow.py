@@ -215,7 +215,8 @@ with workflow.unsafe.imports_passed_through():
     )
     from factory.attestation.models import GitFileChange, RungSelection
     from factory.activities.attestation_activities import (CollectPacketEvidenceInput, FinalizeAttemptPacketInput,
-        FinalizeEpicPacketInput, PacketNode, collect_packet_evidence, finalize_attempt_packet, finalize_epic_packet)
+        FinalizeEpicPacketInput, PacketNode, collect_packet_evidence, finalize_attempt_packet, finalize_epic_packet,
+        CollectLandedEvidenceInput, collect_landed_evidence)
     from factory.activities.observability_activities import (
         FinalizeObservabilityInput,
         finalize_observability_bundle,
@@ -1685,6 +1686,7 @@ class EpicWorkflow:
         )
         if self._observability_enabled:
             await self._finalize_observability(graph, request, resolved)
+        await self._collect_landed_evidence(graph)
         await self._finalize_epic_packet(graph)
         return self.epic_status()
 
@@ -1841,6 +1843,30 @@ class EpicWorkflow:
             return
         self._observability_bundle = output.directory or None
         self._observability_error = output.error
+
+    async def _collect_landed_evidence(self, graph: WorkGraph) -> None:
+        if not self._packet_policy.enabled or not self._packet_policy.intake:
+            return
+        if not workflow.patched("landed-evidence-v1"):
+            return
+        for node in graph.nodes:
+            landing = self._nodes[node.id].landing
+            if landing is None or landing.state != LandingState.MERGED or not landing.merge_commit_sha:
+                continue
+            try:
+                result = await workflow.execute_activity(
+                    collect_landed_evidence, CollectLandedEvidenceInput(
+                        target=graph.target_repo, epic_id=graph.epic_id, node_id=node.id,
+                        landed_revision=landing.merge_commit_sha, epic_run_id=workflow.info().run_id,
+                        packet_policy=self._packet_policy,
+                    ), start_to_close_timeout=timedelta(minutes=10),
+                    retry_policy=RetryPolicy(initial_interval=timedelta(seconds=60),
+                        backoff_coefficient=2, maximum_interval=timedelta(seconds=300), maximum_attempts=9),
+                )
+                if result.status == "refused":
+                    workflow.logger.warning("landed evidence for %s refused: %s", node.id, result.reason)
+            except Exception as error:
+                workflow.logger.warning("landed evidence for %s failed: %s", node.id, error)
 
     async def _finalize_epic_packet(self, graph: WorkGraph) -> None:
         if not self._packet_policy.enabled: return
