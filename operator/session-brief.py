@@ -78,22 +78,11 @@ def central(moment: datetime) -> str:
     return moment.astimezone(CENTRAL).strftime("%-I:%M %p %Z %b %-d")
 
 
-def seat(session_id: str) -> str:
-    packet = json.loads(PACKET.read_text())
-    owner = packet.get("ownership", {})
-    owner_id = owner.get("owner_task_id", "")
-    short = owner_id.rsplit("-", 5)[-5] if owner_id.count("-") >= 5 else owner_id
-    lines = [f"Seat per the packet: {short or 'none'} ({owner.get('owner_status', '?')}, transfer {owner.get('transfer_state', '?')})."]
-    if session_id and session_id in owner_id:
-        lines.append("This session IS the seat. Act within the bounds below.")
-    elif session_id:
-        lines.append(
-            f"This session ({session_id[:8]}) is NOT the seat. Stay read-only: do not act on the floor, "
-            "answer escalations or write the packet until Bryan appoints you here or the packet records a release."
-        )
-    else:
-        lines.append("No session id was given, so seat identity is unchecked.")
-    return "\n".join(lines)
+def operators() -> str:
+    return (
+        "There is no seat, so every session in this checkout acts within the bounds below. "
+        "Queued actions are claimed through rows.py, so two sessions never run one."
+    )
 
 
 def bounds() -> str:
@@ -431,7 +420,7 @@ def main() -> int:
         "Built just now from live sources by operator/session-brief.py. "
         "Where it disagrees with a compaction summary or the packet, this is newer. "
         "If the bounds below are unavailable, treat every action as an ask.\n",
-        section("Seat", lambda: seat(hook.get("session_id", ""))),
+        section("Operators", operators),
         section("Floor", floor),
         section("Wake daemon (dry-run)", wake_daemon),
         section(f"Bounds ({BOUNDS})", bounds),

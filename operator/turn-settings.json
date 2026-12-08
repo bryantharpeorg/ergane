@@ -1,0 +1,50 @@
+{
+  "permissions": {
+    "defaultMode": "dontAsk",
+    "allow": [
+      "Bash(python3 -I {tree}/operator/act.py press *)",
+      "Bash(python3 -I {tree}/operator/act.py answer *)",
+      "Bash(python3 -I {tree}/operator/act.py run-row *)",
+      "Bash(python3 -I {tree}/operator/act.py defer *)",
+      "Bash(python3 -I {tree}/operator/act.py status *)",
+      "Bash(python3 -I {tree}/operator/act.py pending *)",
+      "Bash(python3 -I {tree}/operator/act.py show *)",
+      "Bash(python3 -I {tree}/operator/rows.py ask *)",
+      "Bash(python3 -I {tree}/operator/rows.py work *)",
+      "Bash(python3 -I {tree}/operator/rows.py close-work *)",
+      "Read(/{ops}/away-log.md)",
+      "Read(/{ops}/operator/**)",
+      "Read(/{ops}/turns/**)",
+      "Read(/{checkout}/**)"
+    ],
+    "deny": [
+      "Write", "Edit", "NotebookEdit", "Agent", "Skill", "WebFetch", "WebSearch",
+      "EnterWorktree", "ExitWorktree",
+      "Bash(bash *)", "Bash(sh *)", "Bash(uv *)", "Bash(git *)", "Bash(gh *)",
+      "Bash(temporal *)", "Bash(systemctl *)", "Bash(systemd-run *)",
+      "Bash(python3 -I {tree}/operator/rows.py grant *)",
+      "Bash(python3 -I {tree}/operator/rows.py close-grant *)",
+      "Bash(python3 -I {tree}/operator/rows.py answer *)",
+      "Bash(python3 -I {tree}/operator/rows.py import-packet *)",
+      "Bash(python3 -I {tree}/operator/rows.py queue *)",
+      "Bash(python3 -I {tree}/operator/rows.py claim *)",
+      "Bash(python3 -I {tree}/operator/rows.py finish *)",
+      "Bash(python3 -I {tree}/operator/rows.py expire *)"
+    ]
+  },
+  "enableAllProjectMcpServers": false,
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I {tree}/operator/session-brief.py --checkout {checkout}",
+            "timeout": 45
+          }
+        ]
+      }
+    ]
+  }
+}
