@@ -643,22 +643,10 @@ stories:
     - tests/test_274_us3_a_landed_story_collects_its_evidence.py
     - specs/274-a-landed-story-collects-its-own-evidence/artifacts/us3-evidence.md
     no_write_reason: ""
-    shared_writes:
-    - path: factory/worker.py
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US4
-      disposition: concurrent
-      reason: US3 registers its activity after the packet activities and US4 beside landed_for_spec, seventy lines apart; both declare concurrent_with, and a collision is a clean sync under 069's free rebase.
-    - path: factory/cli/nouns/attestation.py
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US4
-      disposition: concurrent
-      reason: US3 adds the intake verb next to attach and US4 edits the rollup parser and _rollup_command in place; both declare concurrent_with.
-    - path: docs/attestation-packets.md
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US4
-      disposition: concurrent
-      reason: Each story adds its own section; both declare concurrent_with.
+    # Retired 2026-12-07 for the US3 delta re-dispatch: US4 landed 2026-12-07 as #964 (40e11d7a), so the
+    # three concurrent shared writes with US4 (factory/worker.py,
+    # factory/cli/nouns/attestation.py, docs/attestation-packets.md) can no longer collide.
+    shared_writes: []
     open_questions: []
   US4:
     tests:
@@ -722,21 +710,9 @@ stories:
     - tests/test_274_us4_a_landed_spec_gets_its_rollup.py
     - specs/274-a-landed-story-collects-its-own-evidence/artifacts/us4-evidence.md
     no_write_reason: ""
-    shared_writes:
-    - path: factory/worker.py
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US3
-      disposition: concurrent
-      reason: US4 registers its activity beside landed_for_spec and US3 after the packet activities; both declare concurrent_with.
-    - path: factory/cli/nouns/attestation.py
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US3
-      disposition: concurrent
-      reason: US4 edits the rollup parser and _rollup_command in place and US3 adds the intake verb next to attach; both declare concurrent_with.
-    - path: docs/attestation-packets.md
-      other_spec: 274-a-landed-story-collects-its-own-evidence
-      other_story: US3
-      disposition: concurrent
-      reason: Each story adds its own section; both declare concurrent_with.
+    # Retired 2026-12-07 for the US3 delta re-dispatch: US4 itself landed 2026-12-07 as #964 (40e11d7a), so the
+    # three concurrent shared writes with US3 (factory/worker.py,
+    # factory/cli/nouns/attestation.py, docs/attestation-packets.md) can no longer collide.
+    shared_writes: []
     open_questions: []
 ```
