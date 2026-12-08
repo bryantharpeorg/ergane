@@ -27,6 +27,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -269,6 +270,132 @@ def packet_asks() -> str:
     return "\n".join(lines)
 
 
+def ago(seconds: float) -> str:
+    """A whole number of minutes, hours or days, rounded down."""
+    seconds = max(0, int(seconds))
+    if seconds < 3600:
+        return f"{seconds // 60} min"
+    if seconds < 48 * 3600:
+        return f"{seconds // 3600} h"
+    return f"{seconds // 86400} d"
+
+
+@contextmanager
+def rows_reader(db_path=None):
+    """Read the shared file without importing rows or creating any state."""
+    path = Path(db_path if db_path is not None else WAKE_DB)
+    if not path.is_file():
+        yield None
+        return
+    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)
+    try:
+        imported = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'asks'").fetchone()
+        yield conn if imported else None
+    finally:
+        conn.close()
+
+
+def rows_body(lines: list[str], heading: str, limit: int, leading=()) -> str:
+    """Drop the last rows to fit, rebuilding the shown count each time.
+
+    Changed grants lead the count and active grants. If changes alone fill
+    the section, keep their newest lines and the count, with zero active shown.
+    """
+    leading = list(leading)
+    while True:
+        body = "\n".join([*leading, heading.format(shown=len(lines)), *lines])
+        if len(body) <= limit:
+            return body
+        if lines:
+            lines.pop()
+        else:
+            leading.pop()
+
+
+def asks_section(db_path=None, now=None) -> str:
+    now = now or datetime.now(timezone.utc)
+    with rows_reader(db_path) as conn:
+        if conn is None:
+            return "Rows not imported yet; showing the packet.\n" + packet_asks()
+        rows = conn.execute(
+            "SELECT ask_id, asked_at, question FROM asks WHERE state = 'open' ORDER BY asked_at, ask_id"
+        ).fetchall()
+    lines = []
+    for ask_id, asked_at, question in rows:
+        age = ago((now - datetime.fromisoformat(asked_at)).total_seconds())
+        lines.append(" ".join(f"- {ask_id} ({age} old): {question}".split())[:120])
+    return rows_body(lines, f"{len(rows)} open, {{shown}} shown, oldest first.", 1500)
+
+
+def grants_section(db_path=None, now=None) -> str:
+    now = now or datetime.now(timezone.utc)
+    since = (now - timedelta(hours=24)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    until = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with rows_reader(db_path) as conn:
+        if conn is None:
+            return "no rows yet"
+        changes = conn.execute(
+            "SELECT grant_id, state, superseded_by, closed_at FROM grants "
+            "WHERE state IN ('superseded', 'revoked') AND closed_at >= ? AND closed_at <= ? "
+            "ORDER BY closed_at DESC, grant_id", (since, until)
+        ).fetchall()
+        rows = conn.execute(
+            "SELECT grant_id, action, scope FROM grants WHERE state = 'active' ORDER BY granted_at DESC, grant_id"
+        ).fetchall()
+    leading = []
+    for grant_id, state, successor, closed_at in changes:
+        change = f"superseded by {successor}" if state == "superseded" else "revoked"
+        age = ago((now - datetime.fromisoformat(closed_at)).total_seconds())
+        leading.append(f"- CHANGED {grant_id} {change} ({age} ago)")
+    lines = [" ".join(f"- {grant_id}: {action + ': ' if action != grant_id else ''}{scope}".split())[:140]
+             for grant_id, action, scope in rows]
+    return rows_body(lines, f"{len(rows)} active, {{shown}} shown, newest first.", 800, leading)
+
+
+def queue_section(db_path=None, now=None) -> str:
+    now = now or datetime.now(timezone.utc)
+    with rows_reader(db_path) as conn:
+        if conn is None:
+            return "no rows yet"
+        rows = conn.execute(
+            "SELECT q.queue_id, q.state, q.grant_id, q.expires_at, q.when_json, c.claimed_by, c.lease_until "
+            "FROM queue q LEFT JOIN claims c ON c.event_id = q.queue_id "
+            "WHERE q.state IN ('pending', 'claimed') ORDER BY q.expires_at, q.queue_id"
+        ).fetchall()
+    if not rows:
+        return "none pending"
+    lines = []
+    for queue_id, state, grant_id, expires_at, condition, holder, lease_until in rows:
+        expiry = datetime.fromisoformat(expires_at)
+        labels = f"- {queue_id} {state}"
+        if expiry < now:
+            labels += " PAST EXPIRY"
+        if state == "claimed":
+            labels += f" held by {holder} until {central(datetime.fromisoformat(lease_until))}"
+        labels += f" (grant {grant_id}) expires {central(expiry)}"
+        labels = " ".join(labels.split())
+        room = 170 - len(labels) - 6  # ' when ' precedes the condition
+        line = labels + (" when " + condition[:room] if room >= 20 else "")
+        lines.append(line[:170])
+    return rows_body(lines, f"{len(rows)} pending or claimed, {{shown}} shown, soonest expiry first.", 700)
+
+
+def work_section(db_path=None, now=None) -> str:
+    now = now or datetime.now(timezone.utc)
+    with rows_reader(db_path) as conn:
+        if conn is None:
+            return "no rows yet"
+        rows = conn.execute(
+            "SELECT work_id, touched_at, touched_by, what, next_step, location FROM work "
+            "WHERE state = 'open' ORDER BY touched_at DESC, work_id"
+        ).fetchall()
+    lines = []
+    for work_id, touched_at, by, what, next_step, where in rows:
+        age = ago((now - datetime.fromisoformat(touched_at)).total_seconds())
+        lines.append(" ".join(f"- {work_id} ({age} ago, {by}): {what}; next: {next_step} @ {where}".split())[:200])
+    return rows_body(lines, f"{len(rows)} open, {{shown}} shown, latest first.", 800)
+
+
 def away_log() -> str:
     entries = [line for line in AWAY_LOG.read_text().splitlines() if line.startswith("- 20")]
     return "\n".join(line[:240] for line in entries[-6:]) or "empty"
@@ -308,7 +435,10 @@ def main() -> int:
         section("Floor", floor),
         section("Wake daemon (dry-run)", wake_daemon),
         section(f"Bounds ({BOUNDS})", bounds),
-        section("Open asks (packet)", packet_asks),
+        section("Open asks", asks_section),
+        section("Grants", grants_section),
+        section("Queued actions", queue_section),
+        section("Work in progress", work_section),
         section("Peer drops from plate-solver, last 14 days", peer_drops),
         section("Open PRs", pull_requests),
         section("Findings", findings),

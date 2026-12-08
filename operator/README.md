@@ -8,12 +8,16 @@ and the standards file `ergane.yaml` names. Nothing here applies to it.
   else is an ask. Bryan owns the file, and changes to it land as PRs he approves.
   The copy on `ergane-buildout` is the one that binds.
 - `session-brief.py` builds a brief from live sources: the seat, the floor, the
-  bounds, open asks, peer drops, PRs, findings, specs and the away-log. It hands
+  bounds, open asks, grants, queued actions, work in progress, peer drops, PRs,
+  findings, specs and the away-log. It hands
   the brief to a Claude Code session when the session starts, resumes, clears or
   compacts. Every source it uses is a read. Its `Wake daemon (dry-run)` section
   is what the wake last recorded.
 - `wake.py` is the wake, and `wake-current.sh` is the launcher the timer runs.
   They are described under [The wake (dry-run)](#the-wake-dry-run).
+- `rows.py` records asks, grants, queued actions, work and claims in
+  `operator.db`, then appends one away-log line for each committed write.
+  See [Rows](#rows).
 
 ## What stays outside git
 
@@ -21,7 +25,38 @@ The operator packet, the away-log and the plate-solver seat's drops stay in
 `~/ergane-ops`, or in `$ERGANE_OPS_DIR` if that is set. They are state that
 changes every turn. The brief reads them and never writes them. The wake's
 database, `operator/operator.db` under the same directory, holds one row per
-wake and the events it saw. The brief opens it read-only.
+wake and the events it saw, alongside the asks, grants, queue, work and claims
+rows. The brief opens it read-only.
+
+## Rows
+
+`rows.py` is the only writer of the asks, grants, queue, work and claims rows in `operator.db`.
+These five tables share the wake's database under the ops directory. Every
+write commits its row changes and then appends one away-log line. The script
+records state; it never acts on the floor or evaluates a queued condition.
+
+Run the landed copy from the operator checkout, after the next fetch:
+
+```bash
+python3 -I -c "$(git show origin/ergane-buildout:operator/rows.py)" ask --id … --question … --by …
+```
+
+The verbs are `ask`, `answer`, `grant`, `close-grant`, `work`, `close-work`,
+`import-packet`, `queue`, `claim` and `finish`. Every verb requires `--by` to
+name who records it; `--db` and `--away-log` can name alternate paths. A grant
+can answer an ask or supersede active grants. A claim records a holder and
+lease; `finish` records that holder's outcome.
+
+Importing the packet is an Operator step, run once on Bryan's word.
+The `import-packet` verb copies its approvals, asks, pending decision and next
+transition into rows in one transaction, leaving the packet unchanged. A
+second import is refused when an id already exists.
+
+Once the rows exist, the brief no longer reads the packet's asks.
+It shows open asks, active and recently changed grants, pending or claimed
+queued actions, and open work, with counts showing how many fit. Until the
+`asks` table exists, its asks section falls back to the packet.
+The seat check still reads the packet's `ownership` until phase 2 removes it.
 
 ## Hooking it up
 
