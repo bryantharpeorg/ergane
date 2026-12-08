@@ -6,6 +6,12 @@ running epics with their nodes, the escalations and questions still waiting,
 and the landing branch's tip. The floor then has a record that does not depend
 on any operator session being open.
 
+What changed since the last good wake is then classified. A change is one
+event of class `milestone`, `needs_judgment` or `deadline`, each saying what an
+operator turn would do about it, or it is noise, counted on the wake row. Only
+Ergane's own epics give events: another repository's changes are counted as
+`skipped_other` and never recorded.
+
 It reads only, and acts on nothing: no signal, termination, reset, fetch, push,
 merge or answer. Nothing is done with what it records until phase 2. It writes
 nothing but its database: no away-log line, no packet, nothing under the
@@ -70,10 +76,15 @@ CREATE TABLE IF NOT EXISTS events (
 NODE_KEYS = ("state", "attempt", "landing_state", "pr_number")
 EPIC_KEYS = ("epic_state", "target_repo", "worker_revision")
 #: The workflow types whose store rows wait on the operator, by the table that holds the rows.
-PENDING = {"escalations": "EscalationWorkflow", "questions": "QuestionWorkflow"}
+WAITING = {"escalations": "EscalationWorkflow", "questions": "QuestionWorkflow"}
 #: A running waiting-workflow with no unresolved store row: kept, with nothing known but its id.
 UNJOINED = {"epic": None, "node": None, "expires_at": None}
 SHA = re.compile(r"[0-9a-f]{40,64}")
+#: An event's class, and the turn it asks an operator for.
+WOULD = {"deadline": "start a deadline turn", "needs_judgment": "start an ordinary turn",
+         "milestone": "re-evaluate queued actions"}
+NEAR_EXPIRY_S = 3600
+EXECUTION_STATUS = "WORKFLOW_EXECUTION_STATUS_"
 
 
 class SourceUnavailable(Exception):
@@ -208,7 +219,7 @@ class CliSources:
         try:
             conn = sqlite3.connect(f"file:{self.store_path}?mode=ro", uri=True)
             try:
-                for table in PENDING:
+                for table in WAITING:
                     pending[table] = [
                         dict(zip(("id", "epic_id", "node_id", "expires_at"), row))
                         for row in conn.execute(
@@ -255,7 +266,7 @@ def take_snapshot(sources) -> dict:
             "nodes": {node_id: {key: node.get(key) for key in NODE_KEYS} for node_id, node in nodes.items()},
         }
     pending = sources.store_pending()
-    for table, workflow_type in PENDING.items():
+    for table, workflow_type in WAITING.items():
         rows = {row["id"]: row for row in pending[table]}
         for item in running:
             if item["type"] != workflow_type:
@@ -279,28 +290,265 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+class Classified:
+    """What one classification came to: its events, and the changes that were not one."""
+
+    def __init__(self, events: list[dict], noise: int = 0, skipped_other: int = 0):
+        self.events, self.noise, self.skipped_other = events, noise, skipped_other
+
+
+def stamp(now: datetime) -> str:
+    """A moment as the wake records it: UTC, ISO 8601, ending in Z."""
+    return now.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def normalize_remote(url) -> str:
+    """A remote's address as `host/owner/repo`, the same for every way of naming one repository."""
+    text = str(url or "").strip().rstrip("/")
+    if text.endswith(".git"):
+        text = text[:-4]
+    text = re.sub(r"^ssh://", "", text)
+    text = re.sub(r"^git@([^:/]+)[:/]", r"\1/", text)  # git@host:owner/repo, the scp-like form
+    return text.removeprefix("https://").lower()
+
+
+def event(class_: str, kind: str, subject: str, target: str, **detail) -> dict:
+    """One change worth a row, with what an operator turn would do about it."""
+    return {"class": class_, "kind": kind, "subject": subject, "target": target, "detail": detail,
+            "would": WOULD[class_]}
+
+
+def event_id(kind: str, subject: str) -> str:
+    return hashlib.sha256(f"{kind}\n{subject}".encode()).hexdigest()
+
+
+def _state(node_change) -> str | None:
+    return node_change["state"] if isinstance(node_change, dict) else None
+
+
+def _node_events(workflow_id: str, run: str, before: dict, after: dict, target: str) -> tuple[list[dict], int]:
+    """Each node's change between two floors: its events, and a count of what else changed."""
+    events, noise = [], 0
+    for node_id in sorted(set(before) | set(after)):
+        was, now = before.get(node_id), after.get(node_id)
+        was_state, to = _state(was), _state(now)
+        if was == now:
+            continue
+        if to == "MERGED" and was_state != "MERGED":
+            kind, class_ = "node_merged", "milestone"
+        elif to in ("KILLED", "FAILED") and was_state != to:
+            kind, class_ = "node_killed" if to == "KILLED" else "node_failed", "needs_judgment"
+        else:
+            noise += 1
+            continue
+        events.append(event(class_, kind, f"{workflow_id}/{run}/{node_id}", target,
+                           node=node_id, epic=workflow_id, **{"from": was_state, "to": to}))
+    return events, noise
+
+
+def _ended_event(workflow_id: str, run: str, final, execution_status, target: str) -> dict:
+    """The one event an epic's end gives: the rules are tried in order, and the first that matches decides."""
+    detail = {"epic": workflow_id, "run": run}
+    if (not isinstance(final, dict) or not isinstance(final.get("epic_state"), str)
+            or not isinstance(final.get("nodes"), dict) or not execution_status):
+        return event("needs_judgment", "epic_ended_unreadable", f"{workflow_id}/{run}", target, **detail)
+    ended_by = str(execution_status).removeprefix(EXECUTION_STATUS).lower()
+    detail |= {"execution_status": ended_by, "epic_state": final["epic_state"]}
+    if final["epic_state"] == "KILLED":
+        kind, class_ = "epic_killed", "needs_judgment"
+    elif ended_by == "completed" and final["epic_state"] == "COMPLETED":
+        kind, class_ = "epic_completed", "milestone"
+    else:
+        kind, class_ = f"epic_ended_{ended_by}", "needs_judgment"
+    return event(class_, kind, f"{workflow_id}/{run}", target, **detail)
+
+
+def _seconds_left(expires_at, now: datetime) -> float | None:
+    try:
+        moment = datetime.fromisoformat(expires_at)
+    except (TypeError, ValueError):
+        return None  # not waiting towards an expiry the wake can read
+    if moment.tzinfo is None:  # the store's times are UTC when they name no zone
+        moment = moment.replace(tzinfo=timezone.utc)
+    return (moment - now).total_seconds()
+
+
+def classify(base, current, ended, targets, now: datetime) -> Classified:
+    """The events between `base` and `current`, and the changes that were not one. Pure.
+
+    `base` is the last `ok` wake's snapshot, or None on the first. `ended` holds,
+    for each `(workflow id, run id)` in `base` but not in `current`, its
+    `execution_status` and its final `epic_status`, or None when that could not
+    be read. `targets` gives each epic's target: `ergane`, `other` or `unknown`.
+    """
+    events, noise, skipped = [], 0, 0
+
+    def keep(target: str, found: list[dict], loud: int = 0) -> None:
+        """Record an epic's events, or count them all when the epic is another repository's."""
+        nonlocal noise, skipped
+        if target == "other":
+            skipped += len(found) + loud
+        else:
+            events.extend(found)
+            noise += loud
+
+    def target_of(epic) -> str:
+        return targets.get(epic) or "unknown" if epic else "unknown"  # an epic that is not running
+
+    now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    for table, class_, kind in (("escalations", "deadline", "escalation_pending"),
+                                ("questions", "needs_judgment", "question_new")):
+        for item_id, waiting in sorted(current.get(table, {}).items()):
+            target, found = target_of(waiting.get("epic")), []
+            if item_id not in (base or {}).get(table, {}):
+                found.append(event(class_, kind, item_id, target,
+                                  **{key: waiting.get(key) for key in ("epic", "node", "expires_at")}))
+            if table == "questions":
+                left = _seconds_left(waiting.get("expires_at"), now)
+                if left is not None and 0 < left <= NEAR_EXPIRY_S:
+                    found.append(event("deadline", "question_near_expiry", item_id, target,
+                                      epic=waiting.get("epic"), node=waiting.get("node"),
+                                      expires_at=waiting.get("expires_at")))
+            keep(target, found)
+    if not base:
+        return Classified(events, noise, skipped)  # the first wake: only what waits on the operator
+
+    def fields(epic: dict) -> dict:
+        return {key: value for key, value in epic.items() if key != "nodes"}
+
+    questions_pending = {question.get("epic") for question in current.get("questions", {}).values()}
+    # Runs that ended come before runs that started: the old run ends, then its replacement begins.
+    for workflow_id, before in base["epics"].items():
+        run = before["run_id"]
+        if current["epics"].get(workflow_id, {}).get("run_id") == run:
+            continue  # still running
+        target = targets.get(workflow_id, "unknown")
+        # A run the sources said nothing about has ended unreadably.
+        ending = ended.get((workflow_id, run), {"execution_status": None, "final": None})
+        final = ending.get("final")
+        found = [_ended_event(workflow_id, run, final, ending.get("execution_status"), target)]
+        # The nodes are compared with the final answer, so one that died just before the end still counts.
+        loud = 0
+        if isinstance(final, dict) and isinstance(final.get("nodes"), dict):
+            died, loud = _node_events(workflow_id, run, before["nodes"], final["nodes"], target)
+            found += died
+        keep(target, found, loud)
+    for workflow_id, epic in current["epics"].items():
+        target = targets.get(workflow_id, "unknown")
+        before = base["epics"].get(workflow_id)
+        if before and before["run_id"] != epic["run_id"]:
+            before = None  # another run of the epic: nothing of the old run is compared with it
+        if before is None:
+            keep(target, [event("milestone", "epic_started", f"{workflow_id}/{epic['run_id']}", target,
+                                epic=workflow_id, run=epic["run_id"])])
+            continue
+        found, loud = _node_events(workflow_id, epic["run_id"], before["nodes"], epic["nodes"], target)
+        if epic.get("epic_state") == "PAUSED" and before.get("epic_state") != "PAUSED":
+            if workflow_id in questions_pending:
+                loud += 1  # the pending question is the event; the pause itself is noise
+            else:  # keyed by the wake, so a second pause of the same run is a new event
+                found.append(event("needs_judgment", "epic_paused",
+                                    f"{workflow_id}/{epic['run_id']}/{stamp(now)}", target,
+                                    epic=workflow_id, run=epic["run_id"],
+                                    **{"from": before.get("epic_state"), "to": "PAUSED"}))
+        elif fields(before) != fields(epic):
+            loud += 1
+        keep(target, found, loud)
+    if base["landing_tip"] != current["landing_tip"]:
+        old, new = base["landing_tip"], current["landing_tip"]
+        events.append(event("milestone", "landing_tip_moved", f"{old}..{new}", "ergane",
+                            **{"from": old, "to": new}))
+    return Classified(events, noise, skipped)
+
+
+def ended_runs(sources, base, current) -> dict[tuple[str, str], dict]:
+    """Each run in `base` that is no longer running, with how it ended.
+
+    A read that fails leaves the final status None, so the epic ends unreadable.
+    It never fails the wake. The run id is passed, because a re-dispatch reuses
+    the workflow id.
+    """
+    ended = {}
+    for workflow_id, before in (base or {}).get("epics", {}).items():
+        run = before["run_id"]
+        if current["epics"].get(workflow_id, {}).get("run_id") == run:
+            continue
+        status, final = None, None
+        try:
+            status = sources.describe(workflow_id, run_id=run).get("status")
+            if status:
+                final = sources.epic_status(workflow_id, run_id=run)
+        except SourceUnavailable:
+            final = None  # how it ended is unknown when its final status cannot be read
+        ended[(workflow_id, run)] = {"execution_status": status, "final": final}
+    return ended
+
+
+def resolve_targets(sources, base, current) -> dict[str, str]:
+    """Each epic's target: `ergane`, `other` or `unknown`.
+
+    An epic is Ergane's when its `target_repo`'s origin is the operator
+    checkout's. An origin that cannot be read is `unknown`, never a failed
+    wake. Each repository is read once per wake.
+    """
+    try:
+        here = normalize_remote(sources.remote_url(sources.checkout))
+    except SourceUnavailable:
+        here = ""
+    targets, resolved = {}, {}
+    for snapshot in (base, current):
+        for workflow_id, epic in (snapshot or {}).get("epics", {}).items():
+            repo = epic.get("target_repo")
+            if repo not in resolved:
+                try:
+                    origin = normalize_remote(sources.remote_url(repo)) if repo else ""
+                except SourceUnavailable:
+                    origin = ""
+                resolved[repo] = "unknown" if not (origin and here) else "ergane" if origin == here else "other"
+            targets[workflow_id] = resolved[repo]
+    return targets
+
+
+
 def wake(sources, db_path, now: datetime) -> int:
     """Record one wake: a `wakes` row for the floor the sources report, or for why they could not.
 
-    Returns the new row's wake_id.
+    Returns the new row's wake_id. An `ok` wake also records what changed since
+    the last `ok` wake, as events and as the two counts, in the same transaction.
     """
     conn = open_db(db_path)
     try:
         conn.execute("BEGIN IMMEDIATE")
-        taken_at = now.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        taken_at = stamp(now)
+        found = Classified([])
         try:
-            text = canonical(take_snapshot(sources))
+            snapshot = take_snapshot(sources)
         except SourceUnavailable as error:
             # One line of at most 200 characters: the outcome is read as one line.
+            # An unavailable wake classifies nothing: its floor is unknown, not empty.
             message = error.message.strip().splitlines()[-1:] or [""]
             outcome, fingerprint, stored = f"unavailable: {error.source}: {message[0][:200]}", None, None
         else:
-            fingerprint = digest(text)
+            outcome, stored = "ok", canonical(snapshot)
+            fingerprint = digest(stored)
+            # The base is the last ok wake's stored floor, read before this wake's own row exists.
             last = conn.execute(
-                "SELECT digest FROM wakes WHERE outcome = 'ok' ORDER BY wake_id DESC LIMIT 1").fetchone()
-            outcome, stored = "ok", None if last and last[0] == fingerprint else text
-        row = conn.execute("INSERT INTO wakes (taken_at, outcome, digest, snapshot) VALUES (?, ?, ?, ?)",
-                           (taken_at, outcome, fingerprint, stored))
+                "SELECT digest, snapshot FROM wakes WHERE outcome = 'ok' AND snapshot IS NOT NULL "
+                "ORDER BY wake_id DESC LIMIT 1").fetchone()
+            base = json.loads(last[1]) if last else None
+            if last and last[0] == fingerprint:
+                stored = None
+            found = classify(base, snapshot, ended_runs(sources, base, snapshot),
+                            resolve_targets(sources, base, snapshot), now)
+        row = conn.execute(
+            "INSERT INTO wakes (taken_at, outcome, digest, snapshot, noise, skipped_other) VALUES (?, ?, ?, ?, ?, ?)",
+            (taken_at, outcome, fingerprint, stored, found.noise, found.skipped_other))
+        for one in found.events:
+            conn.execute(
+                "INSERT OR IGNORE INTO events (event_id, wake_id, class, kind, subject, target, detail, would) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (event_id(one["kind"], one["subject"]), row.lastrowid, one["class"], one["kind"], one["subject"],
+                 one["target"], json.dumps(one["detail"], sort_keys=True), one["would"]))
         conn.commit()
         return row.lastrowid
     except BaseException:
