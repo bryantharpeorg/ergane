@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed: []
 fixes:
 - attestation/landed-work-gets-no-ci-evidence-spec-rollup-or-usage-without-a-seat-writing-the-journal
