@@ -291,7 +291,9 @@ def wake(sources, db_path, now: datetime) -> int:
         try:
             text = canonical(take_snapshot(sources))
         except SourceUnavailable as error:
-            outcome, fingerprint, stored = f"unavailable: {error.source}: {error.message[:200]}", None, None
+            # One line of at most 200 characters: the outcome is read as one line.
+            message = error.message.strip().splitlines()[-1:] or [""]
+            outcome, fingerprint, stored = f"unavailable: {error.source}: {message[0][:200]}", None, None
         else:
             fingerprint = digest(text)
             last = conn.execute(

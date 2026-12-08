@@ -217,10 +217,25 @@ def test_a_failed_source_is_unavailable_and_never_a_comparison_base(rig, tmp_pat
         assert digest is None and snapshot is None
         assert rows(db, "SELECT count(*) FROM events")[0][0] == before
 
-    # The floor changed while sources were down, then came back as it was: compared with the last ok wake.
+    # The floor is as it was, and the failed wakes in between are never a base: no snapshot is stored.
     assert wake.wake(sources(wake, answers(), rig), db, TAKEN) == 5
     assert wakes(db)[-1][3:] == (base, None)
     assert [w[1] for w in wakes(db)] == [TAKEN_AT] * 5
+
+    # The outcome is one line, whatever the source said.
+    class Shouting:
+        def running(self):
+            raise wake.SourceUnavailable("workflow list", "\n" + "x" * 300 + "\nstill down\n")
+
+    wake.wake(Shouting(), db, TAKEN)
+    outcome = wakes(db)[-1][2]
+    assert outcome == "unavailable: workflow list: " + "still down" and "\n" not in outcome
+    class Rambling(Shouting):
+        def running(self):
+            raise wake.SourceUnavailable("epic_status", "y" * 400)
+
+    wake.wake(Rambling(), db, TAKEN)
+    assert len(wakes(db)[-1][2]) == len("unavailable: epic_status: ") + 200
 
 
 def test_a_workflow_with_no_store_row_is_kept_and_a_row_with_no_workflow_is_not(rig, tmp_path):
@@ -309,6 +324,7 @@ def test_the_database_defaults_under_the_ops_dir_and_db_overrides_it(rig, tmp_pa
     # main hands --db to the wake; the sources are fakes because main has no seam for them.
     seen = {}
     real = wake.CliSources
+
     def fake_sources(checkout):
         seen["checkout"] = checkout
         return real(checkout, runner=answers(), store_path=rig[2])
@@ -325,7 +341,7 @@ def test_the_database_defaults_under_the_ops_dir_and_db_overrides_it(rig, tmp_pa
 
 
 def test_every_command_is_a_read_and_nothing_else_is_written(rig):
-    wake, checkout, store, db = rig
+    wake, checkout, _, db = rig
     before = tree(checkout)
     recorder = answers()
     floor = sources(wake, recorder, rig)
@@ -388,13 +404,51 @@ def is_a_read(argv: list[str]) -> bool:
     return argv[:2] == ["git", "-C"] and argv[3:] == ["remote", "get-url", "origin"]
 
 
+def test_the_read_allowlist_refuses_everything_but_the_reads():
+    temporal = ["/where/temporal"]
+    tail = ["--namespace", "factory", "-o", "json"]
+    reads = [
+        temporal + ["workflow", "list", "--query", "ExecutionStatus='Running'", "--limit", "500"] + tail,
+        temporal + ["workflow", "query", "-w", "epic-1", "--type", "epic_status"] + tail,
+        temporal + ["workflow", "query", "-w", "epic-1", "--type", "epic_status", "--namespace", "factory",
+                    "--run-id", "run-1", "-o", "json"],
+        temporal + ["workflow", "describe", "-w", "epic-1", "--namespace", "factory", "--run-id", "run-1", "-o", "json"],
+        ["gh", "api", "repos/{owner}/{repo}/branches/ergane-buildout", "--jq", ".commit.sha"],
+        ["git", "-C", "/a/checkout", "remote", "get-url", "origin"],
+    ]
+    refused = [
+        # a flag riding along behind a read-only verb
+        temporal + ["workflow", "query", "-w", "epic-1", "--signal", "s", "--type", "epic_status"] + tail,
+        temporal + ["workflow", "query", "-w", "epic-1", "--type", "epic_status"] + tail + ["--yes"],
+        # another query, or a verb that writes
+        temporal + ["workflow", "query", "-w", "epic-1", "--type", "escalation_status"] + tail,
+        temporal + ["workflow", "signal", "-w", "epic-1"] + tail,
+        temporal + ["workflow", "terminate", "-w", "epic-1"] + tail,
+        temporal + ["workflow", "reset", "-w", "epic-1"] + tail,
+        temporal + ["workflow", "list"] + tail,  # without the running-only query
+        # gh with a method, a field, or another endpoint
+        ["gh", "api", "repos/{owner}/{repo}/branches/ergane-buildout", "-X", "POST"],
+        ["gh", "api", "repos/{owner}/{repo}/branches/ergane-buildout", "--method", "DELETE"],
+        ["gh", "api", "repos/{owner}/{repo}/branches/ergane-buildout", "-f", "state=closed"],
+        ["gh", "api", "repos/{owner}/{repo}/merge-queues", "--jq", ".queues"],
+        ["gh", "pr", "merge", "7"],
+        # git or ergane doing anything else
+        ["git", "-C", "/a/checkout", "fetch", "origin"],
+        ["git", "-C", "/a/checkout", "remote", "get-url", "upstream"],
+        ["ergane", "spec", "list"],
+        ["sh", "-c", "temporal workflow list"],
+    ]
+    assert all(is_a_read(argv) for argv in reads), [argv for argv in reads if not is_a_read(argv)]
+    assert not any(is_a_read(argv) for argv in refused), [argv for argv in refused if is_a_read(argv)]
+
+
 def test_the_default_runner_reads_in_the_checkout_through_the_env_script(rig, monkeypatch):
     wake, checkout, _, _ = rig
     fake = checkout / "temporal"
     fake.write_text('#!/bin/sh\necho "Error: query refused" >&2\nexit 1\n')
     fake.chmod(0o755)
     monkeypatch.setattr(wake, "TEMPORAL", fake)
-    floor = wake.CliSources(checkout)
+    floor = wake.CliSources(checkout, store_path=rig[2])  # never the host's own store
     script = (checkout / "scripts" / "ergane-env.sh").read_text()
     assert floor.runner(["cat", "scripts/ergane-env.sh"], env_script=False) == script
     assert floor.runner(["sh", "-c", 'echo "$ERGANE_TEST"'], env_script=True) == "1\n"
