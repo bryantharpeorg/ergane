@@ -61,7 +61,6 @@ from tests.test_interpreter import (
     make_node,
     merged_snapshot,
     passing,
-    wait_for,
     wait_for_status,
 )
 
@@ -390,6 +389,29 @@ def event_id_of(history: Any, name: str, nth: int = 0) -> int:
             and event.activity_task_scheduled_event_attributes.activity_type.name == name][nth]
 
 
+async def wait_for_the_wait(handle: Any, timeout: float = 30.0) -> None:
+    """Wait until the run starts a timer after its first admission has returned.
+
+    The stub notes an admission before its activity returns, so `world.trace`
+    can fill before the workflow has started the timer it then waits on, and a
+    kill sent in that gap lands before any wait (#961, 2026-12-07).
+    """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        history = await handle.fetch_history()
+        returned = [event.event_id for event in history.events
+                    if event.HasField("activity_task_completed_event_attributes")
+                    and event.activity_task_completed_event_attributes.scheduled_event_id
+                    == event_id_of(history, ADMIT)] if ADMIT in kinds(history) else []
+        if returned and any(event.HasField("timer_started_event_attributes")
+                            and event.event_id > returned[0] for event in history.events):
+            return
+        if loop.time() >= deadline:
+            raise AssertionError(f"timed out after {timeout}s waiting for the wait after the first admission")
+        await asyncio.sleep(0.05)
+
+
 def timers(history: Any, after: int, until: int) -> list[float]:
     return [event.timer_started_event_attributes.start_to_fire_timeout.ToTimedelta().total_seconds()
             for event in history.events
@@ -661,7 +683,7 @@ async def test_a_kill_ends_either_wait_and_no_attempt_is_charged(
     async with start_lease_epic(env, world, graph_of(agy_node()), f"us4-killed-{waiting_on}") as handle:
         # No clock skipping while the epic runs at its own pace, so the wait the
         # kill lands in is one that is really in flight.
-        await wait_for(lambda: bool(world.trace), what="the first admission")
+        await wait_for_the_wait(handle)
         await handle.signal("kill_epic")
         status = await asyncio.wait_for(handle.result(), timeout=30)
         history = await handle.fetch_history()

@@ -160,7 +160,12 @@ def _story(source: object, node: str) -> Any:
 
 
 def _tree(root: Path) -> dict[str, tuple[int, int]]:
-    return {str(p.relative_to(root)): (p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*") if p.is_file()}
+    # SQLite rewrites a WAL database's `-shm` index through mmap whenever a
+    # connection opens, and the kernel stamps its mtime only when that write
+    # faults on a page writeback has cleaned: a timing fact, not a write by the
+    # code under test (#965, 2026-12-07). The database and its WAL stay pinned.
+    return {str(p.relative_to(root)): (p.stat().st_mtime_ns, p.stat().st_size) for p in root.rglob("*")
+            if p.is_file() and not p.name.endswith("-shm")}
 
 
 # --- US4-S1: one execution per epic run --------------------------------------
