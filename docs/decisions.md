@@ -2757,3 +2757,33 @@ dont have to do handoffs". He approved this design that evening ("i approve of
 the design"), with no MCP server for now, and asked for it to be broken into
 specs. Phase 0 only records, so one night of its events can be compared with
 the away-log before anything is allowed to act.
+
+## D-095 · Operator turns run on the Claude subscription, capped and checked in code (decided)
+
+**Date**: 2026-12-08
+
+**Decision**: Phase 2 of D-094, spec 282, runs operator turns headless, under
+these limits:
+- **The account.** Turns run on the Claude subscription, never an API key.
+- **The usage ceiling.** Ordinary turns stop once the week's usage reads 50%
+  or more. Deadline turns, for escalations and questions that expire, are
+  exempt.
+- **The caps.** 6 ordinary turns an hour, 60 a day, 30 minutes a turn and 10
+  minutes a deadline turn.
+- **The model.** Opus 5.5 at `--effort xhigh`.
+- **Queued rows.** Running a granted queued row unattended needs a bound,
+  `run_granted_queued_row`, which Bryan lands in `operator/bounds.yaml`. The
+  daemon does no `git fetch`.
+- **Telegram.** Operator asks reaching Telegram is a spec of its own.
+
+The bounds are enforced in `operator/act.py`, which checks every press,
+answer and queued run before it acts, rather than left to the model. The tool
+allowlist in `operator/turn-settings.json` is proven by one real turn, a
+release check, not by a unit test, because no test runs `claude`.
+
+**Why**: D-094 left these limits open, and spec 282 could not be refined
+without them. Bryan agreed with the Operator's recommendations on 2026-12-08
+("yes agree with your recommendations. Opus 5.5 Extra as the model?"). The
+caps and the ceiling keep unattended turns from spending the subscription that
+the builders share. Deadline turns are exempt because an unanswered escalation
+expires after an hour, and expiry kills the node.
