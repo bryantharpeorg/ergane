@@ -13,9 +13,10 @@ import hashlib
 import json
 import os
 import re
+import socket
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -157,10 +158,47 @@ def utc(now: datetime) -> str:
     return now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def canonical_json(value: str, kind: str) -> str:
+    try:
+        parsed = json.loads(value)
+        # allow_nan=False also rejects non-JSON constants nested in a condition.
+        canonical = json.dumps(parsed, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"invalid JSON: {error}") from error
+    if kind == "when":
+        valid = isinstance(parsed, dict) and bool(parsed)
+        expected = "a nonempty JSON object"
+    elif kind == "env":
+        valid = isinstance(parsed, dict) and all(isinstance(item, str) for item in parsed.values())
+        expected = "a JSON object of strings"
+    else:
+        valid = (isinstance(parsed, list) and all(isinstance(item, str) for item in parsed)
+                 and (kind != "run" or bool(parsed)))
+        expected = "a nonempty JSON list of strings" if kind == "run" else "a JSON list of strings"
+    if not valid:
+        raise argparse.ArgumentTypeError(f"{kind} must be {expected}")
+    return canonical
+
+
+def expiry_time(value: str) -> str:
+    if not stored_time(value):
+        raise argparse.ArgumentTypeError("expires must be UTC YYYY-MM-DDTHH:MM:SSZ")
+    return value
+
+
+def positive_integer(value: str, maximum: int | None = None) -> int:
+    number = int(value)
+    if number < 1 or (maximum is not None and number > maximum):
+        limit = f"1 to {maximum}" if maximum is not None else "1 or more"
+        raise argparse.ArgumentTypeError(f"must be {limit}")
+    return number
+
+
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     verbs = result.add_subparsers(dest="verb", required=True)
-    for verb in ("ask", "answer", "grant", "close-grant", "work", "close-work", "import-packet"):
+    for verb in ("ask", "answer", "grant", "close-grant", "work", "close-work", "import-packet",
+                 "queue", "claim", "finish"):
         command = verbs.add_parser(verb)
         command.add_argument("--db", type=Path, default=DEFAULT_DB)
         command.add_argument("--away-log", type=Path, default=DEFAULT_AWAY_LOG)
@@ -183,6 +221,20 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--what", required=True)
             command.add_argument("--where", required=True)
             command.add_argument("--next", required=True)
+        elif verb == "queue":
+            command.add_argument("--grant", type=identifier, required=True)
+            command.add_argument("--when", type=lambda value: canonical_json(value, "when"), required=True)
+            command.add_argument("--run", type=lambda value: canonical_json(value, "run"), required=True)
+            command.add_argument("--requires", type=lambda value: canonical_json(value, "requires"), default="[]")
+            command.add_argument("--env", type=lambda value: canonical_json(value, "env"), default="{}")
+            command.add_argument("--mode", choices=("model", "direct"), default="model")
+            command.add_argument("--expires", type=expiry_time, required=True)
+        elif verb == "claim":
+            command.add_argument("--lease-min", type=lambda value: positive_integer(value, 240), default=30)
+            command.add_argument("--pid", type=positive_integer)
+        elif verb == "finish":
+            command.add_argument("--outcome", choices=("done", "failed"), required=True)
+            command.add_argument("--note", default="")
         else:
             states = {
                 "answer": ("granted", "declined", "withdrawn"),
@@ -252,7 +304,102 @@ def record_grant(conn, row_id, action, scope, source, ask_id, supersedes, stamp,
     return summary
 
 
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def record_claim(conn, args, stamp: str) -> str:
+    # open_rows(begin_write=True) already holds BEGIN IMMEDIATE before any read.
+    held = find(conn, "claims", "event_id", args.id)
+    host = socket.gethostname()
+    if held is not None:
+        if held["outcome"] is not None:
+            raise Refused(f"already finished: {held['outcome']}")
+        if held["lease_until"] > stamp:
+            raise Refused(f"held by {held['claimed_by']} until {held['lease_until']}")
+        if held["holder_host"] != host:
+            raise Refused(f"the lease lapsed, but the holder ran on {held['holder_host']}")
+        if held["holder_pid"] is not None and alive(held["holder_pid"]):
+            raise Refused(f"the lease lapsed, but holder pid {held['holder_pid']} is alive")
+
+    queued = find(conn, "queue", "queue_id", args.id)
+    if queued is not None:
+        if held is None and queued["state"] != "pending":
+            raise Refused(f"queued row is {queued['state']}")
+        if queued["expires_at"] <= stamp:
+            raise Refused(f"past its expiry {queued['expires_at']}")
+        grant = find(conn, "grants", "grant_id", queued["grant_id"])
+        state = grant["state"] if grant is not None else "missing"
+        if state != "active":
+            raise Refused(f"grant {queued['grant_id']} is {state}")
+    elif held is None:
+        events_exist = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'"
+        ).fetchone()
+        if not events_exist or find(conn, "events", "event_id", args.id) is None:
+            raise Refused("unknown id")
+
+    lease_until = utc(datetime.fromisoformat(stamp) + timedelta(minutes=args.lease_min))
+    if held is None:
+        conn.execute(
+            "INSERT INTO claims (event_id, claimed_by, claimed_at, lease_until, holder_host, holder_pid) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (args.id, args.by, stamp, lease_until, host, args.pid),
+        )
+        summary = f"claimed until {lease_until}"
+    else:
+        conn.execute(
+            "UPDATE claims SET claimed_by = ?, claimed_at = ?, lease_until = ?, holder_host = ?, "
+            "holder_pid = ? WHERE event_id = ?",
+            (args.by, stamp, lease_until, host, args.pid, args.id),
+        )
+        summary = f"reclaimed from {held['claimed_by']} until {lease_until}"
+    if queued is not None:
+        conn.execute(
+            "UPDATE queue SET state = 'claimed', updated_at = ? WHERE queue_id = ?", (stamp, args.id),
+        )
+    return summary
+
+
 def write_row(conn, args, stamp: str) -> str:
+    if args.verb == "claim":
+        return record_claim(conn, args, stamp)
+    if args.verb == "finish":
+        held = find(conn, "claims", "event_id", args.id)
+        if held is None:
+            raise Refused(f"unknown claim {args.id}")
+        if held["outcome"] is not None:
+            raise Refused(f"already finished: {held['outcome']}")
+        if held["claimed_by"] != args.by:
+            raise Refused(f"held by {held['claimed_by']}")
+        outcome = args.outcome + (f": {args.note}" if args.note else "")
+        conn.execute(
+            "UPDATE claims SET outcome = ?, finished_at = ? WHERE event_id = ?",
+            (outcome, stamp, args.id),
+        )
+        conn.execute(
+            "UPDATE queue SET state = ?, updated_at = ? WHERE queue_id = ?",
+            (args.outcome, stamp, args.id),
+        )
+        return outcome
+    if args.verb == "queue":
+        require_state(conn, "grants", "grant_id", args.grant, "active")
+        if args.expires <= stamp:
+            raise Refused(f"expiry {args.expires} must be after now")
+        new_id(conn, "queue", "queue_id", args.id)
+        conn.execute(
+            "INSERT INTO queue (queue_id, grant_id, when_json, requires, run, env, mode, expires_at, "
+            "state, created_at, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+            (args.id, args.grant, args.when, args.requires, args.run, args.env, args.mode,
+             args.expires, stamp, args.by, stamp),
+        )
+        return f"grant {args.grant}, when {args.when}, expires {args.expires}"
     if args.verb == "ask":
         new_id(conn, "asks", "ask_id", args.id)
         conn.execute(
