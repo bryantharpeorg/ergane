@@ -9,7 +9,8 @@ Every source is a read. Nothing here fetches, writes, dispatches or answers.
 A source that fails is reported as unavailable, never guessed.
 
 The bounds are read from the landing branch, so the checkout's current branch
-never changes what an operator session may do. The hook runs the landed copy of
+never changes what an operator session may do. The wake daemon's last wake is
+read from operator.db under the ops directory, the same way. The hook runs the landed copy of
 this script for the same reason (see operator/README.md); run that way there is
 no __file__, so --checkout names the operator checkout.
 
@@ -21,11 +22,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -34,13 +36,18 @@ CHECKOUT = Path(".")  # set in main() from --checkout or this file's repository
 OPS = Path(os.environ.get("ERGANE_OPS_DIR") or Path.home() / "ergane-ops")
 PACKET = OPS / "operator" / "operator-packet.json"
 AWAY_LOG = OPS / "away-log.md"
+# The wake (operator/wake.py) records the floor here; the brief reads it, and never writes it.
+WAKE_DB = OPS / "operator" / "operator.db"
+WAKE_STALE_AFTER = timedelta(minutes=10)
+WAKE_MAX_CHARS = 700
+WAKE_CLASSES = ("milestone", "deadline", "needs_judgment")
 PEER_DROPS = OPS / "plate-solver"
 TEMPORAL = Path.home() / ".temporalio" / "bin" / "temporal"
 LANDING_BRANCH = "ergane-buildout"
 LANDING_REF = f"origin/{LANDING_BRANCH}"
 BOUNDS = "operator/bounds.yaml"
 CENTRAL = ZoneInfo("America/Chicago")
-MAX_CHARS = 9000
+MAX_CHARS = 12000
 
 
 def run(argv: list[str], timeout: float = 20, env_script: bool = False) -> str:
@@ -131,6 +138,58 @@ def floor() -> str:
     dirty = [l for l in run(["git", "status", "--porcelain"], timeout=10).splitlines() if l.strip()]
     lines.append(f"- Operator checkout: {branch} at {head}, {len(dirty)} uncommitted path(s)")
     return "\n".join(lines)
+
+
+def wake_daemon(db_path=None, now=None) -> str:
+    """What the wake last recorded, from operator.db opened read-only.
+
+    A wake the timer missed is the first thing said. The body is at most
+    WAKE_MAX_CHARS characters: its last lines are dropped to keep that.
+    """
+    path = Path(db_path or WAKE_DB)
+    now = now or datetime.now(timezone.utc)
+    if not path.is_file():
+        return (f"Not installed: no {path}. "
+                "Nothing watches the floor while no operator session is open.")
+    conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        last = conn.execute("SELECT taken_at, outcome FROM wakes ORDER BY wake_id DESC LIMIT 1").fetchone()
+        if last is None:
+            return f"No wake recorded in {path} yet. Nothing watches the floor until the timer has run once."
+        lines = wake_lines(conn, *last, now)
+    finally:
+        conn.close()
+    body = ""
+    for line in lines:
+        longer = f"{body}\n{line}" if body else line
+        if len(longer) > WAKE_MAX_CHARS:
+            break
+        body = longer
+    return body
+
+
+def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
+    """The wake's lines, the first ones the ones a long section keeps."""
+    taken = datetime.fromisoformat(taken_at)
+    if taken.tzinfo is None:
+        taken = taken.replace(tzinfo=timezone.utc)
+    age = now - taken
+    minutes = max(0, int(age.total_seconds() // 60))
+    lines = []
+    if age > WAKE_STALE_AFTER:
+        lines.append(f"STALE: no wake for {minutes} min; the timer may be stopped.")
+    # An outcome is one line; an unavailable one says which source failed.
+    lines.append(f"Last wake {central(taken)} ({minutes} min ago): {outcome.strip()[:200]}.")
+    # taken_at is UTC text that ends in Z, so 24 hours back compares as text.
+    since = (now - timedelta(hours=24)).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    counts = dict(conn.execute(
+        "SELECT e.class, count(*) FROM events e JOIN wakes w ON w.wake_id = e.wake_id "
+        "WHERE w.taken_at >= ? GROUP BY e.class", (since,)))
+    lines.append("Last 24 h: " + ", ".join(f"{name} {counts.get(name, 0)}" for name in WAKE_CLASSES) + ".")
+    lines += [f"- {cls} {kind} {subject[:48]}: would {would}" for cls, kind, subject, would in conn.execute(
+        "SELECT class, kind, subject, would FROM events WHERE class IN ('deadline', 'needs_judgment') "
+        "ORDER BY wake_id DESC, rowid DESC LIMIT 5")]
+    return lines
 
 
 def pull_requests() -> str:
@@ -247,6 +306,7 @@ def main() -> int:
         "If the bounds below are unavailable, treat every action as an ask.\n",
         section("Seat", lambda: seat(hook.get("session_id", ""))),
         section("Floor", floor),
+        section("Wake daemon (dry-run)", wake_daemon),
         section(f"Bounds ({BOUNDS})", bounds),
         section("Open asks (packet)", packet_asks),
         section("Peer drops from plate-solver, last 14 days", peer_drops),

@@ -1,0 +1,11 @@
+[Unit]
+Description=ergane operator wake, every two minutes
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=2min
+AccuracySec=15s
+Unit=ergane-operator-wake.service
+
+[Install]
+WantedBy=timers.target
