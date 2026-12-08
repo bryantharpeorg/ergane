@@ -375,9 +375,10 @@ def test_readme_describes_rows_the_operator_import_and_the_remaining_seat_check(
         "`rows.py` is the only writer of the asks, grants, queue, work and claims rows in `operator.db`.",
         "Importing the packet is an Operator step, run once on Bryan's word.",
         "Once the rows exist, the brief no longer reads the packet's asks.",
-        "The seat check still reads the packet's `ownership` until phase 2 removes it.",
+        "There is no seat: every operator session acts within the bounds.",
     ):
         assert sentence in rows
+    assert "The seat check still reads the packet's `ownership`" not in rows
     for verb in ("ask", "answer", "grant", "close-grant", "work", "close-work", "import-packet",
                  "queue", "claim", "finish"):
         assert f"`{verb}`" in rows

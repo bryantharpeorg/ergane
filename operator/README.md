@@ -1,13 +1,13 @@
 # Operator tooling
 
-These files are for the operator seat: a session working *on* the factory, not
+These files are for an operator session: a session working *on* the factory, not
 a node working inside it. A dispatched implementer node is bound by its prompt
 and the standards file `ergane.yaml` names. Nothing here applies to it.
 
 - `bounds.yaml` lists what an operator session may do without asking. Everything
   else is an ask. Bryan owns the file, and changes to it land as PRs he approves.
   The copy on `ergane-buildout` is the one that binds.
-- `session-brief.py` builds a brief from live sources: the seat, the floor, the
+- `session-brief.py` builds a brief from live sources: the operators, the floor, the
   bounds, open asks, grants, queued actions, work in progress, peer drops, PRs,
   findings, specs and the away-log. It hands
   the brief to a Claude Code session when the session starts, resumes, clears or
@@ -18,6 +18,12 @@ and the standards file `ergane.yaml` names. Nothing here applies to it.
 - `rows.py` records asks, grants, queued actions, work and claims in
   `operator.db`, then appends one away-log line for each committed write.
   See [Rows](#rows).
+- `act.py` is the only way a headless turn acts on the floor, checking the
+  bounds in code before each action.
+- `turn-settings.json` is the settings template for a turn's allowed commands
+  and narrow reads, with only the brief's `SessionStart` hook.
+- `turn.md` is the turn's prompt: handle one event through the allowed commands,
+  record asks for anything beyond the bounds, and stop.
 
 ## What stays outside git
 
@@ -56,7 +62,27 @@ Once the rows exist, the brief no longer reads the packet's asks.
 It shows open asks, active and recently changed grants, pending or claimed
 queued actions, and open work, with counts showing how many fit. Until the
 `asks` table exists, its asks section falls back to the packet.
-The seat check still reads the packet's `ownership` until phase 2 removes it.
+There is no seat: every operator session acts within the bounds. Turns started by the wake are headless, and act only through `act.py`.
+
+## Turns
+
+The seat check is gone. A turn handles one event under the rendered settings
+and `turn.md`, then stops. The wake's lanes are:
+
+- `deadline`: press a bounded escalation choice or answer a question near
+  expiry, before reasoning further.
+- `judgment`: handle events that need judgment within the bounds.
+- `queue`: run a due, granted queued row through `act.py run-row`.
+
+Installing the turn lanes and enabling a lane is an Operator step on Bryan's
+word. The `run_granted_queued_row` bound must land in `bounds.yaml` before the
+`queue` lane can run anything. Before any lane is enabled, the Operator runs
+the real-turn release check of the template's denials and brief hook.
+
+The installed launcher is a copy: a lane takes effect only once the landed
+`wake-current.sh` has been copied again and `ERGANE_OPERATOR_LANES` is set in
+the service to the comma-separated lanes to enable. With no lanes set, the
+wake remains a dry run.
 
 ## Hooking it up
 

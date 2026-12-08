@@ -199,9 +199,9 @@ def parser() -> argparse.ArgumentParser:
     verbs = result.add_subparsers(dest="verb", required=True)
     for verb in ("ask", "answer", "grant", "close-grant", "work", "close-work", "import-packet",
                  "queue", "claim", "finish"):
-        command = verbs.add_parser(verb)
-        command.add_argument("--db", type=Path, default=DEFAULT_DB)
-        command.add_argument("--away-log", type=Path, default=DEFAULT_AWAY_LOG)
+        command = verbs.add_parser(verb, allow_abbrev=False)
+        command.add_argument("--db", type=Path, default=None)
+        command.add_argument("--away-log", type=Path, default=None)
         command.add_argument("--by", required=True)
         if verb == "import-packet":
             command.add_argument("--packet", type=Path, default=DEFAULT_PACKET)
@@ -549,6 +549,11 @@ def main(argv: list[str], now: datetime | None = None) -> int:
             command.error("now must be timezone-aware")
     except SystemExit as error:
         return error.code
+    if "ERGANE_TURN_DIR" in os.environ and (args.db is not None or args.away_log is not None):
+        print("rows: refused: no path flags inside a turn", file=sys.stderr)
+        return 2
+    args.db = args.db if args.db is not None else DEFAULT_DB
+    args.away_log = args.away_log if args.away_log is not None else DEFAULT_AWAY_LOG
     conn = None
     try:
         conn = open_rows(args.db, begin_write=True)
