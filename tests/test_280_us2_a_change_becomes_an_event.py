@@ -159,7 +159,7 @@ def test_a_node_s_new_state_is_an_event_or_noise(rig, change, expected):
         return
     assert brief(found) == [(*expected, "epic-1-a/run-1/us1", "ergane")]
     assert found.events[0]["would"] == WOULD[expected[0]]
-    assert found.events[0]["detail"] == {"node": "us1", "from": "RUNNING", "to": change["state"]}
+    assert found.events[0]["detail"] == {"epic": "epic-1-a", "node": "us1", "from": "RUNNING", "to": change["state"]}
 
 
 def test_a_new_or_a_vanished_node_is_noise(rig):
@@ -207,7 +207,15 @@ def test_a_new_question_needs_judgment_and_near_its_expiry_is_a_deadline(rig):
         found = classify(before, after, {}, targets, expiry_at - timedelta(seconds=left))
         kinds = [("needs_judgment", "question_new"), ("deadline", "question_near_expiry")] if near else [
             ("needs_judgment", "question_new")]
-        assert [(e["class"], e["kind"]) for e in found.events] == kinds, minutes
+        assert [(e["class"], e["kind"]) for e in found.events] == kinds, left
+
+    # An expiry in another zone is read as that moment; one with no zone is the store's UTC.
+    for written, near in (("2026-12-08T03:02:03-06:00", False),  # 09:02:03Z, two hours after the wake
+                          ("2026-12-08T01:32:03+00:00", True), ("2026-12-08T01:32:03", True),
+                          (None, False), ("not a time", False)):
+        asked = snapshot(epics=epics, questions={"665100ce1f3e": waiting(expires_at=written)})
+        found = classify(before, asked, {}, targets, TAKEN)
+        assert [e["kind"] for e in found.events] == ["question_new"] + ["question_near_expiry"] * near, written
 
 
 def test_a_question_near_its_expiry_is_recorded_once(stage):
@@ -452,3 +460,14 @@ def test_an_unavailable_wake_classifies_nothing(stage):
 
     assert [e[1] for e in recorded(db)] == ["node_killed"]
     assert counters(db) == [("ok", 0, 0), ("ok", 0, 0), ("unavailable: workflow list: Error: connection refused", 0, 0)]
+
+
+def test_another_repository_s_question_near_its_expiry_is_counted_not_recorded(rig):
+    """US2-S7 with US2-S2: a deadline on another repository's epic is counted on the wake row, never recorded."""
+    expiry = (TAKEN + timedelta(minutes=30)).isoformat()
+    asked = {"665100ce1f3e": waiting("1-beta", expires_at=expiry)}
+    targets = {"epic-1-beta": "other"}
+
+    found = rig[0].classify(snapshot(), snapshot(questions=asked), {}, targets, TAKEN)
+
+    assert found.events == [] and (found.noise, found.skipped_other) == (0, 2)

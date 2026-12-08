@@ -289,6 +289,7 @@ def canonical(snapshot: dict) -> str:
 def digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
+
 class Classified:
     """What one classification came to: its events, and the changes that were not one."""
 
@@ -341,7 +342,7 @@ def _node_events(workflow_id: str, run: str, before: dict, after: dict, target: 
             noise += 1
             continue
         events.append(event(class_, kind, f"{workflow_id}/{run}/{node_id}", target,
-                           node=node_id, **{"from": was_state, "to": to}))
+                           node=node_id, epic=workflow_id, **{"from": was_state, "to": to}))
     return events, noise
 
 
@@ -367,7 +368,9 @@ def _seconds_left(expires_at, now: datetime) -> float | None:
         moment = datetime.fromisoformat(expires_at)
     except (TypeError, ValueError):
         return None  # not waiting towards an expiry the wake can read
-    return (moment.replace(tzinfo=timezone.utc) - now).total_seconds()
+    if moment.tzinfo is None:  # the store's times are UTC when they name no zone
+        moment = moment.replace(tzinfo=timezone.utc)
+    return (moment - now).total_seconds()
 
 
 def classify(base, current, ended, targets, now: datetime) -> Classified:
