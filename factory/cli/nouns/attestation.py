@@ -1,4 +1,4 @@
-"""Local attestation packet reads, exports, and offline verification."""
+"""Attestation packet reads, landed CI intake, and offline verification."""
 
 from __future__ import annotations
 
@@ -32,16 +32,20 @@ from factory.attestation.archive import (
 )
 from factory.supervision.readiness_receipt import render_receipt_text
 from factory.attestation.attachments import attach_attachment
+from factory.attestation.intake import IntakeUnfinished, collect_landed_evidence
 from factory.cli.errors import EXIT_OK, OperatorError
 from factory.cli.nouns import Noun
-from factory.verify.factory_yaml import parse_factory_config
+from factory.mergequeue.forge import ForgeError, resolve_forge_for_repo
+from factory.verify.factory_yaml import load_factory_config_with_name, load_packet_policy, parse_factory_config
+from factory.workgraph.landed import landed_facts
+from factory.workgraph.worktree import WorktreeError, landing_branch
 
 
 def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
     parser = subparsers.add_parser(
         "attestation",
         help="inspect and verify local audit packets",
-        description="Read retained evidence without starting a factory or opening the network.",
+        description="Read retained packets or collect landed CI evidence through the target's forge.",
     )
     verbs = parser.add_subparsers(dest="verb", required=True)
 
@@ -70,6 +74,14 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     attach.add_argument("--landed-revision")
     attach.add_argument("--file", type=Path, required=True)
     attach.set_defaults(run=_attach_command)
+
+    intake = verbs.add_parser("intake", help="collect retained CI evidence for landed stories")
+    intake.add_argument("spec_dir", type=Path)
+    intake.add_argument("--root", type=Path, required=True)
+    intake.add_argument("--target-repo", type=Path, required=True)
+    intake.add_argument("--target")
+    intake.add_argument("--story", action="append", default=[])
+    intake.set_defaults(run=_intake_command)
 
     export = verbs.add_parser("export", help="export one subject as a ZIP packet")
     export.add_argument("--root", type=Path, required=True)
@@ -154,6 +166,40 @@ def _attach_command(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as error:
         raise OperatorError(str(error)) from error
     print(json.dumps(record.__dict__, indent=2, sort_keys=True))
+    return EXIT_OK
+
+
+def _intake_command(args: argparse.Namespace) -> int:
+    target_repo = Path(args.target_repo).resolve()
+    target = args.target or str(target_repo)
+    spec = Path(args.spec_dir).name
+    try:
+        policy = load_packet_policy(target_repo)
+        if not policy.enabled or not policy.intake:
+            raise OperatorError("packet intake requires packets enabled and intake rules declared")
+        config, _ = load_factory_config_with_name(target_repo)
+        facts = landed_facts(target_repo, spec, default_branch=landing_branch(target_repo), fetch=False)
+        forge = resolve_forge_for_repo(repo_path=str(target_repo))
+    except (OSError, ValueError, ForgeError, WorktreeError) as error:
+        raise OperatorError(str(error)) from error
+    selected = {story.lower() for story in args.story}
+    refused = False
+    for fact in sorted(facts.values(), key=lambda fact: int(fact.story_key[2:])):
+        node = fact.story_key.lower()
+        if selected and node not in selected:
+            continue
+        try:
+            result = collect_landed_evidence(
+                args.root, policy, forge, target=target, epic_id=spec, node_id=node,
+                landed_revision=fact.commit, packet_id=f"{spec}:{node}:evidence:cli", forge_name=config.forge,
+            )
+            refused = refused or result.status == "refused"
+            print(f"{fact.story_key}: {result.status} {result.revision or result.reason}")
+        except (IntakeUnfinished, OSError, ValueError, ForgeError, PacketError) as error:
+            refused = True
+            print(f"{fact.story_key}: refused {error}")
+    if refused:
+        raise OperatorError("packet intake refused one or more stories")
     return EXIT_OK
 
 

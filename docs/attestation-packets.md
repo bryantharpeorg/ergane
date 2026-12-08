@@ -2,9 +2,10 @@
 
 An attestation packet is a private, immutable ZIP archive containing a
 machine-readable `manifest.json`, a readable `report.md`, a digest of the
-manifest, and exact retained report bytes under `attachments/`. The local CLI
-never fetches a URL, runs report content, starts an inbound listener, or
-uploads anywhere. Publication to your existing private CI artifact store is a
+manifest, and exact retained report bytes under `attachments/`. Intake reads
+CI runs, jobs and selected artifact files through the target's forge. The CLI
+does not run report content, start an inbound listener, or upload anywhere.
+Publication to your existing private CI artifact store is a
 separate CI step that you configure.
 
 ## Local setup
@@ -71,6 +72,63 @@ Use `merge_group` with `--attempted-revision` for native merge-group testing,
 `landed` or `post_landing` with `--landed-revision` for later evidence, and the
 category `uat`, `security`, `code_quality`, `sbom`, or `coverage` as
 appropriate. Producers and submitters are claims, not authenticated identity.
+
+## Intake after landing
+
+Targets opt in with an ordered list of artifact and member patterns:
+
+```yaml
+packet:
+  enabled: true
+  categories: [integration, code_quality, sbom]
+  intake:
+    - {artifact: attestation-rustfmt, files: "*.json", category: code_quality}
+    - {artifact: "attestation-*", files: "*.json", category: integration}
+    - {artifact: sbom, files: "*.cdx.json", category: sbom}
+```
+
+Each rule has exactly `artifact`, `files` and `category`, all non-blank strings.
+Artifact names use case-sensitive shell globs; member paths use POSIX path
+patterns. The first matching artifact rule wins. Categories must be supported
+and, when `categories` is non-empty, selected there. Unmatched artifacts are
+never downloaded. Links, paths outside the download folder and files larger
+than `max_attachment_bytes` are skipped and reported.
+
+At epic end, after every landing is terminal and before the epic packet is
+exported, intake runs once for each merged story in graph order. It waits
+about thirty minutes for unfinished CI runs. A missing side, failed run or
+expired matched artifact refuses intake without attaching evidence. Failures
+leave the story and epic outcomes unchanged. Targets with packets off or no
+intake rules keep their existing completion path.
+
+Run verdict documents are `integration` evidence when that category is selected.
+Proposal evidence is labeled `branch`, using a tested merge revision from JSON
+when present, otherwise `proposal-<number>-merge@<head>`; landing evidence is
+`merge_group` at the landed revision. The subject uses its latest launch's spec
+revision. Intake re-exports without strict completeness and records a successor
+of the native story packet under the epic run's identity. Repeated deliveries
+are no-ops and unchanged evidence returns the same packet revision.
+
+Back-fill earlier landings with the Operator's forge credentials:
+
+```bash
+ergane attestation intake specs/069-x \
+  --root /secure/evidence \
+  --target-repo /srv/factory/targets/library
+```
+
+`--story US1` is repeatable. `--target` supplies the recorded journal target
+when it differs from the resolved clone path. Intake reads the declared landing
+branch without fetching git refs, prints one line per selected landed story,
+and fails if any story is refused. Its CI reads and downloads use the forge.
+
+Back-fill is bounded by the forge's run and artifact retention windows: on
+GitHub, run logs and artifacts default to 90 days, with repository settings
+allowing 1–90 days for public repositories and 1–400 days for private ones,
+subject to organization policy. Per-artifact retention can be shorter; deleted
+runs or expired artifacts cannot be recovered by this command. Run back-fill
+while both sides' evidence still exists. Local `retention: preserve` or
+`days:<n>` records attachment retention intent; it does not extend CI storage.
 
 ## Export and publish
 

@@ -342,8 +342,6 @@ class PacketPolicy:
 
 def validate_packet_policy(policy: PacketPolicy | dict[str, object]) -> PacketPolicy:
     if isinstance(policy, dict): policy = PacketPolicy(**policy)
-    from collections.abc import Mapping
-
     rules = policy.intake
     if not isinstance(rules, list) and not (
         isinstance(rules, tuple) and all(isinstance(rule, IntakeRule) for rule in rules)
