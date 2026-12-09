@@ -267,7 +267,7 @@ fi
 uv run python -m factory.cli.skills validate-release --dist "$BUILD_DIR/dist"
 echo "SOURCE-DIST-VALIDATION: passed for $SDIST"
 
-# Publish gate: only proceed if both tag and credential are present.
+# Publish gate: require a tag, a credential and PUBLISH_TO_PYPI=true.
 if [ -z "${GITHUB_REF_TAG:-}" ]; then
     echo "STOP: no version tag present; publishing skipped"
     exit 0
@@ -275,6 +275,11 @@ fi
 
 if [ -z "${PYPI_TOKEN:-}" ]; then
     echo "STOP: no PyPI credential present; publishing skipped"
+    exit 0
+fi
+
+if [ "${PUBLISH_TO_PYPI:-}" != "true" ]; then
+    echo "STOP: PUBLISH_TO_PYPI is not true; PyPI publishing is switched off"
     exit 0
 fi
 

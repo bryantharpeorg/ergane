@@ -128,3 +128,242 @@ E       assert False
 E        +  where False = any(<generator object test_a_matching_tag_with_a_credential_stops_while_pypi_is_switched_off.<locals>.<genexpr> at 0x7d29110b1700>)
 tests/test_release_path.py:788: AssertionError
 ```
+
+## Lock refresh
+
+```text
+$ uv lock
+Resolved 21 packages in 165ms
+Updated ergane-cli v0.8.0 -> v0.9.0
+$ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 -- uv.lock
+diff --git a/uv.lock b/uv.lock
+index eba18b6..c753c1f 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -39,7 +39,7 @@ wheels = [
+
+ [[package]]
+ name = "ergane-cli"
+-version = "0.8.0"
++version = "0.9.0"
+ source = { editable = "." }
+ dependencies = [
+     { name = "httpx" },
+```
+
+## Development runner correction
+
+An initial implementation run set `PYTEST_ADDOPTS=--basetemp=...` to retain
+the identity artifacts. That option reached nested pytest sessions and
+caused their configuration to refuse. No source changed for the rerun.
+The failed run is retained in ignored `.cache/us1-temp-setting.log`.
+
+```text
+E         python -m pytest: error: argument --basetemp: basetemp must not be empty, the current working directory or any parent directory of it
+======================== 37 failed, 67 passed in 28.96s ========================
+```
+
+## Passing development run
+
+`TMPDIR` pointed at the ignored worktree directory `.cache/us1-final-tmp`
+to retain this run's artifacts; no pytest options were injected.
+
+```text
+$ TMPDIR="$PWD/.cache/us1-final-tmp" uv run pytest -q tests/test_release_identity.py tests/test_release_notes.py tests/test_release_path.py tests/test_087_us3_skills_status.py tests/test_219_test_lanes.py
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.1.1, pluggy-1.6.0 -- /home/tharpeboxadmin/code/ergane/.factory/worktrees/283-the-0-9-0-release-reaches-pypi-only-when-asked/us1/.venv/bin/python
+cachedir: .pytest_cache
+rootdir: /home/tharpeboxadmin/code/ergane/.factory/worktrees/283-the-0-9-0-release-reaches-pypi-only-when-asked/us1
+configfile: pyproject.toml
+plugins: anyio-4.14.2, asyncio-1.4.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collecting ... collected 104 items
+
+tests/test_release_identity.py::test_portable_artifacts_carry_one_release_identity_and_skills PASSED [  0%]
+tests/test_release_identity.py::test_wheel_builds_without_docker_context_exclusions PASSED [  1%]
+tests/test_release_identity.py::test_project_declares_the_release_exactly PASSED [  2%]
+tests/test_release_identity.py::test_current_version_surfaces_read_installed_metadata PASSED [  3%]
+tests/test_release_identity.py::test_retained_version_literals_are_named_semantic_fixtures PASSED [  4%]
+tests/test_release_identity.py::test_release_skill_inventory_ignores_generated_bytecode PASSED [  5%]
+tests/test_release_notes.py::test_release_note_index_lists_the_070_notes_before_060_history PASSED [  6%]
+tests/test_release_notes.py::test_release_notes_are_byte_identical_to_the_approved_artifact PASSED [  7%]
+tests/test_release_notes.py::test_notes_summarize_the_verified_delta_and_upgrade_path PASSED [  8%]
+tests/test_release_notes.py::test_release_metadata_points_at_the_note_index PASSED [  9%]
+tests/test_release_notes.py::test_changed_links_and_documented_commands_resolve PASSED [ 10%]
+tests/test_release_notes.py::test_support_boundary_is_explicit_and_deferral_is_named PASSED [ 11%]
+tests/test_release_notes.py::test_public_bytes_have_no_private_or_unsupported_release_claims PASSED [ 12%]
+tests/test_release_notes.py::test_current_onboarding_examples_and_commands_are_reconciled PASSED [ 13%]
+tests/test_release_path.py::test_wheel_metadata_carries_description_readme_license_and_urls PASSED [ 14%]
+tests/test_release_path.py::test_long_listing_with_present_member_reaches_the_no_publish_stop PASSED [ 15%]
+tests/test_release_path.py::test_long_listing_without_member_fails_with_named_missing_member PASSED [ 16%]
+tests/test_release_path.py::test_long_metadata_with_an_early_name_reaches_the_no_publish_stop PASSED [ 17%]
+tests/test_release_path.py::test_metadata_without_a_name_is_refused_by_name PASSED [ 18%]
+tests/test_release_path.py::test_an_unreadable_metadata_is_refused_with_its_status PASSED [ 19%]
+tests/test_release_path.py::test_neither_release_read_pipes_unzip_into_another_command PASSED [ 20%]
+tests/test_release_path.py::test_release_path_builds_validates_and_stops_without_pypi_credentials PASSED [ 21%]
+tests/test_release_path.py::test_mismatched_version_tag_is_refused_before_upload PASSED [ 22%]
+tests/test_release_path.py::test_release_graph_orders_tag_validation_build_validation_and_pypi PASSED [ 23%]
+tests/test_release_path.py::test_matching_tag_rehearsal_denies_external_children_and_does_not_publish PASSED [ 24%]
+tests/test_release_path.py::test_mismatching_tag_rehearsal_denies_external_children_and_does_not_build PASSED [ 25%]
+tests/test_release_path.py::test_non_tag_and_ordinary_ci_events_are_unreachable_before_publishing PASSED [ 25%]
+tests/test_release_path.py::test_no_workflow_can_publish_on_branch_pr_or_merge_group PASSED [ 26%]
+tests/test_release_path.py::test_github_release_job_is_post_package_and_uses_canonical_notes PASSED [ 27%]
+tests/test_release_path.py::test_release_graph_denylist_has_no_container_release_paths PASSED [ 28%]
+tests/test_release_path.py::test_publish_to_pypi_step_runs_only_when_the_repository_switch_is_on PASSED [ 29%]
+tests/test_release_path.py::test_a_matching_tag_with_a_credential_stops_while_pypi_is_switched_off PASSED [ 30%]
+tests/test_release_path.py::test_a_matching_tag_with_a_credential_publishes_once_pypi_is_switched_on PASSED [ 31%]
+tests/test_087_us3_skills_status.py::test_status_truth_table_reports_state_and_remedy[absent] PASSED [ 32%]
+tests/test_087_us3_skills_status.py::test_status_truth_table_reports_state_and_remedy[current-filesystem] PASSED [ 33%]
+tests/test_087_us3_skills_status.py::test_status_truth_table_reports_state_and_remedy[stale] PASSED [ 34%]
+tests/test_087_us3_skills_status.py::test_status_truth_table_reports_state_and_remedy[modified] PASSED [ 35%]
+tests/test_087_us3_skills_status.py::test_status_truth_table_reports_state_and_remedy[collided] PASSED [ 36%]
+tests/test_087_us3_skills_status.py::test_status_truth_table_reports_state_and_remedy[broken-alias] PASSED [ 37%]
+tests/test_087_us3_skills_status.py::test_status_truth_table_reports_state_and_remedy[unavailable-version] PASSED [ 38%]
+tests/test_087_us3_skills_status.py::test_status_truth_table_reports_state_and_remedy[unsupported-manifest] PASSED [ 39%]
+tests/test_087_us3_skills_status.py::test_checkout_without_package_metadata_or_manifest_is_explicitly_unavailable PASSED [ 40%]
+tests/test_087_us3_skills_status.py::test_newer_incompatible_manifest_is_explicitly_unsupported PASSED [ 41%]
+tests/test_087_us3_skills_status.py::test_status_command_is_read_only_without_client_or_network_execution PASSED [ 42%]
+tests/test_087_us3_skills_status.py::test_parent_symlink_reports_collided_without_following_escape PASSED [ 43%]
+tests/test_087_us3_skills_status.py::test_current_filesystem_presentation_does_not_claim_client_loading PASSED [ 44%]
+tests/test_219_test_lanes.py::test_policy_names_only_measured_post_us3_families PASSED [ 45%]
+tests/test_219_test_lanes.py::test_inventory_partitions_exact_nodes_and_execution_envelopes PASSED [ 46%]
+tests/test_219_test_lanes.py::test_old_gh_expectation_is_bound_to_the_existing_poller PASSED [ 47%]
+tests/test_219_test_lanes.py::test_demo_credential_skips_bind_only_to_the_existing_demo_node PASSED [ 48%]
+tests/test_219_test_lanes.py::test_demo_credential_skips_pass_outcome_validation_with_complete_phases[UPSTREAM_MODEL_API_KEY is not set; cannot run live integration] PASSED [ 49%]
+tests/test_219_test_lanes.py::test_demo_credential_skips_pass_outcome_validation_with_complete_phases[GH_TOKEN is not set; cannot run live integration] PASSED [ 50%]
+tests/test_219_test_lanes.py::test_demo_credential_policy_rejects_unexpected_or_incomplete_skips[unrelated-reason] PASSED [ 50%]
+tests/test_219_test_lanes.py::test_demo_credential_policy_rejects_unexpected_or_incomplete_skips[foreign-live-node] PASSED [ 51%]
+tests/test_219_test_lanes.py::test_demo_credential_policy_rejects_unexpected_or_incomplete_skips[incomplete-phases] PASSED [ 52%]
+tests/test_219_test_lanes.py::test_unclassified_tests_default_to_routine_and_blanket_markers_refuse PASSED [ 53%]
+tests/test_219_test_lanes.py::test_member_family_is_dynamic_and_every_cheap_219_control_is_routine PASSED [ 54%]
+tests/test_219_test_lanes.py::test_selector_binds_git_event_policy_and_fails_closed[factory/roadmap/models.py-True-False-False] PASSED [ 55%]
+tests/test_219_test_lanes.py::test_selector_binds_git_event_policy_and_fails_closed[container/Dockerfile-False-True-False] PASSED [ 56%]
+tests/test_219_test_lanes.py::test_selector_binds_git_event_policy_and_fails_closed[unclassified/new.file-True-True-True] PASSED [ 57%]
+tests/test_219_test_lanes.py::test_selector_uses_all_extended_when_identity_is_ambiguous[event] PASSED [ 58%]
+tests/test_219_test_lanes.py::test_selector_uses_all_extended_when_identity_is_ambiguous[dirty] PASSED [ 59%]
+tests/test_219_test_lanes.py::test_selector_uses_all_extended_when_identity_is_ambiguous[untracked] PASSED [ 60%]
+tests/test_219_test_lanes.py::test_selector_uses_all_extended_when_identity_is_ambiguous[missing-event] PASSED [ 61%]
+tests/test_219_test_lanes.py::test_selector_uses_all_extended_when_identity_is_ambiguous[malformed-event] PASSED [ 62%]
+tests/test_219_test_lanes.py::test_collection_cannot_change_the_candidate PASSED [ 63%]
+tests/test_219_test_lanes.py::test_a_skip_requires_its_current_declared_expectation[unexpected-live-reason] PASSED [ 64%]
+tests/test_219_test_lanes.py::test_a_skip_requires_its_current_declared_expectation[inactive-skip-condition] PASSED [ 65%]
+tests/test_219_test_lanes.py::test_real_pytest_recorder_writes_exact_phases_junit_and_terminal PASSED [ 66%]
+tests/test_219_test_lanes.py::test_complete_verifier_refuses_consistently_sealed_subsets[one-routine] PASSED [ 67%]
+tests/test_219_test_lanes.py::test_complete_verifier_refuses_consistently_sealed_subsets[all-families-minus-one-routine] PASSED [ 68%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[none] PASSED [ 69%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[missing] PASSED [ 70%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[duplicate] PASSED [ 71%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[foreign] PASSED [ 72%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[failed] PASSED [ 73%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[skip] PASSED [ 74%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[stale] PASSED [ 75%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[attempt] PASSED [ 75%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[dirty] PASSED [ 76%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[staged] PASSED [ 77%]
+tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[untracked] PASSED [ 78%]
+tests/test_219_test_lanes.py::test_expected_skip_still_requires_complete_phase_evidence[setup-setup] PASSED [ 79%]
+tests/test_219_test_lanes.py::test_expected_skip_still_requires_complete_phase_evidence[setup-call] PASSED [ 80%]
+tests/test_219_test_lanes.py::test_expected_skip_still_requires_complete_phase_evidence[teardown-setup] PASSED [ 81%]
+tests/test_219_test_lanes.py::test_expected_skip_still_requires_complete_phase_evidence[teardown-call] PASSED [ 82%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[missing-duration] PASSED [ 83%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[string-duration] PASSED [ 84%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[negative-duration] PASSED [ 85%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[boolean-duration] PASSED [ 86%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[nan-duration] PASSED [ 87%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[phase-object] PASSED [ 88%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[candidate-object] PASSED [ 89%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[inventory-node-object] PASSED [ 90%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[empty-run-id] PASSED [ 91%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[zero-run-attempt] PASSED [ 92%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[boolean-run-attempt] PASSED [ 93%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[boolean-exit] PASSED [ 94%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[boolean-terminal-exit] PASSED [ 95%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[policy-object] PASSED [ 96%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[missing-results] PASSED [ 97%]
+tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[malformed-results] PASSED [ 98%]
+tests/test_219_test_lanes.py::test_complete_regression_workflow_is_read_only_and_release_is_gated PASSED [ 99%]
+tests/test_219_test_lanes.py::test_us3_execution_sources_and_public_signatures_are_untouched PASSED [100%]
+================================== live tiers ==================================
+
+live_capacity   did not run — runs when a server answers at TEMPORAL_ADDRESS/TEMPORAL_NAMESPACE
+live_epic       did not run — runs when Tier 1 env is set
+live_merge      did not run — runs when FACTORY_SAMPLE_REPO is set and gh is authenticated
+live_onramp     did not run — runs when every prerequisite in docs/onramp-exercise.md is present
+live_proxy      did not run — runs when LITELLM_PROXY_URL and LITELLM_MASTER_KEY are set
+live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set
+============================= slowest 20 durations =============================
+12.34s setup    tests/test_219_test_lanes.py::test_inventory_partitions_exact_nodes_and_execution_envelopes
+2.20s call     tests/test_219_test_lanes.py::test_collection_cannot_change_the_candidate
+2.19s call     tests/test_219_test_lanes.py::test_expected_skip_still_requires_complete_phase_evidence[setup-call]
+2.18s call     tests/test_219_test_lanes.py::test_a_skip_requires_its_current_declared_expectation[inactive-skip-condition]
+2.18s call     tests/test_219_test_lanes.py::test_expected_skip_still_requires_complete_phase_evidence[teardown-call]
+2.18s call     tests/test_219_test_lanes.py::test_expected_skip_still_requires_complete_phase_evidence[teardown-setup]
+2.17s call     tests/test_219_test_lanes.py::test_expected_skip_still_requires_complete_phase_evidence[setup-setup]
+2.17s call     tests/test_219_test_lanes.py::test_a_skip_requires_its_current_declared_expectation[unexpected-live-reason]
+1.51s call     tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[missing]
+1.49s call     tests/test_219_test_lanes.py::test_malformed_complete_evidence_produces_hold[boolean-terminal-exit]
+1.49s call     tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[skip]
+1.49s call     tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[duplicate]
+1.49s call     tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[none]
+1.49s call     tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[foreign]
+1.49s call     tests/test_219_test_lanes.py::test_complete_verifier_refuses_consistently_sealed_subsets[all-families-minus-one-routine]
+1.49s call     tests/test_219_test_lanes.py::test_closed_packet_verifier_reconciles_every_identity[failed]
+1.16s call     tests/test_release_path.py::test_long_listing_with_present_member_reaches_the_no_publish_stop
+1.09s call     tests/test_release_path.py::test_long_metadata_with_an_early_name_reaches_the_no_publish_stop
+1.01s call     tests/test_release_path.py::test_a_matching_tag_with_a_credential_stops_while_pypi_is_switched_off
+1.00s call     tests/test_release_path.py::test_a_matching_tag_with_a_credential_publishes_once_pypi_is_switched_on
+======================== 104 passed in 70.36s (0:01:10) ========================
+```
+
+## Approved notes and artifact identity
+
+```text
+$ cmp docs/releases/0.9.0.md specs/283-the-0-9-0-release-reaches-pypi-only-when-asked/artifacts/release-notes-0.9.0.md
+exit status: 0 (identical)
+```
+
+Metadata read directly from the two artifacts left by the passing identity
+test above, under its own `candidate/dist` directory:
+
+```text
+Artifacts retained from test_portable_artifacts_carry_one_release_identity_and_skills:
+ergane_cli-0.9.0-py3-none-any.whl
+Name: ergane-cli
+Version: 0.9.0
+ergane_cli-0.9.0.tar.gz
+Name: ergane-cli
+Version: 0.9.0
+```
+
+The existing in-process banner and installed-version assertions passed in
+that run. The 0.8.0, 0.7.0 and 0.6.0 notes and the approved artifact have
+no diff from the assignment base. All existing test names are retained;
+only the three planned tests were added.
+
+No `ergane` command, tag, publish, repository-variable change or promotion
+was performed. The factory owns its native output check, declared gates
+and independent verification. The clean installed-wheel CLI release check
+remains with the Operator after landing.
+
+## Change summary
+
+Snapshot before appending this block:
+
+```text
+$ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 --stat
+ .github/workflows/release.yml                      |  13 +-
+ README.md                                          |   9 +-
+ docs/cli/README.md                                 |   2 +-
+ docs/getting-started.md                            |   2 +-
+ docs/onramp.html                                   |   6 +-
+ docs/releases/0.9.0.md                             | 102 ++++++
+ docs/releases/README.md                            |   4 +
+ pyproject.toml                                     |   2 +-
+ .../artifacts/us1-evidence.md                      | 346 +++++++++++++++++++++
+ tests/test_087_us3_skills_status.py                |   4 +-
+ tests/test_release_identity.py                     |   6 +-
+ tests/test_release_notes.py                        |  75 +++--
+ tests/test_release_path.py                         |  61 +++-
+ uv.lock                                            |   2 +-
+ 14 files changed, 583 insertions(+), 51 deletions(-)
+```
