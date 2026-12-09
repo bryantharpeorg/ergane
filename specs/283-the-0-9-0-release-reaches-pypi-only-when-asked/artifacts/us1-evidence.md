@@ -345,29 +345,6 @@ was performed. The factory owns its native output check, declared gates
 and independent verification. The clean installed-wheel CLI release check
 remains with the Operator after landing.
 
-## Change summary
-
-Snapshot before appending this block:
-
-```text
-$ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 --stat
- .github/workflows/release.yml                      |  13 +-
- README.md                                          |   9 +-
- docs/cli/README.md                                 |   2 +-
- docs/getting-started.md                            |   2 +-
- docs/onramp.html                                   |   6 +-
- docs/releases/0.9.0.md                             | 102 ++++++
- docs/releases/README.md                            |   4 +
- pyproject.toml                                     |   2 +-
- .../artifacts/us1-evidence.md                      | 346 +++++++++++++++++++++
- tests/test_087_us3_skills_status.py                |   4 +-
- tests/test_release_identity.py                     |   6 +-
- tests/test_release_notes.py                        |  75 +++--
- tests/test_release_path.py                         |  61 +++-
- uv.lock                                            |   2 +-
- 14 files changed, 583 insertions(+), 51 deletions(-)
-```
-
 ## Attempt 2: release recheck and required-gate blocker
 
 The preserved test-first and implementation commits were already present on
@@ -438,27 +415,6 @@ No complete gate, factory CLI, release command, tag, publish, variable change or
 promotion was run. The factory's output measurement and independent gates remain
 required.
 
-Change-summary snapshot before appending this attempt's evidence:
-
-```text
-$ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 --stat
- .github/workflows/release.yml                      |  13 +-
- README.md                                          |   9 +-
- docs/cli/README.md                                 |   2 +-
- docs/getting-started.md                            |   2 +-
- docs/onramp.html                                   |   6 +-
- docs/releases/0.9.0.md                             | 102 ++++++
- docs/releases/README.md                            |   4 +
- pyproject.toml                                     |   2 +-
- .../artifacts/us1-evidence.md                      | 369 +++++++++++++++++++++
- tests/test_087_us3_skills_status.py                |   4 +-
- tests/test_release_identity.py                     |   6 +-
- tests/test_release_notes.py                        |  75 +++--
- tests/test_release_path.py                         |  61 +++-
- uv.lock                                            |   2 +-
- 14 files changed, 606 insertions(+), 51 deletions(-)
-```
-
 At 2026-12-09 03:52:49 UTC the bounded ferry window had elapsed without an
 answer. The final handoff uses the required `OPERATOR QUESTION` marker for
 this out-of-scope gate blocker.
@@ -517,27 +473,6 @@ The operator question asks for checkout permission repair or explicit scope
 refinement; its three-minute ferry window ends at 2026-12-09 04:10:21 UTC.
 No complete gate or factory CLI was run. No release operation was performed.
 
-Change-summary snapshot before appending this block:
-
-```text
-$ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 --stat
- .github/workflows/release.yml                      |  13 +-
- README.md                                          |   9 +-
- docs/cli/README.md                                 |   2 +-
- docs/getting-started.md                            |   2 +-
- docs/onramp.html                                   |   6 +-
- docs/releases/0.9.0.md                             | 102 ++++
- docs/releases/README.md                            |   4 +
- pyproject.toml                                     |   2 +-
- .../artifacts/us1-evidence.md                      | 518 +++++++++++++++++++++
- tests/test_087_us3_skills_status.py                |   4 +-
- tests/test_release_identity.py                     |   6 +-
- tests/test_release_notes.py                        |  75 +--
- tests/test_release_path.py                         |  61 ++-
- uv.lock                                            |   2 +-
- 14 files changed, 755 insertions(+), 51 deletions(-)
-```
-
 At 2026-12-09 04:10:34 UTC, the attempt 3 ferry window had expired
 without an answer. The final handoff uses `## OPERATOR QUESTION` for the
 recurring checkout-permission blocker; no out-of-scope fix was made.
@@ -574,3 +509,81 @@ tests/test_release_path.py::test_a_matching_tag_with_a_credential_publishes_once
 
 The preserved US1 implementation required no further source changes. Stopping
 for the factory's declared gates and independent verification as instructed.
+
+
+## Current attempt: release validation and deadline-test recheck
+
+The inherited US1 implementation needed no source changes. Repeated historical
+change-summary snapshots above were removed; the current snapshot follows.
+
+The latest independent gate's retained worker output names
+`tests/test_us4_boundary.py:238` and reports:
+
+```text
+E       AssertionError: SIGTERM not delivered; signals=[]
+1 failed, 278 passed, 12 skipped in 80.36s (0:01:20)
+```
+
+One focused run of that unchanged test exited 0:
+
+```text
+$ uv run pytest -q tests/test_us4_boundary.py::test_hanging_agent_is_killed_at_deadline_with_no_survivors
+tests/test_us4_boundary.py::test_hanging_agent_is_killed_at_deadline_with_no_survivors PASSED [100%]
+============================== 1 passed in 3.40s ===============================
+```
+
+This isolated result does not establish a complete-gate PASS. No deadline,
+signal handler, test or gate was changed. The launcher remains mode 0755.
+
+Current development-command output (exit 0), excerpted from the ignored
+`.cache/us1-current-development.log`:
+
+```text
+$ TMPDIR="$PWD/.cache/us1-current-tmp" uv run pytest -q tests/test_release_identity.py tests/test_release_notes.py tests/test_release_path.py tests/test_087_us3_skills_status.py tests/test_219_test_lanes.py
+tests/test_release_path.py::test_publish_to_pypi_step_runs_only_when_the_repository_switch_is_on PASSED [ 29%]
+tests/test_release_path.py::test_a_matching_tag_with_a_credential_stops_while_pypi_is_switched_off PASSED [ 30%]
+tests/test_release_path.py::test_a_matching_tag_with_a_credential_publishes_once_pypi_is_switched_on PASSED [ 31%]
+======================== 104 passed in 93.95s (0:01:33) ========================
+```
+
+Metadata read from this run's identity-test artifacts in its `candidate/dist`:
+
+```text
+ergane_cli-0.9.0-py3-none-any.whl
+Name: ergane-cli
+Version: 0.9.0
+ergane_cli-0.9.0.tar.gz
+Name: ergane-cli
+Version: 0.9.0
+$ cmp docs/releases/0.9.0.md specs/283-the-0-9-0-release-reaches-pypi-only-when-asked/artifacts/release-notes-0.9.0.md
+exit status: 0
+```
+
+AST comparison confirms all existing test names remain and exactly the three
+planned tests were added. Parsed workflow comparison confirms only the PyPI
+step condition and notes path changed in executable data. Historical notes and
+the approved artifact remain byte-identical to the assignment base.
+
+No complete gate, factory CLI or release operation was run. The factory owns
+output measurement, required gates and independent judgment.
+
+Current change-summary snapshot before appending its output:
+
+```text
+$ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 --stat
+ .github/workflows/release.yml                      |  13 +-
+ README.md                                          |   9 +-
+ docs/cli/README.md                                 |   2 +-
+ docs/getting-started.md                            |   2 +-
+ docs/onramp.html                                   |   6 +-
+ docs/releases/0.9.0.md                             | 102 ++++
+ docs/releases/README.md                            |   4 +
+ pyproject.toml                                     |   2 +-
+ .../artifacts/us1-evidence.md                      | 573 +++++++++++++++++++++
+ tests/test_087_us3_skills_status.py                |   4 +-
+ tests/test_release_identity.py                     |   6 +-
+ tests/test_release_notes.py                        |  75 +--
+ tests/test_release_path.py                         |  61 ++-
+ uv.lock                                            |   2 +-
+ 14 files changed, 810 insertions(+), 51 deletions(-)
+```
