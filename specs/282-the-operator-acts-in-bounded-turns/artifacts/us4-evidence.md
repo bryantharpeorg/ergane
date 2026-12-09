@@ -37,3 +37,14 @@ live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_I
 =========================== short test summary info ============================
 FAILED tests/test_282_us4_a_queued_action_runs_once.py::test_a_later_epic_completion_makes_the_pending_row_due
 ============================== 1 failed in 0.26s ===============================
+
+........................................................................ [ 72%]
+...........................                                              [100%]
+================================== live tiers ==================================
+live_capacity   did not run — runs when a server answers at TEMPORAL_ADDRESS/TEMPORAL_NAMESPACE
+live_epic       did not run — runs when Tier 1 env is set
+live_merge      did not run — runs when FACTORY_SAMPLE_REPO is set and gh is authenticated
+live_onramp     did not run — runs when every prerequisite in docs/onramp-exercise.md is present
+live_proxy      did not run — runs when LITELLM_PROXY_URL and LITELLM_MASTER_KEY are set
+live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set
+99 passed in 8.63s
