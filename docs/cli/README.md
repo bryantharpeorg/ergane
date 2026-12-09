@@ -30,7 +30,7 @@ would dial — **without dialing them**:
 
 ```
 $ ergane --version
-ergane 0.8.0 (<git-revision>)
+ergane 0.9.0 (<git-revision>)
 Temporal: localhost:7233 (namespace ergane)
 Proxy: not configured
 ```

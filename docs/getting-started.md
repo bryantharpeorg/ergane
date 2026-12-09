@@ -186,7 +186,7 @@ ergane install --scan
 ## Installing the worker
 
 For native versioned workers, use an Ergane source checkout: the deploy command
-needs a Git commit to freeze, not only an installed wheel. In 0.8.0, a
+needs a Git commit to freeze, not only an installed wheel. In 0.9.0, a
 package-only installation does not provide a supported engine deployment; the
 [container engine](container.md) is experimental and compatibility context.
 

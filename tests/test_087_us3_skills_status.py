@@ -248,7 +248,7 @@ def test_newer_incompatible_manifest_is_explicitly_unsupported(
         json.dumps(
             {
                 "schema": 2,
-                "package_version": "0.9.0",
+                "package_version": "0.10.0",
                 "canonical_destination": ".agents/skills",
                 "compatibility_destination": ".claude/skills",
                 "entries": {},
@@ -260,7 +260,7 @@ def test_newer_incompatible_manifest_is_explicitly_unsupported(
 
     assert status.manifest_status == "unsupported-manifest"
     assert status.package_version == importlib.metadata.version("ergane-cli")
-    assert all(item.installed_version == "0.9.0" for item in status.entries)
+    assert all(item.installed_version == "0.10.0" for item in status.entries)
     assert all(item.state == "unsupported-manifest" for item in status.entries)
     assert status.manifest_schema == 2
 
