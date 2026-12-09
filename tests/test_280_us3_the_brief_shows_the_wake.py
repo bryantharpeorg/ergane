@@ -321,7 +321,9 @@ def test_a_version_with_no_wake_script_exits_4_and_names_it_without_running_the_
 
 
 def test_the_launcher_is_an_executable_posix_shell_script():
-    assert stat.S_IMODE(LAUNCHER.stat().st_mode) == 0o755
+    # Git records only the executable bit (100755); the checkout's umask sets
+    # the rest, and the worker's umask makes it 0775.
+    assert LAUNCHER.stat().st_mode & stat.S_IXUSR
     assert LAUNCHER.read_text(encoding="utf-8").splitlines()[0] == "#!/bin/sh"
 
 
