@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed: []
 fixes:
 - roadmap/a-run-that-started-a-child-cannot-replay-on-another-worker-revision
