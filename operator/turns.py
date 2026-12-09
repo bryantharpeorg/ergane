@@ -94,16 +94,99 @@ def open_turns(path):
     return conn
 
 
+def has_table(conn, name):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+
+
+def known_when(when):
+    if not isinstance(when, dict):
+        return False
+    keys = set(when)
+    if keys == {"landing_tip_moved"}:
+        return when["landing_tip_moved"] is True
+    if not isinstance(when.get("epic"), str) or not when["epic"]:
+        return False
+    return ((keys == {"epic", "status"} and when["status"] == "COMPLETED")
+            or (keys == {"epic", "node", "state"} and when["state"] == "MERGED"
+                and isinstance(when["node"], str) and bool(when["node"])))
+
+
+def when_event(when, event):
+    try:
+        detail = json.loads(event["detail"])
+    except (TypeError, ValueError):
+        return False
+    if not isinstance(detail, dict):
+        return False
+    if "landing_tip_moved" in when:
+        return event["kind"] == "landing_tip_moved"
+    return (detail.get("epic") == when["epic"]
+            and (("status" in when and event["kind"] == "epic_completed")
+                 or ("node" in when and event["kind"] == "node_merged"
+                     and detail.get("node") == when["node"])))
+
+
+def ran_marker(db_path, queue_id):
+    return Path(db_path).resolve().parent.parent / "turns" / "ran" / queue_id
+
+
+def turn_count(conn, claim_id):
+    if not has_table(conn, "turns"):
+        return 0
+    return conn.execute(
+        "SELECT count(*) FROM turns WHERE claim_id=? AND note NOT LIKE 'never started%'",
+        (claim_id,)).fetchone()[0]
+
+
+def due_rows(db_path, now):
+    """Read event-backed pending rows and safe, lapsed daemon claims to retry."""
+    conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
+    conn.row_factory = sqlite3.Row
+    try:
+        if not has_table(conn, "queue"):
+            return []
+        due = []
+        events = (conn.execute(
+            "SELECT e.*, w.taken_at FROM events e JOIN wakes w ON w.wake_id=e.wake_id "
+            "ORDER BY w.taken_at, e.rowid").fetchall()
+            if has_table(conn, "events") and has_table(conn, "wakes") else [])
+        for queued in conn.execute("SELECT * FROM queue WHERE expires_at>? ORDER BY created_at, queue_id",
+                                   (stamp(now),)):
+            row = dict(queued)
+            if row["state"] == "pending":
+                try:
+                    when = json.loads(row["when_json"])
+                except (TypeError, ValueError):
+                    continue
+                if not known_when(when):
+                    continue
+                event = next((e for e in events if e["taken_at"] > row["created_at"]
+                              and when_event(when, e)), None)
+                if event is not None:
+                    due.append({**row, "event": dict(event)})
+            elif row["state"] == "claimed" and has_table(conn, "claims"):
+                claim = conn.execute("SELECT * FROM claims WHERE event_id=?", (row["queue_id"],)).fetchone()
+                if (claim is not None and claim["outcome"] is None
+                        and claim["lease_until"] <= stamp(now) and claim["claimed_by"].startswith("daemon turn ")
+                        and not ran_marker(db_path, row["queue_id"]).exists()
+                        and turn_count(conn, row["queue_id"]) < MAX_TURNS_PER_CLAIM):
+                    due.append({**row, "event": None})
+        return due
+    finally:
+        conn.close()
+
+
 class TurnWake:
-    """One wake's state and side effects; queue scheduling is a separate extension."""
+    """One wake's state and side effects, shared across all three lanes."""
 
     def __init__(self, conn, db, now, runner, ops, tree, checkout, store, transcripts):
         self.conn, self.db, self.now, self.runner = conn, Path(db).resolve(), now, runner
         self.ops, self.tree, self.checkout = Path(ops).resolve(), Path(tree).resolve(), Path(checkout).resolve()
         self.store, self.transcripts = Path(store), Path(transcripts)
+        self.requirements = {}
 
     def has_table(self, name):
-        return self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+        return has_table(self.conn, name)
 
     def claim(self, claim_id):
         if self.has_table("claims"):
@@ -123,9 +206,7 @@ class TurnWake:
                             "--away-log", str(self.ops / "away-log.md")], timeout=15)
 
     def attempts(self, claim_id):
-        return self.conn.execute(
-            "SELECT count(*) FROM turns WHERE claim_id=? AND note NOT LIKE 'never started%'",
-            (claim_id,)).fetchone()[0]
+        return turn_count(self.conn, claim_id)
 
     def finish(self, turn, outcome, note=""):
         result = self.rows("finish", turn["claim_id"], turn["claimed_as"],
@@ -182,6 +263,9 @@ class TurnWake:
             if claim is not None and claim["outcome"] is None:
                 if outcome == "done" and event is not None:
                     self.finish(turn, "done")
+                elif event is None and ran_marker(self.db, turn["claim_id"]).exists():
+                    self.finish(turn, "failed", "ran, outcome not recorded")
+                    self.hold(turn["claim_id"], "held: ran, outcome not recorded")
                 elif self.attempts(turn["claim_id"]) - int(never_started) >= MAX_TURNS_PER_CLAIM:
                     failure_note = outcome if event is not None else "turn ended without run-row"
                     self.finish(turn, "failed", failure_note)
@@ -218,6 +302,93 @@ class TurnWake:
                 self.hold(event["event_id"], "held: target unknown")
                 continue
             yield event
+
+    def queue_maintenance(self):
+        if not self.has_table("queue"):
+            return
+        for row in self.conn.execute("SELECT * FROM queue WHERE state IN ('pending', 'claimed')").fetchall():
+            if row["expires_at"] <= stamp(self.now):
+                if row["state"] == "pending":
+                    result = self.rows("expire", row["queue_id"], "daemon")
+                    if result.returncode not in (0, 1, 5):
+                        raise RuntimeError(f"rows expire exit {result.returncode}: {result.stderr.strip()}")
+                else:
+                    claim = self.claim(row["queue_id"])
+                    if claim is not None and claim["outcome"] is None and claim["lease_until"] <= stamp(self.now):
+                        self.finish({"claim_id": row["queue_id"], "claimed_as": claim["claimed_by"]},
+                                    "failed", "expired while claimed")
+            elif row["state"] == "pending":
+                try:
+                    when = json.loads(row["when_json"])
+                except (TypeError, ValueError):
+                    when = None
+                if not known_when(when):
+                    self.hold(row["queue_id"], "held: unreadable when")
+
+    def temporal_read(self, *args):
+        result = self.runner([str(TEMPORAL), *args], env_script=True, timeout=15)
+        if result.returncode:
+            raise ValueError("unreadable temporal response")
+        return result.stdout
+
+    def no_draining_pinned_epics(self):
+        """Cache the requirement's reads (including refusals) for this wake."""
+        entry = "no_draining_pinned_epics"
+        if entry not in self.requirements:
+            holds = False
+            try:
+                text = self.temporal_read("worker", "deployment", "describe", "--namespace", "factory",
+                                          "--name", "ergane-worker")
+                worker = next((fields[1] for line in text.splitlines() if len(fields := line.split()) >= 2
+                               and fields[0] == "CurrentVersionBuildID" and len(fields[1]) == 8), None)
+                if worker is None:
+                    raise ValueError("unreadable current worker version")
+                running = json.loads(self.temporal_read(
+                    "workflow", "list", "--namespace", "factory", "--query",
+                    "ExecutionStatus='Running' AND WorkflowType='EpicWorkflow'", "-o", "json"))
+                if not isinstance(running, list):
+                    raise ValueError("unreadable running epics")
+                revisions = []
+                for item in running:
+                    execution = item["execution"]
+                    workflow_id, run_id = execution["workflowId"], execution.get("runId")
+                    if (not isinstance(workflow_id, str) or not workflow_id
+                            or (run_id is not None and (not isinstance(run_id, str) or not run_id))):
+                        raise ValueError("unreadable running epic")
+                    args = ["workflow", "query", "-w", workflow_id, "--type", "epic_status", "--namespace", "factory"]
+                    if run_id:
+                        args += ["--run-id", run_id]
+                    status = json.loads(self.temporal_read(*args, "-o", "json"))["queryResult"][0]
+                    revisions.append(status.get("worker_revision"))
+                holds = all(revision == worker for revision in revisions)
+            except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, IndexError, AttributeError):
+                pass
+            self.requirements[entry] = holds
+        return self.requirements[entry]
+
+    def requires_hold(self, row):
+        try:
+            requires = json.loads(row["requires"])
+            if not isinstance(requires, list) or not all(isinstance(entry, str) for entry in requires):
+                raise ValueError
+        except (TypeError, ValueError):
+            return "held: requires unreadable"
+        for entry in requires:
+            if entry != "no_draining_pinned_epics":
+                return f"held: requires unknown {entry}"
+        if requires and not self.no_draining_pinned_epics():
+            return "held: requires no_draining_pinned_epics"
+        return None
+
+    def queue_candidates(self):
+        for row in due_rows(self.db, self.now):
+            grant = self.conn.execute("SELECT * FROM grants WHERE grant_id=?", (row["grant_id"],)).fetchone()
+            state = grant["state"] if grant is not None else "missing"
+            reason = f"held: grant {state}" if state != "active" else self.requires_hold(row)
+            if reason:
+                self.hold(row["queue_id"], reason)
+            else:
+                yield {**row, "grant": dict(grant)}
 
     def usage(self):
         last = self.conn.execute("SELECT * FROM usage_reads ORDER BY rowid DESC LIMIT 1").fetchone()
@@ -256,7 +427,7 @@ class TurnWake:
 
     def start_turn(self, lane, event):
         session_id = str(uuid.uuid4())
-        claim_id = event["event_id"]
+        claim_id = event["queue_id"] if "queue_id" in event else event["event_id"]
         with self.conn:
             turn_id = self.conn.execute(
                 "INSERT INTO turns (lane, claim_id, claimed_as, unit, session_id, started_at, outcome) "
@@ -278,10 +449,20 @@ class TurnWake:
             template = template.replace("{" + name + "}", str(value))
         settings = directory / "settings.json"
         settings.write_text(json.dumps(json.loads(template), indent=2) + "\n")
-        recorded = datetime.fromisoformat(event["taken_at"]).astimezone(CENTRAL).strftime("%Y-%m-%d %H:%M:%S %Z")
-        prompt = (f"Lane: {lane}. Claimed as: {by}.\n"
-                  f"Event: {event['class']} {event['kind']} {event['subject']} (target {event['target']}), "
-                  f"recorded {recorded}.\nDetail: {event['detail']}")[:2000]
+        if "queue_id" in event:
+            met = event["event"]
+            due = (f"is due: its condition {event['when_json']} was met by {met['kind']} {met['subject']}."
+                   if met is not None else "is due again: an earlier turn ended before run-row, and nothing ran.")
+            grant = event["grant"]
+            command = f'\nRun it with: python3 -I {self.tree}/operator/act.py run-row {claim_id} --by "{by}"'
+            body = (f"Lane: ordinary. Claimed as: {by}.\nQueued row {claim_id} {due}\n"
+                    f"Grant {event['grant_id']}: {grant['action']}: {grant['scope']}.")
+            prompt = body[:2000 - len(command)] + command
+        else:
+            recorded = datetime.fromisoformat(event["taken_at"]).astimezone(CENTRAL).strftime("%Y-%m-%d %H:%M:%S %Z")
+            prompt = (f"Lane: {lane}. Claimed as: {by}.\n"
+                      f"Event: {event['class']} {event['kind']} {event['subject']} (target {event['target']}), "
+                      f"recorded {recorded}.\nDetail: {event['detail']}")[:2000]
         argv = ["systemd-run", "--user", "--quiet", "--collect", "--unit", unit,
                 "--property", f"RuntimeMaxSec={DEADLINE_S if lane == 'deadline' else ORDINARY_S}",
                 "--working-directory", str(self.checkout), "--setenv", f"ERGANE_OPS_DIR={self.ops}",
@@ -329,5 +510,13 @@ def act_on(db_path, now, lanes, *, runner=run, ops=OPS, tree=TREE, checkout=CHEC
                     turn_wake.hold(event["event_id"], reason)
                 else:
                     turn_wake.start_turn(lane, event)
+        if "queue" in lanes:
+            turn_wake.queue_maintenance()
+            for row in turn_wake.queue_candidates():
+                reason = turn_wake.ordinary_hold()
+                if reason:
+                    turn_wake.hold(row["queue_id"], reason)
+                else:
+                    turn_wake.start_turn("ordinary", row)
     finally:
         conn.close()
