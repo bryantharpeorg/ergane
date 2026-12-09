@@ -367,3 +367,98 @@ $ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 --stat
  uv.lock                                            |   2 +-
  14 files changed, 583 insertions(+), 51 deletions(-)
 ```
+
+## Attempt 2: release recheck and required-gate blocker
+
+The preserved test-first and implementation commits were already present on
+this attempt. No release source or test changes were needed. The development
+command was rerun unchanged, with artifacts retained under this run's ignored
+`.cache/us1-retry-tmp`. Excerpts copied from `.cache/us1-retry-development.log`:
+
+```text
+$ TMPDIR="$PWD/.cache/us1-retry-tmp" uv run pytest -q tests/test_release_identity.py tests/test_release_notes.py tests/test_release_path.py tests/test_087_us3_skills_status.py tests/test_219_test_lanes.py
+tests/test_release_identity.py::test_portable_artifacts_carry_one_release_identity_and_skills PASSED [  0%]
+tests/test_release_path.py::test_publish_to_pypi_step_runs_only_when_the_repository_switch_is_on PASSED [ 29%]
+tests/test_release_path.py::test_a_matching_tag_with_a_credential_stops_while_pypi_is_switched_off PASSED [ 30%]
+tests/test_release_path.py::test_a_matching_tag_with_a_credential_publishes_once_pypi_is_switched_on PASSED [ 31%]
+======================== 104 passed in 72.18s (0:01:12) ========================
+```
+
+The artifacts produced by that run's identity test were read directly:
+
+```text
+ergane_cli-0.9.0-py3-none-any.whl
+Name: ergane-cli
+Version: 0.9.0
+ergane_cli-0.9.0.tar.gz
+Name: ergane-cli
+Version: 0.9.0
+```
+
+```text
+$ cmp docs/releases/0.9.0.md specs/283-the-0-9-0-release-reaches-pypi-only-when-asked/artifacts/release-notes-0.9.0.md
+exit status: 0
+```
+
+An AST comparison against the assignment base found no removed test names and
+only the three planned additions. A parsed workflow comparison confirmed that
+only the PyPI step condition and canonical notes path changed in executable
+workflow data. Historical release notes and the approved artifact have no diff.
+
+The prior independent gate's failure is outside the release slice. Its retained
+worker log contains:
+
+```text
+    def test_the_launcher_is_an_executable_posix_shell_script():
+>       assert stat.S_IMODE(LAUNCHER.stat().st_mode) == 0o755
+E       AssertionError: assert 509 == 493
+FAILED tests/test_280_us3_the_brief_shows_the_wake.py::test_the_launcher_is_an_executable_posix_shell_script
+1 failed, 2221 passed, 3 skipped, 10 warnings in 548.26s (0:09:08)
+```
+
+The same one-test check reproduced the failure in this worktree (exit 1).
+The exact-mode assertion expects 0755; the filesystem supplies 0775 while Git
+records the existing executable bit correctly at the assignment base:
+
+```text
+$ stat -c '%a %n' operator/wake-current.sh .cache/parallel-e8e18edc3d5447c3ba799d5a9c365f6a/worker-5/checkout/operator/wake-current.sh
+775 operator/wake-current.sh
+775 .cache/parallel-e8e18edc3d5447c3ba799d5a9c365f6a/worker-5/checkout/operator/wake-current.sh
+$ git ls-tree 52ba2a26904c440afd93f5d815e89ee73b23e195 operator/wake-current.sh
+100755 blob 03c685ad3fac12b100bdc0f8a28d95e4952a479f	operator/wake-current.sh
+```
+
+Neither `operator/wake-current.sh` nor that test is an authorized write. No
+permission, test or gate was changed to hide the failure. The blocking scope
+question was sent through `ATTEMPT_ARCHIVE/question` with a three-minute window
+ending 2026-12-09 03:52:41 UTC. The proposed resolution is operator-owned checkout
+permission repair; a source/test fix would require separate refinement.
+
+No complete gate, factory CLI, release command, tag, publish, variable change or
+promotion was run. The factory's output measurement and independent gates remain
+required.
+
+Change-summary snapshot before appending this attempt's evidence:
+
+```text
+$ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 --stat
+ .github/workflows/release.yml                      |  13 +-
+ README.md                                          |   9 +-
+ docs/cli/README.md                                 |   2 +-
+ docs/getting-started.md                            |   2 +-
+ docs/onramp.html                                   |   6 +-
+ docs/releases/0.9.0.md                             | 102 ++++++
+ docs/releases/README.md                            |   4 +
+ pyproject.toml                                     |   2 +-
+ .../artifacts/us1-evidence.md                      | 369 +++++++++++++++++++++
+ tests/test_087_us3_skills_status.py                |   4 +-
+ tests/test_release_identity.py                     |   6 +-
+ tests/test_release_notes.py                        |  75 +++--
+ tests/test_release_path.py                         |  61 +++-
+ uv.lock                                            |   2 +-
+ 14 files changed, 606 insertions(+), 51 deletions(-)
+```
+
+At 2026-12-09 03:52:49 UTC the bounded ferry window had elapsed without an
+answer. The final handoff uses the required `OPERATOR QUESTION` marker for
+this out-of-scope gate blocker.
