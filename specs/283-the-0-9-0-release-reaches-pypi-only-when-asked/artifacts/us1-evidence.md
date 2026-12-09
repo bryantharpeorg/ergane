@@ -462,3 +462,82 @@ $ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 --stat
 At 2026-12-09 03:52:49 UTC the bounded ferry window had elapsed without an
 answer. The final handoff uses the required `OPERATOR QUESTION` marker for
 this out-of-scope gate blocker.
+
+
+## Attempt 3: current release checks and recurring external blocker
+
+The inherited test-first and implementation commits required no source changes.
+The scoped development command completed with exit 0. Copied from
+`.cache/us1-attempt3-development.log`:
+
+```text
+$ TMPDIR="$PWD/.cache/us1-attempt3-tmp" uv run pytest -q tests/test_release_identity.py tests/test_release_notes.py tests/test_release_path.py tests/test_087_us3_skills_status.py tests/test_219_test_lanes.py
+tests/test_release_identity.py::test_portable_artifacts_carry_one_release_identity_and_skills PASSED [  0%]
+tests/test_release_path.py::test_publish_to_pypi_step_runs_only_when_the_repository_switch_is_on PASSED [ 29%]
+tests/test_release_path.py::test_a_matching_tag_with_a_credential_stops_while_pypi_is_switched_off PASSED [ 30%]
+tests/test_release_path.py::test_a_matching_tag_with_a_credential_publishes_once_pypi_is_switched_on PASSED [ 31%]
+======================== 104 passed in 71.86s (0:01:11) ========================
+```
+
+A focused identity run with explicit `--basetemp` retained its artifacts for
+metadata inspection (the first command began before its TMPDIR existed):
+
+```text
+$ uv run pytest -q tests/test_release_identity.py::test_portable_artifacts_carry_one_release_identity_and_skills --basetemp=.cache/us1-attempt3-identity
+tests/test_release_identity.py::test_portable_artifacts_carry_one_release_identity_and_skills PASSED [100%]
+============================== 1 passed in 0.79s ===============================
+ergane_cli-0.9.0-py3-none-any.whl
+Name: ergane-cli
+Version: 0.9.0
+ergane_cli-0.9.0.tar.gz
+Name: ergane-cli
+Version: 0.9.0
+$ cmp docs/releases/0.9.0.md specs/283-the-0-9-0-release-reaches-pypi-only-when-asked/artifacts/release-notes-0.9.0.md
+exit status: 0
+```
+
+The same unrelated permission failure reproduced in the focused check:
+
+```text
+$ uv run pytest -q tests/test_280_us3_the_brief_shows_the_wake.py::test_the_launcher_is_an_executable_posix_shell_script
+>       assert stat.S_IMODE(LAUNCHER.stat().st_mode) == 0o755
+E       AssertionError: assert 509 == 493
+FAILED tests/test_280_us3_the_brief_shows_the_wake.py::test_the_launcher_is_an_executable_posix_shell_script
+============================== 1 failed in 0.10s ===============================
+$ stat -c '%a %n' operator/wake-current.sh
+775 operator/wake-current.sh
+$ git ls-tree 52ba2a26904c440afd93f5d815e89ee73b23e195 operator/wake-current.sh
+100755 blob 03c685ad3fac12b100bdc0f8a28d95e4952a479f	operator/wake-current.sh
+```
+
+No existing test names were removed; the only additions are the three planned
+tests. Historical release notes and the approved artifact still have no diff.
+The launcher, its test and the gate runner remain outside US1's declared writes.
+The operator question asks for checkout permission repair or explicit scope
+refinement; its three-minute ferry window ends at 2026-12-09 04:10:21 UTC.
+No complete gate or factory CLI was run. No release operation was performed.
+
+Change-summary snapshot before appending this block:
+
+```text
+$ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 --stat
+ .github/workflows/release.yml                      |  13 +-
+ README.md                                          |   9 +-
+ docs/cli/README.md                                 |   2 +-
+ docs/getting-started.md                            |   2 +-
+ docs/onramp.html                                   |   6 +-
+ docs/releases/0.9.0.md                             | 102 ++++
+ docs/releases/README.md                            |   4 +
+ pyproject.toml                                     |   2 +-
+ .../artifacts/us1-evidence.md                      | 518 +++++++++++++++++++++
+ tests/test_087_us3_skills_status.py                |   4 +-
+ tests/test_release_identity.py                     |   6 +-
+ tests/test_release_notes.py                        |  75 +--
+ tests/test_release_path.py                         |  61 ++-
+ uv.lock                                            |   2 +-
+ 14 files changed, 755 insertions(+), 51 deletions(-)
+```
+
+At 2026-12-09 04:10:34 UTC, the attempt 3 ferry window had expired
+without an answer. The final handoff uses `## OPERATOR QUESTION` for the
+recurring checkout-permission blocker; no out-of-scope fix was made.
