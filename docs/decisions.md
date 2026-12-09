@@ -2787,3 +2787,28 @@ without them. Bryan agreed with the Operator's recommendations on 2026-12-08
 caps and the ceiling keep unattended turns from spending the subscription that
 the builders share. Deadline turns are exempt because an unanswered escalation
 expires after an hour, and expiry kills the node.
+
+## D-096 · PyPI publication is a switch, off unless the repository says so (decided)
+
+**Date**: 2026-12-08
+
+**Decision**: The release workflow publishes to PyPI only when the repository
+variable `PUBLISH_TO_PYPI` is exactly `true`. Without it, a version tag still
+requires the tagged commit's green `test` check (D-073), still refuses a tag
+that disagrees with the declared version, still builds and validates the wheel
+and sdist, and still creates the GitHub release with the canonical notes.
+Nothing reaches PyPI. A version released without PyPI stays off it. A later
+PyPI publication takes the next version number, with the variable set before its
+tag is pushed, because a tag's run can be re-run only within GitHub's 30-day
+window and the trigger admits only a tag push. The switch is a condition on the
+`Publish to PyPI` step; the step, its trusted-publisher action and its place
+after validation stay. Spec 283 makes the change and moves the release identity
+to 0.9.0, which is released without PyPI.
+
+**Why**: Bryan asked for an internal release on 2026-12-08 ("I want to cut a
+release to whatever the next version should be but not publish it to pypi").
+The repository is private, so its GitHub release reaches only people with
+access to it. Commenting the step out, which Bryan first suggested, would fail
+`tests/test_release_path.py`, which requires the step, and would need a code
+change every time the choice changes. A switch keeps the tested release path
+whole and makes each release's choice a setting.
