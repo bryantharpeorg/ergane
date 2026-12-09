@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -54,10 +55,10 @@ CREATE TABLE IF NOT EXISTS usage_reads (read_at TEXT NOT NULL, percent INTEGER);
 """
 
 
-def run(argv, *, env_script=False, timeout=60) -> subprocess.CompletedProcess:
+def run(argv, *, env_script=False, timeout=60, checkout=CHECKOUT) -> subprocess.CompletedProcess:
     if env_script:
         argv = ["bash", "-c", 'eval "$(scripts/ergane-env.sh)" >/dev/null 2>&1 && exec "$@"', "_", *argv]
-    return subprocess.run(argv, cwd=CHECKOUT, stdin=subprocess.DEVNULL,
+    return subprocess.run(argv, cwd=checkout, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=timeout)
 
 
@@ -97,7 +98,7 @@ class TurnWake:
     """One wake's state and side effects; queue scheduling is a separate extension."""
 
     def __init__(self, conn, db, now, runner, ops, tree, checkout, store, transcripts):
-        self.conn, self.db, self.now, self.runner = conn, Path(db), now, runner
+        self.conn, self.db, self.now, self.runner = conn, Path(db).resolve(), now, runner
         self.ops, self.tree, self.checkout = Path(ops).resolve(), Path(tree).resolve(), Path(checkout).resolve()
         self.store, self.transcripts = Path(store), Path(transcripts)
 
@@ -126,6 +127,12 @@ class TurnWake:
             "SELECT count(*) FROM turns WHERE claim_id=? AND note NOT LIKE 'never started%'",
             (claim_id,)).fetchone()[0]
 
+    def finish(self, turn, outcome, note=""):
+        result = self.rows("finish", turn["claim_id"], turn["claimed_as"],
+                           "--outcome", outcome, "--note", note)
+        if result.returncode not in (0, 5):
+            raise RuntimeError(f"rows finish exit {result.returncode}: {result.stderr.strip()}")
+
     def handled(self, event, turn, directory):
         if event is None:  # A queued row is finished by act.py run-row.
             claim = self.claim(turn["claim_id"])
@@ -146,6 +153,8 @@ class TurnWake:
     def reap(self):
         for turn in self.conn.execute("SELECT * FROM turns WHERE outcome IN ('starting', 'running')").fetchall():
             status = self.runner(["systemctl", "--user", "is-active", turn["unit"]], timeout=15)
+            if status.returncode not in (0, 3):
+                raise RuntimeError(f"systemctl is-active exit {status.returncode}: {status.stderr.strip()}")
             if status.stdout.strip() in ("active", "activating"):
                 continue
             never_started = turn["outcome"] == "starting"
@@ -155,16 +164,30 @@ class TurnWake:
             result = read_json(directory / "result.json")
             event = self.conn.execute("SELECT * FROM events WHERE event_id=?", (turn["claim_id"],)).fetchone()
             note = "never started" if never_started else ""
-            if never_started or result.get("is_error") not in (True, False):
+            if never_started or not isinstance(result.get("is_error"), bool):
                 outcome = "killed"
             elif result["is_error"]:
                 outcome, note = "failed", str(result.get("subtype", ""))
             else:
                 outcome = "done" if self.handled(event, turn, directory) else "unhandled"
-            usage = result.get("usage") or {}
+            usage = result.get("usage") if isinstance(result.get("usage"), dict) else {}
             denials = result.get("permission_denials")
             # Keep the declared UUID as a fallback when no result was produced.
             session_id = result.get("session_id") or turn["session_id"]
+            transcript = self.transcripts / f"{session_id}.jsonl"
+            if transcript.is_file():
+                directory.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(transcript, directory / "transcript.jsonl")
+            claim = self.claim(turn["claim_id"])
+            if claim is not None and claim["outcome"] is None:
+                if outcome == "done" and event is not None:
+                    self.finish(turn, "done")
+                elif self.attempts(turn["claim_id"]) - int(never_started) >= MAX_TURNS_PER_CLAIM:
+                    failure_note = outcome if event is not None else "turn ended without run-row"
+                    self.finish(turn, "failed", failure_note)
+                    self.hold(turn["claim_id"], "held: 2 turns did not handle it")
+            # A failed finish leaves the row reapable on the next wake. No
+            # database transaction spans that subprocess.
             with self.conn:
                 self.conn.execute(
                     "UPDATE turns SET ended_at=?, outcome=?, note=?, session_id=?, denials=?, "
@@ -173,19 +196,6 @@ class TurnWake:
                      len(denials) if isinstance(denials, list) else None,
                      usage.get("input_tokens"), usage.get("output_tokens"), usage.get("cache_read_input_tokens"),
                      usage.get("cache_creation_input_tokens"), turn["turn_id"]))
-            transcript = self.transcripts / f"{session_id}.jsonl"
-            if transcript.is_file():
-                directory.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(transcript, directory / "transcript.jsonl")
-            claim = self.claim(turn["claim_id"])
-            if claim is None or claim["outcome"] is not None:
-                continue
-            if outcome == "done" and event is not None:
-                self.rows("finish", turn["claim_id"], turn["claimed_as"], "--outcome", "done")
-            elif self.attempts(turn["claim_id"]) >= MAX_TURNS_PER_CLAIM:
-                note = outcome if event is not None else "turn ended without run-row"
-                self.rows("finish", turn["claim_id"], turn["claimed_as"], "--outcome", "failed", "--note", note)
-                self.hold(turn["claim_id"], "held: 2 turns did not handle it")
 
     def candidates(self):
         last = self.conn.execute("SELECT snapshot FROM wakes WHERE outcome='ok' AND snapshot IS NOT NULL "
@@ -301,6 +311,8 @@ def act_on(db_path, now, lanes, *, runner=run, ops=OPS, tree=TREE, checkout=CHEC
         raise ValueError(f"lanes must be from {','.join(LANES)}")
     store = store or os.environ.get("ERGANE_VERIFICATION_DB_PATH") or STORE
     transcripts = transcripts or Path.home() / ".claude/projects" / str(checkout).replace("/", "-")
+    if runner is run:
+        runner = partial(run, checkout=checkout)
     conn = open_turns(db_path)
     try:
         turn_wake = TurnWake(conn, db_path, now, runner, ops, tree, checkout, store, transcripts)
