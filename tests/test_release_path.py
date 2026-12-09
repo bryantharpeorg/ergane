@@ -649,7 +649,7 @@ def test_release_graph_orders_tag_validation_build_validation_and_pypi() -> None
 def test_matching_tag_rehearsal_denies_external_children_and_does_not_publish(
     tmp_path: Path,
 ) -> None:
-    """FR-005/FR-010: a captured v0.8.0 rehearsal validates without an external child."""
+    """FR-005/FR-010: a captured v0.9.0 rehearsal validates without an external child."""
     declared = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
     result = _run_release_workflow_dry_run(
         tmp_path,
@@ -726,7 +726,7 @@ def test_github_release_job_is_post_package_and_uses_canonical_notes() -> None:
     assert release_job.get("needs") == ["build-and-publish"]
     assert release_job.get("permissions") == {"contents": "write"}
     assert "gh release create" in _job_text("publish-github-release")
-    assert "--notes-file docs/releases/0.8.0.md" in _job_text("publish-github-release")
+    assert "--notes-file docs/releases/0.9.0.md" in _job_text("publish-github-release")
     assert "--verify-tag" in _job_text("publish-github-release")
     assert "gh release upload" not in _job_text("publish-github-release")
 
@@ -757,3 +757,53 @@ def test_release_graph_denylist_has_no_container_release_paths() -> None:
             f"forbidden release capability {token!r} is reachable in the executable graph:\n"
             f"{executable_text}"
         )
+
+
+def test_publish_to_pypi_step_runs_only_when_the_repository_switch_is_on() -> None:
+    workflow = _load_release_workflow()
+    steps = workflow["jobs"]["build-and-publish"]["steps"]
+    publish_step = next(step for step in steps if step.get("name") == "Publish to PyPI")
+
+    assert publish_step["if"] == (
+        "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+        " && vars.PUBLISH_TO_PYPI == 'true'"
+    )
+    assert publish_step["uses"] == "pypa/gh-action-pypi-publish@release/v1"
+
+
+def test_a_matching_tag_with_a_credential_stops_while_pypi_is_switched_off(
+    tmp_path: Path,
+) -> None:
+    declared = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
+    result = _run_release_workflow_dry_run(
+        tmp_path,
+        env={
+            "GITHUB_REF_TAG": f"v{declared}",
+            "PYPI_TOKEN": "placeholder",
+            "PUBLISH_TO_PYPI": "",
+        },
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert any(
+        line.startswith("STOP:") and "PUBLISH_TO_PYPI" in line
+        for line in result.stdout.splitlines()
+    )
+    assert "PUBLISH:" not in result.stdout
+
+
+def test_a_matching_tag_with_a_credential_publishes_once_pypi_is_switched_on(
+    tmp_path: Path,
+) -> None:
+    declared = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
+    result = _run_release_workflow_dry_run(
+        tmp_path,
+        env={
+            "GITHUB_REF_TAG": f"v{declared}",
+            "PYPI_TOKEN": "placeholder",
+            "PUBLISH_TO_PYPI": "true",
+        },
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "PUBLISH: would publish" in result.stdout
