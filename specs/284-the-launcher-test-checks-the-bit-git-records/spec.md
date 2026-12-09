@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 ---
 
 # The launcher test checks the bit git records
