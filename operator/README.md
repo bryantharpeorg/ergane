@@ -48,7 +48,7 @@ python3 -I -c "$(git show origin/ergane-buildout:operator/rows.py)" ask --id …
 ```
 
 The verbs are `ask`, `answer`, `grant`, `close-grant`, `work`, `close-work`,
-`import-packet`, `queue`, `claim` and `finish`. Every verb requires `--by` to
+`import-packet`, `queue`, `claim`, `finish` and `expire`. Every verb requires `--by` to
 name who records it; `--db` and `--away-log` can name alternate paths. A grant
 can answer an ask or supersede active grants. A claim records a holder and
 lease; `finish` records that holder's outcome.

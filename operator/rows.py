@@ -198,7 +198,7 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     verbs = result.add_subparsers(dest="verb", required=True)
     for verb in ("ask", "answer", "grant", "close-grant", "work", "close-work", "import-packet",
-                 "queue", "claim", "finish"):
+                 "queue", "claim", "finish", "expire"):
         command = verbs.add_parser(verb, allow_abbrev=False)
         command.add_argument("--db", type=Path, default=None)
         command.add_argument("--away-log", type=Path, default=None)
@@ -207,7 +207,7 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--packet", type=Path, default=DEFAULT_PACKET)
         else:
             command.add_argument("--id", type=identifier, required=True)
-        if verb == "import-packet":
+        if verb in ("import-packet", "expire"):
             continue
         elif verb == "ask":
             command.add_argument("--question", required=True)
@@ -370,6 +370,12 @@ def record_claim(conn, args, stamp: str) -> str:
 def write_row(conn, args, stamp: str) -> str:
     if args.verb == "claim":
         return record_claim(conn, args, stamp)
+    if args.verb == "expire":
+        row = require_state(conn, "queue", "queue_id", args.id, "pending")
+        if row["expires_at"] > stamp:
+            raise Refused(f"not past its expiry {row['expires_at']}")
+        conn.execute("UPDATE queue SET state='expired', updated_at=? WHERE queue_id=?", (stamp, args.id))
+        return f"expired at {row['expires_at']}"
     if args.verb == "finish":
         held = find(conn, "claims", "event_id", args.id)
         if held is None:

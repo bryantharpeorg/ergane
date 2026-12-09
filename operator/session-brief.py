@@ -353,6 +353,54 @@ def grants_section(db_path=None, now=None) -> str:
     return rows_body(lines, f"{len(rows)} active, {{shown}} shown, newest first.", 800, leading)
 
 
+def pending_due(conn, now):
+    """Hook-local due rule: the hook is also run as source without __file__."""
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if not {"events", "wakes"}.issubset(tables):
+        return set()
+    running = ({row[0] for row in conn.execute(
+        "SELECT claim_id FROM turns WHERE outcome IN ('starting', 'running')")}
+        if "turns" in tables else set())
+    events = conn.execute("SELECT e.kind, e.detail, w.taken_at FROM events e "
+                          "JOIN wakes w ON w.wake_id=e.wake_id").fetchall()
+    due = set()
+    for queue_id, raw, created in conn.execute(
+            "SELECT queue_id, when_json, created_at FROM queue WHERE state='pending' AND expires_at>?",
+            (now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),)):
+        if queue_id in running:
+            continue
+        try:
+            when = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(when, dict):
+            continue
+        keys = set(when)
+        landing = keys == {"landing_tip_moved"} and when["landing_tip_moved"] is True
+        epic = isinstance(when.get("epic"), str) and bool(when["epic"])
+        completed = epic and keys == {"epic", "status"} and when["status"] == "COMPLETED"
+        merged = (epic and keys == {"epic", "node", "state"} and when["state"] == "MERGED"
+                  and isinstance(when["node"], str) and bool(when["node"]))
+        if not (landing or completed or merged):
+            continue
+        for kind, raw_detail, taken_at in events:
+            if taken_at <= created:
+                continue
+            try:
+                detail = json.loads(raw_detail)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(detail, dict):
+                continue
+            if ((landing and kind == "landing_tip_moved")
+                    or (detail.get("epic") == when.get("epic")
+                        and ((completed and kind == "epic_completed")
+                             or (merged and kind == "node_merged" and detail.get("node") == when["node"])))):
+                due.add(queue_id)
+                break
+    return due
+
+
 def queue_section(db_path=None, now=None) -> str:
     now = now or datetime.now(timezone.utc)
     with rows_reader(db_path) as conn:
@@ -363,12 +411,15 @@ def queue_section(db_path=None, now=None) -> str:
             "FROM queue q LEFT JOIN claims c ON c.event_id = q.queue_id "
             "WHERE q.state IN ('pending', 'claimed') ORDER BY q.expires_at, q.queue_id"
         ).fetchall()
+        due = pending_due(conn, now)
     if not rows:
         return "none pending"
     lines = []
     for queue_id, state, grant_id, expires_at, condition, holder, lease_until in rows:
         expiry = datetime.fromisoformat(expires_at)
         labels = f"- {queue_id} {state}"
+        if queue_id in due:
+            labels += " due"
         if expiry < now:
             labels += " PAST EXPIRY"
         if state == "claimed":
