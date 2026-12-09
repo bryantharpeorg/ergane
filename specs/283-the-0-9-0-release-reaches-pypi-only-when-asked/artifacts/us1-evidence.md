@@ -541,3 +541,36 @@ $ git diff 52ba2a26904c440afd93f5d815e89ee73b23e195 --stat
 At 2026-12-09 04:10:34 UTC, the attempt 3 ferry window had expired
 without an answer. The final handoff uses `## OPERATOR QUESTION` for the
 recurring checkout-permission blocker; no out-of-scope fix was made.
+
+
+## Operator-directed permission recovery
+
+The Operator directed `chmod 0755 operator/wake-current.sh` in this worktree.
+It changes the checkout's permissions without changing Git's executable bit;
+no launcher contents, test or gate changed. The earlier permission blocker
+is resolved. The requested confirmations produced:
+
+```text
+$ chmod 0755 operator/wake-current.sh
+$ stat -c %a operator/wake-current.sh
+755
+$ git status --short operator/
+```
+
+Both requested commands exited 0. Excerpts copied from the ignored logs
+`.cache/us1-operator-answer-launcher.log` and
+`.cache/us1-operator-answer-development.log`:
+
+```text
+$ uv run pytest -q tests/test_280_us3_the_brief_shows_the_wake.py::test_the_launcher_is_an_executable_posix_shell_script
+tests/test_280_us3_the_brief_shows_the_wake.py::test_the_launcher_is_an_executable_posix_shell_script PASSED [100%]
+============================== 1 passed in 0.08s ===============================
+$ uv run pytest -q tests/test_release_identity.py tests/test_release_notes.py tests/test_release_path.py tests/test_087_us3_skills_status.py tests/test_219_test_lanes.py
+tests/test_release_path.py::test_publish_to_pypi_step_runs_only_when_the_repository_switch_is_on PASSED [ 29%]
+tests/test_release_path.py::test_a_matching_tag_with_a_credential_stops_while_pypi_is_switched_off PASSED [ 30%]
+tests/test_release_path.py::test_a_matching_tag_with_a_credential_publishes_once_pypi_is_switched_on PASSED [ 31%]
+======================== 104 passed in 74.43s (0:01:14) ========================
+```
+
+The preserved US1 implementation required no further source changes. Stopping
+for the factory's declared gates and independent verification as instructed.
