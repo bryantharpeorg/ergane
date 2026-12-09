@@ -304,7 +304,7 @@ def test_without_dry_run_the_command_refuses_before_writing_anything(rig, tmp_pa
         result = subprocess.run([sys.executable, "-I", str(WAKE), *given], env=env,
                                 capture_output=True, text=True, timeout=30)
         assert result.returncode == 2, result.stderr
-        assert "only --dry-run exists until the operator can act" in result.stderr
+        assert "--dry-run" in result.stderr and "--act" in result.stderr
         assert result.stdout == "" and not (tmp_path / "named").exists() and not home.exists()
     assert wake.main(["--db", str(tmp_path / "operator.db")]) == 2
     assert not (tmp_path / "operator.db").exists()

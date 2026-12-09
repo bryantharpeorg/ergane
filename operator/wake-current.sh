@@ -30,4 +30,7 @@ if [ ! -f "$tree/operator/wake.py" ]; then
     exit 4
 fi
 
+if [ -n "${ERGANE_OPERATOR_LANES:-}" ]; then
+    exec python3 -I "$tree/operator/wake.py" --act "$ERGANE_OPERATOR_LANES" --checkout "$checkout"
+fi
 exec python3 -I "$tree/operator/wake.py" --dry-run --checkout "$checkout"
