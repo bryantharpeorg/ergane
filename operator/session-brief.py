@@ -176,6 +176,18 @@ def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
         "SELECT e.class, count(*) FROM events e JOIN wakes w ON w.wake_id = e.wake_id "
         "WHERE w.taken_at >= ? GROUP BY e.class", (since,)))
     lines.append("Last 24 h: " + ", ".join(f"{name} {counts.get(name, 0)}" for name in WAKE_CLASSES) + ".")
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='turns'").fetchone():
+        running = conn.execute("SELECT count(*) FROM turns WHERE outcome IN ('starting', 'running')").fetchone()[0]
+        parts = [f"Turns: {running} running"]
+        turns = conn.execute("SELECT lane, outcome, count(*) FROM turns WHERE started_at>=? "
+                             "GROUP BY lane, outcome ORDER BY lane, outcome", (since,)).fetchall()
+        if turns:
+            parts.append("last 24 h: " + ", ".join(f"{lane} {result} {n}" for lane, result, n in turns))
+        hold = conn.execute("SELECT reason, last_at FROM holds ORDER BY last_at DESC, rowid DESC LIMIT 1").fetchone()
+        if hold:
+            minutes_held = max(0, int((now - datetime.fromisoformat(hold[1])).total_seconds() // 60))
+            parts.append(f"latest hold: {hold[0]} ({minutes_held} min ago)")
+        lines.append(("; ".join(parts) + ".")[:300])
     lines += [f"- {cls} {kind} {subject[:48]}: would {would}" for cls, kind, subject, would in conn.execute(
         "SELECT class, kind, subject, would FROM events WHERE class IN ('deadline', 'needs_judgment') "
         "ORDER BY wake_id DESC, rowid DESC LIMIT 5")]

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -568,23 +569,50 @@ def checkout_from(named: str | None):
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
-    if "--dry-run" not in argv:  # the only mode there is, so nothing is opened without it
-        print("wake: only --dry-run exists until the operator can act (phase 2)", file=sys.stderr)
-        return 2
-    parser = argparse.ArgumentParser(prog="wake.py")
-    parser.add_argument("--dry-run", action="store_true")
+    parser = argparse.ArgumentParser(prog="wake.py", allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument("--act", metavar="LANES")
     parser.add_argument("--checkout")
     parser.add_argument("--db", default=str(DEFAULT_DB))
     args = parser.parse_args(argv)
+    if not args.dry_run and args.act is None:
+        print("wake: give --dry-run, or --act with lanes from queue,deadline,judgment", file=sys.stderr)
+        return 2
+    lanes = set(args.act.split(",")) if args.act is not None else set()
+    if args.act is not None:
+        if not lanes.issubset({"queue", "deadline", "judgment"}):
+            print("wake: --act lanes must be from queue,deadline,judgment", file=sys.stderr)
+            return 2
+        if not globals().get("__file__"):
+            print("wake: --act runs only from the deployed file", file=sys.stderr)
+            return 2
+        db = Path(args.db).resolve()
+        if db.name != "operator.db" or db.parent.name != "operator":
+            print("wake: --act --db must name <dir>/operator/operator.db", file=sys.stderr)
+            return 2
     checkout = checkout_from(args.checkout)
     if checkout is None:
         print("wake: run from git show, so --checkout <operator checkout> is required", file=sys.stderr)
         return 2
     try:
-        wake(CliSources(checkout), args.db, datetime.now(timezone.utc))
+        now = datetime.now(timezone.utc)
+        wake_id = wake(CliSources(checkout), args.db, now)
     except (sqlite3.Error, SchemaMismatch, OSError) as error:
         print(f"wake: cannot write {args.db}: {error}", file=sys.stderr)
         return 3
+    if args.act is not None:
+        try:
+            with sqlite3.connect(args.db, timeout=10) as conn:
+                outcome = conn.execute("SELECT outcome FROM wakes WHERE wake_id=?", (wake_id,)).fetchone()[0]
+            if outcome == "ok":
+                spec = importlib.util.spec_from_file_location("operator_turns", Path(__file__).parent / "turns.py")
+                turns = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(turns)
+                turns.act_on(db, now, lanes, ops=db.parent.parent, checkout=checkout)
+        except Exception as error:
+            print(f"wake: cannot act: {error}", file=sys.stderr)
+            return 6
     return 0
 
 

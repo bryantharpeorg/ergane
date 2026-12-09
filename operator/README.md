@@ -82,7 +82,11 @@ the real-turn release check of the template's denials and brief hook.
 The installed launcher is a copy: a lane takes effect only once the landed
 `wake-current.sh` has been copied again and `ERGANE_OPERATOR_LANES` is set in
 the service to the comma-separated lanes to enable. With no lanes set, the
-wake remains a dry run.
+wake remains a dry run. For example, `ERGANE_OPERATOR_LANES=deadline,judgment`
+selects those two lanes. Deadline turns have a 10-minute hard limit and bypass
+usage and concurrency caps. Ordinary turns run one at a time, for at most
+30 minutes, capped at 6 an hour and 60 a day; they wait when weekly usage is
+50% or higher, or unreadable. The brief shows running turns and held reasons.
 
 ## Hooking it up
 
