@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed: [280-the-floor-is-watched-with-no-session-open, 281-the-operator-keeps-its-state-in-rows]
 ---
 
