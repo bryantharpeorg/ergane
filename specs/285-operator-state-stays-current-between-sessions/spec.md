@@ -1,5 +1,5 @@
 ---
-state: draft
+state: ready
 depends_on_landed: [284-the-launcher-test-checks-the-bit-git-records]
 ---
 
