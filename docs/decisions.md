@@ -2812,3 +2812,70 @@ access to it. Commenting the step out, which Bryan first suggested, would fail
 `tests/test_release_path.py`, which requires the step, and would need a code
 change every time the choice changes. A switch keeps the tested release path
 whole and makes each release's choice a setting.
+
+## D-097 · Operator state is written to operator.db as it happens, and the brief shows every open item and nothing finished (decided)
+
+**Date**: 2026-12-09
+
+**Decision**: Bryan set these requirements on 2026-12-09, in his words:
+- "I don't want handoff files. The new Ergane design replaces the operator with
+  database state, and that's the path I want."
+- "I want to be sure that any time a session is ending or going idle, it also
+  writes its current state into Ergane's database, so nothing is lost between
+  sessions. ... for example writing each decision, answer and grant to the rows
+  as it happens, with SessionEnd and Stop hooks as a backstop."
+- "I don't want any information to not show up. I also want it to show only
+  current, active information, and the brief must not keep growing over time:
+  things pop off when they're finished. ... no hidden cap, a short line per open
+  item, finished asks, spent grants and closed work dropping out on their own,
+  and stale items flagged for me to close or keep."
+- "The brief measures its own size as it's built. If it passes a configurable
+  percent of the total available context window, it prints a loud warning at the
+  top. The warning shows which sections or kinds of items take the most context,
+  with sizes, and lists stale items that could be closed. Nothing is hidden or
+  dropped because of the warning."
+- "Like /context shows how a context window is filled, I want a command or skill
+  I can run on demand that prints everything in the Ergane session brief ... It
+  should show every section and item, with each section's size, and work with
+  any provider, not only Claude Code."
+
+Spec 285 is drafted to meet these requirements. The draft put seven design
+choices to Bryan as open questions in the spec's plan: whether a prompt's text is stored, how long prompt records are
+kept, what the done check reads, what fires the size warning, whether writing a
+row reconciles a session, whether the brief may write two derived files, and
+whether every prompt is recorded or only the Stop and SessionEnd hooks run.
+
+Bryan answered all seven on 2026-12-09. He took the draft's default for the
+first five and the seventh: no prompt text is stored; a reconciled prompt is
+kept 30 days; the done check makes live reads; only the percent of the window
+fires the size warning; only `reconcile` reconciles a session; and every
+prompt is recorded through `UserPromptSubmit`. To the sixth, whether the brief
+may write two derived files, he said yes, on a condition, in his words:
+- "for further clarification. if its more efficient for you to pass via a temp handoff file from db to session tahts fine, i dont want to have to use them myself"
+- "as long as its in a temp directory and is an ephemeral file"
+
+So the brief's two files are ephemeral, in a private temporary folder rather
+than under `~/ergane-ops`, and the next run that writes one removes any older
+than 24 hours. They are plumbing from the database to the session, which reads
+them.
+
+The Operator steps spec 285 names wait on Bryan's word once it lands. None is
+decided here:
+- his edit to `operator/bounds.yaml`, so that `how_to_ask` and `keep_records`
+  name `rows.py` and its verbs instead of the packet, made before the `Stop`
+  hook is wired;
+- wiring the session hooks and the brief's three parts into the operator
+  checkout's `.claude/settings.local.json`;
+- a `CLAUDE.md` line for recording each decision, answer and grant as it
+  happens, keeping current or closing the work rows the session records or
+  touches, and reconciling before a turn ends;
+- retiring or rewriting the installed `ergane-operator-handoff` skill;
+- installing the brief's inspection skill.
+
+**Why**: The brief hid rows. On 2026-12-09 it showed 12 of 16 open asks and 3
+of 4 open work rows. Its own cut at 12,000 characters was already past Claude
+Code's 10,000-character limit on a hook's context, beyond which the context
+becomes a file path and a 2,000-character preview. A decision reached
+`operator.db` only if the session wrote it before it ended. The operator packet
+has been frozen since its import into rows, and the bounds still say to record
+asks in it.
