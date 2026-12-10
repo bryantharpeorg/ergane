@@ -88,8 +88,11 @@ Measured on tharpebox on 2026-12-09, read-only:
   `asked_at` is 14:32:37 or 14:32:38 UTC, the import's time.
 - `XDG_RUNTIME_DIR` is `/run/user/1000`: a per-user tmpfs, mode 0700, owned by
   the operator's user. Linger is on for that user, so the folder is cleared at
-  reboot rather than at logout. With `TMPDIR` unset, `tempfile.gettempdir()` is
-  `/tmp`.
+  reboot rather than at logout. `/tmp` is a tmpfs, mode 1777. `/var/tmp` is on
+  the root ext4 filesystem and survives a reboot. `TMPDIR` is unset, but
+  `tempfile.gettempdir()` would honour it, and would fall back to `/var/tmp`
+  and then the current directory when `/tmp` cannot be written, as when its
+  inodes run out; so the brief never calls it.
 
 **Claude Code's hooks, as documented at `code.claude.com/docs/en/hooks.md` and
 `sessions.md` on 2026-12-09.**
@@ -157,9 +160,9 @@ US3 (the row sections) 37,066; 282 US2 32,625; 282 US3 61,295; 282 US4 46,321;
 | Story | Estimate | Comparable |
 | --- | --- | --- |
 | US1 rows schema 2 | 35 to 42 KB | 281 US1, less the verbs it already has |
-| US2 hook script and session verbs | 42 to 50 KB | 282 US4 |
+| US2 hook script and session verbs | 40 to 48 KB | 282 US4, less the text switch decision 1 declined |
 | US3 one line per row, summary counts, membership | 45 to 55 KB | 282 US3, of similar breadth |
-| US4 parts, fit, warning, wake count, brief folder | 48 to 60 KB | 280 US3 plus its own three wake tests and the folder and cleanup rules |
+| US4 parts, fit, warning, wake count, brief folders | 52 to 63 KB | 280 US3 plus its own three wake tests, the two folders opened by descriptor, and the cleanup rules and their cases |
 | US5 stale, keep, done | 28 to 36 KB | 282 US2 |
 | US6 unreconciled sessions | 22 to 30 KB | 282 US2, less its README |
 | US7 `--sizes`, skill, README | 22 to 30 KB | 282 US2 |
@@ -167,7 +170,13 @@ US3 (the row sections) 37,066; 282 US2 32,625; 282 US3 61,295; 282 US4 46,321;
 Evidence files carry sizes and the first 20 lines of any brief, never a whole
 brief (trap 18), so no estimate includes a 9 KB paste.
 
-US3 is the largest. Set against 282 US3 (61,295 bytes): it changes about 11 KB
+US4 is the largest. Its folder rules add about 4 KB of code and tests to the
+earlier 48 to 60 KB: two folders opened through a descriptor, `private_folder`,
+the cleanup at every session start, and their cases. That is 52 to 63 KB, under
+the preferred 65,536 with little room and far under the 98,304 refusal; a
+change a little over 65,536 only warns.
+
+US3 is next. Set against 282 US3 (61,295 bytes): it changes about 11 KB
 of the brief, counting removed lines; it replaces 13 tests in a 16,420-byte
 module, about 12 KB of diff; it adds a module of about 18 KB and evidence of
 about 5 KB. That is 45 to 55 KB, under the preferred 65,536, so FR-011 stays in
@@ -211,7 +220,6 @@ CREATE TABLE IF NOT EXISTS sessions (
     holder_pid INTEGER,
     holder_start TEXT NOT NULL DEFAULT '',
     paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
-    last_message TEXT,
     ended_at TEXT,
     end_reason TEXT
 );
@@ -220,7 +228,6 @@ CREATE TABLE IF NOT EXISTS prompts (
     session_id TEXT NOT NULL,
     prompt_id TEXT NOT NULL DEFAULT '',
     submitted_at TEXT NOT NULL,
-    prompt TEXT,
     reconciled_at TEXT,
     reconciled_by TEXT
 );
@@ -230,8 +237,8 @@ US1 creates `sessions` and `prompts`, which US2 fills and US6 reads, so the
 schema moves once. `holder_start` is `<boot id>:<start time>`, the host's
 `/proc/sys/kernel/random/boot_id` and field 22 of `/proc/<pid>/stat`, so a pid
 the kernel has reused, or a pid from before a reboot, never reads as the
-session's process. `prompt` and `last_message` are nullable: they hold text only
-when the hook's `--store-text` switch is on (decision 1). `prompt_key` is a
+session's process. No column holds a prompt's text or a session's last
+message (decision 1). `prompt_key` is a
 plain `INTEGER PRIMARY KEY`, not `AUTOINCREMENT`, so no `sqlite_sequence` row
 appears beside the wake's.
 
@@ -315,8 +322,8 @@ which `main` uses where it uses the row id.
 
 | Verb | Arguments | Effect | Away-log |
 | --- | --- | --- | --- |
-| `prompt` | `--pid N [--start S] [--prompt-id P] [--transcript PATH] [--text TEXT]` | upserts the session (`last_seen_at` now, `holder_host` this host, `holder_pid` N, `holder_start` S or `''`, `paused` 0, `ended_at` and `end_reason` cleared, the transcript kept unless a new one is given); inserts one unreconciled `prompts` row with the time, `P` or `''`, and the text only when `--text` is given; prints the new `prompt_key` on stdout; then applies the retention rule | none |
-| `seen` | `--pid N [--start S] [--paused 0\|1] [--transcript PATH] [--message TEXT]` | upserts the session's `last_seen_at`, host, pid, start and `paused`, and `last_message` only when `--message` is given | none |
+| `prompt` | `--pid N [--start S] [--prompt-id P] [--transcript PATH]` | upserts the session (`last_seen_at` now, `holder_host` this host, `holder_pid` N, `holder_start` S or `''`, `paused` 0, `ended_at` and `end_reason` cleared, the transcript kept unless a new one is given); inserts one unreconciled `prompts` row with the time and `P` or `''`; prints the new `prompt_key` on stdout; then applies the retention rule | none |
+| `seen` | `--pid N [--start S] [--paused 0\|1] [--transcript PATH]` | upserts the session's `last_seen_at`, host, pid, start and `paused` | none |
 | `session-end` | `--reason R [--transcript PATH]` | upserts the session and sets `ended_at` and `end_reason`; `R` must match `ID_PATTERN` (exit 2) | none |
 | `reconcile` | `--through K` | sets `reconciled_at` and `reconciled_by` on every unreconciled prompt of the session whose `prompt_key` is at most `K`; refused when there is none (exit 1) | none; its marks are in `prompts` |
 
@@ -325,7 +332,7 @@ which `main` uses where it uses the row id.
   `reconcile`'s marks are in `prompts`, and a line on every turn would bury the
   decisions the away-log exists to show.
 - **Patterns.** `P` matches `[A-Za-z0-9-]{1,64}`; `--pid` uses
-  `positive_integer`; `--text ""` and `--message ""` exit 2.
+  `positive_integer`. No verb takes a prompt's text or a message (decision 1).
 - **Retention (FR-006, decision 2).** `PROMPT_KEEP_DAYS = 30`. In the `prompt`
   transaction, after the insert: delete each prompt reconciled more than 30 days
   ago, then each session last seen more than 30 days ago that has no prompt
@@ -344,9 +351,8 @@ cd /path/to/ergane && s="$(git show origin/ergane-buildout:operator/session-hook
 
 - **Its arguments.** `--checkout PATH` is required. `--rows-file PATH` names a
   `rows.py` to load; without it the hook runs `git show
-  origin/ergane-buildout:operator/rows.py` in the checkout. `--store-text`
-  turns on storing prompt text and the last message (decision 1); it is
-  off unless given.
+  origin/ergane-buildout:operator/rows.py` in the checkout. There is no switch
+  that stores a prompt's text or the last message (decision 1).
 - **Loading `rows.py`.** It compiles the source, `exec`s it into a fresh
   namespace whose `__name__` is `landed_rows`, and calls that namespace's
   `main(argv)`, with `contextlib.redirect_stdout` and
@@ -366,8 +372,8 @@ cd /path/to/ergane && s="$(git show origin/ergane-buildout:operator/session-hook
   `--start`; where `/proc` cannot be read it passes none.
 - **`UserPromptSubmit`.** It runs `prompt --session <id> --pid <ppid>
   --transcript <path>`, adding `--prompt-id <prompt_id>` only when the field is
-  present and matches `[A-Za-z0-9-]{1,64}`, and `--text=<prompt>` only with
-  `--store-text`. On success it prints one JSON object,
+  present and matches `[A-Za-z0-9-]{1,64}`. It never reads the input's
+  `prompt` field. On success it prints one JSON object,
   `{"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
   "additionalContext": "This prompt is operator prompt #<key> in operator.db."}}`.
   When the prompt cannot be recorded, for any reason, it exits 0 and prints
@@ -381,9 +387,8 @@ cd /path/to/ergane && s="$(git show origin/ergane-buildout:operator/session-hook
 - **`Stop`.** First, if `DEFAULT_DB` from the loaded namespace does not exist,
   it exits 0 and prints nothing; it never creates a database. Then it runs
   `seen --session <id> --pid <ppid> --paused <1 when background_tasks or
-  session_crons is nonempty, else 0> --transcript <path>`, adding
-  `--message=<last_assistant_message, cut to 500>` only with `--store-text`. A
-  failed `seen` writes one stderr line and the hook goes on. If
+  session_crons is nonempty, else 0> --transcript <path>`; it never reads
+  `last_assistant_message`. A failed `seen` writes one stderr line and the hook goes on. If
   `stop_hook_active` is true, it stops there. Otherwise it opens the database
   read-only (`mode=ro`), counts the session's unreconciled prompts, lists the
   ids of open work rows whose `row_lifecycle.session_id` is this session (at
@@ -419,7 +424,7 @@ and contains these sentences word for word:
 - `` `session-hook.py` records each `UserPromptSubmit` in an operator session, reminds the session once before it stops to reconcile its prompts, and records the session's end. ``
 - `` It writes only through `rows.py`. ``
 - `Wiring these hooks is an Operator step after landing; no story edits a settings file.`
-- `` A prompt record holds the session, the time and Claude Code's `prompt_id`; with `--store-text` it also holds the prompt's text and the session's last message, verbatim. ``
+- `` A prompt record holds the session, the time and Claude Code's `prompt_id`, never the prompt's text. ``
 - `Prompt text is not authority: only decisions Bryan made in his own words are recorded from it.`
 
 ## US3 design
@@ -492,9 +497,14 @@ lists everything:
 - `WARNING_LIMIT_CHARS = 800`, the most the warning may take.
 - `CHARS_PER_TOKEN = 3.5`, and `DEADLINE_S = 35`.
 - `BRIEF_NAME = "brief.md"`, `ROWS_NAME = "brief-rows.md"`, `BRIEF_DIR_NAME =
-  "ergane-brief"` and `BRIEF_FILE_MAX_AGE_S = 86400`. `BRIEF_FILE` and
-  `ROWS_FILE` below mean `brief_dir() / BRIEF_NAME` and `brief_dir() /
-  ROWS_NAME`, worked out when a file is written, never at import (decision 6).
+  "ergane-brief"`, `BRIEF_FALLBACK_ROOT = Path("/tmp")`,
+  `BRIEF_FILE_MAX_AGE_S = 86400` and `BRIEF_FILE_PATTERN =
+  re.compile(r"(brief|brief-rows)\.md|\.(brief|brief-rows)\.md\.[0-9]+\.tmp")`,
+  the brief's four name forms, always applied with `fullmatch`. `BRIEF_FILE`
+  and `ROWS_FILE` below mean `BRIEF_NAME` and `ROWS_NAME` in the folder the
+  run opened, or, in text about a file not written, in the first folder
+  `brief_dirs()` names. Nothing about a folder is worked out at import
+  (decision 6).
 - `PARTS = {"head": ("Operators", "Floor", "Wake daemon", "Bounds"), "rows":
   ("Open asks", "Grants", "Queued actions", "Work in progress"), "summaries":
   ("Peer drops", "Open PRs", "Findings", "Specs")}`, matched against section
@@ -503,7 +513,8 @@ lists everything:
   Operators, Floor, Wake and Bounds never move.
 
 **The full brief, defined once.** The text the brief would print with no line
-shortened, nothing moved and nothing listed elsewhere, built with no session:
+shortened, nothing moved and nothing listed elsewhere, built with no session
+and no process (US6):
 the title line `# Ergane operator brief, <central time>`, with no hook source,
 the intro, every section, and the lines US5 puts under the title. It excludes
 the warning, the notices and any line that names a session. Knob lines are
@@ -573,8 +584,8 @@ text, notice included, is at most `limit`:
 3. Every `Rows` item as `tiny`.
 4. Move the sections named in `movable`, one more in each state. A moved part
    keeps its heading, and its body becomes `In <BRIEF_FILE> (<n> characters).`
-   When no file is written, in a turn or after a failed write, the body is
-   instead `Not in this string; --sizes prints it.`
+   When no file is written, in a turn, with no usable folder or after a failed
+   write, the body is instead `Not in this string; --sizes prints it.`
 5. Leave out tiny lines, the last item of the last row section first, until the
    text fits. Each row section that lost lines ends `+ <k> more in <file>`,
    or, when no file is written, `+ <k> more, not in this string; --sizes
@@ -588,49 +599,120 @@ A head run uses `movable=()` and only states 1 and 6. A rows run fits against
 with states 1 and 6, because each summary lists a bounded number of lines. A
 whole run uses `MOVABLE` and `BRIEF_FILE`.
 
+**The write comes before states 4 to 6.** States 1 to 3 never write. When state
+3 does not fit, a rows or whole run writes its file first, since the file holds
+the full brief, or its row sections, and does not depend on the fit. It then
+tries states 4 to 6 with the forms for a written file, or, when nothing was
+written, with the forms for an unwritten one, the reason or OS error included.
+So the fit always measures the text it prints.
+
 From state 2 on, a plain notice follows the title (never `!!`, never `## `). It
 states facts, for example:
 
 ```
-Shortened to fit Claude Code's 10,000-character hook limit: row lines to ids; Specs and Findings moved. 3 rows are listed only in /run/user/1000/ergane-brief/brief.md (14,210 characters), which holds the whole brief with every line in full. --sizes prints it: cd <checkout> && s="$(git show origin/ergane-buildout:operator/session-brief.py)" && python3 -I -c "$s" --checkout "$PWD" --sizes < /dev/null
+Shortened to fit Claude Code's 10,000-character hook limit: row lines to ids; Specs and Findings moved. 3 rows are listed only in /run/user/1000/ergane-brief/brief.md (14,210 characters), which holds the whole brief with every line in full. What is only in that file is not in this context until the file is read. --sizes prints it: cd <checkout> && s="$(git show origin/ergane-buildout:operator/session-brief.py)" && python3 -I -c "$s" --checkout "$PWD" --sizes < /dev/null
 ```
 
-Each clause appears only when it applies.
+Each clause appears only when it applies. Whenever a file was written, the
+notice has the sentence `What is only in that file is not in this context until
+the file is read.`: a fact, as the hooks docs ask, that tells the session the
+rows it lacks are one read away.
 
-**The files (decision 6, FR-022).** Only states 4 and 5 write one. A rows run
+**The files (decision 6, FR-022).** A rows or whole run writes its file when
+state 3 does not fit, outside a turn; no other run writes one. A rows run
 writes `ROWS_FILE`, the row sections of the full brief; a whole run writes
-`BRIEF_FILE`, the full brief. Every file is built from the full brief, which
+`BRIEF_FILE`, the full brief. States 4 and 5 name the file. State 6 names none,
+because its string holds everything; a file written for it stays unnamed until
+a cleanup removes it. Every file is built from the full brief, which
 has no session, never from the string being injected. The files are plumbing
 from the database to the session, which reads them; Bryan never opens or
-manages them, and no text the brief prints asks him to.
-- **The folder.** `brief_dir()` reads the environment when it is called. When
-  `XDG_RUNTIME_DIR` is an absolute path to a directory whose `st_uid` is
-  `os.getuid()` and whose mode has no group or other bits, the folder is
-  `$XDG_RUNTIME_DIR/ergane-brief`; otherwise it is `ergane-brief-<uid>` under
-  `tempfile.gettempdir()`, which honors `TMPDIR`. It is made with
-  `os.mkdir(path, 0o700)`. When it already exists, `os.lstat` must show a
-  directory, not a symlink, owned by this user with no group or other bits;
-  otherwise no file is written, nothing in it is touched, and the notice's
-  error is `<folder> is not a private folder of this user`. Nothing is ever
-  written under `$ERGANE_OPS_DIR`.
-- **The write.** The file is written to a `.<name>.<pid>.tmp` beside it, opened
-  with `O_CREAT | O_EXCL` and mode `0o600`, then `os.replace`d. Both files are
-  session-neutral, so concurrent sessions replace them with the same kind of
-  text. A file the brief did not just write is never named in a notice.
-- **The cleanup.** Right after a run writes its file, it removes from that
-  folder each regular file whose name matches `BRIEF_FILE_PATTERN`,
-  `^(brief|brief-rows)\.md$|^\.(brief|brief-rows)\.md\.[0-9]+\.tmp$`, and whose
+manages them, and no text the brief prints asks him to. Each rule below is
+stated here once.
+- **Which runs touch the folders.** Head, rows and whole runs in hook mode that
+  inject the brief, a turn's included, clean both folders, whether or not they
+  write. Rows and whole runs also write their file when state 3 does not fit,
+  outside a turn. A
+  summaries run, `--text`, `--sizes` and a run that is not a member resolve no
+  folder: they create, write and remove nothing. `--text` fits with the forms
+  for an unwritten file. It resolves no folder because two preserved tests run
+  it in-process with the caller's environment:
+  `test_the_landed_source_can_build_the_sections_without_a_file` in
+  `tests/test_281_us3_the_brief_reads_rows.py` and
+  `test_the_landed_brief_has_operators_for_every_session_without_reading_ownership`
+  in `tests/test_282_us2_a_turns_tools_are_closed.py`.
+- **The two folders.** `brief_dirs()` returns them from the environment when it
+  is called, and creates, opens and checks nothing:
+  1. `$XDG_RUNTIME_DIR/ergane-brief`, only when `XDG_RUNTIME_DIR` is set to an
+     absolute path;
+  2. `BRIEF_FALLBACK_ROOT / f"ergane-brief-{os.getuid()}"`, which is exactly
+     `/tmp/ergane-brief-<uid>`.
+
+  Nothing else is ever used: not `tempfile.gettempdir()`, not `TMPDIR`, `TEMP`
+  or `TMP`, not `/var/tmp` and not the current directory. `--sizes` and the
+  in-turn notice name the first folder in the list.
+- **Opening a folder.** `open_brief_dir(path, create)` returns an open
+  descriptor for the folder, or the reason it cannot be used. In order:
+  1. It opens the parent, `$XDG_RUNTIME_DIR` or `BRIEF_FALLBACK_ROOT`, with
+     `os.O_RDONLY | os.O_DIRECTORY`, and checks it with `os.fstat`.
+     `$XDG_RUNTIME_DIR` must be owned by this user with no group or other
+     bits. `BRIEF_FALLBACK_ROOT` must be owned by root or this user and, when
+     group or others may write it, have the sticky bit, as `/tmp` does.
+  2. It refuses the folder when its `os.path.realpath` is, or is under, the
+     real path of `$ERGANE_OPS_DIR` or of the checkout.
+  3. Only with `create`, it runs `os.mkdir(name, 0o700, dir_fd=parent_fd)`,
+     ignoring `FileExistsError`. Only a run about to write its file passes
+     `create`. A run that only cleans skips a folder that does not exist, so it
+     never creates one.
+  4. It opens the folder once, `os.open(name, os.O_RDONLY | os.O_DIRECTORY |
+     os.O_NOFOLLOW, dir_fd=parent_fd)`, and closes the parent. A symlink fails
+     here.
+  5. `private_folder(os.fstat(fd))` returns `''` for a directory owned by
+     `os.getuid()` with no group or other bits, and otherwise the reason, such
+     as `owned by uid 4242` or `mode 0755`. It is a module-level function, the
+     one seam a test uses for another user's folder (trap 7).
+
+  The writer tries the first folder, then the second. A folder refused at any
+  step is left as it was. When neither can be used, no file is written, and
+  the notice says `No brief file was written: <folder 1>: <reason>; <folder
+  2>: <reason>.`
+- **The write.** Every step goes through the folder's descriptor. The run opens
+  `.<name>.<pid>.tmp` with `os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+  os.O_NOFOLLOW` and mode `0o600`, writes it, closes it, and `os.replace`s it
+  onto `<name>` with `src_dir_fd` and `dst_dir_fd`. When any step fails, it
+  removes the temporary file through the descriptor only when this run created
+  it, never an entry its `O_EXCL` open found already there, and gives the
+  failed-write notice. Both files are session-neutral, so concurrent
+  sessions replace them with the same kind of text. A file the brief did not
+  just write is never named as holding rows.
+- **The cleanup.** After the string is printed and flushed, the run cleans each
+  of the two folders that opens: the one it wrote through, by the descriptor it
+  already holds, and any other by `open_brief_dir(path, create=False)`. Through
+  the descriptor it lists the names with `os.listdir(fd)`. For each name that
+  `BRIEF_FILE_PATTERN.fullmatch` accepts, other than the file this run just
+  wrote, it reads `os.stat(name, dir_fd=fd, follow_symlinks=False)`, an
+  `fstatat` on the descriptor, and runs
+  `os.unlink(name, dir_fd=fd)` only when that shows a regular file whose
   `st_mtime` is more than `BRIEF_FILE_MAX_AGE_S` (24 hours) before `clock()`.
-  It lists only that folder, never recurses, follows no symlink, skips a file
-  that is already gone, and removes nothing else. A run that writes no file,
-  `--sizes` and a run in a turn remove nothing. Under `XDG_RUNTIME_DIR` the
-  folder is also cleared at reboot.
+  It never recurses and never follows a symlink. Any error skips that entry,
+  or the whole folder when opening or listing it fails, and nothing in the
+  cleanup changes the printed string or the exit status. Every session start
+  runs a head part, so a brief file outlives 24 hours only until the next
+  session starts; a reboot also clears both folders on this host.
+- **An accepted race.** `unlink` acts on a name. If a concurrent run's
+  `os.replace` puts a fresh file at that name between this run's `os.stat` and
+  its `unlink`, the fresh file is removed, and the writing run's notice names a
+  file that is gone; its `--sizes` command still prints the rows. This needs a
+  brief file more than 24 hours old and a concurrent writer in the same
+  instant. It is accepted: build no rename-and-recheck.
 
 With `ERGANE_TURN_DIR` set, no file is written. When the write
 fails, the notice says `<file> could not be written: <error>. <k> rows and
 <m> sections are not in this string.`; inside a turn, where the write is
-skipped, it says `<file> not written inside a turn.` in place of the error.
-Either way it gives the `--sizes` command.
+skipped, it says `<file> not written inside a turn.` in place of the error;
+with `--text`, which writes nothing, it says `<file> not written by --text.`
+in place of the error; with no usable folder, the `No brief file was written`
+sentence takes the place of the first sentence. Each keeps the counts and
+gives the `--sizes` command.
 
 **The deadline.** `main` sets a module-level deadline `DEADLINE_S` seconds
 ahead. `run` uses the smaller of its own timeout and the time left. It raises
@@ -645,14 +727,28 @@ output is always printed before Claude Code would discard it.
 counts the deadline and needs-judgment events in `events`; when that is more
 than it lists, or when the 700 characters leave lines out, its last line is
 `+ <k> more events; all: sqlite3 -readonly <path> "SELECT * FROM events
-ORDER BY rowid DESC"`, where `<path>` is the database path the section read,
-which a test may pass in place of `WAKE_DB`. The lines above it are fitted to
+ORDER BY rowid DESC"`, where `<path>` is the database path the section was
+given, which a test may pass in place of `WAKE_DB`, printed as given and never
+resolved. The lines above it are fitted to
 700 less that line by dropping event lines first, oldest first, and never a
 non-event line: the STALE line, the last-wake line, `Last 24 h` and the Turns
 line always stay, and every event dropped is counted. Those four and the
-count line can pass 700 (a 200-character outcome and a 300-character Turns
-line), so when they alone do not fit, the last wake's outcome is cut shorter,
-ending `…`, until they do.
+count line can pass 700: without the outcome and the path they take about
+536 characters, so a 200-character outcome and a 300-character Turns line
+pass it, and so does a long path. When they alone do not fit, each cut is
+computed once, never found by a loop:
+1. the last wake's outcome is cut to the room left, ending `…`;
+2. when the section still passes 700 with the outcome at `…`, the Turns line
+   is cut from its end to the room left, ending `…`;
+3. the count line is never cut. A section still over 700 with both cut to
+   `…`, which takes a database path of more than about 450 characters, is
+   printed as it is.
+
+In production the path is about 50 characters, so only a test or a long
+`ERGANE_OPS_DIR` reaches step 2. The tests pass a short relative path,
+`wake.db` after `monkeypatch.chdir(tmp_path)`, so their 700 characters do not
+depend on the worktree's depth (trap 2), and reach step 2 with a relative path
+of about 210 characters, a 200-character folder name under `tmp_path`.
 This changes three of spec 280's tests,
 `tests/test_280_us3_the_brief_shows_the_wake.py:88`,
 `tests/test_280_us3_the_brief_shows_the_wake.py:110` and
@@ -665,7 +761,8 @@ number.
 **Output.** In hook mode the JSON is as today, with `additionalContext` the
 fitted string. `systemMessage` is `Ergane operator brief loaded (<n> chars)`,
 followed by `; part <name>`, `; SIZE WARNING` and `; shortened` when they
-apply. `--text` prints the fitted string and writes files under the same rule.
+apply. `--text` prints the fitted string, with the forms for an unwritten
+file; it creates, writes and removes nothing.
 US4 also corrects the module docstring, which says nothing in the brief writes.
 
 ## US5 design
@@ -718,7 +815,10 @@ total. Once the budget is spent, every condition left counts as not read, so
 the done checks never take more than 10 of the 35 seconds and the summaries
 after them still run. A condition that fails to read, is past the limit, or
 is left when the budget is spent, leaves its row as it was, and the section
-ends `<k> done checks could not be read.` The brief never writes the database.
+ends `<k> done checks could not be read.` `done_checks` catches every
+exception a read raises, the deadline's `TimeoutError` included, and counts
+that condition as not read, so a late read never makes a whole Grants or Work
+section `unavailable:`. The brief never writes the database.
 
 **`attention_lines`.** Under the title, in head and whole runs, after any knob
 line: when anything is done or stale, `<d> done and <s> stale items lead their
@@ -735,8 +835,9 @@ warning stays within `WARNING_LIMIT_CHARS`.
 ## US6 design
 
 **`prompts_section`**, titled `Unreconciled prompts`. It takes `(db_path=None,
-now=None, session_id=None)`; `session_id` defaults to the module global
-`SESSION_ID`, which `main` sets from the hook's input. `main` lists
+now=None, session_id=None, process=None)`; `session_id` defaults to the module
+global `SESSION_ID`, which `main` sets from the hook's input, and `process` to
+`SESSION_PROCESS`. `main` lists
 `section("Unreconciled prompts", prompts_section)` after `Work in progress`, and
 `PARTS["rows"]` gains it.
 - **Its count line.** `<N> not reconciled, in <S> session(s), oldest first.`
@@ -744,25 +845,41 @@ now=None, session_id=None)`; `session_id` defaults to the module global
   prompt: `- <session_id> (<state>): <n> prompt(s), #<k1>, #<k2>; transcript
   <path>; reopen: claude --resume <session_id>`. More than five numbers are
   written `#<first> to #<last>`. No reconciled prompt is counted.
+- **This session's process.** In hook mode with a `session_id`, `main` sets
+  `SESSION_PROCESS` from `session_process()`, a module-level function that
+  returns `(<this host>, os.getppid(), <boot id>:<start time>)`, read from
+  `/proc` as `session-hook.py` reads its `--start`, or `None` when `/proc`
+  cannot be read. The hook command
+  `exec`s Python, so the parent is the Claude Code process that runs this
+  session, the same process `session-hook.py` records. `SESSION_PROCESS` stays
+  `None` in a turn, with `--text` and `--sizes`, and when `/proc` cannot be
+  read.
 - **Its state.** `this session` when the id is `session_id`; `ended
   (<end_reason>)` when `ended_at` is set; then, when `holder_host` is this host
-  and `holder_pid` and `holder_start` are known, `gone` if the pid is not
-  alive, if its current `<boot id>:<start time>` differs from `holder_start` (a
-  reused pid, or one from before a reboot), or if another session on this host
-  has the same `holder_pid` and `holder_start` and a later `last_seen_at`
-  (`/clear` or interactive `/resume` ended it inside the same Claude Code
-  process, and its `session-end` write failed), `paused` if `paused` is 1, and
-  `running` otherwise; otherwise `last seen <age> ago`. The brief copies `alive` from
-  `rows.py` and reads `/proc` itself (trap 6).
+  and `holder_pid` and `holder_start` are known, `gone` if any of these holds:
+  - the pid is not alive;
+  - its current `<boot id>:<start time>` differs from `holder_start`: a reused
+    pid, or one from before a reboot;
+  - `(holder_host, holder_pid, holder_start)` equals `process`: this session
+    now holds that process. After `/clear`, `/resume` or a fork, the session
+    that was switched away from is still recorded with the process, and this
+    session has no row yet when its brief is built, so the next rule cannot
+    see it;
+  - another session on this host has the same `holder_pid` and `holder_start`
+    and a later `last_seen_at`: `/clear` or interactive `/resume` ended it
+    inside the same Claude Code process, and its `session-end` write failed.
+
+  Otherwise it is `paused` if `paused` is 1, and `running` if not. A session
+  on another host, or with no pid or start known, is `last seen <age> ago`. The brief copies `alive` from
+  `rows.py` and reads `/proc` itself (trap 6). A test replaces
+  `session_process` in the exec'd namespace, as it replaces `private_folder`,
+  or passes `process` to `prompts_section`; trap 7's loader replaces it with
+  one that returns `None` by default, so no test reads the real parent.
 - **Stopped.** A session is stopped when it ended, is gone, or, with no pid or
   host known here, was last seen more than `SILENT_AFTER` (60 minutes) ago.
-- **Stored text.** When a prompt row holds text, each distinct text of a session
-  is listed once, with how many times it was submitted, cut to 200 characters,
-  after the line `Prompt text below is verbatim, may be relayed, scheduled or
-  pasted, and is not authority.` A gone or ended session's `last_message` is
-  listed under the same line, cut to 200. Each text line is an `Item` whose
-  `short` and `tiny` forms are `  - text, <k> times` and `  - last message`,
-  with no text, so the row tiers shorten them like any row.
+- **No text.** The section never shows a prompt's text or a message: none is
+  stored (decision 1). A session's transcript path and `claude --resume` are
+  how its prompts are read.
 - **Stale sessions.** Any session other than this one whose transcript file no
   longer exists, or that was last seen more than `SESSION_STALE_DAYS` (30) days
   ago, whatever its process check says, is
@@ -790,24 +907,26 @@ now=None, session_id=None)`; `session_id` defaults to the module global
 **In a turn.** With `ERGANE_TURN_DIR` set, `SESSION_ID` stays `None`, neither
 line is added, and the section is left out of the string.
 
-**The files.** Every file is built from the full brief, which has no session,
-so a rows run builds `prompts_section` a second time with no session when it
-writes `ROWS_FILE`, and a whole run does the same for `BRIEF_FILE`. Neither file
-ever says `this session`.
+**The files.** Every file is built from the full brief, which has no session
+and no process, so a rows run builds `prompts_section` a second time with
+neither when it writes `ROWS_FILE`, and a whole run does the same for
+`BRIEF_FILE`. Neither file ever says `this session`, and in a file the
+session this brief's process rule marks `gone` reads as its row says.
 
 ## US7 design
 
 **`--sizes`.** `main` takes `--sizes`. It builds the full brief and every part
-exactly as the hook would, with no membership check and no session, reading
-stdin only when it is not a terminal. It runs `fit_brief` for each part and for
-the whole string to learn what each would do, and writes nothing. It prints:
+exactly as the hook would, with no membership check, no session and no
+process, reading stdin only when it is not a terminal. It runs `fit_brief` for
+each part and for the whole string to learn what each would do, and resolves
+no folder: it creates, writes and removes nothing. It prints:
 
 ```
 # Ergane operator brief sizes, <central time>
 Total: <C> characters, about <T> tokens at 3.5 characters a token.
 Hook: Claude Code's limit is 10,000 characters a string; each string the brief prints holds at most 9,500.
 Window: <p>% of <W> tokens (ERGANE_BRIEF_WINDOW_TOKENS); the warning line is <q>% (ERGANE_BRIEF_WARN_PERCENT).
-Parts: head <c> characters, fits | rows <c>, shortened to ids, 3 rows listed in <ROWS_FILE> | summaries <c>, fits. Whole: <what the one-string fit would do>.
+Parts: head <c> characters, fits | rows <c>, shortened to ids, 3 rows would be listed in <ROWS_FILE> | summaries <c>, fits. Whole: <what the one-string fit would do>.
 
 | Section | Characters | Tokens | Items |
 | --- | ---: | ---: | ---: |
@@ -869,7 +988,9 @@ Claude Code reads, the alias convention `ergane skills install` already uses.
 - adds `## The brief's size`, which says the warning sits at the top of the
   head string and that Claude Code does not document which of several strings
   Claude reads first, and gives the two limits, the parts, the two files with
-  their temporary folder, mode and 24-hour cleanup, the fitting order and the notice, the warning and its knobs with
+  their two temporary folders, `$XDG_RUNTIME_DIR/ergane-brief` and
+  `/tmp/ergane-brief-<uid>`, their mode, and the cleanup of files older than 24
+  hours at each session start, the fitting order and the notice, the warning and its knobs with
   their defaults, the token estimate, the stale knobs, `rows.py keep` on Bryan's
   word, `--sizes`, and the skill's install as an Operator step. It shows the
   knobs set in the hook command, as `exec env ERGANE_BRIEF_WINDOW_TOKENS=500000
@@ -911,6 +1032,9 @@ Any other path needs refinement first. No story writes `operator/bounds.yaml`,
    `TMPDIR`. This puts every `tmp_path` inside your worktree, while the declared
    gate puts it under `/tmp`; a folder inside the checkout is never the
    checkout, so `tests/test_operator_bounds.py` gets the same answer under both.
+   A `tmp_path` path is about 90 characters longer under this recipe than under
+   the gate, so no assertion may depend on its length: the Wake tests pass
+   `wake.db` after `monkeypatch.chdir(tmp_path)` (US4-S8).
 3. **Never touch the real ops directory.** Every test sets `ERGANE_OPS_DIR` to a
    temporary folder, for itself and every subprocess. Prove the migration only on
    a database the test builds. Never copy or open the live `operator.db`;
@@ -925,20 +1049,38 @@ Any other path needs refinement first. No story writes `operator/bounds.yaml`,
    run as `-c` source.** None may use `__file__` or import a sibling: under `-I`
    the script's folder is not on `sys.path`. The brief copies `alive`; `rows.py`
    writes the three `--done-when` forms itself.
-7. **The brief writes two files, rarely.** It opens `operator.db` read-only,
-   always. It writes only `BRIEF_FILE` or `ROWS_FILE`, only in fit states 4 and
-   5, atomically, at mode 0600, in the private temporary folder `brief_dir()`
-   gives, never under `$ERGANE_OPS_DIR`, and never in a turn; after writing it
-   removes only that folder's brief files older than 24 hours. `--sizes` writes
-   nothing.
-   - A test that can reach states 4 or 5 sets `XDG_RUNTIME_DIR` to a folder
-     under `tmp_path` made mode 0700, or removes it and points the fallback at
-     `tmp_path`, so no test writes or removes anything in the real runtime
-     folder or `/tmp`.
-   - `tempfile.gettempdir()` caches its first answer in `tempfile.tempdir`, so
-     a test of the fallback sets `tempfile.tempdir` as well as `TMPDIR`.
-   - A cleanup test sets each file's mtime with `os.utime` relative to the
-     fixed clock (trap 14).
+7. **The brief's files and folders (US3 to US7).** The brief opens
+   `operator.db` read-only, always. It writes only `BRIEF_FILE` or
+   `ROWS_FILE`, only when state 3 does not fit and never in a turn, and its
+   cleanup removes only brief files older than 24 hours, in the two folders
+   `brief_dirs()` names (FR-022). Every head, rows or whole run that injects
+   the brief cleans those folders, so a test that only builds a brief through
+   `main()` reaches them too. No test may create, write or remove anything in
+   the real brief folders, `/run/user/<uid>/ergane-brief` and
+   `/tmp/ergane-brief-<uid>`.
+   - Every 285 test module that execs the brief, from US3 on, has an autouse
+     fixture that sets `XDG_RUNTIME_DIR` to `tmp_path / "run"`, made mode
+     0700, and `ERGANE_OPS_DIR` to `tmp_path / "ops"`. It loads the brief
+     through one loader, which sets `BRIEF_FALLBACK_ROOT` to `tmp_path /
+     "tmp"`, made mode 0700, and replaces `session_process` with a function
+     that returns `None` unless the test gives its own, in every namespace it
+     execs. US3's loader sets both although US4 and US6 add them, so US3's
+     module passes unedited after US4 and US6.
+   - A test names `tmp_path / "checkout"` as the checkout, never the
+     repository. Under trap 2's recipe `tmp_path` is inside your worktree, so
+     a test that named the worktree as the checkout would find both folders
+     refused under the development command but not under the gate.
+   - A brief run as a subprocess is never a member run (trap 15), so it
+     resolves no folder. `--text` and `--sizes` resolve none either, which
+     keeps the two preserved tests that run `--text` in-process with the
+     caller's environment away from the real folders.
+   - A test of the owner rule builds an `os.stat_result` with another
+     `st_uid` and passes it to `private_folder`, and replaces
+     `private_folder` in the exec'd namespace to make a folder read as another
+     user's. No test chowns a file or patches `os.getuid`, which would also
+     change the fallback folder's name.
+   - A cleanup test sets each file's mtime with `os.utime(...,
+     follow_symlinks=False)` relative to the fixed clock (trap 14).
 8. **Keep the section calls literal (US3 to US6).** Two preserved tests find
    `section("Floor", floor)`, `section("Wake daemon (dry-run)", wake_daemon)`,
    `section(f"Bounds`, `section("Open asks", asks_section)`, `section("Grants",
@@ -949,9 +1091,12 @@ Any other path needs refinement first. No story writes `operator/bounds.yaml`,
 9. **`queue_section` opens one connection, and `pending_due` keeps its rule.**
    `tests/test_282_us4_a_queued_action_runs_once.py` asserts both, unedited. No
    story changes `pending_due`.
-10. **Text can start with `-` (US2).** Pass a prompt as one `--text=<prompt>`
-    argument and a message as `--message=<text>`, so argparse never reads them
-    as options. US2-S1 uses `--help me` to prove it.
+10. **No prompt text, anywhere (US1, US2, US6).** Bryan declined storing it
+    (decision 1). No table has a column for a prompt's text or a session's
+    last message, no verb takes one, and the hook never reads the input's
+    `prompt` or `last_assistant_message` field and has no switch to store
+    them. US2-S1 sends a prompt of `--help me\nland #994` and asserts that
+    neither `--help me` nor `land #994` is in the database's dump.
 11. **`UserPromptSubmit` never blocks (US2).** Exit 2 blocks and discards
     Bryan's prompt. Never exit 2. When the prompt cannot be recorded, for
     any reason including an exception, exit 0 and print the not-recorded
@@ -1027,7 +1172,8 @@ Any other path needs refinement first. No story writes `operator/bounds.yaml`,
     modules:
     - stamp every fixture row less than 24 hours before the fixed clock;
     - assert `PARTS` and section lists by inclusion, never by equality;
-    - build without a hook `session_id` unless the test is about it.
+    - build without a hook `session_id` unless the test is about it;
+    - load the brief through trap 7's loader and fixture.
 
 ## Bryan's answers (2026-12-09)
 
@@ -1056,7 +1202,8 @@ question 6. The requirements cite each as "decision N".
    `operator/` script is standard library only and runs as `-c` source from
    `git show`, and it is not wired on this host.
 
-   **Bryan's answer (2026-12-09):** the draft's default.
+   **Bryan's answer (2026-12-09):** the draft's default. The `--store-text`
+   alternative is declined, and nothing of it is built.
 2. **How long are prompt records kept?** Default: a reconciled prompt is removed
    30 days after it was reconciled, and a session with no prompts left 30 days
    after it was last seen; an unreconciled prompt is kept until it is
@@ -1096,7 +1243,8 @@ question 6. The requirements cite each as "decision N".
    **Bryan's answer (2026-12-09):** the draft's default.
 
 6. **May the brief write two derived files?** Default: yes, as a last resort.
-   `~/ergane-ops/operator/brief.md` and `brief-rows.md` are written only when
+   `~/ergane-ops/operator/brief.md` and `brief-rows.md` (a folder replaced by
+   his answer below) are written only when
    rows do not fit as ids or a whole brief moves its summaries, at mode 0600,
    session-neutral, rebuilt by each run and named only by the run that wrote
    them. Reason: they are derived from the rows, not handed from one session to
@@ -1110,9 +1258,10 @@ question 6. The requirements cite each as "decision N".
 
    So the files no longer live under `~/ergane-ops/operator/`, and they are
    no longer kept until replaced. Each is an ephemeral file in a private
-   temporary folder, `$XDG_RUNTIME_DIR/ergane-brief` or a 0700 folder under
-   `tempfile.gettempdir()`, and a run that writes one removes that folder's
-   brief files older than 24 hours (FR-022, US4-S4, US4-S9). They are
+   temporary folder, `$XDG_RUNTIME_DIR/ergane-brief` or exactly
+   `/tmp/ergane-brief-<uid>`, and every head, rows or whole run at a session
+   start removes both folders' brief files older than 24 hours, so a file outlives 24 hours
+   only until the next session starts (FR-022, US4-S4, US4-S9). They are
    plumbing from the database to the session, which reads them; Bryan never
    opens or manages them. The rest of the default stays: last resort only,
    no session lines, and named only by the run that wrote them.
@@ -1228,7 +1377,7 @@ stories:
     - path: tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py
       status: new
       disposition: add
-      assertion: UserPromptSubmit records the session, time, prompt_id, parent pid, host and the parent's boot id and start time with no text by default, leaves out a missing or malformed prompt_id, prints the one additionalContext object naming the prompt's number, and appends no away-log line; with --store-text it also stores the prompt verbatim, including one starting with --, and Stop stores the last message cut to 500; input naming hook_event_name with a cwd equal to the checkout, or with a cwd of checkout/operator or a worktree and CLAUDE_PROJECT_DIR naming the checkout, is recorded, while any other cwd with no such CLAUDE_PROJECT_DIR, a folder inside the checkout included, or a missing session id does nothing; a failed prompt write exits 0 and prints additionalContext saying the prompt was not recorded, with rows.py's exit status and reason, an exception from the loaded main or a rows.py that cannot be loaded does the same with its reason, and the hook never exits 2; Stop with no operator.db creates none and prints nothing, records seen and paused from background_tasks and session_crons, blocks once with the exact reason, which asks for Bryan's own decisions, names the open work rows whose lifecycle names this session, and reconciles with cd to the checkout and the s= guard, prints nothing when stop_hook_active is true or nothing is unreconciled, and exits 0 when seen fails; reconcile marks prompts through --through, leaves later ones, appends no away-log line and refuses when none remain; the prompt verb deletes a prompt reconciled 31 days ago and an empty session last seen 31 days ago, keeps one reconciled 29 days ago, an unreconciled 90-day prompt and its session, and no other verb deletes; inside a turn prompt, seen, session-end and reconcile refuse --db and --away-log in every spelling; SessionEnd records the end and a later prompt clears it; the hook runs as -c source with --rows-file, loads rows.py with git show without it, imports only the standard library and writes only through the loaded main; the README carries the five stated sentences and three entries with a 20-second timeout, and neither it nor the rows.py docstring says every write appends an away-log line.
+      assertion: UserPromptSubmit records the session, time, prompt_id, parent pid, host and the parent's boot id and start time, leaves out a missing or malformed prompt_id, prints the one additionalContext object naming the prompt's number, and appends no away-log line; neither --help me nor land #994 from the prompt, nor Stop's last_assistant_message, is in the database's dump, and the hook has no switch that stores them; input naming hook_event_name with a cwd equal to the checkout, or with a cwd of checkout/operator or a worktree and CLAUDE_PROJECT_DIR naming the checkout, is recorded, while any other cwd with no such CLAUDE_PROJECT_DIR, a folder inside the checkout included, or a missing session id does nothing; a failed prompt write exits 0 and prints additionalContext saying the prompt was not recorded, with rows.py's exit status and reason, an exception from the loaded main or a rows.py that cannot be loaded does the same with its reason, and the hook never exits 2; Stop with no operator.db creates none and prints nothing, records seen and paused from background_tasks and session_crons, blocks once with the exact reason, which asks for Bryan's own decisions, names the open work rows whose lifecycle names this session, and reconciles with cd to the checkout and the s= guard, prints nothing when stop_hook_active is true or nothing is unreconciled, and exits 0 when seen fails; reconcile marks prompts through --through, leaves later ones, appends no away-log line and refuses when none remain; the prompt verb deletes a prompt reconciled 31 days ago and an empty session last seen 31 days ago, keeps one reconciled 29 days ago, an unreconciled 90-day prompt and its session, and no other verb deletes; inside a turn prompt, seen, session-end and reconcile refuse --db and --away-log in every spelling; SessionEnd records the end and a later prompt clears it; the hook runs as -c source with --rows-file, loads rows.py with git show without it, imports only the standard library and writes only through the loaded main; the README carries the five stated sentences and three entries with a 20-second timeout, and neither it nor the rows.py docstring says every write appends an away-log line.
       decision: spec.md FR-006 to FR-009; docs/decisions.md D-097
     - path: tests/test_281_us1_asks_grants_and_work_are_rows.py
       status: existing
@@ -1265,7 +1414,7 @@ stories:
       handoff: declared_gates
       independent: declared_pipeline
       release:
-      - 'release owner: Operator, on Bryan''s word, and only after Bryan''s operator/bounds.yaml edit (US7''s release step) has landed, so the bounds name rows.py before the Stop reminder asks for row writes. Wire UserPromptSubmit (decision 7), Stop and SessionEnd in the operator checkout''s .claude/settings.local.json as operator/README.md shows, with a 20-second timeout and --store-text only if Bryan chose it. Then, in one real session, submit a prompt and see its prompts row; check with ps -o comm= -p <holder_pid> that the recorded pid is the Claude Code process; see the stop blocked once, reconcile, and see the next stop pass.'
+      - 'release owner: Operator, on Bryan''s word, and only after Bryan''s operator/bounds.yaml edit (US7''s release step) has landed, so the bounds name rows.py before the Stop reminder asks for row writes. Wire UserPromptSubmit (decision 7), Stop and SessionEnd in the operator checkout''s .claude/settings.local.json as operator/README.md shows, with a 20-second timeout. Then, in one real session, submit a prompt and see its prompts row; check with ps -o comm= -p <holder_pid> that the recorded pid is the Claude Code process; see the stop blocked once, reconcile, and see the next stop pass.'
     writes:
     - operator/rows.py
     - operator/session-hook.py
@@ -1285,7 +1434,7 @@ stories:
     - path: tests/test_285_us3_every_open_row_has_one_line.py
       status: new
       disposition: add
-      assertion: With 40 open asks of 200-character questions, 2 answered asks, 9 active grants, a superseded, a revoked and a spent grant, and 8 open work rows, each section has one line per open or active row in today's order under the new count line and no finished row, and each grant line carries its age; with no database or no asks table every row section says no rows yet and no file is created or changed; the Floor, Open PRs, Findings, Specs and Peer drops sections state their full count, 1000+ or 200+ at their listing limits, and their commands; a SessionStart input whose cwd is the checkout, or that names hook_event_name with a cwd of checkout/operator or a worktree while CLAUDE_PROJECT_DIR names the checkout, injects the brief, and any other cwd with no hook event named, a folder inside the checkout included, injects nothing; the source defines no packet_asks, away_log, PACKET or AWAY_LOG and main lists no away-log section; every test that builds through main() replaces clock, every fixture row is stamped less than 24 hours before it, PARTS and section lists are asserted by inclusion, and no hook session_id is given unless the test is about it.
+      assertion: With 40 open asks of 200-character questions, 2 answered asks, 9 active grants, a superseded, a revoked and a spent grant, and 8 open work rows, each section has one line per open or active row in today's order under the new count line and no finished row, and each grant line carries its age; with no database or no asks table every row section says no rows yet and no file is created or changed; the Floor, Open PRs, Findings, Specs and Peer drops sections state their full count, 1000+ or 200+ at their listing limits, and their commands; a SessionStart input whose cwd is the checkout, or that names hook_event_name with a cwd of checkout/operator or a worktree while CLAUDE_PROJECT_DIR names the checkout, injects the brief, and any other cwd with no hook event named, a folder inside the checkout included, injects nothing; the source defines no packet_asks, away_log, PACKET or AWAY_LOG and main lists no away-log section; every test that builds through main() replaces clock, every fixture row is stamped less than 24 hours before it, PARTS and section lists are asserted by inclusion, no hook session_id is given unless the test is about it, and the brief is loaded through trap 7's loader, with XDG_RUNTIME_DIR, ERGANE_OPS_DIR and BRIEF_FALLBACK_ROOT under tmp_path and tmp_path/checkout as the checkout.
       decision: spec.md FR-010 to FR-012; docs/decisions.md D-097
     - path: tests/test_281_us3_the_brief_reads_rows.py
       status: existing
@@ -1357,7 +1506,7 @@ stories:
     - path: tests/test_285_us4_the_brief_fits_the_hook_and_warns.py
       status: new
       disposition: add
-      assertion: The head, rows and summaries runs each print one string of at most 9,500 characters, counting title, intro, notices and every line under the title with only the warning in its reserved 800, that together hold every section once, with Bounds in head and the part-1-of-3 line under the head's title and in no other run, and a run with no --part prints one string in today's order; a string that fits is printed whole with no file; a long rows part shortens every row to 80 characters, then to ids, before any row leaves it, and only rows that do not fit as ids go to brief-rows.md in $XDG_RUNTIME_DIR/ergane-brief, a 0700 folder, mode 0600, session-neutral, holding every full line, with nothing written under ERGANE_OPS_DIR; with XDG_RUNTIME_DIR unset the folder is ergane-brief-<uid> under tempfile.gettempdir(), made 0700; a brief folder that is a symlink, another user's or open to group or others is left untouched and gives the failed-write notice; with 1,500 asks the rows part is at most 9,500 characters; a long whole brief moves Specs, Findings, Open PRs and Peer drops in order after the row tiers and never Bounds; an unwritable brief folder gives the failed-write notice with the counts of rows and sections and the --sizes command, and a moved section then says it is not in this string and each row section that lost lines ends + <k> more, not in this string; --sizes prints them; inside a turn the notice says the file was not written inside a turn; every file is built from the full brief with no session; after a write the run removes only the folder's brief.md, brief-rows.md and leftover temporary files last modified more than 24 hours before its clock, keeping a 23-hour leftover, an unrelated file and $ERGANE_OPS_DIR/operator/brief.md, and a run that writes nothing, --sizes and a turn remove nothing; the warning fires only past the configured percent, is at most 800 characters, names the total, the five largest sections and each kind of row with characters and tokens, and the text below it equals the same brief built with a window too large to warn; a brief over 9,500 characters under the percent has no warning; invalid knobs are named in notices, defaulted and left out of the full brief; a rows run fits against 9,500; ERGANE_TURN_DIR writes no file; a source past the 35-second deadline, or one whose own timeout the deadline cut short, is unavailable naming the deadline and every other section prints; the full brief's title names no hook source; a wake database with more deadline and needs-judgment events than the section lists ends the Wake section with the count line and its sqlite3 command naming the path the section read, within 700 characters; with a STALE line, a 200-character outcome, the Last 24 h line and a 300-character Turns line, only event lines leave, the outcome is cut, and the section is still within 700 characters; the docstring no longer says nothing writes; every fixture row is stamped less than 24 hours before the fixed clock, PARTS and section lists are asserted by inclusion, and no hook session_id is given unless the test is about it.
+      assertion: The head, rows and summaries runs each print one string of at most 9,500 characters, counting title, intro, notices and every line under the title with only the warning in its reserved 800, that together hold every section once, with Bounds in head and the part-1-of-3 line under the head's title and in no other run, and a run with no --part prints one string in today's order; a string that fits is printed whole with no file; a long rows part shortens every row to 80 characters, then to ids, before any row leaves it, and only rows that do not fit as ids go to brief-rows.md in $XDG_RUNTIME_DIR/ergane-brief, a 0700 folder, mode 0600, session-neutral, holding every full line, with nothing written under ERGANE_OPS_DIR or the checkout, and the notice says what is only in the file is not in this context until it is read; the file is written before states 4 to 6 are tried, so the printed string is fitted with the forms that apply; with XDG_RUNTIME_DIR unset, open to group or others, or under ERGANE_OPS_DIR, the folder is ergane-brief-<uid> under BRIEF_FALLBACK_ROOT, made 0700, and TMPDIR changes nothing; with both folders a symlink, another user's through private_folder, open to group or others, or under ERGANE_OPS_DIR or the checkout, neither is touched, no file is written and the notice gives each folder's reason; with 1,500 asks the rows part is at most 9,500 characters; a long whole brief moves Specs, Findings, Open PRs and Peer drops in order after the row tiers and never Bounds; an unwritable usable folder gives the failed-write notice with the counts of rows and sections and the --sizes command, leaves no temporary file, and a moved section then says it is not in this string and each row section that lost lines ends + <k> more, not in this string; --sizes prints them; inside a turn the notice says the file was not written inside a turn; every file is built from the full brief with no session; a rows run under a clock more than 24 hours after the real time keeps the brief-rows.md it wrote and removes, from both folders, only brief.md, brief-rows.md and leftover temporary files that are regular files last modified more than 24 hours before its clock, keeping a 23-hour leftover, an unrelated file, a file named brief.md followed by a newline, a symlink with a brief name and $ERGANE_OPS_DIR/operator/brief.md; a head run, a rows run that writes nothing and a turn remove the same files, write nothing and create no folder, and --sizes, --text and a summaries run create, write and remove nothing; no test touches the real /run/user/<uid>/ergane-brief or /tmp/ergane-brief-<uid> (trap 7); the warning fires only past the configured percent, is at most 800 characters, names the total, the five largest sections and each kind of row with characters and tokens, and the text below it equals the same brief built with a window too large to warn; a brief over 9,500 characters under the percent has no warning; invalid knobs are named in notices, defaulted and left out of the full brief; a rows run fits against 9,500; ERGANE_TURN_DIR writes no file; a source past the 35-second deadline, or one whose own timeout the deadline cut short, is unavailable naming the deadline and every other section prints; the full brief's title names no hook source; a wake database with more deadline and needs-judgment events than the section lists ends the Wake section with the count line and its sqlite3 command naming the path the section was given, within 700 characters; with a STALE line, a 200-character outcome, the Last 24 h line, a 300-character Turns line and the database given as wake.db after monkeypatch.chdir(tmp_path), only event lines leave, the outcome is cut, and the section is still within 700 characters; with a relative database path of about 210 characters the outcome is cut to …, the Turns line is cut ending …, the count line is whole and the section is within 700 characters; the docstring no longer says nothing writes; every fixture row is stamped less than 24 hours before the fixed clock, PARTS and section lists are asserted by inclusion, and no hook session_id is given unless the test is about it.
       decision: spec.md FR-013 to FR-015, FR-021 and FR-022; docs/decisions.md D-097
     - path: tests/test_281_us3_the_brief_reads_rows.py
       status: existing
@@ -1385,7 +1534,7 @@ stories:
       assertion: The queue section still opens exactly one read-only connection.
       decision: spec.md FR-010
     preserved_behavior:
-    - The brief opens operator.db read-only and writes only brief.md or brief-rows.md, in its private temporary folder.
+    - The brief opens operator.db read-only, writes only brief.md or brief-rows.md, in one of its two private temporary folders, and removes only those folders' brief files older than 24 hours.
     - A whole run's sections keep today's order, with Operators the first heading.
     - tests/test_285_us3_every_open_row_has_one_line.py passes unedited.
     checks:
@@ -1420,7 +1569,7 @@ stories:
     - path: tests/test_285_us5_stale_and_done_items_come_first.py
       status: new
       disposition: add
-      assertion: An ask open 8 days, a grant active 15 days and work untouched 4 days are labelled STALE and lead their sections, a work row exactly 3 days old is not, and ERGANE_BRIEF_STALE_ASK_DAYS=10 unflags the ask; a kept row reads kept to its date until it passes; grants whose done_when names an epic whose describe says completed and whose workflow result has epic_state COMPLETED, a merged pull request or a landed spec, read through a stubbed run with a 5-second timeout, lead as DONE before stale rows and the database dump is unchanged, while an epic whose execution completed with result epic_state KILLED is not done, a running epic's result is never read, and a read that times out counts as not read, as does every condition left once the 10-second done budget is spent, while a read that says otherwise or fails leaves the row and the section counts the unread checks; the attention line gives the counts, says on Bryan's word and names the verbs, and in a turn names no verb; the short and id tiers keep DONE and STALE; the warning lists the stale ids within 800 characters; a schema-1 database from SCHEMA_1_DDL shows every row with schema-1 ages and nothing kept or done; the clock is fixed in every test.
+      assertion: An ask open 8 days, a grant active 15 days and work untouched 4 days are labelled STALE and lead their sections, a work row exactly 3 days old is not, and ERGANE_BRIEF_STALE_ASK_DAYS=10 unflags the ask; a kept row reads kept to its date until it passes; grants whose done_when names an epic whose describe says completed and whose workflow result has epic_state COMPLETED, a merged pull request or a landed spec, read through a stubbed run with a 5-second timeout, lead as DONE before stale rows and the database dump is unchanged, while an epic whose execution completed with result epic_state KILLED is not done, a running epic's result is never read, and a read that times out counts as not read, as does a read that raises, the deadline's TimeoutError included, without making the section unavailable, and every condition left once the 10-second done budget is spent, while a read that says otherwise or fails leaves the row and the section counts the unread checks; the attention line gives the counts, says on Bryan's word and names the verbs, and in a turn names no verb; the short and id tiers keep DONE and STALE; the warning lists the stale ids within 800 characters; a schema-1 database from SCHEMA_1_DDL shows every row with schema-1 ages and nothing kept or done; the clock is fixed in every test.
       decision: spec.md FR-016 and FR-017; docs/decisions.md D-097
     - path: tests/test_282_us4_a_queued_action_runs_once.py
       status: existing
@@ -1466,7 +1615,7 @@ stories:
     - path: tests/test_285_us6_unreconciled_sessions_are_listed.py
       status: new
       disposition: add
-      assertion: Unreconciled prompts written by rows.py prompt in this session, an ended one, one whose pid is gone on this host, one whose pid is alive with another start time or boot, one whose pid and start time a session on this host seen later also holds, a paused one and one on another host last seen 2 hours ago give one line each after Work in progress with the right state, count, numbers, transcript and claude --resume, and no reconciled prompt is counted; with stored text each distinct text is listed once with its count under the not-authority line, and a gone session's last message too, and the short and id tiers leave the text out; any session other than this one whose transcript is gone or that was last seen over 30 days ago, running or not, is flagged STALE, leads the section and is counted among the stale items; the stopped-sessions line appears for ended, gone and clock-stopped sessions and names only Bryan's own words as recordable; a hook session id gives the session line, which also asks for the work rows the session records or touches to be kept current or closed and for a reconcile before a turn ends, and every string stays at most 9,500 characters with it; ERGANE_TURN_DIR leaves out both lines and the section; the rows file never says this session; a schema-1 database says the prompts table does not exist yet; alive is replaced and the clock fixed in every test.
+      assertion: Unreconciled prompts written by rows.py prompt in this session, an ended one, one whose pid is gone on this host, one whose pid is alive with another start time or boot, one whose pid and start time a session on this host seen later also holds, a paused one and one on another host last seen 2 hours ago give one line each after Work in progress with the right state, count, numbers, transcript and claude --resume, no reconciled prompt is counted and no line holds prompt text; a running session recorded with the process session_process is replaced to return reads gone and counts as stopped while this session has no row, as after /clear; any session other than this one whose transcript is gone or that was last seen over 30 days ago, running or not, is flagged STALE, leads the section and is counted among the stale items; the stopped-sessions line appears for ended, gone and clock-stopped sessions and names only Bryan's own words as recordable; a hook session id gives the session line, which also asks for the work rows the session records or touches to be kept current or closed and for a reconcile before a turn ends, and every string stays at most 9,500 characters with it; ERGANE_TURN_DIR leaves out both lines and the section; the rows file, written under trap 7's fixture, never says this session; a schema-1 database says the prompts table does not exist yet; alive is replaced, session_process is replaced or the process passed to prompts_section, and the clock fixed in every test.
       decision: spec.md FR-018; docs/decisions.md D-097
     - path: tests/test_281_us3_the_brief_reads_rows.py
       status: existing
@@ -1505,7 +1654,7 @@ stories:
     - path: tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py
       status: new
       disposition: add
-      assertion: --sizes, exec'd in-process as the landed source with no __file__, stubbed sources and a fixed clock, for a brief the hook would shorten, exits 0, writes no file, and prints every part's and section's characters, tokens and items, the totals, the 10,000 and 9,500 limits, the window percent and what each string would shorten or list, then the full brief equal to the brief.md a whole hook run writes for the same rows and clock, its title naming no hook source; the skill's frontmatter names ergane-brief, its body runs the landed --sizes command through cd "${ERGANE_OPERATOR_CHECKOUT:-/path/to/ergane}" and the s= guard and says to replace /path/to/ergane when the variable is not set, prints the size table through the | Total row, gives the command for Bryan to run when the output is longer than the tool shows, and names no single-provider tool; the README shows the three --part entries with the matcher startup|resume|clear|compact|fork, keeps the phrase the operators, the floor in its file list, says the warning sits at the top of the head string and that Claude Code does not document which string Claude reads first, documents the limits, files, their temporary folder, mode and 24-hour cleanup, warning, knobs, token estimate, stale knobs, keep on Bryan's word, --sizes and the skill's install with the five stated sentences, and no longer says the asks fall back to the packet or that the brief never writes.
+      assertion: --sizes, exec'd in-process as the landed source with no __file__, stubbed sources and a fixed clock, for a brief the hook would shorten, exits 0, creates, writes and removes nothing under trap 7's fixture, and prints every part's and section's characters, tokens and items, the totals, the 10,000 and 9,500 limits, the window percent and what each string would shorten or list, then the full brief equal to the brief.md a whole hook run writes, under trap 7's fixture, for the same rows and clock, its title naming no hook source; the skill's frontmatter names ergane-brief, its body runs the landed --sizes command through cd "${ERGANE_OPERATOR_CHECKOUT:-/path/to/ergane}" and the s= guard and says to replace /path/to/ergane when the variable is not set, prints the size table through the | Total row, gives the command for Bryan to run when the output is longer than the tool shows, and names no single-provider tool; the README shows the three --part entries with the matcher startup|resume|clear|compact|fork, keeps the phrase the operators, the floor in its file list, says the warning sits at the top of the head string and that Claude Code does not document which string Claude reads first, documents the limits, files, their two temporary folders, mode and 24-hour cleanup at each session start, warning, knobs, token estimate, stale knobs, keep on Bryan's word, --sizes and the skill's install with the five stated sentences, and no longer says the asks fall back to the packet or that the brief never writes.
       decision: spec.md FR-019 and FR-020; docs/decisions.md D-097
     - path: tests/test_281_us3_the_brief_reads_rows.py
       status: existing

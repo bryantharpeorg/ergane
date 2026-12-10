@@ -2855,9 +2855,8 @@ may write two derived files, he said yes, on a condition, in his words:
 - "as long as its in a temp directory and is an ephemeral file"
 
 So the brief's two files are ephemeral, in a private temporary folder rather
-than under `~/ergane-ops`, and the next run that writes one removes any older
-than 24 hours. They are plumbing from the database to the session, which reads
-them.
+than under `~/ergane-ops`. They are plumbing from the database to the session,
+which reads them. Spec 285's FR-022 holds the details.
 
 The Operator steps spec 285 names wait on Bryan's word once it lands. None is
 decided here:
