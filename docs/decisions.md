@@ -2936,3 +2936,66 @@ when stderr held one of three phrases. `gh` 2.45.0 refused the poller's
 the check reported acceptance (finding
 `mergequeue/the-gh-argv-contract-test-classifies-a-rejected-json-field-as-acceptance-so-a-dead-poller-ships-green`).
 078-US1 classifies by the exit status instead.
+
+## D-099 · The operator serves every repository Ergane builds, starting with plate-solver (decided)
+
+**Date**: 2026-12-09
+
+**Decision**: Bryan set this requirement on 2026-12-09, in his words, when he
+asked for the database-backed operator of specs 280 to 285 to be drafted for
+other repositories:
+- "Yes, draft it. that was the primary point of this was to help me with plate-solver ha. but it should work like this for ergane AND any other repo that ergane builds"
+
+"It" is the operator those specs build: its bounds; its asks, grants, queued
+actions and work as rows in `operator.db`; the brief built fresh from those
+rows when a session starts; the session hooks that record each prompt, stop
+and end; and the wake's events and bounded turns. D-097's rules still bind it:
+no handoff files, and a file passed from the database to a session only when it
+is ephemeral and in a temporary folder.
+
+Spec 286 is drafted to meet this requirement. Its plan put ten design
+choices to Bryan as open questions, each with the draft's default: one
+database or one per repository; where another repository's bounds live; how
+the scripts reach a host with no Ergane checkout; whether wiring is a separate
+verb or part of `ergane init`; Codex hooks; whether a session sees other
+repositories' asks; the order of plate-solver's move; whether lanes and turn
+limits are shared across repositories; what another repository's turns may
+do; and whether the hooks are merged settings entries or a Claude Code plugin.
+No Operator step the spec names is decided here.
+
+**Answers (2026-12-09).** Bryan answered all ten the same evening by picking
+options. To the questions numbered 1 and 4 to 10 in spec 286's plan he picked
+the draft's default, labelled "One shared (draft default)", "Separate verb
+(draft default)", "No Codex hooks (draft default)", "Counts only (draft
+default)", "Seat moves itself (draft default)", "One shared set (draft
+default)", "Observe and ask (draft default)" and "Merged settings (draft
+default)". To question 2, where another repository's bounds live, he first
+wrote: "minus the path getting exposed, B sounds better? Your thoughts? coudl
+we put the actual path in an environment variable/secret/etc?" Asked again, he
+picked "In repo, env paths (Recommended)": "operator/bounds.yaml in each repo,
+with no host paths: placeholders like ${ERGANE_OPS_DIR} filled from the
+environment at read time. Plus a gate refusing any factory node diff that
+touches operator/bounds.yaml. The policy text becomes public; it holds no
+secrets." To question 3, how the operator scripts reach a repository's hooks,
+he picked "Ship in the package": "Package operator/ into the wheel and run it
+via an `ergane operator` verb, so a wheel-only host works. About one more story
+(~30 KB)." How spec 286 builds on these picks is its plan's design, not part
+of this decision.
+
+**Answer (2026-12-10).** The draft then raised an eleventh question in spec
+286's plan, numbered 11: which `ergane` runs every installed repository's
+hooks, and install's and uninstall's `rows.py`, on a host where every `ergane`
+is an editable install. It offered four options, (a) to (d), with (a) as the
+draft's default. Bryan answered "A", picking option (a), "a stable `current`
+link". How spec 286 builds on it is its plan's design, not part of this
+decision.
+
+**Why**: Everything the operator built so far serves the Ergane checkout only.
+The brief injects only when a session's folder is that checkout, the rows have
+no repository, the wake records every other repository's epics as `other` and
+skips them, turns act only on Ergane's targets, and the only operator hook on
+the host is the brief's hand-written entry in the Ergane checkout's untracked
+settings.
+plate-solver, the first repository Ergane builds other than its own, is run by a
+seat whose state lives in an operator packet, a 757,698-byte README and 25
+successor prompts: the handoff files D-097 replaces.
