@@ -207,3 +207,64 @@ refining this slice to authorize that repair here; the former keeps the story
 bounded. The in-flight ferry could not be used: writing
 `$ATTEMPT_ARCHIVE/question` raised `FileNotFoundError` because the attempt archive
 directory does not exist. The final handoff uses `## OPERATOR QUESTION`.
+
+## Operator-authorized journal repair
+
+The Operator answered the previous attempt's question by widening US4 to
+`factory/attestation/journal.py`: replace every `with connect(path) as
+connection:` with `with closing(connect(path)) as connection, connection:`
+and rerun both gates. All eight write contexts now use that form. The inner
+connection context still commits or rolls back before the outer `closing`
+closes it; using `closing` alone would lose implicit commits. No spec-274 test,
+tree-snapshot assertion, gate or other factory source was changed.
+
+SQLite's connection context manages a transaction but does not close the
+connection. The leaked write connections kept the WAL alive until garbage
+collection, allowing a checkpoint to change the database and truncate its WAL
+between two read-only rollup snapshots. Closing on exit performs that cleanup
+before returning from each write, rather than during a later read.
+
+Before editing, the same diagnostic was reproduced using spec 274's existing
+`_target`, `_seed`, `_tree` and `roll_up_spec` helpers. Automatic garbage
+collection was disabled while seeding, the first rollup's snapshot was taken,
+then explicit `gc.collect()` ran before the second rollup and snapshot. Only a
+disposable fixture under `.factory-tmp/` was used. Raw tool output:
+
+```text
+Same archive: True
+Snapshot changes: {'attestation.db': ((1796992458719439344, 4096), (1796992458820439491, 135168)), 'attestation.db-wal': ((1796992458788439445, 309032), (1796992458823439496, 0))}
+    assert after == before
+AssertionError
+```
+
+After the eight context replacements, the unchanged diagnostic passed:
+
+```text
+Same archive: True
+Snapshot changes: {}
+Snapshot unchanged across explicit collection: PASS
+```
+
+The diagnostic script and full logs remain outside the judged patch, in
+`.factory-tmp/us4-wal-control.py`, `us4-wal-before.log` and `us4-wal-after.log`.
+This retry follows the Operator's explicit complete-gate instruction; the
+earlier attempts' statements above about not running gates are historical.
+The native output measurement remains the factory's responsibility, and no
+factory CLI is run here.
+
+The development command above, with
+`tests/test_274_us4_a_landed_spec_gets_its_rollup.py` appended, passed with the
+repair (`.factory-tmp/us4-repair-development.log`):
+
+```text
+tests/test_274_us4_a_landed_spec_gets_its_rollup.py::test_roll_up_spec_writes_a_verified_archive_by_digest_once_and_never_under_the_cwd PASSED [ 97%]
+============================= 246 passed in 18.19s =============================
+```
+
+Both complete checks requested by the Operator are the current parallel gate
+(`ergane.yaml`) and the legacy serial command (`factory.yaml`), unchanged:
+
+```bash
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base"
+```
