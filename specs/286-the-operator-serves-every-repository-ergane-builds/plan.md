@@ -702,8 +702,8 @@ under each brief's title, so:
 - in US2-S9 each repository's overflowing rows are written for that
   repository, so each brief overflows from its own rows;
 - wherever another repository has an open ask, a US2 test asserts nothing that
-  line would shift: the lines under either brief's title, a size, or how many
-  rows fit in a part.
+  line would shift: it asserts no line's position under either title, no
+  size, and no count of rows that fit; a notice's text may be asserted.
 
 **Pinned text.** A brief pinned in a test holds paths under `tmp_path`: the
 checkout in `sizes_command`'s `cd`, `WAKE_DB` in the Wake section, and
@@ -889,8 +889,9 @@ word:
 
 The second applies the draft's unavailable-bounds rule to a turn, whose brief
 shows unavailable bounds the way a session's does, and it overrides the file's
-"presses or answers first" for that case. `act.py defer` refuses an escalation
-that offers RETRY or KILL, so such an escalation is left to expire: silence is
+"presses or answers first" for that case. For an `ergane` turn, `act.py defer`
+refuses an escalation that offers RETRY or KILL, so such an escalation is left
+to expire: silence is
 a decision Bryan may make. In code, only `run-row` checks the bounds file
 (below).
 
@@ -911,7 +912,8 @@ a decision Bryan may make. In code, only `run-row` checks the bounds file
   `turns for <slug> observe and ask` before they read the store or run
   anything. `defer` keeps 282's reason check and skips its `the bounds answer
   this escalation: press it` refusal, since nothing may press it. The one
-  refusal it adds (exit 1) is of an id whose recorded target it cannot read
+  refusal it adds beyond act.py's refusal of a slug with no active row (exit 1)
+  is of an id whose recorded target it cannot read
   as `<slug>`: an escalation whose `escalation_pending` event names another
   target, an escalation with no such event, and an id the store holds as
   neither an escalation nor a question, each refused with its cause. A
