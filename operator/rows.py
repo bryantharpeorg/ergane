@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The only writer of the operator's asks, grants, queue, work and claims rows.
 
-Every write commits to operator.db, then appends one away-log line. This script
-records operator state; it never acts on the floor. Standard library only,
+Writes commit to operator.db; all except prompt, seen, session-end and reconcile
+then append one away-log line. This script records operator state; it never acts
+on the floor. Standard library only,
 including when run as isolated Python source with -c.
 """
 
@@ -28,6 +29,9 @@ CENTRAL = ZoneInfo("America/Chicago")
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 TIME_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 SESSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+PROMPT_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
+PROMPT_KEEP_DAYS = 30
+SILENT_VERBS = ("prompt", "seen", "session-end", "reconcile")
 ROWS_SCHEMA_VERSION = 2
 ROWS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS rows_schema_version (version INTEGER NOT NULL);
@@ -193,6 +197,12 @@ def session_identifier(value: str) -> str:
     return value
 
 
+def prompt_identifier(value: str) -> str:
+    if not PROMPT_ID_PATTERN.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"invalid prompt id: {value!r}")
+    return value
+
+
 def utc(now: datetime) -> str:
     return now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -261,22 +271,35 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     verbs = result.add_subparsers(dest="verb", required=True)
     for verb in ("ask", "answer", "grant", "close-grant", "work", "close-work", "import-packet",
-                 "queue", "claim", "finish", "expire", "keep"):
+                 "queue", "claim", "finish", "expire", "keep", *SILENT_VERBS):
         command = verbs.add_parser(verb, allow_abbrev=False)
         command.add_argument("--db", type=Path, default=None)
         command.add_argument("--away-log", type=Path, default=None)
         command.add_argument("--by", required=True)
-        command.add_argument("--session", type=session_identifier)
+        command.add_argument("--session", type=session_identifier, required=verb in SILENT_VERBS)
         if verb in ("ask", "grant", "work"):
             command.add_argument("--at", type=lambda value: expiry_time(value, "at"))
         if verb in ("grant", "work"):
             command.add_argument("--done-when", type=done_condition)
         if verb == "import-packet":
             command.add_argument("--packet", type=Path, default=DEFAULT_PACKET)
-        else:
+        elif verb not in SILENT_VERBS:
             command.add_argument("--id", type=identifier, required=True)
         if verb in ("import-packet", "expire"):
             continue
+        elif verb in ("prompt", "seen"):
+            command.add_argument("--pid", type=positive_integer, required=True)
+            command.add_argument("--start", default="")
+            command.add_argument("--transcript")
+            if verb == "prompt":
+                command.add_argument("--prompt-id", type=prompt_identifier)
+            else:
+                command.add_argument("--paused", type=int, choices=(0, 1), default=0)
+        elif verb == "session-end":
+            command.add_argument("--reason", type=identifier, required=True)
+            command.add_argument("--transcript")
+        elif verb == "reconcile":
+            command.add_argument("--through", type=positive_integer, required=True)
         elif verb == "ask":
             command.add_argument("--question", required=True)
         elif verb == "grant":
@@ -454,7 +477,57 @@ def record_claim(conn, args, stamp: str) -> str:
     return summary
 
 
+def record_session(conn, args, stamp: str) -> str:
+    if args.verb == "reconcile":
+        result = conn.execute(
+            "UPDATE prompts SET reconciled_at = ?, reconciled_by = ? "
+            "WHERE session_id = ? AND prompt_key <= ? AND reconciled_at IS NULL",
+            (stamp, args.by, args.session, args.through),
+        )
+        if not result.rowcount:
+            raise Refused(f"no unreconciled prompts for session {args.session} through {args.through}")
+        return ""
+
+    # Transcript omission preserves the previous path, including on session end.
+    conn.execute(
+        "INSERT INTO sessions (session_id, first_seen_at, last_seen_at, transcript_path) "
+        "VALUES (?, ?, ?, COALESCE(?, '')) ON CONFLICT (session_id) DO UPDATE SET "
+        "last_seen_at = excluded.last_seen_at, "
+        "transcript_path = COALESCE(?, sessions.transcript_path)",
+        (args.session, stamp, stamp, args.transcript, args.transcript),
+    )
+    if args.verb == "session-end":
+        conn.execute("UPDATE sessions SET ended_at = ?, end_reason = ? WHERE session_id = ?",
+                     (stamp, args.reason, args.session))
+        return ""
+
+    conn.execute(
+        "UPDATE sessions SET holder_host = ?, holder_pid = ?, holder_start = ?, paused = ? "
+        "WHERE session_id = ?",
+        (socket.gethostname(), args.pid, args.start, getattr(args, "paused", 0), args.session),
+    )
+    if args.verb == "seen":
+        return ""
+    conn.execute("UPDATE sessions SET ended_at = NULL, end_reason = NULL WHERE session_id = ?",
+                 (args.session,))
+    prompt_key = conn.execute(
+        "INSERT INTO prompts (session_id, prompt_id, submitted_at) VALUES (?, ?, ?)",
+        (args.session, args.prompt_id or "", stamp),
+    ).lastrowid
+    if PROMPT_KEEP_DAYS is not None:
+        cutoff = utc(datetime.fromisoformat(stamp) - timedelta(days=PROMPT_KEEP_DAYS))
+        conn.execute("DELETE FROM prompts WHERE reconciled_at < ?", (cutoff,))
+        conn.execute(
+            "DELETE FROM sessions WHERE last_seen_at < ? "
+            "AND NOT EXISTS (SELECT 1 FROM prompts WHERE prompts.session_id = sessions.session_id)",
+            (cutoff,),
+        )
+    return str(prompt_key)
+
+
 def write_row(conn, args, stamp: str) -> str:
+    if args.verb in SILENT_VERBS:
+        return record_session(conn, args, stamp)
     row_time = getattr(args, "at", None) or stamp
     if row_time > stamp:
         raise Refused(f"--at {row_time} is after now")
@@ -658,6 +731,8 @@ def main(argv: list[str], now: datetime | None = None) -> int:
     command = parser()
     try:
         args = command.parse_args(argv)
+        if args.verb in SILENT_VERBS:
+            args.id = args.session
         if now is None:
             now = datetime.now(timezone.utc)
         if now.tzinfo is None or now.utcoffset() is None:
@@ -691,6 +766,10 @@ def main(argv: list[str], now: datetime | None = None) -> int:
     finally:
         if conn is not None:
             conn.close()
+    if args.verb in SILENT_VERBS:
+        if args.verb == "prompt":
+            print(summary)
+        return 0
     try:
         suffix = f" (at {args.at})" if getattr(args, "at", None) is not None else ""
         if args.session is not None:

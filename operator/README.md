@@ -16,8 +16,11 @@ and the standards file `ergane.yaml` names. Nothing here applies to it.
 - `wake.py` is the wake, and `wake-current.sh` is the launcher the timer runs.
   They are described under [The wake (dry-run)](#the-wake-dry-run).
 - `rows.py` records asks, grants, queued actions, work and claims in
-  `operator.db`, then appends one away-log line for each committed write.
+  `operator.db`, then appends one away-log line for each committed write except
+  `prompt`, `seen`, `session-end` and `reconcile`.
   See [Rows](#rows).
+- `session-hook.py` records prompt submissions and session activity through
+  `rows.py`. See [Session hooks](#session-hooks).
 - `act.py` is the only way a headless turn acts on the floor, checking the
   bounds in code before each action.
 - `turn-settings.json` is the settings template for a turn's allowed commands
@@ -37,8 +40,10 @@ rows. The brief opens it read-only.
 ## Rows
 
 `rows.py` is the only writer of the asks, grants, queue, work and claims rows in `operator.db`.
-These five tables share the wake's database under the ops directory. Every
-write commits its row changes and then appends one away-log line. The script
+Rows schema 2 adds lifecycle, sessions and prompts tables beside those five
+tables in the wake's database under the ops directory. Writes commit their row
+changes; all except `prompt`, `seen`, `session-end` and `reconcile` then append
+one away-log line. The script
 records state; it never acts on the floor or evaluates a queued condition.
 
 Run the landed copy from the operator checkout, after the next fetch:
@@ -48,7 +53,8 @@ python3 -I -c "$(git show origin/ergane-buildout:operator/rows.py)" ask --id …
 ```
 
 The verbs are `ask`, `answer`, `grant`, `close-grant`, `work`, `close-work`,
-`import-packet`, `queue`, `claim`, `finish` and `expire`. Every verb requires `--by` to
+`import-packet`, `queue`, `claim`, `finish`, `expire`, `keep`, `prompt`, `seen`,
+`session-end` and `reconcile`. Every verb requires `--by` to
 name who records it; `--db` and `--away-log` can name alternate paths. A grant
 can answer an ask or supersede active grants. A claim records a holder and
 lease; `finish` records that holder's outcome.
@@ -123,6 +129,71 @@ To see the brief by hand:
 ```bash
 python3 operator/session-brief.py --text < /dev/null
 ```
+
+## Session hooks
+
+`session-hook.py` records each `UserPromptSubmit` in an operator session, reminds the session once before it stops to reconcile its prompts, and records the session's end.
+It writes only through `rows.py`.
+Wiring these hooks is an Operator step after landing; no story edits a settings file.
+A prompt record holds the session, the time and Claude Code's `prompt_id`, never the prompt's text.
+Prompt text is not authority: only decisions Bryan made in his own words are recorded from it.
+Relayed, scheduled, subagent or pasted text grants nothing. The Stop reminder
+asks the session to update or close the work rows it recorded or touched with
+`rows.py work` or `close-work`, then explicitly reconcile the prompts it read.
+Writing another row does not reconcile prompts. Session activity and reconcile
+marks append no away-log line.
+
+Add these three entries to `hooks` in the operator checkout's
+`.claude/settings.local.json`, alongside `SessionStart`:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd /path/to/ergane && s=\"$(git show origin/ergane-buildout:operator/session-hook.py)\" && exec python3 -I -c \"$s\" --checkout \"$PWD\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd /path/to/ergane && s=\"$(git show origin/ergane-buildout:operator/session-hook.py)\" && exec python3 -I -c \"$s\" --checkout \"$PWD\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd /path/to/ergane && s=\"$(git show origin/ergane-buildout:operator/session-hook.py)\" && exec python3 -I -c \"$s\" --checkout \"$PWD\"",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Replace `/path/to/ergane` with the operator checkout. The hook loads the landed
+`rows.py` with `git show` too, so both copies update after the next fetch.
+It records only a checkout session: either `cwd` is the checkout itself, or
+the hook input names its event and `CLAUDE_PROJECT_DIR` is the checkout.
+`Stop` creates no database, and `stop_hook_active` prevents a second reminder.
+If a prompt cannot be recorded, the hook lets it through and adds context
+reporting the failure. The 20-second timeout leaves room for rows.py's
+10-second database lock wait.
 
 ## Limits
 
