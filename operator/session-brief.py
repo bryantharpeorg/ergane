@@ -1153,7 +1153,10 @@ def main() -> int:
     notices += stale_knobs()[1]
     # Size measures the neutral file; the stale list describes this hook's
     # sessions, so the current session remains exempt from staleness.
-    warning_measure = dict(measure, stale=measure_brief("", parts)["stale"])
+    warning_measure = dict(measure, stale=[
+        (kind, [sid for sid in ids if sid != SESSION_ID] if kind == "sessions" else ids)
+        for kind, ids in measure["stale"]
+    ])
     warning = size_warning(warning_measure, window, percent) if part in (None, "head") else ""
     if part in (None, "head"):
         header = title + f" (SessionStart: {source})\n" + INTRO
