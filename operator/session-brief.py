@@ -2,8 +2,8 @@
 """Build the Ergane operator brief from live sources, for a Claude Code SessionStart hook.
 
 Reads the hook's JSON on stdin (session_id, cwd, source) and prints a hook JSON
-object whose additionalContext is the brief. Runs only for sessions whose
-working directory is the operator checkout; anywhere else it prints nothing.
+object whose additionalContext is the brief. Runs for the operator checkout,
+including hook events whose CLAUDE_PROJECT_DIR names that checkout.
 
 Every source is a read. Nothing here fetches, writes, dispatches or answers.
 A source that fails is reported as unavailable, never guessed.
@@ -25,18 +25,15 @@ import re
 import sqlite3
 import subprocess
 import sys
-import time
-from collections import Counter
+from collections import Counter, namedtuple
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 CHECKOUT = Path(".")  # set in main() from --checkout or this file's repository
-# Runtime state stays outside git: the packet and away-log change every turn.
+# Runtime rows and peer drops stay outside git.
 OPS = Path(os.environ.get("ERGANE_OPS_DIR") or Path.home() / "ergane-ops")
-PACKET = OPS / "operator" / "operator-packet.json"
-AWAY_LOG = OPS / "away-log.md"
 # The wake (operator/wake.py) records the floor here; the brief reads it, and never writes it.
 WAKE_DB = OPS / "operator" / "operator.db"
 WAKE_STALE_AFTER = timedelta(minutes=10)
@@ -49,6 +46,33 @@ LANDING_REF = f"origin/{LANDING_BRANCH}"
 BOUNDS = "operator/bounds.yaml"
 CENTRAL = ZoneInfo("America/Chicago")
 MAX_CHARS = 12000
+ALL_WORKFLOWS = ('eval "$(scripts/ergane-env.sh)" && ~/.temporalio/bin/temporal workflow list '
+                 '--namespace factory --query "ExecutionStatus=\'Running\'"')
+ALL_PRS = "gh pr list --state open --limit 1000"
+ALL_FINDINGS = 'eval "$(scripts/ergane-env.sh)" && uv run ergane findings list'
+ALL_SPECS = 'eval "$(scripts/ergane-env.sh)" && uv run ergane spec list specs'
+SHORT_CHARS = 80
+Item = namedtuple("Item", "id full short tiny flag", defaults=("",))
+
+
+class Rows(str):
+    """A complete row section, with alternate lines for a later fitting pass."""
+
+    def __new__(cls, count_line, items=()):
+        items = list(items)
+        body = super().__new__(cls, "\n".join([count_line, *(item.full for item in items)]))
+        body.count_line = count_line
+        body.items = items
+        return body
+
+
+def item(row_id: str, full: str) -> Item:
+    short = full if len(full) <= SHORT_CHARS else full[:SHORT_CHARS - 1] + "…"
+    return Item(row_id, full, short, f"- {row_id}")
+
+
+def clock() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def run(argv: list[str], timeout: float = 20, env_script: bool = False) -> str:
@@ -106,18 +130,23 @@ def floor() -> str:
     lines.append("- Workers: " + (", ".join(workers) if workers else "NONE RUNNING"))
 
     raw = run([str(TEMPORAL), "workflow", "list", "--namespace", "factory",
-               "--query", "ExecutionStatus='Running'", "--limit", "50", "-o", "json"], env_script=True)
+               "--query", "ExecutionStatus='Running'", "--limit", "1000", "-o", "json"], env_script=True)
     running = json.loads(raw or "[]")
     escalations = [w for w in running if w["type"]["name"] == "EscalationWorkflow"]
     others = [w for w in running if w["type"]["name"] != "EscalationWorkflow"]
     if escalations:
-        lines.append(f"- ESCALATIONS PENDING: {len(escalations)}. Each expires on its own clock.")
+        showing = f" showing 10 of {len(escalations)};" if len(escalations) > 10 else ""
+        lines.append(f"- ESCALATIONS PENDING: {len(escalations)}.{showing} Each expires on its own clock.")
         lines += [f"  - {w['execution']['workflowId']} since {w.get('startTime', '')[:16]}Z" for w in escalations[:10]]
     else:
         lines.append("- Escalations pending: none")
-    lines.append(f"- Running workflows: {len(others)}")
+    count = "1000+" if len(others) >= 1000 else str(len(others))
+    showing = f"; showing 12 of {count}" if len(others) > 12 else ""
+    total = "1000+" if len(running) >= 1000 else str(len(running))
+    lines.append(f"- Running workflows: {count}{showing}; {total} total including escalations")
     lines += [f"  - {w['type']['name']} {w['execution']['workflowId']} since {w.get('startTime', '')[:16]}Z"
               for w in others[:12]]
+    lines.append(f"- All running workflows: {ALL_WORKFLOWS}")
 
     tip = run(["gh", "api", f"repos/{{owner}}/{{repo}}/branches/{LANDING_BRANCH}", "--jq", ".commit.sha"], timeout=15).strip()
     main = run(["gh", "api", "repos/{owner}/{repo}/branches/main", "--jq", ".commit.sha"], timeout=15).strip()
@@ -137,7 +166,7 @@ def wake_daemon(db_path=None, now=None) -> str:
     WAKE_MAX_CHARS characters: its last lines are dropped to keep that.
     """
     path = Path(db_path or WAKE_DB)
-    now = now or datetime.now(timezone.utc)
+    now = now or clock()
     if not path.is_file():
         return (f"Not installed: no {path}. "
                 "Nothing watches the floor while no operator session is open.")
@@ -195,15 +224,14 @@ def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
 
 
 def pull_requests() -> str:
-    raw = run(["gh", "pr", "list", "--state", "open", "--limit", "30", "--json",
+    raw = run(["gh", "pr", "list", "--state", "open", "--limit", "200", "--json",
                "number,title,isDraft,mergeStateStatus,updatedAt"], timeout=20)
     prs = json.loads(raw)
-    if not prs:
-        return "none open"
-    cutoff = datetime.fromtimestamp(time.time() - 30 * 86400, timezone.utc).isoformat()
+    cutoff = (clock() - timedelta(days=30)).isoformat()
     recent = [p for p in prs if p["updatedAt"] >= cutoff]
     stale = sorted(p["number"] for p in prs if p["updatedAt"] < cutoff)
-    lines = [f"{len(prs)} open; touched in the last 30 days, newest first:"]
+    count = "200+" if len(prs) >= 200 else str(len(prs))
+    lines = [f"{count} open; all: {ALL_PRS}. Touched in the last 30 days, newest first:"]
     for pr in sorted(recent, key=lambda p: p["updatedAt"], reverse=True)[:10]:
         draft = "draft " if pr["isDraft"] else ""
         lines.append(f"- #{pr['number']} {draft}{pr['mergeStateStatus']} {pr['updatedAt'][:10]} {pr['title'][:90]}")
@@ -226,7 +254,8 @@ def findings() -> str:
     by_severity = Counter(r[1] for r in open_rows)
     rank = {"critical": 0, "error": 1, "warning": 2}
     top = sorted(open_rows, key=lambda r: (rank.get(r[1], 3), -r[3]))[:6]
-    lines = [f"{len(open_rows)} open: " + ", ".join(f"{n} {s}" for s, n in by_severity.most_common())]
+    lines = [f"{len(open_rows)} open: " + ", ".join(f"{n} {s}" for s, n in by_severity.most_common())
+             + f"; all: {ALL_FINDINGS}"]
     lines += [f"- {r[1]} x{r[3]} {r[4]} {r[0][:110]}" for r in top]
     return "\n".join(lines)
 
@@ -238,36 +267,25 @@ def specs() -> str:
         parts = line.split()
         if len(parts) >= 2 and re.match(r"^\d{3}-", parts[0]):
             states.setdefault(parts[1], []).append(parts[0][:3])
-    lines = ["Counts: " + ", ".join(f"{len(v)} {k}" for k, v in sorted(states.items(), key=lambda kv: -len(kv[1])))]
+    counts = ", ".join(f"{len(v)} {k}" for k, v in sorted(states.items(), key=lambda kv: -len(kv[1])))
+    lines = ["Counts: " + (counts or "0") + f"; all: {ALL_SPECS}"]
     if states.get("ready"):
         lines.append("Ready (the roadmap dispatches these on its own if it runs): " + " ".join(states["ready"]))
     if states.get("draft"):
-        lines.append("Draft: " + " ".join(states["draft"][-15:]))
+        lines.append(f"Draft, the last 15 of {len(states['draft'])}: " + " ".join(states["draft"][-15:]))
     return "\n".join(lines)
 
 
 def peer_drops() -> str:
-    cutoff = time.time() - 14 * 86400
+    cutoff = (clock() - timedelta(days=14)).timestamp()
     files = sorted(
         (p for p in PEER_DROPS.glob("*") if p.is_file()
          and (p.name.startswith("finding-for-ergane-operator-") or p.name.startswith("handoff-ergane-"))
          and p.stat().st_mtime >= cutoff),
         key=lambda p: p.stat().st_mtime, reverse=True,
     )
-    if not files:
-        return f"none in {PEER_DROPS} in the last 14 days"
-    return "\n".join(f"- {p} ({central(datetime.fromtimestamp(p.stat().st_mtime, timezone.utc))})" for p in files[:8])
-
-
-def packet_asks() -> str:
-    packet = json.loads(PACKET.read_text())
-    generated = packet.get("generated_at", "?")
-    lines = [f"Packet written {generated} by the seat; facts there are leads, recheck before acting."]
-    pending = packet.get("pending_decision") or {}
-    if pending:
-        lines.append(f"- Pending decision for {pending.get('for', '?')}: {str(pending.get('question', ''))[:200]}")
-    for ask in packet.get("authorizations", {}).get("approval_required", [])[:12]:
-        lines.append(f"- ask {ask.get('action')}: {str(ask.get('scope', ''))[:140]}")
+    lines = [f"{len(files)} in the last 14 days, newest first; all: ls -lt {PEER_DROPS}"]
+    lines += [f"- {p} ({central(datetime.fromtimestamp(p.stat().st_mtime, timezone.utc))})" for p in files[:8]]
     return "\n".join(lines)
 
 
@@ -296,61 +314,38 @@ def rows_reader(db_path=None):
         conn.close()
 
 
-def rows_body(lines: list[str], heading: str, limit: int, leading=()) -> str:
-    """Drop the last rows to fit, rebuilding the shown count each time.
-
-    Changed grants lead the count and active grants. If changes alone fill
-    the section, keep their newest lines and the count, with zero active shown.
-    """
-    leading = list(leading)
-    while True:
-        body = "\n".join([*leading, heading.format(shown=len(lines)), *lines])
-        if len(body) <= limit:
-            return body
-        if lines:
-            lines.pop()
-        else:
-            leading.pop()
-
-
-def asks_section(db_path=None, now=None) -> str:
-    now = now or datetime.now(timezone.utc)
+def asks_section(db_path=None, now=None) -> Rows:
+    now = now or clock()
     with rows_reader(db_path) as conn:
         if conn is None:
-            return "Rows not imported yet; showing the packet.\n" + packet_asks()
+            return Rows("no rows yet")
         rows = conn.execute(
             "SELECT ask_id, asked_at, question FROM asks WHERE state = 'open' ORDER BY asked_at, ask_id"
         ).fetchall()
-    lines = []
+    items = []
     for ask_id, asked_at, question in rows:
         age = ago((now - datetime.fromisoformat(asked_at)).total_seconds())
-        lines.append(" ".join(f"- {ask_id} ({age} old): {question}".split())[:120])
-    return rows_body(lines, f"{len(rows)} open, {{shown}} shown, oldest first.", 1500)
+        full = " ".join(f"- {ask_id} ({age} old): {question}".split())[:120]
+        items.append(item(ask_id, full))
+    return Rows(f"{len(rows)} open, oldest first.", items)
 
 
-def grants_section(db_path=None, now=None) -> str:
-    now = now or datetime.now(timezone.utc)
-    since = (now - timedelta(hours=24)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    until = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def grants_section(db_path=None, now=None) -> Rows:
+    now = now or clock()
     with rows_reader(db_path) as conn:
         if conn is None:
-            return "no rows yet"
-        changes = conn.execute(
-            "SELECT grant_id, state, superseded_by, closed_at FROM grants "
-            "WHERE state IN ('superseded', 'revoked') AND closed_at >= ? AND closed_at <= ? "
-            "ORDER BY closed_at DESC, grant_id", (since, until)
-        ).fetchall()
+            return Rows("no rows yet")
         rows = conn.execute(
-            "SELECT grant_id, action, scope FROM grants WHERE state = 'active' ORDER BY granted_at DESC, grant_id"
+            "SELECT grant_id, granted_at, action, scope FROM grants "
+            "WHERE state = 'active' ORDER BY granted_at DESC, grant_id"
         ).fetchall()
-    leading = []
-    for grant_id, state, successor, closed_at in changes:
-        change = f"superseded by {successor}" if state == "superseded" else "revoked"
-        age = ago((now - datetime.fromisoformat(closed_at)).total_seconds())
-        leading.append(f"- CHANGED {grant_id} {change} ({age} ago)")
-    lines = [" ".join(f"- {grant_id}: {action + ': ' if action != grant_id else ''}{scope}".split())[:140]
-             for grant_id, action, scope in rows]
-    return rows_body(lines, f"{len(rows)} active, {{shown}} shown, newest first.", 800, leading)
+    items = []
+    for grant_id, granted_at, action, scope in rows:
+        age = ago((now - datetime.fromisoformat(granted_at)).total_seconds())
+        detail = action + ": " if action != grant_id else ""
+        full = " ".join(f"- {grant_id} ({age} old): {detail}{scope}".split())[:140]
+        items.append(item(grant_id, full))
+    return Rows(f"{len(rows)} active, newest first.", items)
 
 
 def pending_due(conn, now):
@@ -401,11 +396,11 @@ def pending_due(conn, now):
     return due
 
 
-def queue_section(db_path=None, now=None) -> str:
-    now = now or datetime.now(timezone.utc)
+def queue_section(db_path=None, now=None) -> Rows:
+    now = now or clock()
     with rows_reader(db_path) as conn:
         if conn is None:
-            return "no rows yet"
+            return Rows("no rows yet")
         rows = conn.execute(
             "SELECT q.queue_id, q.state, q.grant_id, q.expires_at, q.when_json, c.claimed_by, c.lease_until "
             "FROM queue q LEFT JOIN claims c ON c.event_id = q.queue_id "
@@ -413,8 +408,8 @@ def queue_section(db_path=None, now=None) -> str:
         ).fetchall()
         due = pending_due(conn, now)
     if not rows:
-        return "none pending"
-    lines = []
+        return Rows("none pending")
+    items = []
     for queue_id, state, grant_id, expires_at, condition, holder, lease_until in rows:
         expiry = datetime.fromisoformat(expires_at)
         labels = f"- {queue_id} {state}"
@@ -428,29 +423,25 @@ def queue_section(db_path=None, now=None) -> str:
         labels = " ".join(labels.split())
         room = 170 - len(labels) - 6  # ' when ' precedes the condition
         line = labels + (" when " + condition[:room] if room >= 20 else "")
-        lines.append(line[:170])
-    return rows_body(lines, f"{len(rows)} pending or claimed, {{shown}} shown, soonest expiry first.", 700)
+        items.append(item(queue_id, line[:170]))
+    return Rows(f"{len(rows)} pending or claimed, soonest expiry first.", items)
 
 
-def work_section(db_path=None, now=None) -> str:
-    now = now or datetime.now(timezone.utc)
+def work_section(db_path=None, now=None) -> Rows:
+    now = now or clock()
     with rows_reader(db_path) as conn:
         if conn is None:
-            return "no rows yet"
+            return Rows("no rows yet")
         rows = conn.execute(
             "SELECT work_id, touched_at, touched_by, what, next_step, location FROM work "
             "WHERE state = 'open' ORDER BY touched_at DESC, work_id"
         ).fetchall()
-    lines = []
+    items = []
     for work_id, touched_at, by, what, next_step, where in rows:
         age = ago((now - datetime.fromisoformat(touched_at)).total_seconds())
-        lines.append(" ".join(f"- {work_id} ({age} ago, {by}): {what}; next: {next_step} @ {where}".split())[:200])
-    return rows_body(lines, f"{len(rows)} open, {{shown}} shown, latest first.", 800)
-
-
-def away_log() -> str:
-    entries = [line for line in AWAY_LOG.read_text().splitlines() if line.startswith("- 20")]
-    return "\n".join(line[:240] for line in entries[-6:]) or "empty"
+        full = " ".join(f"- {work_id} ({age} ago, {by}): {what}; next: {next_step} @ {where}".split())[:200]
+        items.append(item(work_id, full))
+    return Rows(f"{len(rows)} open, latest first.", items)
 
 
 def checkout_from(argv: list[str]) -> Path | None:
@@ -458,6 +449,14 @@ def checkout_from(argv: list[str]) -> Path | None:
         return Path(argv[argv.index("--checkout") + 1]).resolve()
     here = globals().get("__file__")  # absent when run with -c from `git show`
     return Path(here).resolve().parents[1] if here else None
+
+
+def member(hook) -> bool:
+    cwd = Path(hook.get("cwd") or os.getcwd()).resolve()
+    if cwd == CHECKOUT:
+        return True
+    project = os.environ.get("CLAUDE_PROJECT_DIR")
+    return "hook_event_name" in hook and bool(project) and Path(project).resolve() == CHECKOUT
 
 
 def main() -> int:
@@ -472,11 +471,10 @@ def main() -> int:
         hook = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
         hook = {}
-    cwd = Path(hook.get("cwd") or os.getcwd()).resolve()
-    if not text_mode and cwd != CHECKOUT:
+    if not text_mode and not member(hook):
         return 0  # not an operator session: inject nothing
 
-    now = datetime.now(timezone.utc)
+    now = clock()
     source = hook.get("source", "manual")
     parts = [
         f"# Ergane operator brief, {central(now)} (SessionStart: {source})\n"
@@ -495,7 +493,6 @@ def main() -> int:
         section("Open PRs", pull_requests),
         section("Findings", findings),
         section("Specs", specs),
-        section(f"Away-log, last entries ({AWAY_LOG})", away_log),
     ]
     brief = "\n".join(parts)
     if len(brief) > MAX_CHARS:

@@ -162,7 +162,9 @@ def test_the_landed_brief_has_operators_for_every_session_without_reading_owners
     assert output.index("## Operators") < output.index("## Floor")
     for forbidden in ("## Seat", "NOT the seat", "Stay read-only", "appoints you", "identity is unchecked"):
         assert forbidden.lower() not in output.lower()
-    assert "- ask land: fixture PR" in output  # the packet's asks fallback still works
+    # Since 285, missing rows never fall back to the packet.
+    assert "- ask land: fixture PR" not in output
+    assert "## Open asks\nno rows yet" in output
     assert namespace["MAX_CHARS"] == 12000
 
 

@@ -1,4 +1,4 @@
-"""US3: every operator brief reads bounded sections from the shared rows."""
+"""US3: every operator brief reads complete sections from the shared rows."""
 
 import ast
 import importlib.util
@@ -42,6 +42,7 @@ def rig(tmp_path, monkeypatch):
 
 
 def test_asks_keep_at_least_twelve_oldest_open_rows_with_an_exact_count(rig):
+    # Since 285, every open ask is shown, with a full count.
     brief, db = rig
     with sqlite3.connect(db) as conn:
         conn.executemany(
@@ -54,16 +55,15 @@ def test_asks_keep_at_least_twelve_oldest_open_rows_with_an_exact_count(rig):
     body = brief.asks_section(db, NOW)
     header, *lines = body.splitlines()
 
-    assert header == f"14 open, {len(lines)} shown, oldest first."
+    assert header == "14 open, oldest first."
     assert len(header) <= 48
-    assert 12 <= len(lines) < 14
+    assert len(lines) == 14
     assert lines == [
         (f"- ask-{i:02} ({24 - i} h old): " + "a long question " * 12)[:120]
         for i in range(len(lines))
     ]
     assert all(len(line) == 120 for line in lines)
     assert "answered" not in body
-    assert len(body) <= 1500
 
 
 def test_main_lists_the_four_sections_after_bounds_and_before_peer_drops():
@@ -101,6 +101,7 @@ def grant(conn, grant_id, *, hours=0, action=None, scope="only the named work",
 
 
 def test_grants_lead_with_recent_changes_then_count_the_newest_active_rows(rig):
+    # Since 285, only active grants show, each with its age.
     brief, db = rig
     scope = "a deliberately long scope " * 10
     with sqlite3.connect(db) as conn:
@@ -113,22 +114,21 @@ def test_grants_lead_with_recent_changes_then_count_the_newest_active_rows(rig):
         grant(conn, "future-change", state="revoked", closed_at=stamp(-1))
 
     body = brief.grants_section(db, NOW)
-    changed, revoked, header, *lines = body.splitlines()
+    header, *lines = body.splitlines()
 
-    assert changed == "- CHANGED old superseded by grant-0 (2 h ago)"
-    assert revoked == "- CHANGED recent-revoke revoked (3 h ago)"
-    assert header == f"9 active, {len(lines)} shown, newest first."
-    assert 0 < len(lines) < 9
+    assert header == "9 active, newest first."
+    assert len(lines) == 9
     assert lines == [
-        (f"- grant-{i}: " + (f"action-{i}: " if i else "") + scope)[:140]
-        for i in range(len(lines))
+        (f"- grant-{i} ({str(i) + ' h' if i else '0 min'} old): "
+         + (f"action-{i}: " if i else "") + scope)[:140]
+        for i in range(9)
     ]
     assert all(len(line) == 140 for line in lines)
-    assert not any(text in body for text in ("old-revoke", "spent", "future-change"))
-    assert len(body) <= 800
+    assert not any(text in body for text in ("CHANGED", "- old ", "recent-revoke", "old-revoke", "spent", "future-change"))
 
 
 def test_grant_changes_alone_cannot_displace_the_count_or_break_the_limit(rig):
+    # Since 285, closed grants never displace an active grant.
     brief, db = rig
     with sqlite3.connect(db) as conn:
         grant(conn, "active")
@@ -136,12 +136,8 @@ def test_grant_changes_alone_cannot_displace_the_count_or_break_the_limit(rig):
             grant(conn, f"revoke-{i:02}", state="revoked", closed_at=stamp(i / 2))
 
     body = brief.grants_section(db, NOW)
-    *changes, header = body.splitlines()
-
-    assert header == "1 active, 0 shown, newest first."
-    assert 0 < len(changes) < 30
-    assert [line.split()[2] for line in changes] == [f"revoke-{i:02}" for i in range(len(changes))]
-    assert len(body) <= 800
+    assert body == "1 active, newest first.\n- active (0 min old): only the named work"
+    assert "revoke-" not in body
 
 
 def queued(conn, queue_id, *, expires, state="pending", grant_id="grant", condition='{"ready":true}',
@@ -160,6 +156,7 @@ def queued(conn, queue_id, *, expires, state="pending", grant_id="grant", condit
 
 
 def test_queue_keeps_holder_lease_and_past_expiry_before_a_long_condition(rig):
+    # Since 285, the full count replaces the shown count; labels stay intact.
     brief, db = rig
     queue_id, grant_id, holder = "q" * 15, "g" * 27, "h" * 15
     condition = json.dumps({"ready": "x" * 75}, sort_keys=True, separators=(",", ":"))
@@ -176,7 +173,7 @@ def test_queue_keeps_holder_lease_and_past_expiry_before_a_long_condition(rig):
     body = brief.queue_section(db, NOW)
     header, claimed, sooner, later = body.splitlines()
 
-    assert header == "3 pending or claimed, 3 shown, soonest expiry first."
+    assert header == "3 pending or claimed, soonest expiry first."
     assert claimed == (
         f"- {queue_id} claimed PAST EXPIRY held by {holder} until 1:00 PM CST Dec 8 "
         f"(grant {grant_id}) expires 11:00 AM CST Dec 8"
@@ -189,10 +186,10 @@ def test_queue_keeps_holder_lease_and_past_expiry_before_a_long_condition(rig):
         assert "PAST EXPIRY" not in line and "held by" not in line
     assert all(len(line) <= 170 for line in (claimed, sooner, later))
     assert "finished-" not in body
-    assert len(body) <= 700
 
 
 def test_queue_body_drops_the_latest_expiries_and_rebuilds_the_count(rig):
+    # Since 285, every pending row is shown in expiry order.
     brief, db = rig
     with sqlite3.connect(db) as conn:
         grant(conn, "grant")
@@ -202,15 +199,15 @@ def test_queue_body_drops_the_latest_expiries_and_rebuilds_the_count(rig):
     body = brief.queue_section(db, NOW)
     header, *lines = body.splitlines()
 
-    assert header == f"8 pending or claimed, {len(lines)} shown, soonest expiry first."
-    assert 0 < len(lines) < 8
+    assert header == "8 pending or claimed, soonest expiry first."
+    assert len(lines) == 8
     assert [line.split()[1] for line in lines] == [f"queue-{i}" for i in range(len(lines))]
     assert all(len(line) == 170 for line in lines)
     assert "PAST EXPIRY" not in lines[0]  # exactly now is not before now
-    assert len(body) <= 700
 
 
 def test_queue_cuts_labels_at_170_only_when_labels_alone_are_too_long(rig):
+    # Since 285, the full count replaces the shown count; long labels still cut at 170.
     brief, db = rig
     with sqlite3.connect(db) as conn:
         grant(conn, "g" * 64)
@@ -219,7 +216,7 @@ def test_queue_cuts_labels_at_170_only_when_labels_alone_are_too_long(rig):
 
     header, line = brief.queue_section(db, NOW).splitlines()
 
-    assert header == "1 pending or claimed, 1 shown, soonest expiry first."
+    assert header == "1 pending or claimed, soonest expiry first."
     assert line == (f"- {'q' * 64} claimed PAST EXPIRY held by {'h' * 64} until 1:00 PM CST Dec 8 "
                     f"(grant {'g' * 64}) expires 11:00 AM CST Dec 8")[:170]
     assert len(line) == 170
@@ -228,6 +225,7 @@ def test_queue_cuts_labels_at_170_only_when_labels_alone_are_too_long(rig):
 
 @pytest.mark.parametrize("count", [3, 8])
 def test_work_shows_latest_open_rows_with_the_next_step_before_location(rig, count):
+    # Since 285, every open work row is shown, latest first.
     brief, db = rig
     location = "branch/" + "w" * 200
     with sqlite3.connect(db) as conn:
@@ -240,8 +238,8 @@ def test_work_shows_latest_open_rows_with_the_next_step_before_location(rig, cou
     body = brief.work_section(db, NOW)
     header, *lines = body.splitlines()
 
-    assert header == f"{count} open, {len(lines)} shown, latest first."
-    assert len(lines) == 3
+    assert header == f"{count} open, latest first."
+    assert len(lines) == count
     assert lines == [
         (f"- work-{i} ({'30 min' if i == 0 else str(i) + ' h'} ago, Bryan): "
          f"verify rows; next: run the focused checks @ {location}")[:200]
@@ -249,16 +247,16 @@ def test_work_shows_latest_open_rows_with_the_next_step_before_location(rig, cou
     ]
     assert all(len(line) == 200 for line in lines)
     assert "finished" not in body
-    assert len(body) <= 800
 
 
 def test_short_work_line_keeps_the_whole_form(rig):
+    # Since 285, the fixture is safely under the stale threshold.
     brief, db = rig
     with sqlite3.connect(db) as conn:
         conn.execute("INSERT INTO work VALUES ('review', 'review rows', '#959', 'land', 'open', ?, 'Bryan')",
-                     (stamp(72),))
+                     (stamp(48),))
     assert brief.work_section(db, NOW) == (
-        "1 open, 1 shown, latest first.\n- review (3 d ago, Bryan): review rows; next: land @ #959"
+        "1 open, latest first.\n- review (2 d ago, Bryan): review rows; next: land @ #959"
     )
 
 
@@ -269,6 +267,7 @@ def files_under(path):
 
 @pytest.mark.parametrize("missing", [True, False], ids=["no-database", "no-asks-table"])
 def test_before_import_only_asks_fall_back_to_the_packet_and_nothing_is_written(rig, tmp_path, monkeypatch, missing):
+    # Since 285, missing rows never read the packet.
     brief, db = rig
     if missing:
         db = tmp_path / "not-created" / "operator.db"
@@ -283,13 +282,18 @@ def test_before_import_only_asks_fall_back_to_the_packet_and_nothing_is_written(
         "pending_decision": {"for": "Bryan", "question": "Land it?"},
         "authorizations": {"approval_required": [{"action": "land", "scope": "#959 only"}]},
     }))
-    monkeypatch.setattr(brief, "PACKET", packet)
     monkeypatch.setattr(brief, "WAKE_DB", db)
-    expected = brief.packet_asks()
+    read_text = Path.read_text
+
+    def no_packet_read(path, *args, **kwargs):
+        if path == packet:
+            pytest.fail("the brief read the frozen packet")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", no_packet_read)
     before = files_under(tmp_path)
 
-    assert brief.asks_section(now=NOW) == "Rows not imported yet; showing the packet.\n" + expected
-    for name in SECTIONS[1:]:
+    for name in SECTIONS:
         assert getattr(brief, name)(now=NOW) == "no rows yet"
 
     assert files_under(tmp_path) == before
@@ -298,16 +302,13 @@ def test_before_import_only_asks_fall_back_to_the_packet_and_nothing_is_written(
 
 
 def test_an_existing_empty_asks_table_ends_the_packet_fallback(rig, monkeypatch):
+    # Since 285, empty tables give zero counts without any packet fallback.
     brief, db = rig
 
-    def forbidden():
-        pytest.fail("rows exist; packet_asks must not be called")
-
-    monkeypatch.setattr(brief, "packet_asks", forbidden)
-    assert brief.asks_section(db, NOW) == "0 open, 0 shown, oldest first."
-    assert brief.grants_section(db, NOW) == "0 active, 0 shown, newest first."
+    assert brief.asks_section(db, NOW) == "0 open, oldest first."
+    assert brief.grants_section(db, NOW) == "0 active, newest first."
     assert brief.queue_section(db, NOW) == "none pending"
-    assert brief.work_section(db, NOW) == "0 open, 0 shown, latest first."
+    assert brief.work_section(db, NOW) == "0 open, latest first."
 
 
 @pytest.mark.parametrize("name", SECTIONS)
@@ -340,6 +341,7 @@ def test_each_reader_defaults_to_wake_db_and_opens_it_read_only(rig, tmp_path, m
 
 
 def test_the_landed_source_can_build_the_sections_without_a_file(rig, tmp_path, monkeypatch, capsys):
+    # Since 285, main uses a fixed clock and the full row counts.
     _, db = rig
     with sqlite3.connect(db) as conn:
         conn.execute("INSERT INTO asks (ask_id, question, asked_by, asked_at, state) "
@@ -347,9 +349,10 @@ def test_the_landed_source_can_build_the_sections_without_a_file(rig, tmp_path, 
     namespace = {"__name__": "landed_brief"}
     exec(compile(BRIEF.read_text(), "<landed brief>", "exec"), namespace)
     assert "__file__" not in namespace
+    namespace["clock"] = lambda: NOW
     # Every external source is stubbed: this test reads only its temporary rows.
     for name in ("seat", "floor", "wake_daemon", "bounds", "peer_drops", "pull_requests",
-                 "findings", "specs", "away_log"):
+                 "findings", "specs"):
         namespace[name] = lambda *args: "fixture source"
     monkeypatch.setattr(sys, "argv", ["-c", "--text", "--checkout", str(tmp_path)])
     monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
@@ -358,10 +361,10 @@ def test_the_landed_source_can_build_the_sections_without_a_file(rig, tmp_path, 
 
     output = capsys.readouterr().out
     assert "- land (" in output and "): Land #959?" in output
-    assert "## Open asks\n1 open, 1 shown, oldest first." in output
-    assert "## Grants\n0 active, 0 shown, newest first." in output
+    assert "## Open asks\n1 open, oldest first." in output
+    assert "## Grants\n0 active, newest first." in output
     assert "## Queued actions\nnone pending" in output
-    assert "## Work in progress\n0 open, 0 shown, latest first." in output
+    assert "## Work in progress\n0 open, latest first." in output
     assert len(output) < 12000
 
 
