@@ -337,7 +337,9 @@ def test_each_reader_defaults_to_wake_db_and_opens_it_read_only(rig, tmp_path, m
     assert all(uri.startswith("file:") and uri.endswith("?mode=ro") and kwargs.get("uri")
                for uri, kwargs in opened)
     assert files_under(tmp_path) == before
-    assert brief.MAX_CHARS == 12000
+    # Since 285, every injected string stays under the hook limit.
+    assert brief.INJECT_LIMIT_CHARS == 9500
+    assert brief.HOOK_LIMIT_CHARS == 10000
 
 
 def test_the_landed_source_can_build_the_sections_without_a_file(rig, tmp_path, monkeypatch, capsys):

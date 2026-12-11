@@ -165,7 +165,8 @@ def test_the_landed_brief_has_operators_for_every_session_without_reading_owners
     # Since 285, missing rows never fall back to the packet.
     assert "- ask land: fixture PR" not in output
     assert "## Open asks\nno rows yet" in output
-    assert namespace["MAX_CHARS"] == 12000
+    # Since 285, the brief fits each injected string.
+    assert namespace["INJECT_LIMIT_CHARS"] == 9500
 
 
 # These are valid invocations for the existing verbs, so a refusal must happen

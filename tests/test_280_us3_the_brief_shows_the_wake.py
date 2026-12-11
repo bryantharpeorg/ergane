@@ -85,9 +85,11 @@ def event_line(kind: str, cls: str = "needs_judgment") -> str:
 # The brief's wake section (US3-S1 to US3-S5)
 
 
-def test_the_section_shows_the_last_wake_and_its_latest_events(brief, wake, tmp_path):
+def test_the_section_shows_the_last_wake_and_its_latest_events(brief, wake, tmp_path, monkeypatch):
+    # Since 285, every omitted event is counted after the newest listed events.
+    monkeypatch.chdir(tmp_path)
     db = database(
-        wake, tmp_path / "ops" / "operator" / "operator.db",
+        wake, Path("wake.db"),
         wakes=[(ago(25 * 60), "ok"), (ago(3), "ok")],
         events=[event(1, "a_day_old_escalation", "deadline"), event(1, "a_day_old_merge", "milestone"),
                 event(1, "a_day_old_kill"),
@@ -102,19 +104,30 @@ def test_the_section_shows_the_last_wake_and_its_latest_events(brief, wake, tmp_
     assert lines[0] == "Last wake 6:59 PM CST Dec 7 (3 min ago): ok."
     # Counted by the wake that recorded them, in the last 24 hours only.
     assert lines[1] == "Last 24 h: milestone 1, deadline 1, needs_judgment 4."
-    assert lines[2:] == [event_line(kind) for kind in ("epic_killed", "node_failed", "question_new")] + [
+    listed = [line for line in lines if line.startswith("- ")]
+    expected = [event_line(kind) for kind in ("epic_killed", "node_failed", "question_new")] + [
         event_line("escalation_pending", "deadline"), event_line("node_killed")]
+    assert listed and listed == expected[:len(listed)]
+    assert lines[-1] == (f'+ {7 - len(listed)} more events; all: sqlite3 -readonly {db} '
+                         '"SELECT * FROM events ORDER BY rowid DESC"')
     assert len(body) <= 700
 
 
-def test_at_most_five_events_are_listed_newest_first(brief, wake, tmp_path):
+def test_at_most_five_events_are_listed_newest_first(brief, wake, tmp_path, monkeypatch):
+    # Since 285, events beyond the displayed prefix have an explicit count.
+    monkeypatch.chdir(tmp_path)
     kinds = [f"node_killed_{n}" for n in range(7)]
-    db = database(wake, tmp_path / "operator.db", wakes=[(ago(3), "ok")],
+    db = database(wake, Path("wake.db"), wakes=[(ago(3), "ok")],
                   events=[event(1, kind) for kind in kinds])
 
     lines = section(brief, db, NOW).rstrip().splitlines()
 
-    assert lines[3:] == [event_line(kind) for kind in reversed(kinds[2:])]
+    listed = [line for line in lines if line.startswith("- ")]
+    assert 0 < len(listed) <= 5
+    assert listed == [event_line(kind) for kind in reversed(kinds)][:len(listed)]
+    assert lines[-1] == (f'+ {len(kinds) - len(listed)} more events; all: sqlite3 -readonly {db} '
+                         '"SELECT * FROM events ORDER BY rowid DESC"')
+    assert len(brief.wake_daemon(db, NOW)) <= 700
 
 
 def test_a_wake_over_ten_minutes_old_is_stale_and_says_for_how_long(brief, wake, tmp_path):
@@ -171,9 +184,11 @@ def test_the_database_is_opened_read_only_and_never_changed(brief, wake, tmp_pat
     assert sorted(p.name for p in db.parent.iterdir()) == ["operator.db"]
 
 
-def test_a_long_section_keeps_its_first_lines_and_drops_events_from_the_end(brief, wake, tmp_path):
+def test_a_long_section_keeps_its_first_lines_and_drops_events_from_the_end(brief, wake, tmp_path, monkeypatch):
+    # Since 285, the count line accounts for each event dropped to fit.
+    monkeypatch.chdir(tmp_path)
     kinds = [f"node_killed_{n}" for n in range(5)]
-    db = database(wake, tmp_path / "operator.db",
+    db = database(wake, Path("wake.db"),
                   wakes=[(ago(3), "unavailable: epic_status: " + "x" * 220)],
                   events=[event(1, kind) for kind in kinds])
 
@@ -183,8 +198,10 @@ def test_a_long_section_keeps_its_first_lines_and_drops_events_from_the_end(brie
     assert len(body) <= 700
     assert lines[0] == "Last wake 6:59 PM CST Dec 7 (3 min ago): unavailable: epic_status: " + "x" * (200 - len("unavailable: epic_status: ")) + "."
     assert lines[1] == "Last 24 h: milestone 0, deadline 0, needs_judgment 5."
-    # The newest four stay; the oldest falls off the end.
-    assert lines[2:] == [event_line(kind) for kind in reversed(kinds[1:])]
+    listed = [line for line in lines if line.startswith("- ")]
+    assert listed == [event_line(kind) for kind in reversed(kinds)][:len(listed)]
+    assert lines[-1] == (f'+ {len(kinds) - len(listed)} more events; all: sqlite3 -readonly {db} '
+                         '"SELECT * FROM events ORDER BY rowid DESC"')
 
 
 def test_the_section_is_after_floor_and_takes_no_path_from_the_file(brief):
@@ -194,7 +211,8 @@ def test_the_section_is_after_floor_and_takes_no_path_from_the_file(brief):
         'section("Floor", floor)', 'section("Wake daemon (dry-run)", wake_daemon)', 'section(f"Bounds'))
 
     assert floor < wake < bounds
-    assert brief.MAX_CHARS == 12000
+    # Since 285, the bound applies to each injected string.
+    assert brief.INJECT_LIMIT_CHARS == 9500
     assert brief.WAKE_DB == brief.OPS / "operator" / "operator.db"
     function = next(node for node in ast.parse(source).body if getattr(node, "name", "") == "wake_daemon")
     assert "__file__" not in ast.get_source_segment(source, function)

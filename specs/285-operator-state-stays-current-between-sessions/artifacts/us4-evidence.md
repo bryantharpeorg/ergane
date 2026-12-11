@@ -1,0 +1,129 @@
+# US4 development evidence
+
+Failing control on unchanged implementation at 311d7b87db6b929200c834a7acc76de2c4b8ed7c (live sources stubbed; fixed clock):
+
+```text
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_fifteen_hundred_asks_fit_rows_with_every_full_line_in_a_private_file FAILED [100%]
+>       assert len(text) <= 9500
+E       AssertionError: assert 12060 <= 9500
+0.13s setup    tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_fifteen_hundred_asks_fit_rows_with_every_full_line_in_a_private_file
+0.07s call     tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_fifteen_hundred_asks_fit_rows_with_every_full_line_in_a_private_file
+FAILED tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_fifteen_hundred_asks_fit_rows_with_every_full_line_in_a_private_file
+============================== 1 failed in 0.24s ===============================
+```
+
+The factory owns the native output check and declared gates; neither is run here.
+
+Development command (all seven modules; one passing tool-output line per new test name (parameter cases remain in the full ignored log) and the final result):
+
+```bash
+mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_285_us4_the_brief_fits_the_hook_and_warns.py tests/test_285_us3_every_open_row_has_one_line.py tests/test_281_us3_the_brief_reads_rows.py tests/test_280_us3_the_brief_shows_the_wake.py tests/test_282_us2_a_turns_tools_are_closed.py tests/test_282_us4_a_queued_action_runs_once.py tests/test_operator_bounds.py
+```
+
+```text
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_fifteen_hundred_asks_fit_rows_with_every_full_line_in_a_private_file PASSED [  0%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_parts_cover_every_section_once_and_whole_keeps_the_order PASSED [  0%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_a_part_builds_only_the_sources_it_needs[rows] PASSED [  1%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_row_tiers_keep_every_row_before_any_file[60-full] PASSED [  2%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_whole_moves_summaries_in_order_after_ids_and_keeps_bounds PASSED [  3%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_fallback_is_exact_and_ignores_tmpdir[unset] PASSED [  4%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_both_unusable_folders_are_unchanged_and_report_reasons[symlink] PASSED [  5%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_private_folder_refuses_a_different_owner_without_chown PASSED [  8%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_failed_atomic_write_names_error_and_counts_and_preserves_other_entries[open] PASSED [  8%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_unwritten_whole_sections_are_explicit_and_include_counts[turn] PASSED [ 10%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_warning_measures_full_brief_and_never_changes_what_follows_it[1000-1] PASSED [ 11%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_over_one_string_but_under_percent_does_not_warn PASSED [ 12%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_invalid_knobs_are_notices_only[ERGANE_BRIEF_WINDOW_TOKENS-999-500000] PASSED [ 13%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_unavoidably_long_bounds_are_kept_and_explained PASSED [ 16%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_cleanup_only_removes_expired_regular_brief_names_in_both_folders[head] PASSED [ 16%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_cleanup_never_creates_a_missing_folder[head-None] PASSED [ 18%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_read_only_modes_do_not_open_create_write_or_remove_brief_folders[None---text] PASSED [ 19%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_nonmember_injects_nothing_and_never_opens_folders[None] PASSED [ 21%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_deadline_names_binding_timeout_and_other_sections_still_print[False] PASSED [ 22%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_source_timeout_before_deadline_remains_a_source_timeout PASSED [ 23%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_wake_keeps_status_lines_and_counts_all_events_with_computed_cuts[False] PASSED [ 24%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_wake_counts_every_unlisted_event_and_keeps_newest_first PASSED [ 25%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_wake_never_cuts_the_count_line_even_when_it_alone_is_too_long PASSED [ 25%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_public_runtime_equal_to_fallback_root_still_requires_private_runtime_parent PASSED [ 25%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_fallback_parent_without_sticky_bit_is_not_used PASSED [ 26%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_files_never_include_the_hook_session[None] PASSED [ 26%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_a_written_folder_is_opened_once_and_all_file_io_uses_its_descriptor PASSED [ 27%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_rows_leave_from_the_last_section_first_with_accurate_counts PASSED [ 27%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_whole_and_head_reserve_warning_space_even_when_warning_is_absent[None] PASSED [ 28%]
+tests/test_285_us4_the_brief_fits_the_hook_and_warns.py::test_warning_trigger_is_strict_and_lists_five_largest_sections_and_all_row_sizes PASSED [ 29%]
+============================= 236 passed in 15.95s =============================
+```
+
+Fixture output from the landed-source loader, 1,500 fresh asks, fixed clock and all live sources stubbed. The runtime and fallback folders are isolated under `.factory-tmp/us4-sample`; no real brief folder is accessed. Sizes include every injected character. Only the first 20 lines of each part are recorded:
+
+```text
+head: 1319 characters; first 20 lines follow:
+# Ergane operator brief, 12:00 PM CST Dec 15 (SessionStart: startup)
+!! BRIEF SIZE WARNING: the full brief is 182,328 characters, about 52,094 tokens: 10.42% of the 500,000-token window, over the 1% warning line (ERGANE_BRIEF_WARN_PERCENT).
+!! Largest sections: Open asks 181,538 characters (~51,868 tokens), Operators 170 characters (~49 tokens), Peer drops from plate-solver, last 14 days 61 characters (~18 tokens), Bounds (operator/bounds.yaml) 48 characters (~14 tokens), Work in progress 42 characters (~12 tokens).
+!! By kind of row: 1500 asks 181,499 characters (~51,857 tokens), 0 grants 0 characters (~0 tokens), 0 queued 0 characters (~0 tokens), 0 work 0 characters (~0 tokens).
+Built just now from live sources by operator/session-brief.py. Where it disagrees with a compaction summary or the packet, this is newer. If the bounds below are unavailable, treat every action as an ask.
+This is part 1 of 3; part 2 (open rows) and part 3 (live summaries) arrive as separate strings, and a missing one means its hook failed.
+
+## Operators
+There is no seat, so every session in this checkout acts within the bounds below. Queued actions are claimed through rows.py, so two sessions never run one.
+
+## Floor
+fixture source
+
+## Wake daemon (dry-run)
+fixture source
+
+## Bounds (operator/bounds.yaml)
+fixture source
+
+rows: 9492 characters; first 20 lines follow:
+# Ergane operator brief, part 2 of 3: open rows
+Shortened to fit Claude Code's 10,000-character hook limit: row lines to ids. 733 rows are listed only in /home/tharpeboxadmin/code/ergane/.factory/worktrees/285-operator-state-stays-current-between-sessions/us4/.factory-tmp/us4-sample/run/ergane-brief/brief-rows.md (181,648 characters), which holds every line in full. What is only in that file is not in this context until the file is read. --sizes prints it: cd /home/tharpeboxadmin/code/ergane/.factory/worktrees/285-operator-state-stays-current-between-sessions/us4/.factory-tmp/us4-sample/checkout && s="$(git show origin/ergane-buildout:operator/session-brief.py)" && python3 -I -c "$s" --checkout "$PWD" --sizes < /dev/null
+
+## Open asks
+1500 open, oldest first.
+- ask-0000
+- ask-0001
+- ask-0002
+- ask-0003
+- ask-0004
+- ask-0005
+- ask-0006
+- ask-0007
+- ask-0008
+- ask-0009
+- ask-0010
+- ask-0011
+- ask-0012
+- ask-0013
+- ask-0014
+
+summaries: 196 characters; first 20 lines follow:
+# Ergane operator brief, part 3 of 3: live summaries
+
+## Peer drops from plate-solver, last 14 days
+fixture source
+
+## Open PRs
+fixture source
+
+## Findings
+fixture source
+
+## Specs
+fixture source
+
+```
+
+Diff-stat snapshot before appending this block:
+
+```text
+ operator/session-brief.py                          | 464 ++++++++++++-
+ .../artifacts/us4-evidence.md                      | 156 +++++
+ tests/test_280_us3_the_brief_shows_the_wake.py     |  40 +-
+ tests/test_281_us3_the_brief_reads_rows.py         |   4 +-
+ tests/test_282_us2_a_turns_tools_are_closed.py     |   3 +-
+ ...st_285_us4_the_brief_fits_the_hook_and_warns.py | 731 +++++++++++++++++++++
+ 6 files changed, 1353 insertions(+), 45 deletions(-)
+```
