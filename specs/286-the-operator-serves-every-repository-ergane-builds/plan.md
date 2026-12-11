@@ -73,7 +73,7 @@ with its own seat"; "non-Ergane events are skipped").
 - `factory/cli/init.py:271` — `resolve_repo_root`, which refuses a folder outside git and a linked worktree, and `factory/cli/init.py:1134` — `init_command`, which writes the scaffold, registers the repository and reconciles its roadmap schedule (`factory/cli/init.py:1489` — `_schedule`)
 - `factory/verify/factory_yaml.py:1412` — `resolve_manifest_path`, and `factory/verify/factory_yaml.py:1457` — `load_factory_config`, which gives `landing_branch`
 - `factory/registry.py:159` — `resolve_state_home`, `factory/registry.py:254` — `Registry` (its `for_path`), and `factory/registry.py:375` — `load_registry`
-- `factory/cli/skills.py:828` — `install`, `factory/cli/skills.py:236` — `skills_teardown`, `factory/cli/skills.py:277` — `survey_skills_teardown` and `factory/cli/skills.py:711` — `_atomic_write_bytes`: a manifest of what was written, with digests, removal of unchanged owned entries only, and atomic writes
+- `factory/cli/skills.py:828` — `install`, `factory/cli/skills.py:236` — `skills_teardown`, `factory/cli/skills.py:277` — `survey_skills_teardown` and `factory/cli/skills.py:711` — `_atomic_write_bytes`: a manifest of what was written, with digests, removal of unchanged owned entries only, and atomic writes. `_atomic_write_bytes`'s temporary is written with `write_bytes`, so its mode is the umask's: it neither keeps the target's mode nor makes a new file `0600`, and US6 writes its own (US6's design)
 - `factory/cli/nouns/skills.py:25` — `add_parser`, the shape of a noun with verbs
 - `SKILL_TEARDOWN` (`factory/cli/uninstall.py:138`), `factory/cli/uninstall.py:206` — `Step`, and `STEPS` (`factory/cli/uninstall.py:1030`), teardown's ordered table of seven steps
 - `factory/cli/uninstall.py:741` — `_survey_state`, `factory/cli/uninstall.py:795` — `_state_removal_subjects` and `factory/cli/uninstall.py:829` — `_perform_state`: `clear state --purge` keeps a retained skill manifest, carried as `retained_skill_manifest` from the skill step, and removes everything else under the state home
@@ -139,9 +139,9 @@ Three tests read a constant rather than pin a value, and follow it unedited:
 
 **Spec 285's test modules.** Read at `aed6c755`; each is in its story's
 Refinement Record entry with the disposition below.
-- US1 replaces, in `tests/test_285_us1_rows_keep_their_time_session_and_review.py`, only these version assertions: `tests/test_285_us1_rows_keep_their_time_session_and_review.py:163` — `test_first_write_migrates_only_version_and_adds_new_tables_and_rows` asserts version 3, `ROWS_SCHEMA_VERSION` 3, and a table set that adds `operator_repos` and `repo_scope` beside 285's three; `tests/test_285_us1_rows_keep_their_time_session_and_review.py:197` — `test_other_versions_refuse_without_changes` refuses `(4,)` where it refused `(3,)`, and its message assertion names 3 as expected and 1 and 2 as migrating, in place of `expected 2` and `1 migrates`; `tests/test_285_us1_rows_keep_their_time_session_and_review.py:208` — `test_fresh_schema_and_missing_version_create_version_2` and `tests/test_285_us1_rows_keep_their_time_session_and_review.py:423` — `test_file_and_isolated_source_migrate_schema_1_identically` assert version 3. Every row, time, session, `done_when`, `keep` and away-log assertion stays, and `ROWS_SCHEMA` still starts with the module's `SCHEMA_1_DDL`. It preserves `tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py`: `prompt`, `seen`, `session-end` and `reconcile` behave as 285 left them when `--repo` is not given, and `tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py:613` — `test_readme_documents_three_hooks_and_metadata_without_universal_log_claim` still finds `schema 2` and every verb in backticks in the README's `## Rows`.
+- US1 replaces, in `tests/test_285_us1_rows_keep_their_time_session_and_review.py`, only these version assertions: `tests/test_285_us1_rows_keep_their_time_session_and_review.py:163` — `test_first_write_migrates_only_version_and_adds_new_tables_and_rows` asserts version 3, `ROWS_SCHEMA_VERSION` 3, and a table set that adds `operator_repos` and `repo_scope` beside 285's three; `tests/test_285_us1_rows_keep_their_time_session_and_review.py:197` — `test_other_versions_refuse_without_changes` refuses `(4,)` where it refused `(3,)`, and its message assertion names 3 as expected and 1 and 2 as migrating, in place of `expected 2` and `1 migrates`; `tests/test_285_us1_rows_keep_their_time_session_and_review.py:208` — `test_fresh_schema_and_missing_version_create_version_2` and `tests/test_285_us1_rows_keep_their_time_session_and_review.py:423` — `test_file_and_isolated_source_migrate_schema_1_identically` assert version 3. Every row, time, session, `done_when`, `keep` and away-log assertion stays, and `ROWS_SCHEMA` still starts with the module's `SCHEMA_1_DDL`. It preserves `tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py`: `prompt`, `seen`, `session-end` and `reconcile` behave as 285 left them when `--repo` is not given, and `tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py:613` — `test_readme_documents_three_hooks_and_metadata_without_universal_log_claim` still finds `schema 2` and every verb in backticks in the README's `## Rows`. It also preserves `tests/test_285_us3_every_open_row_has_one_line.py`, `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py` and `tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py`, which read `ROWS_SCHEMA` from `rows.py`'s source (trap 36).
 - US2 replaces, in `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py`, only the names of the files the brief writes, `brief.md`, `brief-rows.md` and their temporaries, which become `brief.ergane.md`, `brief-rows.ergane.md`, `.brief.ergane.md.<pid>.tmp` and `.brief-rows.ergane.md.<pid>.tmp`: in `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:85` — `test_fifteen_hundred_asks_fit_rows_with_every_full_line_in_a_private_file`, `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:167` — `test_whole_moves_summaries_in_order_after_ids_and_keeps_bounds`, `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:199` — `test_fallback_is_exact_and_ignores_tmpdir`, `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:269` — `test_failed_atomic_write_names_error_and_counts_and_preserves_other_entries` (its existing file and its pre-made temporary, which must carry the name the brief now writes for the collision it tests), `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:442` — `test_cleanup_only_removes_expired_regular_brief_names_in_both_folders` (the written name and file), `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:503` — `test_read_only_modes_do_not_open_create_write_or_remove_brief_folders`, `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:624` — `test_public_runtime_equal_to_fallback_root_still_requires_private_runtime_parent`, `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:648` — `test_files_never_include_the_hook_session` and `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:659` — `test_a_written_folder_is_opened_once_and_all_file_io_uses_its_descriptor`. The fixtures that hold 285's unslugged names, `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:410` — `old_files` and the `leave it` files in `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:223` — `test_both_unusable_folders_are_unchanged_and_report_reasons`, stay: the widened cleanup still removes the first, and nothing writes the second. In `tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py` it replaces only the file names in `tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py:101` — `test_sizes_prints_the_table_then_every_line_without_files` (the `brief-rows.md` path in the report; its old `brief.md` fixture stays), `tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py:173` — `test_full_output_equals_the_neutral_file_the_whole_hook_writes`, `tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py:217` — `test_sizes_reports_moved_summaries_and_oversized_fixed_sections`, and the README phrases `brief.md` and `brief-rows.md` in `tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py:293` — `test_readme_documents_parts_files_knobs_inspection_and_operator_install`, which become `brief.<slug>.md` and `brief-rows.<slug>.md`. In `tests/test_285_us6_unreconciled_sessions_are_listed.py` it replaces only the written file's name in `tests/test_285_us6_unreconciled_sessions_are_listed.py:313` — `test_session_line_fits_and_overflow_files_use_no_session_or_hook_process`. It preserves `tests/test_285_us3_every_open_row_has_one_line.py` with no `--repo`, and `tests/test_285_us5_stale_and_done_items_come_first.py`, whose done checks for `ergane` read as 285 left them, through `tests/test_285_us5_stale_and_done_items_come_first.py:166` — `completion_stub`, a `run` stub that takes no `cwd`.
-- US3 preserves `tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py`, `tests/test_285_us3_every_open_row_has_one_line.py` and `tests/test_285_us6_unreconciled_sessions_are_listed.py`.
+- US3 preserves `tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py`, `tests/test_285_us3_every_open_row_has_one_line.py`, `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py`, `tests/test_285_us5_stale_and_done_items_come_first.py`, `tests/test_285_us6_unreconciled_sessions_are_listed.py` and `tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py`, as US2 left them.
 - US4 preserves `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py`, whose `wake_database` runs `wake_daemon` on an `events` table with no `target` column (US4's design).
 - US11 replaces, in `tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py:269` — `test_skill_names_the_guarded_provider_neutral_command_and_output_contract`, only `assert COMMAND in skill`, which asserts the command US11's design gives through a constant of its own, and the phrases `replace /path/to/ergane with the operator checkout` and `When it is not set` (with their backticks), which become phrases of the `--checkout` sentence US11's design gives. The module's `COMMAND` constant stays 285's: `test_readme_documents_parts_files_knobs_inspection_and_operator_install` asserts it in the README, which no story changes there, and the same skill test runs it to prove a failed `git show` fails. It preserves 285's brief and hook modules: with `ERGANE_OPERATOR_EXE` unset and `--checkout` given, every command they print is 285's.
 - Every other 285 module passes unedited under every story (trap 9).
@@ -266,7 +266,7 @@ the host.
 | Refusing a linked worktree | `resolve_repo_root` | Yes, for the target, and for the Ergane checkout the install manifest records | A second worktree check. |
 | Refusing a path in a node's diff | `check_output`'s violation list, beside `dispatched_spec_violations` and `frozen_contract_violations` | Extended by one function (US9) | A second gate and verdict path: the refusal fails the attempt before the judge through `decide_passed` and reaches the retry prompt, as theirs do, in every target. |
 | Shipping files in the wheel, and finding them in an editable install | `pyproject.toml`'s force-include and sdist include, and `_packaged_payload`'s fallback | Their pattern (US10) | A loader per layout. |
-| Writing hooks, and removing them | `ergane skills install` and its teardown: a manifest of digests, removal of unchanged owned entries, atomic writes, a teardown step, a manifest `clear state` retains | Its pattern, `_atomic_write_bytes` and the retained-manifest rule | The ownership model. 087 US2 to US4 took 106 KB to build it. |
+| Writing hooks, and removing them | `ergane skills install` and its teardown: a manifest of digests, removal of unchanged owned entries, atomic writes, a teardown step, a manifest `clear state` retains | Its pattern, `_atomic_write_bytes`'s shape with the mode set, and the retained-manifest rule | The ownership model. 087 US2 to US4 took 106 KB to build it. |
 | Writing hooks through Claude Code itself | A Claude Code plugin installed at local scope | No (decision 10) | It would replace the settings merge, the digest manifest, `entry_states`, most of US7 and US8's survey and perform. Its limits are under decision 10. |
 | A path that outlives a deploy | None: nothing on disk names the current build, and `operator/wake-current.sh` asks Temporal each time | Built (US12): one link, one keyword on `reapable`, one filter in `deployed_instances` | A second reap decision, and an install after every deploy (question 11's option (d)). |
 | Joining a repository | `ergane init` | Not changed (decision 4) | |
@@ -383,7 +383,8 @@ re-anchored again at the flip's base (trap 1). No story writes outside its decla
 ## US1 design
 
 **Schema 3.** `ROWS_SCHEMA_VERSION` becomes 3. `ROWS_SCHEMA` keeps every schema-1
-and schema-2 statement byte for byte and appends:
+and schema-2 statement byte for byte and appends, inside its one string literal
+(trap 36):
 
 ```sql
 CREATE TABLE IF NOT EXISTS operator_repos (
@@ -419,7 +420,15 @@ that branch to `[(2,)]` and changes the expected version and the message.
 
 **`repo --id SLUG --checkout PATH --landing-branch BRANCH`.** `SLUG` matches
 `ID_PATTERN`. `PATH` must be absolute and `BRANCH` must match
-`[A-Za-z0-9._/-]{1,100}` (exit 2). It inserts an active row, or updates an
+`[A-Za-z0-9._/-]{1,100}` (exit 2). `PATH` must also fullmatch
+`(/[A-Za-z0-9._-]+)+` with no part `.` or `..`, so it holds no quote, space,
+glob or other character a turn's settings could read as syntax, and no
+doubled or trailing `/`; and it must be neither `/`, which that pattern
+already refuses, nor `HOME` nor a folder above it, `HOME` being
+`os.path.normpath` of the environment's `HOME` and compared as text, with
+`HOME` unset or empty refusing every `PATH` (exit 2). A turn's settings allow
+`Read(/<checkout>/**)` for its repository (US5), so a checkout of `/` or
+`HOME` would let an unattended turn read everything there. It inserts an active row, or updates an
 existing row's checkout and branch and makes it active with `closed_at`
 cleared. When the active row already holds that checkout and branch it writes
 nothing, appends no away-log line and exits 0. Another active row with the
@@ -607,6 +616,19 @@ builds two repositories' sections in one namespace resets it between them.
   `turns.py`. A file with no `$`, such as Ergane's today, shows exactly
   as 285 shows it. The rule never searches the rest of the text for a host
   path: Bryan's own pull request is that review.
+- The recommended mechanism, in both copies (trap 10), is the standard
+  library's `string.Template`, subclassed as `BoundsTemplate` with `flags = 0`
+  and a `pattern` whose `escaped` and `named` groups never match (`(?!)`),
+  whose `braced` group is `\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)\}`, and whose
+  `invalid` group takes every other `$`. So `$$`, a bare `$HOME`, `${}` and
+  `${X-Y}` are each `a $ that begins no placeholder`, and `${NAME}` with a name
+  outside `BOUND_PLACEHOLDERS` is `unknown placeholder ${NAME}`.
+  `pattern.finditer` yields every `$` in text order, `braced` naming a
+  placeholder and `invalid` marking a `$` that begins none, which finds the
+  first cause and whether the text holds any placeholder; once the rules pass,
+  `substitute(HOME=..., ERGANE_OPS_DIR=...)` fills the two names. It is in the
+  standard library on every Python the scripts run under (`requires-python`
+  is `>=3.11`), and saves a hand-written scanner in each copy.
 - Floor: for another repository, the worker, escalation and running-workflow
   lines are labelled `(host-wide)`, because they list every repository's; the
   tip line is `- <REPO_BRANCH> tip on GitHub: <sha8>`, with `; main: <sha8>
@@ -652,6 +674,15 @@ folder, read only by its session.
 `brief.ergane.md` for the home repository, and changes nothing else in that
 section.
 
+**Fixtures for another repository's rows.** US3 makes every row with no
+`repo_scope` row `ergane`'s, and may not edit US2's module (trap 8). So every
+row a US2 test expects in a brief for a repository other than `ergane`, such
+as the asks that overflow plate-solver's hook in US2-S9 and the work row of
+US2-S6, is written with `rows.py` and `--repo <slug>`, or given its
+`repo_scope` row in the same fixture. Never seed such a row by SQL alone, as
+`test_285_us4`'s `seed_asks` does: after US3 it would be Ergane's, and the
+test would fail.
+
 The skill's command changes in US11, which runs it through `ergane operator
 run`.
 
@@ -679,7 +710,7 @@ the lines `fit_brief` measures. 285 puts the lines under the title in two
 places, and this one goes beside `attention_lines` in both: `hook_header`, for
 the whole brief and the head part, and `main`'s `full_title`, which
 `measure_brief`, `--sizes` and the written file use. The line reads:
-`` Other repositories' open asks: plate-solver 7, old 2. Each repository's brief lists its own; --sizes --repo <slug> prints one. ``
+`` Other repositories' open asks: plate-solver 7. Each repository's brief lists its own; --sizes --repo <slug> prints one. ``
 Repositories are in slug order. A closed repository is not counted.
 `ergane`'s count includes its unscoped asks, so a plate-solver session sees
 every open Ergane ask, the 16 written before this spec included. No line when
@@ -755,18 +786,29 @@ keeps a later change to decision 9 from needing a second change here.
 ## US5 design
 
 **Which repository a turn is for.** An event is its target's; a queued row is
-its grant's, through `row_repo`. `ergane` and `unknown` are served from
-`self.checkout`, as today. Any other slug is served from its `operator_repos`
-row.
+its grant's, through `row_repo`. An `unknown` event's turn is an `ergane` turn
+in every respect: its `{repo}` is `ergane` and its `{repo_checkout}` the Ergane
+checkout, its unit runs in `self.checkout` with no `ERGANE_OPERATOR_REPO`, its
+prompt has no `Repository:` line, and it is reaped from `self.transcripts`,
+so its argv and rendered settings are exactly what an `ergane` turn's are for
+that event. Without this, an `unknown` escalation's turn would get `--repo
+unknown`: its brief would inject nothing, and `act.py` and `rows.py` would
+refuse it, since `unknown` names no active repository. `ergane` and `unknown`
+are served from `self.checkout`, as today. Any other slug is served from its
+`operator_repos` row.
 
 **Candidates.** In `TurnWake.candidates`, read once per wake:
 - an event of `ergane`, or of an active repository, is a candidate, as an
   `ergane` event is today; a queued row is a candidate as today, and under
   decision 9 it is always `ergane`'s (US1);
 - an event of a repository whose row is closed is held with `held: repository
-  <slug> is not active`;
+  <slug> is not active`, and so is an event whose target is a slug with no
+  `operator_repos` row, escalations included. The wake records no such event
+  (US4 counts an origin with no active row as `skipped_other`, and no verb
+  deletes a row), but an event written by hand can name one, and FR-017
+  starts no turn for it;
 - an `unknown` target keeps today's rule, so an `unknown` escalation goes to an
-  `ergane` turn.
+  `ergane` turn, built as above.
 No repository's bounds are read before a turn starts: under decision 9
 another repository's turn acts on nothing its bounds would govern. The lanes,
 the one ordinary turn at a time, the hourly limits and the usage ceiling are
@@ -774,13 +816,24 @@ spec 282's, unchanged and shared by every repository (decision 8).
 
 **Starting the turn.** `start_turn` renders the template with five
 placeholders: `{tree}`, `{checkout}` (the Ergane checkout, as today), `{ops}`,
-`{repo}` and `{repo_checkout}`. For a repository other than `ergane` it also:
+`{repo}` and `{repo_checkout}`. For a repository other than `ergane`, an
+`unknown` event's turn being an `ergane` turn (above), it also:
 - runs the unit with `--working-directory <its checkout>`;
 - adds `--setenv ERGANE_OPERATOR_REPO=<slug>` after `ERGANE_TURN_DIR`;
 - ends the prompt, inside its 2,000 characters, with `Repository: <slug>
   (<checkout>).`.
 
 An `ergane` turn's argv and prompt are exactly 282's.
+
+`start_turn` renders inside the parsed template, not its text: 282's
+`start_turn` replaces each placeholder in the file's raw text and then runs
+`json.loads`, so a checkout from `operator_repos` holding a `"` could close a
+string and add an allow rule. It runs `json.loads` on the file first, replaces
+each `{name}` inside every string of the parsed object, and writes
+`json.dumps` of the result, as today, so no value can change the settings'
+structure. For 282's values, which hold no character that JSON escapes, the
+rendered file is the same, and `rows.py repo` refuses such a checkout in the
+first place (US1).
 
 **Reaping.** `reap` reads a turn's repository from its `claim_id` as
 `start_turn` does: a claimed event's `target`, or a claimed queued row's grant's
@@ -957,6 +1010,16 @@ Then it writes, in this order:
    separators), `part` null for the three session-hook entries, and
    `ergane_checkout` null when the hooks name none.
 
+**The atomic write.** Both writes, and US7's, go through
+`operator_hooks.py`'s own `_atomic_write(path, data)`, in the shape of
+`_atomic_write_bytes` but setting the mode itself, since that helper's
+temporary takes the umask's mode (Reviewed source). It creates the temporary
+beside the file with `os.open(..., os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+0o600)`, `os.fchmod`s it to the existing file's mode, or `0o600` for a new
+file, writes `data`, and `os.replace`s it over the file, removing the
+temporary in a `finally`. So the umask decides no mode US6-S4 or trap 32
+asserts.
+
 **`entry_states(record, settings)`** classifies each recorded entry:
 - **current**: a group under its event has canonical JSON matching its digest;
 - **changed**: not current, and a group under its event that is not current
@@ -1019,7 +1082,7 @@ Claude Code session open in that repository.
 teardown (US8) run. It classifies the record's entries with `entry_states`,
 removes every current group, keeps and names every changed one, drops every
 missing one, removes an event list or `hooks` object it emptied, writes the
-file atomically with its mode kept, removes the file when `created_file` is
+file with US6's `_atomic_write`, its mode kept, removes the file when `created_file` is
 true and what is left is `{}`, and returns the changed entries it kept.
 
 **`ergane operator uninstall <path> --by NAME`.** For a repository the manifest
@@ -1073,6 +1136,9 @@ the table holds eight.
 - **The kept manifest.** When kept entries remain, the step carries the
   manifest's path to `clear state` as `retained_operator_manifest`, beside
   `retained_skill_manifest`: `TeardownRequest` and `StepSurvey` gain the field,
+  `factory/cli/uninstall.py:1138` — `run_teardown` copies it from the step's
+  survey into the request, as it copies `retained_skill_manifest`, so
+  `clear state` receives it,
   `_survey_state` and `_perform_state` keep it under `--purge` and name it as
   kept with `_WHY_OPERATOR_OWNERSHIP` (`modified operator hook entries remain;
   this is the retained ownership evidence`), and `_state_removal_subjects`
@@ -1359,8 +1425,12 @@ floor or `~/ergane-ops/plate-solver`.
    node building Ergane can still change the code that reads it, such as
    `BOUNDS`, `BOUND_PLACEHOLDERS`, `act.py`'s parse and `turn.md`, which the
    judge and the merge queue review as they review any change.
-2. **Ergane's bounds.** Bryan converts Ergane's `operator/bounds.yaml` to
-   placeholders in his own pull request: `~/ergane-ops` becomes
+2. **Ergane's bounds.** This step waits until US2 and US5 have landed, the
+   Ergane checkout has fetched them, and the worker has been redeployed at or
+   after both merges: until then a session's brief, a turn's brief or `act.py
+   run-row` that predates them reads the placeholders unfilled, and the brief
+   shows `${…}` as the bounds. Then Bryan converts Ergane's
+   `operator/bounds.yaml` to placeholders in his own pull request: `~/ergane-ops` becomes
    `${ERGANE_OPS_DIR}` and `~/.cache` becomes `${HOME}/.cache`. No `ERGANE_*`
    variable is set in this host's operator sessions (Measured facts), so
    `${ERGANE_OPS_DIR}` fills with `HOME/ergane-ops`, the scripts' own default,
@@ -1550,9 +1620,13 @@ Any other path needs refinement first. No story writes `operator/bounds.yaml`,
     the worktree's own `operator/`, found through `operator_scripts_root`'s
     editable-install fallback, and `run_script` runs it under
     `sys.executable`, so install and uninstall run the real scripts. The fake
-    Ergane checkout, `tools-checkout`, is a real git repository whose
+    Ergane checkout, `tools-checkout`, is a real git repository with a
+    valid `ergane.yaml` declaring `landing_branch: ergane-buildout`, and whose
     `refs/remotes/origin/ergane-buildout` commit holds `operator/rows.py`,
-    which is what makes install name it `ergane`.
+    which is what makes install name it `ergane`. Without the manifest, check
+    2 refuses it; with one that does not declare the branch, its landing
+    branch is `main` (`_read_landing_branch` in
+    `factory/verify/factory_yaml.py`), so check 3 reads `origin/main`.
 22. **Measure, don't compress.** If your diff passes 65,536 bytes, stop and ask.
     Never shorten docstrings or prose to fit.
 23. **Edit nothing while a gate runs.** The parallel gate snapshots each
@@ -1627,6 +1701,7 @@ Any other path needs refinement first. No story writes `operator/bounds.yaml`,
     - The namespace. 285's modules exec the brief, set `CHECKOUT` and stub `floor`, `bounds` and the other live sections with zero-argument lambdas, then call `member`, `asks_section(db, now)` and the other sections without `main`. Keep every section function's signature, and let the new globals default to serving `ergane` from whatever `CHECKOUT` holds (US2's design), or `tests/test_285_us3_every_open_row_has_one_line.py:294` — `test_membership_resolves_paths_and_defaults_to_the_working_directory` and `test_285_us5`'s `completion_stub`, which takes no `cwd`, fail.
     - One connection. `tests/test_285_us3_every_open_row_has_one_line.py:227` — `test_every_row_section_uses_one_read_only_connection` counts the read-only connections each row section opens: exactly one. The repository filter and any table check run on that connection.
 35. **The hook's source is read by a test (US3, US11).** `tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py:591` — `test_hook_source_is_standard_library_and_only_rows_main_writes` parses `session-hook.py`: imports from the standard library only; every `.execute(...)` takes a literal string that begins `SELECT`; no `write_text`, `write_bytes`, `mkdir`, `unlink` or `replace` call; `mode=ro` present; no `__file__`; no `--store-text`. US3's read of the repository row is a literal `SELECT` on a `mode=ro` connection, and nothing the hook adds writes except through the loaded `rows.py`'s `main`.
+36. **`ROWS_SCHEMA` stays one string literal (US1).** `tests/test_285_us3_every_open_row_has_one_line.py:62` — `db`, `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:53` — `seed_asks` and `tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py:54` — `seed_rows` parse `operator/rows.py` and run `ast.literal_eval` on the value of the module-level `ROWS_SCHEMA` assignment, then `executescript` it. Keep `ROWS_SCHEMA = """…"""` one assignment of one string literal, and append schema 3's statements inside it: a concatenation, an f-string, a second assignment or a schema built by a function fails all three modules. US1's development command runs them.
 
 ## Bryan's answers
 
@@ -1917,7 +1992,7 @@ stories:
     - path: tests/test_286_us1_every_row_belongs_to_one_repository.py
       status: new
       disposition: add
-      assertion: Schema-1 and schema-2 databases built from SCHEMA_1_DDL and SCHEMA_2_DDL, with rows in every table and the wake's tables, migrate on the first write to version 3 with operator_repos, repo_scope and operator_repos_active_checkout added and every earlier CREATE statement and row other than the version row unchanged, and version 4 exits 3 unchanged; repo records, updates and reopens a repository with its away-log line, writes nothing and appends no line when unchanged, refuses a second active row for one checkout with exit 1 and a relative checkout or empty branch with exit 2; close-repo closes it, keeps every scoped row, and refuses unknown, closed and ergane; outside a turn a new ask, grant or work row is ergane's when no other repository is active, is refused with exit 2 when one is and nothing names a repository, takes --repo, ERGANE_OPERATOR_REPO or its session's repository in that order, --repo or ERGANE_OPERATOR_REPO naming no active repository exits 1, and an id another repository uses exits 1; answer, close-grant, close-work, keep and a work update refuse a named repository other than the row's with exit 1 and act on the row's when none is named; grant --ask takes the ask's repository and refuses a different one, as do --supersedes and queue --grant; an active ergane grant does not block a plate-solver grant with its action and does block a second ergane one; queue refuses a plate-solver grant and a named repository other than ergane; prompt with --repo records the session's scope and reconcile ignores it; inside a turn with ERGANE_OPERATOR_REPO unset and plate-solver active, ask is ergane's and close-work on a plate-solver row exits 1, with it set to plate-solver ask is plate-solver's, close-work on an ergane row exits 1 and --repo ergane exits 2, a slug with no active row exits 1, repo and close-repo exit 2, and repo, close-repo and --repo refuse --db and --away-log in every spelling and abbreviation; import-packet writes no scope row and refuses another repository; a plate-solver row's away-log line carries (plate-solver) and ergane's are unchanged; the file and the python3 -I -c copy migrate alike and import only the standard library.
+      assertion: Schema-1 and schema-2 databases built from SCHEMA_1_DDL and SCHEMA_2_DDL, with rows in every table and the wake's tables, migrate on the first write to version 3 with operator_repos, repo_scope and operator_repos_active_checkout added and every earlier CREATE statement and row other than the version row unchanged, and version 4 exits 3 unchanged; repo records, updates and reopens a repository with its away-log line, writes nothing and appends no line when unchanged, refuses a second active row for one checkout with exit 1, and with exit 2 a relative checkout, a checkout holding a character outside A-Z, a-z, 0-9, ., _, - and / or a . or .. part, the checkout /, HOME, a folder above HOME, any checkout while HOME is unset or empty, and an empty branch; close-repo closes it, keeps every scoped row, and refuses unknown, closed and ergane; outside a turn a new ask, grant or work row is ergane's when no other repository is active, is refused with exit 2 when one is and nothing names a repository, takes --repo, ERGANE_OPERATOR_REPO or its session's repository in that order, --repo or ERGANE_OPERATOR_REPO naming no active repository exits 1, and an id another repository uses exits 1; answer, close-grant, close-work, keep and a work update refuse a named repository other than the row's with exit 1 and act on the row's when none is named; grant --ask takes the ask's repository and refuses a different one, as do --supersedes and queue --grant; an active ergane grant does not block a plate-solver grant with its action and does block a second ergane one; queue refuses a plate-solver grant and a named repository other than ergane; prompt with --repo records the session's scope and reconcile ignores it; inside a turn with ERGANE_OPERATOR_REPO unset and plate-solver active, ask is ergane's and close-work on a plate-solver row exits 1, with it set to plate-solver ask is plate-solver's, close-work on an ergane row exits 1 and --repo ergane exits 2, a slug with no active row exits 1, repo and close-repo exit 2, and repo, close-repo and --repo refuse --db and --away-log in every spelling and abbreviation; import-packet writes no scope row and refuses another repository; a plate-solver row's away-log line carries (plate-solver) and ergane's are unchanged; the file and the python3 -I -c copy migrate alike and import only the standard library.
       decision: spec.md FR-001 to FR-006; docs/decisions.md D-098
     - path: tests/test_281_us1_asks_grants_and_work_are_rows.py
       status: existing
@@ -1959,6 +2034,21 @@ stories:
       disposition: preserve
       assertion: The README sentences it asserts are unchanged by the Rows additions.
       decision: spec.md FR-001
+    - path: tests/test_285_us3_every_open_row_has_one_line.py
+      status: existing
+      disposition: preserve
+      assertion: Its db fixture still reads ROWS_SCHEMA with ast.literal_eval as one module-level string literal and builds a schema-3 database from it (trap 36).
+      decision: spec.md FR-001
+    - path: tests/test_285_us4_the_brief_fits_the_hook_and_warns.py
+      status: existing
+      disposition: preserve
+      assertion: seed_asks still reads ROWS_SCHEMA with ast.literal_eval as one module-level string literal and builds a schema-3 database from it (trap 36).
+      decision: spec.md FR-001
+    - path: tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py
+      status: existing
+      disposition: preserve
+      assertion: seed_rows still reads ROWS_SCHEMA with ast.literal_eval as one module-level string literal and builds a schema-3 database from it (trap 36).
+      decision: spec.md FR-001
     preserved_behavior:
     - Every schema-1 and schema-2 table's definition and rows are unchanged by the migration and every later write.
     - With no --repo, no ERGANE_OPERATOR_REPO and no other active repository, every verb's arguments, exit statuses, refusals and away-log line are exactly 285's.
@@ -1968,7 +2058,7 @@ stories:
     - operator/README.md's Rows section keeps 285's schema 2 sentence beside the schema 3 one.
     checks:
       development:
-      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_286_us1_every_row_belongs_to_one_repository.py tests/test_281_us1_asks_grants_and_work_are_rows.py tests/test_285_us1_rows_keep_their_time_session_and_review.py tests/test_281_us2_a_queued_action_is_claimed_once.py tests/test_282_us1_a_turn_acts_through_one_script.py tests/test_282_us2_a_turns_tools_are_closed.py tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py tests/test_281_us3_the_brief_reads_rows.py tests/test_280_us3_the_brief_shows_the_wake.py
+      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_286_us1_every_row_belongs_to_one_repository.py tests/test_281_us1_asks_grants_and_work_are_rows.py tests/test_285_us1_rows_keep_their_time_session_and_review.py tests/test_281_us2_a_queued_action_is_claimed_once.py tests/test_282_us1_a_turn_acts_through_one_script.py tests/test_282_us2_a_turns_tools_are_closed.py tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py tests/test_281_us3_the_brief_reads_rows.py tests/test_280_us3_the_brief_shows_the_wake.py tests/test_285_us3_every_open_row_has_one_line.py tests/test_285_us4_the_brief_fits_the_hook_and_warns.py tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
@@ -2000,7 +2090,7 @@ stories:
       status: new
       disposition: add
       assertion: With plate-solver active at P on main and the Ergane checkout E, --checkout E --repo plate-solver injects a brief titled plate-solver for a cwd of P, or a folder in P with hook_event_name and CLAUDE_PROJECT_DIR naming P, and nothing for E or a folder in P with no hook event; a slug with no active row injects nothing, exits 0 and names ergane operator install on stderr, and exits 2 under --sizes; with no --repo or --repo ergane the brief is 285's for E but for the slugged file names; Bounds is read with git show origin/main:operator/bounds.yaml in P, says As landed on origin/main., and is unavailable when that read fails even with a working copy in P; for plate-solver and ergane alike the HOME and ERGANE_OPS_DIR placeholders are filled from the environment over the whole text, comments included, ERGANE_OPS_DIR with HOME/ergane-ops when unset or empty, while any other placeholder or a bare $ makes the section unavailable naming it, and any placeholder with HOME unset or empty makes it unavailable before any fallback, and an ergane file with no $ shows as 285 shows it; the Floor reads workers, escalations and workflows in E with the env script and labels them host-wide, the main tip in P with no second branch, and the checkout lines in P; Open PRs reads in P, Specs runs uv run --quiet ergane spec list P/specs in E, Findings in E, every all command begins with cd and the folder it runs in, and there is no Peer drops section, while ergane's commands and sections are 285's exactly; --repo-dir picks the repository whose checkout is the folder or the nearest above it and falls back to ergane inside E, in an Ergane worktree outside E and at /; --sizes --repo plate-solver from any folder prints plate-solver's brief and writes nothing; plate-solver's and ergane's runs in one brief folder write brief.<slug>.md and brief-rows.<slug>.md, name their own file in each notice, never touch each other's file younger than 24 hours, and the cleanup, a fullmatch of the plan's two alternatives, removes slugged and unslugged brief files older than 24 hours and nothing else; every --sizes command in plate-solver's written-file and no-folder notices carries --repo plate-solver and Ergane's carry none; a plate-solver work row done when its PR 12 merges is read with gh pr view 12 in P and is not marked done when only Ergane's PR 12 is merged, and a spec condition is read at origin/main in P and is not done while that spec is not landed; cwd is passed to run only for plate-solver; Findings is labelled host-wide in plate-solver's brief; operator/README.md names brief.<slug>.md and brief-rows.<slug>.md; every run is in-process with stubbed sources recording argv and folder and a fixed clock.
-      decision: spec.md FR-007 to FR-011; docs/decisions.md D-098
+      decision: spec.md FR-007 to FR-010; docs/decisions.md D-098
     - path: tests/test_281_us3_the_brief_reads_rows.py
       status: existing
       disposition: preserve
@@ -2111,6 +2201,21 @@ stories:
       disposition: preserve
       assertion: With only unscoped sessions Unreconciled prompts lists what 285's did, and the overflow files carry the names US2 gave them.
       decision: spec.md FR-012
+    - path: tests/test_285_us4_the_brief_fits_the_hook_and_warns.py
+      status: existing
+      disposition: preserve
+      assertion: With only unscoped rows and no other repository the row sections, the title lines fit_brief measures and the overflow files are as US2 left them, with no other-repositories line.
+      decision: spec.md FR-012
+    - path: tests/test_285_us5_stale_and_done_items_come_first.py
+      status: existing
+      disposition: preserve
+      assertion: On its fixture databases, schema 1 with no repo_scope table and the current ROWS_SCHEMA with an empty one, every row is ergane's and the filtered asks, grants and work sections list, order and mark stale and done rows as 285's did.
+      decision: spec.md FR-012
+    - path: tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py
+      status: existing
+      disposition: preserve
+      assertion: With only unscoped rows the whole brief, its title and --sizes are as US2 left them, with no other-repositories line.
+      decision: spec.md FR-012
     preserved_behavior:
     - The brief never writes operator.db.
     - tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py passes unedited.
@@ -2118,7 +2223,7 @@ stories:
     - 285's US2, US3 and US6 modules pass as US2 left them (traps 34 and 35).
     checks:
       development:
-      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_286_us3_each_repository_sees_its_own_rows.py tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py tests/test_285_us3_every_open_row_has_one_line.py tests/test_285_us6_unreconciled_sessions_are_listed.py tests/test_282_us4_a_queued_action_runs_once.py
+      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_286_us3_each_repository_sees_its_own_rows.py tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py tests/test_285_us3_every_open_row_has_one_line.py tests/test_285_us6_unreconciled_sessions_are_listed.py tests/test_282_us4_a_queued_action_runs_once.py tests/test_285_us4_the_brief_fits_the_hook_and_warns.py tests/test_285_us5_stale_and_done_items_come_first.py tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
@@ -2225,7 +2330,7 @@ stories:
     - path: tests/test_286_us5_turns_run_in_their_repository.py
       status: new
       disposition: add
-      assertion: Deadline events of ergane and of active plate-solver start turns and a closed repository's event is held as not active; with an ordinary ergane turn running an ordinary plate-solver candidate waits; no bounds are read before any turn and an unknown escalation goes to an ergane turn; a plate-solver turn's settings allow Read of its checkout and run the brief with --repo plate-solver --checkout E, its unit runs in its checkout with ERGANE_OPERATOR_REPO=plate-solver, its prompt ends with the Repository line within 2,000 characters, and reaping copies its transcript from its checkout's Claude projects folder under HOME, read from the claimed event and named with every character outside A-Z, a-z and 0-9 replaced by -, so a checkout holding a dot is found, also after the repository is closed; an ergane turn's argv and prompt are 282's; act.py with ERGANE_OPERATOR_REPO=plate-solver exits 1 on press, answer and run-row before any store read or runner call, defers a plate-solver escalation that offers RETRY, refuses to defer another repository's, reads status, pending and show as before, writes its away-log lines with (plate-solver) after the id, and refuses a slug with no active row; unset, act.py is 282's except that run-row refuses a queued row of a plate-solver grant, inserted with SQL; a turn for such a row, inserted with SQL, runs in P and is reaped from P's folder through row_repo; run-row for an ergane row exits 1 with landed bounds unavailable and runs nothing when the landed bounds hold an unknown placeholder, a bare $, HOME empty, or ERGANE_OPS_DIR with HOME empty and ERGANE_OPS_DIR unset, in the body or only in a comment, and runs as 282's with ERGANE_OPS_DIR set, unset or empty and HOME set; act.py's and the brief's placeholder rules agree on every listed text; press and answer read no bounds file; turn.md holds the plan's two sentences word for word.
+      assertion: Deadline events of ergane and of active plate-solver start turns and a closed repository's event is held as not active; with an ordinary ergane turn running an ordinary plate-solver candidate waits; no bounds are read before any turn and an unknown escalation goes to an ergane turn whose argv and rendered settings are what an ergane turn's are for that event, running in E with no ERGANE_OPERATOR_REPO, no Repository line and the brief run with --repo ergane; a turn for a plate-solver row inserted with SQL whose checkout holds a double quote renders settings whose allow and deny lists are the template's with only the values substituted; a plate-solver turn's settings allow Read of its checkout and run the brief with --repo plate-solver --checkout E, its unit runs in its checkout with ERGANE_OPERATOR_REPO=plate-solver, its prompt ends with the Repository line within 2,000 characters, and reaping copies its transcript from its checkout's Claude projects folder under HOME, read from the claimed event and named with every character outside A-Z, a-z and 0-9 replaced by -, so a checkout holding a dot is found, also after the repository is closed; an ergane turn's argv and prompt are 282's; act.py with ERGANE_OPERATOR_REPO=plate-solver exits 1 on press, answer and run-row before any store read or runner call, defers a plate-solver escalation that offers RETRY, refuses to defer another repository's, reads status, pending and show as before, writes its away-log lines with (plate-solver) after the id, and refuses a slug with no active row; unset, act.py is 282's except that run-row refuses a queued row of a plate-solver grant, inserted with SQL; a turn for such a row, inserted with SQL, runs in P and is reaped from P's folder through row_repo; run-row for an ergane row exits 1 with landed bounds unavailable and runs nothing when the landed bounds hold an unknown placeholder, a bare $, HOME empty, or ERGANE_OPS_DIR with HOME empty and ERGANE_OPS_DIR unset, in the body or only in a comment, and runs as 282's with ERGANE_OPS_DIR set, unset or empty and HOME set; act.py's and the brief's placeholder rules agree on every listed text; press and answer read no bounds file; turn.md holds the plan's two sentences word for word.
       decision: spec.md FR-017 to FR-019; docs/decisions.md D-098
     - path: tests/test_282_us2_a_turns_tools_are_closed.py
       status: existing
@@ -2274,7 +2379,7 @@ stories:
     - path: tests/test_286_us6_ergane_operator_installs_a_repository.py
       status: new
       disposition: add
-      assertion: Against a temporary target registered as plate-solver in the test's own registry, with a manifest on main and its own .gitignore, and a tools-checkout whose origin/ergane-buildout holds operator/rows.py, with git's global and system configuration isolated, a commit identity set and running_executable patched to a file named ergane under tmp_path and editable_source patched to None, installing the tools-checkout records ergane on ergane-buildout with --checkout naming it in all six commands, and a second clone installed as ergane is refused while the manifest records the first, as is a registry entry named ergane whose landing branch lacks operator/rows.py; installing the target then records plate-solver through the packaged rows.py, appends exactly the six groups with the plan's commands, each running that executable's operator run with --checkout naming the tools-checkout and ending || exit 1, each exiting 1 when run with sh -c against a stub ergane that exits 2, keeps every other key, entry and the file's mode, and writes a manifest with the executable, the Ergane checkout and each group's part and digest; with no ergane repository in the manifest the commands carry no --checkout and install prints the unavailable-sections line; each refusal cause, including an unregistered target whose landing branch lacks operator/rows.py, a relative path or a file not named ergane as the executable, a package with no operator scripts, a symlinked settings file and an operator group the manifest records neither as current nor as changed, exits 1 and changes no settings file, manifest or row; a second install with the same values writes nothing and appends no away-log line; another executable replaces only current groups and keeps a hand-edited one; entry_states calls a hand-deleted SessionStart part missing and a hand-edited one changed; nothing under .codex, .agents or HOME/.claude changes; with editable_source unpatched and importlib.metadata.distribution stubbed, the real editable_source returns None for no direct_url.json and for {"url":"file:///x","dir_info":{}} and the build's tree for this host's editable payload shape; with a fake build folder in resolve_layout().deployments_dir under the test's state home and deployments/current naming it, install run as the link's ergane with that build's editable payload installs and records that path, while an editable payload naming a checkout such as tmp_path/code/ergane run from its .venv/bin/ergane, the build's payload run from the build's own path, no link, or the link naming another build exits 1 naming deployments/current/tree/.venv/bin/ergane and changes nothing; a payload that is not editable installs from any absolute path; and a direct_url.json that is not a JSON object or no ergane-cli distribution exits 1; docs/cli/operator.md documents install, its six entries, refusals, manifest, the no-session rule and when a change reaches a host, operator/README.md has the Repositories section with the five sentences word for word, the change sentence naming the link, and operator/STATELESS-DESIGN.md carries the plan's note word for word.
+      assertion: Against a temporary target registered as plate-solver in the test's own registry, with a manifest on main and its own .gitignore, and a tools-checkout with an ergane.yaml declaring ergane-buildout as its landing branch, whose origin/ergane-buildout holds operator/rows.py, with git's global and system configuration isolated, a commit identity set and running_executable patched to a file named ergane under tmp_path and editable_source patched to None, installing the tools-checkout records ergane on ergane-buildout with --checkout naming it in all six commands, and a second clone installed as ergane is refused while the manifest records the first, as is a registry entry named ergane whose landing branch lacks operator/rows.py; installing the target then records plate-solver through the packaged rows.py, appends exactly the six groups with the plan's commands, each running that executable's operator run with --checkout naming the tools-checkout and ending || exit 1, each exiting 1 when run with sh -c against a stub ergane that exits 2, keeps every other key, entry and the file's mode, and writes a manifest with the executable, the Ergane checkout and each group's part and digest; with no ergane repository in the manifest the commands carry no --checkout and install prints the unavailable-sections line; each refusal cause, including an unregistered target whose landing branch lacks operator/rows.py, a relative path or a file not named ergane as the executable, a package with no operator scripts, a symlinked settings file and an operator group the manifest records neither as current nor as changed, exits 1 and changes no settings file, manifest or row; a second install with the same values writes nothing and appends no away-log line; another executable replaces only current groups and keeps a hand-edited one; entry_states calls a hand-deleted SessionStart part missing and a hand-edited one changed; nothing under .codex, .agents or HOME/.claude changes; with editable_source unpatched and importlib.metadata.distribution stubbed, the real editable_source returns None for no direct_url.json and for {"url":"file:///x","dir_info":{}} and the build's tree for this host's editable payload shape; with a fake build folder in resolve_layout().deployments_dir under the test's state home and deployments/current naming it, install run as the link's ergane with that build's editable payload installs and records that path, while an editable payload naming a checkout such as tmp_path/code/ergane run from its .venv/bin/ergane, the build's payload run from the build's own path, no link, or the link naming another build exits 1 naming deployments/current/tree/.venv/bin/ergane and changes nothing; a payload that is not editable installs from any absolute path; and a direct_url.json that is not a JSON object or no ergane-cli distribution exits 1; docs/cli/operator.md documents install, its six entries, refusals, manifest, the no-session rule and when a change reaches a host, operator/README.md has the Repositories section with the five sentences word for word, the change sentence naming the link, and operator/STATELESS-DESIGN.md carries the plan's note word for word.
       decision: spec.md FR-020 to FR-022 and FR-032; docs/decisions.md D-098
     - path: tests/test_ergane_cli.py
       status: existing
@@ -2306,13 +2411,23 @@ stories:
       disposition: preserve
       assertion: The README sentences it asserts hold with the Repositories section added.
       decision: spec.md FR-022
+    - path: tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py
+      status: existing
+      disposition: preserve
+      assertion: The README's Session hooks section, split at the next heading, still holds its sentences and its JSON example with the Repositories section added after it, and the Rows section still says schema 2.
+      decision: spec.md FR-022
+    - path: tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py
+      status: existing
+      disposition: preserve
+      assertion: The README's Hooking it up section and its three SessionStart entries, Session hooks before The brief's size, and that section's phrases hold with the Repositories section added.
+      decision: spec.md FR-022
     preserved_behavior:
     - ergane init, ergane repo and ergane skills are unchanged.
     - No story writes a settings file on this host; install writes one only when an Operator runs it.
     - tests/test_286_us3_each_repository_sees_its_own_rows.py and tests/test_286_us10_the_operator_scripts_ship_in_the_package.py pass unedited.
     checks:
       development:
-      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_286_us6_ergane_operator_installs_a_repository.py tests/test_286_us10_the_operator_scripts_ship_in_the_package.py tests/test_ergane_cli.py tests/test_087_us2_skills_install.py tests/test_operator_instructions.py tests/test_286_us1_every_row_belongs_to_one_repository.py tests/test_286_us3_each_repository_sees_its_own_rows.py tests/test_281_us3_the_brief_reads_rows.py tests/test_282_us2_a_turns_tools_are_closed.py tests/test_280_us3_the_brief_shows_the_wake.py
+      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_286_us6_ergane_operator_installs_a_repository.py tests/test_286_us10_the_operator_scripts_ship_in_the_package.py tests/test_ergane_cli.py tests/test_087_us2_skills_install.py tests/test_operator_instructions.py tests/test_286_us1_every_row_belongs_to_one_repository.py tests/test_286_us3_each_repository_sees_its_own_rows.py tests/test_281_us3_the_brief_reads_rows.py tests/test_282_us2_a_turns_tools_are_closed.py tests/test_280_us3_the_brief_shows_the_wake.py tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
@@ -2365,7 +2480,7 @@ stories:
       handoff: declared_gates
       independent: declared_pipeline
       release:
-      - 'release owner: Operator. After the fetch that brings US7, run uv run ergane operator status and check each installed repository shows six current entries and an active row; never run uninstall without Bryan''s word.'
+      - 'release owner: Operator. Once US12''s release step, at or after US7''s merge, has pointed deployments/current, run /home/tharpeboxadmin/.local/state/ergane/supervision/deployments/current/tree/.venv/bin/ergane operator status, never uv run ergane, which runs ~/code/ergane''s working tree whatever a fetch brings, and check each installed repository shows six current entries and an active row; never run uninstall without Bryan''s word.'
     writes:
     - factory/cli/operator_hooks.py
     - factory/cli/nouns/operator.py
@@ -2418,7 +2533,7 @@ stories:
       handoff: declared_gates
       independent: declared_pipeline
       release:
-      - 'release owner: Operator. Run uv run ergane uninstall --check on tharpebox after the fetch that brings US8 and check that the operator hook step lists exactly the entries ergane operator status reports as current; never run teardown itself without Bryan''s word.'
+      - 'release owner: Operator. Once US12''s release step, at or after US8''s merge, has pointed deployments/current, run /home/tharpeboxadmin/.local/state/ergane/supervision/deployments/current/tree/.venv/bin/ergane uninstall --check on tharpebox, never uv run ergane, which runs ~/code/ergane''s working tree whatever a fetch brings, and check that the operator hook step lists exactly the entries ergane operator status reports as current; never run teardown itself without Bryan''s word.'
     writes:
     - factory/cli/uninstall.py
     - factory/cli/operator_hooks.py
@@ -2545,13 +2660,28 @@ stories:
       disposition: preserve
       assertion: With ERGANE_OPERATOR_EXE unset, every notice's --sizes command is 285's, ending --sizes < /dev/null.
       decision: spec.md FR-031
+    - path: tests/test_285_us3_every_open_row_has_one_line.py
+      status: existing
+      disposition: preserve
+      assertion: With --checkout given, membership, the row sections and the live summaries are as US2 and US3 left them, in a namespace that sets only CHECKOUT.
+      decision: spec.md FR-030
+    - path: tests/test_285_us5_stale_and_done_items_come_first.py
+      status: existing
+      disposition: preserve
+      assertion: With --checkout given, done checks for ergane rows read as 285 left them, through a run stub that takes no cwd keyword.
+      decision: spec.md FR-030
+    - path: tests/test_285_us6_unreconciled_sessions_are_listed.py
+      status: existing
+      disposition: preserve
+      assertion: With --checkout given and ERGANE_OPERATOR_EXE unset, the hook records and the Unreconciled prompts section lists sessions as US2 and US3 left them.
+      decision: spec.md FR-031
     preserved_behavior:
     - With ERGANE_OPERATOR_EXE unset and --checkout given, the brief and the hook print and do exactly what US2 to US4 left them doing.
-    - tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py and tests/test_286_us3_each_repository_sees_its_own_rows.py pass unedited.
+    - tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py, tests/test_286_us3_each_repository_sees_its_own_rows.py and tests/test_286_us4_the_wake_records_each_repository.py pass unedited.
     - 285's US7 module changes only in the skill assertions the plan lists under Spec 285's test modules, and its brief and hook modules pass as US2 to US4 left them.
     checks:
       development:
-      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_286_us11_the_brief_and_hook_run_without_a_checkout.py tests/test_operator_bounds.py tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py tests/test_286_us3_each_repository_sees_its_own_rows.py tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py tests/test_285_us4_the_brief_fits_the_hook_and_warns.py
+      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_286_us11_the_brief_and_hook_run_without_a_checkout.py tests/test_operator_bounds.py tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py tests/test_286_us3_each_repository_sees_its_own_rows.py tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py tests/test_285_us4_the_brief_fits_the_hook_and_warns.py tests/test_286_us4_the_wake_records_each_repository.py tests/test_285_us3_every_open_row_has_one_line.py tests/test_285_us5_stale_and_done_items_come_first.py tests/test_285_us6_unreconciled_sessions_are_listed.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
