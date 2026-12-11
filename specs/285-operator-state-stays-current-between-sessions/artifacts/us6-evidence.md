@@ -125,3 +125,67 @@ appending this final evidence block:
  ...est_285_us6_unreconciled_sessions_are_listed.py | 419 +++++++++++++++++++++
  3 files changed, 599 insertions(+), 17 deletions(-)
 ```
+
+## Attempt 2: development passes; shard fixture blocks handoff
+
+The development command above was rerun on the salvaged implementation,
+without changing code or tests. Its final output was:
+
+```text
+============================= 279 passed in 25.62s =============================
+```
+
+The prior gate's individual failing test was reproduced with:
+
+```sh
+mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_251_balanced_shards.py::test_modules_added_since_the_refresh_flag_and_still_plan
+```
+
+Output excerpts:
+
+```text
+tests/test_251_balanced_shards.py::test_modules_added_since_the_refresh_flag_and_still_plan FAILED [100%]
+        missing = math.floor(len(covered) / HOSTED_COVERAGE_FLOOR - len(modules)) + 1
+        added = []
+        for n in range(missing):
+            module = f'tests/test_277_added_since_refresh_{n}.py'
+            (scratch / module).write_text('def test_case():\n    pass\n')
+            added.append(module)
+        subprocess.run(['git', '-C', str(scratch), 'add', '-A'], check=True)
+>       subprocess.run(['git', '-C', str(scratch), '-c', 'user.name=fixture',
+            '-c', 'user.email=fixture@example.test', 'commit', '-qm', 'added'], check=True)
+
+tests/test_251_balanced_shards.py:323:
+----------------------------- Captured stdout call -----------------------------
+On branch master
+nothing to commit, working tree clean
+============================== 1 failed in 8.73s ===============================
+```
+
+A read-only diagnostic used `partition.collect_inventory` and
+`timing_history.declared` with the test's own calculation. Output:
+
+```text
+collected modules: 555
+covered modules: 527
+coverage: 0.949550; floor: 0.95
+fixture modules to add: 0
+```
+
+US6's required new module takes coverage below the warning threshold. The
+fixture assumes coverage starts above it, so adds nothing and fails before
+checking its warning or planning assertions. Repairing the fixture to add at
+least one module preserves those checks. That file is outside US6's three
+declared write paths, so no repair or timing refresh was applied. A question
+requesting the bounded scope addition, or a separately landed fixture fix,
+was written to `ATTEMPT_ARCHIVE/question`. The complete gates and native
+output measurement remain the factory's responsibility.
+
+Retry diff statistics, captured before appending this block:
+
+```text
+ operator/session-brief.py                          | 171 ++++++++-
+ .../artifacts/us6-evidence.md                      | 182 +++++++++
+ ...est_285_us6_unreconciled_sessions_are_listed.py | 419 +++++++++++++++++++++
+ 3 files changed, 755 insertions(+), 17 deletions(-)
+```
