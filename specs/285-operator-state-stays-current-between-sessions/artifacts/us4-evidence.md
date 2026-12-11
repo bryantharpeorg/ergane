@@ -116,16 +116,16 @@ fixture source
 
 ```
 
-Assembled diff at handoff:
+Assembled diff at latest handoff:
 
 ```text
  operator/session-brief.py                          | 464 ++++++++++++-
- .../artifacts/us4-evidence.md                      | 169 +++++
+ .../artifacts/us4-evidence.md                      | 209 ++++++
  tests/test_280_us3_the_brief_shows_the_wake.py     |  40 +-
  tests/test_281_us3_the_brief_reads_rows.py         |   4 +-
  tests/test_282_us2_a_turns_tools_are_closed.py     |   3 +-
  ...st_285_us4_the_brief_fits_the_hook_and_warns.py | 731 +++++++++++++++++++++
- 6 files changed, 1366 insertions(+), 45 deletions(-)
+ 6 files changed, 1406 insertions(+), 45 deletions(-)
 ```
 
 ## Attempt 2: gate failure diagnosis and development recheck
@@ -167,3 +167,43 @@ The isolated PASS does not replace the failed gate result. The factory still
 owns the fresh declared-gate run and native output measurement. No factory CLI
 or complete gate was run during this attempt. The implementation and fixture
 outputs recorded above are unchanged.
+
+## Attempt 3: recurring baseline blocker
+
+The second gate failed the same spec-274 assertion, with the same database/WAL
+changes. The seven-module development command above passed again, with raw
+output in `.factory-tmp/us4-attempt3-development.log`:
+
+```text
+============================= 236 passed in 15.85s =============================
+```
+
+The exact spec-274 test also passed alone again (1 passed in 0.22s). That does
+not resolve the twice-failed independent gate. A focused diagnostic reproduced
+its snapshot changes without loading the brief or any changed test. It used the
+existing `_target`, `_seed`, `_tree` and `roll_up_spec`, disabled automatic garbage
+collection while seeding, then called `gc.collect()` between the snapshot after
+the first rollup and the second rollup. Its disposable fixture was under
+`.factory-tmp/diagnosis`; it changed no source or gate. Tool output:
+
+```text
+Same archive: True
+attestation.db before: (1796963965223683925, 4096) after: (1796963965322684373, 135168)
+attestation.db-wal before: (1796963965292684237, 309032) after: (1796963965324684381, 0)
+```
+
+`journal.py`'s write functions use `with connect(path)`, SQLite's transaction
+context manager, without closing the returned connection. Deferred collection
+can therefore checkpoint their WAL between the rollup test's snapshots. The
+diagnostic deliberately exposes that cleanup; it supplies neither a gate PASS
+nor a waiver. The journal, rollup implementation and failing test are all
+byte-identical to frozen base `311d7b8` (`git diff` for those three paths is
+empty), and none is in US4's allowed writes. No attempt was made to change them,
+weaken the snapshot assertion, alter collection, or change the gate.
+
+The implementation remains preserved. An Operator decision is required between
+a separate baseline connection-lifetime repair followed by re-dispatch, and
+refining this slice to authorize that repair here; the former keeps the story
+bounded. The in-flight ferry could not be used: writing
+`$ATTEMPT_ARCHIVE/question` raised `FileNotFoundError` because the attempt archive
+directory does not exist. The final handoff uses `## OPERATOR QUESTION`.
