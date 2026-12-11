@@ -15,7 +15,8 @@ read from operator.db under the ops directory, the same way. The hook runs the l
 this script for the same reason (see operator/README.md); run that way there is
 no __file__, so --checkout names the operator checkout.
 
-Run by hand to see the brief:  python3 operator/session-brief.py --text < /dev/null
+Run by hand to see every line and its sizes, without writes:
+python3 operator/session-brief.py --sizes < /dev/null
 """
 
 from __future__ import annotations
@@ -1067,6 +1068,84 @@ def size_warning(measure, window, percent):
     return "\n".join([*lines, largest + ".", *tail]) + "\n"
 
 
+def hook_header(title, source, part, parts, notices, session_id=None):
+    if part in (None, "head"):
+        header = title + f" (SessionStart: {source})\n" + INTRO
+        if part == "head":
+            header += PART_INTRO + "\n"
+    else:
+        header = ("# Ergane operator brief, part 2 of 3: open rows\n" if part == "rows" else
+                  "# Ergane operator brief, part 3 of 3: live summaries\n")
+    return header + "\n".join([
+        *notices, *(attention_lines(parts, session_id) if part in (None, "head") else [])])
+
+
+def with_warning(text, warning):
+    if not warning:
+        return text
+    first, rest = text.split("\n", 1)
+    return first + "\n" + warning + rest
+
+
+def print_sizes(now, title, parts, measure, source, window, percent, notices):
+    """Predict fits with named files, without opening any folder or writing one."""
+    warning = size_warning(measure, window, percent)
+    counts, descriptions = [], {}
+    for part in (*PARTS, None):
+        selected = [p for p in parts if part is None or p.title.startswith(PARTS[part])]
+        header = hook_header(title, source, part, parts, notices)
+        part_warning = warning if part in (None, "head") else ""
+        raw = with_warning(joined(header, selected), part_warning)
+        path = brief_dirs()[0] / (ROWS_NAME if part == "rows" else BRIEF_NAME)
+        file_text = ("\n".join(map(str, selected)) if part == "rows" else measure["full"])
+        limit = INJECT_LIMIT_CHARS - WARNING_LIMIT_CHARS if part in (None, "head") else INJECT_LIMIT_CHARS
+        fit = fit_brief(header, selected, limit, MOVABLE if part is None else (),
+                        spill=lambda: Spill(path, True, "", len(file_text)))
+        actions = []
+        if fit.tier != "full":
+            actions.append("shortened to " + ("ids" if fit.tier == "tiny" else "80 characters"))
+        if fit.moved:
+            actions.append("sections would move to " + str(path) + ": " + ", ".join(fit.moved))
+        if fit.listed:
+            actions.append(f"{fit.listed} rows would be listed in {path}")
+        if fit.tier == "full" and fit.notice:
+            actions.append("longer than one hook string; Claude Code shows its first 2,000 characters")
+        injected = len(with_warning(fit.text, part_warning))
+        descriptions[part] = (f"{len(raw):,} characters, " + ("; ".join(actions) if actions else "fits")
+                              + f" ({injected:,} injected)")
+        if part is not None:
+            counts.append((part, len(raw), sum(len(p.body.items) for p in selected
+                                               if isinstance(p.body, Rows))))
+
+    print(f"# Ergane operator brief sizes, {central(now)}")
+    print(f"Total: {measure['chars']:,} characters, about {measure['tokens']:,} tokens "
+          f"at {CHARS_PER_TOKEN:g} characters a token.")
+    print(f"Hook: Claude Code's limit is {HOOK_LIMIT_CHARS:,} characters a string; "
+          f"each string the brief prints holds at most {INJECT_LIMIT_CHARS:,}.")
+    print(f"Window: {100 * measure['tokens'] / window:.2f}% of {window:,} tokens "
+          f"(ERGANE_BRIEF_WINDOW_TOKENS); the warning line is {percent:g}% (ERGANE_BRIEF_WARN_PERCENT).")
+    print("Parts: " + " | ".join(f"{p} {descriptions[p]}" for p in PARTS)
+          + ". Whole: " + descriptions[None] + ".")
+    print("Fits assume the first temporary folder is usable; no folder is opened. "
+          "Part sizes include their titles and warning, before fitting.\n")
+    print("| Part | Characters | Tokens | Items |\n| --- | ---: | ---: | ---: |")
+    for name, chars, items in counts:
+        print(f"| {name} | {chars:,} | {math.ceil(chars / CHARS_PER_TOKEN):,} | {items:,} |")
+    print("\n| Section | Characters | Tokens | Items |\n| --- | ---: | ---: | ---: |")
+    # Attribute the join's blank lines to the title, so section characters add
+    # up exactly to the full brief, rather than silently losing separators.
+    title_chars = measure["chars"] - sum(len(p) for p in parts)
+    print(f"| Title and lines under it | {title_chars:,} | {math.ceil(title_chars / CHARS_PER_TOKEN):,} | |")
+    total_items = 0
+    for p in parts:
+        items = len(p.body.items) if isinstance(p.body, Rows) else None
+        total_items += items or 0
+        print(f"| {p.title} | {len(p):,} | {math.ceil(len(p) / CHARS_PER_TOKEN):,} "
+              f"| {items if items is not None else ''} |")
+    print(f"| Total | {measure['chars']:,} | {measure['tokens']:,} | {total_items:,} |\n")
+    print(measure["full"])
+
+
 def checkout_from(argv: list[str]) -> Path | None:
     if "--checkout" in argv[:-1]:
         return Path(argv[argv.index("--checkout") + 1]).resolve()
@@ -1095,15 +1174,20 @@ def main() -> int:
             print("session-brief: --part must be head, rows or summaries", file=sys.stderr)
             return 2
         part = sys.argv[pos]
+    if sizes_mode:
+        part = None
     checkout = checkout_from(sys.argv[1:])
     if checkout is None:
         print("session-brief: run from git show, so --checkout <operator checkout> is required", file=sys.stderr)
         return 2
     CHECKOUT = checkout
-    try:
-        hook = json.load(sys.stdin)
-    except (json.JSONDecodeError, ValueError):
+    if sizes_mode and sys.stdin.isatty():
         hook = {}
+    else:
+        try:
+            hook = json.load(sys.stdin)
+        except (json.JSONDecodeError, ValueError):
+            hook = {}
     if not isinstance(hook, dict):
         hook = {}
     if not text_mode and not sizes_mode and not member(hook):
@@ -1145,12 +1229,11 @@ def main() -> int:
     full_parts = neutral_parts() if part in (None, "head") else parts
     full_title = title + "\n" + INTRO + "\n".join(attention_lines(full_parts))
     measure = measure_brief(full_title, full_parts)
-    if sizes_mode:
-        # US7 adds the size table; the full, session-neutral text is already available.
-        print(measure["full"])
-        return 0
     window, percent, notices = warning_knobs()
     notices += stale_knobs()[1]
+    if sizes_mode:
+        print_sizes(now, title, full_parts, measure, source, window, percent, notices)
+        return 0
     # Size measures the neutral file; the stale list describes this hook's
     # sessions, so the current session remains exempt from staleness.
     warning_measure = dict(measure, stale=[
@@ -1158,14 +1241,7 @@ def main() -> int:
         for kind, ids in measure["stale"]
     ])
     warning = size_warning(warning_measure, window, percent) if part in (None, "head") else ""
-    if part in (None, "head"):
-        header = title + f" (SessionStart: {source})\n" + INTRO
-        if part == "head":
-            header += PART_INTRO + "\n"
-    else:
-        header = ("# Ergane operator brief, part 2 of 3: open rows\n" if part == "rows" else
-                  "# Ergane operator brief, part 3 of 3: live summaries\n")
-    header += "\n".join([*notices, *(attention_lines(parts, SESSION_ID) if part in (None, "head") else [])])
+    header = hook_header(title, source, part, parts, notices, SESSION_ID)
     selected = [p for p in parts if part is None or p.title.startswith(PARTS[part])]
     name = ROWS_NAME if part == "rows" else BRIEF_NAME
     opened, written = {}, None
@@ -1185,10 +1261,7 @@ def main() -> int:
 
     limit = INJECT_LIMIT_CHARS - WARNING_LIMIT_CHARS if part in (None, "head") else INJECT_LIMIT_CHARS
     fit = fit_brief(header, selected, limit, MOVABLE if part is None else (), spill=spill)
-    brief = fit.text
-    if warning:
-        first, rest = brief.split("\n", 1)
-        brief = first + "\n" + warning + rest
+    brief = with_warning(fit.text, warning)
     if text_mode:
         print(brief)
         return 0

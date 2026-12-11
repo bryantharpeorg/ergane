@@ -8,11 +8,13 @@ and the standards file `ergane.yaml` names. Nothing here applies to it.
   else is an ask. Bryan owns the file, and changes to it land as PRs he approves.
   The copy on `ergane-buildout` is the one that binds.
 - `session-brief.py` builds a brief from live sources: the operators, the floor, the
-  bounds, open asks, grants, queued actions, work in progress, peer drops, PRs,
-  findings, specs and the away-log. It hands
-  the brief to a Claude Code session when the session starts, resumes, clears or
-  compacts. Every source it uses is a read. Its `Wake daemon (dry-run)` section
-  is what the wake last recorded.
+  bounds, open asks, grants, queued actions, work in progress, unreconciled prompts,
+  peer drops, PRs, findings and specs. Its three parts are head, open rows and live
+  summaries. It hands them to a Claude Code session when it starts, resumes,
+  clears, compacts or forks. Every source it uses is a read. Its
+  `Wake daemon (dry-run)` section is what the wake last recorded.
+- `skills/ergane-brief/SKILL.md` prints the whole brief with its sizes from any
+  provider with a shell. See [The brief's size](#the-briefs-size).
 - `wake.py` is the wake, and `wake-current.sh` is the launcher the timer runs.
   They are described under [The wake (dry-run)](#the-wake-dry-run).
 - `rows.py` records asks, grants, queued actions, work and claims in
@@ -32,7 +34,9 @@ and the standards file `ergane.yaml` names. Nothing here applies to it.
 
 The operator packet, the away-log and the plate-solver seat's drops stay in
 `~/ergane-ops`, or in `$ERGANE_OPS_DIR` if that is set. They are state that
-changes every turn. The brief reads them and never writes them. The wake's
+changes every turn. The brief reads the seat's drops, no longer reads the
+packet or the away-log, and writes nothing there. Its two derived files are
+ephemeral, in a temporary folder. The wake's
 database, `operator/operator.db` under the same directory, holds one row per
 wake and the events it saw, alongside the asks, grants, queue, work and claims
 rows. The brief opens it read-only.
@@ -65,9 +69,9 @@ transition into rows in one transaction, leaving the packet unchanged. A
 second import is refused when an id already exists.
 
 Once the rows exist, the brief no longer reads the packet's asks.
-It shows open asks, active and recently changed grants, pending or claimed
-queued actions, and open work, with counts showing how many fit. Until the
-`asks` table exists, its asks section falls back to the packet.
+It shows every open ask, active grant, pending or claimed queued action, open
+work row and session with unreconciled prompts, with their counts. With no
+`asks` table it says `no rows yet`.
 There is no seat: every operator session acts within the bounds. Turns started by the wake are headless, and act only through `act.py`.
 
 ## Turns
@@ -96,6 +100,7 @@ usage and concurrency caps. Ordinary turns run one at a time, for at most
 
 ## Hooking it up
 
+Wiring the three `SessionStart` parts is an Operator step after landing.
 The hook is set up per host, in the operator checkout's
 `.claude/settings.local.json`, which git ignores. It runs the copy of the script
 that is on the landing branch, so the branch the checkout is on changes neither
@@ -106,13 +111,35 @@ the script nor the bounds:
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|resume|clear|compact",
+        "matcher": "startup|resume|clear|compact|fork",
         "hooks": [
           {
             "type": "command",
-            "command": "cd /path/to/ergane && s=\"$(git show origin/ergane-buildout:operator/session-brief.py)\" && exec python3 -I -c \"$s\" --checkout \"$PWD\"",
+            "command": "cd /path/to/ergane && s=\"$(git show origin/ergane-buildout:operator/session-brief.py)\" && exec python3 -I -c \"$s\" --checkout \"$PWD\" --part head",
             "timeout": 45,
             "statusMessage": "Building the Ergane operator brief"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd /path/to/ergane && s=\"$(git show origin/ergane-buildout:operator/session-brief.py)\" && exec python3 -I -c \"$s\" --checkout \"$PWD\" --part rows",
+            "timeout": 45,
+            "statusMessage": "Building the Ergane open rows"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd /path/to/ergane && s=\"$(git show origin/ergane-buildout:operator/session-brief.py)\" && exec python3 -I -c \"$s\" --checkout \"$PWD\" --part summaries",
+            "timeout": 45,
+            "statusMessage": "Building the Ergane live summaries"
           }
         ]
       }
@@ -123,6 +150,8 @@ the script nor the bounds:
 
 The local `origin/ergane-buildout` ref decides which version runs. A landed
 change to either file reaches new sessions only after the next fetch.
+The old one entry without `--part` still works as one string until the
+Operator rewires it. Replace `/path/to/ergane` with the operator checkout.
 
 To see the brief by hand:
 
@@ -203,7 +232,102 @@ reporting the failure. The 20-second timeout leaves room for rows.py's
   says `Not installed`.
 - The bounds hold only as far as the model follows them. They do not stop a
   tool call.
-- The hook exists only for Claude Code. A Codex operator gets no brief.
+- The hook exists only for Claude Code. A Codex operator can print the whole
+  brief with `--sizes`, or use the `ergane-brief` skill below.
+
+## The brief's size
+
+The three `SessionStart` strings are head (Operators, Floor, Wake and Bounds),
+open rows (asks, grants, queue, work and unreconciled prompts), and live
+summaries (peer drops, PRs, findings and specs). Each names its part; the head
+also says that a missing part means its hook failed. Claude Code does not
+document which of several strings Claude reads first. The size warning sits
+at the top of the head string, directly under its title, so it may not be the
+first string Claude reads.
+
+Each string the brief prints holds at most 9,500 characters, under Claude Code's limit of 10,000.
+The head and the whole one-string form reserve 800 characters for a warning,
+leaving 8,700 for the fit whether or not the warning fires. If the fixed head
+sections alone exceed the limit, they print whole with a notice: Claude Code
+shows the first 2,000 characters and saves the longer string to a file without
+asking the session to read it. The brief has a 35-second deadline inside the
+hook's 45-second timeout, and reports failed sources as `unavailable:`.
+
+Fitting first tries every line in full, then row lines at 80 characters, then
+ids. In the whole-string form it next moves Specs, Findings, Open PRs and Peer
+drops, in that order. Finally it lists excess row ids only in a file, starting
+with the last item of the last row section. Head and live summaries stay whole.
+The notice states what was shortened or moved and how many rows are listed
+only in a file. It says that what is only in the file is not in the context
+until the session reads it, and gives the `--sizes` command. When no file can
+be written, it reports the reason and the omitted counts with that command.
+
+The whole-string form writes `brief.md`, holding the full brief, and the rows
+part writes `brief-rows.md`, holding all row sections. Both are session-neutral,
+with no hook source in the full brief's title. They are written only when ids
+do not fit, never inside a turn. The folders tried in order are
+`$XDG_RUNTIME_DIR/ergane-brief` (only with an absolute runtime path), then
+exactly `/tmp/ergane-brief-<uid>`. Both are private, owned by the current user,
+mode 0700; the files are mode 0600 and replaced atomically. No other temporary
+folder is used. Every session start cleans both folders of matching regular
+brief files older than 24 hours, without following symlinks or recursing.
+Cleanup never creates a folder and preserves the file just written; a reboot
+also clears both folders on this host. `--text` and `--sizes` create, write and
+remove nothing, and open no brief folder.
+
+The brief's two files are temporary plumbing from the database to the session, which reads them; Bryan never opens or manages them.
+
+The warning measures the full brief before fitting. Its only trigger is the
+estimated tokens exceeding `ERGANE_BRIEF_WARN_PERCENT` (default 1) percent of
+`ERGANE_BRIEF_WINDOW_TOKENS` (default 500000). A brief exceeding one hook string
+alone does not trigger it. The window is configured, not detected. Tokens are
+estimated as characters divided by 3.5, rounded up; they are not measured model
+usage. The warning lists the largest sections, row counts and stale ids.
+Nothing is hidden or dropped because of the warning.
+
+Set these knobs in the head hook command, after the guarded `git show`:
+
+```bash
+cd /path/to/ergane && s="$(git show origin/ergane-buildout:operator/session-brief.py)" && exec env ERGANE_BRIEF_WINDOW_TOKENS=500000 ERGANE_BRIEF_WARN_PERCENT=1 python3 -I -c "$s" --checkout "$PWD" --part head
+```
+
+The window accepts an integer from 1,000 to 10,000,000; the warning percent
+accepts a number above 0 and at most 100. Stale thresholds are
+`ERGANE_BRIEF_STALE_ASK_DAYS` (7), `ERGANE_BRIEF_STALE_GRANT_DAYS` (14) and
+`ERGANE_BRIEF_STALE_WORK_DAYS` (3), each an integer from 1 to 365. Set stale
+knobs consistently in all three hook commands. Invalid knob values produce a
+notice and use the default. Done and stale items lead their sections; sessions
+other than this one are stale after 30 days or when their transcript is gone.
+A stale item is closed or kept on Bryan's word.
+`rows.py answer`, `close-grant` or `close-work` closes a row;
+`rows.py keep --kind <ask|grant|work> --id <id> --until <UTC time> --note <why>`
+keeps it until that review time. Stale prompts are reconciled on Bryan's word.
+
+For inspection from any folder, `--sizes` prints each part's and section's
+characters, estimated tokens and items, the totals, limits, window percentage
+and what each hook string would shorten or list in a file, then every full
+line. It reads sources without changing rows or files. Set
+`ERGANE_OPERATOR_CHECKOUT` to the operator checkout, or replace
+`/path/to/ergane` in this command when the variable is not set:
+
+```bash
+cd "${ERGANE_OPERATOR_CHECKOUT:-/path/to/ergane}" && s="$(git show origin/ergane-buildout:operator/session-brief.py)" && python3 -I -c "$s" --checkout "$PWD" --sizes < /dev/null
+```
+
+Installing the skill is an Operator step.
+From the operator checkout after fetching the landed copy, copy the skill
+user-wide for Codex and link Claude Code's alias:
+
+```bash
+mkdir -p ~/.agents/skills/ergane-brief ~/.claude/skills
+s="$(git show origin/ergane-buildout:operator/skills/ergane-brief/SKILL.md)" && printf '%s\n' "$s" > ~/.agents/skills/ergane-brief/SKILL.md
+ln -s ../../.agents/skills/ergane-brief ~/.claude/skills/ergane-brief
+```
+
+Invoke `ergane-brief` from any provider with a shell. The skill prints the
+size table through `| Total` unchanged. When the output is longer than the tool
+shows, it gives Bryan the command above to run himself (prefixed `!` in Claude
+Code). No story installs the skill or edits a settings file.
 
 ## The wake (dry-run)
 
