@@ -80,23 +80,35 @@ ALL_PRS = "gh pr list --state open --limit 1000"
 ALL_FINDINGS = 'eval "$(scripts/ergane-env.sh)" && uv run ergane findings list'
 ALL_SPECS = 'eval "$(scripts/ergane-env.sh)" && uv run ergane spec list specs'
 SHORT_CHARS = 80
+STALE_DAYS = {"ask": 7, "grant": 14, "work": 3}
+DONE_READ_TIMEOUT_S = 5
+DONE_CHECKS_BUDGET_S = 10
+DONE_CHECKS_LIMIT = 20
+DONE_CACHE = {}
+DONE_READ_SECONDS = 0
 Item = namedtuple("Item", "id full short tiny flag", defaults=("",))
 
 
 class Rows(str):
     """A complete row section, with alternate lines for a later fitting pass."""
 
-    def __new__(cls, count_line, items=()):
+    def __new__(cls, count_line, items=(), footer=""):
         items = list(items)
-        body = super().__new__(cls, "\n".join([count_line, *(item.full for item in items)]))
+        lines = [count_line, *(item.full for item in items)]
+        body = super().__new__(cls, "\n".join([*lines, footer] if footer else lines))
         body.count_line = count_line
         body.items = items
+        body.footer = footer
         return body
 
 
-def item(row_id: str, full: str) -> Item:
+def item(row_id: str, full: str, flag="", label="") -> Item:
+    if label:
+        prefix = f"- {row_id}"
+        full = prefix + " " + label + full[len(prefix):]
     short = full if len(full) <= SHORT_CHARS else full[:SHORT_CHARS - 1] + "…"
-    return Item(row_id, full, short, f"- {row_id}")
+    tiny = f"- {row_id}" + (" " + flag.upper() if flag in ("done", "stale") else "")
+    return Item(row_id, full, short, tiny, flag)
 
 
 def clock() -> datetime:
@@ -387,20 +399,107 @@ def rows_reader(db_path=None):
         conn.close()
 
 
+def lifecycle_join(conn, kind, id_column):
+    exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                          "AND name='row_lifecycle'").fetchone()
+    if not exists:
+        return "NULL, NULL", ""
+    return ("l.review_after, l.done_when",
+            f"LEFT JOIN row_lifecycle l ON l.kind='{kind}' AND l.row_id=r.{id_column}")
+
+
+def row_flag(kind, timestamp, review_after, done, now):
+    if done:
+        return "done", "DONE — close it"
+    if review_after and datetime.fromisoformat(review_after) > now:
+        return "kept", "kept to " + datetime.fromisoformat(review_after).strftime("%b %-d")
+    days = stale_knobs()[0][kind]
+    if now - datetime.fromisoformat(timestamp) > timedelta(days=days):
+        return "stale", "STALE — close or keep"
+    return "", ""
+
+
+def attention_rows(count_line, items, unread=0):
+    items.sort(key=lambda i: {"done": 0, "stale": 1}.get(i.flag, 2))
+    footer = f"{unread} done checks could not be read." if unread else ""
+    return Rows(count_line, items, footer)
+
+
 def asks_section(db_path=None, now=None) -> Rows:
     now = now or clock()
     with rows_reader(db_path) as conn:
         if conn is None:
             return Rows("no rows yet")
+        fields, join = lifecycle_join(conn, "ask", "ask_id")
         rows = conn.execute(
-            "SELECT ask_id, asked_at, question FROM asks WHERE state = 'open' ORDER BY asked_at, ask_id"
+            f"SELECT r.ask_id, r.asked_at, r.question, {fields} FROM asks r {join} "
+            "WHERE r.state = 'open' ORDER BY r.asked_at, r.ask_id"
         ).fetchall()
     items = []
-    for ask_id, asked_at, question in rows:
+    for ask_id, asked_at, question, review_after, _ in rows:
         age = ago((now - datetime.fromisoformat(asked_at)).total_seconds())
         full = " ".join(f"- {ask_id} ({age} old): {question}".split())[:120]
-        items.append(item(ask_id, full))
-    return Rows(f"{len(rows)} open, oldest first.", items)
+        items.append(item(ask_id, full, *row_flag("ask", asked_at, review_after, False, now)))
+    return attention_rows(f"{len(rows)} open, oldest first.", items)
+
+
+def done_read(argv, env_script=False):
+    """Charge only live done reads to the budget shared by this build."""
+    global DONE_READ_SECONDS
+    remaining = DONE_CHECKS_BUDGET_S - DONE_READ_SECONDS
+    if remaining <= 0:
+        raise TimeoutError("the done checks' 10-second budget passed")
+    started = time.monotonic()
+    try:
+        return run(argv, timeout=min(DONE_READ_TIMEOUT_S, remaining), env_script=env_script)
+    finally:
+        DONE_READ_SECONDS += max(0, time.monotonic() - started)
+
+
+def done_condition(condition):
+    keys = set(condition)
+    if (keys == {"epic", "status"} and isinstance(condition["epic"], str)
+            and condition["epic"] and condition["status"] == "COMPLETED"):
+        args = [str(TEMPORAL), "workflow", "describe", "-w", condition["epic"],
+                "--namespace", "factory", "-o", "json"]
+        status = json.loads(done_read(args, env_script=True))["workflowExecutionInfo"]["status"]
+        if status != "WORKFLOW_EXECUTION_STATUS_COMPLETED":
+            return False
+        args[2] = "result"
+        return json.loads(done_read(args, env_script=True))["result"]["epic_state"] == "COMPLETED"
+    if (keys == {"pr", "state"} and type(condition["pr"]) is int and condition["pr"] > 0
+            and condition["state"] == "MERGED"):
+        return json.loads(done_read(["gh", "pr", "view", str(condition["pr"]),
+                                     "--json", "state"]))["state"] == "MERGED"
+    if (keys == {"spec", "state"} and isinstance(condition["spec"], str)
+            and re.fullmatch(r"[0-9]{3}-[a-z0-9-]+", condition["spec"])
+            and condition["state"] == "landed"):
+        text = done_read(["git", "show", f"{LANDING_REF}:specs/{condition['spec']}/spec.md"])
+        front = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", text, re.DOTALL)
+        if front is None:
+            raise ValueError("the spec has no frontmatter")
+        return re.search(r'''^state:[ \t]*(?:landed|'landed'|"landed")[ \t]*(?:\#.*)?$''',
+                         front[1], re.MULTILINE) is not None
+    raise ValueError("unknown done condition")
+
+
+def done_checks(conditions):
+    """Return True, False or None (unread), caching each distinct condition."""
+    results = {}
+    for raw in conditions:
+        key = raw
+        try:
+            condition = json.loads(raw)
+            key = json.dumps(condition, sort_keys=True, separators=(",", ":"))
+            if key not in DONE_CACHE:
+                value = None
+                if len(DONE_CACHE) < DONE_CHECKS_LIMIT and DONE_READ_SECONDS < DONE_CHECKS_BUDGET_S:
+                    value = done_condition(condition)
+                DONE_CACHE[key] = value
+        except Exception:  # every failed read, including the brief deadline, is local to this check
+            DONE_CACHE[key] = None
+        results[raw] = DONE_CACHE[key]
+    return results
 
 
 def grants_section(db_path=None, now=None) -> Rows:
@@ -408,17 +507,21 @@ def grants_section(db_path=None, now=None) -> Rows:
     with rows_reader(db_path) as conn:
         if conn is None:
             return Rows("no rows yet")
+        fields, join = lifecycle_join(conn, "grant", "grant_id")
         rows = conn.execute(
-            "SELECT grant_id, granted_at, action, scope FROM grants "
-            "WHERE state = 'active' ORDER BY granted_at DESC, grant_id"
+            f"SELECT r.grant_id, r.granted_at, r.action, r.scope, {fields} FROM grants r {join} "
+            "WHERE r.state = 'active' ORDER BY r.granted_at DESC, r.grant_id"
         ).fetchall()
+    checks = done_checks([row[-1] for row in rows if row[-1]])
     items = []
-    for grant_id, granted_at, action, scope in rows:
+    for grant_id, granted_at, action, scope, review_after, condition in rows:
         age = ago((now - datetime.fromisoformat(granted_at)).total_seconds())
         detail = action + ": " if action != grant_id else ""
         full = " ".join(f"- {grant_id} ({age} old): {detail}{scope}".split())[:140]
-        items.append(item(grant_id, full))
-    return Rows(f"{len(rows)} active, newest first.", items)
+        items.append(item(grant_id, full, *row_flag("grant", granted_at, review_after,
+                                                  checks.get(condition), now)))
+    return attention_rows(f"{len(rows)} active, newest first.", items,
+                          sum(value is None for value in checks.values()))
 
 
 def pending_due(conn, now):
@@ -505,16 +608,20 @@ def work_section(db_path=None, now=None) -> Rows:
     with rows_reader(db_path) as conn:
         if conn is None:
             return Rows("no rows yet")
+        fields, join = lifecycle_join(conn, "work", "work_id")
         rows = conn.execute(
-            "SELECT work_id, touched_at, touched_by, what, next_step, location FROM work "
-            "WHERE state = 'open' ORDER BY touched_at DESC, work_id"
+            f"SELECT r.work_id, r.touched_at, r.touched_by, r.what, r.next_step, r.location, {fields} "
+            f"FROM work r {join} WHERE r.state = 'open' ORDER BY r.touched_at DESC, r.work_id"
         ).fetchall()
+    checks = done_checks([row[-1] for row in rows if row[-1]])
     items = []
-    for work_id, touched_at, by, what, next_step, where in rows:
+    for work_id, touched_at, by, what, next_step, where, review_after, condition in rows:
         age = ago((now - datetime.fromisoformat(touched_at)).total_seconds())
         full = " ".join(f"- {work_id} ({age} ago, {by}): {what}; next: {next_step} @ {where}".split())[:200]
-        items.append(item(work_id, full))
-    return Rows(f"{len(rows)} open, latest first.", items)
+        items.append(item(work_id, full, *row_flag("work", touched_at, review_after,
+                                                 checks.get(condition), now)))
+    return attention_rows(f"{len(rows)} open, latest first.", items,
+                          sum(value is None for value in checks.values()))
 
 
 def brief_dirs() -> list[Path]:
@@ -677,6 +784,8 @@ def fit_brief(title, parts, limit, movable, spill=None) -> Fit:
                 if missing:
                     lines.append(f"+ {missing} more in {file.path}" if file.written else
                                  f"+ {missing} more, not in this string; --sizes prints them.")
+                if p.body.footer:
+                    lines.append(p.body.footer)
                 rendered.append(Part(p.title, "\n".join(lines)))
             else:
                 rendered.append(p)
@@ -744,31 +853,78 @@ def measure_brief(title, parts):
         items = [i for p in parts if p.title.startswith(prefix) and isinstance(p.body, Rows)
                  for i in p.body.items]
         rows.append((name, len(items), len("\n".join(i.full for i in items))))
+    stale = [(name, [i.id for p in parts if p.title.startswith(prefix) and isinstance(p.body, Rows)
+                     for i in p.body.items if i.flag == "stale"]) for prefix, name in kinds]
     return {"full": full, "chars": len(full), "tokens": math.ceil(len(full) / CHARS_PER_TOKEN),
-            "sections": [(p.title, len(p)) for p in parts], "rows": rows}
+            "sections": [(p.title, len(p)) for p in parts], "rows": rows, "stale": stale}
+
+
+def read_knob(name, default, parse, valid, rule, notices):
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        value = parse(raw)
+        if valid(value):
+            return value
+    except (ValueError, OverflowError):
+        pass
+    notices.append(f"Ignored {name}={raw}: {rule}; using {default}.")
+    return default
+
+
+def stale_knobs():
+    notices = []
+    days = {kind: read_knob(f"ERGANE_BRIEF_STALE_{kind.upper()}_DAYS", default, int,
+                           lambda n: 1 <= n <= 365, "an integer from 1 to 365", notices)
+            for kind, default in STALE_DAYS.items()}
+    return days, notices
 
 
 def warning_knobs():
     notices = []
-
-    def read(name, default, parse, valid, rule):
-        raw = os.environ.get(name)
-        if raw is None:
-            return default
-        try:
-            value = parse(raw)
-            if valid(value):
-                return value
-        except (ValueError, OverflowError):
-            pass
-        notices.append(f"Ignored {name}={raw}: {rule}; using {default}.")
-        return default
-
-    window = read("ERGANE_BRIEF_WINDOW_TOKENS", 500000, int, lambda n: 1000 <= n <= 10000000,
-                  "an integer from 1,000 to 10,000,000")
-    percent = read("ERGANE_BRIEF_WARN_PERCENT", 1, float,
-                   lambda n: math.isfinite(n) and 0 < n <= 100, "a number above 0 and at most 100")
+    window = read_knob("ERGANE_BRIEF_WINDOW_TOKENS", 500000, int, lambda n: 1000 <= n <= 10000000,
+                       "an integer from 1,000 to 10,000,000", notices)
+    percent = read_knob("ERGANE_BRIEF_WARN_PERCENT", 1, float,
+                        lambda n: math.isfinite(n) and 0 < n <= 100,
+                        "a number above 0 and at most 100", notices)
     return window, percent, notices
+
+
+def attention_lines(parts):
+    counts = Counter(i.flag for p in parts if isinstance(p.body, Rows) for i in p.body.items)
+    if not (counts["done"] or counts["stale"]):
+        return []
+    line = f"{counts['done']} done and {counts['stale']} stale items lead their sections."
+    if not os.environ.get("ERGANE_TURN_DIR"):
+        line += (" They are closed or kept on Bryan's word: rows.py answer, close-grant or close-work "
+                 "closes one; rows.py keep --kind <ask|grant|work> --id <id> "
+                 "--until <UTC time> --note <why> keeps it.")
+    return [line]
+
+
+def stale_warning(stale, limit):
+    entries = [(kind, row_id) for kind, ids in stale for row_id in ids]
+    if not entries:
+        return ""
+
+    def render(count):
+        groups = []
+        for kind, row_id in entries[:count]:
+            if groups and groups[-1][0] == kind:
+                groups[-1][1].append(row_id)
+            else:
+                groups.append((kind, [row_id]))
+        detail = "; ".join(kind + " " + ", ".join(ids) for kind, ids in groups)
+        left = len(entries) - count
+        if left:
+            detail += ("; " if detail else "") + f"and {left} more"
+        return "!! Stale, could be closed: " + detail + "."
+
+    count = 0
+    while count < len(entries) and len(render(count + 1)) <= limit:
+        count += 1
+    return render(count)
 
 
 def size_warning(measure, window, percent):
@@ -784,13 +940,16 @@ def size_warning(measure, window, percent):
                    for name, n, chars in measure["rows"]]
     # Allocate row entries first, so the larger section names cannot crowd them out.
     row_line = "!! By kind of row: " + ", ".join(row_entries) + "."
+    room = WARNING_LIMIT_CHARS - len("\n".join([*lines, row_line])) - 2
+    stale_line = stale_warning(measure.get("stale", ()), min(250, room))
+    tail = [row_line, *([stale_line] if stale_line else [])]
     largest = "!! Largest sections: "
     for entry in entries:
         longer = largest + (", " if largest != "!! Largest sections: " else "") + entry
-        if len("\n".join([*lines, longer + ".", row_line])) + 1 > WARNING_LIMIT_CHARS:
+        if len("\n".join([*lines, longer + ".", *tail])) + 1 > WARNING_LIMIT_CHARS:
             break
         largest = longer
-    return "\n".join([*lines, largest + ".", row_line]) + "\n"
+    return "\n".join([*lines, largest + ".", *tail]) + "\n"
 
 
 def checkout_from(argv: list[str]) -> Path | None:
@@ -809,7 +968,7 @@ def member(hook) -> bool:
 
 
 def main() -> int:
-    global CHECKOUT, BUILD_PART, DEADLINE
+    global CHECKOUT, BUILD_PART, DEADLINE, DONE_CACHE, DONE_READ_SECONDS
     text_mode = "--text" in sys.argv
     sizes_mode = "--sizes" in sys.argv
     part = None
@@ -833,6 +992,7 @@ def main() -> int:
     if not text_mode and not sizes_mode and not member(hook):
         return 0
     DEADLINE = time.monotonic() + DEADLINE_S
+    DONE_CACHE, DONE_READ_SECONDS = {}, 0
     BUILD_PART = None if sizes_mode else part
     now = clock()
     source = hook.get("source", "manual")
@@ -851,12 +1011,15 @@ def main() -> int:
         section("Findings", findings),
         section("Specs", specs),
     ]
-    measure = measure_brief(title + "\n" + INTRO, parts)
+    attention = attention_lines(parts)
+    full_title = title + "\n" + INTRO + "\n".join(attention)
+    measure = measure_brief(full_title, parts)
     if sizes_mode:
         # US7 adds the size table; the full, session-neutral text is already available.
         print(measure["full"])
         return 0
     window, percent, notices = warning_knobs()
+    notices += stale_knobs()[1]
     warning = size_warning(measure, window, percent) if part in (None, "head") else ""
     if part in (None, "head"):
         header = title + f" (SessionStart: {source})\n" + INTRO
@@ -865,7 +1028,7 @@ def main() -> int:
     else:
         header = ("# Ergane operator brief, part 2 of 3: open rows\n" if part == "rows" else
                   "# Ergane operator brief, part 3 of 3: live summaries\n")
-    header += "\n".join(notices)
+    header += "\n".join([*notices, *(attention if part in (None, "head") else [])])
     selected = [p for p in parts if part is None or p.title.startswith(PARTS[part])]
     name = ROWS_NAME if part == "rows" else BRIEF_NAME
     full = ("\n".join(str(p) for p in parts if p.title.startswith(PARTS["rows"]))
