@@ -116,14 +116,54 @@ fixture source
 
 ```
 
-Diff-stat snapshot before appending this block:
+Assembled diff at handoff:
 
 ```text
  operator/session-brief.py                          | 464 ++++++++++++-
- .../artifacts/us4-evidence.md                      | 156 +++++
+ .../artifacts/us4-evidence.md                      | 169 +++++
  tests/test_280_us3_the_brief_shows_the_wake.py     |  40 +-
  tests/test_281_us3_the_brief_reads_rows.py         |   4 +-
  tests/test_282_us2_a_turns_tools_are_closed.py     |   3 +-
  ...st_285_us4_the_brief_fits_the_hook_and_warns.py | 731 +++++++++++++++++++++
- 6 files changed, 1353 insertions(+), 45 deletions(-)
+ 6 files changed, 1366 insertions(+), 45 deletions(-)
 ```
+
+## Attempt 2: gate failure diagnosis and development recheck
+
+The saved gate traceback in
+`.cache/parallel-fb300bb444f04d56937996644e2f1c75/worker-3/record/artifacts/child-output.txt`
+shows the spec-274 test's SQLite WAL checkpoint changing its file snapshot:
+
+```text
+>       assert _tree(world.root) == before
+E       AssertionError: assert {'attestation...58, 950), ...} == {'attestation...58, 950), ...}
+E         Differing items:
+E         {'attestation.db-wal': (1796962048311437438, 0)} != {'attestation.db-wal': (1796962048258437236, 309032)}
+E         {'attestation.db': (1796962048301437400, 135168)} != {'attestation.db': (1796962048104436648, 4096)}
+```
+
+Those files belong to the rollup fixture; neither the rollup implementation nor
+its test imports the brief or is in US4's write scope. No rollup code, test or
+gate was changed. A focused recheck of that exact test, using the required
+temporary-folder recipe:
+
+```bash
+mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_274_us4_a_landed_spec_gets_its_rollup.py::test_roll_up_spec_writes_a_verified_archive_by_digest_once_and_never_under_the_cwd
+```
+
+```text
+tests/test_274_us4_a_landed_spec_gets_its_rollup.py::test_roll_up_spec_writes_a_verified_archive_by_digest_once_and_never_under_the_cwd PASSED [100%]
+============================== 1 passed in 0.22s ===============================
+```
+
+The seven-module development command above was rerun against the preserved US4
+implementation; raw output is in `.factory-tmp/us4-retry-development.log`:
+
+```text
+============================= 236 passed in 15.91s =============================
+```
+
+The isolated PASS does not replace the failed gate result. The factory still
+owns the fresh declared-gate run and native output measurement. No factory CLI
+or complete gate was run during this attempt. The implementation and fixture
+outputs recorded above are unchanged.
