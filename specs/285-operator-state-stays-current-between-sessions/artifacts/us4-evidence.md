@@ -128,63 +128,29 @@ Assembled diff at latest handoff:
  6 files changed, 1406 insertions(+), 45 deletions(-)
 ```
 
-## Attempt 2: gate failure diagnosis and development recheck
+## Earlier retry checks and the recurring blocker
 
-The saved gate traceback in
-`.cache/parallel-fb300bb444f04d56937996644e2f1c75/worker-3/record/artifacts/child-output.txt`
-shows the spec-274 test's SQLite WAL checkpoint changing its file snapshot:
+Both factory-run gates failed spec 274's unchanged rollup tree assertion. The
+first traceback showed WAL cleanup between snapshots:
 
 ```text
 >       assert _tree(world.root) == before
-E       AssertionError: assert {'attestation...58, 950), ...} == {'attestation...58, 950), ...}
-E         Differing items:
 E         {'attestation.db-wal': (1796962048311437438, 0)} != {'attestation.db-wal': (1796962048258437236, 309032)}
 E         {'attestation.db': (1796962048301437400, 135168)} != {'attestation.db': (1796962048104436648, 4096)}
 ```
 
-Those files belong to the rollup fixture; neither the rollup implementation nor
-its test imports the brief or is in US4's write scope. No rollup code, test or
-gate was changed. A focused recheck of that exact test, using the required
-temporary-folder recipe:
-
-```bash
-mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_274_us4_a_landed_spec_gets_its_rollup.py::test_roll_up_spec_writes_a_verified_archive_by_digest_once_and_never_under_the_cwd
-```
+The isolated rollup test passed twice (1 passed in 0.22s), which did not waive
+those complete-gate failures. The seven-module development command also
+passed on each retry; raw logs remain in `.factory-tmp/`:
 
 ```text
-tests/test_274_us4_a_landed_spec_gets_its_rollup.py::test_roll_up_spec_writes_a_verified_archive_by_digest_once_and_never_under_the_cwd PASSED [100%]
-============================== 1 passed in 0.22s ===============================
+us4-retry-development.log:  ============================= 236 passed in 15.91s =============================
+us4-attempt3-development.log: ============================= 236 passed in 15.85s =============================
 ```
 
-The seven-module development command above was rerun against the preserved US4
-implementation; raw output is in `.factory-tmp/us4-retry-development.log`:
-
-```text
-============================= 236 passed in 15.91s =============================
-```
-
-The isolated PASS does not replace the failed gate result. The factory still
-owns the fresh declared-gate run and native output measurement. No factory CLI
-or complete gate was run during this attempt. The implementation and fixture
-outputs recorded above are unchanged.
-
-## Attempt 3: recurring baseline blocker
-
-The second gate failed the same spec-274 assertion, with the same database/WAL
-changes. The seven-module development command above passed again, with raw
-output in `.factory-tmp/us4-attempt3-development.log`:
-
-```text
-============================= 236 passed in 15.85s =============================
-```
-
-The exact spec-274 test also passed alone again (1 passed in 0.22s). That does
-not resolve the twice-failed independent gate. A focused diagnostic reproduced
-its snapshot changes without loading the brief or any changed test. It used the
-existing `_target`, `_seed`, `_tree` and `roll_up_spec`, disabled automatic garbage
-collection while seeding, then called `gc.collect()` between the snapshot after
-the first rollup and the second rollup. Its disposable fixture was under
-`.factory-tmp/diagnosis`; it changed no source or gate. Tool output:
+Attempt 3 reproduced the snapshot change independently of the brief, using
+spec 274's fixture helpers with automatic collection disabled during seeding
+and explicit `gc.collect()` between the two rollup snapshots:
 
 ```text
 Same archive: True
@@ -192,21 +158,9 @@ attestation.db before: (1796963965223683925, 4096) after: (1796963965322684373, 
 attestation.db-wal before: (1796963965292684237, 309032) after: (1796963965324684381, 0)
 ```
 
-`journal.py`'s write functions use `with connect(path)`, SQLite's transaction
-context manager, without closing the returned connection. Deferred collection
-can therefore checkpoint their WAL between the rollup test's snapshots. The
-diagnostic deliberately exposes that cleanup; it supplies neither a gate PASS
-nor a waiver. The journal, rollup implementation and failing test are all
-byte-identical to frozen base `311d7b8` (`git diff` for those three paths is
-empty), and none is in US4's allowed writes. No attempt was made to change them,
-weaken the snapshot assertion, alter collection, or change the gate.
-
-The implementation remains preserved. An Operator decision is required between
-a separate baseline connection-lifetime repair followed by re-dispatch, and
-refining this slice to authorize that repair here; the former keeps the story
-bounded. The in-flight ferry could not be used: writing
-`$ATTEMPT_ARCHIVE/question` raised `FileNotFoundError` because the attempt archive
-directory does not exist. The final handoff uses `## OPERATOR QUESTION`.
+At that point the journal, rollup source and spec-274 test were byte-identical
+to the frozen base and outside US4's writes. The attempt asked for an Operator
+decision; the next section records the answer and authorized repair.
 
 ## Operator-authorized journal repair
 
@@ -290,3 +244,76 @@ The raw call event for the formerly failing rollup test in that complete run
 was `passed`. No test or adapter source was changed for the terminal failure.
 Both complete commands are rerun with `env -u TERM` before `uv`, using a
 noninteractive environment and keeping all tests, assertions and gate logic.
+
+## Final complete-check results
+
+Both commands below finished against source checkpoint `261744a`. Subsequent
+edits only update this evidence. The brief implementation, fixtures, sizes and
+first 20 lines recorded above remain unchanged by the journal repair.
+
+```bash
+env -u TERM uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+```
+
+```text
+parallel gate records: .cache/parallel-dcae9ac692334e6da756b63725c84883
+{"status": "PASS", "errors": []}
+```
+
+The complete parallel gate's raw call events include `passed` for both
+`test_antigravity_child_environment_is_the_home_and_passthrough_only` and
+`test_roll_up_spec_writes_a_verified_archive_by_digest_once_and_never_under_the_cwd`.
+Full records remain in that ignored `.cache/` folder; command output is in
+`.factory-tmp/us4-repair-parallel-clean.log`.
+
+```bash
+mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" env -u TERM uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base"
+```
+
+```text
+= 80 failed, 10807 passed, 56 skipped, 42 warnings, 21 errors in 2364.28s (0:39:24) =
+```
+
+The legacy serial command is **not a PASS**. All 69 US4 cases passed, as did
+the unchanged spec-274 rollup snapshot test; none of the serial failures is
+in a changed test module or an attestation/journal test module. Representative
+raw diagnostics from its full log, `.factory-tmp/us4-repair-serial-gate.log`:
+
+```text
+test_roadmap_dispatch_malformed_manifest_parks_spec
+>       assert finding.check == "manifest"
+E       AssertionError: assert 'preflight:la...anch-declared' == 'manifest'
+E         - manifest
+E         + preflight:landing-branch-declared
+test_regular_files_are_read_and_unsafe_sources_are_refused[_socket-unsafe-None]
+E           OSError: AF_UNIX path too long
+test_scenario_1_complete_serial_run_retains_every_phase
+>       assert collection["nodeids"] == control_nodeids
+E       AssertionError: assert ['.factory-tm...::test_xpass'] == []
+test_raw_and_serial_evidence_fail_closed[raw_session_failure]
+>       assert positive.returncode == 0, positive.stderr
+E       AssertionError: refusal: missing-test-id:.factory-tmp/pytest/base/test_raw_and_serial_evidence_f0/fixture/repo/test_alpha.py::test_alpha_one,.factory-tmp/pytest/base/test_raw_and_serial_evidence_f0/fixture/repo/test_alpha.py::test_alpha_two
+```
+
+These illustrate the linked-worktree/preflight and checkout-local temporary
+fixture differences: Unix sockets exceed their path limit, and nested pytest
+fixtures pick up the enclosing repository's configuration and node-id prefix.
+The activation-stage fixture also fails its child-run assertion, accounting
+for all 21 setup errors. No additional source, assertion, fixture or gate was
+changed to address those legacy serial results. The declared `ergane.yaml`
+gate passed its complete independently cloned inventory; this does not turn
+the separate serial failure into a PASS or replace the factory's fresh checks.
+
+Final assembled `git diff --stat` (raw diff is only a size estimate; the
+factory owns the native output measurement):
+
+```text
+ factory/attestation/journal.py                     |  16 +-
+ operator/session-brief.py                          | 464 ++++++++++++-
+ .../artifacts/us4-evidence.md                      | 319 +++++++++
+ tests/test_280_us3_the_brief_shows_the_wake.py     |  40 +-
+ tests/test_281_us3_the_brief_reads_rows.py         |   4 +-
+ tests/test_282_us2_a_turns_tools_are_closed.py     |   3 +-
+ ...st_285_us4_the_brief_fits_the_hook_and_warns.py | 731 +++++++++++++++++++++
+ 7 files changed, 1524 insertions(+), 53 deletions(-)
+```
