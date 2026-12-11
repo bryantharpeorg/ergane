@@ -313,7 +313,7 @@ def test_modules_added_since_the_refresh_flag_and_still_plan(tmp_path):
     covered &= modules
     # The fewest modules that take coverage under the floor. Exactly at the
     # floor does not flag.
-    missing = math.floor(len(covered) / HOSTED_COVERAGE_FLOOR - len(modules)) + 1
+    missing = max(1, math.floor(len(covered) / HOSTED_COVERAGE_FLOOR - len(modules)) + 1)
     added = []
     for n in range(missing):
         module = f'tests/test_277_added_since_refresh_{n}.py'

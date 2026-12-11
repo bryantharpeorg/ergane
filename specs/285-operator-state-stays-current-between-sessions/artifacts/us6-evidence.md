@@ -189,3 +189,39 @@ Retry diff statistics, captured before appending this block:
  ...est_285_us6_unreconciled_sessions_are_listed.py | 419 +++++++++++++++++++++
  3 files changed, 755 insertions(+), 17 deletions(-)
 ```
+
+## Attempt 3: Operator-authorized scope repair
+
+The Operator widened US6's write scope to include exactly one line in
+`tests/test_251_balanced_shards.py`, in
+`test_modules_added_since_the_refresh_flag_and_still_plan`:
+
+```python
+missing = max(1, math.floor(len(covered) / HOSTED_COVERAGE_FLOOR - len(modules)) + 1)
+```
+
+US6's new test modules take hosted coverage under the 95% floor, so the
+computed count was zero and the scratch commit was empty. At least one added
+module makes the scratch commit nonempty and keeps coverage under the floor.
+Every existing assertion, including the warning match on
+`len(modules) + missing`, is unchanged; nothing else in that file changes.
+No timing observations are refreshed.
+
+The Operator also requested rerunning the gates. `ergane.yaml` declares one
+executable gate, `test`; it is rerun in this attempt after the development
+check. D-081 still reserves the native output-size/hygiene check for the
+factory: no factory CLI is searched for or run as a substitute. The raw diff
+size is only an estimate.
+
+Development check, including the repaired fixture:
+
+```sh
+mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_285_us6_unreconciled_sessions_are_listed.py tests/test_285_us5_stale_and_done_items_come_first.py tests/test_285_us4_the_brief_fits_the_hook_and_warns.py tests/test_285_us2_each_prompt_is_recorded_and_reconciled.py tests/test_281_us3_the_brief_reads_rows.py tests/test_282_us2_a_turns_tools_are_closed.py tests/test_251_balanced_shards.py::test_modules_added_since_the_refresh_flag_and_still_plan
+```
+
+Output excerpts:
+
+```text
+tests/test_251_balanced_shards.py::test_modules_added_since_the_refresh_flag_and_still_plan PASSED [100%]
+======================= 280 passed, 1 warning in 38.25s ========================
+```
