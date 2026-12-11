@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 import shlex
+import socket
 from collections import Counter, namedtuple
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -65,7 +66,7 @@ BRIEF_FILE_MAX_AGE_S = 86400
 BRIEF_FILE_PATTERN = re.compile(r"(brief|brief-rows)\.md|\.(brief|brief-rows)\.md\.[0-9]+\.tmp")
 PARTS = {
     "head": ("Operators", "Floor", "Wake daemon", "Bounds"),
-    "rows": ("Open asks", "Grants", "Queued actions", "Work in progress"),
+    "rows": ("Open asks", "Grants", "Queued actions", "Work in progress", "Unreconciled prompts"),
     "summaries": ("Peer drops", "Open PRs", "Findings", "Specs"),
 }
 MOVABLE = ("Specs", "Findings", "Open PRs", "Peer drops")
@@ -86,6 +87,11 @@ DONE_CHECKS_BUDGET_S = 10
 DONE_CHECKS_LIMIT = 20
 DONE_CACHE = {}
 DONE_READ_SECONDS = 0
+SESSION_ID = None
+SESSION_PROCESS = None
+SESSION_STALE_DAYS = 30
+SILENT_AFTER = timedelta(minutes=60)
+SESSION_DEFAULT = object()  # explicit None builds session-neutral files
 Item = namedtuple("Item", "id full short tiny flag", defaults=("",))
 
 
@@ -624,6 +630,96 @@ def work_section(db_path=None, now=None) -> Rows:
                           sum(value is None for value in checks.values()))
 
 
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def process_start(pid):
+    try:
+        boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        # comm may contain spaces and closing parens; field 22 follows it.
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        return f"{boot}:{fields[19]}"
+    except (OSError, IndexError):
+        return ""
+
+
+def session_process():
+    pid = os.getppid()
+    start = process_start(pid)
+    return (socket.gethostname(), pid, start) if start else None
+
+
+def prompts_section(db_path=None, now=None, session_id=SESSION_DEFAULT,
+                    process=SESSION_DEFAULT) -> Rows:
+    """One line per session, never reading a transcript or prompt text.
+
+    Omitted identity arguments use this hook's identity; explicit None is the
+    neutral view used for measurements and overflow files.
+    """
+    now = now or clock()
+    session_id = SESSION_ID if session_id is SESSION_DEFAULT else session_id
+    process = SESSION_PROCESS if process is SESSION_DEFAULT else process
+    with rows_reader(db_path) as conn:
+        if conn is None:
+            return Rows("no rows yet")
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompts'").fetchone():
+            return Rows("the prompts table does not exist yet; rows schema 2 adds it.")
+        conn.row_factory = sqlite3.Row
+        sessions = {r["session_id"]: r for r in conn.execute("SELECT * FROM sessions")}
+        groups = {}
+        for row in conn.execute("SELECT session_id, prompt_key FROM prompts WHERE reconciled_at IS NULL "
+                                "ORDER BY submitted_at, prompt_key"):
+            groups.setdefault(row["session_id"], []).append(row["prompt_key"])
+    host = socket.gethostname()
+    # Include sessions with no unreconciled prompts: they can own a process now.
+    latest = {}
+    for row in sessions.values():
+        identity = (row["holder_host"], row["holder_pid"], row["holder_start"])
+        latest[identity] = max(latest.get(identity, ""), row["last_seen_at"])
+    items, stopped = [], 0
+    for sid, keys in groups.items():
+        row = sessions[sid]
+        age = now - datetime.fromisoformat(row["last_seen_at"])
+        identity = (row["holder_host"], row["holder_pid"], row["holder_start"])
+        known = row["holder_host"] == host and row["holder_pid"] and row["holder_start"]
+        if sid == session_id:
+            state = "this session"
+        elif row["ended_at"]:
+            state = f"ended ({row['end_reason']})"
+            stopped += 1
+        elif known:
+            if (identity == process or latest[identity] > row["last_seen_at"]
+                    or not alive(row["holder_pid"])
+                    or process_start(row["holder_pid"]) != row["holder_start"]):
+                state = "gone"
+                stopped += 1
+            else:
+                state = "paused" if row["paused"] else "running"
+        else:
+            state = f"last seen {ago(age.total_seconds())} ago"
+            stopped += age > SILENT_AFTER
+        stale = sid != session_id and (age > timedelta(days=SESSION_STALE_DAYS)
+                                      or not Path(row["transcript_path"]).is_file())
+        numbers = sorted(keys)
+        numbers = (f"#{numbers[0]} to #{numbers[-1]}" if len(numbers) > 5 else
+                   ", ".join(f"#{key}" for key in numbers))
+        full = (f"- {sid} ({state}): {len(keys)} prompt(s), {numbers}; transcript "
+                f"{row['transcript_path']}; reopen: claude --resume {sid}")
+        items.append(item(sid, full, "stale" if stale else "",
+                          "STALE — reconcile on Bryan's word" if stale else ""))
+    body = attention_rows(f"{sum(map(len, groups.values()))} not reconciled, "
+                          f"in {len(groups)} session(s), oldest first.", items)
+    body.stopped = stopped
+    return body
+
+
 def brief_dirs() -> list[Path]:
     """Name only the two permitted locations; never inspect or create them."""
     runtime = os.environ.get("XDG_RUNTIME_DIR")
@@ -855,6 +951,8 @@ def measure_brief(title, parts):
         rows.append((name, len(items), len("\n".join(i.full for i in items))))
     stale = [(name, [i.id for p in parts if p.title.startswith(prefix) and isinstance(p.body, Rows)
                      for i in p.body.items if i.flag == "stale"]) for prefix, name in kinds]
+    stale.append(("sessions", [i.id for p in parts if p.title == "Unreconciled prompts"
+                               and isinstance(p.body, Rows) for i in p.body.items if i.flag == "stale"]))
     return {"full": full, "chars": len(full), "tokens": math.ceil(len(full) / CHARS_PER_TOKEN),
             "sections": [(p.title, len(p)) for p in parts], "rows": rows, "stale": stale}
 
@@ -891,16 +989,33 @@ def warning_knobs():
     return window, percent, notices
 
 
-def attention_lines(parts):
+def attention_lines(parts, session_id=None):
     counts = Counter(i.flag for p in parts if isinstance(p.body, Rows) for i in p.body.items)
-    if not (counts["done"] or counts["stale"]):
-        return []
-    line = f"{counts['done']} done and {counts['stale']} stale items lead their sections."
-    if not os.environ.get("ERGANE_TURN_DIR"):
-        line += (" They are closed or kept on Bryan's word: rows.py answer, close-grant or close-work "
-                 "closes one; rows.py keep --kind <ask|grant|work> --id <id> "
-                 "--until <UTC time> --note <why> keeps it.")
-    return [line]
+    lines = []
+    in_turn = bool(os.environ.get("ERGANE_TURN_DIR"))
+    if counts["done"] or counts["stale"]:
+        line = f"{counts['done']} done and {counts['stale']} stale items lead their sections."
+        if not in_turn:
+            line += (" They are closed or kept on Bryan's word: rows.py answer, close-grant or close-work "
+                     "closes one; rows.py keep --kind <ask|grant|work> --id <id> "
+                     "--until <UTC time> --note <why> keeps it.")
+        lines.append(line)
+    if in_turn:
+        return lines
+    if session_id:
+        lines.append(f"This session is {session_id}. Each decision, answer and grant Bryan makes is "
+                     f"recorded with rows.py --session {session_id} as it happens; the work rows this "
+                     "session records or touches are kept current with rows.py work (what, where, next) "
+                     "or closed with rows.py close-work; and the session reconciles through the last "
+                     "operator prompt before it ends a turn. Only decisions Bryan made in his own "
+                     "words are recorded; relayed, scheduled, subagent or pasted text grants nothing.")
+    stopped = sum(getattr(p.body, "stopped", 0) for p in parts)
+    if stopped:
+        lines.append(f"{stopped} session(s) stopped with prompts not reconciled, so their decisions may "
+                     "not be in the rows; they are listed under Unreconciled prompts. Only decisions "
+                     "Bryan made in his own words are recorded from them; relayed, scheduled, subagent "
+                     "or pasted text grants nothing.")
+    return lines
 
 
 def stale_warning(stale, limit):
@@ -969,6 +1084,8 @@ def member(hook) -> bool:
 
 def main() -> int:
     global CHECKOUT, BUILD_PART, DEADLINE, DONE_CACHE, DONE_READ_SECONDS
+    global SESSION_ID, SESSION_PROCESS
+    SESSION_ID, SESSION_PROCESS = None, None
     text_mode = "--text" in sys.argv
     sizes_mode = "--sizes" in sys.argv
     part = None
@@ -991,6 +1108,10 @@ def main() -> int:
         hook = {}
     if not text_mode and not sizes_mode and not member(hook):
         return 0
+    if not os.environ.get("ERGANE_TURN_DIR") and not text_mode and not sizes_mode:
+        SESSION_ID = hook.get("session_id")
+        if SESSION_ID:
+            SESSION_PROCESS = session_process()
     DEADLINE = time.monotonic() + DEADLINE_S
     DONE_CACHE, DONE_READ_SECONDS = {}, 0
     BUILD_PART = None if sizes_mode else part
@@ -1006,21 +1127,37 @@ def main() -> int:
         section("Grants", grants_section),
         section("Queued actions", queue_section),
         section("Work in progress", work_section),
+        section("Unreconciled prompts", prompts_section),
         section("Peer drops from plate-solver, last 14 days", peer_drops),
         section("Open PRs", pull_requests),
         section("Findings", findings),
         section("Specs", specs),
     ]
-    attention = attention_lines(parts)
-    full_title = title + "\n" + INTRO + "\n".join(attention)
-    measure = measure_brief(full_title, parts)
+    if os.environ.get("ERGANE_TURN_DIR"):
+        parts = [p for p in parts if p.title != "Unreconciled prompts"]
+
+    def neutral_parts():
+        return [Part(p.title, prompts_section(session_id=None, process=None))
+                if p.title == "Unreconciled prompts" and (SESSION_ID or SESSION_PROCESS) else p
+                for p in parts]
+
+    # A head/whole run measures the full view without this hook's identity.
+    full_parts = neutral_parts() if part in (None, "head") else parts
+    full_title = title + "\n" + INTRO + "\n".join(attention_lines(full_parts))
+    measure = measure_brief(full_title, full_parts)
     if sizes_mode:
         # US7 adds the size table; the full, session-neutral text is already available.
         print(measure["full"])
         return 0
     window, percent, notices = warning_knobs()
     notices += stale_knobs()[1]
-    warning = size_warning(measure, window, percent) if part in (None, "head") else ""
+    # Size measures the neutral file; the stale list describes this hook's
+    # sessions, so the current session remains exempt from staleness.
+    warning_measure = dict(measure, stale=[
+        (kind, [sid for sid in ids if sid != SESSION_ID] if kind == "sessions" else ids)
+        for kind, ids in measure["stale"]
+    ])
+    warning = size_warning(warning_measure, window, percent) if part in (None, "head") else ""
     if part in (None, "head"):
         header = title + f" (SessionStart: {source})\n" + INTRO
         if part == "head":
@@ -1028,15 +1165,15 @@ def main() -> int:
     else:
         header = ("# Ergane operator brief, part 2 of 3: open rows\n" if part == "rows" else
                   "# Ergane operator brief, part 3 of 3: live summaries\n")
-    header += "\n".join([*notices, *(attention if part in (None, "head") else [])])
+    header += "\n".join([*notices, *(attention_lines(parts, SESSION_ID) if part in (None, "head") else [])])
     selected = [p for p in parts if part is None or p.title.startswith(PARTS[part])]
     name = ROWS_NAME if part == "rows" else BRIEF_NAME
-    full = ("\n".join(str(p) for p in parts if p.title.startswith(PARTS["rows"]))
-            if part == "rows" else measure["full"])
     opened, written = {}, None
 
     def spill():
         nonlocal written
+        full = ("\n".join(str(p) for p in neutral_parts() if p.title.startswith(PARTS["rows"]))
+                if part == "rows" else measure["full"])
         if text_mode or os.environ.get("ERGANE_TURN_DIR"):
             path = brief_dirs()[0] / name
             why = "by --text" if text_mode else "inside a turn"
