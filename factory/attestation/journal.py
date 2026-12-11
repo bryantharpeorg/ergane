@@ -254,7 +254,7 @@ def record_launch(path: str | Path, record: LaunchRecord) -> LaunchRecord:
     """Insert one invocation or refuse an identity conflict across retries."""
     if not record.invocation_id:
         raise ValueError("launch identity is absent")
-    with connect(path) as connection:
+    with closing(connect(path)) as connection, connection:
         connection.row_factory = sqlite3.Row
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
@@ -316,7 +316,7 @@ def _launch_from_values(data: dict[str, object]) -> LaunchRecord:
 
 def link_usage(path: str | Path, invocation_id: str, usage_id: int | None) -> None:
     """Attach one usage to an existing launch; never erase or move its link."""
-    with connect(path) as connection:
+    with closing(connect(path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         previous = connection.execute(
             "SELECT usage_id FROM launches WHERE invocation_id = ?",
@@ -344,7 +344,7 @@ def set_launch_outcome(
     path: str | Path, invocation_id: str, outcome: str, reason: str | None
 ) -> None:
     """Record one ending and never erase an already known ending detail."""
-    with connect(path) as connection:
+    with closing(connect(path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         previous = connection.execute(
             "SELECT outcome, outcome_reason FROM launches WHERE invocation_id = ?",
@@ -429,7 +429,7 @@ def record_readiness_receipt(path: str | Path, record: Receipt) -> Receipt:
         record.execution.activity_delivery_id,
         record.runner.role,
     )
-    with connect(path) as connection:
+    with closing(connect(path)) as connection, connection:
         connection.row_factory = sqlite3.Row
         connection.execute("BEGIN IMMEDIATE")
         existing = connection.execute(
@@ -553,7 +553,7 @@ def read_receipt_store(
 
 def record_usage_observation(path: str | Path, record: UsageObservation) -> UsageObservation:
     """Persist one source row without moving its immutable identity."""
-    with connect(path) as connection:
+    with closing(connect(path)) as connection, connection:
         connection.row_factory = sqlite3.Row
         connection.execute("BEGIN IMMEDIATE")
         values = {
@@ -641,7 +641,7 @@ def read_usage_observations(path: str | Path) -> tuple[UsageObservation, ...]:
 
 
 def _record(path: str | Path, record: object, evidence_id: str) -> None:
-    with connect(path) as connection:
+    with closing(connect(path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         connection.execute(
             "INSERT INTO evidence_records (evidence_id, payload) VALUES (?, ?)"
@@ -704,7 +704,7 @@ def record_packet_evidence(path: str | Path, record: PacketEvidence) -> PacketEv
 def record_packet_intent(path: str | Path, record: PacketRecord) -> PacketRecord:
     columns = tuple(field.name for field in fields(PacketRecord))
     values = tuple(getattr(record, column) for column in columns)
-    with connect(path) as connection:
+    with closing(connect(path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE")
         placeholders = ", ".join("?" for _ in columns)
         updates = ", ".join(f"{column} = excluded.{column}" for column in ("status", "reason", "error"))
@@ -722,7 +722,7 @@ def complete_packet(path: str | Path, packet_id: str, *, revision: str, archive_
 
 
 def _update_packet(path: str | Path, packet_id: str, statement: str, parameters: tuple[object, ...]) -> PacketRecord | None:
-    with connect(path) as connection:
+    with closing(connect(path)) as connection, connection:
         connection.execute("BEGIN IMMEDIATE"); connection.execute(statement, parameters); connection.commit()
     return read_packet(path, packet_id)
 

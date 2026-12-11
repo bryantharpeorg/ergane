@@ -5,8 +5,9 @@ Reads the hook's JSON on stdin (session_id, cwd, source) and prints a hook JSON
 object whose additionalContext is the brief. Runs for the operator checkout,
 including hook events whose CLAUDE_PROJECT_DIR names that checkout.
 
-Every source is a read. Nothing here fetches, writes, dispatches or answers.
-A source that fails is reported as unavailable, never guessed.
+Every source is a read. Overflow alone writes an ephemeral brief file in a
+private temporary folder; hook runs clean expired brief files there. Nothing
+fetches, dispatches or answers. A failed source is reported as unavailable.
 
 The bounds are read from the landing branch, so the checkout's current branch
 never changes what an operator session may do. The wake daemon's last wake is
@@ -20,11 +21,15 @@ Run by hand to see the brief:  python3 operator/session-brief.py --text < /dev/n
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sqlite3
+import stat
 import subprocess
 import sys
+import time
+import shlex
 from collections import Counter, namedtuple
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -45,7 +50,30 @@ LANDING_BRANCH = "ergane-buildout"
 LANDING_REF = f"origin/{LANDING_BRANCH}"
 BOUNDS = "operator/bounds.yaml"
 CENTRAL = ZoneInfo("America/Chicago")
-MAX_CHARS = 12000
+HOOK_LIMIT_CHARS = 10000
+INJECT_LIMIT_CHARS = 9500
+WARNING_LIMIT_CHARS = 800
+CHARS_PER_TOKEN = 3.5
+DEADLINE_S = 35
+DEADLINE = None
+BUILD_PART = None
+BRIEF_NAME = "brief.md"
+ROWS_NAME = "brief-rows.md"
+BRIEF_DIR_NAME = "ergane-brief"
+BRIEF_FALLBACK_ROOT = Path("/tmp")
+BRIEF_FILE_MAX_AGE_S = 86400
+BRIEF_FILE_PATTERN = re.compile(r"(brief|brief-rows)\.md|\.(brief|brief-rows)\.md\.[0-9]+\.tmp")
+PARTS = {
+    "head": ("Operators", "Floor", "Wake daemon", "Bounds"),
+    "rows": ("Open asks", "Grants", "Queued actions", "Work in progress"),
+    "summaries": ("Peer drops", "Open PRs", "Findings", "Specs"),
+}
+MOVABLE = ("Specs", "Findings", "Open PRs", "Peer drops")
+PART_INTRO = ("This is part 1 of 3; part 2 (open rows) and part 3 (live summaries) arrive as "
+              "separate strings, and a missing one means its hook failed.")
+INTRO = ("Built just now from live sources by operator/session-brief.py. "
+         "Where it disagrees with a compaction summary or the packet, this is newer. "
+         "If the bounds below are unavailable, treat every action as an ask.\n")
 ALL_WORKFLOWS = ('eval "$(scripts/ergane-env.sh)" && ~/.temporalio/bin/temporal workflow list '
                  '--namespace factory --query "ExecutionStatus=\'Running\'"')
 ALL_PRS = "gh pr list --state open --limit 1000"
@@ -80,22 +108,42 @@ def run(argv: list[str], timeout: float = 20, env_script: bool = False) -> str:
     if env_script:
         # ergane-env.sh prints export lines; eval them silently, never echo them.
         argv = ["bash", "-c", 'eval "$(scripts/ergane-env.sh)" >/dev/null 2>&1 && exec "$@"', "_", *argv]
-    result = subprocess.run(
-        argv, cwd=CHECKOUT, capture_output=True, text=True, timeout=timeout,
-        stdin=subprocess.DEVNULL,
-    )
+    remaining = DEADLINE - time.monotonic() if DEADLINE is not None else float("inf")
+    deadline_binds = remaining <= timeout
+    if remaining <= 0:
+        raise TimeoutError("the brief's 35-second deadline passed")
+    try:
+        result = subprocess.run(
+            argv, cwd=CHECKOUT, capture_output=True, text=True, timeout=min(timeout, remaining),
+            stdin=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired:
+        if deadline_binds:
+            raise TimeoutError("the brief's 35-second deadline passed") from None
+        raise
     if result.returncode != 0:
         tail = (result.stderr or result.stdout).strip().splitlines()
         raise RuntimeError(tail[-1] if tail else f"exit {result.returncode}")
     return result.stdout
 
 
-def section(title: str, build) -> str:
+class Part(str):
+    """A rendered section retaining its complete, possibly structured body."""
+
+    def __new__(cls, title, body):
+        part = super().__new__(cls, f"## {title}\n{body.rstrip()}\n")
+        part.title, part.body = title, body
+        return part
+
+
+def section(title: str, build) -> Part:
+    if BUILD_PART in ("rows", "summaries") and not title.startswith(PARTS[BUILD_PART]):
+        return Part(title, "")  # not selected and not built
     try:
         body = build()
     except Exception as error:  # a failed source is reported, never guessed
         body = f"unavailable: {type(error).__name__}: {str(error)[:200]}"
-    return f"## {title}\n{body.rstrip()}\n"
+    return Part(title, body)
 
 
 def central(moment: datetime) -> str:
@@ -162,8 +210,8 @@ def floor() -> str:
 def wake_daemon(db_path=None, now=None) -> str:
     """What the wake last recorded, from operator.db opened read-only.
 
-    A wake the timer missed is the first thing said. The body is at most
-    WAKE_MAX_CHARS characters: its last lines are dropped to keep that.
+    A wake the timer missed is the first thing said. Events omitted from its
+    700 characters are counted; status lines and the all-events command stay.
     """
     path = Path(db_path or WAKE_DB)
     now = now or clock()
@@ -176,15 +224,40 @@ def wake_daemon(db_path=None, now=None) -> str:
         if last is None:
             return f"No wake recorded in {path} yet. Nothing watches the floor until the timer has run once."
         lines = wake_lines(conn, *last, now)
+        total = conn.execute("SELECT count(*) FROM events WHERE class IN ('deadline', 'needs_judgment')").fetchone()[0]
     finally:
         conn.close()
-    body = ""
-    for line in lines:
-        longer = f"{body}\n{line}" if body else line
-        if len(longer) > WAKE_MAX_CHARS:
-            break
-        body = longer
-    return body
+    return fit_wake(lines, total, path)
+
+
+def fit_wake(lines, total, path):
+    fixed = [line for line in lines if not line.startswith("- ")]
+    events = [line for line in lines if line.startswith("- ")]
+
+    def body(kept):
+        missing = total - kept
+        tail = ([f'+ {missing} more events; all: sqlite3 -readonly {shlex.quote(str(path))} '
+                 '"SELECT * FROM events ORDER BY rowid DESC"'] if missing else [])
+        return "\n".join([*fixed, *events[:kept], *tail])
+
+    for kept in range(len(events), -1, -1):
+        text = body(kept)
+        if len(text) <= WAKE_MAX_CHARS:
+            return text
+    # All events have gone. Each status cut is computed once, never searched.
+    last = next((i for i, line in enumerate(fixed) if line.startswith("Last wake ")), None)
+    if last is not None:
+        prefix, separator, outcome = fixed[last].partition("): ")
+        if separator:
+            room = max(1, len(outcome) - (len(text) - WAKE_MAX_CHARS))
+            fixed[last] = prefix + separator + (outcome[:room - 1] + "…" if room < len(outcome) else outcome)
+            text = body(0)
+    turns = next((i for i, line in enumerate(fixed) if line.startswith("Turns:")), None)
+    if len(text) > WAKE_MAX_CHARS and turns is not None:
+        room = max(1, len(fixed[turns]) - (len(text) - WAKE_MAX_CHARS))
+        fixed[turns] = fixed[turns][:room - 1] + "…"
+        text = body(0)
+    return text
 
 
 def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
@@ -444,6 +517,282 @@ def work_section(db_path=None, now=None) -> Rows:
     return Rows(f"{len(rows)} open, latest first.", items)
 
 
+def brief_dirs() -> list[Path]:
+    """Name only the two permitted locations; never inspect or create them."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    paths = [Path(runtime) / BRIEF_DIR_NAME] if runtime and Path(runtime).is_absolute() else []
+    return [*paths, BRIEF_FALLBACK_ROOT / f"ergane-brief-{os.getuid()}"]
+
+
+def private_folder(info) -> str:
+    if not stat.S_ISDIR(info.st_mode):
+        return "not a directory"
+    if info.st_uid != os.getuid():
+        return f"owned by uid {info.st_uid}"
+    if info.st_mode & 0o077:
+        return f"mode {stat.S_IMODE(info.st_mode):04o}"
+    return ""
+
+
+def open_brief_dir(path: Path, create: bool):
+    """Open once, validate, then retain a directory capability for all I/O."""
+    parent = fd = None
+    try:
+        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        info = os.fstat(parent)
+        if path == BRIEF_FALLBACK_ROOT / f"ergane-brief-{os.getuid()}":
+            reason = (f"parent owned by uid {info.st_uid}" if info.st_uid not in (0, os.getuid())
+                      else "parent writable without sticky bit"
+                      if info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX else "")
+        else:
+            reason = private_folder(info)
+        if reason:
+            return None, f"parent: {reason}"
+        resolved = Path(os.path.realpath(path))
+        for forbidden in (OPS, CHECKOUT):
+            root = Path(os.path.realpath(forbidden))
+            if resolved == root or root in resolved.parents:
+                return None, f"under {root}"
+        if create:
+            try:
+                os.mkdir(path.name, 0o700, dir_fd=parent)
+            except FileExistsError:
+                pass
+        fd = os.open(path.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+        reason = private_folder(os.fstat(fd))
+        if reason:
+            return None, reason
+        result, fd = fd, None
+        return result, ""
+    except OSError as error:
+        return None, str(error)
+    finally:
+        if parent is not None:
+            os.close(parent)
+        if fd is not None:
+            os.close(fd)
+
+
+Spill = namedtuple("Spill", "path written reason chars")
+Fit = namedtuple("Fit", "text notice moved tier listed")
+
+
+def write_brief_file(name, full, opened):
+    """Atomically publish only through a validated folder descriptor."""
+    errors = []
+    for path in brief_dirs():
+        fd, reason = open_brief_dir(path, create=True)
+        if fd is None:
+            errors.append(f"{path}: {reason}")
+            continue
+        opened[path] = fd
+        target = path / name
+        temp = f".{name}.{os.getpid()}.tmp"
+        created = False
+        try:
+            out = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                          0o600, dir_fd=fd)
+            created = True
+            with os.fdopen(out, "w", encoding="utf-8") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.write(full)
+            os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
+            return Spill(target, True, "", len(full))
+        except OSError as error:
+            if created:
+                try:
+                    os.unlink(temp, dir_fd=fd)
+                except OSError:
+                    pass
+            return Spill(target, False, f"{target} could not be written: {error}.", len(full))
+    return Spill(brief_dirs()[0] / name, False,
+                 "No brief file was written: " + "; ".join(errors) + ".", len(full))
+
+
+def cleanup_brief_files(opened, written):
+    """Best effort, descriptor-relative cleanup after the hook output is flushed."""
+    try:
+        for path in brief_dirs():
+            fd = opened.get(path)
+            if fd is None:
+                fd, _ = open_brief_dir(path, create=False)
+                if fd is None:
+                    continue
+                opened[path] = fd
+            try:
+                names = os.listdir(fd)
+            except OSError:
+                continue
+            for name in names:
+                if not BRIEF_FILE_PATTERN.fullmatch(name) or path / name == written:
+                    continue
+                try:
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    if stat.S_ISREG(info.st_mode) and clock().timestamp() - info.st_mtime > BRIEF_FILE_MAX_AGE_S:
+                        os.unlink(name, dir_fd=fd)
+                except OSError:
+                    pass
+    finally:
+        for fd in opened.values():
+            os.close(fd)
+
+
+def sizes_command():
+    return (f"cd {shlex.quote(str(CHECKOUT))} && "
+            f's="$(git show {LANDING_REF}:operator/session-brief.py)" && '
+            'python3 -I -c "$s" --checkout "$PWD" --sizes < /dev/null')
+
+
+def joined(title, parts, notice=""):
+    header = title.rstrip() + ("\n" + notice if notice else "") + "\n"
+    return "\n".join([header, *map(str, parts)])
+
+
+def fit_brief(title, parts, limit, movable, spill=None) -> Fit:
+    """Try full rows, short rows, ids, summaries elsewhere, then fewer ids.
+
+    spill is lazy: no filesystem write happens until all three row tiers fail.
+    Every candidate includes its actual notice and every retained heading.
+    """
+    rows = [p for p in parts if isinstance(p.body, Rows)]
+    file = None
+
+    def candidate(tier, moved=(), dropped=0, oversized=False):
+        left = dropped
+        kept = {}
+        for p in reversed(rows):
+            removed = min(left, len(p.body.items))
+            kept[p.title] = len(p.body.items) - removed
+            left -= removed
+        rendered = []
+        for p in parts:
+            if p.title in moved:
+                body = (f"In {file.path} ({file.chars:,} characters)." if file.written
+                        else "Not in this string; --sizes prints it.")
+                rendered.append(Part(p.title, body))
+            elif isinstance(p.body, Rows):
+                n = kept[p.title]
+                lines = [p.body.count_line, *(getattr(i, tier) for i in p.body.items[:n])]
+                missing = len(p.body.items) - n
+                if missing:
+                    lines.append(f"+ {missing} more in {file.path}" if file.written else
+                                 f"+ {missing} more, not in this string; --sizes prints them.")
+                rendered.append(Part(p.title, "\n".join(lines)))
+            else:
+                rendered.append(p)
+        clauses = []
+        if tier != "full":
+            clauses.append("Shortened to fit Claude Code's 10,000-character hook limit: row lines to "
+                           + ("80 characters" if tier == "short" else "ids") + ".")
+        if moved:
+            clauses.append(f"{len(moved)} sections moved: " + ", ".join(moved) + ".")
+        if moved or dropped:
+            if file.written:
+                clauses.append(f"{dropped} rows are listed only in {file.path} ({file.chars:,} characters), "
+                               "which holds every line in full.")
+                clauses.append("What is only in that file is not in this context until the file is read.")
+            else:
+                clauses += [file.reason, f"{dropped} rows and {len(moved)} sections are not in this string."]
+            clauses.append("--sizes prints it: " + sizes_command())
+        if oversized:
+            clauses.append("Operators, Floor, Wake and Bounds alone are longer than one hook string; "
+                           "Claude Code shows the first 2,000 characters of a longer one.")
+        notice = " ".join(clauses)
+        return Fit(joined(title, rendered, notice), notice, tuple(moved), tier, dropped)
+
+    for tier in ("full", "short", "tiny") if rows else ("full",):
+        fit = candidate(tier)
+        if len(fit.text) <= limit:
+            return fit
+    # Head and summaries have no movable content and must remain whole.
+    if not rows and not movable:
+        return candidate("full", oversized=True)
+    file = spill() if spill else Spill(Path(ROWS_NAME), False, "No brief file was written.", 0)
+    moved = []
+    for prefix in movable:
+        moved += [p.title for p in parts if p.title.startswith(prefix)]
+        fit = candidate("tiny", moved)
+        if len(fit.text) <= limit:
+            return fit
+    # A new omission footer can grow the string at a section boundary. Within
+    # one section, each additional omission strictly shortens it. Search those
+    # intervals in order so no fitting prefix is skipped.
+    dropped = 0
+    for row in reversed(rows):
+        count = len(row.body.items)
+        if not count:
+            continue
+        low, high = dropped + 1, dropped + count
+        if len(candidate("tiny", moved, high).text) <= limit:
+            while low < high:
+                mid = (low + high) // 2
+                if len(candidate("tiny", moved, mid).text) <= limit:
+                    high = mid
+                else:
+                    low = mid + 1
+            return candidate("tiny", moved, low)
+        dropped += count
+    return candidate("full", oversized=True)
+
+
+def measure_brief(title, parts):
+    full = joined(title, parts)
+    kinds = (("Open asks", "asks"), ("Grants", "grants"),
+             ("Queued actions", "queued"), ("Work in progress", "work"))
+    rows = []
+    for prefix, name in kinds:
+        items = [i for p in parts if p.title.startswith(prefix) and isinstance(p.body, Rows)
+                 for i in p.body.items]
+        rows.append((name, len(items), len("\n".join(i.full for i in items))))
+    return {"full": full, "chars": len(full), "tokens": math.ceil(len(full) / CHARS_PER_TOKEN),
+            "sections": [(p.title, len(p)) for p in parts], "rows": rows}
+
+
+def warning_knobs():
+    notices = []
+
+    def read(name, default, parse, valid, rule):
+        raw = os.environ.get(name)
+        if raw is None:
+            return default
+        try:
+            value = parse(raw)
+            if valid(value):
+                return value
+        except (ValueError, OverflowError):
+            pass
+        notices.append(f"Ignored {name}={raw}: {rule}; using {default}.")
+        return default
+
+    window = read("ERGANE_BRIEF_WINDOW_TOKENS", 500000, int, lambda n: 1000 <= n <= 10000000,
+                  "an integer from 1,000 to 10,000,000")
+    percent = read("ERGANE_BRIEF_WARN_PERCENT", 1, float,
+                   lambda n: math.isfinite(n) and 0 < n <= 100, "a number above 0 and at most 100")
+    return window, percent, notices
+
+
+def size_warning(measure, window, percent):
+    tokens = measure["tokens"]
+    if tokens <= window * percent / 100:
+        return ""
+    lines = [f"!! BRIEF SIZE WARNING: the full brief is {measure['chars']:,} characters, "
+             f"about {tokens:,} tokens: {100 * tokens / window:.2f}% of the {window:,}-token window, "
+             f"over the {percent:g}% warning line (ERGANE_BRIEF_WARN_PERCENT)."]
+    entries = [f"{name} {chars:,} characters (~{math.ceil(chars / CHARS_PER_TOKEN):,} tokens)"
+               for name, chars in sorted(measure["sections"], key=lambda p: -p[1])[:5]]
+    row_entries = [f"{n} {name} {chars:,} characters (~{math.ceil(chars / CHARS_PER_TOKEN):,} tokens)"
+                   for name, n, chars in measure["rows"]]
+    # Allocate row entries first, so the larger section names cannot crowd them out.
+    row_line = "!! By kind of row: " + ", ".join(row_entries) + "."
+    largest = "!! Largest sections: "
+    for entry in entries:
+        longer = largest + (", " if largest != "!! Largest sections: " else "") + entry
+        if len("\n".join([*lines, longer + ".", row_line])) + 1 > WARNING_LIMIT_CHARS:
+            break
+        largest = longer
+    return "\n".join([*lines, largest + ".", row_line]) + "\n"
+
+
 def checkout_from(argv: list[str]) -> Path | None:
     if "--checkout" in argv[:-1]:
         return Path(argv[argv.index("--checkout") + 1]).resolve()
@@ -460,8 +809,16 @@ def member(hook) -> bool:
 
 
 def main() -> int:
-    global CHECKOUT
+    global CHECKOUT, BUILD_PART, DEADLINE
     text_mode = "--text" in sys.argv
+    sizes_mode = "--sizes" in sys.argv
+    part = None
+    if "--part" in sys.argv:
+        pos = sys.argv.index("--part") + 1
+        if pos >= len(sys.argv) or sys.argv[pos] not in PARTS:
+            print("session-brief: --part must be head, rows or summaries", file=sys.stderr)
+            return 2
+        part = sys.argv[pos]
     checkout = checkout_from(sys.argv[1:])
     if checkout is None:
         print("session-brief: run from git show, so --checkout <operator checkout> is required", file=sys.stderr)
@@ -471,16 +828,16 @@ def main() -> int:
         hook = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
         hook = {}
-    if not text_mode and not member(hook):
-        return 0  # not an operator session: inject nothing
-
+    if not isinstance(hook, dict):
+        hook = {}
+    if not text_mode and not sizes_mode and not member(hook):
+        return 0
+    DEADLINE = time.monotonic() + DEADLINE_S
+    BUILD_PART = None if sizes_mode else part
     now = clock()
     source = hook.get("source", "manual")
+    title = f"# Ergane operator brief, {central(now)}"
     parts = [
-        f"# Ergane operator brief, {central(now)} (SessionStart: {source})\n"
-        "Built just now from live sources by operator/session-brief.py. "
-        "Where it disagrees with a compaction summary or the packet, this is newer. "
-        "If the bounds below are unavailable, treat every action as an ask.\n",
         section("Operators", operators),
         section("Floor", floor),
         section("Wake daemon (dry-run)", wake_daemon),
@@ -494,17 +851,60 @@ def main() -> int:
         section("Findings", findings),
         section("Specs", specs),
     ]
-    brief = "\n".join(parts)
-    if len(brief) > MAX_CHARS:
-        brief = brief[:MAX_CHARS] + "\n[brief truncated; run the script with --text for all of it]"
+    measure = measure_brief(title + "\n" + INTRO, parts)
+    if sizes_mode:
+        # US7 adds the size table; the full, session-neutral text is already available.
+        print(measure["full"])
+        return 0
+    window, percent, notices = warning_knobs()
+    warning = size_warning(measure, window, percent) if part in (None, "head") else ""
+    if part in (None, "head"):
+        header = title + f" (SessionStart: {source})\n" + INTRO
+        if part == "head":
+            header += PART_INTRO + "\n"
+    else:
+        header = ("# Ergane operator brief, part 2 of 3: open rows\n" if part == "rows" else
+                  "# Ergane operator brief, part 3 of 3: live summaries\n")
+    header += "\n".join(notices)
+    selected = [p for p in parts if part is None or p.title.startswith(PARTS[part])]
+    name = ROWS_NAME if part == "rows" else BRIEF_NAME
+    full = ("\n".join(str(p) for p in parts if p.title.startswith(PARTS["rows"]))
+            if part == "rows" else measure["full"])
+    opened, written = {}, None
 
+    def spill():
+        nonlocal written
+        if text_mode or os.environ.get("ERGANE_TURN_DIR"):
+            path = brief_dirs()[0] / name
+            why = "by --text" if text_mode else "inside a turn"
+            return Spill(path, False, f"{path} not written {why}.", len(full))
+        result = write_brief_file(name, full, opened)
+        if result.written:
+            written = result.path
+        return result
+
+    limit = INJECT_LIMIT_CHARS - WARNING_LIMIT_CHARS if part in (None, "head") else INJECT_LIMIT_CHARS
+    fit = fit_brief(header, selected, limit, MOVABLE if part is None else (), spill=spill)
+    brief = fit.text
+    if warning:
+        first, rest = brief.split("\n", 1)
+        brief = first + "\n" + warning + rest
     if text_mode:
         print(brief)
         return 0
+    message = f"Ergane operator brief loaded ({len(brief):,} chars)"
+    if part:
+        message += f"; part {part}"
+    if warning:
+        message += "; SIZE WARNING"
+    if fit.notice:
+        message += "; shortened"
     print(json.dumps({
         "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": brief},
-        "systemMessage": f"Ergane operator brief loaded ({len(brief):,} chars)",
-    }))
+        "systemMessage": message,
+    }), flush=True)
+    if part != "summaries":
+        cleanup_brief_files(opened, written)
     return 0
 
 
