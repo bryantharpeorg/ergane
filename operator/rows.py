@@ -27,7 +27,8 @@ DEFAULT_PACKET = OPS / "operator" / "operator-packet.json"
 CENTRAL = ZoneInfo("America/Chicago")
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 TIME_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
-ROWS_SCHEMA_VERSION = 1
+SESSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+ROWS_SCHEMA_VERSION = 2
 ROWS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS rows_schema_version (version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS asks (
@@ -86,6 +87,36 @@ CREATE TABLE IF NOT EXISTS claims (
     outcome TEXT,
     finished_at TEXT
 );
+CREATE TABLE IF NOT EXISTS row_lifecycle (
+    kind TEXT NOT NULL CHECK (kind IN ('ask', 'grant', 'work')),
+    row_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    session_id TEXT,
+    done_when TEXT,
+    review_after TEXT,
+    review_note TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (kind, row_id)
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT PRIMARY KEY,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    transcript_path TEXT NOT NULL DEFAULT '',
+    holder_host TEXT NOT NULL DEFAULT '',
+    holder_pid INTEGER,
+    holder_start TEXT NOT NULL DEFAULT '',
+    paused INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0, 1)),
+    ended_at TEXT,
+    end_reason TEXT
+);
+CREATE TABLE IF NOT EXISTS prompts (
+    prompt_key INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    prompt_id TEXT NOT NULL DEFAULT '',
+    submitted_at TEXT NOT NULL,
+    reconciled_at TEXT,
+    reconciled_by TEXT
+);
 """
 
 
@@ -118,9 +149,11 @@ def open_rows(path, *, begin_write: bool = False) -> sqlite3.Connection:
         versions = conn.execute("SELECT version FROM rows_schema_version").fetchall()
         if not versions:
             conn.execute("INSERT INTO rows_schema_version VALUES (?)", (ROWS_SCHEMA_VERSION,))
+        elif versions == [(1,)]:
+            conn.execute("UPDATE rows_schema_version SET version = ?", (ROWS_SCHEMA_VERSION,))
         elif versions != [(ROWS_SCHEMA_VERSION,)]:
             raise SchemaMismatch(
-                f"{path}: rows_schema_version is {versions}; expected {ROWS_SCHEMA_VERSION}"
+                f"{path}: rows_schema_version is {versions}; expected {ROWS_SCHEMA_VERSION}; 1 migrates"
             )
         if not begin_write:
             conn.commit()
@@ -136,9 +169,9 @@ def one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def append_log(path, now: datetime, by: str, verb: str, row_id: str, summary: str) -> None:
+def append_log(path, now: datetime, by: str, verb: str, row_id: str, summary: str, suffix: str = "") -> None:
     stamp = now.astimezone(CENTRAL).strftime("%Y-%m-%d %-I:%M %p %Z")
-    line = one_line(f"- {stamp} ({by}): rows {verb} {row_id}: {summary}")[:400] + "\n"
+    line = one_line(f"- {stamp} ({by}): rows {verb} {row_id}: {summary}")[:400 - len(suffix)] + suffix + "\n"
     data = line.encode("utf-8")
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
@@ -151,6 +184,12 @@ def append_log(path, now: datetime, by: str, verb: str, row_id: str, summary: st
 def identifier(value: str) -> str:
     if not ID_PATTERN.fullmatch(value):
         raise argparse.ArgumentTypeError(f"invalid id: {value!r}")
+    return value
+
+
+def session_identifier(value: str) -> str:
+    if not SESSION_PATTERN.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"invalid session: {value!r}")
     return value
 
 
@@ -180,9 +219,33 @@ def canonical_json(value: str, kind: str) -> str:
     return canonical
 
 
-def expiry_time(value: str) -> str:
+def done_condition(value: str) -> str:
+    canonical = canonical_json(value, "when")
+    condition = json.loads(canonical)
+    keys = set(condition)
+    valid = (
+        (keys == {"epic", "status"} and isinstance(condition["epic"], str)
+         and bool(condition["epic"]) and condition["status"] == "COMPLETED")
+        or (keys == {"pr", "state"} and type(condition["pr"]) is int
+            and condition["pr"] > 0 and condition["state"] == "MERGED")
+        or (keys == {"spec", "state"} and isinstance(condition["spec"], str)
+            and re.fullmatch(r"[0-9]{3}-[a-z0-9-]+", condition["spec"]) is not None
+            and condition["state"] == "landed")
+    )
+    if not valid:
+        raise argparse.ArgumentTypeError("done-when must name a completed epic, merged pr or landed spec")
+    return canonical
+
+
+def expiry_time(value: str, label: str = "expires") -> str:
     if not stored_time(value):
-        raise argparse.ArgumentTypeError("expires must be UTC YYYY-MM-DDTHH:MM:SSZ")
+        raise argparse.ArgumentTypeError(f"{label} must be UTC YYYY-MM-DDTHH:MM:SSZ")
+    return value
+
+
+def nonempty_note(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError("note must not be empty or blank")
     return value
 
 
@@ -198,11 +261,16 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     verbs = result.add_subparsers(dest="verb", required=True)
     for verb in ("ask", "answer", "grant", "close-grant", "work", "close-work", "import-packet",
-                 "queue", "claim", "finish", "expire"):
+                 "queue", "claim", "finish", "expire", "keep"):
         command = verbs.add_parser(verb, allow_abbrev=False)
         command.add_argument("--db", type=Path, default=None)
         command.add_argument("--away-log", type=Path, default=None)
         command.add_argument("--by", required=True)
+        command.add_argument("--session", type=session_identifier)
+        if verb in ("ask", "grant", "work"):
+            command.add_argument("--at", type=lambda value: expiry_time(value, "at"))
+        if verb in ("grant", "work"):
+            command.add_argument("--done-when", type=done_condition)
         if verb == "import-packet":
             command.add_argument("--packet", type=Path, default=DEFAULT_PACKET)
         else:
@@ -221,6 +289,10 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--what", required=True)
             command.add_argument("--where", required=True)
             command.add_argument("--next", required=True)
+        elif verb == "keep":
+            command.add_argument("--kind", choices=("ask", "grant", "work"), required=True)
+            command.add_argument("--until", type=lambda value: expiry_time(value, "until"), required=True)
+            command.add_argument("--note", type=nonempty_note, required=True)
         elif verb == "queue":
             command.add_argument("--grant", type=identifier, required=True)
             command.add_argument("--when", type=lambda value: canonical_json(value, "when"), required=True)
@@ -266,7 +338,22 @@ def require_state(conn, table: str, key: str, row_id: str, state: str):
     return row
 
 
-def record_grant(conn, row_id, action, scope, source, ask_id, supersedes, stamp, by):
+def record_lifecycle(conn, kind, row_id, created_at, *, session_id=None, done_when=None,
+                     review_after=None, review_note=""):
+    # created_at is insert-only, including when an old row first gets metadata.
+    conn.execute(
+        "INSERT INTO row_lifecycle (kind, row_id, created_at, session_id, done_when, review_after, review_note) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (kind, row_id) DO UPDATE SET "
+        "session_id = COALESCE(excluded.session_id, row_lifecycle.session_id), "
+        "done_when = COALESCE(excluded.done_when, row_lifecycle.done_when), "
+        "review_after = COALESCE(excluded.review_after, row_lifecycle.review_after), "
+        "review_note = CASE WHEN excluded.review_after IS NOT NULL THEN excluded.review_note "
+        "ELSE row_lifecycle.review_note END",
+        (kind, row_id, created_at, session_id, done_when, review_after, review_note),
+    )
+
+
+def record_grant(conn, row_id, action, scope, source, ask_id, supersedes, stamp, by, granted_at=None):
     new_id(conn, "grants", "grant_id", row_id)
     supersedes = list(dict.fromkeys(supersedes))
     for old_id in supersedes:
@@ -284,7 +371,7 @@ def record_grant(conn, row_id, action, scope, source, ask_id, supersedes, stamp,
     conn.execute(
         "INSERT INTO grants (grant_id, action, scope, source, ask_id, granted_at, recorded_by, state) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, 'active')",
-        (row_id, action, scope, source, ask_id, stamp, by),
+        (row_id, action, scope, source, ask_id, granted_at or stamp, by),
     )
     for old_id in supersedes:
         conn.execute(
@@ -368,6 +455,21 @@ def record_claim(conn, args, stamp: str) -> str:
 
 
 def write_row(conn, args, stamp: str) -> str:
+    row_time = getattr(args, "at", None) or stamp
+    if row_time > stamp:
+        raise Refused(f"--at {row_time} is after now")
+    if args.verb == "keep":
+        table, key, state, time_column = {
+            "ask": ("asks", "ask_id", "open", "asked_at"),
+            "grant": ("grants", "grant_id", "active", "granted_at"),
+            "work": ("work", "work_id", "open", "touched_at"),
+        }[args.kind]
+        row = require_state(conn, table, key, args.id, state)
+        if args.until <= stamp:
+            raise Refused(f"until {args.until} must be after now")
+        record_lifecycle(conn, args.kind, args.id, row[time_column],
+                         review_after=args.until, review_note=args.note)
+        return f"{args.kind} until {args.until}: {args.note}"
     if args.verb == "claim":
         return record_claim(conn, args, stamp)
     if args.verb == "expire":
@@ -410,23 +512,30 @@ def write_row(conn, args, stamp: str) -> str:
         new_id(conn, "asks", "ask_id", args.id)
         conn.execute(
             "INSERT INTO asks (ask_id, question, asked_by, asked_at, state) VALUES (?, ?, ?, ?, 'open')",
-            (args.id, args.question, args.by, stamp),
+            (args.id, args.question, args.by, row_time),
         )
+        record_lifecycle(conn, "ask", args.id, row_time, session_id=args.session)
         return args.question
     if args.verb == "grant":
-        return record_grant(conn, args.id, args.action, args.scope, args.source,
-                            args.ask, args.supersedes, stamp, args.by)
+        summary = record_grant(conn, args.id, args.action, args.scope, args.source,
+                               args.ask, args.supersedes, stamp, args.by, granted_at=row_time)
+        record_lifecycle(conn, "grant", args.id, row_time, session_id=args.session, done_when=args.done_when)
+        return summary
     if args.verb == "work":
         row = find(conn, "work", "work_id", args.id)
         if row is not None and row["state"] != "open":
             raise Refused(f"work {args.id} is {row['state']}; record new work under a new id")
+        if row is not None and args.at is not None and row_time < row["touched_at"]:
+            raise Refused(f"--at {row_time} is earlier than touched_at {row['touched_at']}")
         conn.execute(
             "INSERT INTO work (work_id, what, location, next_step, state, touched_at, touched_by) "
             "VALUES (?, ?, ?, ?, 'open', ?, ?) ON CONFLICT (work_id) DO UPDATE SET "
             "what = excluded.what, location = excluded.location, next_step = excluded.next_step, "
             "touched_at = excluded.touched_at, touched_by = excluded.touched_by",
-            (args.id, args.what, args.where, args.next, stamp, args.by),
+            (args.id, args.what, args.where, args.next, row_time, args.by),
         )
+        created_at = row["touched_at"] if row is not None else row_time
+        record_lifecycle(conn, "work", args.id, created_at, session_id=args.session, done_when=args.done_when)
         return f"{args.what}; next: {args.next}"
     if args.verb == "answer":
         require_state(conn, "asks", "ask_id", args.id, "open")
@@ -583,7 +692,10 @@ def main(argv: list[str], now: datetime | None = None) -> int:
         if conn is not None:
             conn.close()
     try:
-        append_log(args.away_log, now, args.by, args.verb, args.id, summary)
+        suffix = f" (at {args.at})" if getattr(args, "at", None) is not None else ""
+        if args.session is not None:
+            suffix += f" [session {args.session}]"
+        append_log(args.away_log, now, args.by, args.verb, args.id, summary, suffix)
     except OSError as error:
         print(f"rows: row committed, but away-log append failed: {one_line(str(error))}", file=sys.stderr)
         return 5
