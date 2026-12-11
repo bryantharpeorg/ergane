@@ -225,3 +225,63 @@ Output excerpts:
 tests/test_251_balanced_shards.py::test_modules_added_since_the_refresh_flag_and_still_plan PASSED [100%]
 ======================= 280 passed, 1 warning in 38.25s ========================
 ```
+
+First full test-gate rerun:
+
+```sh
+uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+```
+
+```text
+parallel gate records: .cache/parallel-74eb4551cc394f1bb24e2b0687b538b5
+{"status": "FAIL", "errors": ["worker 0: failed: ['exit-1', 'call-failed:tests/test_config.py::test_antigravity_child_environment_is_the_home_and_passthrough_only']"]}
+```
+
+The repaired coverage-growth fixture passed in this full run. Its only failure
+was an existing environment-sensitive assertion in `tests/test_config.py`:
+this shell inherits `TERM=dumb`, which the adapter correctly passes through,
+but that test expects only PATH and LANG. No file in that test's implementation
+or assertions is changed. The unchanged test reproduces red with TERM present
+and green when the gate's launch environment omits TERM:
+
+```sh
+mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_config.py::test_antigravity_child_environment_is_the_home_and_passthrough_only
+mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" env -u TERM uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_config.py::test_antigravity_child_environment_is_the_home_and_passthrough_only
+```
+
+```text
+E         Left contains 1 more item:
+E         {'TERM': 'dumb'}
+tests/test_config.py:638: AssertionError
+============================== 1 failed in 0.17s ===============================
+============================== 1 passed in 0.09s ===============================
+```
+
+Full declared test gate rerun with TERM absent (exit 0):
+
+```sh
+env -u TERM uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
+```
+
+```text
+parallel gate records: .cache/parallel-fb967f1d4cfb4c36862926a0c78c64af
+{"status": "PASS", "errors": []}
+```
+
+All tests and checks remain enabled. No production changes were needed in
+this attempt; the only test change is the Operator's exact one-line repair.
+The native output measurement and independent handoff remain the factory's.
+
+Diff statistics captured before appending this result:
+
+```text
+ operator/session-brief.py                          | 171 ++++++++-
+ .../artifacts/us6-evidence.md                      | 258 +++++++++++++
+ tests/test_251_balanced_shards.py                  |   2 +-
+ ...est_285_us6_unreconciled_sessions_are_listed.py | 419 +++++++++++++++++++++
+ 4 files changed, 832 insertions(+), 18 deletions(-)
+```
+
+`git diff --check` exited 0. The raw diff estimate at that point was 52,338
+bytes, comfortably below the declared ceiling; it is not the factory's native
+measurement. Full logs stay in ignored worktree folders.
