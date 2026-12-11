@@ -268,3 +268,25 @@ Both complete checks requested by the Operator are the current parallel gate
 uv run python -m scripts.ci_evidence.parallel_gate --repo . --timeout 3600
 mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base"
 ```
+
+The first complete parallel run after the repair finished with one unrelated
+environment failure (`.factory-tmp/us4-repair-parallel-gate.log`):
+
+```text
+parallel gate records: .cache/parallel-a529bda5104345fd8a7ebd0d9a11497c
+{"status": "FAIL", "errors": ["worker 0: failed: ['exit-1', 'call-failed:tests/test_config.py::test_antigravity_child_environment_is_the_home_and_passthrough_only']"]}
+```
+
+Its traceback shows the tool shell's inherited terminal variable, which the
+Antigravity test fixture does not clear:
+
+```text
+E         Left contains 1 more item:
+E         {'TERM': 'dumb'}
+tests/test_config.py:638: AssertionError
+```
+
+The raw call event for the formerly failing rollup test in that complete run
+was `passed`. No test or adapter source was changed for the terminal failure.
+Both complete commands are rerun with `env -u TERM` before `uv`, using a
+noninteractive environment and keeping all tests, assertions and gate logic.
