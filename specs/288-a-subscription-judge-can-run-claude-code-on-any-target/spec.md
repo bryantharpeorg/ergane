@@ -350,7 +350,9 @@ a revoked or missing token, the CLI missing, crashing or exiting nonzero, its
 declared timeout, or its output cap. The node's verification record, its
 status line and the worker log all say so. An isolation refusal (the judge
 attempted a tool, or Codex sent more than one message, or Claude Code took
-more than one turn or was denied a permission) never falls back: it stays
+more than one turn, reached its one-turn limit or was denied a permission,
+read from its result's documented fields although Claude Code then exits
+nonzero) never falls back: it stays
 UNAVAILABLE as today, and the status line and the worker log say the fallback
 was refused. A re-ask that ends UNAVAILABLE also stays as today, so an answer
 the subscription judge already gave is never discarded.
@@ -405,7 +407,9 @@ is unavailable, the node is killed as it is today.
    true, and one with neither, **When** each is recorded in the evidence store
    and read back, **Then** each reads back equal to what was recorded, and the
    stored judge JSON holds the keys `fallback_reason` and `subscription_outage`
-   in all three.
+   in all three. **And** a stored judge JSON with both keys removed, as in a
+   row written before this story, reads back with `fallback_reason` None and
+   `subscription_outage` false.
 9. **Given** `docs/subscription-judge.md` and `docs/architecture.md` §6.2,
    **When** they are read, **Then** they describe the declared gateway
    fallback, which unavailability falls back and that an isolation refusal
@@ -423,16 +427,21 @@ is unavailable, the node is killed as it is today.
     today.
 11. **Given** a subscription judge that declares a fallback and refuses for
     isolation (a Codex stub that emits a tool item in its scoring turn, or a
-    Claude Code stub whose success result carries a permission denial),
-    **When** the node is scored with one attempt allowed, **Then** no judge key
+    Claude Code stub that prints an `error_max_turns` result with `is_error`
+    true, `num_turns` 1 and one permission denial and then exits 1, as the CLI
+    does), **When** the node is scored with one attempt allowed, **Then** no judge key
     request has route `gateway`, the node is killed with `judge_unavailable`,
     its verdict carries no `fallback_reason` and `subscription_outage` false,
     its `attempt_note` begins `judge fallback refused: attempt 1` and names the
     refusal's reason, and the run logged a WARNING carrying that note. **And**
     each transport's `JudgeUnavailableError` has `outage` true for a missing
     token, a CLI that cannot start, a nonzero exit, the timeout, the output
-    cap and a failed turn the CLI reports, and false for an isolation refusal,
-    `error_max_turns` and output that is not the CLI's documented shape.
+    cap and a failed turn the CLI reports, Claude Code's exit 1 after a
+    `success` result with `is_error` true or after output that is not JSON
+    included, and false for an isolation refusal, `error_max_turns` and output
+    from a zero exit that is not the CLI's documented shape, Claude Code's
+    exit 1 after an `error_max_turns` result, a permission denial or
+    `num_turns` 2 included.
 
 ## Functional Requirements
 
@@ -510,9 +519,11 @@ is unavailable, the node is killed as it is today.
   `JudgeUnavailableError`, and the decision MUST NOT read a tool's message
   text (Principle II, D-098). An isolation refusal (a tool or non-scoring
   item, a model that is not tool-isolated, or more than one message from
-  Codex; `num_turns` not 1, `error_max_turns` or a permission denial from
-  Claude Code), output that is not the CLI's documented shape, and a re-ask
-  that ends UNAVAILABLE MUST NOT fall back. The fallback job has its own key,
+  Codex; `num_turns` not 1, `error_max_turns` or a permission denial in
+  Claude Code's result, read from its documented fields even when Claude Code
+  exits nonzero, as it does whenever the result's `is_error` is true), output
+  from a zero exit that is not the CLI's documented shape, and a re-ask that
+  ends UNAVAILABLE MUST NOT fall back. The fallback job has its own key,
   backend `litellm-chat-completions`, invocation and scoring-job ids ending
   `:fallback`, the transition reason `judge fallback scoring job`, and the
   gateway judge's own retries and re-asks. Its verdict MUST be the attempt's

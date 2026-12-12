@@ -96,6 +96,15 @@ numbers are hints.
   run, the binary builds the result with subtype `error_max_turns`, `is_error`
   true and `num_turns` set to its turn count. The release check confirms the
   argv and the fields on a real call.
+- **The exit rule, read from the same binary, not run, 2026-12-12.** In print
+  mode it exits 1 whenever the last message is a result whose `is_error` is
+  true, after `--output-format json` has written that result to stdout. The
+  error subtypes it builds (`error_during_execution`, `error_max_turns`,
+  `error_max_budget_usd`) set `is_error` true. A tool call, denied or not,
+  needs a second turn, which `--max-turns 1` stops as `error_max_turns`. So a
+  Claude Code isolation refusal reaches Ergane as exit status 1 with its
+  result on stdout ("The outage classification"); `_completion`'s zero-exit
+  checks stay for any that does not.
 - **Instruction files, read 2026-12-11, not run.** `claude --help` (2.1.330)
   lists `--safe-mode`: it starts "with all customizations (CLAUDE.md, skills,
   installed plugins, hooks, MCP servers, custom commands and agents, …)
@@ -206,7 +215,8 @@ for the `judge` persona's subscription route, and nothing else:
   timeout or its output cap, as Ergane classifies it where the transport
   refuses, never from a tool's message text), the gateway judge scores the
   node with that model, in a scoring job of its own. An isolation refusal (a
-  tool attempt, a second message or turn, a permission denial) never falls
+  tool attempt, a second message or turn, a permission denial, read from the
+  CLI's documented result fields even when it exits nonzero) never falls
   back: it stays UNAVAILABLE, a security signal, and is reported as a refused
   fallback. Neither does a re-ask that ends UNAVAILABLE, so an answer the
   scorer already gave is never discarded. The fallback is never silent: the
@@ -290,7 +300,7 @@ their estimates.
 | --- | --- | --- |
 | US1 the Claude Code transport | 32 to 42 KB | 191 US1 less its workflow, parser and journal work; the transport reuses Codex's process code |
 | US2 any target | 7 to 11 KB | five deleted lines, one test branch, one test module, two doc lines |
-| US3 the loud fallback | 36 to 46 KB | one rule clause, the outage classification at seven refusal sites and the activity, two verdict fields, one workflow branch, one test module, two doc paragraphs |
+| US3 the loud fallback | 38 to 48 KB | one rule clause, the outage classification at seven refusal sites, Claude Code's failed-process read and the activity, two verdict fields, one workflow branch, one test module, two doc paragraphs |
 
 US1's parts: `claude_judge.py` 6 to 9 KB; its test module 14 to 20 KB (the
 review's estimate is 19 to 20); the registry, `run_judge`, workflow, activity
@@ -305,14 +315,16 @@ imports US1's stub.
 The fallback (answer 3) is its own story, US3, not part of US1. Its parts:
 the workflow branch, the refused branch, the note helper and the per-persona
 check about 6 to 7 KB with diff context; the outage classification in
-`judge_transport.py`, `codex_judge.py`, `claude_judge.py` and the activity
-about 5 to 6 KB; the rule clause, the two verdict fields and their four store
-lines about 3 KB; docs about 3 KB; one replaced test case; its test module 18
-to 22 KB; evidence at most 4 KB. Review 2 put the story, before the
-classification and the refused branch, at about 25 to 33 KB; this adds them.
-That is about 36 to 46 KB plain, under the preferred
-65,536; at 285's worst overrun (74%) about 80 KB, over it and under the 98,304
-refusal, like US1's top. In US1 it would push US1 past the refusal at that
+`judge_transport.py`, `codex_judge.py`, `claude_judge.py` and the activity,
+Claude Code's failed-process read and `_invoke_cli`'s opt-in included, about
+6 to 7 KB; the rule clause, the two verdict fields and their four store
+lines about 3 KB; docs about 3 KB; one replaced test case; its test module 19
+to 23 KB, its exit-1 cases included; evidence at most 4 KB. Review 2 put the
+story, before the classification and the refused branch, at about 25 to 33
+KB; this adds them, and review 3's failed-process read adds about 2 KB. That
+is about 38 to 48 KB plain, under the preferred 65,536; at 285's worst
+overrun (74%) about 84 KB, over it and under the 98,304 refusal, like US1's
+top. In US1 it would push US1 past the refusal at that
 overrun. US3 needs none of US2's behaviour, but it waits on US2's merge: both
 write `factory/workgraph/workflow.py`, `docs/subscription-judge.md` and the
 one paragraph of `docs/architecture.md` §6.2, so whichever landed second would
@@ -367,8 +379,9 @@ the same list, because the judge sees those and not this plan):
 
 `_completion(stdout)` reads one JSON object and refuses, through
 `_unavailable` with Ergane's own reason, each of these, checked in this order
-(US3 classifies them by it, so the isolation checks come before the
-failed-turn check): output that is not one JSON object; `type` not `result`;
+(US3 classifies them by it, a failed process's printed result included, so
+the isolation checks come before the failed-turn check): output that is not
+one JSON object; `type` not `result`;
 `num_turns` not exactly the int 1; `permission_denials` not exactly `[]`;
 `subtype` not `success` or `is_error` not exactly `False`; `result` not a
 string; `session_id` not a nonempty string. An empty `result` is not refused:
@@ -618,7 +631,8 @@ US1's rule loses its fallback clause, and nothing else changes:
 `"subscription_outage": judge.subscription_outage` in both directions, as it
 writes `gates_shown`, and `_judge_from_dict` reads
 `data.get("fallback_reason")` and `bool(data.get("subscription_outage",
-False))`, so a row written before US3 reads `None` and `False`. They ride in
+False))`, so a row written before US3 reads `None` and `False` (S8's fourth
+case). They ride in
 the `judge_verdict` JSON column, which is the judge's own record. The row's
 `persona`, `model_alias` and `route` columns stay the builder's (trap 19). No
 schema, column or other key changes.
@@ -640,14 +654,17 @@ decide (trap 23).
   cannot start.
 - `claude_judge.py` passes `outage=True` at exactly two: the missing token,
   and the failed-turn check (`subtype` not `success` or `is_error` not
-  `False`) unless `subtype` is `error_max_turns`. An exhausted or
-  rate-limited window and a refused token show as a nonzero exit or as one of
-  those failed turns. Ergane reads no message text, so it does not tell them
-  apart, and it does not try.
+  `False`) unless `subtype` is `error_max_turns`. The second fires only on a
+  zero exit, which 2.1.330 never gives a failed result; real output is classed
+  by the failed-process table below. An exhausted or rate-limited window and
+  a refused token show as a nonzero exit or as one of those failed turns.
+  Ergane reads no message text, so it does not tell them apart, and it does
+  not try.
 - Every other refusal keeps `outage` false: the isolation refusals (Codex: a
   tool or non-scoring item, an item outside the scoring turn, a model that is
   not tool-isolated, anything but one message; Claude Code: `num_turns` not
-  1, `error_max_turns`, a permission denial), output that is not the CLI's
+  1, `error_max_turns`, a permission denial, from a zero exit or a failed
+  process's result), output from a zero exit that is not the CLI's
   documented shape, an unreadable model catalog and an unsupported effort.
   Claude Code's checks run in US1's order, so an isolation signal in a result
   wins over its failed-turn flag.
@@ -660,12 +677,40 @@ decide (trap 23).
   `subscription_outage=SUBSCRIPTION_OUTAGE in outage.details`. The workflow
   imports the constant beside `JUDGE_UNAVAILABLE`.
 
-A process that exits nonzero is classed by its exit status alone:
-`_invoke_cli` returns nothing a failed process printed (FR-008), so an
-isolation signal a CLI printed before failing is never seen, and the set names
-a nonzero exit as an outage. With `--tools ""`, an empty strict MCP config
-and Codex's disabled features, the model is offered no tool; the result
-checks are the second line.
+A Codex process that exits nonzero is classed by its exit status alone, as
+specified: `_invoke_cli` raises before it returns stdout
+(`factory/verify/codex_judge.py:108` — `_invoke_cli`), Codex does not opt in
+below, and nothing a failed Codex process printed is read.
+
+A Claude Code process that exits nonzero is classed by its printed result,
+because Claude Code exits 1 whenever the result's `is_error` is true, and
+every isolation shape above has it true (measured facts, the exit rule). So
+`_invoke_cli` gains one keyword-only opt-in, `failed_stdout: list[bytes] |
+None = None`. When it is a list, the nonzero-exit branch appends the stdout it
+read and then raises the same `outage=True` error as today. Nothing else in
+`_invoke_cli` changes, and `tests/test_codex_judge.py:208`, which calls it
+with the existing keywords, is unaffected. `claude_judge.complete` passes an
+empty list and catches `JudgeUnavailableError` around the call. If the list
+is still empty (the timeout, the output cap, a start failure), it re-raises.
+Otherwise it reads the captured stdout once, by documented fields only, never
+its text, with US1's checks in US1's order:
+
+| A failed Claude Code process printed | Class | `complete` raises |
+| --- | --- | --- |
+| one JSON object of `type` `result` whose `num_turns` is not exactly the int 1 | isolation | `_completion`'s `num_turns` refusal, `outage` false |
+| such a result with `num_turns` 1 and `permission_denials` not exactly `[]` | isolation | `_completion`'s denial refusal, `outage` false |
+| such a result with `num_turns` 1, no denial and subtype `error_max_turns` | isolation | `_completion`'s failed-turn refusal, `outage` false |
+| such a result with `num_turns` 1, no denial and any other subtype, whatever its `is_error` (`success` with `is_error` true, `error_during_execution`, `error_max_budget_usd`) | outage | the exit-status error, re-raised, `outage` true |
+| anything else: nothing, output that is not JSON, more than one object, or an object whose `type` is not `result` | outage | the exit-status error, re-raised, `outage` true |
+
+An isolation row never falls back: the verdict is UNAVAILABLE with
+`subscription_outage` false, and the refused note and WARNING follow ("The
+workflow"). An outage row falls back when one is declared. A failed process
+never yields a `Completion`, whatever it printed. What is captured goes into
+no message, delivery, record or log: each raised error carries only Ergane's
+own reason (US1-S6). With `--tools ""`, an empty strict MCP config and
+Codex's disabled features, the model is offered no tool; the result checks
+are the second line.
 
 ### The workflow
 
@@ -784,13 +829,14 @@ its attempt because `attempt_note` persists until another note is written.
   change. Preflight does not check a subscription judge's fallback alias, so a
   wrong one fails closed at the first fallback.
 - `docs/subscription-judge.md`: "An outage is recorded as UNAVAILABLE and
-  fails verification for this route." gains "unless the entry declares a
-  gateway fallback (below)".
+  fails verification for this route." gains "unless it is the first scoring
+  call's and the entry declares a gateway fallback (below)".
 - `docs/architecture.md` §6.2: one sentence after "cannot yield a PASS" saying
   a declared gateway fallback model scores in its place after an outage,
   loudly. "The new command and verdict choices are gated by a Temporal patch
-  marker." becomes 191's: the fallback's commands are not behind one, because
-  no history before 288 can hold a subscription judge with a fallback.
+  marker." keeps the sentence for 191's commands and adds: the fallback's
+  commands are not behind one, because no history before 288 can hold a
+  subscription judge with a fallback.
 
 ### The test module
 
@@ -835,23 +881,38 @@ fallback declared, and asserts no judge key request with route `gateway`. S8
 records `make_result` from `tests/test_verify_store.py`, with a
 `fallback_reason` on its judge, with an UNAVAILABLE judge whose
 `subscription_outage` is true, and with neither, into a store under
-`tmp_path`, reads each back, and reads the raw `judge_verdict` text.
+`tmp_path`, reads each back, and reads the raw `judge_verdict` text. Its
+fourth case pops both keys from one stored judge JSON, writes it back, and
+reads `fallback_reason is None` and `subscription_outage is False`, as
+`test_a_row_written_before_this_spec_still_reads_back`
+(`tests/test_116_the_record_says_what_the_judge_saw.py:295` —
+`test_a_row_written_before_this_spec_still_reads_back`) does for
+`gates_shown`.
 
 S10 uses `fake_codex` with a call counter in `extra_script`: the first scoring
 call prints a failing verdict whose finding carries `CONTRADICTION`
 (`tests/test_116_gate_is_ground_truth.py:196`), naming the gate the scripted
 attempt recorded PASS, so the job re-asks; the second exits 1. S11's epic
 test uses a Codex stub whose scoring turn holds a `command_execution` item, and
-a Claude Code stub whose success result has one synthetic
-`permission_denials` entry, each with `fallback: synthetic-gateway-judge`, and
-asserts the refused note's prefix, the WARNING and no gateway key request.
+a Claude Code stub that prints an `error_max_turns` result with `is_error`
+true, `num_turns` 1 and one synthetic `permission_denials` entry and then
+exits 1 (`fake_claude(..., exit_code=1)`), the real CLI's shape, each with
+`fallback: synthetic-gateway-judge`, and asserts the refused note's prefix
+(the Claude Code note names Ergane's denial reason), the WARNING and no
+gateway key request.
 The classification test calls each transport's `complete` directly and
-asserts `exc.outage` on the raised `JudgeUnavailableError`: true for Claude
-Code with no token, a missing executable, an exit of 1, a stub that sleeps
-past a 1-second timeout, output over the bound, a Codex `turn.failed` event and
-a Claude Code `is_error` result with one turn and no denial; false for a Codex tool item, a model that is
-not tool-isolated, a Claude Code permission denial, `num_turns` 2,
-`error_max_turns` and output that is not JSON.
+asserts `exc.outage` on the raised `JudgeUnavailableError`. Zero-exit cases:
+true for Claude Code with no token, a missing executable, an exit of 1, a
+stub that sleeps past a 1-second timeout, output over the bound, a Codex
+`turn.failed` event and a Claude Code `is_error` result with one turn and no
+denial; false for a Codex tool item, a model that is not tool-isolated, a
+Claude Code permission denial with one turn, `num_turns` 2, `error_max_turns`
+with `num_turns` 1 and no denial, and output that is not JSON. Exit-1 cases,
+Claude Code only, the stub printing its document and then exiting 1: false
+for `num_turns` 2, for one permission denial with `num_turns` 1, and for
+`error_max_turns` with `is_error` true, `num_turns` 1 and no denial; true for
+a `success` result with `is_error` true, `num_turns` 1 and no denial, and for
+output that is not JSON.
 
 ### Writes
 
@@ -860,8 +921,8 @@ not tool-isolated, a Claude Code permission denial, `num_turns` 2,
 - `factory/verify/models.py`
 - `factory/verify/store.py`
 - `factory/verify/judge_transport.py` (the `outage` keyword)
-- `factory/verify/codex_judge.py` (`_unavailable`'s keyword and five call sites, trap 23)
-- `factory/verify/claude_judge.py` (two call sites)
+- `factory/verify/codex_judge.py` (`_unavailable`'s keyword, five call sites and `_invoke_cli`'s `failed_stdout` keyword, trap 23)
+- `factory/verify/claude_judge.py` (two call sites and the failed-process read)
 - `factory/activities/verify_activities.py` (the detail and its constant)
 - `docs/subscription-judge.md`
 - `docs/architecture.md`
@@ -1095,9 +1156,13 @@ the switch decided at release.
     `outage: bool = False` to `JudgeUnavailableError` and to `_unavailable`,
     and pass `outage=True` at the seven sites "The outage classification"
     names and nowhere else. No code reads a `JudgeUnavailableError`'s message,
-    a CLI's output text or stderr to decide. Do not rename `_invoke_cli` or
-    change its signature, and change no reason string, delivery or event check
-    in `codex_judge.py`. Keep Claude Code's checks in US1's order. A test
+    a CLI's output text or stderr to decide; a failed Claude Code process's
+    stdout is read only for its documented result fields, by the table in
+    "The outage classification". Do not rename `_invoke_cli` or change its
+    signature, except for the one keyword-only `failed_stdout: list[bytes] |
+    None = None` that only `claude_judge` passes, and change no reason string,
+    delivery or event check in `codex_judge.py`. Keep Claude Code's checks in
+    US1's order. A test
     asserts `exc.outage` and Ergane's own reason prefixes, never a CLI's
     wording (trap 5).
 
@@ -1267,7 +1332,7 @@ stories:
       other_spec: 288-a-subscription-judge-can-run-claude-code-on-any-target
       other_story: US3
       disposition: merge_order
-      reason: US3 passes outage=True at two of the refusal sites US1 wrote, after US1 is merged.
+      reason: US3 passes outage=True at two of the refusal sites US1 wrote and classes a failed process's printed result, after US1 is merged.
     - path: factory/activities/verify_activities.py
       other_spec: 288-a-subscription-judge-can-run-claude-code-on-any-target
       other_story: US3
@@ -1332,7 +1397,7 @@ stories:
     - path: tests/test_288_us3_a_subscription_judge_falls_back_loudly.py
       status: new
       disposition: add
-      assertion: A Codex or Claude Code subscription judge declaring a fallback alias loads and the epic freezes the alias as its second model, while write_scope docs is still refused; with the subscription judge's first scoring call an outage (Claude Code with no token, Codex whose stub exits 1) and gateway scoring scripted to pass, the node passes, a second judge key request names route gateway, models exactly the fallback alias, backend litellm-chat-completions, transition reason judge fallback scoring job and an invocation id ending :fallback, the second judge request names backend litellm-chat-completions, route gateway, the alias and a nonempty key, the recorded judge verdict names the alias as model_alias with a fallback_reason beginning with the subscription backend, its model and the word unavailable, judge_unavailable is false, the journal holds one unavailable subscription evaluation, the node's attempt_note opens with the judge fallback prefix for attempt 1 and names the alias and the reason, a WARNING carries that note, and the history replays; a fallback that fails a scenario or is itself unavailable does not pass and still carries fallback_reason; with no fallback there is one judge request, no gateway key, a killed node with judge_unavailable, no attempt_note and no warning; an epic stop requests no gateway key; a first call that contradicts a recorded PASS gate and a re-ask that exits 1 request no gateway key and kill the node with judge_unavailable, no fallback_reason and no attempt_note; an isolation refusal (a Codex tool item, a Claude Code permission denial) requests no gateway key, kills the node with judge_unavailable, leaves subscription_outage false and no fallback_reason, and appends an attempt_note opening with the judge fallback refused prefix for attempt 1 and the refusal's reason and a WARNING carrying it; each transport's JudgeUnavailableError has outage true exactly for the outage set (the usage window exhausted or rate-limited, an authentication failure or a revoked or missing token, the CLI missing, crashing or exiting nonzero, its timeout, its output cap; in Ergane's terms a missing token, a CLI that cannot start, a nonzero exit, the timeout, the 2 MiB bound and a failed turn the CLI reports) and false for an isolation refusal, error_max_turns and output that is not the CLI's documented shape, decided from Ergane's own classification and never from a tool's message text; a verdict with a fallback_reason, an UNAVAILABLE verdict with subscription_outage true, and one with neither round-trip through the evidence store, whose JSON holds both keys in all three.
+      assertion: A Codex or Claude Code subscription judge declaring a fallback alias loads and the epic freezes the alias as its second model, while write_scope docs is still refused; with the subscription judge's first scoring call an outage (Claude Code with no token, Codex whose stub exits 1) and gateway scoring scripted to pass, the node passes, a second judge key request names route gateway, models exactly the fallback alias, backend litellm-chat-completions, transition reason judge fallback scoring job and an invocation id ending :fallback, the second judge request names backend litellm-chat-completions, route gateway, the alias and a nonempty key, the recorded judge verdict names the alias as model_alias with a fallback_reason beginning with the subscription backend, its model and the word unavailable, judge_unavailable is false, the journal holds one unavailable subscription evaluation, the node's attempt_note opens with the judge fallback prefix for attempt 1 and names the alias and the reason, a WARNING carries that note, and the history replays; a fallback that fails a scenario or is itself unavailable does not pass and still carries fallback_reason; with no fallback there is one judge request, no gateway key, a killed node with judge_unavailable, no attempt_note and no warning; an epic stop requests no gateway key; a first call that contradicts a recorded PASS gate and a re-ask that exits 1 request no gateway key and kill the node with judge_unavailable, no fallback_reason and no attempt_note; an isolation refusal (a Codex tool item, a Claude Code error_max_turns result with is_error true, one turn and a permission denial printed before exit 1) requests no gateway key, kills the node with judge_unavailable, leaves subscription_outage false and no fallback_reason, and appends an attempt_note opening with the judge fallback refused prefix for attempt 1 and the refusal's reason and a WARNING carrying it; each transport's JudgeUnavailableError has outage true exactly for the outage set (the usage window exhausted or rate-limited, an authentication failure or a revoked or missing token, the CLI missing, crashing or exiting nonzero, its timeout, its output cap; in Ergane's terms a missing token, a CLI that cannot start, a nonzero exit, the timeout, the 2 MiB bound and a failed turn the CLI reports, Claude Code's exit 1 after a success result with is_error true or after non-JSON output included) and false for an isolation refusal, error_max_turns and output from a zero exit that is not the CLI's documented shape, Claude Code's exit 1 after num_turns 2, a permission denial or error_max_turns with one turn included, decided from Ergane's own classification and documented result fields and never from a tool's message text; a verdict with a fallback_reason, an UNAVAILABLE verdict with subscription_outage true, and one with neither round-trip through the evidence store, whose JSON holds both keys in all three, and a stored judge JSON with both keys removed reads back fallback_reason None and subscription_outage false.
       decision: spec.md FR-016 to FR-018; Bryan 2026-12-11, Loudly fall back, with the Operator's reading of answer 3 (2026-12-11); D-099 in the spec's pull request
     - path: tests/test_codex_judge.py
       status: existing
@@ -1367,7 +1432,7 @@ stories:
     - path: tests/test_verify_activities.py
       status: existing
       disposition: preserve
-      assertion: Every run_judge activity test passes unedited; an outage still raises ApplicationError of type JUDGE_UNAVAILABLE, now with the subscription-outage detail only when the transport classed it so.
+      assertion: Every run_judge activity test passes unedited; an outage still raises ApplicationError of type JUDGE_UNAVAILABLE.
       decision: spec.md FR-017
     - path: tests/test_judge.py
       status: existing
@@ -1376,7 +1441,7 @@ stories:
       decision: spec.md FR-017
     preserved_behavior:
     - US1's and US2's test modules pass unedited; the development command runs both.
-    - A gateway-judged epic, and a subscription judge with no fallback, behave exactly as before, call for call; every Codex refusal keeps its reason string, delivery and event check.
+    - A gateway-judged epic, and a subscription judge with no fallback, behave exactly as before, call for call; every Codex refusal keeps its reason string, delivery and event check, and _invoke_cli called without failed_stdout behaves exactly as before.
     - require_judge_pass still holds for every subscription-judged epic, so no judge's outage yields a PASS, and judge_unavailable keeps its meaning.
     - The verification row's persona, model_alias and route still name the builder, and the evidence store's schema is unchanged.
     checks:
