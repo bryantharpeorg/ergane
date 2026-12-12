@@ -33,6 +33,27 @@ the run and asserts on the **difference**. Renaming whatever collided is not a f
 next thing to occupy that namespace will collide again. A test that cannot pass on a
 host doing unrelated work is not measuring the code.
 
+A test or check never spells out a third-party tool's message. The wording of a message
+from a tool Ergane does not own, git first of all, belongs to that tool, and it changes
+between releases and locales. A test that asserts on that wording, or a check that
+matches against it, passes only while the host carries the release it was written
+against. It keys instead on **what the tool guarantees**: its exit status; a documented
+machine-readable mode (`--porcelain`, `-z`, a documented error code); or, where the
+point is that the tool's message reaches Ergane's evidence, the message itself, asked of
+the tool at test time under the same argv and environment and asserted to arrive
+verbatim. What Ergane writes itself — its markers, its refusals, the paths it names — is
+Ergane's to assert on.
+
+One test has failed this way twice. 084's
+`test_an_unreadable_snapshot_is_evidence_not_a_clean_worktree` asserted the gitdir that
+git echoes for a dangling gitfile. Git 2.43 printed the path, the merge-queue runner's
+git printed `(null)`, and the queue refused #282 on 2026-08-22. The fix kept
+`fatal: not a git repository`, the part both releases printed, and that was still git's
+wording. Git 2.56.0 reworded the refusal, and on 2026-10-28 the test failed on a runner
+that had rolled to it, while the gate behaved correctly. Narrowing an assertion to the
+part of a message that has not changed yet is not a fix. #894 asks the host's git for
+its refusal and asserts that it arrives verbatim.
+
 ### III. Ask Before Adding Dependencies
 
 No new dependency — package, service, or tool — is added without explicit operator
@@ -324,7 +345,10 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.21.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-11-01 (2.21.0 —
+**Version**: 2.22.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-11 (2.22.0 —
+D-098: Principle II narrowed; a test or check never spells out a third-party tool's
+message. It keys on the tool's exit status, a documented machine-readable mode, or the
+tool's own message asked for at test time and asserted to arrive verbatim. 2.21.0 —
 D-082: Environment Constraints name the targets that can host the native merge
 queue: organization-owned public, internal, or private under GitHub Enterprise
 Cloud. Every existing eligibility cell and Principle XI's targets are unchanged. 2.20.0 —

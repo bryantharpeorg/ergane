@@ -63,7 +63,7 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
 
     # D-061 is the explicit bounded successor; D-057's private PaperPelican
     # no-landing controls below remain unchanged.
-    assert "**Version**: 2.21.0 |" in constitution
+    assert "**Version**: 2.22.0 |" in constitution
     assert "### XI. Runner and route are separate; account execution is explicitly scoped" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution
@@ -160,7 +160,7 @@ def test_d078_appends_to_the_assignment_base_and_declares_independent_limits() -
         assert "Landing is not activation" in document
     original_constitution = subprocess.check_output(["git", "show", f"{base}:.specify/memory/constitution.md"], cwd=DECISIONS.parents[1]).decode()
     old = re.search(r"\*\*Version\*\*: (\d+)\.(\d+)\.0", original_constitution)
-    # D-078's bump is now a history note: D-082 (2.21.0) is the current version.
+    # D-078's bump is now a history note: D-098 (2.22.0) is the current version.
     assert f"{old[1]}.{int(old[2]) + 1}.0 — D-078:" in constitution
     # Historical amendment text is retained verbatim after the new version note.
     assert original_constitution.split("(2.17.0 —\n", 1)[1] in CONSTITUTION.read_text()
@@ -185,7 +185,7 @@ def test_d080_extends_the_subscription_route_to_plate_solver_and_nothing_else() 
         assert required in constitution
     # D-077's own text stays as it was: plate-solver is an extension, not a rewrite.
     assert "for the exact organization-owned private `bryantharpeorg/ergane`" in constitution
-    # D-080's bump is now a history note: D-082 (2.21.0) is the current version.
+    # D-080's bump is now a history note: D-098 (2.22.0) is the current version.
     assert "2.19.0 — D-080:" in constitution
 
 
@@ -209,7 +209,7 @@ def test_d081_moves_the_early_measurement_to_the_factory_and_gives_builders_no_c
         assert required in constitution
     # The implementer no longer runs the check itself.
     assert "The implementer runs the factory's exact output-size" not in constitution
-    # D-081's bump is now a history note: D-082 (2.21.0) is the current version.
+    # D-081's bump is now a history note: D-098 (2.22.0) is the current version.
     assert "2.20.0 — D-081:" in constitution
 
 
@@ -230,7 +230,38 @@ def test_d082_admits_internal_repositories_and_widens_nothing_else() -> None:
     # The stale public-only constraint is gone; Principle XI's own text is not touched.
     assert "target repos are public" not in constitution
     assert "`bryantharpeorg/ergane` still requires observed private visibility. No other target, public or private" in constitution
-    assert "**Version**: 2.21.0 |" in constitution
+    # D-082's bump is now a history note: D-098 (2.22.0) is the current version.
+    assert "2.21.0 — D-082:" in constitution
+
+
+def test_d098_a_test_never_spells_out_a_third_party_tools_message() -> None:
+    decisions = DECISIONS.read_text(encoding="utf-8")
+    constitution = " ".join(CONSTITUTION.read_text(encoding="utf-8").split())
+    successor = " ".join(decisions.split("## D-098 ·", 1)[1].split())
+    assert decisions.index("## D-097 ·") < decisions.index("## D-098 ·")
+    for required in ("**Source**: Bryan, 2026-12-11", "Principle II", "2.22.0", "git first of all",
+                     "exit status", "`--porcelain`", "`-z`", "a documented error code",
+                     "asked of the tool at test time", "verbatim", "#282", "`d25ad8a7`",
+                     "`fatal: not a git repository: (null)`", "Git 2.56.0", "#894", "`6192e242`",
+                     "ci/a-test-that-spells-out-gits-own-wording-breaks-on-the-next-git-release",
+                     "supersedes nothing"):
+        assert required in successor
+    # The rule is Principle II's, beside D-054's ambient-state rule and after it.
+    principle_ii = constitution.split("### II. Test-First", 1)[1].split("### III.", 1)[0]
+    for required in ("A test or check never spells out a third-party tool's message.",
+                     "git first of all", "releases and locales", "**what the tool guarantees**",
+                     "its exit status", "`--porcelain`", "`-z`", "a documented error code",
+                     "asked of the tool at test time", "under the same argv and environment",
+                     "asserted to arrive verbatim", "#282", "#894",
+                     "part of a message that has not changed yet is not a fix"):
+        assert required in principle_ii
+    assert principle_ii.index("never on ambient host state") < principle_ii.index(
+        "third-party tool's message")
+    # D-054's paragraph is not rewritten by the amendment that follows it.
+    assert ("A test that cannot pass on a host doing unrelated work is not measuring the code."
+            in principle_ii)
+    assert "**Version**: 2.22.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-11 (2.22.0 — D-098:" \
+        in constitution
 
 
 APPROVED = AccountExecutionDeclaration(
