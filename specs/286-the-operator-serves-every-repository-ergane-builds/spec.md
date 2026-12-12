@@ -45,7 +45,9 @@ is never closed.
 4. **The wake records each operator repository's events** (US4), and a queued
    action becomes due only on its own repository's events.
 5. **Turns run in their event's repository** (US5). Another repository's turns
-   observe and ask.
+   observe and ask; its escalations and near-expiry questions start deadline
+   turns as Ergane's do, and an escalation or question stays a candidate for
+   a turn for as long as it still waits.
 6. **`ergane operator install` wires a repository** (US6).
 7. **`ergane operator uninstall` unwires it, and `status` reports it** (US7).
 8. **`ergane uninstall` removes the operator hooks install wrote** (US8).
@@ -86,6 +88,16 @@ option (a), the draft's default.
 On 2026-12-11 he settled eight points of the reviewed draft. The plan lists
 them at the end of "Bryan's answers", and each is applied where it names.
 
+On 2026-12-12 he answered the two questions that draft left open, in his
+words: "1. A" and "2. B. Go ahead and draft the follow up spec as soon as you
+can". The first puts another repository's escalations and near-expiry
+questions in the deadline pass under the deadline lane's rules, superseding
+the 2026-12-11 point that put them on the ordinary lane. The second lands
+this spec with that rule and with an escalation or question staying a
+candidate while it still waits, moves each repository's own checked actions
+and turn limits to a follow-up spec, 289, and holds plate-solver's move onto
+rows until 289 lands. The plan records both after the 2026-12-11 points.
+
 **The draft's design under those picks.** What follows is this draft's
 design, not Bryan's words.
 - Under decision 2: each repository's bounds are its own
@@ -112,13 +124,16 @@ design, not Bryan's words.
 **What stays with the Operator, on Bryan's word, after landing.**
 - Moving plate-solver from its seat and packet to rows, its packet frozen and
   never written, and then retiring the installed `ergane-operator-handoff`
-  skill, which is kept only for plate-solver. Every step is an
+  skill, which is kept only for plate-solver. On Bryan's word of 2026-12-12
+  this waits until spec 289 lands: after this spec lands, plate-solver keeps
+  its packet seat and the skill, and is not installed. Every step is an
   Operator step on Bryan's word, in the plan's order. No story reads, writes or
   acts on plate-solver's repository, its floor or
   `~/ergane-ops/plate-solver`.
 - Writing each repository's bounds. Bryan owns each one and changes it only
   through his own pull request in that repository: Ergane's, converted to
-  placeholders, and plate-solver's first, in its own public repository.
+  placeholders, and, after spec 289 lands, plate-solver's first, in its own
+  public repository.
 - Redeploying the worker after US9 lands. The diff check runs in the deployed
   worker, so the bounds gate binds only from that deploy on.
 - Pointing `deployments/current` after US12 lands. A deploy runs the code of
@@ -132,11 +147,13 @@ design, not Bryan's words.
   through the link. The probe's sweep runs that checkout's code, and only code
   carrying US12 spares the linked build after a manual rollback.
 - Running `ergane operator install`, through
-  `deployments/current/tree/.venv/bin/ergane`, for the Ergane checkout and for
-  plate-solver, once a deploy of a build that carries every story of this
-  spec has pointed the link at it, and after removing the six hand-written entries 285's Operator step
-  puts in the Ergane checkout's `.claude/settings.local.json`.
-- Enabling any turn lane. Under decision 8 the lanes stay one host-wide set.
+  `deployments/current/tree/.venv/bin/ergane`: for the Ergane checkout, once a
+  deploy of a build that carries every story of this spec has pointed the
+  link at it, and after removing the six hand-written entries 285's Operator
+  step puts in the Ergane checkout's `.claude/settings.local.json`; for
+  plate-solver, only after spec 289 lands.
+- Enabling any turn lane. Under decision 8 the lanes stay one host-wide set in
+  this spec.
 
 No story edits a settings file, a hook, a bounds file, `CLAUDE.md`, an
 installed skill or `operator.db` on this host, and no story installs or
@@ -295,7 +312,7 @@ databases.
 **Acceptance Scenarios**:
 
 1. **Given** a wake database at schema 1 with wakes and events, **When** the next wake opens it, **Then** its `schema_version` is 2, every `events` row and column is as before, the `wakes` rows are unchanged, and `events.target` accepts a repository's slug. **And** a database at wake schema 3 raises `SchemaMismatch` and is unchanged.
-2. **Given** `plate-solver` active at P, whose origin is `https://github.com/o/plate-solver.git`, **When** a wake sees an epic whose `target_repo`'s origin is `git@github.com:o/plate-solver`, **Then** its events are recorded with target `plate-solver`. **And** an epic of the operator checkout's origin is `ergane`, an epic of a closed repository or of a repository with no `operator_repos` row is counted as `skipped_other`, an epic whose origin two active repositories' checkouts share is `unknown`, and one whose origin cannot be read is `unknown`. **And** a `deadline`-class event with target `plate-solver` records `would` as `start an ordinary turn`, the lane US5 starts it on, while one with target `ergane` or `unknown` records `start a deadline turn`, as spec 280 left it.
+2. **Given** `plate-solver` active at P, whose origin is `https://github.com/o/plate-solver.git`, **When** a wake sees an epic whose `target_repo`'s origin is `git@github.com:o/plate-solver`, **Then** its events are recorded with target `plate-solver`. **And** an epic of the operator checkout's origin is `ergane`, an epic of a closed repository or of a repository with no `operator_repos` row is counted as `skipped_other`, an epic whose origin two active repositories' checkouts share is `unknown`, and one whose origin cannot be read is `unknown`. **And** a `deadline`-class event with target `plate-solver` records `would` as `start a deadline turn`, the lane US5 starts it on, as one with target `ergane` or `unknown` does under spec 280.
 3. **Given** a database with no `operator_repos` table, **When** a wake runs, **Then** every target, count and event is as spec 280 left it, and the 280 tests pass with only the schema version changed.
 4. **Given** the landing tip moved, **When** it is classified, **Then** its event's target is `ergane`.
 5. **Given** a queued row of a `plate-solver` grant, inserted with SQL because US1 refuses one under decision 9, waiting on `{"epic": "epic-12-x", "status": "COMPLETED"}`, **When** `epic_completed` for `epic-12-x` is recorded with target `ergane`, **Then** neither `turns.due_rows` nor the brief's `pending_due` finds it due. **And** the same event with target `plate-solver` or `unknown` makes it due in both. **And** an `ergane` row is due on an `ergane` or `unknown` event, as today, and a `landing_tip_moved` event never makes another repository's row due.
@@ -307,7 +324,8 @@ As the Operator, I want a turn started for a repository's event to run in that
 repository's checkout and under its settings, and another repository's turns
 to observe and ask without pressing, answering or running anything, so that
 plate-solver's floor gets the bounded turns without Ergane's coded rules acting
-on it.
+on it; and I want no escalation or question of any repository to age out of
+the turns while it still waits.
 
 **Independent Test**: Drive `turns.act_on` and `act.py` with stubbed runners, a
 temporary database holding operator repositories, rows and events, and fixed
@@ -315,12 +333,13 @@ clocks, as the 282 tests do.
 
 **Acceptance Scenarios**:
 
-1. **Given** deadline events targeting `ergane`, `plate-solver` (active), `old-repo` (closed) and `nosuch` (no `operator_repos` row), **When** a wake acts with the `deadline` lane switch on, **Then** a deadline turn starts for the first in `act_on`'s deadline pass, as spec 282 left it, and an ordinary turn for the second in its ordinary pass, which never takes the deadline lane: its `turns` row has `lane = 'ordinary'`, its unit `RuntimeMaxSec=1800` (a turn unit is a `systemd-run` service of `Type=simple`, where the limit holds), its claim a 35-minute lease, and its prompt begins `Lane: ordinary.`; the third is held with `held: repository old-repo is not active`, and the fourth with `held: repository nosuch is not active`. **And** with the `deadline` and `judgment` lane switches on, a `plate-solver` deadline event older than an `ergane` `needs_judgment` event takes the ordinary turn ahead of it, and one newer than it does not: the `ergane` event takes the turn. **And** with the `deadline` lane switch off, neither `plate-solver` deadline event starts a turn. **And** with an ordinary turn running for `ergane`, an ordinary `plate-solver` candidate and a `plate-solver` deadline event each wait, as any second ordinary candidate does under spec 282. **And** with six ordinary turns started in the last hour, a `plate-solver` deadline event is held with `held: cap 6/h`.
+1. **Given** deadline events targeting `ergane`, `plate-solver` (active), `old-repo` (closed) and `nosuch` (no `operator_repos` row), **When** a wake acts with only the `deadline` lane switch on, **Then** `act_on`'s deadline pass starts a deadline turn for each of the first two, the `plate-solver` one exactly as spec 282 starts the `ergane` one: its `turns` row has `lane = 'deadline'`, its unit `RuntimeMaxSec=600` (a turn unit is a `systemd-run` service of `Type=simple`, where the limit holds), its claim a 12-minute lease, and its prompt begins `Lane: deadline.`, and no usage is read; the third is held with `held: repository old-repo is not active`, and the fourth with `held: repository nosuch is not active`. **And** with the `deadline` and `judgment` lane switches on, and an ordinary `ergane` turn running or six ordinary turns started in the last hour, a `plate-solver` deadline event still starts its deadline turn and no usage is read, while a `plate-solver` `node_failed` event is held with `held: an ordinary turn is running` or `held: cap 6/h`, as any ordinary candidate is under spec 282. **And** with the `judgment` lane switch on and `deadline` off, no `plate-solver` deadline event starts a turn.
 2. **Given** an event of any repository, **When** its turn is chosen, **Then** no repository's bounds are read before it starts. **And** an `unknown` escalation goes to an `ergane` turn, as spec 282 left it, whose argv and rendered settings are what an `ergane` turn's are for that event: it runs in E with no `ERGANE_OPERATOR_REPO`, its prompt has no `Repository:` line, and its settings run the brief with `--repo ergane`.
 3. **Given** a turn started for a `plate-solver` event, **When** its unit is started, **Then** its settings allow `Read(/P/**)` and run the brief with `--repo plate-solver --checkout E`, the unit runs in P with `ERGANE_OPERATOR_REPO=plate-solver`, and the prompt has a line `Repository: plate-solver (P).` **And** reaping copies its transcript from P's Claude projects folder, the repository read from the claimed event's target and the checkout from `operator_repos`, even after the repository was closed. **And** a checkout holding a dot, such as `/srv/plate.solver`, is reaped from the folder `-srv-plate-solver`.
-4. **Given** `turn-settings.json`, **When** it is read, **Then** its placeholders are `tree`, `checkout`, `ops`, `repo` and `repo_checkout`, `rows.py repo` and `close-repo` are denied, and rendered for `ergane` with E for both checkouts it allows and denies what the landed template does, spec 282's, which spec 287 left unchanged, plus those two denials. **And** `operator/turn.md` holds the plan's two sentences word for word: the one on another repository's turns, and the one telling a turn to act on nothing when the brief shows the bounds as unavailable. **And** spec 287's checks of a started turn's rendered `turn.md` still hold: its only full commands are its 12 listed ones, each matching one allow rule and no deny rule of the turn's rendered settings, no `act.py` or `rows.py` verb is named in any other form, and rendered with a 128-character tree path it is at most 6000 characters.
+4. **Given** `turn-settings.json`, **When** it is read, **Then** its placeholders are `tree`, `checkout`, `ops`, `repo` and `repo_checkout`, `rows.py repo` and `close-repo` are denied, and rendered for `ergane` with E for both checkouts it allows and denies what the landed template does, spec 282's, which spec 287 left unchanged, plus those two denials. **And** `operator/turn.md` holds the plan's two sentences word for word, as one paragraph between its ordinary-turn paragraph and `You never record a grant.`: the one telling another repository's turn, a deadline turn included, to ask and defer in place of pressing or answering, and the one telling a turn to act on nothing when the brief shows the bounds as unavailable. **And** spec 287's checks of a started turn's rendered `turn.md` still hold: its only full commands are its 12 listed ones, each matching one allow rule and no deny rule of the turn's rendered settings, no `act.py` or `rows.py` verb is named in any other form, and rendered with a 128-character tree path it is at most 6000 characters.
 5. **Given** `act.py` with `ERGANE_OPERATOR_REPO=plate-solver`, **When** `press`, `answer` or `run-row` runs, **Then** it exits 1 with `turns for plate-solver observe and ask`, and runs nothing. **And** `defer` records a deferral for a `plate-solver` escalation even when it offers RETRY, and exits 1 for another repository's. **And** `status`, `pending` and `show` read as before, and its away-log lines carry `(plate-solver)` after the id. **And** with `ERGANE_OPERATOR_REPO` unset, every check is as spec 282 left it, except that `run-row` refuses a queued row whose grant belongs to another repository, which the test inserts with SQL because US1 refuses one under decision 9.
 6. **Given** an `ergane` queued row and landed bounds that grant `run_granted_queued_row` and hold `${NOSUCH}`, a bare `$HOME`, `${HOME}` with `HOME` empty, `${ERGANE_OPS_DIR}` with `HOME` empty and `ERGANE_OPS_DIR` unset, or any of these only in a comment, **When** `run-row` runs, **Then** it exits 1 with `landed bounds unavailable:` and the cause, and runs nothing. **And** with `${ERGANE_OPS_DIR}` set, unset or empty and `HOME` set, it runs the row as spec 282 left it. **And** `act.py`'s and the brief's placeholder rules give the same answer for every text the test lists. **And** `press` and `answer` read no bounds file, as spec 282 left them.
+7. **Given** an escalation of `ergane` and one of `plate-solver`, each recorded by a wake taken more than 3600 seconds before the acting wake's clock and still waiting in the latest stored snapshot, **When** a wake acts with only the `deadline` lane switch on, **Then** each starts a deadline turn. **And** with the `judgment` lane switch on and usage under the ceiling, an `ergane` question recorded that long ago and still waiting starts an ordinary turn. **And** none of the three starts a turn once its subject is gone from the latest stored snapshot, nor once two turns not noted `never started` have run for it. **And** with the `judgment` lane switch on and usage under the ceiling, an `ergane` `node_failed` event, a kind with no waiting table, recorded more than 3600 seconds before starts no turn and is not held, as spec 282 left it.
 
 ### User Story 6 - `ergane operator install` wires a repository (Priority: P1)
 
@@ -346,7 +365,7 @@ home, the registry and git's global configuration.
 3. **Given** a repository E, unregistered or registered as `ergane`, whose `origin/ergane-buildout` holds `operator/rows.py`, **When** `ergane operator install E --by X` runs, **Then** the repository is recorded as `ergane` at E on `ergane-buildout`, and its six commands carry `--checkout E`.
 4. **Given** an installed repository, **When** install runs again with the same values, **Then** no settings file, manifest, row or away-log line changes. **And** run through another executable, only its own current entries are replaced. **And** a settings file's mode is kept.
 5. **Given** any install, **When** it runs, **Then** nothing under `.codex`, `.agents` or `HOME/.claude` changes.
-6. **Given** `docs/cli/operator.md`, `operator/README.md` and `operator/STATELESS-DESIGN.md`, **When** they are read, **Then** they document install, its six entries, its refusals, its manifest, where each repository's bounds live, when a change to the scripts reaches a host, and the Operator steps, with the plan's sentences word for word, and the design note says spec 286 supersedes its Ergane-only scope. **And** the README's `## Turns` says, in the plan's sentence word for word, that the real-turn release check proves a turn's allowed commands get through, not only that its denied ones are blocked.
+6. **Given** `docs/cli/operator.md`, `operator/README.md` and `operator/STATELESS-DESIGN.md`, **When** they are read, **Then** they document install, its six entries, its refusals, its manifest, where each repository's bounds live, when a change to the scripts reaches a host, and the Operator steps, with the plan's sentences word for word, and the design note says spec 286 supersedes its Ergane-only scope. **And** the README's `## Turns` says, in the plan's sentence word for word, that the real-turn release check proves a turn's allowed commands get through, not only that its denied ones are blocked, and, in another of the plan's sentences word for word, that another repository's escalations and near-expiry questions start deadline turns on the same terms that press, answer and run nothing.
 7. **Given** a running `ergane` whose `direct_url.json` marks it an editable install of a build's tree, and `deployments/current` in `resolve_layout().deployments_dir` naming that build, **When** install runs through `<deployments>/current/tree/.venv/bin/ergane`, **Then** it installs and records that path, through the link. **And** an editable `ergane` run through any other path, such as an operator checkout's `.venv/bin/ergane` or the build's own `deployments/<build-id>/tree/.venv/bin/ergane`, or with no link, or with the link naming another build, exits 1 naming `deployments/current/tree/.venv/bin/ergane`, and no settings file, manifest or row changes. **And** a non-editable `ergane`, whose distribution has no `direct_url.json` or one without `dir_info.editable`, installs from any absolute path, while a `direct_url.json` that is not a JSON object, or a running CLI with no `ergane-cli` distribution, exits 1 naming the cause.
 
 ### User Story 7 - `ergane operator uninstall` unwires a repository, and `status` reports it (Priority: P1)
@@ -476,12 +495,12 @@ the fake Temporal deployment directory the deploy tests use, and read
 - **FR-014**: `operator/wake.py` MUST record wake schema 2, whose `events.target` holds a repository's slug or `unknown`, migrating a schema-1 database in place in its transaction and refusing any other version.
 - **FR-015**: The wake MUST record an epic's events under `ergane` when its `target_repo`'s origin is the operator checkout's, else under the one active operator repository whose checkout has that origin, `unknown` when two do; MUST count every other repository's as `skipped_other`; and MUST record the landing tip's move under `ergane`.
 - **FR-016**: A queued row MUST be due only on an event whose target is its grant's repository or `unknown`, in `turns.due_rows` and the brief's `pending_due` alike. The Wake section MUST list and count only its repository's events and `unknown` ones.
-- **FR-017**: A turn MUST start only for an event of `ergane` or of an active operator repository, or for a queued row, which under decision 9 is always `ergane`'s, under the one set of lanes and limits spec 282 set, reading no repository's bounds before it starts. A deadline-class event of an active repository other than `ergane` MUST start its turn on the ordinary lane, as an ordinary candidate in `act_on`'s ordinary pass, competing oldest first with `ergane`'s `needs_judgment` events under that lane's limits and hold, never on the deadline lane, and MUST start no turn while the `deadline` lane switch is off; `ergane`'s deadline events and the deadline pass are unchanged.
+- **FR-017**: A turn MUST start only for an event of `ergane` or of an active operator repository, or for a queued row, which under decision 9 is always `ergane`'s, under the one set of lanes and limits spec 282 set, reading no repository's bounds before it starts. A deadline-class event of an active repository other than `ergane` MUST start its turn as an `ergane` deadline event does: in `act_on`'s deadline pass, on the deadline lane, under no ordinary hold and with no usage read, at most two turns for the event, and none while the `deadline` lane switch is off; `act_on`'s passes and `ordinary_hold` keep spec 282's code, and the deadline pass now also takes those events because the candidates include them. An escalation or question, a kind the wake keeps a waiting table for, MUST stay a candidate for as long as its subject is still waiting in the latest stored snapshot, however long ago a wake first recorded it; every other event MUST stay a candidate only for 3600 seconds after the wake that first recorded it, as spec 282 left it.
 - **FR-018**: A turn MUST run in its repository's checkout, with `ERGANE_OPERATOR_REPO` set when it is not `ergane` and settings rendered for it, an `unknown` event's turn being an `ergane` turn, and its transcript MUST be reaped from that checkout's Claude projects folder, the repository derived from the claim as `start_turn` derives it, and the folder named by replacing every character of the checkout outside `[A-Za-z0-9]` with `-`. The template MUST deny `rows.py repo` and `close-repo`. `start_turn` MUST keep spec 287's own rendering of `operator/turn.md`, and `turn.md` MUST keep spec 287's rules: every command whole and only in its list, and at most 6000 characters rendered with a 128-character tree path.
-- **FR-019**: `act.py` MUST refuse `press`, `answer` and `run-row` for a repository other than `ergane`; for that repository `defer` MUST keep spec 282's reason check, MUST NOT refuse because an escalation offers RETRY or KILL, and the one refusal it adds beyond act.py's refusal of a slug with no active row MUST be of an id whose recorded target it cannot read as that repository: an escalation whose `escalation_pending` event names another target or is missing, or an id the store holds as neither an escalation nor a question, each refused with its cause; `act.py` MUST name that repository in its away-log lines, and otherwise act exactly as spec 282 left it, refusing in `run-row` a queued row of another repository, and refusing in `run-row` landed bounds that FR-008's placeholder rule finds unavailable. `operator/turn.md` MUST tell a turn to act on nothing when its brief shows the bounds as unavailable.
+- **FR-019**: `act.py` MUST refuse `press`, `answer` and `run-row` for a repository other than `ergane`; for that repository `defer` MUST keep spec 282's reason check, MUST NOT refuse because an escalation offers RETRY or KILL, and the one refusal it adds beyond act.py's refusal of a slug with no active row MUST be of an id whose recorded target it cannot read as that repository: an escalation whose `escalation_pending` event names another target or is missing, or an id the store holds as neither an escalation nor a question, each refused with its cause; `act.py` MUST name that repository in its away-log lines, and otherwise act exactly as spec 282 left it, refusing in `run-row` a queued row of another repository, and refusing in `run-row` landed bounds that FR-008's placeholder rule finds unavailable. `operator/turn.md` MUST tell another repository's turn, a deadline turn included, to record an ask and defer its event in place of pressing or answering, and MUST tell a turn to act on nothing when its brief shows the bounds as unavailable.
 - **FR-020**: `ergane operator install` MUST take its slug from the registry, or `ergane` for an unregistered repository whose landing branch holds `operator/rows.py`, accepting a registry slug of `ergane` only for such a repository and refusing an `ergane` root other than the one the install manifest records; record the absolute path of the `ergane` executable it runs from; give the hooks `--checkout` naming the Ergane checkout when the repository is `ergane` or the install manifest records an `ergane` repository, and none otherwise; record the repository through the packaged `rows.py`; write the six hook entries, each running the recorded executable's `operator run` and ending ` || exit 1` so that no failure of the executable reaches Claude Code as exit 2, into the git-ignored `.claude/settings.local.json`, keeping every other key, entry and the file's mode; and record the executable, the Ergane checkout and each entry's digest in a manifest under the state home. It MUST refuse, changing nothing, on every cause US6-S2 names, and MUST NOT require an Ergane checkout.
 - **FR-021**: A second install with the same values MUST change nothing.
-- **FR-022**: `docs/cli/operator.md`, `operator/README.md` and `operator/STATELESS-DESIGN.md` MUST document install, its entries, refusals and manifest, where each repository's bounds live, when a change to the scripts reaches a host, the Operator steps, and the superseded Ergane-only scope; `operator/README.md` MUST also say that the real-turn release check proves the allowed commands get through, not only that the denied ones are blocked.
+- **FR-022**: `docs/cli/operator.md`, `operator/README.md` and `operator/STATELESS-DESIGN.md` MUST document install, its entries, refusals and manifest, where each repository's bounds live, when a change to the scripts reaches a host, the Operator steps, and the superseded Ergane-only scope; `operator/README.md` MUST also say that the real-turn release check proves the allowed commands get through, not only that the denied ones are blocked, and that another repository's escalations and near-expiry questions start deadline turns that press, answer and run nothing.
 - **FR-023**: `ergane operator uninstall` MUST close a repository other than `ergane` through the packaged `rows.py` before any write, remove only unchanged owned entries, keep and name changed ones, drop missing ones from the manifest, and remove a settings file only when install created it and it is empty.
 - **FR-024**: `ergane operator status` MUST report every installed repository, whether its recorded executable is present, and write nothing.
 - **FR-025**: `ergane uninstall` MUST remove the install manifest's unchanged owned entries in an `operator hook teardown` step directly before `skill teardown`, keeping changed entries and `operator.db`, and refusing before any later step on an unreadable manifest or a recorded settings file that is a symlink or holds no JSON object.
@@ -538,7 +557,14 @@ the fake Temporal deployment directory the deploy tests use, and read
   row of another repository (US1-S5), so none can wait on it.
 - **Pressing, answering, or queuing and running a row, for another repository**
   (decision 9). Its turns observe and ask, and `rows.py queue` refuses its
-  grants, until its bounds can be checked in code.
+  grants, until its bounds can be checked in code, which is spec 289's.
+- **Each repository's own checked actions and turn limits: spec 289.** On
+  Bryan's word of 2026-12-12 a follow-up spec, 289, makes `act.py` check each
+  repository's machine-checkable actions against that repository's own
+  `operator/bounds.yaml`, lifting decision 9, and gives each repository its
+  own turn limits inside the shared usage ceiling, replacing decision 8's
+  shared limits; the usage ceiling stays one per account. This spec keeps
+  decisions 8 and 9 as picked.
 - **Moving a row between repositories.** A row filed under the wrong
   repository is closed and recorded again. The three rows the Ergane operator
   keeps about replying to the plate-solver seat stay Ergane's, because they are
@@ -546,7 +572,10 @@ the fake Temporal deployment directory the deploy tests use, and read
 - **Moving plate-solver, and writing any repository's bounds.** Operator steps
   on Bryan's word, in the plan's order: Ergane's bounds converted to
   placeholders and plate-solver's first bounds file, each through Bryan's own
-  pull request in its repository.
+  pull request in its repository. plate-solver's half of the move, from its
+  bounds file to the handoff skill's retirement, waits until spec 289 lands
+  (Bryan, 2026-12-12); this spec still ships everything that installs a second
+  repository.
 - **The user-level "wrong folder, start in <path>" notice.** It is not part of
   this spec; it is a separate follow-up spec.
 - **A check on uninstall's or status's executable.** Only install refuses an
