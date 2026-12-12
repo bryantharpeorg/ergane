@@ -24,6 +24,20 @@ everything that changed. This page covers only what an installation has to do.
 - **Three steps are yours.** Reinstall the CLI from git, deploy a new worker
   version, and refresh the operator skills if you installed them.
 
+> **Codex on a subscription runs one builder at a time per host.** Every epic
+> on the host whose builder is Codex on a ChatGPT subscription shares one
+> Codex owner, whatever repository it builds. A second Codex builder waits
+> until the first returns, so several repositories' epics on Codex run one
+> after another, not side by side, and each waits as long as the builders
+> ahead of it take. Ergane does not yet say so when a builder is waiting: in
+> `ergane build status` the waiting story still reads `PENDING` at attempt 0,
+> with its persona and base already filled in. To keep repositories moving in parallel, give some stories
+> a builder that is not Codex, such as a gateway persona, and keep Codex for
+> the stories that need it. On a repository other than
+> `bryantharpeorg/ergane` or `bryantharpeorg/plate-solver`, a Codex
+> subscription builder also needs a launch allowance; see
+> [Deploy the worker](#deploy-the-worker).
+
 ## Before you start
 
 1. **See what is running.**

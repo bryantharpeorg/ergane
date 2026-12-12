@@ -181,6 +181,7 @@ end-to-end test against a scratch repository, including its prerequisites and ef
 | Understand the project’s terminology | [Glossary](CONTEXT.md) |
 | Author, validate, and inspect specifications | [Spec commands](docs/cli/spec.md) and [the spec corpus](specs/) |
 | Operate the system | [CLI reference](docs/cli/README.md) |
+| Upgrade an installation from 0.7 | [Upgrading from 0.7](docs/upgrading.md) |
 | Inspect outcomes and failures | [Build records](docs/cli/build.md), [findings](docs/cli/findings.md), and [usage](docs/cli/usage.md) |
 | Understand the decisions behind the implementation | [Decision log](docs/decisions.md) |
 | Work on Ergane itself | [Contributor orientation](CLAUDE.md) and [repository standards](.specify/memory/constitution.md) |
