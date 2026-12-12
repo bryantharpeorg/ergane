@@ -548,7 +548,7 @@ reference workflow under time skipping); the WorkGraph interpreter owns running 
 
 D-059 adds an opt-in Codex/subscription completion transport behind `run_judge`,
 not a producing-node adapter. The workflow freezes model, effort and timeout,
-refuses targets not observed private, and records a keyless scoring launch.
+and records a keyless scoring launch.
 The CLI runs tool-free with enforced ChatGPT login in a scratch read-only
 directory. Prompt assembly, scenario parsing and evaluation journaling remain
 shared with the gateway route. D-100 adds the Claude Code/subscription transport
