@@ -15,7 +15,7 @@
       "Read(/{ops}/away-log.md)",
       "Read(/{ops}/operator/**)",
       "Read(/{ops}/turns/**)",
-      "Read(/{checkout}/**)"
+      "Read(/{repo_checkout}/**)"
     ],
     "deny": [
       "Write", "Edit", "NotebookEdit", "Agent", "Skill", "WebFetch", "WebSearch",
@@ -29,7 +29,9 @@
       "Bash(python3 -I {tree}/operator/rows.py queue *)",
       "Bash(python3 -I {tree}/operator/rows.py claim *)",
       "Bash(python3 -I {tree}/operator/rows.py finish *)",
-      "Bash(python3 -I {tree}/operator/rows.py expire *)"
+      "Bash(python3 -I {tree}/operator/rows.py expire *)",
+      "Bash(python3 -I {tree}/operator/rows.py repo *)",
+      "Bash(python3 -I {tree}/operator/rows.py close-repo *)"
     ]
   },
   "enableAllProjectMcpServers": false,
@@ -40,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I {tree}/operator/session-brief.py --checkout {checkout}",
+            "command": "python3 -I {tree}/operator/session-brief.py --repo {repo} --checkout {checkout}",
             "timeout": 45
           }
         ]

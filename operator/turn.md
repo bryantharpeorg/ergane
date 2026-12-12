@@ -47,6 +47,16 @@ backtick, no `$`, no double quote and no line break.
 bounds, record an ask with the `ask` command, then run the `defer` command for
 your event, with the ask id as its reason.
 
+A turn for another repository, a deadline turn included, runs in its
+checkout, records its rows there, and observes and asks: act.py does not
+press, answer or run a queued row for it, so record an ask with the `ask`
+command for what you would have done and run the `defer` command for your
+escalation or question with the ask id as its reason. When the brief shows
+the bounds as unavailable, act on nothing, a deadline turn included: do not
+press, answer or run a queued row; record an ask with the `ask` command for
+what you would have done, run the `defer` command for your event with the ask
+id as its reason, and stop if act.py refuses it.
+
 You never record a grant. Grants come only from Bryan's words in a session
 he is in.
 

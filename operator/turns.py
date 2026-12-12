@@ -246,6 +246,19 @@ class TurnWake:
         finally:
             conn.close()
 
+    def claim_repo(self, claim_id):
+        event = self.conn.execute("SELECT target FROM events WHERE event_id=?", (claim_id,)).fetchone()
+        repo = event[0] if event is not None else row_repo(self.conn, "queue", claim_id)
+        return "ergane" if repo == "unknown" else repo
+
+    def repo_checkout(self, repo):
+        if repo == "ergane":
+            return self.checkout
+        row = self.conn.execute("SELECT checkout FROM operator_repos WHERE slug=?", (repo,)).fetchone()
+        if row is None:
+            raise ValueError(f"operator_repos has no checkout for {repo}")
+        return Path(row[0])
+
     def reap(self):
         for turn in self.conn.execute("SELECT * FROM turns WHERE outcome IN ('starting', 'running')").fetchall():
             status = self.runner(["systemctl", "--user", "is-active", turn["unit"]], timeout=15)
@@ -272,7 +285,10 @@ class TurnWake:
             denials = result.get("permission_denials")
             # Keep the declared UUID as a fallback when no result was produced.
             session_id = result.get("session_id") or turn["session_id"]
-            transcript = self.transcripts / f"{session_id}.jsonl"
+            repo = self.claim_repo(turn["claim_id"])
+            transcripts = self.transcripts if repo == "ergane" else (
+                Path.home() / ".claude/projects" / re.sub(r"[^A-Za-z0-9]", "-", str(self.repo_checkout(repo))))
+            transcript = transcripts / f"{session_id}.jsonl"
             if transcript.is_file():
                 directory.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(transcript, directory / "transcript.jsonl")
@@ -302,20 +318,28 @@ class TurnWake:
         last = self.conn.execute("SELECT snapshot FROM wakes WHERE outcome='ok' AND snapshot IS NOT NULL "
                                  "ORDER BY wake_id DESC LIMIT 1").fetchone()
         snapshot = json.loads(last[0]) if last else {}
+        active = {row[0] for row in self.conn.execute(
+            "SELECT slug FROM operator_repos WHERE state='active'")} if self.has_table("operator_repos") else set()
+        waiting = ",".join("?" for _ in WAITING)
         events = self.conn.execute(
             "SELECT e.*, w.taken_at FROM events e JOIN wakes w ON w.wake_id=e.wake_id "
-            "WHERE e.class IN ('deadline', 'needs_judgment') AND w.taken_at>=? "
-            "ORDER BY w.taken_at, e.rowid", (stamp(self.now - timedelta(seconds=FRESH_S)),)).fetchall()
+            "WHERE e.class IN ('deadline', 'needs_judgment') AND (w.taken_at>=? "
+            f"OR e.kind IN ({waiting})) ORDER BY w.taken_at, e.rowid",
+            (stamp(self.now - timedelta(seconds=FRESH_S)), *WAITING)).fetchall()
         for event in events:
+            table = WAITING.get(event["kind"])
+            if table and event["subject"] not in snapshot.get(table, {}):
+                continue
             claim = self.claim(event["event_id"])
             if claim is not None and (claim["outcome"] is not None or claim["lease_until"] > stamp(self.now)):
                 continue
             if self.attempts(event["event_id"]) >= MAX_TURNS_PER_CLAIM:
                 continue
-            table = WAITING.get(event["kind"])
-            if table and event["subject"] not in snapshot.get(table, {}):
+            target = event["target"]
+            if target not in ("ergane", "unknown") and target not in active:
+                self.hold(event["event_id"], f"held: repository {target} is not active")
                 continue
-            if event["target"] != "ergane" and event["kind"] != "escalation_pending":
+            if target == "unknown" and event["kind"] != "escalation_pending":
                 self.hold(event["event_id"], "held: target unknown")
                 continue
             yield event
@@ -461,11 +485,25 @@ class TurnWake:
             return
         directory = self.ops / "turns" / str(turn_id)
         directory.mkdir(parents=True, exist_ok=True)
-        template = (self.tree / "operator/turn-settings.json").read_text()
-        for name, value in (("tree", self.tree), ("checkout", self.checkout), ("ops", self.ops)):
-            template = template.replace("{" + name + "}", str(value))
+        repo = self.claim_repo(claim_id)
+        checkout = self.repo_checkout(repo)
+        template = json.loads((self.tree / "operator/turn-settings.json").read_text())
+        values = {"tree": self.tree, "checkout": self.checkout, "ops": self.ops,
+                  "repo": repo, "repo_checkout": checkout}
+
+        def render(value):
+            if isinstance(value, str):
+                for name, replacement in values.items():
+                    value = value.replace("{" + name + "}", str(replacement))
+                return value
+            if isinstance(value, list):
+                return [render(item) for item in value]
+            if isinstance(value, dict):
+                return {key: render(item) for key, item in value.items()}
+            return value
+
         settings = directory / "settings.json"
-        settings.write_text(json.dumps(json.loads(template), indent=2) + "\n")
+        settings.write_text(json.dumps(render(template), indent=2) + "\n")
         prompt_file = directory / "turn.md"
         text = (self.tree / "operator/turn.md").read_text()
         for name, value in (("tree", self.tree), ("checkout", self.checkout), ("ops", self.ops)):
@@ -485,10 +523,14 @@ class TurnWake:
             prompt = (f"Lane: {lane}. Claimed as: {by}.\n"
                       f"Event: {event['class']} {event['kind']} {event['subject']} (target {event['target']}), "
                       f"recorded {recorded}.\nDetail: {event['detail']}")[:2000]
+        if repo != "ergane":
+            repository_line = f"\nRepository: {repo} ({checkout})."
+            prompt = prompt[:2000 - len(repository_line)] + repository_line
         argv = ["systemd-run", "--user", "--quiet", "--collect", "--unit", unit,
                 "--property", f"RuntimeMaxSec={DEADLINE_S if lane == 'deadline' else ORDINARY_S}",
-                "--working-directory", str(self.checkout), "--setenv", f"ERGANE_OPS_DIR={self.ops}",
+                "--working-directory", str(checkout), "--setenv", f"ERGANE_OPS_DIR={self.ops}",
                 "--setenv", f"ERGANE_TURN_DIR={directory}",
+                *(["--setenv", f"ERGANE_OPERATOR_REPO={repo}"] if repo != "ergane" else []),
                 "--setenv", "BASH_DEFAULT_TIMEOUT_MS=1800000", "--setenv", "BASH_MAX_TIMEOUT_MS=1800000",
                 "--", "/bin/sh", "-c", 'exec "$0" "$@" >"$ERGANE_TURN_DIR/result.json" 2>"$ERGANE_TURN_DIR/stderr.txt"',
                 str(CLAUDE), "-p", prompt, "--model", MODEL, "--effort", EFFORT,
