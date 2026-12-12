@@ -36,6 +36,7 @@ from collections import Counter, namedtuple
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from string import Template
 from zoneinfo import ZoneInfo
 
 CHECKOUT = Path(".")  # set in main() from --checkout or this file's repository
@@ -51,6 +52,10 @@ TEMPORAL = Path.home() / ".temporalio" / "bin" / "temporal"
 LANDING_BRANCH = "ergane-buildout"
 LANDING_REF = f"origin/{LANDING_BRANCH}"
 BOUNDS = "operator/bounds.yaml"
+REPO = "ergane"
+REPO_CHECKOUT = None  # follows CHECKOUT until main selects a repository
+REPO_BRANCH = LANDING_BRANCH
+BOUND_PLACEHOLDERS = ("HOME", "ERGANE_OPS_DIR")
 CENTRAL = ZoneInfo("America/Chicago")
 HOOK_LIMIT_CHARS = 10000
 INJECT_LIMIT_CHARS = 9500
@@ -59,12 +64,14 @@ CHARS_PER_TOKEN = 3.5
 DEADLINE_S = 35
 DEADLINE = None
 BUILD_PART = None
-BRIEF_NAME = "brief.md"
-ROWS_NAME = "brief-rows.md"
+BRIEF_NAME = "brief.ergane.md"
+ROWS_NAME = "brief-rows.ergane.md"
 BRIEF_DIR_NAME = "ergane-brief"
 BRIEF_FALLBACK_ROOT = Path("/tmp")
 BRIEF_FILE_MAX_AGE_S = 86400
-BRIEF_FILE_PATTERN = re.compile(r"(brief|brief-rows)\.md|\.(brief|brief-rows)\.md\.[0-9]+\.tmp")
+BRIEF_FILE_PATTERN = re.compile(
+    r"(brief|brief-rows)(\.[a-z0-9][a-z0-9_.-]{0,63})?\.md|"
+    r"\.(brief|brief-rows)(\.[a-z0-9][a-z0-9_.-]{0,63})?\.md\.[0-9]+\.tmp")
 PARTS = {
     "head": ("Operators", "Floor", "Wake daemon", "Bounds"),
     "rows": ("Open asks", "Grants", "Queued actions", "Work in progress", "Unreconciled prompts"),
@@ -122,8 +129,8 @@ def clock() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def run(argv: list[str], timeout: float = 20, env_script: bool = False) -> str:
-    """Run one read-only command in the operator checkout and return stdout."""
+def run(argv: list[str], timeout: float = 20, env_script: bool = False, cwd=None) -> str:
+    """Run one read-only command in the named checkout and return stdout."""
     if env_script:
         # ergane-env.sh prints export lines; eval them silently, never echo them.
         argv = ["bash", "-c", 'eval "$(scripts/ergane-env.sh)" >/dev/null 2>&1 && exec "$@"', "_", *argv]
@@ -133,7 +140,7 @@ def run(argv: list[str], timeout: float = 20, env_script: bool = False) -> str:
         raise TimeoutError("the brief's 35-second deadline passed")
     try:
         result = subprocess.run(
-            argv, cwd=CHECKOUT, capture_output=True, text=True, timeout=min(timeout, remaining),
+            argv, cwd=CHECKOUT if cwd is None else cwd, capture_output=True, text=True, timeout=min(timeout, remaining),
             stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired:
@@ -176,25 +183,76 @@ def operators() -> str:
     )
 
 
+def repo_cwd():
+    """Keep home calls compatible with the original run signature."""
+    return {"cwd": repo_checkout()} if repo_checkout() != CHECKOUT else {}
+
+
+def repo_name():
+    return "Ergane" if REPO == "ergane" else REPO
+
+
+def all_command(command, cwd=None):
+    if repo_checkout() != CHECKOUT:
+        return f"cd {shlex.quote(str(CHECKOUT if cwd is None else cwd))} && {command}"
+    return command
+
+
+class BoundsTemplate(Template):
+    flags = 0
+    pattern = r"\$(?:(?P<escaped>(?!))|(?P<named>(?!))|\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)\}|(?P<invalid>))"
+
+
+def filled_bounds(text):
+    """Validate every dollar in source order, including those in comments."""
+    template = BoundsTemplate(text)
+    placeholders = False
+    for match in template.pattern.finditer(text):
+        name = match.group("braced")
+        if name is None:
+            raise ValueError("a $ that begins no placeholder")
+        if name not in BOUND_PLACEHOLDERS:
+            raise ValueError(f"unknown placeholder ${{{name}}}")
+        placeholders = True
+    if not placeholders:
+        return text
+    home = os.environ.get("HOME")
+    if not home:
+        raise ValueError("HOME is not set")
+    return template.substitute(HOME=home, ERGANE_OPS_DIR=os.environ.get("ERGANE_OPS_DIR") or home + "/ergane-ops")
+
+
 def bounds() -> str:
     local = CHECKOUT / BOUNDS
+    ref = f"origin/{REPO_BRANCH}"
     try:
-        text = run(["git", "show", f"{LANDING_REF}:{BOUNDS}"], timeout=10)
-        origin = f"As landed on {LANDING_REF}."
-        if local.exists() and local.read_text() != text:
-            origin += " This checkout's copy differs; the landed one binds."
+        raw = run(["git", "show", f"{ref}:{BOUNDS}"], timeout=10, **repo_cwd())
     except RuntimeError:
-        text = local.read_text()
-        origin = f"Not on {LANDING_REF} yet; showing this checkout's copy."
+        if REPO != "ergane":
+            raise
+        text = filled_bounds(local.read_text())
+        origin = f"Not on {ref} yet; showing this checkout's copy."
+    else:
+        text = filled_bounds(raw)
+        origin = f"As landed on {ref}."
+        if REPO == "ergane" and local.exists():
+            try:
+                differs = filled_bounds(local.read_text()) != text
+            except ValueError:
+                differs = True
+            if differs:
+                origin += " This checkout's copy differs; the landed one binds."
     kept = [line for line in text.splitlines() if not line.startswith("#")]
     return f"{origin} Bryan's file; never edit it. Propose changes as asks.\n" + "\n".join(kept).strip()
 
 
 def floor() -> str:
     lines = []
-    units = run(["systemctl", "--user", "list-units", "ergane-worker@*", "--no-legend", "--plain"], timeout=10)
+    host = " (host-wide)" if REPO != "ergane" else ""
+    units = run(["systemctl", "--user", "list-units", "ergane-worker@*", "--no-legend", "--plain"], timeout=10,
+                **({"env_script": True} if REPO != "ergane" else {}))
     workers = [f"{u.split()[0]} {u.split()[3]}" for u in units.splitlines() if u.strip()]
-    lines.append("- Workers: " + (", ".join(workers) if workers else "NONE RUNNING"))
+    lines.append(f"- Workers{host}: " + (", ".join(workers) if workers else "NONE RUNNING"))
 
     raw = run([str(TEMPORAL), "workflow", "list", "--namespace", "factory",
                "--query", "ExecutionStatus='Running'", "--limit", "1000", "-o", "json"], env_script=True)
@@ -203,25 +261,30 @@ def floor() -> str:
     others = [w for w in running if w["type"]["name"] != "EscalationWorkflow"]
     if escalations:
         showing = f" showing 10 of {len(escalations)};" if len(escalations) > 10 else ""
-        lines.append(f"- ESCALATIONS PENDING: {len(escalations)}.{showing} Each expires on its own clock.")
+        lines.append(f"- ESCALATIONS PENDING{host}: {len(escalations)}.{showing} Each expires on its own clock.")
         lines += [f"  - {w['execution']['workflowId']} since {w.get('startTime', '')[:16]}Z" for w in escalations[:10]]
     else:
-        lines.append("- Escalations pending: none")
+        lines.append(f"- Escalations pending{host}: none")
     count = "1000+" if len(others) >= 1000 else str(len(others))
     showing = f"; showing 12 of {count}" if len(others) > 12 else ""
     total = "1000+" if len(running) >= 1000 else str(len(running))
-    lines.append(f"- Running workflows: {count}{showing}; {total} total including escalations")
+    lines.append(f"- Running workflows{host}: {count}{showing}; {total} total including escalations")
     lines += [f"  - {w['type']['name']} {w['execution']['workflowId']} since {w.get('startTime', '')[:16]}Z"
               for w in others[:12]]
-    lines.append(f"- All running workflows: {ALL_WORKFLOWS}")
+    lines.append(f"- All running workflows: {all_command(ALL_WORKFLOWS)}")
 
-    tip = run(["gh", "api", f"repos/{{owner}}/{{repo}}/branches/{LANDING_BRANCH}", "--jq", ".commit.sha"], timeout=15).strip()
-    main = run(["gh", "api", "repos/{owner}/{repo}/branches/main", "--jq", ".commit.sha"], timeout=15).strip()
-    lines.append(f"- {LANDING_BRANCH} tip on GitHub: {tip[:8]}; main: {main[:8]} (promotion is Bryan's)")
+    tip = run(["gh", "api", f"repos/{{owner}}/{{repo}}/branches/{REPO_BRANCH}", "--jq", ".commit.sha"],
+              timeout=15, **repo_cwd()).strip()
+    tip_line = f"- {REPO_BRANCH} tip on GitHub: {tip[:8]}"
+    if REPO_BRANCH != "main":
+        main = run(["gh", "api", "repos/{owner}/{repo}/branches/main", "--jq", ".commit.sha"],
+                   timeout=15, **repo_cwd()).strip()
+        tip_line += f"; main: {main[:8]} (promotion is Bryan's)"
+    lines.append(tip_line)
 
-    branch = run(["git", "branch", "--show-current"], timeout=5).strip()
-    head = run(["git", "rev-parse", "--short=8", "HEAD"], timeout=5).strip()
-    dirty = [l for l in run(["git", "status", "--porcelain"], timeout=10).splitlines() if l.strip()]
+    branch = run(["git", "branch", "--show-current"], timeout=5, **repo_cwd()).strip()
+    head = run(["git", "rev-parse", "--short=8", "HEAD"], timeout=5, **repo_cwd()).strip()
+    dirty = [l for l in run(["git", "status", "--porcelain"], timeout=10, **repo_cwd()).splitlines() if l.strip()]
     lines.append(f"- Operator checkout: {branch} at {head}, {len(dirty)} uncommitted path(s)")
     return "\n".join(lines)
 
@@ -255,8 +318,9 @@ def fit_wake(lines, total, path):
 
     def body(kept):
         missing = total - kept
-        tail = ([f'+ {missing} more events; all: sqlite3 -readonly {shlex.quote(str(path))} '
-                 '"SELECT * FROM events ORDER BY rowid DESC"'] if missing else [])
+        command = (f'sqlite3 -readonly {shlex.quote(str(path))} '
+                   '"SELECT * FROM events ORDER BY rowid DESC"')
+        tail = ([f'+ {missing} more events; all: {all_command(command)}'] if missing else [])
         return "\n".join([*fixed, *events[:kept], *tail])
 
     for kept in range(len(events), -1, -1):
@@ -317,13 +381,13 @@ def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
 
 def pull_requests() -> str:
     raw = run(["gh", "pr", "list", "--state", "open", "--limit", "200", "--json",
-               "number,title,isDraft,mergeStateStatus,updatedAt"], timeout=20)
+               "number,title,isDraft,mergeStateStatus,updatedAt"], timeout=20, **repo_cwd())
     prs = json.loads(raw)
     cutoff = (clock() - timedelta(days=30)).isoformat()
     recent = [p for p in prs if p["updatedAt"] >= cutoff]
     stale = sorted(p["number"] for p in prs if p["updatedAt"] < cutoff)
     count = "200+" if len(prs) >= 200 else str(len(prs))
-    lines = [f"{count} open; all: {ALL_PRS}. Touched in the last 30 days, newest first:"]
+    lines = [f"{count} open; all: {all_command(ALL_PRS, repo_checkout())}. Touched in the last 30 days, newest first:"]
     for pr in sorted(recent, key=lambda p: p["updatedAt"], reverse=True)[:10]:
         draft = "draft " if pr["isDraft"] else ""
         lines.append(f"- #{pr['number']} {draft}{pr['mergeStateStatus']} {pr['updatedAt'][:10]} {pr['title'][:90]}")
@@ -346,21 +410,24 @@ def findings() -> str:
     by_severity = Counter(r[1] for r in open_rows)
     rank = {"critical": 0, "error": 1, "warning": 2}
     top = sorted(open_rows, key=lambda r: (rank.get(r[1], 3), -r[3]))[:6]
-    lines = [f"{len(open_rows)} open: " + ", ".join(f"{n} {s}" for s, n in by_severity.most_common())
-             + f"; all: {ALL_FINDINGS}"]
+    host = " (host-wide)" if REPO != "ergane" else ""
+    lines = [f"{len(open_rows)} open{host}: " + ", ".join(f"{n} {s}" for s, n in by_severity.most_common())
+             + f"; all: {all_command(ALL_FINDINGS)}"]
     lines += [f"- {r[1]} x{r[3]} {r[4]} {r[0][:110]}" for r in top]
     return "\n".join(lines)
 
 
 def specs() -> str:
-    raw = run(["uv", "run", "--quiet", "ergane", "spec", "list", "specs"], env_script=True)
+    folder = str(repo_checkout() / "specs") if repo_checkout() != CHECKOUT else "specs"
+    raw = run(["uv", "run", "--quiet", "ergane", "spec", "list", folder], env_script=True)
     states: dict[str, list[str]] = {}
     for line in raw.splitlines():
         parts = line.split()
         if len(parts) >= 2 and re.match(r"^\d{3}-", parts[0]):
             states.setdefault(parts[1], []).append(parts[0][:3])
     counts = ", ".join(f"{len(v)} {k}" for k, v in sorted(states.items(), key=lambda kv: -len(kv[1])))
-    lines = ["Counts: " + (counts or "0") + f"; all: {ALL_SPECS}"]
+    command = ALL_SPECS if folder == "specs" else ALL_SPECS.removesuffix("specs") + shlex.quote(folder)
+    lines = ["Counts: " + (counts or "0") + f"; all: {all_command(command)}"]
     if states.get("ready"):
         lines.append("Ready (the roadmap dispatches these on its own if it runs): " + " ".join(states["ready"]))
     if states.get("draft"):
@@ -369,6 +436,8 @@ def specs() -> str:
 
 
 def peer_drops() -> str:
+    if repo_checkout() != CHECKOUT:
+        return ""
     cutoff = (clock() - timedelta(days=14)).timestamp()
     files = sorted(
         (p for p in PEER_DROPS.glob("*") if p.is_file()
@@ -450,7 +519,7 @@ def asks_section(db_path=None, now=None) -> Rows:
     return attention_rows(f"{len(rows)} open, oldest first.", items)
 
 
-def done_read(argv, env_script=False):
+def done_read(argv, env_script=False, cwd=None):
     """Charge only live done reads to the budget shared by this build."""
     global DONE_READ_SECONDS
     remaining = DONE_CHECKS_BUDGET_S - DONE_READ_SECONDS
@@ -458,7 +527,8 @@ def done_read(argv, env_script=False):
         raise TimeoutError("the done checks' 10-second budget passed")
     started = time.monotonic()
     try:
-        return run(argv, timeout=min(DONE_READ_TIMEOUT_S, remaining), env_script=env_script)
+        return run(argv, timeout=min(DONE_READ_TIMEOUT_S, remaining), env_script=env_script,
+                   **({"cwd": cwd} if cwd is not None and cwd != CHECKOUT else {}))
     finally:
         DONE_READ_SECONDS += max(0, time.monotonic() - started)
 
@@ -477,11 +547,11 @@ def done_condition(condition):
     if (keys == {"pr", "state"} and type(condition["pr"]) is int and condition["pr"] > 0
             and condition["state"] == "MERGED"):
         return json.loads(done_read(["gh", "pr", "view", str(condition["pr"]),
-                                     "--json", "state"]))["state"] == "MERGED"
+                                     "--json", "state"], **repo_cwd()))["state"] == "MERGED"
     if (keys == {"spec", "state"} and isinstance(condition["spec"], str)
             and re.fullmatch(r"[0-9]{3}-[a-z0-9-]+", condition["spec"])
             and condition["state"] == "landed"):
-        text = done_read(["git", "show", f"{LANDING_REF}:specs/{condition['spec']}/spec.md"])
+        text = done_read(["git", "show", f"origin/{REPO_BRANCH}:specs/{condition['spec']}/spec.md"], **repo_cwd())
         front = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", text, re.DOTALL)
         if front is None:
             raise ValueError("the spec has no frontmatter")
@@ -842,9 +912,10 @@ def cleanup_brief_files(opened, written):
 
 
 def sizes_command():
+    repo = f" --repo {shlex.quote(REPO)}" if REPO != "ergane" else ""
     return (f"cd {shlex.quote(str(CHECKOUT))} && "
             f's="$(git show {LANDING_REF}:operator/session-brief.py)" && '
-            'python3 -I -c "$s" --checkout "$PWD" --sizes < /dev/null')
+            f'python3 -I -c "$s" --checkout "$PWD"{repo} --sizes < /dev/null')
 
 
 def joined(title, parts, notice=""):
@@ -1074,8 +1145,8 @@ def hook_header(title, source, part, parts, notices, session_id=None):
         if part == "head":
             header += PART_INTRO + "\n"
     else:
-        header = ("# Ergane operator brief, part 2 of 3: open rows\n" if part == "rows" else
-                  "# Ergane operator brief, part 3 of 3: live summaries\n")
+        header = (f"# {repo_name()} operator brief, part 2 of 3: open rows\n" if part == "rows" else
+                  f"# {repo_name()} operator brief, part 3 of 3: live summaries\n")
     return header + "\n".join([
         *notices, *(attention_lines(parts, session_id) if part in (None, "head") else [])])
 
@@ -1117,7 +1188,7 @@ def print_sizes(now, title, parts, measure, source, window, percent, notices):
             counts.append((part, len(raw), sum(len(p.body.items) for p in selected
                                                if isinstance(p.body, Rows))))
 
-    print(f"# Ergane operator brief sizes, {central(now)}")
+    print(f"# {repo_name()} operator brief sizes, {central(now)}")
     print(f"Total: {measure['chars']:,} characters, about {measure['tokens']:,} tokens "
           f"at {CHARS_PER_TOKEN:g} characters a token.")
     print(f"Hook: Claude Code's limit is {HOOK_LIMIT_CHARS:,} characters a string; "
@@ -1153,17 +1224,50 @@ def checkout_from(argv: list[str]) -> Path | None:
     return Path(here).resolve().parents[1] if here else None
 
 
+def repo_checkout():
+    return REPO_CHECKOUT if REPO_CHECKOUT is not None else CHECKOUT
+
+
+def repo_row(slug):
+    """Read one declared active repository without creating or migrating the store."""
+    with rows_reader() as conn:
+        if conn is None or not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='operator_repos'"
+        ).fetchone():
+            return None
+        return conn.execute("SELECT slug, checkout, landing_branch FROM operator_repos "
+                            "WHERE slug=? AND state='active'", (slug,)).fetchone()
+
+
+def repo_for_dir(folder):
+    folder = Path(folder).resolve()
+    with rows_reader() as conn:
+        if conn is None or not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='operator_repos'"
+        ).fetchone():
+            return "ergane"
+        matches = []
+        for slug, checkout in conn.execute(
+            "SELECT slug, checkout FROM operator_repos WHERE state='active' AND slug<>'ergane'"
+        ):
+            root = Path(checkout).resolve()
+            if folder == root or root in folder.parents:
+                matches.append((len(root.parts), slug))
+        return max(matches)[1] if matches else "ergane"
+
+
 def member(hook) -> bool:
     cwd = Path(hook.get("cwd") or os.getcwd()).resolve()
-    if cwd == CHECKOUT:
+    if cwd == repo_checkout():
         return True
     project = os.environ.get("CLAUDE_PROJECT_DIR")
-    return "hook_event_name" in hook and bool(project) and Path(project).resolve() == CHECKOUT
+    return "hook_event_name" in hook and bool(project) and Path(project).resolve() == repo_checkout()
 
 
 def main() -> int:
     global CHECKOUT, BUILD_PART, DEADLINE, DONE_CACHE, DONE_READ_SECONDS
-    global SESSION_ID, SESSION_PROCESS
+    global SESSION_ID, SESSION_PROCESS, REPO, REPO_CHECKOUT, REPO_BRANCH
+    global BRIEF_NAME, ROWS_NAME
     SESSION_ID, SESSION_PROCESS = None, None
     text_mode = "--text" in sys.argv
     sizes_mode = "--sizes" in sys.argv
@@ -1181,6 +1285,26 @@ def main() -> int:
         print("session-brief: run from git show, so --checkout <operator checkout> is required", file=sys.stderr)
         return 2
     CHECKOUT = checkout
+    options = {}
+    for flag in ("--repo", "--repo-dir"):
+        if flag in sys.argv:
+            pos = sys.argv.index(flag) + 1
+            if pos >= len(sys.argv) or sys.argv[pos].startswith("--"):
+                print(f"session-brief: {flag} needs a value", file=sys.stderr)
+                return 2
+            options[flag] = sys.argv[pos]
+    REPO = options.get("--repo") or (repo_for_dir(options["--repo-dir"])
+                                      if "--repo-dir" in options else "ergane")
+    REPO_CHECKOUT, REPO_BRANCH = CHECKOUT, LANDING_BRANCH
+    if REPO != "ergane":
+        row = repo_row(REPO)
+        if row is None:
+            print(f"session-brief: {REPO} is not an active operator repository; "
+                  "ergane operator install adds one", file=sys.stderr)
+            return 2 if text_mode or sizes_mode else 0
+        _, folder, REPO_BRANCH = row
+        REPO_CHECKOUT = Path(folder).resolve()
+    BRIEF_NAME, ROWS_NAME = f"brief.{REPO}.md", f"brief-rows.{REPO}.md"
     if sizes_mode and sys.stdin.isatty():
         hook = {}
     else:
@@ -1201,7 +1325,7 @@ def main() -> int:
     BUILD_PART = None if sizes_mode else part
     now = clock()
     source = hook.get("source", "manual")
-    title = f"# Ergane operator brief, {central(now)}"
+    title = f"# {repo_name()} operator brief, {central(now)}"
     parts = [
         section("Operators", operators),
         section("Floor", floor),
@@ -1219,6 +1343,8 @@ def main() -> int:
     ]
     if os.environ.get("ERGANE_TURN_DIR"):
         parts = [p for p in parts if p.title != "Unreconciled prompts"]
+    if repo_checkout() != CHECKOUT:
+        parts = [p for p in parts if not p.title.startswith("Peer drops")]
 
     def neutral_parts():
         return [Part(p.title, prompts_section(session_id=None, process=None))
@@ -1265,7 +1391,7 @@ def main() -> int:
     if text_mode:
         print(brief)
         return 0
-    message = f"Ergane operator brief loaded ({len(brief):,} chars)"
+    message = f"{repo_name()} operator brief loaded ({len(brief):,} chars)"
     if part:
         message += f"; part {part}"
     if warning:

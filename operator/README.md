@@ -279,8 +279,9 @@ only in a file. It says that what is only in the file is not in the context
 until the session reads it, and gives the `--sizes` command. When no file can
 be written, it reports the reason and the omitted counts with that command.
 
-The whole-string form writes `brief.md`, holding the full brief, and the rows
-part writes `brief-rows.md`, holding all row sections. Both are session-neutral,
+The whole-string form writes `brief.<slug>.md` (`brief.ergane.md` for the home
+repository), holding the full brief, and the rows part writes
+`brief-rows.<slug>.md`, holding all row sections. Both are session-neutral,
 with no hook source in the full brief's title. They are written only when ids
 do not fit, never inside a turn. The folders tried in order are
 `$XDG_RUNTIME_DIR/ergane-brief` (only with an absolute runtime path), then

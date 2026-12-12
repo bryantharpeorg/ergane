@@ -85,12 +85,13 @@ def invoke(brief, monkeypatch, capsys, part=None, mode=None, hook=None):
 def test_fifteen_hundred_asks_fit_rows_with_every_full_line_in_a_private_file(
     brief, tmp_path, monkeypatch, capsys,
 ):
+    # Since 286, written brief files carry the repository slug.
     db = seed_asks(brief, 1500)
     before = db.read_bytes(), db.stat().st_mtime_ns
     text, message = invoke(brief, monkeypatch, capsys, "rows")
     assert len(text) <= 9500
     assert text.startswith("# Ergane operator brief, part 2 of 3: open rows\n")
-    file = tmp_path / "run/ergane-brief/brief-rows.md"
+    file = tmp_path / "run/ergane-brief/brief-rows.ergane.md"
     assert file.is_file()
     assert stat.S_IMODE(file.parent.stat().st_mode) == 0o700
     assert stat.S_IMODE(file.stat().st_mode) == 0o600
@@ -165,6 +166,7 @@ def test_row_tiers_keep_every_row_before_any_file(brief, tmp_path, monkeypatch, 
 
 
 def test_whole_moves_summaries_in_order_after_ids_and_keeps_bounds(brief, monkeypatch, capsys):
+    # Since 286, written brief files carry the repository slug.
     seed_asks(brief, 100)
     brief["bounds"] = lambda: "B" * 2400
     for name in ("peer_drops", "pull_requests", "findings", "specs"):
@@ -186,7 +188,7 @@ def test_whole_moves_summaries_in_order_after_ids_and_keeps_bounds(brief, monkey
     assert moved and moved == list(brief["MOVABLE"][:len(moved)])
     assert "sections moved: " + ", ".join(
         "Peer drops from plate-solver, last 14 days" if n == "Peer drops" else n for n in moved) in text
-    file = Path(brief["brief_dirs"]()[0]) / "brief.md"
+    file = Path(brief["brief_dirs"]()[0]) / "brief.ergane.md"
     full = file.read_text()
     assert "SessionStart" not in full and "This session is" not in full
     for row in brief["asks_section"]().items:
@@ -197,6 +199,7 @@ def test_whole_moves_summaries_in_order_after_ids_and_keeps_bounds(brief, monkey
 
 @pytest.mark.parametrize("choice", ["unset", "relative", "public", "ops"])
 def test_fallback_is_exact_and_ignores_tmpdir(brief, tmp_path, monkeypatch, capsys, choice):
+    # Since 286, written brief files carry the repository slug.
     seed_asks(brief, 1500)
     if choice == "unset":
         monkeypatch.delenv("XDG_RUNTIME_DIR")
@@ -212,7 +215,7 @@ def test_fallback_is_exact_and_ignores_tmpdir(brief, tmp_path, monkeypatch, caps
     monkeypatch.setenv("TMPDIR", str(other))
     text, _ = invoke(brief, monkeypatch, capsys, "rows")
     folder = brief["BRIEF_FALLBACK_ROOT"] / f"ergane-brief-{os.getuid()}"
-    assert (folder / "brief-rows.md").is_file() and str(folder / "brief-rows.md") in text
+    assert (folder / "brief-rows.ergane.md").is_file() and str(folder / "brief-rows.ergane.md") in text
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     assert not other.exists()
     assert not files_under(tmp_path / "run")
@@ -269,12 +272,13 @@ def test_private_folder_refuses_a_different_owner_without_chown(brief, tmp_path)
 def test_failed_atomic_write_names_error_and_counts_and_preserves_other_entries(
     brief, tmp_path, monkeypatch, capsys, failure,
 ):
+    # Since 286, written brief files carry the repository slug.
     seed_asks(brief, 1500)
     folder = brief["brief_dirs"]()[0]
     folder.mkdir(mode=0o700)
-    old = folder / "brief-rows.md"
+    old = folder / "brief-rows.ergane.md"
     old.write_text("old content")
-    temp = folder / f".brief-rows.md.{os.getpid()}.tmp"
+    temp = folder / f".brief-rows.ergane.md.{os.getpid()}.tmp"
     os_module = brief["os"]
     if failure == "existing-temp":
         temp.write_text("another writer")
@@ -442,6 +446,7 @@ def old_files(brief):
 def test_cleanup_only_removes_expired_regular_brief_names_in_both_folders(
     brief, monkeypatch, capsys, kind,
 ):
+    # Since 286, written brief files carry the repository slug.
     if kind == "rows-write":
         seed_asks(brief, 1500)
     kept, removed = old_files(brief)
@@ -479,8 +484,8 @@ def test_cleanup_only_removes_expired_regular_brief_names_in_both_folders(
     writes = [args for kind, args, _ in operations if kind == "replace"]
     assert len(writes) == (kind == "rows-write")
     if writes:
-        assert writes[0][1] == "brief-rows.md"
-        file = brief["brief_dirs"]()[0] / "brief-rows.md"
+        assert writes[0][1] == "brief-rows.ergane.md"
+        file = brief["brief_dirs"]()[0] / "brief-rows.ergane.md"
         assert file.exists() and "ask-1499" in file.read_text()
         # The just-written file survives even though its mtime is old to the brief's clock.
         assert file.stat().st_mtime < (NOW - timedelta(hours=24)).timestamp()
@@ -503,13 +508,14 @@ def test_cleanup_never_creates_a_missing_folder(brief, monkeypatch, capsys, part
 def test_read_only_modes_do_not_open_create_write_or_remove_brief_folders(
     brief, monkeypatch, capsys, part, mode,
 ):
+    # Since 286, written brief files carry the repository slug.
     seed_asks(brief, 1500)
     kept, removed = old_files(brief)
     before = {p: (p.read_bytes(), p.lstat().st_mtime_ns) for p in [*kept, *removed]}
     brief["open_brief_dir"] = lambda *a, **kw: pytest.fail("read-only run opened brief folder")
     invoke(brief, monkeypatch, capsys, part, mode)
     assert before == {p: (p.read_bytes(), p.lstat().st_mtime_ns) for p in [*kept, *removed]}
-    assert not (brief["brief_dirs"]()[0] / "brief-rows.md").exists()
+    assert not (brief["brief_dirs"]()[0] / "brief-rows.ergane.md").exists()
 
 
 @pytest.mark.parametrize("part", [None, "head", "rows", "summaries"])
@@ -624,13 +630,14 @@ def test_wake_never_cuts_the_count_line_even_when_it_alone_is_too_long(brief):
 def test_public_runtime_equal_to_fallback_root_still_requires_private_runtime_parent(
     brief, monkeypatch, capsys,
 ):
+    # Since 286, written brief files carry the repository slug.
     seed_asks(brief, 1500)
     root = brief["BRIEF_FALLBACK_ROOT"]
     root.chmod(0o1777)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(root))
     text, _ = invoke(brief, monkeypatch, capsys, "rows")
     assert not (root / "ergane-brief").exists()
-    assert (root / f"ergane-brief-{os.getuid()}" / "brief-rows.md").exists()
+    assert (root / f"ergane-brief-{os.getuid()}" / "brief-rows.ergane.md").exists()
     assert len(text) <= 9500
 
 
@@ -646,10 +653,11 @@ def test_fallback_parent_without_sticky_bit_is_not_used(brief, tmp_path, monkeyp
 
 @pytest.mark.parametrize("part", [None, "rows"])
 def test_files_never_include_the_hook_session(brief, monkeypatch, capsys, part):
+    # Since 286, written brief files carry the repository slug.
     seed_asks(brief, 1500)
     text, _ = invoke(brief, monkeypatch, capsys, part, hook={
         "cwd": str(brief["CHECKOUT"]), "source": "resume", "session_id": "private-session-id"})
-    name = "brief-rows.md" if part == "rows" else "brief.md"
+    name = "brief-rows.ergane.md" if part == "rows" else "brief.ergane.md"
     content = (brief["brief_dirs"]()[0] / name).read_text()
     assert "private-session-id" not in content and "this session" not in content.lower()
     assert "SessionStart" not in content and "!!" not in content and "Shortened to fit" not in content
@@ -659,6 +667,7 @@ def test_files_never_include_the_hook_session(brief, monkeypatch, capsys, part):
 def test_a_written_folder_is_opened_once_and_all_file_io_uses_its_descriptor(
     brief, monkeypatch, capsys,
 ):
+    # Since 286, written brief files carry the repository slug.
     seed_asks(brief, 1500)
     directory_opens, writes, replaces = [], [], []
     real_open, real_replace = os.open, os.replace
@@ -679,10 +688,10 @@ def test_a_written_folder_is_opened_once_and_all_file_io_uses_its_descriptor(
     fd = directory_opens[0][1]
     assert len(writes) == 1
     name, flags, modes, kwargs = writes[0]
-    assert name == f".brief-rows.md.{os.getpid()}.tmp"
+    assert name == f".brief-rows.ergane.md.{os.getpid()}.tmp"
     assert flags & os.O_EXCL and flags & os.O_NOFOLLOW and modes == (0o600,)
     assert kwargs["dir_fd"] == fd
-    assert replaces == [((name, "brief-rows.md"), {"src_dir_fd": fd, "dst_dir_fd": fd})]
+    assert replaces == [((name, "brief-rows.ergane.md"), {"src_dir_fd": fd, "dst_dir_fd": fd})]
     with pytest.raises(OSError):
         os.fstat(fd)  # the retained descriptor is closed after cleanup
 
