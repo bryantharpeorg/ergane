@@ -40,9 +40,64 @@ starting a process. A package with neither script folder exits 1 naming both
 folders it looked in. An unknown verb or missing script name is an argparse
 usage error and exits 2.
 
+## `ergane operator install <path> --by NAME`
+
+`ergane operator install <path> --by NAME` records the repository at `<path>` as
+an operator repository and writes its hooks into that repository's
+`.claude/settings.local.json`. It needs no Ergane checkout: the hooks run this
+CLI's packaged scripts with `ergane operator run`. Every check runs before any
+write, and a refusal changes no settings file, manifest or row.
+
+The slug comes from the repository's registry entry, or is `ergane` for an
+unregistered checkout whose landing branch carries `operator/rows.py`. A
+registry entry named `ergane` must also carry that file on its landing branch,
+and at most one Ergane checkout may be installed. The executable is the
+absolute `ergane` running the install; an editable install is accepted only
+through `deployments/current/tree/.venv/bin/ergane`, the deployed worker's
+stable link, whose target must be its editable source. A non-editable `ergane`
+is accepted at any absolute path.
+
+The command reads the target's manifest for its landing branch, records the
+repository through the packaged `rows.py`, writes the six hook entries, and
+records its ownership manifest. The repository must have a manifest, its
+`.claude/settings.local.json` must be ignored by git, and the settings file must
+be a regular file holding a JSON object. Existing keys, matcher groups and
+their order are kept, as is the file's mode (a new file is `0600`). Install
+refuses a symlink, a non-object settings file, and any group running the brief
+or the session hook that its manifest does not own. It also refuses a missing
+`ergane-cli` distribution, a `direct_url.json` that is not a JSON object, a
+package carrying no operator scripts, and an editable `ergane` reached outside
+the current-build link. Nothing under `.codex`, `.agents` or `HOME/.claude` is
+read or written.
+
+The six entries are three `SessionStart` matcher groups, for `head`, `rows` and
+`summaries`, one `UserPromptSubmit`, one `Stop`, and one `SessionEnd`. Each
+runs the recorded executable's `operator run` with `--repo <slug>`, and, when
+there is an Ergane checkout, `--checkout <path>`. The three brief commands run
+`session-brief --part <part>`; the other three run `session-hook`. Every command
+ends ` || exit 1`, so a failure is never Claude Code's blocking exit 2.
+
+The manifest is `$ERGANE_STATE_HOME/ergane/operator/hooks.json` (or the
+resolved XDG state home's `ergane/operator/hooks.json`). Version 1 records, per
+repository, its slug, settings path, whether install created the file, the
+recorded executable, the Ergane checkout (or null), the landing branch and
+each entry's event, part, canonical-JSON digest and group. Each repository's
+bounds are its own `operator/bounds.yaml`, as landed on its landing branch:
+Bryan owns each one, a path in it is `${HOME}` or `${ERGANE_OPS_DIR}`, both of
+which reach turns, and the factory refuses any node diff that changes it.
+
+Running install is an Operator step on Bryan's word, with no Claude Code
+session open in that repository. On a host with a worker, run it through
+`deployments/current/tree/.venv/bin/ergane`, the deployed worker's stable link.
+Running it again with the same values changes nothing; through another
+executable it replaces only current groups it owns, appends missing ones and
+keeps and names hand-edited ones.
+
+The hooks run the session scripts packaged with the ergane executable install recorded, which `ergane operator status` names: install accepts an editable ergane only as `deployments/current/tree/.venv/bin/ergane`, the deployed worker's, so a change reaches the hooks with each `ergane worker deploy`, or, for a non-editable ergane, when it is reinstalled. Running the install, and moving a repository's operator from a seat to rows, are Operator steps on Bryan's word. The uninstall and teardown steps remove exactly the entries install wrote and nobody has edited since; an edited entry is kept and named.
+
 ## Exit codes
 
 | code | meaning |
 | --- | --- |
 | the script's status | the script ran; its status is passed through |
-| 1 | a script name this ergane does not carry, or a package with no scripts |
+| 1 | an install refusal, a script name this ergane does not carry, or a package with no scripts |

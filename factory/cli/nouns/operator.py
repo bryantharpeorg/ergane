@@ -6,6 +6,7 @@ import argparse
 from typing import Any
 
 from factory.cli.nouns import Noun
+from factory.cli.operator_hooks import install_command
 from factory.cli.operator_run import SCRIPTS, run_command
 
 
@@ -31,6 +32,18 @@ def add_parser(subparsers: Any) -> None:
     runner.add_argument("script", help=f"one of {', '.join(SCRIPTS)}")
     runner.add_argument("script_args", nargs=argparse.REMAINDER, metavar="ARGS")
     runner.set_defaults(run=run_command)
+    installer = verbs.add_parser(
+        "install",
+        help="record a repository and write its operator hooks",
+        description=(
+            "Record a repository as an operator repository and write the six "
+            "SessionStart, UserPromptSubmit, Stop and SessionEnd hooks that run "
+            "this ergane's packaged operator scripts."
+        ),
+    )
+    installer.add_argument("path", help="the repository to wire")
+    installer.add_argument("--by", required=True, help="who runs the install")
+    installer.set_defaults(run=install_command)
 
 
 NOUN = Noun(

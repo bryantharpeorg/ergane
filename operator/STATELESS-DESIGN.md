@@ -1,5 +1,7 @@
 # A stateless operator
 
+Spec 286 extends this design to every repository Ergane builds; where this page scopes it to Ergane, or says other repositories' events are skipped, it describes the design before 286.
+
 Status: **approved by Bryan on 2026-12-06** ("i approve of the design"), with no
 MCP server for now. D-094 records it. It is built as factory specs, one per
 phase, starting with spec 280 (phase 0). That replaces Decision 1's

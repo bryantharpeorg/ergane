@@ -105,13 +105,16 @@ Installing the turn lanes and enabling a lane is an Operator step on Bryan's
 word. The `run_granted_queued_row` bound must land in `bounds.yaml` before the
 `queue` lane can run anything. Before any lane is enabled, the Operator runs
 the real-turn release check of the template's denials and brief hook.
+That check proves that a turn's allowed commands get through, not only that its denied ones are blocked.
 
 The installed launcher is a copy: a lane takes effect only once the landed
 `wake-current.sh` has been copied again and `ERGANE_OPERATOR_LANES` is set in
 the service to the comma-separated lanes to enable. With no lanes set, the
 wake remains a dry run. For example, `ERGANE_OPERATOR_LANES=deadline,judgment`
 selects those two lanes. Deadline turns have a 10-minute hard limit and bypass
-usage and concurrency caps. Ordinary turns run one at a time, for at most
+usage and concurrency caps.
+An escalation or near-expiry question of another repository Ergane builds starts a deadline turn on the same terms while the deadline lane is on, but that turn presses, answers and runs nothing: it records an ask and defers its event.
+Ordinary turns run one at a time, for at most
 30 minutes, capped at 6 an hour and 60 a day; they wait when weekly usage is
 50% or higher, or unreadable. The brief shows running turns and held reasons.
 
@@ -240,6 +243,14 @@ the hook input names its event and `CLAUDE_PROJECT_DIR` is the checkout.
 If a prompt cannot be recorded, the hook lets it through and adds context
 reporting the failure. The 20-second timeout leaves room for rows.py's
 10-second database lock wait.
+
+## Repositories
+
+Each repository Ergane builds can have the same operator: its rows in the one operator.db, its own bounds, its own brief and session hooks, and the wake's events and bounded turns.
+`ergane operator install` records a repository and writes hooks that run the installed CLI's packaged scripts into the repository's untracked `.claude/settings.local.json`; `docs/cli/operator.md` says how they are removed.
+Each repository's bounds are its own `operator/bounds.yaml`, as landed on its landing branch: Bryan owns each one, a path in it is `${HOME}` or `${ERGANE_OPS_DIR}`, both of which reach turns, and the factory refuses any node diff that changes it.
+The hooks run the session scripts packaged with the ergane executable install recorded, which `ergane operator status` names: install accepts an editable ergane only as `deployments/current/tree/.venv/bin/ergane`, the deployed worker's, so a change reaches the hooks with each `ergane worker deploy`, or, for a non-editable ergane, when it is reinstalled.
+Running the install, and moving a repository's operator from a seat to rows, are Operator steps on Bryan's word.
 
 ## Limits
 
