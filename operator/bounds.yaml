@@ -34,6 +34,12 @@ allowed_unattended:
       Answer a builder's question about what its spec means, and log the answer
       in the away-log. A question whose answer would widen scope goes to Bryan.
     since: 2026-10-12
+  - action: run_granted_queued_row
+    scope: >
+      Run a queued row once its condition is met, through act.py run-row, only
+      while the grant it was queued under is active, and nothing beyond that
+      grant's scope. The queue lane stays off until Bryan enables it.
+    since: 2026-12-11
   - action: keep_records
     scope: >
       Update the operator packet, append to the away-log, write cross-session
