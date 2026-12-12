@@ -424,14 +424,14 @@ def test_the_engine_comes_down_before_the_units_and_before_the_state_goes(
     forgotten = next(i for i, event in enumerate(verbs) if event[:1] == ("delete",))
     assert paused < forgotten < downed < stopped
 
-    assert f"3/7 {STOP_ENGINE_CONTAINER}" in result.stdout
-    assert f"4/7 {STOP_AND_REMOVE_UNITS}" in result.stdout
+    assert f"3/8 {STOP_ENGINE_CONTAINER}" in result.stdout
+    assert f"4/8 {STOP_AND_REMOVE_UNITS}" in result.stdout
 
 
 def test_the_check_plan_and_the_performed_plan_still_come_from_one_table(
     seeded: Seeded,
 ) -> None:
-    """FR-009 with six steps: `--check` cannot describe a sequence teardown does
+    """FR-009 with eight steps: `--check` cannot describe a sequence teardown does
     not perform, because both read `STEPS` — the property the insert must not
     break, asserted on a host that actually has an engine container to describe.
     """

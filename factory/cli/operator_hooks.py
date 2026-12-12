@@ -28,6 +28,7 @@ import subprocess
 import tempfile
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -62,6 +63,25 @@ UNAVAILABLE = (
     "no Ergane checkout is installed on this host; {slug}'s brief will show its "
     "floor, findings and specs as unavailable"
 )
+
+
+@dataclass(frozen=True)
+class OperatorHookTeardownPlan:
+    """The read-only plan for host teardown's operator hook step.
+
+    `subjects` names the recorded entries whose unchanged groups would be
+    removed, as `StepSurvey.subjects` does for every other teardown step;
+    `notes` carries the same list for `--check`, which prints notes and no
+    acting half. `retained_manifest` is set when an edited entry must keep
+    the ownership record alive under `--purge`.
+    """
+
+    manifest_path: Path
+    plan: str
+    subjects: tuple[str, ...]
+    notes: tuple[str, ...]
+    nothing_to_do: bool
+    retained_manifest: Path | None
 
 
 def install_manifest_path() -> Path:
@@ -784,6 +804,144 @@ def uninstall_command(args) -> int:
         label = f"{event} part {part}" if part is not None else str(event)
         print(f"kept changed {label} hook; uninstall does not remove an edited entry")
     return 0
+
+
+def _entry_label(entry: Mapping[str, Any]) -> str:
+    """One recorded entry's name, matching `remove_entries`'s reporting."""
+    event = entry.get("event")
+    part = entry.get("part")
+    return f"{event} part {part}" if part is not None else str(event)
+
+
+def _recorded_settings(root: str, record: Mapping[str, Any]) -> Path:
+    return Path(str(record.get("settings") or (Path(root) / SETTINGS_RELATIVE)))
+
+
+def survey_operator_hooks_teardown() -> OperatorHookTeardownPlan:
+    """Classify every recorded operator hook entry, changing nothing.
+
+    An unreadable manifest, or a recorded settings file that is now a
+    symlink or holds no JSON object, refuses here, before any later teardown
+    step acts: the survey raises the same refusal install and uninstall use.
+    """
+    path = install_manifest_path()
+    if not os.path.lexists(path):
+        return OperatorHookTeardownPlan(
+            manifest_path=path,
+            plan=f"nothing to do: no operator hook manifest at {path}",
+            subjects=(),
+            notes=(),
+            nothing_to_do=True,
+            retained_manifest=None,
+        )
+    manifest = _load_manifest()
+    repos = manifest.get("repos", {})
+    if not isinstance(repos, Mapping):
+        raise _refusal(f"operator hook manifest {path} is not a JSON object with repos")
+
+    removed: list[str] = []
+    kept: list[str] = []
+    absent: list[str] = []
+    for root, record in sorted(repos.items()):
+        if not isinstance(record, Mapping):
+            raise _refusal(
+                f"operator hook manifest {path} holds a record for {root} "
+                "that is not a JSON object"
+            )
+        settings = _recorded_settings(root, record)
+        document, _ = _settings(settings)
+        for detail in entry_states(record, document):
+            name = f"{root} {_entry_label(detail)}"
+            if detail["state"] == "current":
+                removed.append(name)
+            elif detail["state"] == "changed":
+                kept.append(name)
+            else:
+                absent.append(name)
+
+    notes = [f"would remove: {name}" for name in removed]
+    notes.extend(
+        f"kept: {name} (edited since install; manifest evidence retained)"
+        for name in kept
+    )
+    notes.extend(f"already absent: {name}" for name in absent)
+    if removed:
+        plan = (
+            f"remove {len(removed)} unchanged owned operator hook "
+            f"entr{'y' if len(removed) == 1 else 'ies'} from "
+            f"{len(repos)} registr{'y' if len(repos) == 1 else 'ies'}"
+        )
+    elif kept or absent:
+        plan = (
+            "nothing to do: "
+            + (
+                f"keep {len(kept)} edited operator hook "
+                f"entr{'y' if len(kept) == 1 else 'ies'}; "
+                if kept
+                else ""
+            )
+            + f"{len(absent)} already absent"
+        )
+    else:
+        plan = f"nothing to do: no operator hook entries are recorded in {path}"
+    return OperatorHookTeardownPlan(
+        manifest_path=path,
+        plan=plan,
+        subjects=tuple(removed),
+        notes=tuple(notes),
+        nothing_to_do=not removed,
+        retained_manifest=path if kept else None,
+    )
+
+
+def operator_hooks_teardown() -> tuple[str, ...]:
+    """Remove every unchanged owned operator hook entry, and name what stays.
+
+    Runs no ``rows.py``: closing a repository is a row change on the
+    operator's word, and teardown may be removing the CLI that carries it.
+    ``operator.db`` is named as kept for the same reason the row data survives.
+    """
+    path = install_manifest_path()
+    manifest = _load_manifest()
+    repos = manifest.get("repos", {})
+    if not isinstance(repos, Mapping):
+        raise _refusal(f"operator hook manifest {path} is not a JSON object with repos")
+    updated = copy.deepcopy(dict(manifest))
+    updated_repos = dict(updated.get("repos", {}))
+    said: list[str] = []
+    for root, record in sorted(repos.items()):
+        if not isinstance(record, Mapping):
+            raise _refusal(
+                f"operator hook manifest {path} holds a record for {root} "
+                "that is not a JSON object"
+            )
+        settings = _recorded_settings(root, record)
+        document, _ = _settings(settings)
+        states = entry_states(record, document)
+        changed = remove_entries(record, settings)
+        if changed:
+            kept_record = dict(record)
+            kept_record["entries"] = list(changed)
+            updated_repos[root] = kept_record
+        else:
+            updated_repos.pop(root, None)
+        for entry in states:
+            name = f"{root} {_entry_label(entry)}"
+            if entry["state"] == "current":
+                said.append(f"removed: {name}")
+            elif entry["state"] == "changed":
+                said.append(
+                    f"kept: {name} (edited since install; manifest evidence retained)"
+                )
+            else:
+                said.append(f"already absent: {name}")
+    updated["repos"] = updated_repos
+    if updated != manifest:
+        _atomic_write(path, _json_bytes(updated))
+    said.append(
+        f"kept: {_operator_db_path()} (operator rows; teardown never removes it)"
+    )
+    return tuple(said)
 
 
 def _operator_db_path() -> Path:

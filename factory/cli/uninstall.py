@@ -67,6 +67,16 @@ explain only those kept paths. When that record survives, the later state step
 removes its sibling state but not the manifest or its parent directories. A
 missing manifest, an empty one, or one whose kept entries are all gone returns
 the step to the ordinary purge contract.
+
+**Operator hooks have the same exception, in the step before.** The operator
+install manifest is read before the skill step, its unchanged owned entries are
+removed from each repository's `.claude/settings.local.json`, and an entry
+somebody edited is kept and named. When any entry is kept, the manifest is
+rewritten to explain only those, and the state step keeps it under `--purge`
+for the same reason: deleting the only ownership record would make reinstall
+refuse the entries it left behind. The step runs no `rows.py` and names
+`operator.db` as kept, because teardown takes the hooks off a host and never
+the rows or the repositories they describe.
 """
 
 from __future__ import annotations
@@ -92,6 +102,10 @@ from factory.cli.skills import (
 )
 from factory.cli.errors import EXIT_OK, EXIT_TRANSPORT, EXIT_USER, OperatorError
 from factory.cli.nouns import _open_client
+from factory.cli.operator_hooks import (
+    operator_hooks_teardown,
+    survey_operator_hooks_teardown,
+)
 from factory.cli.repo import repo_forget_command
 from factory.cli.roadmap import roadmap_pause_command
 from factory.controlplane.config import resolve_config_path
@@ -124,17 +138,20 @@ from factory.supervision.units import (
 from factory.verify.gates import scrubbed_env
 from factory.workgraph.worktree import GIT_TIMEOUT_S, SALVAGE_REF_ROOT, branch_name
 
-#: The six step names, in the order the spec declares them. Named constants
+#: The step names, in the order the spec declares them. Named constants
 #: because the report, the refusals and the tests all say them.
 #:
 #: 104-US7 inserted the engine container at position three (R9), which renumbers
 #: every step after it in the printed plan and in `_stop`'s "step N of M". That
 #: is the whole reason the names are constants: the numbers move, the names do
-#: not, and an operator reads a step by its name.
+#: not, and an operator reads a step by its name. 286-US8 inserted the operator
+#: hook teardown directly before the skill teardown, so both ownership records
+#: are read before `clear state` prunes what they own.
 PAUSE_DISPATCH = "pause dispatch"
 FORGET_REPOSITORIES = "forget repositories"
 STOP_ENGINE_CONTAINER = "stop the engine container"
 STOP_AND_REMOVE_UNITS = "stop and remove units"
+OPERATOR_HOOK_TEARDOWN = "operator hook teardown"
 SKILL_TEARDOWN = "skill teardown"
 CLEAR_STATE = "clear state"
 ACCOUNT_FOR_REFS = "account for git refs"
@@ -164,13 +181,16 @@ class TeardownRequest:
     run: Callable[[Sequence[str]], CommandResult] | None = None
     open_epics: Callable[[], Sequence[str]] | None = None
     #: Every registered repository, read once before step two forgets the
-    #: registry that answers the question — step five still has to account for
+    #: registry that answers the question — the refs step still has to account for
     #: the refs those repositories carry. `None` means "not read yet";
     #: `run_teardown` fills it in before the loop starts.
     repositories: tuple[Path, ...] | None = None
     #: The skill manifest a prior step kept because modified entries remain.
     #: `None` means no such exception is in force.
     retained_skill_manifest: Path | None = None
+    #: The operator install manifest a prior step kept because edited hook
+    #: entries remain, under the same `--purge` exception.
+    retained_operator_manifest: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -195,6 +215,7 @@ class StepSurvey:
     refusal: str | None = None
     notes: tuple[str, ...] = ()
     retained_skill_manifest: Path | None = None
+    retained_operator_manifest: Path | None = None
 
 
 def _removes_nothing(_request: TeardownRequest) -> tuple[Path, ...]:
@@ -377,7 +398,7 @@ def _perform_forget(request: TeardownRequest, survey: StepSurvey) -> tuple[str, 
 #
 # Third, not last (R9): dispatch is paused first and the repositories forgotten
 # second, and the engine must be down before `clear state` could remove anything
-# it is writing. `_kept`, `_removed` and `_state_home` are step five's, read from
+# it is writing. `_kept`, `_removed` and `_state_home` are the state step's, read from
 # here on purpose — one labelled grammar for every path this verb keeps or
 # removes, whichever step produced the line.
 
@@ -521,7 +542,7 @@ def _purge_project_directory(directory: Path) -> tuple[str, ...]:
     it wrote stays, because the operator's edit was probably a response to
     something. `--purge` is the operator asking for the host to be emptied — and
     in the default layout `project_dir` is under `supervision_home()`, which is
-    under the state home step five empties, so those bytes were going regardless,
+    under the state home the state step empties, so those bytes were going regardless,
     in one `shutil.rmtree` that names nothing. The extension is therefore less
     "remove more" than *name* it: one labelled line per path, here, where the
     step that owns the engine container can say which paths were its.
@@ -605,7 +626,7 @@ def _unit_removal_targets(request: TeardownRequest) -> tuple[Path, ...]:
     return (request.layout.unit_dir, request.layout.generated_dir)
 
 
-# --- step five: clear state, keep config --------------------------------------
+# --- step seven: clear state, keep config ------------------------------------
 
 #: Everything the engine keeps under the state home lives in this one child:
 #: `factory/registry.py`'s `ergane/repos.json` and `supervision_home()`'s
@@ -624,6 +645,9 @@ _WHY_SECRET = "beside the config, so treated as a secret"
 _WHY_STATE = "state; --purge removes it"
 _WHY_SKILL_OWNERSHIP = (
     "modified skill entries remain; this is the retained ownership evidence"
+)
+_WHY_OPERATOR_OWNERSHIP = (
+    "modified operator hook entries remain; this is the retained ownership evidence"
 )
 
 
@@ -741,9 +765,12 @@ def _lock_siblings(paths: Iterable[Path]) -> tuple[Path, ...]:
 def _survey_state(request: TeardownRequest) -> StepSurvey:
     state_home = _state_home()
     contents = _state_contents(state_home)
-    retained_manifest = request.retained_skill_manifest
-    if retained_manifest is not None and not retained_manifest.is_file():
-        retained_manifest = None
+    retained_skill = request.retained_skill_manifest
+    if retained_skill is not None and not retained_skill.is_file():
+        retained_skill = None
+    retained_operator = request.retained_operator_manifest
+    if retained_operator is not None and not retained_operator.is_file():
+        retained_operator = None
     config = resolve_config_path()
 
     # Only what is actually there: a kept line for a file nobody has is the same
@@ -758,8 +785,10 @@ def _survey_state(request: TeardownRequest) -> StepSurvey:
         # The same paths the purge run removes, wearing the other label. That
         # symmetry is FR-013: told apart by the label, not by absence.
         notes = [_kept(path, _WHY_STATE) for path in contents] + kept
-        if retained_manifest is not None:
-            notes.append(_kept(retained_manifest, _WHY_SKILL_OWNERSHIP))
+        if retained_skill is not None:
+            notes.append(_kept(retained_skill, _WHY_SKILL_OWNERSHIP))
+        if retained_operator is not None:
+            notes.append(_kept(retained_operator, _WHY_OPERATOR_OWNERSHIP))
         return StepSurvey(
             plan=(
                 f"nothing to do: --purge was not given, so nothing under "
@@ -770,10 +799,12 @@ def _survey_state(request: TeardownRequest) -> StepSurvey:
         )
 
     locks = _config_locks()
-    subjects = _state_removal_subjects(state_home, retained_manifest)
+    subjects = _state_removal_subjects(state_home, retained_skill, retained_operator)
     notes = kept + ([disclosure] if disclosure else [])
-    if retained_manifest is not None:
-        notes.append(_kept(retained_manifest, _WHY_SKILL_OWNERSHIP))
+    if retained_skill is not None:
+        notes.append(_kept(retained_skill, _WHY_SKILL_OWNERSHIP))
+    if retained_operator is not None:
+        notes.append(_kept(retained_operator, _WHY_OPERATOR_OWNERSHIP))
     if not subjects and not locks:
         return StepSurvey(
             plan=f"nothing to do: {state_home} holds nothing to remove",
@@ -794,29 +825,29 @@ def _survey_state(request: TeardownRequest) -> StepSurvey:
 
 def _state_removal_subjects(
     state_home: Path,
-    retained: Path | None,
+    retained_skill: Path | None,
+    retained_operator: Path | None,
 ) -> tuple[Path, ...]:
-    """Every purge subject, with the retained manifest subtree pruned around it."""
+    """Every purge subject, with both retained manifest subtrees pruned around it."""
+    retained = tuple(
+        path for path in (retained_skill, retained_operator) if path is not None
+    )
+
+    def related(path: Path) -> bool:
+        """Is any retained manifest at or below `path`, or `path` below it?"""
+        return any(
+            path.is_relative_to(item) or item.is_relative_to(path) for item in retained
+        )
 
     def collect(path: Path) -> tuple[Path, ...]:
-        if (
-            not path.is_dir()
-            or path.is_symlink()
-            or (
-                retained is not None
-                and retained not in path.parents
-                and not retained.is_relative_to(path)
-            )
-        ):
+        if not path.is_dir() or path.is_symlink() or (retained and not related(path)):
             return (path,)
         result: list[Path] = []
         for child in sorted(path.iterdir()):
-            if child == retained:
+            if child in retained:
                 continue
             result.extend(collect(child))
-        if retained is None or (
-            retained not in path.parents and not retained.is_relative_to(path)
-        ):
+        if not retained or not related(path):
             result.append(path)
         return result
 
@@ -833,11 +864,18 @@ def _perform_state(request: TeardownRequest, survey: StepSurvey) -> tuple[str, .
     and a directory an operator's `XDG_STATE_HOME` points at is not this verb's
     to delete.
     """
+    retained = tuple(
+        path
+        for path in (
+            request.retained_skill_manifest,
+            request.retained_operator_manifest,
+        )
+        if path is not None
+    )
     said: list[str] = []
     for subject in survey.subjects:
         path = Path(subject)
-        retained = request.retained_skill_manifest
-        if retained is not None and path in retained.parents:
+        if any(path in item.parents for item in retained):
             if path.is_dir() and not path.is_symlink():
                 path.rmdir()
             else:
@@ -862,7 +900,29 @@ def _state_removal_targets(request: TeardownRequest) -> tuple[Path, ...]:
     return (_state_home(),) if request.purge else ()
 
 
-# --- step five: skill teardown --------------------------------------------------
+# --- step five: operator hook teardown ----------------------------------------
+
+
+def _survey_operator_hooks(_request: TeardownRequest) -> StepSurvey:
+    """Read the operator install manifest and classify its recorded entries."""
+    plan = survey_operator_hooks_teardown()
+    return StepSurvey(
+        plan=plan.plan,
+        subjects=plan.subjects,
+        notes=plan.notes,
+        nothing_to_do=plan.nothing_to_do,
+        retained_operator_manifest=plan.retained_manifest,
+    )
+
+
+def _perform_operator_hooks(
+    _request: TeardownRequest,
+    _survey: StepSurvey,
+) -> tuple[str, ...]:
+    return operator_hooks_teardown()
+
+
+# --- step six: skill teardown -------------------------------------------------
 
 
 def _survey_skills(_request: TeardownRequest) -> StepSurvey:
@@ -890,7 +950,7 @@ def _perform_skills(
     return perform_skills_teardown()
 
 
-# --- step six: account for the git refs ----------------------------------------
+# --- step eight: account for the git refs ------------------------------------
 
 #: `branch_name(epic, node)` is `factory/<epic>/<node>`, so every node branch
 #: this host ever made is under one prefix. Derived from that function rather
@@ -1042,6 +1102,11 @@ STEPS: tuple[Step, ...] = (
         perform=_perform_units,
         removal_targets=_unit_removal_targets,
     ),
+    Step(
+        name=OPERATOR_HOOK_TEARDOWN,
+        survey=_survey_operator_hooks,
+        perform=_perform_operator_hooks,
+    ),
     Step(name=SKILL_TEARDOWN, survey=_survey_skills, perform=_perform_skills),
     Step(
         name=CLEAR_STATE,
@@ -1170,10 +1235,22 @@ def run_teardown(
         if survey.refusal is not None:
             _stop(table, index, survey.refusal, done)
 
-        if survey.retained_skill_manifest is not None:
+        if (
+            survey.retained_skill_manifest is not None
+            or survey.retained_operator_manifest is not None
+        ):
             request = replace(
                 request,
-                retained_skill_manifest=survey.retained_skill_manifest,
+                retained_skill_manifest=(
+                    survey.retained_skill_manifest
+                    if survey.retained_skill_manifest is not None
+                    else request.retained_skill_manifest
+                ),
+                retained_operator_manifest=(
+                    survey.retained_operator_manifest
+                    if survey.retained_operator_manifest is not None
+                    else request.retained_operator_manifest
+                ),
             )
 
         print(f"{index}/{total} {step.name}: {survey.plan}")

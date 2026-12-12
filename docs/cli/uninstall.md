@@ -20,13 +20,14 @@ Teardown runs in a declared order, naming each step as it completes:
 2. forget repositories
 3. stop the engine container
 4. stop and remove units
-5. skill teardown
-6. clear state
-7. account for the git refs
+5. operator hook teardown
+6. skill teardown
+7. clear state
+8. account for the git refs
 
 **A step with nothing to do says so.** **A step that refuses stops the verb
 before the next one acts.** That second property is why the order matters: a
-refusal at step 3 means steps 4 through 6 have not run, so the host is in a
+refusal at step 3 means the later steps have not run, so the host is in a
 known state rather than a partial one.
 
 ## Run `--check` first
@@ -58,6 +59,19 @@ the manifest is rewritten to name only those kept paths. When that record
 survives, `--purge` removes neighboring Ergane state but not the manifest or its
 parent directories, so a later uninstall can still explain why the operator's
 skill entries were kept.
+
+**Operator hook teardown removes what install wrote, and keeps the rest.** Its
+step removes every unchanged owned hook entry from each installed repository's
+`.claude/settings.local.json`, keeps and names an entry edited since install,
+and names `operator.db` as kept — teardown removes no rows. When an edited entry
+remains, the operator install manifest (`ergane/operator/hooks.json` under the
+state home) is rewritten to name only those kept entries, and `--purge` keeps
+that manifest and its parent directories, as it keeps a retained skill manifest:
+modified operator hook entries remain; this is the retained ownership evidence.
+Without it, a later install would refuse the entries teardown left behind as
+unowned. With no manifest the step says it has nothing to do, and an unreadable
+manifest or a recorded settings file that is a symlink or holds no JSON object
+refuses the step before any later one acts.
 
 ## Export before you forget
 
