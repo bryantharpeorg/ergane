@@ -61,6 +61,9 @@ include = [
     "/container/**",
     "/default_floor.md",
     "/factory/**",
+    "/operator/rows.py",
+    "/operator/session-brief.py",
+    "/operator/session-hook.py",
     "/personas.example.yaml",
     "/pyproject.toml",
     "/README.md",
@@ -114,6 +117,13 @@ include = [
 "container/seccomp-ergane.json" = "factory/container/seccomp-ergane.json"
 "container/ergane-engine.profile" = "factory/container/ergane-engine.profile"
 "default_floor.md" = "factory/default_floor.md"
+# The operator's session scripts travel as data, not as an importable package:
+# `ergane operator run` reads their source and runs it as `-I -c`. The folder
+# name holds a hyphen so nothing can import it. The repository policy file is
+# deliberately absent: one repository's policy is no repository's policy.
+"operator/rows.py" = "factory/operator-scripts/rows.py"
+"operator/session-brief.py" = "factory/operator-scripts/session-brief.py"
+"operator/session-hook.py" = "factory/operator-scripts/session-hook.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
