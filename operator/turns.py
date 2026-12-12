@@ -98,6 +98,20 @@ def has_table(conn, name):
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
 
 
+def row_repo(conn, kind, row_id):
+    """A queued row belongs to its grant; unscoped rows belong to Ergane."""
+    if kind == "queue":
+        grant = conn.execute("SELECT grant_id FROM queue WHERE queue_id=?", (row_id,)).fetchone()
+        if grant is None:
+            return "ergane"
+        kind, row_id = "grant", grant[0]
+    if has_table(conn, "repo_scope"):
+        scope = conn.execute("SELECT repo FROM repo_scope WHERE kind=? AND row_id=?", (kind, row_id)).fetchone()
+        if scope is not None:
+            return scope[0]
+    return "ergane"
+
+
 def known_when(when):
     if not isinstance(when, dict):
         return False
@@ -160,8 +174,9 @@ def due_rows(db_path, now):
                     continue
                 if not known_when(when):
                     continue
+                repo = row_repo(conn, "grant", row["grant_id"])
                 event = next((e for e in events if e["taken_at"] > row["created_at"]
-                              and when_event(when, e)), None)
+                              and e["target"] in (repo, "unknown") and when_event(when, e)), None)
                 if event is not None:
                     due.append({**row, "event": dict(event)})
             elif row["state"] == "claimed" and has_table(conn, "claims"):

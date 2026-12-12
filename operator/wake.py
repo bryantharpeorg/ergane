@@ -8,9 +8,9 @@ on any operator session being open.
 
 What changed since the last good wake is then classified. A change is one
 event of class `milestone`, `needs_judgment` or `deadline`, each saying what an
-operator turn would do about it, or it is noise, counted on the wake row. Only
-Ergane's own epics give events: another repository's changes are counted as
-`skipped_other` and never recorded.
+operator turn would do about it, or it is noise, counted on the wake row.
+The home repository and active operator repositories give events under their
+slugs; other repositories' changes are counted as `skipped_other`.
 
 It reads only, and acts on nothing: no signal, termination, reset, fetch, push,
 merge or answer. Nothing is done with what it records until phase 2. It writes
@@ -48,7 +48,7 @@ READ_TIMEOUT_S = 15
 EPIC_QUERY = "epic_status"
 STORE = Path.home() / ".local/state/ergane/runtime/verification.db"
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS events (
     class     TEXT NOT NULL CHECK (class IN ('milestone', 'needs_judgment', 'deadline')),
     kind      TEXT NOT NULL,
     subject   TEXT NOT NULL,
-    target    TEXT NOT NULL CHECK (target IN ('ergane', 'unknown')),
+    target    TEXT NOT NULL CHECK (target <> '' AND target <> 'other'),
     detail    TEXT NOT NULL,               -- JSON object
     would     TEXT NOT NULL
 );
@@ -104,8 +104,8 @@ class SchemaMismatch(Exception):
 def open_db(path) -> sqlite3.Connection:
     """Open operator.db read-write, creating its directory and SCHEMA once.
 
-    A database at another schema version is refused, never upgraded: its rows
-    mean something this wake does not know.
+    Schema 1 migrates in the same transaction, preserving every event column
+    and wake row. Any other version is refused unchanged.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -122,6 +122,24 @@ def open_db(path) -> sqlite3.Connection:
         if not versions:
             conn.execute("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
             conn.commit()
+        elif versions == [(1,)]:
+            conn.execute("""
+                CREATE TABLE events_v2 (
+                    event_id TEXT PRIMARY KEY,
+                    wake_id INTEGER NOT NULL REFERENCES wakes (wake_id),
+                    class TEXT NOT NULL CHECK (class IN ('milestone', 'needs_judgment', 'deadline')),
+                    kind TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    target TEXT NOT NULL CHECK (target <> '' AND target <> 'other'),
+                    detail TEXT NOT NULL,
+                    would TEXT NOT NULL
+                )
+            """)
+            conn.execute("INSERT INTO events_v2 SELECT * FROM events")
+            conn.execute("DROP TABLE events")
+            conn.execute("ALTER TABLE events_v2 RENAME TO events")
+            conn.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
+            conn.commit()
         elif versions == [(SCHEMA_VERSION,)]:
             conn.rollback()
         else:
@@ -129,6 +147,7 @@ def open_db(path) -> sqlite3.Connection:
             found = ", ".join(str(row[0]) for row in versions)
             raise SchemaMismatch(f"{path} is at schema version {found}; this wake speaks {SCHEMA_VERSION}")
     except BaseException:
+        conn.rollback()
         conn.close()
         raise
     return conn
@@ -485,27 +504,46 @@ def ended_runs(sources, base, current) -> dict[tuple[str, str], dict]:
     return ended
 
 
-def resolve_targets(sources, base, current) -> dict[str, str]:
-    """Each epic's target: `ergane`, `other` or `unknown`.
+def resolve_targets(sources, base, current, repos=()) -> dict[str, str]:
+    """Each epic's target: its operator repository's slug, `other` or `unknown`.
 
-    An epic is Ergane's when its `target_repo`'s origin is the operator
-    checkout's. An origin that cannot be read is `unknown`, never a failed
-    wake. Each repository is read once per wake.
+    The operator checkout's origin wins before active repository matches.
+    Ambiguous or unreadable origins are `unknown`, never a failed wake.
+    `repos` holds (slug, checkout) pairs. Each checkout is read once per wake.
     """
-    try:
-        here = normalize_remote(sources.remote_url(sources.checkout))
-    except SourceUnavailable:
-        here = ""
+    origins = {}
+
+    def origin_of(path):
+        key = str(path) if path else ""
+        if key not in origins:
+            try:
+                origins[key] = normalize_remote(sources.remote_url(path)) if path else ""
+            except SourceUnavailable:
+                origins[key] = ""
+        return origins[key]
+
+    here = origin_of(sources.checkout)
+    registered = {}
+    for slug, checkout in repos:
+        if slug != "ergane":  # only the operator checkout declares the home repository
+            origin = origin_of(checkout)
+            if origin:
+                registered.setdefault(origin, set()).add(slug)
     targets, resolved = {}, {}
     for snapshot in (base, current):
         for workflow_id, epic in (snapshot or {}).get("epics", {}).items():
             repo = epic.get("target_repo")
             if repo not in resolved:
-                try:
-                    origin = normalize_remote(sources.remote_url(repo)) if repo else ""
-                except SourceUnavailable:
-                    origin = ""
-                resolved[repo] = "unknown" if not (origin and here) else "ergane" if origin == here else "other"
+                origin = origin_of(repo)
+                matches = registered.get(origin, set())
+                if not (origin and here):
+                    resolved[repo] = "unknown"
+                elif origin == here:
+                    resolved[repo] = "ergane"
+                elif matches:
+                    resolved[repo] = next(iter(matches)) if len(matches) == 1 else "unknown"
+                else:
+                    resolved[repo] = "other"
             targets[workflow_id] = resolved[repo]
     return targets
 
@@ -539,8 +577,11 @@ def wake(sources, db_path, now: datetime) -> int:
             base = json.loads(last[1]) if last else None
             if last and last[0] == fingerprint:
                 stored = None
+            repos = ()
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operator_repos'").fetchone():
+                repos = conn.execute("SELECT slug, checkout FROM operator_repos WHERE state = 'active'").fetchall()
             found = classify(base, snapshot, ended_runs(sources, base, snapshot),
-                            resolve_targets(sources, base, snapshot), now)
+                            resolve_targets(sources, base, snapshot, repos=repos), now)
         row = conn.execute(
             "INSERT INTO wakes (taken_at, outcome, digest, snapshot, noise, skipped_other) VALUES (?, ?, ?, ?, ?, ?)",
             (taken_at, outcome, fingerprint, stored, found.noise, found.skipped_other))

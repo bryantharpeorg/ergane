@@ -270,14 +270,15 @@ def test_a_workflow_with_no_store_row_is_kept_and_a_row_with_no_workflow_is_not(
 
 
 def test_the_first_wake_creates_the_database_and_the_schema_once(rig):
+    # Since 286, the wake writes schema 2 and refuses schema 3.
     wake, _, _, db = rig
     assert not db.parent.exists()
 
     wake.wake(sources(wake, answers(), rig), db, TAKEN)
 
     assert db.is_file() and db.parent.is_dir()
-    assert rows(db, "SELECT version FROM schema_version") == [(1,)]
-    assert wake.SCHEMA_VERSION == 1
+    assert rows(db, "SELECT version FROM schema_version") == [(2,)]
+    assert wake.SCHEMA_VERSION == 2
     assert {r[0] for r in rows(db, "SELECT name FROM sqlite_master WHERE type = 'table'")} == {
         "schema_version", "wakes", "events", "sqlite_sequence"}  # the sequence serves AUTOINCREMENT
     before = rows(db, "SELECT sql FROM sqlite_master ORDER BY name")
@@ -289,7 +290,7 @@ def test_the_first_wake_creates_the_database_and_the_schema_once(rig):
     assert wakes(db)[:1] == first and len(wakes(db)) == 2
 
     conn = sqlite3.connect(db)
-    conn.execute("UPDATE schema_version SET version = 2")
+    conn.execute("UPDATE schema_version SET version = 3")
     conn.commit()
     conn.close()
     with pytest.raises(wake.SchemaMismatch):
