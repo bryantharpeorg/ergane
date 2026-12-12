@@ -118,14 +118,14 @@ def test_an_ask_is_an_open_row(tmp_path, monkeypatch):
         assert conn.execute("SELECT ask_id, state, asked_by, asked_at FROM asks").fetchall() == [
             ("land_959", "open", "Claude 7dffbd47", "2026-12-07T04:40:00Z"),
         ]
-        # Since 285, a successful write records rows schema 2.
-        assert conn.execute("SELECT version FROM rows_schema_version").fetchall() == [(2,)]
+        # Since 286, a successful write records rows schema 3.
+        assert conn.execute("SELECT version FROM rows_schema_version").fetchall() == [(3,)]
         assert conn.execute(
             "SELECT name, sql FROM sqlite_master WHERE name IN ('schema_version', 'wakes', 'events', 'sqlite_sequence')"
         ).fetchall() == wake_tables
         assert conn.execute("PRAGMA journal_mode").fetchone() == ("delete",)
     assert {table: read_rows(db, table) for table in wake_rows} == wake_rows
-    assert rows.ROWS_SCHEMA_VERSION == 2
+    assert rows.ROWS_SCHEMA_VERSION == 3
     assert all(f"CREATE TABLE IF NOT EXISTS {table} (" in rows.ROWS_SCHEMA for table in TABLES)
     assert rows.OPS == tmp_path
     assert rows.DEFAULT_DB == tmp_path / "operator" / "operator.db"
@@ -324,8 +324,8 @@ def test_database_open_failure_writes_no_log(rig, tmp_path, capsys):
 def test_schema_version_mismatch_refuses_without_schema_changes(rig, capsys):
     rows, db, _ = rig
     with sqlite3.connect(db) as conn:
-        # Since 285, version 2 is current and 3 is the unknown version.
-        conn.execute("UPDATE rows_schema_version SET version = 3")
+        # Since 286, version 3 is current and 4 is the unknown version.
+        conn.execute("UPDATE rows_schema_version SET version = 4")
     ask(rig, status=3)
     assert "rows_schema_version" in capsys.readouterr().err
     with pytest.raises(rows.SchemaMismatch):

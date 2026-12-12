@@ -161,16 +161,17 @@ def invoke(rows, db, log, verb, *args, status=0, now=NOW):
 
 
 def test_first_write_migrates_only_version_and_adds_new_tables_and_rows(tmp_path):
+    # Since 286, the same lossless migration records schema 3 (1 and 2 migrate).
     rows = load_rows()
     db, log = legacy_db(tmp_path / "legacy.db"), tmp_path / "away-log.md"
     definitions = tables(db)
     earlier = {table: records(db, table) for table in definitions if table != "rows_schema_version"}
     invoke(rows, db, log, "ask", "--id", "new", "--question", "New question?")
-    assert records(db, "rows_schema_version") == [(2,)]
-    assert rows["ROWS_SCHEMA_VERSION"] == 2
+    assert records(db, "rows_schema_version") == [(3,)]
+    assert rows["ROWS_SCHEMA_VERSION"] == 3
     assert rows["ROWS_SCHEMA"].startswith(SCHEMA_1_DDL)
     assert tables(db) == {**definitions, **{name: tables(db)[name] for name in
-                                          ("row_lifecycle", "sessions", "prompts")}}
+                                          ("row_lifecycle", "sessions", "prompts", "operator_repos", "repo_scope")}}
     for table, expected in earlier.items():
         actual = records(db, table)
         if table == "asks":
@@ -193,19 +194,21 @@ def test_refusal_rolls_back_schema_1_migration(tmp_path, command):
     assert records(db, "rows_schema_version") == [(1,)]
 
 
-@pytest.mark.parametrize("versions", [(3,), (0,), (1, 1), (1, 2)])
+@pytest.mark.parametrize("versions", [(4,), (0,), (1, 1), (1, 2)])
 def test_other_versions_refuse_without_changes(tmp_path, capsys, versions):
+    # Since 286, the same lossless migration records schema 3 (1 and 2 migrate).
     db, log = legacy_db(tmp_path / "legacy.db"), tmp_path / "away-log.md"
     sql(db, "DELETE FROM rows_schema_version")
     for version in versions:
         sql(db, "INSERT INTO rows_schema_version VALUES (?)", (version,))
     invoke(load_rows(), db, log, "ask", "--id", "new", "--question", "Question?", status=3)
     error = capsys.readouterr().err
-    assert "expected 2" in error and "1 migrates" in error
+    assert "expected 3" in error and "1 and 2 migrate" in error
     assert str(versions[0]) in error
 
 
 def test_fresh_schema_and_missing_version_create_version_2(tmp_path):
+    # Since 286, the same lossless migration records schema 3 (1 and 2 migrate).
     rows = load_rows()
     for name in ("fresh", "missing-version"):
         db, log = tmp_path / f"{name}.db", tmp_path / f"{name}.log"
@@ -213,7 +216,7 @@ def test_fresh_schema_and_missing_version_create_version_2(tmp_path):
             legacy_db(db)
             sql(db, "DELETE FROM rows_schema_version")
         invoke(rows, db, log, "ask", "--id", "new", "--question", "Question?")
-        assert records(db, "rows_schema_version") == [(2,)]
+        assert records(db, "rows_schema_version") == [(3,)]
         assert {name: [col[1] for col in sql(db, f"PRAGMA table_info({name})")]
                 for name in ("row_lifecycle", "sessions", "prompts")} == {
             "row_lifecycle": ["kind", "row_id", "created_at", "session_id", "done_when", "review_after", "review_note"],
@@ -421,6 +424,7 @@ def test_session_pattern_accepts_full_length_and_uppercase(tmp_path):
 
 
 def test_file_and_isolated_source_migrate_schema_1_identically(tmp_path):
+    # Since 286, the same lossless migration records schema 3 (1 and 2 migrate).
     source = SCRIPT.read_text()
     imports = {alias.name.split(".")[0] for node in ast.walk(ast.parse(source))
                if isinstance(node, (ast.Import, ast.ImportFrom))
@@ -441,7 +445,7 @@ def test_file_and_isolated_source_migrate_schema_1_identically(tmp_path):
         result = subprocess.run(command, env=env, cwd=root, capture_output=True, text=True, timeout=15)
         assert result.returncode == 0, result.stderr
         assert result.stdout == result.stderr == ""
-        assert records(db, "rows_schema_version") == [(2,)]
+        assert records(db, "rows_schema_version") == [(3,)]
         assert records(db, "row_lifecycle") == [("ask", "new", AT, SESSION, None, None, "")]
         snapshots.append(dump(db))
         # The write clock may cross a minute between the two commands.

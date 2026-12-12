@@ -50,6 +50,12 @@ changes; all except `prompt`, `seen`, `session-end` and `reconcile` then append
 one away-log line. The script
 records state; it never acts on the floor or evaluates a queued condition.
 
+Rows schema 3 adds `operator_repos`, `repo_scope` and an active-checkout
+unique index without changing earlier tables or rows.
+A row with no repository is Ergane's, and a new row is refused when more than one repository could own it.
+Ask, grant and work ids are host-wide: one id names one row across every repository.
+Once another repository is active, an ask, grant or work row written outside a turn names its repository with `--repo` or `--session`.
+
 Run the landed copy from the operator checkout, after the next fetch:
 
 ```bash
@@ -58,10 +64,21 @@ python3 -I -c "$(git show origin/ergane-buildout:operator/rows.py)" ask --id …
 
 The verbs are `ask`, `answer`, `grant`, `close-grant`, `work`, `close-work`,
 `import-packet`, `queue`, `claim`, `finish`, `expire`, `keep`, `prompt`, `seen`,
-`session-end` and `reconcile`. Every verb requires `--by` to
+`session-end`, `reconcile`, `repo` and `close-repo`. Every verb requires `--by` to
 name who records it; `--db` and `--away-log` can name alternate paths. A grant
 can answer an ask or supersede active grants. A claim records a holder and
 lease; `finish` records that holder's outcome.
+
+`repo --id <slug> --checkout <absolute-path> --landing-branch <branch>`
+records, updates or reopens a repository. An unchanged registration writes
+nothing and appends no log line. `close-repo --id <slug>` closes it while
+keeping its scoped rows; `ergane`, the home repository, is never closed.
+`--repo <slug>` selects a repository for rows and session marks; otherwise
+`ERGANE_OPERATOR_REPO`, then the recorded `--session` repository, supplies it.
+An existing row keeps its repository and refuses a different named owner.
+Inside a turn the environment fixes its repository (default `ergane`), and
+`repo` and `close-repo` are refused. Queued actions and `import-packet` remain
+Ergane's; imports add no scope rows.
 
 Importing the packet is an Operator step, run once on Bryan's word.
 The `import-packet` verb copies its approvals, asks, pending decision and next
