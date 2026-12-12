@@ -3,5 +3,5 @@ Description=ergane operator wake (dry-run): record the floor; acts on nothing
 
 [Service]
 Type=oneshot
-RuntimeMaxSec=90
+TimeoutStartSec=90
 ExecStart=/usr/bin/flock -n %t/ergane-operator-wake.lock %h/.local/libexec/ergane-operator-wake

@@ -234,9 +234,11 @@ class TurnWake:
     def reap(self):
         for turn in self.conn.execute("SELECT * FROM turns WHERE outcome IN ('starting', 'running')").fetchall():
             status = self.runner(["systemctl", "--user", "is-active", turn["unit"]], timeout=15)
-            if status.returncode not in (0, 3):
+            if status.returncode not in (0, 3, 4):
                 raise RuntimeError(f"systemctl is-active exit {status.returncode}: {status.stderr.strip()}")
-            if status.stdout.strip() in ("active", "activating"):
+            # Exit 4 is "no such unit" (systemctl(1); systemd 253 and later). A turn's
+            # unit runs with --collect, so systemd unloads it once the turn ends.
+            if status.returncode != 4 and status.stdout.strip() in ("active", "activating"):
                 continue
             never_started = turn["outcome"] == "starting"
             if never_started and (self.now - datetime.fromisoformat(turn["started_at"])).total_seconds() <= 300:
