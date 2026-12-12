@@ -103,11 +103,12 @@ Measured on tharpebox on 2026-12-12, read-only:
 - **Ergane's epics build a clone, not the operator checkout.** The
   Operator's dispatch scripts, `${ERGANE_OPS_DIR}/operator/dispatch-*.sh`,
   start every Ergane epic against one target clone, named here
-  `<ergane target>`. Each script's `T=` line names the same path, written
-  here as
-  `${ERGANE_OPS_DIR}/0.7/operator-acceptance-20261009-01a1229b/recovery-through-pilot-01/approved-cohort-01/target`,
-  with `${ERGANE_OPS_DIR}` filled as 286's placeholder rule fills it, to
-  `HOME/ergane-ops` here. Their graphs are derived against that clone, so an
+  `<ergane target>`. Each script's `T=` line names the same path, spelled
+  there as
+  `$HOME/ergane-ops/0.7/operator-acceptance-20261009-01a1229b/recovery-through-pilot-01/approved-cohort-01/target`;
+  the Operator takes it from the scripts with `grep '^T=' <script>`, never
+  re-spelled through a variable the dispatchers do not read. 286's no-host-paths
+  rule binds only `bounds.yaml`, so this plan may name it. Their graphs are derived against that clone, so an
   epic's dispatched `target_repo` is that path, and every epic in the latest
   stored snapshot has it. The registry (`~/.local/state/ergane/repos.json`)
   holds only `plate-solver`, at `/home/tharpeboxadmin/code/plate-solver`, its
@@ -1004,8 +1005,10 @@ and, once every event line is gone, cut the `Last wake` outcome and then the
 `fit_wake` gains one step and nothing else: after the event lines are gone
 and before the `Last wake` cut, while the text is over `WAKE_MAX_CHARS` and a
 status line begins `Skipped`, that line is dropped whole and the text
-recomputed. A section with the line therefore keeps everything the same
-section without it keeps, which US6-S4 asserts by comparison. No landed
+recomputed. The line is dropped before any outcome or `Last wake` cut, so
+the identity outcome is never cut for it, though it can cost event lines
+while it fits; US6-S4's fixture, where it costs none, asserts the
+comparison. No landed
 fixture has a `Skipped` line, so 285's cut tests run the other steps
 unchanged.
 
@@ -1097,11 +1100,11 @@ plate-solver's own operator does its side.
    from what dispatches Ergane's epics, never from a wake snapshot: `<ergane
    target>`, the `T=` path of the dispatch scripts that start them, on
    tharpebox
-   `${ERGANE_OPS_DIR}/0.7/operator-acceptance-20261009-01a1229b/recovery-through-pilot-01/approved-cohort-01/target`
-   (Measured facts). An epic's dispatched `target_repo` is that path. Below,
-   `<ops>` is the ops folder, `${ERGANE_OPS_DIR}`, and both it and `<ergane
-   target>` are given with that placeholder filled as 286's placeholder rule
-   fills it. From a checkout of
+   `$HOME/ergane-ops/0.7/operator-acceptance-20261009-01a1229b/recovery-through-pilot-01/approved-cohort-01/target`,
+   read with `grep '^T='` from the script that will dispatch the next Ergane
+   epic (Measured facts). An epic's dispatched `target_repo` is that path. Below,
+   `<ops>` is the ops folder, `${ERGANE_OPS_DIR}` filled as 286's placeholder
+   rule fills it. From a checkout of
    `ergane-buildout` at its tip, at or after this spec's last merge, the
    Operator:
    - runs Ergane's bounds read in a unit's shape with `act.py`'s fixed
@@ -1137,8 +1140,8 @@ plate-solver's own operator does its side.
    after the deploy: the first wake after it starts records its
    `epic_started` event with target `ergane`, and does not count it in
    `skipped_other` as `other`. `sqlite3 -readonly <ops>/operator/operator.db
-   "SELECT target FROM events WHERE kind='epic_started' AND subject LIKE
-   '<its workflow id>/%'"` prints `ergane`. Until it does, the Operator keeps
+   "SELECT target FROM events WHERE kind='epic_started' AND subject =
+   '<its workflow id>/<its run id>'"` prints `ergane`. Until it does, the Operator keeps
    the deadline lane attended, watching that epic's escalations with `ergane
    build status <epic-id>`. If no row comes back, the epic is `other`, and no
    turn will act on an escalation it raises while it stays so. The Operator
@@ -1565,7 +1568,12 @@ Bryan's word. Each names what changes if he picks the alternative.
      lasts, before any source call, so no repository's turn starts or is
      reaped, plate-solver's included, until the Operator records the target.
      It is the simplest rule that cannot lose an Ergane escalation, and
-     release step 1 closes the gap before the deploy.
+     release step 1 closes the gap before the deploy. It fails loudly at the
+     deploy, while the Operator is watching; the alternative stays silent
+     until the first Ergane epic is dispatched, possibly while Bryan is away,
+     and then stops every repository's turns mid-epic. The portability case
+     below is closed by one `rows.py repo --id ergane --target <the Ergane
+     checkout>`, which no epic needs to use.
    - **Alternative:** the wake takes its snapshot as it does today, and
      records itself unavailable, storing no snapshot, only while `ergane` has
      no recorded target and that snapshot holds an epic at a path no
@@ -1589,9 +1597,10 @@ Bryan's word. Each names what changes if he picks the alternative.
      from 2026-12-11 12:50 UTC to 2026-12-12 15:33 UTC, measured read-only,
      436 saw an epic and 162 an epic at a path other than `<ergane target>`.
    - If Bryan picks the alternative, US5's wake reads the recorded paths
-     after its snapshot instead of before any source call, and FR-023,
-     US5-S2's first clause, the identity outcome, US3's README sentence on
-     the gap, US6-S4 and trap 24 change before the flip.
+     after its snapshot instead of before any source call, and FR-016,
+     FR-023, spec.md's summary item 5 and its Assumption on the gap, US5-S2's
+     first clause, the identity outcome, US3's README sentence on the gap,
+     US6-S4 and trap 24 change before the flip.
 
 ## Refinement Record
 
