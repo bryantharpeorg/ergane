@@ -34,12 +34,14 @@ whose pollers have not yet aged out and the answer to that is the next sweep.
 from __future__ import annotations
 
 import dataclasses
+import os
 import subprocess
 import time
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Protocol, Sequence
 
 from factory.cli.errors import EXIT_TRANSPORT, OperatorError
+from factory.cli.skills import _atomic_replace_symlink
 from factory.locking import LockUnavailable, exclusive_lock
 from factory.supervision.units import CommandResult, InstallLayout, worker_instance
 
@@ -165,11 +167,23 @@ class ReapTarget:
     unit: str | None
 
 
+def linked_build(layout: InstallLayout) -> str | None:
+    """The build `deployments/current` names, or `None` (286-US12).
+
+    A real folder at that path is not a link and names nothing, which is how a
+    deploy that cannot point it leaves the reap decision exactly as it was.
+    """
+    if not layout.current_link.is_symlink():
+        return None
+    return Path(os.readlink(layout.current_link)).name
+
+
 def reapable(
     snapshot: DeploymentSnapshot,
     *,
     open_work: Mapping[str, int],
     units: Collection[str],
+    linked: str | None = None,
 ) -> tuple[ReapTarget, ...]:
     """Which versions have nothing left on them (FR-005).
 
@@ -182,6 +196,11 @@ def reapable(
     build id **missing** from that mapping is one the server could not be asked
     about, and unknown is not zero: a reap cannot be undone, so a version whose
     open work could not be read stays exactly where it is.
+
+    `linked` is the build `deployments/current` names (286-US12), spared beside
+    Temporal's current version: a manual `set-current-version` rollback leaves
+    the link and the server's version disagreeing, and the hooks run the linked
+    build until the next deploy re-points it.
     """
     return tuple(
         ReapTarget(
@@ -197,6 +216,7 @@ def reapable(
         # anyway, because "never the current one" is the rule an operator relies
         # on, not an emergent property of how the state string is computed.
         if state.build_id != snapshot.current
+        and state.build_id != linked
         and state.state == DRAINED
         and open_work.get(state.build_id) == 0
     )
@@ -368,6 +388,13 @@ def _deploy(
     if not already_current:
         _set_current(directory, build_id)
 
+    # 286-US12: the build is Temporal's current version now, so the link
+    # follows. Before the sweep, which spares the linked build, so the
+    # replaced build is not kept for one more cycle on the strength of a link
+    # that has just moved off it. An already-current build is pointed too, so
+    # a re-run converges a link that is absent or stale.
+    _point_current(layout, build_id)
+
     # 082-US3: the tail of a deploy is the moment a version most often becomes
     # reapable — the one this deploy just replaced starts draining here — and it
     # is also the moment an operator is watching. Inside the lock this deploy
@@ -463,6 +490,24 @@ def _set_current(directory: Deployments, build_id: str) -> None:
             f"accept it as current ({error.detail}); its unit is left running — "
             f"re-run `ergane worker deploy {build_id}` to converge",
             EXIT_TRANSPORT,
+        ) from None
+
+
+def _point_current(layout: InstallLayout, build_id: str) -> None:
+    """Point `deployments/current` at the build that is current now (286-US12).
+
+    A temporary link renamed over the path, so a hook starting mid-deploy runs
+    the old build or the new one. The build is already Temporal's current
+    version when this runs, so a failure leaves a current version with no
+    link — an `ergane worker deploy` re-run points it.
+    """
+    try:
+        _atomic_replace_symlink(layout.current_link, build_id)
+    except OSError as error:
+        raise OperatorError(
+            f"{build_id} is current, but {layout.current_link} could not be "
+            f"pointed at it ({error}); move {layout.current_link} aside if it "
+            f"is not a link, then re-run ergane worker deploy {build_id}"
         ) from None
 
 
@@ -572,7 +617,12 @@ def _sweep(layout: InstallLayout, directory: Deployments, run: Runner) -> SweepR
     except DeploymentsUnavailable as error:
         return SweepReport(unavailable=str(error))
 
-    targets = reapable(snapshot, open_work=open_work, units=_instances(run))
+    targets = reapable(
+        snapshot,
+        open_work=open_work,
+        units=_instances(run),
+        linked=linked_build(layout),
+    )
     return SweepReport(tuple(_reap(layout, target, directory, run) for target in targets))
 
 
