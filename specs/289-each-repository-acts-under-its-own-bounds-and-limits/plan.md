@@ -2,59 +2,73 @@
 
 ## Reviewed source
 
-Rebased on 2026-12-12 onto `bd774bc4` (#1012), where spec 286 merged at
-`state: ready` and is being built. Between `11ac0c34` (#1010, spec 287 marked
-landed) and `bd774bc4`, only spec 286's trio, `operator/bounds.yaml` (#1011
-added `run_granted_queued_row`, #1007 added `mark_spec_landed`) and
-`EXPECTED_CORPUS_SIZE` changed, so every `operator/*.py` and `tests/` anchor
-below is the code spec 287 left. Code that only 286's build creates is cited
-as a 286 plan reference, never as a tree line, and each reference below was
-checked against 286's final text on this tree, its fix pass and review 10's
-minors included. Recheck every anchor by symbol at your assignment base; the
-line numbers are hints (trap 1).
+Re-anchored on 2026-12-12 at `d196cd6c` (#1026), where every story of spec
+286 is merged on `ergane-buildout`: US1 `467712f6`, US2 `7a29b069`, US3
+`ba600704`, US4 `8281084b`, US5 `842b989f`, US6 `13521bf6`, US7 `857ea6d3`,
+US8 `d196cd6c`, US9 `ba064f1f`, US10 `3f99d0ba`, US11 `71b80e2f` and US12
+`fe19c0ce`. Every anchor below is a tree line at that revision, and every
+claim about 286's code was checked against what its stories built and their
+evidence files, not against 286's plan. Where the build differs from 286's
+plan, the design below follows the build and says so. Recheck every anchor by
+symbol at your assignment base; the line numbers are hints (trap 1).
 
-**Today's code this spec changes**
+**Today's code this spec changes**, 286's included
 
 `operator/turns.py`
 - `CAP_HOUR` and `CAP_DAY` (`operator/turns.py:31`), 6 and 60; `USAGE_CEILING` (`operator/turns.py:32`), 50; `MAX_TURNS_PER_CLAIM` (`operator/turns.py:33`), 2; `LANES` (`operator/turns.py:35`); `SCHEMA_VERSION` (`operator/turns.py:39`), 1
-- `operator/turns.py:97` — `has_table`, and `operator/turns.py:141` — `due_rows`
-- `operator/turns.py:179` — `TurnWake`; `operator/turns.py:196` — `TurnWake.hold`, which cuts a reason to 80 characters; `operator/turns.py:286` — `TurnWake.candidates`; `operator/turns.py:395` — `TurnWake.usage`, which reuses a reading for 600 seconds
-- `operator/turns.py:414` — `TurnWake.ordinary_hold`, which holds with `held: an ordinary turn is running` while any ordinary turn is starting or running, then with `held: cap 6/h` or `held: cap 60/24h` over every ordinary turn on the host that did not note `never started`, and only then reads the usage, `held: usage <n>%` or `held: usage unreadable`
-- `operator/turns.py:430` — `TurnWake.start_turn`, whose unit is `ergane-operator-turn-<turn_id>-<first 8 characters of a uuid4>`
-- `operator/turns.py:497` — `act_on`: the deadline pass, the ordinary pass behind `ordinary_hold`, then the queue pass behind `ordinary_hold`
+- `operator/turns.py:97` — `has_table`; `operator/turns.py:101` — `row_repo`, 286's: a queued row is its grant's, a grant or work row is its `repo_scope` row's, and `ergane` when there is none; `operator/turns.py:155` — `due_rows`, which makes a pending queued row due only on an event whose target is its grant's repository or `unknown` (`operator/turns.py:179`)
+- `operator/turns.py:194` — `TurnWake`; `operator/turns.py:211` — `TurnWake.hold`, which cuts a reason to 80 characters; `operator/turns.py:249` — `TurnWake.claim_repo`, 286's rule for a turn's repository, landed as a method rather than a module function: an event's target with `unknown` read as `ergane`, else `row_repo(self.conn, "queue", claim_id)`, checking no table first; `operator/turns.py:317` — `TurnWake.candidates`, which holds an event of a repository with no active row with `held: repository <slug> is not active`; `operator/turns.py:434` — `TurnWake.usage`, which reuses a reading for 600 seconds
+- `operator/turns.py:453` — `TurnWake.ordinary_hold`, which holds with `held: an ordinary turn is running` while any ordinary turn is starting or running, then with `held: cap 6/h` or `held: cap 60/24h`, both labels written as literals, over every ordinary turn on the host that did not note `never started`, and only then reads the usage, `held: usage <n>%` or `held: usage unreadable`
+- `operator/turns.py:469` — `TurnWake.start_turn`, whose unit is `ergane-operator-turn-<turn_id>-<first 8 characters of a uuid4>` (`operator/turns.py:476`), and which runs another repository's unit with `--working-directory <its checkout>` and, after `ERGANE_TURN_DIR`, `--setenv ERGANE_OPERATOR_REPO=<slug>` (`operator/turns.py:533`); `operator/turns.py:262` — `TurnWake.reap`, which reads a turn's repository through `TurnWake.claim_repo` as `start_turn` does
+- `operator/turns.py:554` — `act_on`: the deadline pass, the ordinary pass behind `ordinary_hold`, then the queue pass behind `ordinary_hold`
 
 `operator/act.py`
-- `OPS` (`operator/act.py:26`), `DEFAULT_DB` (`operator/act.py:27`), `STORE` (`operator/act.py:29`), `TEMPORAL` (`operator/act.py:31`), `CHECKOUT` (`operator/act.py:32`) and `QUEUE_BOUND` (`operator/act.py:37`)
-- `operator/act.py:44` — `run`, every command with `cwd=CHECKOUT`; `operator/act.py:69` — `parser`; `operator/act.py:92` — `read_db`
-- `operator/act.py:109` — `unresolved`, `operator/act.py:118` — `event_target` and `operator/act.py:127` — `read_command`
-- `operator/act.py:159` — `check_target`, which accepts an `ergane` target, refuses any other but `unknown` with `the epic is not Ergane's`, and recovers `unknown` by comparing the epic's `target_repo` origin with the checkout's, loading `operator/wake.py` lazily for `normalize_remote`
-- `operator/act.py:218` — `floor_action`: press keeps RETRY while it is offered and KILL only when it is not; answer needs a `question_new` event targeting `ergane`; neither reads a bounds file
-- `operator/act.py:269` — `defer`, which refuses an unresolved escalation offering RETRY or KILL with `the bounds answer this escalation: press it`
-- `operator/act.py:326` — `run_row`, which reads `repos/{owner}/{repo}/contents/operator/bounds.yaml?ref=ergane-buildout` through `gh api` in the checkout, finds `- action: run_granted_queued_row` under `allowed_unattended:` by a line scan in which any line at column 0 ends the block, and reads `@landing_tip` from `repos/{owner}/{repo}/branches/ergane-buildout`
-- `operator/act.py:412` — `main`, which refuses path flags inside a turn, requires `ERGANE_TURN_DIR` to be non-empty when set, refuses a `run-row` `--by` other than `daemon turn <the turn folder's name>`, and maps `Refused` to exit 1
+- `OPS` (`operator/act.py:27`), `DEFAULT_DB` (`operator/act.py:28`), `STORE` (`operator/act.py:30`), `TEMPORAL` (`operator/act.py:32`), `CHECKOUT` (`operator/act.py:33`), `QUEUE_BOUND` (`operator/act.py:38`), and 286's `REPO` (`operator/act.py:39`), `os.environ.get("ERGANE_OPERATOR_REPO") or "ergane"`
+- `operator/act.py:52` — `filled_bounds`, 286's copy of the brief's placeholder rule; `operator/act.py:71` — `run`, every command with `cwd=CHECKOUT` and the environment `{**os.environ, **(extra_env or {})}`; `operator/act.py:96` — `parser`; `operator/act.py:119` — `read_db`
+- `operator/act.py:136` — `unresolved`, `operator/act.py:145` — `event_target` and `operator/act.py:154` — `read_command`
+- `operator/act.py:186` — `check_target`, which accepts an `ergane` target, refuses any other but `unknown` with `the epic is not Ergane's`, and recovers `unknown` by comparing the epic's `target_repo` origin with the checkout's, loading `operator/wake.py` lazily for `normalize_remote`
+- `operator/act.py:217` — `append_log`, whose line carries ` (<slug>)` for a `REPO` other than `ergane`; `operator/act.py:246` — `floor_action`: press keeps RETRY while it is offered and KILL only when it is not; answer needs a `question_new` event targeting `ergane`; neither reads a bounds file
+- `operator/act.py:297` — `defer`: for `ergane` it refuses an unresolved escalation offering RETRY or KILL with `the bounds answer this escalation: press it`, the resolution checked before the choices are parsed; for another repository 286 skips that refusal and instead refuses an escalation whose `escalation_pending` event's target is not that repository, an escalation with no such event, and an id the store holds as neither escalation nor question, deferring a question with no target check
+- `operator/act.py:360` — `run_row`, which refuses a queued row whose grant's `repo_scope` row names a repository other than `ergane` (`queued row <id> belongs to <repo>`), reads `repos/{owner}/{repo}/contents/operator/bounds.yaml?ref=ergane-buildout` through `gh api` in the checkout, applies `filled_bounds`, finds `- action: run_granted_queued_row` under `allowed_unattended:` by a line scan in which any line at column 0 ends the block, and reads `@landing_tip` from `repos/{owner}/{repo}/branches/ergane-buildout`
+- `operator/act.py:456` — `main`, which refuses path flags inside a turn and requires `ERGANE_TURN_DIR` to be non-empty when set; then, for a `REPO` other than `ergane`, refuses every verb when `--db` holds no active `operator_repos` row for it (`repository <slug> is not active`) and refuses `press`, `answer` and `run-row` with `turns for <slug> observe and ask` before any store read; refuses a `run-row` `--by` other than `daemon turn <the turn folder's name>`; and maps `Refused` to exit 1
 
 `operator/rows.py`
-- `ROWS_SCHEMA_VERSION` (`operator/rows.py:35`) and `ROWS_SCHEMA` (`operator/rows.py:36`); `operator/rows.py:135` — `open_rows`; `operator/rows.py:270` — `parser`; `operator/rows.py:528` — `write_row`
+- `ROWS_SCHEMA_VERSION` (`operator/rows.py:35`), 3, and `ROWS_SCHEMA` (`operator/rows.py:36`), which holds 286's `operator_repos` (`slug`, `checkout`, `landing_branch`, `state`, `added_at`, `added_by`, `closed_at`), its partial unique index on an active checkout, and `repo_scope` (`kind`, `row_id`, `repo`); `operator/rows.py:156` — `open_rows`, which migrates versions 1 and 2 to 3; `operator/rows.py:311` — `parser`, where `repo` requires `--checkout` and `--landing-branch`; `operator/rows.py:681` — `write_row`
+- `operator/rows.py:217` — `repo_checkout`, 286's path rule as an `argparse` type, so a refusal exits 2: absolute, fullmatching `(/[A-Za-z0-9._-]+)+` with no `.` or `..` part, neither `HOME` nor a folder above it, every path refused while `HOME` is unset or empty
+- `operator/rows.py:410` — `record_repo`: an active row whose checkout and branch are unchanged returns before any write (`operator/rows.py:418`), so nothing is written and no line appended; a checkout another active repository holds is `checkout <path> belongs to active repository <slug>`, exit 1; its away-log summary is `<checkout> lands on <branch>`; `close-repo` refuses `ergane`
+- `operator/rows.py:456` — `resolve_repo`, which inside a turn takes `ERGANE_OPERATOR_REPO`, or `ergane`; `operator/rows.py:890` — `main`, which refuses `repo` and `close-repo` inside a turn with exit 2
+- `operator/rows.py:484` — `command_repo`, whose `queue` branch checks a named repository against the grant's with `existing_repo` (`grant <id> belongs to <repo>`, exit 1) and then refuses every grant that is not `ergane`'s with `queued actions run only for ergane; <repo>'s turns observe and ask` (`operator/rows.py:499`), exit 1; there is no separate refusal of a named repository other than `ergane`
 
 `operator/wake.py`
-- `operator/wake.py:243` — `CliSources.remote_url`, which reads `git -C <path> remote get-url origin`; `operator/wake.py:306` — `normalize_remote`; `operator/wake.py:488` — `resolve_targets`, which calls an epic `ergane` when its `target_repo`'s origin equals the operator checkout's, `other` for any other readable origin and `unknown` otherwise
-- `operator/wake.py:514` — `wake`, which takes the snapshot inside its transaction, records an `unavailable: <source>: <message>` outcome with no snapshot and no classification when a source fails, and reads its base as the last `ok` wake with a snapshot (`operator/wake.py:536`); `operator/wake.py:570` — `main`, which calls `turns.act_on`, and so reaps and starts turns, only after an `ok` wake (`operator/wake.py:608`)
+- `operator/wake.py:262` — `CliSources.remote_url`, which reads `git -C <path> remote get-url origin`; `operator/wake.py:325` — `normalize_remote`; `operator/wake.py:507` — `resolve_targets`, 286's `resolve_targets(sources, base, current, repos=())`: `repos` holds `(slug, checkout)` pairs and the `ergane` row is skipped; an epic's `target_repo` origin is matched first against the operator checkout's (`ergane`), then against exactly one active repository's checkout origin (that slug) or two (`unknown`); any other readable origin is `other`, and an unreadable one, or an unreadable operator checkout origin, is `unknown`
+- `operator/wake.py:552` — `wake`, which takes the snapshot inside its transaction (`operator/wake.py:564`), records an `unavailable: <source>: <message>` outcome with no snapshot and no classification when a source fails, reads its base as the last `ok` wake with a snapshot (`operator/wake.py:574`), and only then reads `operator_repos`' active rows, passing `repos=()` when the table is missing (`operator/wake.py:580`); `operator/wake.py:396` — `classify`, which records `escalation_pending` only for an escalation missing from the base (`operator/wake.py:423`) and gives `landing_tip_moved` the target `ergane` (`operator/wake.py:479`); `operator/wake.py:611` — `main`, which calls `turns.act_on`, and so reaps and starts turns, only after an `ok` wake (`operator/wake.py:649`)
 
 `operator/session-brief.py`
-- `operator/session-brief.py:125` — `run`, which passes no `env`, so every read inherits the brief's environment; `operator/session-brief.py:179` — `bounds`; `operator/session-brief.py:282` — `wake_lines`, whose `Last wake` line prints the last wake's outcome, cut to 200 characters (`operator/session-brief.py:293`), for every outcome, an unavailable one included; `operator/session-brief.py:395` — `rows_reader`, the brief's one read-only connection
+- `operator/session-brief.py:133` — `run`, `run(argv, timeout=20, env_script=False, cwd=None)`, which passes no `env`, so every read inherits the brief's environment, runs in `CHECKOUT` unless given `cwd`, and, since 286's US11, refuses with `no Ergane checkout` while `HAS_CHECKOUT` is false and no `cwd` is given; `operator/session-brief.py:168` — `section`; `operator/session-brief.py:189` — `repo_cwd`, which passes `cwd=<the repository's checkout>` when there is no Ergane checkout or the repository's checkout is not `CHECKOUT`
+- `operator/session-brief.py:211` — `filled_bounds`; `operator/session-brief.py:230` — `bounds`, which for a repository other than `ergane` reads `git show origin/<REPO_BRANCH>:operator/bounds.yaml` through `repo_cwd`, in that repository's checkout, with no working-copy fallback, under the origin line `As landed on origin/<REPO_BRANCH>. Bryan's file; never edit it. Propose changes as asks.`, runs `filled_bounds` over the whole text and drops the lines that begin `#`
+- `operator/session-brief.py:327` — `fit_wake`; `operator/session-brief.py:365` — `wake_lines`, whose `Last wake` line prints the last wake's outcome, cut to 200 characters (`operator/session-brief.py:376`), for every outcome, an unavailable one included
+- `operator/session-brief.py:488` — `rows_reader`, the brief's one read-only connection, which yields `None` when `operator.db` is missing or has no `asks` table; `operator/session-brief.py:1311` — `repo_row`, 286's read of one active `operator_repos` row on it; `operator/session-brief.py:1347` — `main`, which sets `HAS_CHECKOUT` from `--checkout` and lets a repository other than `ergane` build its brief with no Ergane checkout (286's US11)
 
-`operator/turn.md` is spec 287's template, 3,470 characters with 12 `{tree}`s.
-`operator/README.md`'s `## Turns` (`operator/README.md:77`) holds spec 282's
-sentence `` The `run_granted_queued_row` bound must land in `bounds.yaml` before
-the `queue` lane can run anything. `` (lines 88 and 89) and ends its lane
-paragraph with spec 282's sentences `Deadline turns have a 10-minute hard
-limit and bypass usage and concurrency caps. Ordinary turns run one at a time,
-for at most 30 minutes, capped at 6 an hour and 60 a day; they wait when
-weekly usage is 50% or higher, or unreadable.` (lines 96 to 99). No landed test
-pins either sentence; 286 US6's module will locate its deadline-lane sentence
-after the first (Tests that pin);
-`tests/test_282_us2_a_turns_tools_are_closed.py:296` — `test_readme_names_the_files_and_reserves_lane_installation_for_the_operator`
-pins eight other phrases of the section, which no story changes.
+`operator/turn.md` is 286's template, 4,115 characters with 12 `{tree}`s, and
+holds 286's two sentences on another repository's turns as one paragraph
+directly after the ordinary-turn paragraph. `operator/README.md`'s `## Turns`
+(`operator/README.md:94`) holds spec 282's sentence `` The
+`run_granted_queued_row` bound must land in `bounds.yaml` before the `queue`
+lane can run anything. `` (`operator/README.md:105`), and its lane paragraph
+holds, in this order, spec 282's `Deadline turns have a 10-minute hard limit
+and bypass usage and concurrency caps.` (`operator/README.md:114`), 286's
+sentence beginning `An escalation or near-expiry question of another
+repository Ergane builds` (`operator/README.md:116`) and spec 282's `Ordinary
+turns run one at a time, for at most 30 minutes, capped at 6 an hour and 60 a
+day; they wait when weekly usage is 50% or higher, or unreadable.`
+(`operator/README.md:117`).
+`tests/test_286_us6_ergane_operator_installs_a_repository.py:827` — `test_readme_repositories_section_and_turns_sentences_follow_the_plan`
+pins the hard-limit sentence directly followed by 286's (Tests that pin), and
+`tests/test_282_us2_a_turns_tools_are_closed.py:300` — `test_readme_names_the_files_and_reserves_lane_installation_for_the_operator`
+pins eight other phrases of the section, which no story changes. The README's
+`## Rows` (`operator/README.md:44`) ends a paragraph with 286's `` Queued
+actions and `import-packet` remain Ergane's; imports add no scope rows. ``
+(`operator/README.md:80`), which no test pins and which US4 makes untrue.
 
 `operator/bounds.yaml` (4,517 bytes, version 1) grants `observe`,
 `escalation_buttons`, `answer_spec_interpretation_questions`,
@@ -62,31 +76,25 @@ pins eight other phrases of the section, which no story changes.
 `allowed_unattended`, and lists `Anything on plate-solver's floor; never write
 its packet` under `always_ask`. It holds no `$`. No story writes it.
 
-**Spec 286's code this spec changes** (286 plan references; recheck each by
-name in 286's landed code before the flip, trap 1)
-- **286 US1** (286 plan, US1 design): `operator_repos` (`slug`, `checkout`, `landing_branch`, `state`, `added_at`, `added_by`, `closed_at`), its partial unique index on an active checkout, and `repo_scope`, appended to `ROWS_SCHEMA` at version 3. `rows.py repo --id SLUG --checkout PATH --landing-branch BRANCH`, whose path rule is: absolute, fullmatching `(/[A-Za-z0-9._-]+)+` with no `.` or `..` part, neither `/` nor `HOME` nor a folder above it, every path refused while `HOME` is unset or empty (exit 2); an unchanged row writes nothing and appends no line; its away-log summary is `<checkout> lands on <branch>`. `resolve_repo`'s inside-a-turn rule, with `repo` and `close-repo` refused in a turn (exit 2). Under "Queued rows", two refusals under decision 9: `queued actions run only for ergane; <repo>'s turns observe and ask` for a grant that is not `ergane`'s, "and so is a named repository other than `ergane`"; and, in "Which repository a write is for" and T004, the check of "a queued row's against its `--grant`".
-- **286 US2** (286 plan, US2 design, "What changes in each section"): for a repository other than `ergane`, `bounds` reads `git show origin/<REPO_BRANCH>:operator/bounds.yaml` in `REPO_CHECKOUT` with no working-copy fallback, under the origin line `As landed on origin/<REPO_BRANCH>. Bryan's file; never edit it. Propose changes as asks.`, and runs the brief's `filled_bounds` over the whole text; `repo_row(slug)` reads one active `operator_repos` row on `rows_reader`'s connection; `run` takes `cwd`, passed only when the repository's checkout is not `CHECKOUT`, so a 285 stub of `run` with no `cwd` keyword keeps working. 286's trap 34: tests exec the brief, stub `bounds` with a zero-argument lambda, and count one read-only connection per row section.
-- **286 US4** (286 plan, US4 design, "Targets"): `resolve_targets(sources, base, current, repos=())`, matching an epic's origin in order against the operator checkout's (`ergane`), exactly one active repository's checkout's (that slug), two shared (`unknown`), any other readable one (`other`) and an unreadable one (`unknown`); "With no repository rows this is today's function exactly." ("The due rule"): `row_repo(conn, kind, row_id)` in `operator/turns.py`, a grant's or work row's repository from `repo_scope`, `ergane` when there is none, and a queued row's its grant's.
-- **286 US5** (286 plan, US5 design): "Which repository a turn is for", where an `unknown` event's turn is an `ergane` turn in every respect; "Starting the turn", where another repository's unit runs with `--working-directory <its checkout>` and `--setenv ERGANE_OPERATOR_REPO=<slug>` after `ERGANE_TURN_DIR`; "Reaping", which reads a turn's repository from its `claim_id` as `start_turn` does; `turn.md`'s two sentences, quoted under US3 design; and, under "`act.py`": `REPO = os.environ.get("ERGANE_OPERATOR_REPO") or "ergane"`; for `ergane`, `run_row`'s refusal `queued row <id> belongs to <repo>` and its own copy of the brief's `filled_bounds`, with `press` and `answer` reading no bounds file; for another repository, its active row read from `--db`, `press`, `answer` and `run-row` refused with `turns for <slug> observe and ask` before any store read, and `defer` skipping 282's `press it` refusal while refusing an escalation whose `escalation_pending` event names another target, an escalation with no such event, and an id the store holds as neither, a question being deferred with no target check; away-log lines carrying ` (<slug>)`; every `act.py` read staying in the Ergane checkout.
-- **286 US6** (286 plan, US6 design, "The docs"): in `## Turns`, directly after `Deadline turns have a 10-minute hard limit and bypass usage and concurrency caps.`, the sentence `An escalation or near-expiry question of another repository Ergane builds starts a deadline turn on the same terms while the deadline lane is on, but that turn presses, answers and runs nothing: it records an ask and defers its event.`, which US3 replaces; US1 replaces the hard-limit sentence it follows.
-- **286 US9**: the diff check refuses any node diff that touches `operator/bounds.yaml`, which is why no story here writes one.
+**Spec 286's other pieces this spec relies on**
+- **286 US6**: `ergane operator install` records a repository by running `rows.py repo --id <slug> --checkout <root> --landing-branch <branch>`, with neither of US5's new flags (`factory/cli/operator_hooks.py:658`), and its hooks pass another repository's brief `--checkout <the Ergane checkout>` only when the install manifest names one (`factory/cli/operator_hooks.py:460` — `_desired`).
+- **286 US9**: `factory/verify/diffcheck.py:434` — `operator_bounds_violations` refuses any node diff that touches `operator/bounds.yaml`, which is why no story here writes one.
+- **286 US11**: another repository's brief and hooks run with no Ergane checkout; install then warns that the brief will show that repository's floor, findings and specs as unavailable (`UNAVAILABLE`, `factory/cli/operator_hooks.py:62`), and the Bounds section is still read, in that repository's checkout.
 - **286's plate-solver move**: its steps 4 to 8 wait until this spec lands.
 
-**Tests that pin what this spec changes.** Found with `git grep` of the hold
-texts, the bounds read, the origin reads and the `act.py` refusals in `tests/`,
-and from 286's Refinement Record for the modules 286 adds. Trap 6 holds each
-story to it. 286's modules do not exist on this tree, and neither do this
-spec's own new modules when the record is checked, so the validator cannot
-take them as `existing` record entries. Their dispositions are written here,
-in each story's `preserved_behavior` and in its `writes`; at the re-anchor on
-286's landed code, each 286 assertion named below becomes a `replace` entry
-under its real test name (trap 1).
-- **US1**: no landed test. The 282 hold tests hold only `ergane` candidates against `ergane` turns, so each passes unedited: `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:290` — `test_caps_hold_ordinary_but_never_deadlines_and_later_release`, `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:262` — `test_deadlines_bypass_a_running_ordinary_turn_and_judgment_waits_then_runs` and `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:308` — `test_usage_ceiling_and_unreadable_readings_are_cached_then_refreshed`, and 282 US4's queue-lane tests: the history rows `Rig.history` writes claim `history-<n>`, which names no event, and `claim_repo` counts such a turn as `ergane`'s. **From 286**, in `tests/test_286_us5_turns_run_in_their_repository.py`: the assertion that, with an ordinary `ergane` turn running or six ordinary turns started in the last hour, a `plate-solver` `node_failed` event is held with `held: an ordinary turn is running` or `held: cap 6/h`. It becomes: held, with ` (plate-solver)` after the reason, only when the running turn or the six turns are `plate-solver`'s; with `ergane`'s, the event starts its turn. Every 282 test starts at most two deadline turns at once (`tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:492` — `test_candidates_filter_targets_age_pending_and_finished_or_live_claims` starts two with none running, and `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:527` — `test_each_deadline_starts_before_the_oldest_ordinary_candidate` two), so `DEADLINE_SLOTS` holds none of them; at the re-anchor, any 286 assertion that starts a third concurrent deadline turn for one repository becomes a `replace` entry. In `tests/test_286_us6_ergane_operator_installs_a_repository.py`, the assertion that finds 286's deadline-lane sentence directly after `Deadline turns have a 10-minute hard limit and bypass usage and concurrency caps.` finds it after US1's replacement sentence instead, which begins `Deadline turns have a 10-minute hard limit`; at the re-anchor it becomes a `replace` entry, and US3 later replaces the sentence itself.
-- **US2**: in `tests/test_282_us1_a_turn_acts_through_one_script.py`, the five tests that set `ERGANE_TURN_DIR` and would otherwise open the host's `/proc/self/cgroup`. Four of them expect the verb to run, which fail-closed refuses outside a turn unit; `test_defer_requires_a_bounded_reason` and the first, refused call of `test_run_row_inside_turn_uses_its_own_claim_and_default_paths` exit 1 either way, and are listed because they would read the host's cgroup (trap 5), not because they reach the verb: `tests/test_282_us1_a_turn_acts_through_one_script.py:455` — `test_run_row_inside_turn_uses_its_own_claim_and_default_paths`, `tests/test_282_us1_a_turn_acts_through_one_script.py:467` — `test_defer_is_only_inside_a_turn_and_records_handled_id_and_reason`, `tests/test_282_us1_a_turn_acts_through_one_script.py:485` — `test_defer_cannot_abandon_an_escalation_the_bounds_answer`, `tests/test_282_us1_a_turn_acts_through_one_script.py:503` — `test_defer_requires_a_bounded_reason` and `tests/test_282_us1_a_turn_acts_through_one_script.py:511` — `test_untrusted_log_fields_cannot_forge_lines_and_are_cut_to_400` (its `defer` case). Each runs inside a fixture turn unit (US2 design, "The landed tests"), with `--by "daemon turn 9"`, and keeps its expectations; the `defer` case of the last puts its forged text in `--reason`, since inside a unit `--by` must name the turn, and that reason, at most 400 characters so the reason check passes, must still carry the log line past 400 characters, so `len(text) == 401` holds. `test_every_verb_refuses_all_path_spellings_inside_turn` and `test_an_empty_turn_variable_cannot_bypass_the_path_guard` pass unedited: their refusals come before the cgroup is read. **From 286**, in `tests/test_286_us5_turns_run_in_their_repository.py`: every assertion that runs `act.py` with `ERGANE_TURN_DIR` set, its `defer` assertions for `plate-solver` included, runs inside a fixture turn unit whose row claims an event of the repository the assertion names, with `--by` naming that turn; each expectation is otherwise kept.
-- **US3**: in `tests/test_282_us1_a_turn_acts_through_one_script.py`, the module constant `BOUNDS` (`tests/test_282_us1_a_turn_acts_through_one_script.py:27`), which gains `escalation_buttons` and `answer_spec_interpretation_questions`, and `tests/test_282_us1_a_turn_acts_through_one_script.py:123` — `test_press_runs_only_the_deployed_resolve_and_logs_it`, `tests/test_282_us1_a_turn_acts_through_one_script.py:151` — `test_choice_bound` (its passing case only), `tests/test_282_us1_a_turn_acts_through_one_script.py:220` — `test_answer_is_one_stripped_argument_and_logs_first_200_characters`, `test_defer_cannot_abandon_an_escalation_the_bounds_answer` and `tests/test_282_us1_a_turn_acts_through_one_script.py:540` — `test_away_log_failure_is_distinct_from_action_failure`, each of which counts or lists runner calls that now hold one bounds read. Every other test in the module passes unedited: each refusal comes before the bounds read (trap 10); `test_unknown_target_is_resolved_from_the_epics_own_repository`, as US5 leaves it, asserts its first and last calls only; the run-row tests classify calls by kind. **From 286**, in `tests/test_286_us5_turns_run_in_their_repository.py`: the assertion that `press` and `answer` with `ERGANE_OPERATOR_REPO=plate-solver` exit 1 with `turns for plate-solver observe and ask` before any store read or runner call becomes: with no GitHub repository recorded for `plate-solver`, they exit 1 and run no action; the assertion that `defer` records a deferral for a `plate-solver` escalation offering RETRY is kept, because with nothing recorded plate-solver's bounds cannot be read; and the assertion that `press` and `answer` read no bounds file becomes: they read the acting repository's bounds once, last before the action, with `ergane`'s GitHub repository recorded by the test. In `tests/test_286_us6_ergane_operator_installs_a_repository.py`, the assertion of the plan's deadline-lane sentence word for word directly after the sentence on deadline turns' hard limit, which US1 has by then re-anchored on its own sentence. At the re-anchor it becomes this record entry: path `tests/test_286_us6_ergane_operator_installs_a_repository.py`, status `existing`, disposition `replace`, assertion "operator/README.md's Turns section holds, directly after the sentence beginning Deadline turns have a 10-minute hard limit, An escalation or near-expiry question of another repository Ergane builds starts a deadline turn on the same terms while the deadline lane is on, and that turn presses or answers only as its own repository's landed bounds allow, recording an ask and deferring its event otherwise., and no longer holds 286's sentence ending but that turn presses, answers and runs nothing: it records an ask and defers its event.; every other assertion of the module is unchanged", decision "spec.md FR-016; docs/decisions.md D-101".
-- **US4**: no landed test: `tests/test_282_us1_a_turn_acts_through_one_script.py:333` — `test_run_row_refusals_leave_claim_and_row_untouched` asserts refusal texts `landed_bounds` keeps (`bounds`, `read failed`), and the rig records `ergane`'s GitHub repository from US5 on. **From 286**, in `tests/test_286_us5_turns_run_in_their_repository.py`: the assertion that `run-row` with `ERGANE_OPERATOR_REPO=plate-solver` exits 1 with `turns for plate-solver observe and ask` becomes: a `plate-solver` row in a `plate-solver` turn, with no GitHub repository recorded, exits 1 naming the missing record before any `gh` read; and the `ergane` `run-row` placeholder assertions (`landed bounds unavailable:` and the runs with `ERGANE_OPS_DIR` set, unset or empty) record `ergane`'s GitHub repository first and keep every expectation. In `tests/test_286_us1_every_row_belongs_to_one_repository.py`: the assertion that `queue` refuses a `plate-solver` grant and a named repository other than `ergane` becomes: `queue` writes a `plate-solver` grant's row with an `epic` condition, refuses its `landing_tip_moved` row, and refuses a named repository other than the grant's.
-- **US5**: in `tests/test_282_us1_a_turn_acts_through_one_script.py`, the `rig` fixture (`tests/test_282_us1_a_turn_acts_through_one_script.py:95` — `rig`), which records `ergane`'s identity, and `tests/test_282_us1_a_turn_acts_through_one_script.py:182` — `test_unknown_target_is_resolved_from_the_epics_own_repository`, whose origin reads are gone (US5 design, "The landed tests"). `tests/test_280_us1_a_wake_records_the_floor.py` and `tests/test_280_us2_a_change_becomes_an_event.py` pass unedited: their databases have no `operator_repos` table, so the wake keeps spec 280's rule. **From 286**, in `tests/test_286_us4_the_wake_records_each_repository.py`: every assertion whose wake, on a database with an `operator_repos` table, produces an event targeting `ergane`, `plate-solver` or `unknown` by an origin match, not only the four named here: that an epic whose `target_repo`'s origin is plate-solver's is `plate-solver`'s, that an epic of the operator checkout's origin is `ergane`'s, that an origin two active repositories' checkouts share is `unknown`, that an unreadable origin is `unknown`, and that a deadline-class event records `would` whatever its target. At the re-anchor, sweep the module for every wake-produced target and list each such assertion. They become: an epic at P is `plate-solver`'s whatever its origin, an epic at `ergane`'s recorded target is `ergane`'s and one elsewhere with the operator checkout's origin records no event, its changes counted in `skipped_other`, an epic at a path two active repositories record is `unknown`, and an epic with no `target_repo` is `unknown`; a fixture with an active `ergane` row records `ergane`'s target first, or its wake is `unavailable: identity: …` (FR-023); with no `operator_repos` table every target is spec 280's, as 286 asserts.
-- **US6**: no landed test pins the Bounds section of another repository's brief, and the new `Skipped` line appears only when a wake of the last 24 hours skipped something: every landed brief fixture's wakes have `skipped_other` 0 by the column's default, or a `wakes` table with no such column (`tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:560` — `wake_database`), so `tests/test_280_us3_the_brief_shows_the_wake.py`, `tests/test_285_us4_the_brief_fits_the_hook_and_warns.py` and the brief test of `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py` pass unedited. **From 286**, in `tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py`: the assertion that plate-solver's Bounds is read with `git show origin/main:operator/bounds.yaml` in P, says `As landed on origin/main.` and is unavailable when that read fails even with a working copy in P, and the plate-solver half of its placeholder assertions, whose text that read served. They become: plate-solver's Bounds is read through `gh api repos/o/plate-solver/contents/operator/bounds.yaml?ref=main --jq .content` from its recorded identity, with `fixed_env`, says `As landed on main in o/plate-solver on GitHub.`, and is unavailable when no identity is recorded or the read fails, whatever P holds; its placeholder cases are served through that read; Ergane's half is unchanged. At the re-anchor, every other 286 assertion on another repository's Bounds section, in any module, is listed the same way, and the stub of `run` 286 US2 records argv and folder with gains a `fixed_env` keyword only if it lacks `**kwargs`.
+**Tests that pin what this spec changes.** Found at `d196cd6c` with `git grep`
+of the hold texts, the bounds reads, the origin reads, the `act.py` and
+`rows.py` refusals, the `in_turn` and `ERGANE_TURN_DIR` uses and the
+`turn.md` and README sentences in `tests/`, and by sweeping every 286 module
+for the cases trap 1 names. Trap 6 holds each story to it. This spec's own new
+modules do not exist when the record is checked, so the record takes them as
+`new`; every landed test named below is an `existing` record entry.
+- **US1**: no 282 test changes. The 282 hold tests hold only `ergane` candidates against `ergane` turns, so each passes unedited: `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:290` — `test_caps_hold_ordinary_but_never_deadlines_and_later_release`, `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:262` — `test_deadlines_bypass_a_running_ordinary_turn_and_judgment_waits_then_runs` and `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:308` — `test_usage_ceiling_and_unreadable_readings_are_cached_then_refreshed`, and 282 US4's queue-lane tests: the history rows `Rig.history` writes claim `history-<n>`, which names no event, and `claim_repo` counts such a turn as `ergane`'s. **From 286**, `tests/test_286_us5_turns_run_in_their_repository.py:274` — `test_foreign_deadlines_bypass_shared_ordinary_holds_without_usage` asserts that, with an ordinary `ergane` turn running or six ordinary turns started in the last hour by `Rig.history`, a `plate-solver` `node_failed` event is held with `held: an ordinary turn is running` or `held: cap 6/h`, and that no usage is read. It becomes: with an ordinary `plate-solver` turn running, or six ordinary turns in the last hour whose claim is a `plate-solver` event, a second `plate-solver` `node_failed` event is held with that reason followed by ` (plate-solver)` and no usage is read; with the running turn or the six turns `ergane`'s, that event starts its ordinary turn after exactly one usage read; and in every case the `plate-solver` deadline event starts its deadline turn, reading no usage. Every 286 and 282 test starts at most two deadline turns at once for one repository, so `DEADLINE_SLOTS` holds none of them: `tests/test_286_us5_turns_run_in_their_repository.py:108` — `test_unknown_escalation_uses_home_settings_environment_and_prompt` starts two that count as `ergane`'s, an `unknown` escalation's included; `tests/test_286_us5_turns_run_in_their_repository.py:45` — `test_deadline_events_start_only_for_home_and_active_repositories` one for each of two repositories; `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:492` — `test_candidates_filter_targets_age_pending_and_finished_or_live_claims` one deadline and one ordinary turn; and `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:528` — `test_each_deadline_starts_before_the_oldest_ordinary_candidate` two. In `tests/test_286_us6_ergane_operator_installs_a_repository.py:827` — `test_readme_repositories_section_and_turns_sentences_follow_the_plan`, the local `deadline`, the hard-limit sentence US1 replaces, becomes US1's sentence, so the assertion finds 286's `DEADLINE_SENTENCE` directly after it; US3 later replaces that sentence itself.
+- **US2**: in `tests/test_282_us1_a_turn_acts_through_one_script.py`, the five tests that set `ERGANE_TURN_DIR` and would otherwise open the host's `/proc/self/cgroup`. Four of them expect the verb to run, which fail-closed refuses outside a turn unit; `test_defer_requires_a_bounded_reason` and the first, refused call of `test_run_row_inside_turn_uses_its_own_claim_and_default_paths` exit 1 either way, and are listed because they would read the host's cgroup (trap 5), not because they reach the verb: `tests/test_282_us1_a_turn_acts_through_one_script.py:455` — `test_run_row_inside_turn_uses_its_own_claim_and_default_paths`, `tests/test_282_us1_a_turn_acts_through_one_script.py:467` — `test_defer_is_only_inside_a_turn_and_records_handled_id_and_reason`, `tests/test_282_us1_a_turn_acts_through_one_script.py:485` — `test_defer_cannot_abandon_an_escalation_the_bounds_answer`, `tests/test_282_us1_a_turn_acts_through_one_script.py:503` — `test_defer_requires_a_bounded_reason` and `tests/test_282_us1_a_turn_acts_through_one_script.py:511` — `test_untrusted_log_fields_cannot_forge_lines_and_are_cut_to_400` (its `defer` case). Each runs inside a fixture turn unit (US2 design, "The landed tests"), with `--by "daemon turn 9"`, and keeps its expectations; the `defer` case of the last puts its forged text in `--reason`, since inside a unit `--by` must name the turn, and that reason, at most 400 characters so the reason check passes, must still carry the log line past 400 characters, so `len(text) == 401` holds. `test_every_verb_refuses_all_path_spellings_inside_turn` and `test_an_empty_turn_variable_cannot_bypass_the_path_guard` pass unedited: their refusals come before the cgroup is read. **From 286**, in `tests/test_286_us5_turns_run_in_their_repository.py`, the three tests that run `act.py` with `ERGANE_TURN_DIR` set, each through the module's `in_turn` helper with `--by X`: `tests/test_286_us5_turns_run_in_their_repository.py:180` — `test_other_repository_defers_and_logs_without_pressing`, `tests/test_286_us5_turns_run_in_their_repository.py:202` — `test_other_repository_deferral_requires_its_recorded_escalation_or_a_question` and `tests/test_286_us5_turns_run_in_their_repository.py:418` — `test_foreign_deferral_adds_no_choices_or_resolution_refusal`. Each runs inside a fixture turn unit through US2's `inside_turn`, with `--by "daemon turn 9"`, and keeps every expectation. The turn row's claim is a `plate-solver` queued row inserted with SQL, whose grant has a `repo_scope` row naming `plate-solver` (trap 16), never an event: those tests run `UPDATE events SET target=…` and `DELETE FROM events` over every event, which would change an event claim's repository and turn the refusal they assert into `turn 9 is for ergane`.
+- **US3**: in `tests/test_282_us1_a_turn_acts_through_one_script.py`, the module constant `BOUNDS` (`tests/test_282_us1_a_turn_acts_through_one_script.py:27`), which gains `escalation_buttons` and `answer_spec_interpretation_questions`, and `tests/test_282_us1_a_turn_acts_through_one_script.py:123` — `test_press_runs_only_the_deployed_resolve_and_logs_it`, `tests/test_282_us1_a_turn_acts_through_one_script.py:151` — `test_choice_bound` (its passing case only), `tests/test_282_us1_a_turn_acts_through_one_script.py:220` — `test_answer_is_one_stripped_argument_and_logs_first_200_characters`, `test_defer_cannot_abandon_an_escalation_the_bounds_answer` and `tests/test_282_us1_a_turn_acts_through_one_script.py:540` — `test_away_log_failure_is_distinct_from_action_failure`, each of which counts or lists runner calls that now hold one bounds read. Every other test in the module passes unedited: each refusal comes before the bounds read (trap 10); `test_unknown_target_is_resolved_from_the_epics_own_repository`, as US5 leaves it, asserts its first and last calls only; the run-row tests classify calls by kind; and `test_reads_quote_database_uri_metacharacters` presses through a database path holding `?` and `#`, which `recorded_identity` reads through `read_db` as every other read does. **From 286**, in `tests/test_286_us5_turns_run_in_their_repository.py`: `tests/test_286_us5_turns_run_in_their_repository.py:169` — `test_other_repository_cannot_act_or_read_the_store` is parametrized over `press`, `answer` and `run-row` with `ERGANE_OPERATOR_REPO=plate-solver` outside a turn, and asserts `turns for plate-solver observe and ask`, no store read (its `stored` replaced by a failure and the store unlinked) and no runner call. Its `press` and `answer` cases become: for an escalation and a question whose events target `plate-solver`, with no GitHub repository recorded for `plate-solver`, each exits 1 naming the missing record, calls no runner, and leaves the database, the store and the away-log unchanged; the store is read, since the target and choice checks come first. Its `run-row` case is US4's. `tests/test_286_us5_turns_run_in_their_repository.py:430` — `test_home_press_and_answer_never_read_bounds` becomes: an `ergane` `press` and `answer`, with `o/ergane` recorded by the rig, each read `repos/o/ergane/contents/operator/bounds.yaml?ref=ergane-buildout` once, last before the action, through `filled_bounds`. `tests/test_286_us5_turns_run_in_their_repository.py:482` — `test_prompt_adds_the_two_exact_sentences_in_one_paragraph`, which pins 286's two `turn.md` sentences as the one paragraph after the ordinary-turn paragraph, becomes: that paragraph is US3's first sentence, 286's sentence beginning `When the brief shows the bounds as unavailable`, and US3's second sentence, joined by single spaces. `test_other_repository_defers_and_logs_without_pressing` and `test_foreign_deferral_adds_no_choices_or_resolution_refusal` pass as US2 leaves them: with nothing recorded for `plate-solver`, the bounds read refuses before any runner call, so `defer` records the deferral and calls no runner, and a resolved escalation is deferred before its unreadable choices are parsed. In `tests/test_286_us6_ergane_operator_installs_a_repository.py:827` — `test_readme_repositories_section_and_turns_sentences_follow_the_plan`, `DEADLINE_SENTENCE` becomes US3's deadline-lane sentence, word for word, still asserted directly after US1's hard-limit sentence.
+- **US4**: `tests/test_282_us1_a_turn_acts_through_one_script.py:333` — `test_run_row_refusals_leave_claim_and_row_untouched` asserts refusal texts `landed_bounds` keeps (`bounds`, `read failed`), and the rig records `ergane`'s GitHub repository from US5 on, so no 282 test changes. **From 286**, in `tests/test_286_us5_turns_run_in_their_repository.py`: the `run-row` case of `test_other_repository_cannot_act_or_read_the_store` becomes: a `plate-solver` queued row, inserted with SQL with a `repo_scope` row for its grant, with no GitHub repository recorded for `plate-solver`, exits 1 naming the missing record before any `gh` read, with the claim, the row and the ran marker unchanged. `tests/test_286_us5_turns_run_in_their_repository.py:223` — `test_home_refuses_a_sql_inserted_foreign_queued_row` passes unedited: `queued row q1 belongs to plate-solver` is the refusal US4 keeps, now for every repository. `tests/test_286_us5_turns_run_in_their_repository.py:242` — `test_run_row_rejects_unavailable_bounds_before_running_anything` and `tests/test_286_us5_turns_run_in_their_repository.py:260` — `test_run_row_accepts_filled_ops_placeholder` pass unedited: they build their rig with 282 US1's `rig`, which records `o/ergane` from US5 on, run `run-row` outside a turn, and assert `landed bounds unavailable:` and the runs `landed_bounds` keeps. In `tests/test_286_us1_every_row_belongs_to_one_repository.py:403` — `test_queue_uses_its_grant_without_scope_and_only_ergane_may_queue`, the refusals of the `plate-solver` grant's `ps-queue` and `ps-explicit` rows with `queued actions run only for ergane; plate-solver's turns observe and ask` become: both rows are written as the grant's, with no `repo_scope` row, their condition holding no `landing_tip_moved`; its refusals of `wrong-home` and `wrong-ps`, a named repository other than the grant's, are kept.
+- **US5**: in `tests/test_282_us1_a_turn_acts_through_one_script.py`, the `rig` fixture (`tests/test_282_us1_a_turn_acts_through_one_script.py:95` — `rig`), which records `ergane`'s identity, and `tests/test_282_us1_a_turn_acts_through_one_script.py:182` — `test_unknown_target_is_resolved_from_the_epics_own_repository`, whose origin reads are gone (US5 design, "The landed tests"). `tests/test_280_us1_a_wake_records_the_floor.py` and `tests/test_280_us2_a_change_becomes_an_event.py` pass unedited: their databases have no `operator_repos` table, so the wake keeps spec 280's rule. **From 286**, `tests/test_286_us4_the_wake_records_each_repository.py`, swept for every wake-produced target: two tests run the wake on a database with an `operator_repos` table and attribute an epic by origin. `tests/test_286_us4_the_wake_records_each_repository.py:243` — `test_epic_events_match_active_origins_and_keep_home_precedence` records an `ergane` row with no target, so its wake would open the identity gap; it becomes: with `ergane`'s target recorded before the first wake, an epic at plate-solver's checkout is `plate-solver`'s whatever its origin, an epic at `ergane`'s recorded target is `ergane`'s, an epic at an unrecorded path, a closed repository's checkout or the operator checkout records no event, its changes counted in `skipped_other`, an epic at a path two active repositories record and one with no `target_repo` are `unknown`, and no wake makes a `git` call. `tests/test_286_us4_the_wake_records_each_repository.py:287` — `test_deadline_events_keep_the_deadline_lane_label_for_every_target` becomes: with an active `ergane` row whose target is recorded, the escalation and question of an epic at that target, at plate-solver's checkout, or with no `target_repo` record `ergane`, `plate-solver` or `unknown`, and each deadline-class event records `start a deadline turn`. `tests/test_286_us4_the_wake_records_each_repository.py:306` — `test_ended_epics_use_the_previous_snapshot_origin_and_landing_moves_stay_home` passes unedited: its epic's `target_repo` is plate-solver's checkout, which the path rule gives `plate-solver`, and `landing_tip_moved` stays `ergane`'s. `tests/test_286_us4_the_wake_records_each_repository.py:319` — `test_without_operator_repos_the_recorded_sources_keep_280_targets_counts_and_events` and `tests/test_286_us4_the_wake_records_each_repository.py:227` — `test_the_next_wake_migrates_schema_one_before_appending_its_record` pass unedited: their databases have no `operator_repos` table.
+- **US6**: no landed test pins the Bounds section of another repository's brief but 286's own, and the new `Skipped` line appears only when a wake of the last 24 hours skipped something: every landed brief fixture's wakes have `skipped_other` 0 by the column's default (`tests/test_280_us3_the_brief_shows_the_wake.py`, the Wake-section tests of `tests/test_286_us4_the_wake_records_each_repository.py`, 286 US11's fixture and the brief test of `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py`), or a `wakes` table with no such column (`tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:566` — `wake_database`, and 286 US2's fixture), so they pass unedited. **From 286**, in `tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py`: `tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py:276` — `test_repository_reads_and_all_commands_name_their_folder`, whose expected calls hold `git show origin/main:operator/bounds.yaml` in P, whose text holds `As landed on origin/main.`, and whose last block shows the section unavailable when that read fails even with a working copy in P; and the `plate-solver` cases of `tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py:336` — `test_bounds_fill_both_names_from_the_environment_before_comparison`, `tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py:367` — `test_whole_bounds_validation_precedes_comments_home_and_fallback` and `tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py:603` — `test_missing_home_prevents_the_ops_fallback`, whose text that read served. They become: plate-solver's identity is recorded with `--github o/plate-solver`; its Bounds read is `gh api repos/o/plate-solver/contents/operator/bounds.yaml?ref=main --jq .content` in the Ergane checkout, with `fixed_env` as its only keyword; the section says `As landed on main in o/plate-solver on GitHub.`; it is unavailable when the read fails, whatever P holds; and the placeholder cases are served as base64 through that read. The fixture's stub of `run` takes `**kwargs`, so it needs no new keyword, and answers that read from its `landed` text; every `ergane` case is unchanged. `test_non_main_repository_tip_includes_the_promotion_branch` passes unedited: it records no identity, so no Bounds read reaches `run`, and its two `gh api` reads are the tip reads. In `tests/test_286_us11_the_brief_and_hook_run_without_a_checkout.py:151` — `test_a_registered_repository_brief_needs_no_ergane_checkout`, which asserts `As landed on origin/main.` in plate-solver's Bounds with no Ergane checkout and that every call ran in P: with `o/plate-solver` recorded in that test, the section says `As landed on main in o/plate-solver on GitHub.`, its one Bounds read runs with `cwd` `/` and `fixed_env`, and every other call ran in P as before. That module's stub of `run` takes no `**kwargs`, so it gains a `fixed_env` keyword and answers the bounds read with base64; its other tests record no identity, so their calls are unchanged.
 
 ## Measured facts
 
@@ -185,7 +193,7 @@ Measured on tharpebox on 2026-12-12, read-only:
 
 | Need | Existing piece | Used? | What it saves |
 | --- | --- | --- | --- |
-| A repository for every row and turn | 286's `operator_repos`, `repo_scope`, `row_repo` and its reap's claim rule | Yes | A second repository key. `claim_repo` is that rule named once in each of the two scripts. |
+| A repository for every row and turn | 286's `operator_repos`, `repo_scope`, `row_repo` and `TurnWake.claim_repo`, the rule `start_turn` and `reap` apply | Yes | A second repository key. `claim_repo` is that rule named once in each of the two scripts, `TurnWake.claim_repo` calling `turns.py`'s. |
 | The per-repository limits | `TurnWake.ordinary_hold` and its hold texts | Extended with a repository | A second limiter. The texts stay 282's for `ergane`. |
 | Reading a landed bounds file | `run_row`'s `gh api …/contents/operator/bounds.yaml` read and its line scan | Generalized into `landed_bounds` and `granted` | A YAML parser, which a standard-library script cannot import. |
 | The placeholder rule | 286's `filled_bounds` copy in `act.py` | Yes | A third copy. |
@@ -237,12 +245,12 @@ under "Measured facts".
 
 | Story | Estimate | Comparable |
 | --- | --- | --- |
-| US1 each repository's ordinary turn and limits | 32 to 42 KB | 287 US2 (25,185): one `turns.py` change and a new module on 282 US3's rig; plus two-repository fixtures with a queued row inserted by SQL, `claim_repo`, the deadline limit and its holds, two README sentences, and two 286 assertions' replacements |
-| US2 a turn cannot choose its repository | 32 to 42 KB | 282 US2 (32,625): a closed set of refusals swept across every verb on a full rig; plus the wake, rows and turns schemas in the rig, the cgroup fixtures, five 282 US1 tests run inside a fixture unit, and 286 US5's in-turn assertions |
-| US3 presses and answers under the turn's own landed bounds | 44 to 57 KB | 282 US4 (46,321), which changed `run_row` and the due rule in two scripts; plus the version rule, `run`'s `fixed_env` and its two tests, two `turn.md` sentences, six README sentences, the parity test, six 282 assertions' replacements and the 4.5 KB pasted copy of Ergane's bounds |
-| US4 a queued row under its own landed bounds | 21 to 29 KB | 287 US2 (25,185): one script change beside an existing rule and a new module; plus the `rows.py queue` rule, the `fixed_env` checks on both reads, and three 286 assertions' replacements |
-| US5 a node cannot change whose epic it is | 38 to 50 KB | 285 US1 (45,747): a `rows.py` table and flags with a migration test module; here one table and two flags, plus the wake's path rule and identity-gap outcome, `check_target`'s recovery and two 282 US1 edits, with no version migration |
-| US6 the brief reads another repository's bounds from GitHub | 22 to 30 KB | 287 US2 (25,185): one script change and a new module on an existing rig; here the brief's Bounds read, its `run` keyword and the Wake section's `Skipped` line, with 286 US2's plate-solver Bounds assertions replaced |
+| US1 each repository's ordinary turn and limits | 32 to 42 KB | 287 US2 (25,185): one `turns.py` change and a new module on 282 US3's rig; plus two-repository fixtures with a queued row inserted by SQL, `claim_repo`, the deadline limit and its holds, two README sentences, and two 286 tests' replacements |
+| US2 a turn cannot choose its repository | 32 to 42 KB | 282 US2 (32,625): a closed set of refusals swept across every verb on a full rig; plus the wake, rows and turns schemas in the rig, the cgroup fixtures, five 282 US1 tests run inside a fixture unit, and 286 US5's three in-turn tests |
+| US3 presses and answers under the turn's own landed bounds | 44 to 57 KB | 282 US4 (46,321), which changed `run_row` and the due rule in two scripts; plus the version rule, `run`'s `fixed_env` and its two tests, two `turn.md` sentences, six README sentences, the parity test, six 282 assertions' and four 286 tests' replacements and the 4.5 KB pasted copy of Ergane's bounds |
+| US4 a queued row under its own landed bounds | 21 to 29 KB | 287 US2 (25,185): one script change beside an existing rule and a new module; plus the `rows.py queue` rule and its README sentence, the `fixed_env` checks on both reads, and two 286 tests' replacements |
+| US5 a node cannot change whose epic it is | 38 to 50 KB | 285 US1 (45,747): a `rows.py` table and flags with a migration test module; here one table and two flags, plus the wake's path rule and identity-gap outcome, `check_target`'s recovery, two 282 US1 edits and two 286 US4 tests' replacements, with no version migration |
+| US6 the brief reads another repository's bounds from GitHub | 22 to 30 KB | 287 US2 (25,185): one script change and a new module on an existing rig; here the brief's Bounds read, its `run` keyword and the Wake section's `Skipped` line, with 286 US2's and US11's plate-solver Bounds assertions replaced |
 
 US3's code is about 6 to 8 KB (`landed_bounds`, `bounds_version`, `granted`,
 `require_bound`, `gh_env` and `run`'s keyword 4, `press`, `answer` and
@@ -270,9 +278,10 @@ for the parity test, US2's `acting_repo` and US5's recorded identity. **US4**
 follows US3 and US5: it consumes US3's `landed_bounds` and US5's recorded
 identity. Longest chain 4 (US1 or US5, US2, US3, US4).
 
-Flip the spec to ready only after 286 has landed and this trio is re-anchored
-on it (trap 1). All three open questions below are built as recommended; if
-Bryan picks any alternative, the story it names changes before the flip. No
+286 has landed, and this trio is re-anchored on it at `d196cd6c` (trap 1).
+Flip the spec to ready only after `ergane spec validate` passes again at the
+flip's base. All three questions below are built as recommended, and Bryan
+took each recommendation on 2026-12-12 (Bryan's answers). No
 story writes outside its declared writes.
 
 ## US1 design
@@ -284,8 +293,7 @@ story writes outside its declared writes.
   repository's ordinary turns. Their names are landed; a new identifier says
   limit (trap 14).
 - `DEADLINE_SLOTS = 2`, new: the deadline turns one repository may have
-  starting or running at once (question 1, built as recommended, pending
-  Bryan).
+  starting or running at once (question 1, Bryan's answer of 2026-12-12).
 - `USAGE_CEILING` stays 50, one for the host. The deadline lane's other
   constants, `DEADLINE_S`, `DEADLINE_LEASE_MIN` and `MAX_TURNS_PER_CLAIM`, do
   not change.
@@ -323,10 +331,10 @@ ceil((k-2)/2) × 12 minutes, and longer when an event's second turn
 (`factory/verify/models.py:1465`), a burst of about 11 or more escalations in
 one repository within the hour lets its tail expire while held**, with no
 turn having acted on it; a shorter timeout loses one sooner. Nothing starves
-or ages out: held events start oldest first (`operator/turns.py:291` —
+or ages out: held events start oldest first (`operator/turns.py:327` —
 `TurnWake.candidates`, `ORDER BY w.taken_at, e.rowid`), and 286 keeps every
-waiting escalation and question a candidate whatever its age (286 plan, US5
-design, "How long an event stays a candidate"), so the limit meters 286's
+waiting escalation and question a candidate whatever its age (its
+`OR e.kind IN (…)` clause, `operator/turns.py:327`), so the limit meters 286's
 consequence that turning a lane on starts turns for every one still waiting.
 A question's hour-long near-expiry window absorbs a short wait. Deadline
 candidates still read no usage and count no hour or day, so a deadline is
@@ -339,11 +347,15 @@ never held for cost, only for concurrency.
    through 286's `row_repo(conn, "queue", claim_id)`;
 3. else `ergane`.
 Each table is checked with `has_table` first. This is the rule 286's
-`start_turn` and `reap` apply (286 plan, US5 design, "Which repository a turn
-is for" and "Reaping"). If 286 landed that rule as a named function with this
-signature, `claim_repo` calls it; otherwise `claim_repo` is written here and
-286's `start_turn` and `reap` are left as they are. US1-S7 holds `claim_repo`
-to the repository each started turn's argv carries.
+`start_turn` and `reap` apply, which 286 landed as the method
+`TurnWake.claim_repo(self, claim_id)` (`operator/turns.py:249` —
+`TurnWake.claim_repo`), not as a module function, checking no table first.
+US1 writes the module function and makes that method `return
+claim_repo(self.conn, claim_id)`, so `turns.py` holds the rule once and 286's
+`start_turn` and `reap`, which call the method, are left as they are; the only
+behavior that changes is that a database with no `events` or `queue` table
+gives `ergane` where the method raised. US1-S7 holds `claim_repo` to the
+repository each started turn's argv carries.
 
 **`ordinary_hold(repo="ergane")`.** One query reads the ordinary turns that
 are `starting` or `running`, or started in the last 86,400 seconds, with their
@@ -385,10 +397,14 @@ changes: the passes, their order and the lane switches are 286's.
 
 No other line of the section changes, so the phrases
 `test_readme_names_the_files_and_reserves_lane_installation_for_the_operator`
-pins there hold. 286 US6 adds its deadline-lane sentence directly after the
-hard-limit sentence, and its module finds that sentence by the hard-limit
-sentence's text, so US1 re-anchors that one assertion on its own sentence
-(Tests that pin); US3 later replaces the deadline-lane sentence itself.
+pins there hold. 286 put its deadline-lane sentence directly after the
+hard-limit sentence, and
+`test_readme_repositories_section_and_turns_sentences_follow_the_plan` finds
+it by the hard-limit sentence's text, so US1 re-anchors that one assertion on
+its own sentence (Tests that pin); US3 later replaces the deadline-lane
+sentence itself. Both sentences US1 replaces wrap across lines in the file
+(`operator/README.md:114` and `operator/README.md:117`); match them with
+their whitespace collapsed, as the tests read the section.
 
 ## US2 design
 
@@ -409,7 +425,7 @@ its unit's cgroup without `systemd-run`, `systemctl` or a write to
 
 **Who is a turn.** A process is a turn's when `ERGANE_TURN_DIR` is set. Only
 the wake sets it, on the turn unit. An empty value is already refused
-(`operator/act.py:412` — `main`). Removing it rests on Claude Code's matcher,
+(`operator/act.py:463` — `main`). Removing it rests on Claude Code's matcher,
 which this plan otherwise calls no boundary, so the reason is stated exactly:
 the matcher strips only `timeout`, `time`, `nice`, `nohup`, `stdbuf`,
 `command`, `builtin` and `noglob` before matching (Measured facts), so `env -u
@@ -444,7 +460,7 @@ its environment's paths as spec 282 left them, and may give any `--by`.
 - `CGROUP = Path("/proc/self/cgroup")`, a module constant a test points at a
   file under `tmp_path`.
 - `TURN_UNIT = re.compile(r"ergane-operator-turn-([0-9]+)-[0-9a-f]{8}\.service")`,
-  the unit `start_turn` names (`operator/turns.py:430` — `TurnWake.start_turn`)
+  the unit `start_turn` names (`operator/turns.py:476` — `TurnWake.start_turn`)
   with systemd's `.service` suffix, matched with `fullmatch` against one path
   component.
 - `login_home()`: `Path(pwd.getpwuid(os.getuid()).pw_dir)`, the account's home
@@ -492,9 +508,10 @@ its environment's paths as spec 282 left them, and may give any `--by`.
 
 `main` calls `acting_repo` once, after the parse, its path-flag refusals and
 its empty-variable refusal, inside the `try` that maps `Refused` to exit 1,
-and every place 286 reads its module-level `REPO` (286 plan, US5 design,
-"`act.py`") reads the result. The acting repository must still be `ergane` or
-an active repository, by 286's own check, which stays.
+and every place 286 reads its module-level `REPO` (`operator/act.py:39`):
+`append_log`, `defer` and `main`'s own check, reads the result. The acting
+repository must still be `ergane` or an active repository, by that check
+(`operator/act.py:478` — `main`), which stays.
 
 **The environment a turn could forge.** The binding covers what `act.py`
 reads from its environment inside a turn. `ERGANE_OPS_DIR` and
@@ -533,8 +550,12 @@ two variables the rig sets (`act.py` read them when the rig loaded it), adds
 `claim`, and sets `ERGANE_TURN_DIR` to `<root>/turns/9`. Each named test calls
 it and gives `--by "daemon turn 9"`. No other 282 test opens the cgroup file:
 outside a turn it is never read, and the path-flag and empty-variable
-refusals come first. 286 US5's in-turn assertions get the same treatment at
-the re-anchor.
+refusals come first. 286 US5's three in-turn tests, which build their rig
+with that same `rig` fixture and enter the turn through their own `in_turn`,
+call `inside_turn` instead, with `--by "daemon turn 9"`; their turn's claim is
+a `plate-solver` queued row inserted with SQL with a `repo_scope` row for its
+grant, not an event, because those tests update and delete every event row
+(Tests that pin).
 
 ## US3 design
 
@@ -548,7 +569,7 @@ the re-anchor.
   nothing else. plate-solver's first bounds use it.
 - `answer_spec_interpretation_questions` (`ANSWER_BOUND`): answer a question,
   1 to 4,000 characters, as spec 282 checks it.
-- `run_granted_queued_row` (`QUEUE_BOUND`, `operator/act.py:37`): run a
+- `run_granted_queued_row` (`QUEUE_BOUND`, `operator/act.py:38`): run a
   granted, claimed, unexpired queued row, with every check spec 282 makes
   (US4).
 
@@ -605,7 +626,8 @@ from it.
    remotes, which any session sharing `~/code/ergane`'s configuration could
    redirect and which, in plate-solver's checkout, every node shares;
 4. base64 and UTF-8 decoding, `unreadable landed bounds` on failure as spec 282
-   refuses; 286's `filled_bounds` copy over the whole text, `landed bounds
+   refuses; 286's `filled_bounds` copy (`operator/act.py:52` —
+   `filled_bounds`) over the whole text, `landed bounds
    unavailable: <cause>` on failure; `bounds_version`; then `granted`.
 A repository with no bounds file is a `gh api` read that exits non-zero,
 refused like any failed read. There is no second read: no fallback to a
@@ -617,7 +639,7 @@ tells the turn to ask and defer.
 
 **`gh`'s environment.** The bounds a read returns decide every grant, so the
 environment `gh` runs with must not be the caller's. Today `run` passes
-`{**os.environ, **extra_env}` (`operator/act.py:44` — `run`), so a turn's
+`{**os.environ, **extra_env}` (`operator/act.py:76` — `run`), so a turn's
 `PATH` chooses which `gh` runs, and `GH_HOST` with `GH_ENTERPRISE_TOKEN`,
 `GH_TOKEN`, `GH_REPO`, `GH_CONFIG_DIR` or `XDG_CONFIG_HOME` choose what it
 reads: an attacker's host could answer `.content` with a permissive file,
@@ -644,7 +666,7 @@ with no file written. US3 adds:
   `DBUS_SESSION_BUS_ADDRESS` or `XDG_RUNTIME_DIR` changes nothing `gh` sees.
   Nothing else is needed: no `XDG_CONFIG_HOME`, no locale.
 Every `gh` read `act.py` makes passes `fixed_env=gh_env()`: US3's bounds read
-here, and spec 282's two reads in `run_row` (`operator/act.py:326` —
+here, and spec 282's two reads in `run_row` (`operator/act.py:388` —
 `run_row`), which US3 gives the keyword and US4 then moves onto
 `landed_bounds` and the recorded repository. That holds inside a turn or not:
 a session's `gh` reaches the same bus, and one rule is one test. What it
@@ -682,15 +704,21 @@ KILL needs `escalation_buttons`; an answer needs
   read: when an entry that allows that choice is granted, spec 282's `the
   bounds answer this escalation: press it`; when none is, or the read
   refuses, the deferral is recorded. A question, a resolved escalation and one
-  offering neither choice are deferred with no read.
+  offering neither choice are deferred with no read. The resolution is
+  checked before the choices are parsed, as 282's `defer` checks it, so a
+  resolved escalation whose choices are unreadable is deferred, which
+  `test_foreign_deferral_adds_no_choices_or_resolution_refusal` asserts for
+  `plate-solver`.
 - 286's `turns for <slug> observe and ask` refusal of `press` and `answer` is
   removed; `run-row`'s is US4's. `status`, `pending` and `show` read no
   bounds.
 
 The away-log lines keep 286's ` (<slug>)` for another repository.
 
-**`operator/turn.md`.** 286's final text adds two sentences as one paragraph
-(286 plan, US5 design, "The template"):
+**`operator/turn.md`.** 286 added two sentences as one paragraph, directly
+after the ordinary-turn paragraph, which
+`test_prompt_adds_the_two_exact_sentences_in_one_paragraph` pins as exactly
+the two joined by one space (Tests that pin):
 - `` A turn for another repository, a deadline turn included, runs in its checkout, records its rows there, and observes and asks: act.py does not press, answer or run a queued row for it, so record an ask with the `ask` command for what you would have done and run the `defer` command for your escalation or question with the ask id as its reason. ``
 - `` When the brief shows the bounds as unavailable, act on nothing, a deadline turn included: do not press, answer or run a queued row; record an ask with the `ask` command for what you would have done, run the `defer` command for your event with the ask id as its reason, and stop if act.py refuses it. ``
 
@@ -730,12 +758,17 @@ That sentence is pinned by 286 US6's module, which US3 writes (Tests that pin).
 The fourth sentence above names no checkout fallback for Ergane, because
 FR-021 gives it none, and the fifth states the identity gap's reach where an
 operator reads about turns (US5 design).
-At the re-anchor, grep 286's landed `operator/README.md`, `operator/turn.md`,
-`operator/STATELESS-DESIGN.md` and `docs/cli/operator.md` for `observe and
-ask`, `observes and asks`, `presses, answers and runs nothing`, `bypass usage
-and concurrency caps` and any sentence saying the brief reads another
-repository's bounds from its checkout; any other
-such claim is a refinement before the flip, not a builder's edit (trap 1).
+At the re-anchor, 286's landed `operator/README.md`, `operator/turn.md`,
+`operator/STATELESS-DESIGN.md` and `docs/cli/operator.md` were grepped for
+`observe and ask`, `observes and asks`, `presses, answers and runs nothing`,
+`bypass usage and concurrency caps`, `one at a time`, `remain Ergane's` and any
+sentence saying the brief reads another repository's bounds from its
+checkout. The hits are the `turn.md` and `## Turns` sentences this story and
+US1 replace, and `## Rows`' `` Queued actions and `import-packet` remain
+Ergane's `` (`operator/README.md:80`), which US4 replaces.
+`operator/STATELESS-DESIGN.md`'s lane description, `Ordinary turns run one at
+a time`, is the pre-286 design under the note 286 added, and is left as it
+stands; `docs/cli/operator.md` holds none of them.
 
 **The parity test.** US3's module loads `operator/turns.py` by path and
 compares both `claim_repo`s on events of `ergane`, `unknown` and
@@ -748,8 +781,11 @@ both copies, so US1 and US2 need not wait on each other for it.
 **`run-row`.** In this order:
 1. spec 282's database checks, and 286's refusal of a queued row whose grant is
    not the acting repository's, `queued row <id> belongs to <repo>`, now for
-   every repository; 286's `turns for <slug> observe and ask` refusal is
-   removed;
+   every repository: 286 compares the grant's `repo_scope` row with `ergane`
+   only (`operator/act.py:376` — `run_row`), and US4 compares the grant's
+   repository, `ergane` when it has no `repo_scope` row, with the acting
+   repository; 286's `turns for <slug> observe and ask` refusal in `main` is
+   removed for `run-row`;
 2. `require_bound` with `QUEUE_BOUND`, through US3's `landed_bounds`, in place
    of spec 282's line scan, so `ergane`'s read names its recorded GitHub
    repository, a comment line inside the block no longer ends it, and the
@@ -769,16 +805,33 @@ there. `test_runner_uses_a_fixed_wrapper_with_positional_argv_and_updates_env`
 working folder; US4's module asserts that the row's runner call carries only
 `extra_env` and `timeout`, so no other folder is passed.
 
-**`rows.py queue`.** 286's refusal of a grant that is not `ergane`'s is
-removed, and so is its refusal of "a named repository other than `ergane`".
-286's check of "a queued row's against its `--grant`" stays, so a named
-repository other than the grant's is still refused with exit 1. For a grant
-whose repository, from `repo_scope` or `ergane`, is not `ergane`, a `--when`
-that decodes to an object holding `landing_tip_moved` exits 1, writing
-nothing: `<repo>'s queued rows wait on an epic or a node; landing_tip_moved is
-ergane's landing tip`, because the wake reads only Ergane's landing tip (286's
-Out of scope). Every other rule of `queue` is 286's: the row has no
+**`rows.py queue`.** 286's one refusal of a grant that is not `ergane`'s,
+`queued actions run only for ergane; <repo>'s turns observe and ask`
+(`operator/rows.py:499` — `command_repo`), is removed. 286 has no separate
+refusal of a named repository other than `ergane`: its `existing_repo` check
+of a named repository against the grant's (`operator/rows.py:497` —
+`command_repo`) stays, so a named repository other than the grant's is still
+refused with `grant <id> belongs to <repo>`, exit 1. For a grant whose
+repository, from `repo_scope` or `ergane`, is not `ergane`, a `--when` that
+decodes to an object holding `landing_tip_moved` exits 1, writing nothing:
+`<repo>'s queued rows wait on an epic or a node; landing_tip_moved is
+ergane's landing tip`. The wake reads only Ergane's landing tip and records
+`landing_tip_moved` for `ergane` (`operator/wake.py:479` — `classify`), and
+286's `due_rows` makes a queued row due only on an event of its grant's
+repository or `unknown` (`operator/turns.py:179` — `due_rows`), so such a row
+could never come due. Every other rule of `queue` is 286's: the row has no
 `repo_scope` row and is its grant's.
+
+**The README.** In `operator/README.md`'s `## Rows`, 286's sentence `` Queued
+actions and `import-packet` remain Ergane's; imports add no scope rows. ``
+(`operator/README.md:80`, wrapped across two lines) is replaced, word for
+word, by `` `import-packet` remains Ergane's, and imports add no scope rows; a
+queued row is its grant's repository's, and `act.py run-row` runs it only as
+that repository's landed bounds allow. `` No test pins the old sentence; US4's
+module asserts the new one, with its whitespace collapsed, and that the old
+one is gone. No other line of `## Rows` changes, so the three sentences
+`test_readme_documents_repository_commands_and_the_three_plan_sentences` pins
+there hold.
 
 ## US5 design
 
@@ -805,7 +858,8 @@ and `ROWS_SCHEMA_VERSION` do not change (see "Upgrade and migration").
   nor `..`, else exit 2, `--github must be a lower-case owner/name`, so no
   value can add a path segment to a `gh api` path;
 - `--target PATH`: the path its epics are dispatched with, under 286's
-  checkout rule exactly (the same function), else exit 2.
+  checkout rule exactly, the same `argparse` type (`operator/rows.py:217` —
+  `repo_checkout`), else exit 2.
 
 Each given value is written to the slug's `repo_identity` row, with
 `recorded_at` and `recorded_by`; an omitted flag keeps the recorded value, so
@@ -817,24 +871,36 @@ already <slug>'s recorded path`, and rolls back. This check also runs for a
 `ergane`'s recorded target, with no target recorded for plate-solver, exits 1
 and writes nothing (US5-S3). When `operator_repos` and `repo_identity`
 are both unchanged, `repo` writes nothing and appends no line, as 286's does.
+286's `record_repo` returns before any write as soon as the `operator_repos`
+row is unchanged (`operator/rows.py:418` — `record_repo`), so US5 makes that
+return also require every given identity value to equal the recorded one: an
+unchanged checkout with a new `--github` or `--target` still writes, and
+286's install, which repeats an unchanged `repo`, still writes nothing.
 The away-log summary is 286's `<checkout> lands on <branch>`, followed by `;
 GitHub <github>` and `; epics at <target>` for each value recorded after the
 write. Inside a turn `repo` is refused with exit 2, by 286's rule, whatever
 its flags.
 
 **`recorded_identity(db, slug)`** in `operator/act.py`: the slug's `github`
-and `target`, read-only, `None` for each when the table or the row is
-missing. US3 and US4 read `github` from it.
+and `target`, read-only through `read_db` (`operator/act.py:119` —
+`read_db`), so a database path holding `?` or `#` reads as every other read
+does, `None` for each when the table or the row is missing. US3 and US4 read
+`github` from it.
 
 **The wake.** `wake` reads, in its transaction, before it takes a snapshot,
 whether `operator_repos` exists, its active rows and, when `repo_identity`
-exists, their targets.
+exists, their targets. 286 reads the active rows only after the snapshot and
+the base (`operator/wake.py:580` — `wake`); US5 moves that read before
+`take_snapshot` (`operator/wake.py:564` — `wake`), because the identity gap
+must stop the wake before any source is called.
 - **No `operator_repos` table**: `wake` passes `resolve_targets` `repos=None`,
   and `resolve_targets` keeps spec 280's rule, as 286 left it for that case.
-  `None` is the only value that means "no table": 286's default `repos=()`
-  meant "today's function exactly" for an empty set, and US5 changes the
-  default to `None` so that a table with no active row, or with only `ergane`
-  active, never falls back to an origin read.
+  `None` is the only value that means "no table": 286's `wake` passes
+  `repos=()` for a missing table and the list of active rows, possibly empty,
+  for a present one, and its `resolve_targets` treats both the same, so an
+  empty set behaves as no table. US5 changes the default to `None` so that a
+  table with no active row, or with only `ergane` active, never falls back to
+  an origin read.
 - **The identity gap**: the table holds an active `ergane` row and no target
   is recorded for `ergane` (no `repo_identity` table, no row, or a `NULL`
   target). `wake` records its `wakes` row with the outcome `unavailable:
@@ -862,22 +928,22 @@ checkout, so `ergane` has a recorded path only once the Operator records its
 target (release step 1). Without one, every Ergane epic would be `other`, and
 an `ok` wake would move the base past its escalations for good: the wake
 records `escalation_pending` only for an escalation missing from the base
-(`operator/wake.py:404`), and the base snapshot stores every epic, whatever
+(`operator/wake.py:423`), and the base snapshot stores every epic, whatever
 its target. So while `ergane` is installed with no recorded target, the wake
 is unavailable instead, and loudly:
 - **It is shown.** Every brief, Ergane's and every other repository's, a
   turn's included, prints the last wake's outcome on its `Last wake` line
-  (`operator/session-brief.py:293`), so the cause, what it stops and the
+  (`operator/session-brief.py:376`), so the cause, what it stops and the
   command to run are the first status line of the Wake section, and US3's
   README sentence says the same where an operator reads about turns. US6-S4
   asserts the line, and that the `Skipped` line never costs it a character.
 - **Nothing is lost.** An unavailable wake stores no snapshot, so the base
-  stays the last `ok` wake (`operator/wake.py:536`). Once the target is
+  stays the last `ok` wake (`operator/wake.py:574`). Once the target is
   recorded, the next wake compares the floor with that base, and every
   escalation raised in between that is still waiting is recorded as
   `escalation_pending` then. US5-S2 asserts it.
 - **What it costs, stated plainly.** `wake.py --act` runs `turns.act_on` only
-  after an `ok` wake (`operator/wake.py:608`), so while the gap lasts no
+  after an `ok` wake (`operator/wake.py:649`), so while the gap lasts no
   repository's turn starts and no turn is reaped, plate-solver's included,
   and the deadline lane is stopped for every repository. That is the point:
   the gap cannot go unnoticed, and release step 1 closes it before the
@@ -937,32 +1003,38 @@ the first and the last, so US3's bounds read does not change it.
 within the bounds its brief shows, unattended in away mode, and nothing stops
 it running `ergane build resolve` or `rows.py` itself. 286's brief reads
 another repository's bounds with `git show origin/<REPO_BRANCH>:operator/bounds.yaml`
-in that repository's checkout (Reviewed source, 286 US2), and every
+in that repository's checkout (`operator/session-brief.py:234` — `bounds`), and every
 plate-solver node binds that checkout's `.git` read-write
 (`factory/workgraph/adapter.py:667`), so a node can move
 `refs/remotes/origin/main` to a commit carrying any bounds text. Under the
 packet seat no git ref is read; plate-solver's move onto rows is what makes
 the ref live. So US6 gives the brief `act.py`'s read, and plate-solver's move
-then waits only for this spec (question 2, built as recommended, pending
-Bryan).
+then waits only for this spec (question 2, Bryan's answer of 2026-12-12).
 
 **The Bounds section of another repository.** For `REPO` other than `ergane`,
 `bounds()` keeps its zero-argument signature (286's trap 34) and:
 1. reads `github` with a literal `SELECT github FROM repo_identity WHERE slug
-   = ?` on the connection `rows_reader` opens (`operator/session-brief.py:395`
-   — `rows_reader`), after checking the table exists; none recorded, or no
-   table, raises `RuntimeError(f"{REPO} has no recorded GitHub repository;
-   the Operator records it with rows.py repo --github")`;
+   = ?` on the connection `rows_reader` opens (`operator/session-brief.py:488`
+   — `rows_reader`), after checking the table exists; none recorded, no
+   table, or no connection (`rows_reader` yields `None` for a missing
+   `operator.db` or one with no `asks` table) raises `RuntimeError(f"{REPO}
+   has no recorded GitHub repository; the Operator records it with rows.py
+   repo --github")`;
 2. calls `run(["gh", "api", f"repos/{github}/contents/operator/bounds.yaml?ref={REPO_BRANCH}", "--jq", ".content"], timeout=15, fixed_env=gh_env())`,
-   with no `cwd` keyword, so it runs in the Ergane checkout, never in
-   `REPO_CHECKOUT`, and `gh` consults no remote of a node-shared checkout;
+   with no `cwd` keyword when the brief has the Ergane checkout, so it runs
+   there, and with `cwd=Path("/")` when it has none (`HAS_CHECKOUT` false, as
+   286's US11 builds another repository's brief), since 286's `run` refuses a
+   call with no `cwd` then (`operator/session-brief.py:135` — `run`); never in
+   `REPO_CHECKOUT`, so `gh` consults no remote of a node-shared checkout, and
+   another repository's brief keeps showing its bounds on a host with no
+   Ergane checkout, as 286's US11 shows them today;
 3. decodes base64 and UTF-8, raising `RuntimeError("unreadable landed
    bounds")` on failure, then runs 286's `filled_bounds` over the whole text;
 4. renders `As landed on {REPO_BRANCH} in {github} on GitHub. Bryan's file;
    never edit it. Propose changes as asks.` followed by the text without its
    comment lines, as 286 renders it.
 Any exception becomes the section's `unavailable: <type>: <cause>` through
-`section` (`operator/session-brief.py:158` — `section`), which is how the brief
+`section` (`operator/session-brief.py:168` — `section`), which is how the brief
 shows bounds as unavailable; the intro's line and 286's `turn.md` sentence then
 make every action an ask. There is no fallback to the checkout's ref or
 working copy. Ergane's Bounds section is 286's read, unchanged: the Ergane
@@ -974,13 +1046,15 @@ node-writable.
 otherwise no `env`, as spec 285 left it. Only step 2 passes it, so every
 other call is 286's call keyword for keyword, and a 285 or 286 stub of `run`
 that takes no `fixed_env` keeps working for every section but another
-repository's Bounds. `gh_env()` and `login_home()` are the brief's own copies
+repository's Bounds. 286 US2's stub takes `**kwargs` and needs no change; 286
+US11's takes no `**kwargs`, and gains `fixed_env` only for the one test whose
+plate-solver identity is recorded (Tests that pin). `gh_env()` and `login_home()` are the brief's own copies
 of `act.py`'s, the same four keys, with `login_home` from `pwd` and the bus
 variables from `os.getuid()`, because no script imports another (286's trap
 10). The brief always uses it for this read, in a session or a turn: a turn
 runs the brief too, and a session's `gh` reaches the same bus.
 
-**The `Skipped` line.** In `wake_lines` (`operator/session-brief.py:282` —
+**The `Skipped` line.** In `wake_lines` (`operator/session-brief.py:365` —
 `wake_lines`), after the `Last 24 h:` line and the `Turns:` line when there is
 one, before any event line: when `PRAGMA table_info(wakes)` lists
 `skipped_other` and the wakes of the last 24 hours sum to more than 0,
@@ -991,14 +1065,14 @@ and an Ergane epic at another clone needs `rows.py repo --target`, both the
 Operator's on Bryan's word; and plate-solver's sessions, which read the same
 line, can do neither. The column check is needed because 285's fixtures build
 a `wakes` table without it
-(`tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:560` —
-`wake_database`). With every landed fixture at 0 the line is absent, and each
+(`tests/test_285_us4_the_brief_fits_the_hook_and_warns.py:566` —
+`wake_database`), as does 286 US2's. With every landed fixture at 0 the line is absent, and each
 landed position assertion holds. It counts changes, not epics: an epic at an
 unrecorded path adds to it when it starts, raises an escalation or moves a
 node, which is when its events would have been recorded.
 
 **Fitting it.** The line starts with no `- `, so `fit_wake`
-(`operator/session-brief.py:252` — `fit_wake`) would keep it as a status line
+(`operator/session-brief.py:328` — `fit_wake`) would keep it as a status line
 and, once every event line is gone, cut the `Last wake` outcome and then the
 `Turns` line to make room for it: with a 300-character `Turns` line and the
 `+ N more events` tail, the identity outcome would be cut for it. So
@@ -1348,9 +1422,9 @@ already does.
 - **US1**: `operator/turns.py`; `operator/README.md`; `tests/test_289_us1_each_repository_has_its_own_ordinary_turn.py`; `tests/test_286_us5_turns_run_in_their_repository.py`; `tests/test_286_us6_ergane_operator_installs_a_repository.py`; `specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us1-evidence.md`
 - **US2**: `operator/act.py`; `tests/test_289_us2_a_turn_cannot_choose_its_repository.py`; `tests/test_282_us1_a_turn_acts_through_one_script.py`; `tests/test_286_us5_turns_run_in_their_repository.py`; `specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us2-evidence.md`
 - **US3**: `operator/act.py`; `operator/turn.md`; `operator/README.md`; `tests/test_289_us3_a_turn_presses_and_answers_only_as_its_bounds_allow.py`; `tests/test_282_us1_a_turn_acts_through_one_script.py`; `tests/test_286_us5_turns_run_in_their_repository.py`; `tests/test_286_us6_ergane_operator_installs_a_repository.py`; `specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us3-evidence.md`
-- **US4**: `operator/act.py`; `operator/rows.py`; `tests/test_289_us4_a_queued_row_runs_only_as_its_bounds_allow.py`; `tests/test_286_us1_every_row_belongs_to_one_repository.py`; `tests/test_286_us5_turns_run_in_their_repository.py`; `specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us4-evidence.md`
+- **US4**: `operator/act.py`; `operator/rows.py`; `operator/README.md`; `tests/test_289_us4_a_queued_row_runs_only_as_its_bounds_allow.py`; `tests/test_286_us1_every_row_belongs_to_one_repository.py`; `tests/test_286_us5_turns_run_in_their_repository.py`; `specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us4-evidence.md`
 - **US5**: `operator/rows.py`; `operator/wake.py`; `operator/act.py`; `tests/test_289_us5_a_node_cannot_change_whose_epic_it_is.py`; `tests/test_282_us1_a_turn_acts_through_one_script.py`; `tests/test_286_us4_the_wake_records_each_repository.py`; `specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us5-evidence.md`
-- **US6**: `operator/session-brief.py`; `tests/test_289_us6_the_brief_reads_another_repositorys_bounds_from_github.py`; `tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py`; `specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us6-evidence.md`
+- **US6**: `operator/session-brief.py`; `tests/test_289_us6_the_brief_reads_another_repositorys_bounds_from_github.py`; `tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py`; `tests/test_286_us11_the_brief_and_hook_run_without_a_checkout.py`; `specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us6-evidence.md`
 
 Any other path needs refinement first. No story writes
 `operator/bounds.yaml`, `operator/turn-settings.json`,
@@ -1359,29 +1433,23 @@ Any other path needs refinement first. No story writes
 
 ## Named traps
 
-1. **Re-anchor on 286's landed code before the flip.** This trio names 286's
-   code by its plan, because that code is being built now; a plan-based pass
-   has missed what a pass against the landed code found before (282 against
-   281). Before the flip, once 286 has landed: re-read every 286 name under
-   "Reviewed source" in its code (`operator_repos` and `rows.py repo`'s path
-   rule, `resolve_repo`, both `queue` refusals and the grant check,
-   `resolve_targets` and its `repos` argument, `row_repo`, the claim rule of
-   `start_turn` and `reap`, `act.py`'s `REPO`, its observe-and-ask refusals,
-   its `defer` and `run_row` rules, `filled_bounds`, `turn.md`'s two sentences
-   and length, the README's hard-limit and deadline-lane sentences and how 286
-   US6's module finds them, the brief's `repo_row`, its `bounds` for another
-   repository, its `run`'s `cwd` keyword and 286 US2's stub of `run`);
-   replace each "286 plan" reference with a tree anchor; turn each 286
-   assertion "Tests that pin" names into a `replace` record entry under its
-   real test name, sweeping 286 US4's module for every wake-produced target
-   and every 286 module for a third concurrent deadline turn of one
-   repository and for another repository's Bounds section; grep 286's landed
-   docs for the claims US3 design lists; remap every
-   tree anchor; re-take the decision number and `EXPECTED_CORPUS_SIZE`; and
-   run `ergane spec validate` immediately before the flip.
-2. **Spec 286's text on this tree is its final text.** Where its build lands
-   a name or a sentence otherwise, stop and say which before writing around
-   it (constitution Principle X).
+1. **Re-anchored on 286's landed code; recheck at your base.** This trio was
+   written against 286's plan and re-anchored at `d196cd6c` on what 286's
+   twelve stories built (Reviewed source). A plan-based pass had missed what a
+   pass against the landed code found before (282 against 281), and this one
+   found the same: `TurnWake.claim_repo` landed as a method, `record_repo`
+   returns early on an unchanged row, `wake` reads `operator_repos` after its
+   snapshot, `rows.py queue` has one observe-and-ask refusal, 286 US11 lets
+   another repository's brief run with no Ergane checkout, 286 US5's module
+   pins `turn.md`'s paragraph and its in-turn tests rewrite every event, and
+   `## Rows` says queued actions remain Ergane's. Each is in the design above.
+   Recheck every anchor by symbol at your assignment base; where a 286 name,
+   table or sentence differs from what this trio says, stop (trap 2).
+   Immediately before the flip, re-take the decision number and
+   `EXPECTED_CORPUS_SIZE`, and run `ergane spec validate`.
+2. **286's landed code is the base.** Where your base names a 286 function,
+   table, test or sentence otherwise than this trio says, stop and say which
+   before writing around it (constitution Principle X).
 3. **Rename no test.** A module's hosted timing hint is keyed by its test node
    ids. Change a test's body and keep its name, with a one-line comment saying
    what it checks since 289. Do not refresh
@@ -1584,8 +1652,8 @@ stays below as the record of what he declined.
      Ergane epic is at an unrecorded path, so a wake that sees one keeps the
      base where it was.
    - **The portability concern.** 286 installs `ergane` for the repository
-     that carries the operator and refuses to close it (286 plan, US1 design,
-     "`close-repo --id SLUG`"). On a host whose Ergane checkout is installed
+     that carries the operator and refuses to close it (`operator/rows.py:412`
+     — `record_repo`). On a host whose Ergane checkout is installed
      but never built by the factory, there is no Ergane epic and no target to
      record, so under the built rule the gap never clears and that host's
      other repositories never get a turn, unless the Operator records a
@@ -1608,7 +1676,7 @@ stays below as the record of what he declined.
 
 ```yaml
 version: 1
-reviewed_revision: bd774bc40e114a976856beab70e7c99fddd6936e
+reviewed_revision: d196cd6cec790396defbf901d1a87074508fd251
 stories:
   US1:
     tests:
@@ -1637,13 +1705,23 @@ stories:
       disposition: preserve
       assertion: The README's Turns phrases it pins hold beside the replaced limits sentence.
       decision: spec.md FR-005
+    - path: tests/test_286_us5_turns_run_in_their_repository.py
+      status: existing
+      disposition: replace
+      assertion: 'test_foreign_deadlines_bypass_shared_ordinary_holds_without_usage keeps its name and, for its running and hourly cases, asserts: with an ordinary plate-solver turn running, or six ordinary turns in the last hour whose claim is a plate-solver event, a second plate-solver node_failed event is held with held an ordinary turn is running (plate-solver) or held cap 6/h (plate-solver) and no usage is read; with the running turn or the six turns ergane''s, that event starts its ordinary turn after exactly one usage read; and in every case the plate-solver deadline event starts its deadline turn, reading no usage. Every other test of the module is unchanged, each starting at most two deadline turns at once for one repository.'
+      decision: spec.md FR-001, FR-002 and FR-004; docs/decisions.md D-101, which supersedes 286's decision 8
+    - path: tests/test_286_us6_ergane_operator_installs_a_repository.py
+      status: existing
+      disposition: replace
+      assertion: test_readme_repositories_section_and_turns_sentences_follow_the_plan keeps its name, and its hard-limit sentence becomes US1's Deadline turns have a 10-minute hard limit, never wait on the usage ceiling or an ordinary limit, and run at most 2 at a time for each repository; another waits until one of them ends., still directly followed by 286's DEADLINE_SENTENCE in the Turns section with its whitespace collapsed; every other assertion of the module is unchanged.
+      decision: spec.md FR-005; docs/decisions.md D-101
     preserved_behavior:
     - With no repository but ergane, every hold reason, its order and the usage read are spec 282's.
     - The deadline lane, its pass, the lane switches, MAX_TURNS_PER_CLAIM and every turn's time limit and lease are 286's.
-    - 286's start_turn and reap derive each turn's repository exactly as before.
+    - 286's start_turn and reap derive each turn's repository exactly as before, through TurnWake.claim_repo, which now calls turns.py's claim_repo.
     - No table, column, index or schema version is added to operator.db; a 286 turns.py reads every row this story's code writes.
     - Every 282 test starts at most two deadline turns at once, so DEADLINE_SLOTS holds none of them.
-    - Once 286 has landed, tests/test_286_us4_the_wake_records_each_repository.py passes unedited, every assertion of tests/test_286_us5_turns_run_in_their_repository.py but the one plan.md names for US1 passes unedited, and every assertion of tests/test_286_us6_ergane_operator_installs_a_repository.py but the one that finds the deadline-lane sentence after the hard-limit sentence passes unedited; those two become replace entries at the re-anchor (trap 1).
+    - tests/test_286_us4_the_wake_records_each_repository.py passes unedited, and so does every test of tests/test_286_us5_turns_run_in_their_repository.py and tests/test_286_us6_ergane_operator_installs_a_repository.py but the one each record entry names.
     checks:
       development:
       - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_289_us1_each_repository_has_its_own_ordinary_turn.py tests/test_286_us5_turns_run_in_their_repository.py tests/test_286_us6_ergane_operator_installs_a_repository.py tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py tests/test_282_us4_a_queued_action_runs_once.py tests/test_287_us1_the_wake_reaps_a_collected_turn.py tests/test_282_us2_a_turns_tools_are_closed.py tests/test_286_us4_the_wake_records_each_repository.py
@@ -1659,7 +1737,7 @@ stories:
     - tests/test_286_us5_turns_run_in_their_repository.py
     - tests/test_286_us6_ergane_operator_installs_a_repository.py
     - specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us1-evidence.md
-    no_write_reason: ""
+    no_write_reason: ''
     shared_writes:
     - path: operator/README.md
       other_spec: 289-each-repository-acts-under-its-own-bounds-and-limits
@@ -1689,11 +1767,15 @@ stories:
       disposition: replace
       assertion: A helper inside_turn writes a cgroup file naming ergane-operator-turn-9-0123abcd.service, points rig.act.CGROUP at it, replaces rig.act.login_home with one returning HOME, removes ERGANE_OPERATOR_CHECKOUT and ERGANE_VERIFICATION_DB_PATH, adds turns.py's SCHEMA to the rig's database with turn 9 running for the given claim, and sets ERGANE_TURN_DIR to the rig's turns/9; test_run_row_inside_turn_uses_its_own_claim_and_default_paths, test_defer_is_only_inside_a_turn_and_records_handled_id_and_reason, test_defer_cannot_abandon_an_escalation_the_bounds_answer, test_defer_requires_a_bounded_reason and the defer case of test_untrusted_log_fields_cannot_forge_lines_and_are_cut_to_400 call it and give --by daemon turn 9, the last putting its forged text in a --reason of at most 400 characters that still carries the log line past 400, so its length-401 assertion holds, and each keeps its expectations; test_defer_requires_a_bounded_reason and the first call of the run-row test exit 1 either way and use the helper only so that no test opens the host's cgroup file; every other test is unchanged.
       decision: spec.md FR-006, FR-007 and FR-009; constitution Principle II
+    - path: tests/test_286_us5_turns_run_in_their_repository.py
+      status: existing
+      disposition: replace
+      assertion: test_other_repository_defers_and_logs_without_pressing, test_other_repository_deferral_requires_its_recorded_escalation_or_a_question and test_foreign_deferral_adds_no_choices_or_resolution_refusal keep their names and every expectation, and run inside a fixture turn unit through 282 US1's inside_turn helper in place of the module's in_turn, with --by daemon turn 9; the turn row's claim is a plate-solver queued row inserted with SQL whose grant's repo_scope row names plate-solver, so the tests' own updates and deletes of every event row leave the turn's repository plate-solver; every other test of the module is unchanged.
+      decision: spec.md FR-006 and FR-007; docs/decisions.md D-101
     preserved_behavior:
     - Outside a turn act.py takes its repository from ERGANE_OPERATOR_REPO, or ergane, as 286 left it, never opens the cgroup file, and accepts any --by, a turn's name included, as 282 left it.
     - act.py imports only the standard library and never imports another operator script.
     - The path-flag refusals and the empty ERGANE_TURN_DIR refusal come first, as spec 282 left them.
-    - Once 286 has landed, every assertion of tests/test_286_us5_turns_run_in_their_repository.py that runs act.py with ERGANE_TURN_DIR set runs inside a fixture turn unit whose row claims an event of the repository it names, with --by naming that turn, and keeps its expectations; that becomes a replace entry at the re-anchor (trap 1).
     - US1's tests/test_289_us1_each_repository_has_its_own_ordinary_turn.py and US5's tests/test_289_us5_a_node_cannot_change_whose_epic_it_is.py pass unedited.
     checks:
       development:
@@ -1708,7 +1790,7 @@ stories:
     - tests/test_282_us1_a_turn_acts_through_one_script.py
     - tests/test_286_us5_turns_run_in_their_repository.py
     - specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us2-evidence.md
-    no_write_reason: ""
+    no_write_reason: ''
     shared_writes:
     - path: operator/act.py
       other_spec: 289-each-repository-acts-under-its-own-bounds-and-limits
@@ -1748,12 +1830,22 @@ stories:
       disposition: preserve
       assertion: With US3's two sentences, turn.md still has exactly 12 full commands, each matching one allow rule and no deny rule, no act.py or rows.py verb outside a full command, and at most 6000 characters with a 128-character tree path.
       decision: spec.md FR-015
+    - path: tests/test_286_us5_turns_run_in_their_repository.py
+      status: existing
+      disposition: replace
+      assertion: The press and answer cases of test_other_repository_cannot_act_or_read_the_store, for an escalation and a question whose events target plate-solver, with ERGANE_OPERATOR_REPO=plate-solver outside a turn and no GitHub repository recorded for plate-solver, each exit 1 naming the missing record, call no runner and leave the database, store and away-log unchanged, the store being read since the target and choice checks come first; its run-row case is unchanged until US4. test_home_press_and_answer_never_read_bounds asserts that an ergane press and answer, with the rig's o/ergane recorded, each read repos/o/ergane/contents/operator/bounds.yaml?ref=ergane-buildout once, last before the action. test_prompt_adds_the_two_exact_sentences_in_one_paragraph asserts that the paragraph after the ordinary-turn paragraph is US3's first sentence, 286's sentence beginning When the brief shows the bounds as unavailable, and US3's second sentence, joined by single spaces. test_other_repository_defers_and_logs_without_pressing and test_foreign_deferral_adds_no_choices_or_resolution_refusal pass as US2 leaves them, since with nothing recorded for plate-solver the bounds read refuses before any runner call and a resolved escalation is deferred before its choices are parsed; every other test of the module is unchanged.
+      decision: spec.md FR-010, FR-011, FR-014 and FR-015; docs/decisions.md D-101, which supersedes 286's decision 9
+    - path: tests/test_286_us6_ergane_operator_installs_a_repository.py
+      status: existing
+      disposition: replace
+      assertion: 'test_readme_repositories_section_and_turns_sentences_follow_the_plan keeps its name, and DEADLINE_SENTENCE becomes An escalation or near-expiry question of another repository Ergane builds starts a deadline turn on the same terms while the deadline lane is on, and that turn presses or answers only as its own repository''s landed bounds allow, recording an ask and deferring its event otherwise., still asserted directly after US1''s hard-limit sentence, and 286''s sentence ending but that turn presses, answers and runs nothing: it records an ask and defers its event. is no longer in the Turns section; every other assertion of the module is unchanged.'
+      decision: spec.md FR-016; docs/decisions.md D-101
     preserved_behavior:
     - Spec 282's coded rules stay the ceiling, and every check spec 282 and 286 make comes before the bounds read.
     - Ergane's version-1 operator/bounds.yaml is accepted unchanged and grants every press, answer and queued row it grants today; the bounds format stays version 1, and no story writes any bounds file.
     - No table, column, index or schema version is added to operator.db.
     - No allow or deny rule of operator/turn-settings.json changes, and status, pending and show read no bounds.
-    - Once 286 has landed, the 286 assertions plan.md names for US3 in tests/test_286_us5_turns_run_in_their_repository.py and tests/test_286_us6_ergane_operator_installs_a_repository.py become replace entries at the re-anchor, the latter with the replacement deadline-lane sentence plan.md gives word for word (trap 1); every other assertion of both passes unedited.
+    - Every other test of tests/test_286_us5_turns_run_in_their_repository.py and tests/test_286_us6_ergane_operator_installs_a_repository.py passes as US1 and US2 leave it, and the ergane run-row placeholder tests pass with fixed_env on both gh reads.
     checks:
       development:
       - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_289_us3_a_turn_presses_and_answers_only_as_its_bounds_allow.py tests/test_282_us1_a_turn_acts_through_one_script.py tests/test_286_us5_turns_run_in_their_repository.py tests/test_286_us6_ergane_operator_installs_a_repository.py tests/test_282_us2_a_turns_tools_are_closed.py tests/test_287_us2_a_turn_is_told_the_commands_it_may_run.py tests/test_289_us2_a_turn_cannot_choose_its_repository.py tests/test_289_us1_each_repository_has_its_own_ordinary_turn.py tests/test_289_us5_a_node_cannot_change_whose_epic_it_is.py
@@ -1770,7 +1862,7 @@ stories:
     - tests/test_286_us5_turns_run_in_their_repository.py
     - tests/test_286_us6_ergane_operator_installs_a_repository.py
     - specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us3-evidence.md
-    no_write_reason: ""
+    no_write_reason: ''
     shared_writes:
     - path: operator/act.py
       other_spec: 289-each-repository-acts-under-its-own-bounds-and-limits
@@ -1782,13 +1874,18 @@ stories:
       other_story: US4
       disposition: merge_order
       reason: US4 replaces the module's run-row assertions after US3's press and answer assertions are merged.
+    - path: operator/README.md
+      other_spec: 289-each-repository-acts-under-its-own-bounds-and-limits
+      other_story: US4
+      disposition: merge_order
+      reason: US4 replaces the README's Rows sentence on queued actions after US3's Turns sentences are merged.
     open_questions: []
   US4:
     tests:
     - path: tests/test_289_us4_a_queued_row_runs_only_as_its_bounds_allow.py
       status: new
       disposition: add
-      assertion: A plate-solver turn's run-row of its claimed plate-solver queued row, with o/plate-solver recorded and bounds granting run_granted_queued_row, runs as 282 runs it, its runner call carrying only extra_env and timeout, with @landing_tip from repos/o/plate-solver/branches/main, both gh reads carrying fixed_env exactly PATH /usr/bin:/bin, HOME from login_home and XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS from os.getuid(), with GH_HOST set and a tmp_path folder prepended to PATH in the turn, and without the entry exits 1 naming run_granted_queued_row with claim, row and ran marker unchanged; ergane and plate-solver turns refuse each other's rows before any bounds read; an ergane row with o/ergane recorded reads repos/o/ergane/contents/operator/bounds.yaml?ref=ergane-buildout and repos/o/ergane/branches/ergane-buildout, a comment line inside allowed_unattended before the entry still grants it, bounds with no version line refuse, and with no recorded GitHub repository run-row exits 1 naming the missing record before any gh read; rows.py queue writes a plate-solver grant's epic-condition row as its grant's, refuses its landing_tip_moved row and a --repo ergane row with exit 1 and no write, queues an ergane grant's row on either condition, and ROWS_SCHEMA_VERSION is still 3.
+      assertion: A plate-solver turn's run-row of its claimed plate-solver queued row, with o/plate-solver recorded and bounds granting run_granted_queued_row, runs as 282 runs it, its runner call carrying only extra_env and timeout, with @landing_tip from repos/o/plate-solver/branches/main, both gh reads carrying fixed_env exactly PATH /usr/bin:/bin, HOME from login_home and XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS from os.getuid(), with GH_HOST set and a tmp_path folder prepended to PATH in the turn, and without the entry exits 1 naming run_granted_queued_row with claim, row and ran marker unchanged; ergane and plate-solver turns refuse each other's rows before any bounds read; an ergane row with o/ergane recorded reads repos/o/ergane/contents/operator/bounds.yaml?ref=ergane-buildout and repos/o/ergane/branches/ergane-buildout, a comment line inside allowed_unattended before the entry still grants it, bounds with no version line refuse, and with no recorded GitHub repository run-row exits 1 naming the missing record before any gh read; rows.py queue writes a plate-solver grant's epic-condition row as its grant's, refuses its landing_tip_moved row and a --repo ergane row with exit 1 and no write, queues an ergane grant's row on either condition, and ROWS_SCHEMA_VERSION is still 3; operator/README.md's Rows section, with its whitespace collapsed, holds `import-packet` remains Ergane's, and imports add no scope rows; a queued row is its grant's repository's, and `act.py run-row` runs it only as that repository's landed bounds allow. and no longer holds Queued actions and `import-packet` remain Ergane's; imports add no scope rows.
       decision: spec.md FR-018 and FR-019; docs/decisions.md D-101
     - path: tests/test_282_us1_a_turn_acts_through_one_script.py
       status: existing
@@ -1800,11 +1897,21 @@ stories:
       disposition: preserve
       assertion: A queued row's prompt still carries the whole run-row command, and the queue lane's turns are unchanged.
       decision: spec.md FR-018
+    - path: tests/test_286_us5_turns_run_in_their_repository.py
+      status: existing
+      disposition: replace
+      assertion: The run-row case of test_other_repository_cannot_act_or_read_the_store, a plate-solver queued row inserted with SQL with a repo_scope row for its grant, with ERGANE_OPERATOR_REPO=plate-solver outside a turn and no GitHub repository recorded for plate-solver, exits 1 naming the missing record before any gh read, with the claim, the row and the ran marker unchanged. test_home_refuses_a_sql_inserted_foreign_queued_row, test_run_row_rejects_unavailable_bounds_before_running_anything and test_run_row_accepts_filled_ops_placeholder pass unedited on the rig's recorded o/ergane; every other test of the module is unchanged.
+      decision: spec.md FR-018; docs/decisions.md D-101, which supersedes 286's decision 9
+    - path: tests/test_286_us1_every_row_belongs_to_one_repository.py
+      status: existing
+      disposition: replace
+      assertion: test_queue_uses_its_grant_without_scope_and_only_ergane_may_queue keeps its name, and the plate-solver grant's ps-queue and ps-explicit rows, whose condition holds no landing_tip_moved, are written as the grant's with no repo_scope row where 286 refused them with queued actions run only for ergane; its refusals of wrong-home and wrong-ps, a named repository other than the grant's, are kept; every other test of the module is unchanged.
+      decision: spec.md FR-019; docs/decisions.md D-101
     preserved_behavior:
     - run-row keeps spec 282's order, marker, finish and refusals, runs every row through run in the Ergane checkout, and still refuses another repository's row for ergane.
     - rows.py's queue keeps 286's rules for ergane's grants, and its check of a named repository against the grant's.
     - No table, column, index or schema version is added to operator.db.
-    - Once 286 has landed, the 286 assertions plan.md names for US4 in tests/test_286_us5_turns_run_in_their_repository.py and tests/test_286_us1_every_row_belongs_to_one_repository.py become replace entries at the re-anchor (trap 1); every other assertion of both passes unedited.
+    - Every other test of tests/test_286_us5_turns_run_in_their_repository.py and tests/test_286_us1_every_row_belongs_to_one_repository.py passes unedited, and the README's Rows section keeps the three sentences test_readme_documents_repository_commands_and_the_three_plan_sentences pins.
     checks:
       development:
       - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_289_us4_a_queued_row_runs_only_as_its_bounds_allow.py tests/test_282_us1_a_turn_acts_through_one_script.py tests/test_282_us4_a_queued_action_runs_once.py tests/test_286_us1_every_row_belongs_to_one_repository.py tests/test_286_us5_turns_run_in_their_repository.py tests/test_289_us3_a_turn_presses_and_answers_only_as_its_bounds_allow.py
@@ -1815,11 +1922,12 @@ stories:
     writes:
     - operator/act.py
     - operator/rows.py
+    - operator/README.md
     - tests/test_289_us4_a_queued_row_runs_only_as_its_bounds_allow.py
     - tests/test_286_us1_every_row_belongs_to_one_repository.py
     - tests/test_286_us5_turns_run_in_their_repository.py
     - specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us4-evidence.md
-    no_write_reason: ""
+    no_write_reason: ''
     shared_writes: []
     open_questions: []
   US5:
@@ -1844,12 +1952,17 @@ stories:
       disposition: preserve
       assertion: Every target, count and event is as spec 280 left it on a database with no operator_repos table.
       decision: spec.md FR-021
+    - path: tests/test_286_us4_the_wake_records_each_repository.py
+      status: existing
+      disposition: replace
+      assertion: 'test_epic_events_match_active_origins_and_keep_home_precedence and test_deadline_events_keep_the_deadline_lane_label_for_every_target keep their names and attribute by recorded path, ergane''s target recorded before the first wake: an epic at plate-solver''s checkout is plate-solver''s whatever its origin, an epic at ergane''s recorded target is ergane''s, an epic at an unrecorded path, a closed repository''s checkout or the operator checkout records no event and is counted in skipped_other, an epic at a path two active repositories record and one with no target_repo are unknown, each deadline-class event records start a deadline turn, and no wake makes a git call. test_ended_epics_use_the_previous_snapshot_origin_and_landing_moves_stay_home, test_without_operator_repos_the_recorded_sources_keep_280_targets_counts_and_events, test_the_next_wake_migrates_schema_one_before_appending_its_record and every other test of the module pass unedited.'
+      decision: spec.md FR-021 and FR-023; docs/decisions.md D-101, which records Bryan's answer that attribution comes from operator-recorded values
     preserved_behavior:
     - A database with no operator_repos table keeps spec 280's attribution exactly, as 286 left it for that case.
     - ROWS_SCHEMA, ROWS_SCHEMA_VERSION 3, the wake's schema 2 and the turns schema 1 are unchanged; repo_identity is created only by rows.py repo recording an identity.
     - 286's repo without --github or --target behaves exactly as 286 left it, and repo stays refused inside a turn.
     - act.py imports only the standard library, and importing it loads no other operator script.
-    - Once 286 has landed, every assertion of tests/test_286_us4_the_wake_records_each_repository.py whose wake produces a target by an origin match on a database with an operator_repos table becomes a replace entry at the re-anchor, swept from the module, not only the ones plan.md names (trap 1); its other assertions pass unedited.
+    - 286's repo with an unchanged checkout and no new identity value writes nothing and appends no line, as record_repo's early return does today.
     checks:
       development:
       - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_289_us5_a_node_cannot_change_whose_epic_it_is.py tests/test_282_us1_a_turn_acts_through_one_script.py tests/test_280_us1_a_wake_records_the_floor.py tests/test_280_us2_a_change_becomes_an_event.py tests/test_286_us4_the_wake_records_each_repository.py tests/test_286_us1_every_row_belongs_to_one_repository.py
@@ -1865,7 +1978,7 @@ stories:
     - tests/test_282_us1_a_turn_acts_through_one_script.py
     - tests/test_286_us4_the_wake_records_each_repository.py
     - specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us5-evidence.md
-    no_write_reason: ""
+    no_write_reason: ''
     shared_writes:
     - path: operator/act.py
       other_spec: 289-each-repository-acts-under-its-own-bounds-and-limits
@@ -1888,7 +2001,7 @@ stories:
     - path: tests/test_289_us6_the_brief_reads_another_repositorys_bounds_from_github.py
       status: new
       disposition: add
-      assertion: With the brief exec'd as 285's and 286's modules do, run and login_home replaced by recording stubs, and plate-solver active at P on main with o/plate-solver recorded through spec 289's rows.py repo, plate-solver's Bounds section calls run once with gh api repos/o/plate-solver/contents/operator/bounds.yaml?ref=main --jq .content, no cwd keyword and fixed_env exactly PATH /usr/bin:/bin, HOME from login_home and XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS from os.getuid(), shows As landed on main in o/plate-solver on GitHub. Bryan's file; never edit it. Propose changes as asks. and the text without its comment line, fills HOME as 286 fills it, and with P holding another operator/bounds.yaml and the stub answering any git show with a third text shows only the GitHub text and makes no git call; no repo_identity table, no recorded github, a raising read, content that is not base64 or not UTF-8, and a text holding NOSUCH as a placeholder each make the section's body begin unavailable naming the cause with no bounds line; Ergane's Bounds section is 286's and none of Ergane's run calls carries fixed_env; the brief's run given fixed_env passes exactly that mapping as env and without it passes no env; with wakes of the last 24 hours at skipped_other 2 and 1 and an older one at 5, Ergane's and plate-solver's Wake sections hold the Skipped line with 3 after the Last 24 h and Turns lines and before any event line, and with every recent wake at 0 or a wakes table without the column no line begins Skipped and the rest is 286's; a last wake whose outcome is US5's identity text shows it whole on both briefs' Last wake lines, and with that wake, a 300-character Turns line, five event lines and the Skipped line in a section over 700 characters once every event line is dropped, the section equals the one the same database gives with every wake's skipped_other at 0, the Skipped line dropped whole before the Last wake or Turns line is cut.
+      assertion: With the brief exec'd as 285's and 286's modules do, run and login_home replaced by recording stubs, and plate-solver active at P on main with o/plate-solver recorded through spec 289's rows.py repo, plate-solver's Bounds section calls run once with gh api repos/o/plate-solver/contents/operator/bounds.yaml?ref=main --jq .content, no cwd keyword and fixed_env exactly PATH /usr/bin:/bin, HOME from login_home and XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS from os.getuid(), shows As landed on main in o/plate-solver on GitHub. Bryan's file; never edit it. Propose changes as asks. and the text without its comment line, fills HOME as 286 fills it, runs that read with cwd / and the same argv and fixed_env when the brief has no Ergane checkout, as 286's US11 builds it, and with P holding another operator/bounds.yaml and the stub answering any git show with a third text shows only the GitHub text and makes no git call; no repo_identity table, no recorded github, a raising read, content that is not base64 or not UTF-8, and a text holding NOSUCH as a placeholder each make the section's body begin unavailable naming the cause with no bounds line; Ergane's Bounds section is 286's and none of Ergane's run calls carries fixed_env; the brief's run given fixed_env passes exactly that mapping as env and without it passes no env; with wakes of the last 24 hours at skipped_other 2 and 1 and an older one at 5, Ergane's and plate-solver's Wake sections hold the Skipped line with 3 after the Last 24 h and Turns lines and before any event line, and with every recent wake at 0 or a wakes table without the column no line begins Skipped and the rest is 286's; a last wake whose outcome is US5's identity text shows it whole on both briefs' Last wake lines, and with that wake, a 300-character Turns line, five event lines and the Skipped line in a section over 700 characters once every event line is dropped, the section equals the one the same database gives with every wake's skipped_other at 0, the Skipped line dropped whole before the Last wake or Turns line is cut.
       decision: spec.md FR-025 and FR-026; docs/decisions.md D-101; plan.md question 2, Bryan's answer of 2026-12-12
     - path: tests/test_280_us3_the_brief_shows_the_wake.py
       status: existing
@@ -1905,15 +2018,30 @@ stories:
       disposition: preserve
       assertion: The brief's Turns line still follows the Last 24 h line, with no Skipped line in its fixtures.
       decision: spec.md FR-026
+    - path: tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py
+      status: existing
+      disposition: replace
+      assertion: test_repository_reads_and_all_commands_name_their_folder and the plate-solver cases of test_bounds_fill_both_names_from_the_environment_before_comparison, test_whole_bounds_validation_precedes_comments_home_and_fallback and test_missing_home_prevents_the_ops_fallback keep their names and record plate-solver's identity with --github o/plate-solver; plate-solver's Bounds read is gh api repos/o/plate-solver/contents/operator/bounds.yaml?ref=main --jq .content in the Ergane checkout with fixed_env as its only keyword, the section says As landed on main in o/plate-solver on GitHub., it is unavailable when the read fails whatever P holds, and the placeholder cases are served as base64 through that read; the fixture's run stub, which takes **kwargs, answers that read from its landed text; every ergane case and every other test of the module is unchanged.
+      decision: spec.md FR-025; docs/decisions.md D-101; plan.md question 2, Bryan's answer of 2026-12-12
+    - path: tests/test_286_us11_the_brief_and_hook_run_without_a_checkout.py
+      status: existing
+      disposition: replace
+      assertion: test_a_registered_repository_brief_needs_no_ergane_checkout keeps its name and, with o/plate-solver recorded in that test, asserts that plate-solver's Bounds section says As landed on main in o/plate-solver on GitHub., that its one Bounds read runs with cwd / and fixed_env, and that every other call ran in P as before; the module's run stub gains a fixed_env keyword and answers the bounds read with base64; every other test of the module records no identity and is unchanged.
+      decision: spec.md FR-025; docs/decisions.md D-101; plan.md question 2, Bryan's answer of 2026-12-12
+    - path: tests/test_286_us4_the_wake_records_each_repository.py
+      status: existing
+      disposition: preserve
+      assertion: Its Wake-section tests build wakes through the wake's schema, with skipped_other at the column's default 0, so no Skipped line appears and their counts, filters and overflow hold.
+      decision: spec.md FR-026
     preserved_behavior:
     - Ergane's brief makes every run call spec 286's makes, keyword for keyword, and every section of it is 286's but for the Wake section's Skipped line and fit_wake's one step that drops it first.
     - bounds() keeps its zero-argument signature, and every section call in main keeps its text and order (286's trap 34).
     - The brief imports only the standard library, imports no other operator script, and writes nothing it did not write before.
     - No table, column, index or schema version is added to operator.db; the brief reads repo_identity read-only.
-    - Once 286 has landed, the 286 assertions plan.md names for US6 in tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py become replace entries at the re-anchor (trap 1); every other assertion of that module passes unedited.
+    - Every other test of tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py and tests/test_286_us11_the_brief_and_hook_run_without_a_checkout.py passes unedited, and another repository's brief still shows its bounds on a host with no Ergane checkout, as 286's US11 does.
     checks:
       development:
-      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_289_us6_the_brief_reads_another_repositorys_bounds_from_github.py tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py tests/test_280_us3_the_brief_shows_the_wake.py tests/test_285_us4_the_brief_fits_the_hook_and_warns.py tests/test_281_us3_the_brief_reads_rows.py tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py tests/test_289_us5_a_node_cannot_change_whose_epic_it_is.py
+      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_289_us6_the_brief_reads_another_repositorys_bounds_from_github.py tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py tests/test_286_us11_the_brief_and_hook_run_without_a_checkout.py tests/test_286_us4_the_wake_records_each_repository.py tests/test_280_us3_the_brief_shows_the_wake.py tests/test_285_us4_the_brief_fits_the_hook_and_warns.py tests/test_281_us3_the_brief_reads_rows.py tests/test_285_us7_the_whole_brief_prints_with_its_sizes.py tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py tests/test_289_us5_a_node_cannot_change_whose_epic_it_is.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
@@ -1922,8 +2050,9 @@ stories:
     - operator/session-brief.py
     - tests/test_289_us6_the_brief_reads_another_repositorys_bounds_from_github.py
     - tests/test_286_us2_a_repository_brief_reads_its_own_checkout.py
+    - tests/test_286_us11_the_brief_and_hook_run_without_a_checkout.py
     - specs/289-each-repository-acts-under-its-own-bounds-and-limits/artifacts/us6-evidence.md
-    no_write_reason: ""
+    no_write_reason: ''
     shared_writes: []
     open_questions: []
 ```
