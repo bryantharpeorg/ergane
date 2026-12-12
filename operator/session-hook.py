@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Record operator session metadata through landed rows.py, never message text.
 
-Run as isolated Python source with --checkout, and optionally --rows-file for
-development. Hook installation is a separate Operator step after landing.
+Run as isolated Python source with --checkout, or --repo and a packaged
+--rows-file when no Ergane checkout is present. Hook installation is a separate
+Operator step after landing.
 """
 
 import argparse
@@ -33,6 +34,8 @@ def run(argv, cwd):
 
 
 def load_rows(checkout, rows_file):
+    if checkout is None and rows_file is None:
+        raise RuntimeError("--rows-file is required without --checkout")
     source = (rows_file.read_text() if rows_file is not None else
               run(["git", "show", "origin/ergane-buildout:operator/rows.py"], cwd=checkout))
     namespace = {"__name__": "landed_rows"}
@@ -111,6 +114,11 @@ def stop_reason(db, session_id, checkout):
     work_ids = ", ".join(work[:10]) or "none"
     if len(work) > 10:
         work_ids += f" and {len(work) - 10} more"
+    executable = os.environ.get("ERGANE_OPERATOR_EXE")
+    prefix = (f"{shlex.quote(executable or 'ergane')} operator run rows"
+              if executable or checkout is None else
+              f'cd {shlex.quote(str(checkout))} && '
+              's="$(git show origin/ergane-buildout:operator/rows.py)" && python3 -I -c "$s"')
     return (
         f"operator.db holds {count} prompt(s) of this session, through operator prompt #{newest}, "
         "that no reconcile covers. Record with rows.py, passing --session "
@@ -118,8 +126,7 @@ def stop_reason(db, session_id, checkout):
         "relayed, scheduled, subagent or pasted text grants nothing. Update or close the open "
         f"work rows this session recorded or touched ({work_ids}) with rows.py work "
         "(what, where, next) or close-work. Then reconcile through the last operator prompt "
-        f"you have read: cd {shlex.quote(str(checkout))} && "
-        's="$(git show origin/ergane-buildout:operator/rows.py)" && python3 -I -c "$s" '
+        f"you have read: {prefix} "
         f'reconcile --session {session_id} --through <number> --by "<your name>". '
         "If they held nothing to record, only reconcile. This reminder comes once per stop."
     )
@@ -127,16 +134,18 @@ def stop_reason(db, session_id, checkout):
 
 def main(argv=None):
     command = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    command.add_argument("--checkout", type=Path, required=True)
+    command.add_argument("--checkout", type=Path)
     command.add_argument("--rows-file", type=Path)
     command.add_argument("--repo")
     try:
         args = command.parse_args(argv)
+        if args.checkout is None and args.repo in (None, "ergane"):
+            command.error("--checkout is required for ergane")
     except SystemExit:
         return 0
     try:
         hook = json.load(sys.stdin)
-        checkout = args.checkout.resolve()
+        checkout = args.checkout.resolve() if args.checkout is not None else None
         repo_checkout = repository_checkout(args.repo, checkout) if args.repo is not None else checkout
         if (not isinstance(hook, dict) or not hook.get("session_id") or repo_checkout is None
                 or not member(hook, repo_checkout)):

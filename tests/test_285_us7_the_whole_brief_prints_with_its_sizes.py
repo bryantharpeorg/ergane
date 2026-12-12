@@ -267,17 +267,22 @@ def test_sizes_uses_configured_window_and_knob_notices_without_polluting_full_br
 COMMAND = ('cd "${ERGANE_OPERATOR_CHECKOUT:-/path/to/ergane}" && '
            's="$(git show origin/ergane-buildout:operator/session-brief.py)" && '
            'python3 -I -c "$s" --checkout "$PWD" --sizes < /dev/null')
+SKILL_COMMAND = ('ergane operator run session-brief '
+                 '${ERGANE_OPERATOR_CHECKOUT:+--checkout "$ERGANE_OPERATOR_CHECKOUT"} '
+                 '--repo-dir "$PWD" --sizes < /dev/null')
 
 
 def test_skill_names_the_guarded_provider_neutral_command_and_output_contract(tmp_path):
+    # Since 286, the skill runs the installed CLI's packaged brief.
     skill = (REPO / "operator/skills/ergane-brief/SKILL.md").read_text()
     frontmatter = skill.split("---", 2)[1]
     assert "\nname: ergane-brief\n" in frontmatter
     for phrase in ("whole operator brief", "each section's size", "read-only", "any provider with a shell"):
         assert phrase in frontmatter
-    assert COMMAND in skill
+    assert SKILL_COMMAND in skill
     normalized = " ".join(skill.split())
-    for phrase in ("replace `/path/to/ergane` with the operator checkout", "When it is not set",
+    for phrase in ("add `--checkout <that checkout>` before `--repo-dir`",
+                   "When `ERGANE_OPERATOR_CHECKOUT` is unset",
                    "size table unchanged", "everything through the `| Total` row",
                    "output is longer than the tool shows", "run himself", "prefix it with `!`",
                    "Change no row and no file"):

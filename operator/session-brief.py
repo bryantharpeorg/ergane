@@ -40,6 +40,7 @@ from string import Template
 from zoneinfo import ZoneInfo
 
 CHECKOUT = Path(".")  # set in main() from --checkout or this file's repository
+HAS_CHECKOUT = True  # source callers that set CHECKOUT retain the landed behaviour
 # Runtime rows and peer drops stay outside git.
 OPS = Path(os.environ.get("ERGANE_OPS_DIR") or Path.home() / "ergane-ops")
 # The wake (operator/wake.py) records the floor here; the brief reads it, and never writes it.
@@ -131,6 +132,8 @@ def clock() -> datetime:
 
 def run(argv: list[str], timeout: float = 20, env_script: bool = False, cwd=None) -> str:
     """Run one read-only command in the named checkout and return stdout."""
+    if not HAS_CHECKOUT and (cwd is None or env_script):
+        raise RuntimeError("no Ergane checkout")
     if env_script:
         # ergane-env.sh prints export lines; eval them silently, never echo them.
         argv = ["bash", "-c", 'eval "$(scripts/ergane-env.sh)" >/dev/null 2>&1 && exec "$@"', "_", *argv]
@@ -185,7 +188,7 @@ def operators() -> str:
 
 def repo_cwd():
     """Keep home calls compatible with the original run signature."""
-    return {"cwd": repo_checkout()} if repo_checkout() != CHECKOUT else {}
+    return {"cwd": repo_checkout()} if not HAS_CHECKOUT or repo_checkout() != CHECKOUT else {}
 
 
 def repo_name():
@@ -193,6 +196,8 @@ def repo_name():
 
 
 def all_command(command, cwd=None):
+    if not HAS_CHECKOUT and cwd is None:
+        return command
     if repo_checkout() != CHECKOUT:
         return f"cd {shlex.quote(str(CHECKOUT if cwd is None else cwd))} && {command}"
     return command
@@ -223,19 +228,19 @@ def filled_bounds(text):
 
 
 def bounds() -> str:
-    local = CHECKOUT / BOUNDS
+    local = CHECKOUT / BOUNDS if HAS_CHECKOUT else None
     ref = f"origin/{REPO_BRANCH}"
     try:
         raw = run(["git", "show", f"{ref}:{BOUNDS}"], timeout=10, **repo_cwd())
     except RuntimeError:
-        if REPO != "ergane":
+        if REPO != "ergane" or not HAS_CHECKOUT:
             raise
         text = filled_bounds(local.read_text())
         origin = f"Not on {ref} yet; showing this checkout's copy."
     else:
         text = filled_bounds(raw)
         origin = f"As landed on {ref}."
-        if REPO == "ergane" and local.exists():
+        if REPO == "ergane" and HAS_CHECKOUT and local.exists():
             try:
                 differs = filled_bounds(local.read_text()) != text
             except ValueError:
@@ -249,29 +254,33 @@ def bounds() -> str:
 def floor() -> str:
     lines = []
     host = " (host-wide)" if REPO != "ergane" else ""
-    units = run(["systemctl", "--user", "list-units", "ergane-worker@*", "--no-legend", "--plain"], timeout=10,
-                **({"env_script": True} if REPO != "ergane" else {}))
-    workers = [f"{u.split()[0]} {u.split()[3]}" for u in units.splitlines() if u.strip()]
-    lines.append(f"- Workers{host}: " + (", ".join(workers) if workers else "NONE RUNNING"))
-
-    raw = run([str(TEMPORAL), "workflow", "list", "--namespace", "factory",
-               "--query", "ExecutionStatus='Running'", "--limit", "1000", "-o", "json"], env_script=True)
-    running = json.loads(raw or "[]")
-    escalations = [w for w in running if w["type"]["name"] == "EscalationWorkflow"]
-    others = [w for w in running if w["type"]["name"] != "EscalationWorkflow"]
-    if escalations:
-        showing = f" showing 10 of {len(escalations)};" if len(escalations) > 10 else ""
-        lines.append(f"- ESCALATIONS PENDING{host}: {len(escalations)}.{showing} Each expires on its own clock.")
-        lines += [f"  - {w['execution']['workflowId']} since {w.get('startTime', '')[:16]}Z" for w in escalations[:10]]
+    if not HAS_CHECKOUT:
+        lines += [f"- {label}{host}: unavailable: no Ergane checkout"
+                  for label in ("Workers", "Escalations pending", "Running workflows")]
     else:
-        lines.append(f"- Escalations pending{host}: none")
-    count = "1000+" if len(others) >= 1000 else str(len(others))
-    showing = f"; showing 12 of {count}" if len(others) > 12 else ""
-    total = "1000+" if len(running) >= 1000 else str(len(running))
-    lines.append(f"- Running workflows{host}: {count}{showing}; {total} total including escalations")
-    lines += [f"  - {w['type']['name']} {w['execution']['workflowId']} since {w.get('startTime', '')[:16]}Z"
-              for w in others[:12]]
-    lines.append(f"- All running workflows: {all_command(ALL_WORKFLOWS)}")
+        units = run(["systemctl", "--user", "list-units", "ergane-worker@*", "--no-legend", "--plain"], timeout=10,
+                    **({"env_script": True} if REPO != "ergane" else {}))
+        workers = [f"{u.split()[0]} {u.split()[3]}" for u in units.splitlines() if u.strip()]
+        lines.append(f"- Workers{host}: " + (", ".join(workers) if workers else "NONE RUNNING"))
+
+        raw = run([str(TEMPORAL), "workflow", "list", "--namespace", "factory",
+                   "--query", "ExecutionStatus='Running'", "--limit", "1000", "-o", "json"], env_script=True)
+        running = json.loads(raw or "[]")
+        escalations = [w for w in running if w["type"]["name"] == "EscalationWorkflow"]
+        others = [w for w in running if w["type"]["name"] != "EscalationWorkflow"]
+        if escalations:
+            showing = f" showing 10 of {len(escalations)};" if len(escalations) > 10 else ""
+            lines.append(f"- ESCALATIONS PENDING{host}: {len(escalations)}.{showing} Each expires on its own clock.")
+            lines += [f"  - {w['execution']['workflowId']} since {w.get('startTime', '')[:16]}Z" for w in escalations[:10]]
+        else:
+            lines.append(f"- Escalations pending{host}: none")
+        count = "1000+" if len(others) >= 1000 else str(len(others))
+        showing = f"; showing 12 of {count}" if len(others) > 12 else ""
+        total = "1000+" if len(running) >= 1000 else str(len(running))
+        lines.append(f"- Running workflows{host}: {count}{showing}; {total} total including escalations")
+        lines += [f"  - {w['type']['name']} {w['execution']['workflowId']} since {w.get('startTime', '')[:16]}Z"
+                  for w in others[:12]]
+        lines.append(f"- All running workflows: {all_command(ALL_WORKFLOWS)}")
 
     tip = run(["gh", "api", f"repos/{{owner}}/{{repo}}/branches/{REPO_BRANCH}", "--jq", ".commit.sha"],
               timeout=15, **repo_cwd()).strip()
@@ -408,6 +417,8 @@ def pull_requests() -> str:
 
 
 def findings() -> str:
+    if not HAS_CHECKOUT:
+        return "unavailable: no Ergane checkout"
     raw = run(["uv", "run", "--quiet", "ergane", "findings", "list"], env_script=True)
     rows = []
     for line in raw.splitlines()[1:]:
@@ -429,6 +440,8 @@ def findings() -> str:
 
 
 def specs() -> str:
+    if not HAS_CHECKOUT:
+        return "unavailable: no Ergane checkout"
     folder = str(repo_checkout() / "specs") if repo_checkout() != CHECKOUT else "specs"
     raw = run(["uv", "run", "--quiet", "ergane", "spec", "list", folder], env_script=True)
     states: dict[str, list[str]] = {}
@@ -447,7 +460,7 @@ def specs() -> str:
 
 
 def peer_drops() -> str:
-    if repo_checkout() != CHECKOUT:
+    if not HAS_CHECKOUT or repo_checkout() != CHECKOUT:
         return ""
     cutoff = (clock() - timedelta(days=14)).timestamp()
     files = sorted(
@@ -584,6 +597,8 @@ def done_condition(condition):
     keys = set(condition)
     if (keys == {"epic", "status"} and isinstance(condition["epic"], str)
             and condition["epic"] and condition["status"] == "COMPLETED"):
+        if not HAS_CHECKOUT:
+            raise RuntimeError("no Ergane checkout")
         args = [str(TEMPORAL), "workflow", "describe", "-w", condition["epic"],
                 "--namespace", "factory", "-o", "json"]
         status = json.loads(done_read(args, env_script=True))["workflowExecutionInfo"]["status"]
@@ -881,7 +896,7 @@ def open_brief_dir(path: Path, create: bool):
         if reason:
             return None, f"parent: {reason}"
         resolved = Path(os.path.realpath(path))
-        for forbidden in (OPS, CHECKOUT):
+        for forbidden in (OPS, CHECKOUT) if HAS_CHECKOUT else (OPS,):
             root = Path(os.path.realpath(forbidden))
             if resolved == root or root in resolved.parents:
                 return None, f"under {root}"
@@ -971,6 +986,11 @@ def cleanup_brief_files(opened, written):
 
 def sizes_command():
     repo = f" --repo {shlex.quote(REPO)}" if REPO != "ergane" else ""
+    executable = os.environ.get("ERGANE_OPERATOR_EXE")
+    if executable or not HAS_CHECKOUT:
+        checkout = f" --checkout {shlex.quote(str(CHECKOUT))}" if HAS_CHECKOUT else ""
+        return (f"{shlex.quote(executable or 'ergane')} operator run session-brief"
+                f"{checkout}{repo} --sizes < /dev/null")
     return (f"cd {shlex.quote(str(CHECKOUT))} && "
             f's="$(git show {LANDING_REF}:operator/session-brief.py)" && '
             f'python3 -I -c "$s" --checkout "$PWD"{repo} --sizes < /dev/null')
@@ -1325,7 +1345,7 @@ def member(hook) -> bool:
 
 
 def main() -> int:
-    global CHECKOUT, BUILD_PART, DEADLINE, DONE_CACHE, DONE_READ_SECONDS
+    global CHECKOUT, HAS_CHECKOUT, BUILD_PART, DEADLINE, DONE_CACHE, DONE_READ_SECONDS
     global SESSION_ID, SESSION_PROCESS, REPO, REPO_CHECKOUT, REPO_BRANCH
     global BRIEF_NAME, ROWS_NAME
     SESSION_ID, SESSION_PROCESS = None, None
@@ -1341,10 +1361,8 @@ def main() -> int:
     if sizes_mode:
         part = None
     checkout = checkout_from(sys.argv[1:])
-    if checkout is None:
-        print("session-brief: run from git show, so --checkout <operator checkout> is required", file=sys.stderr)
-        return 2
-    CHECKOUT = checkout
+    HAS_CHECKOUT = checkout is not None
+    CHECKOUT = checkout if HAS_CHECKOUT else Path(".")
     options = {}
     for flag in ("--repo", "--repo-dir"):
         if flag in sys.argv:
@@ -1355,6 +1373,9 @@ def main() -> int:
             options[flag] = sys.argv[pos]
     REPO = options.get("--repo") or (repo_for_dir(options["--repo-dir"])
                                       if "--repo-dir" in options else "ergane")
+    if REPO == "ergane" and not HAS_CHECKOUT:
+        print("session-brief: run from git show, so --checkout <operator checkout> is required", file=sys.stderr)
+        return 2
     REPO_CHECKOUT, REPO_BRANCH = CHECKOUT, LANDING_BRANCH
     if REPO != "ergane":
         row = repo_row(REPO)
@@ -1403,7 +1424,7 @@ def main() -> int:
     ]
     if os.environ.get("ERGANE_TURN_DIR"):
         parts = [p for p in parts if p.title != "Unreconciled prompts"]
-    if repo_checkout() != CHECKOUT:
+    if not HAS_CHECKOUT or repo_checkout() != CHECKOUT:
         parts = [p for p in parts if not p.title.startswith("Peer drops")]
 
     def neutral_parts():
