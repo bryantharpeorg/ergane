@@ -61,6 +61,8 @@ unrelated work; do not clean a checkout merely to make deployment succeed.
 This native deployment path requires a Git checkout; an installed wheel alone
 has no commit to freeze. Use an operator checkout or the container engine.
 
+Once the version is current, the deploy points `deployments/current` at it, a link the reaper never removes, and the build it names is never reaped, so `deployments/current/tree/.venv/bin/ergane` runs the last build a deploy made current.
+
 ### Why the worker version matters
 
 The worker imports factory code **live** from its checkout. A fix that has

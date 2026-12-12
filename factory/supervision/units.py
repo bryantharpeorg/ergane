@@ -152,6 +152,11 @@ DEPLOYMENTS_DIRNAME = "deployments"
 #: one path and the reaper never `rm`s a tree git still tracks (trap 3).
 DEPLOYMENT_TREE_DIRNAME = "tree"
 
+#: The one entry under `deployments/` that is not a build: the link `ergane
+#: worker deploy` points at the build it last made current (286-US12). Relative
+#: so it holds however the state home is reached.
+CURRENT_LINK_NAME = "current"
+
 # 161-US1: the only Codex paths the worker unit carries. They are names, not
 # credential bytes; the adapter reads them on the host and stages a copy.
 CODEX_BOOTSTRAP_SOURCE_ENV = "ERGANE_CODEX_BOOTSTRAP_SOURCE"
@@ -179,12 +184,16 @@ def deployed_instances(layout: InstallLayout) -> tuple[str, ...]:
     removes both. An instance has no file of its own, so the disable is the
     whole of what teardown owes it. No deployments directory is a floor before
     its first deploy — a state, not an error.
+
+    The `current` link is skipped: `is_dir()` follows a link, and a teardown
+    that read `deployments/current` as a build would disable
+    `ergane-worker@current.service`, a unit that never existed (286-US12).
     """
     try:
         return tuple(
             worker_instance(entry.name)
             for entry in sorted(layout.deployments_dir.iterdir())
-            if entry.is_dir()
+            if entry.is_dir() and not entry.is_symlink()
         )
     except OSError:
         return ()
@@ -280,6 +289,21 @@ class InstallLayout:
     def deployment_tree(self, build_id: str) -> Path:
         """The frozen checkout one deployed version runs from."""
         return self.deployments_dir / build_id / DEPLOYMENT_TREE_DIRNAME
+
+    @property
+    def current_link(self) -> Path:
+        """The stable link to the build the last deploy made current (286-US12).
+
+        A symlink whose target is the build id, relative, so it stays valid
+        however the state home is reached. It is never resolved here: a hook
+        that runs through it runs whichever build it names when the hook
+        starts."""
+        return self.deployments_dir / CURRENT_LINK_NAME
+
+    @property
+    def current_ergane(self) -> Path:
+        """The `ergane` the installed hooks run through the current link."""
+        return self.current_link / DEPLOYMENT_TREE_DIRNAME / ".venv/bin/ergane"
 
     def deployment_interpreter(self, build_id: str) -> Path:
         """That checkout's own venv python — spelled `python3` for the reason
