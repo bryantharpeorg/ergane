@@ -10,8 +10,9 @@
 #
 # Written 2026-12-05 by the seat 7dffbd47 from the packet's standing grants.
 # Nothing here is new authority: every allowed item was already granted.
+# mark_spec_landed was added 2026-12-11 on Bryan's word.
 version: 1
-changed: 2026-12-05
+changed: 2026-12-11
 premise: >
   Away mode is always on (Bryan, 2026-12-05: "I want the assumption to be that
   away mode is always on but with bounded autonomy"). Act inside these bounds
@@ -44,12 +45,26 @@ allowed_unattended:
     scope: >
       Update the operator packet, append to the away-log, write cross-session
       memory, and use the session scratchpad.
+  - action: mark_spec_landed
+    scope: >
+      Flip a spec from ready to landed once its epic has completed and
+      `ergane spec landed <spec-dir> --default-branch ergane-buildout` shows
+      every story on the landing branch: git fetch, a fresh worktree from
+      origin/ergane-buildout, one commit that changes only the spec's state
+      line, push, open its PR and land it through the merge queue. The PR
+      names each finding the spec's `fixes:` list will resolve on landing.
+      Ask instead when that list names a finding no story of the spec
+      addresses, or when a spec at ready depends on it while a roadmap runs
+      on this repository, because landing would let that roadmap dispatch it.
+      Release steps after landing (deploy, migrate, a real-turn check) stay
+      asks unless a grant covers them.
+    since: 2026-12-11
 
 always_ask:
-  - Flip a spec's state, or dispatch any epic
+  - Flip a spec's state (to landed only under mark_spec_landed), or dispatch any epic
   - Deploy, restart or migrate a worker; change any service, unit, gateway, persona or host link
-  - Commit, push, open, edit or land a PR; promote to main; resume a roadmap
-  - git fetch
+  - Commit, push, open, edit or land a PR (mark_spec_landed's own PR excepted); promote to main; resume a roadmap
+  - git fetch (mark_spec_landed's own fetch excepted)
   - Write findings (report, resolve, apply); edit the constitution
   - Delete anything outside the session scratchpad
   - Change Claude Code or Codex settings, hooks or permissions
