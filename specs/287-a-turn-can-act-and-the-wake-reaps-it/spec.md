@@ -1,5 +1,5 @@
 ---
-state: draft
+state: ready
 depends_on_landed: [282-the-operator-acts-in-bounded-turns, 285-operator-state-stays-current-between-sessions]
 ---
 
