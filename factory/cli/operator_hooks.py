@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shlex
+import sqlite3
 import stat
 import subprocess
 import tempfile
@@ -665,4 +666,177 @@ def install_command(args) -> int:
         part = entry.get("part")
         label = f"{event} part {part}" if part is not None else str(event)
         print(f"kept changed {label} hook; install does not replace an edited entry")
+    return 0
+
+
+def _remove_created_file(path: Path) -> None:
+    """Remove a settings file install created, once nothing is left in it."""
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def remove_entries(
+    record: Mapping[str, Any], settings_path: Path
+) -> list[Mapping[str, Any]]:
+    """Remove the entries install wrote and nobody has edited since.
+
+    Each recorded entry is current, changed or missing. Current groups leave
+    the settings file, changed groups stay and are returned, and missing ones
+    leave the manifest. An event list the removal empties goes, and so does the
+    ``hooks`` object, and the file itself when install created it and nothing
+    remains. The file's mode is kept.
+    """
+    settings_path = Path(settings_path)
+    settings, _ = _settings(settings_path)
+    original = copy.deepcopy(settings)
+    details = _entry_details(record, settings)
+    current_ids = {
+        id(group)
+        for detail in details
+        if detail["state"] == "current"
+        for group in detail["current"]
+    }
+    changed = [detail["entry"] for detail in details if detail["state"] == "changed"]
+    created_file = record.get("created_file") is True
+
+    if current_ids:
+        hooks = settings.get("hooks", {})
+        if isinstance(hooks, dict):
+            touched = set()
+            for event, groups in list(hooks.items()):
+                if not isinstance(groups, list):
+                    continue
+                kept = [group for group in groups if id(group) not in current_ids]
+                if len(kept) != len(groups):
+                    hooks[event] = kept
+                    touched.add(event)
+            for event in touched:
+                if not hooks[event]:
+                    del hooks[event]
+            if touched and not hooks:
+                settings.pop("hooks", None)
+
+    if created_file and settings == {}:
+        _remove_created_file(settings_path)
+    elif settings != original:
+        _atomic_write(settings_path, _json_bytes(settings))
+    return changed
+
+
+def _last_line(text: str) -> str:
+    lines = (text or "").strip().splitlines()
+    return lines[-1] if lines else ""
+
+
+def _close_was_absent(returncode: int, stderr: str) -> bool:
+    """Whether close-repo's refusal is an already-closed or unknown row."""
+    if returncode != 1:
+        return False
+    return "unknown slug" in stderr or "is closed; expected active" in stderr
+
+
+def uninstall_command(args) -> int:
+    """`ergane operator uninstall <path> --by NAME`: close, then unwire."""
+    root = resolve_repo_root(args.path)
+    manifest = _load_manifest()
+    repos = manifest.get("repos", {})
+    record = repos.get(str(root)) if isinstance(repos, Mapping) else None
+    if not isinstance(record, Mapping):
+        print(f"nothing to remove for {root}")
+        return 0
+
+    slug = str(record.get("slug") or "")
+    if slug != "ergane":
+        completed = run_script(
+            "rows",
+            ("close-repo", "--id", slug, "--by", args.by),
+            capture=True,
+        )
+        if completed.returncode != 0:
+            stderr = completed.stderr or ""
+            detail = _last_line(stderr) or f"rows.py exited {completed.returncode}"
+            if not _close_was_absent(int(completed.returncode), stderr):
+                raise _refusal(detail)
+            print(detail)
+
+    settings_path = Path(
+        str(record.get("settings") or (root / SETTINGS_RELATIVE))
+    )
+    changed = remove_entries(record, settings_path)
+
+    updated = copy.deepcopy(dict(manifest))
+    updated_repos = dict(updated.get("repos", {}))
+    if changed:
+        kept_record = dict(record)
+        kept_record["entries"] = list(changed)
+        updated_repos[str(root)] = kept_record
+    else:
+        updated_repos.pop(str(root), None)
+    updated["repos"] = updated_repos
+    if updated != manifest:
+        _atomic_write(install_manifest_path(), _json_bytes(updated))
+
+    for entry in changed:
+        event = entry.get("event")
+        part = entry.get("part")
+        label = f"{event} part {part}" if part is not None else str(event)
+        print(f"kept changed {label} hook; uninstall does not remove an edited entry")
+    return 0
+
+
+def _operator_db_path() -> Path:
+    """The database path rows.py uses: `$ERGANE_OPS_DIR`, else ~/ergane-ops."""
+    ops = Path(os.environ.get("ERGANE_OPS_DIR") or (Path.home() / "ergane-ops"))
+    return ops / "operator" / "operator.db"
+
+
+def _row_state(slug: str) -> str:
+    """An installed repository's row state, read read-only; absent on any miss."""
+    path = _operator_db_path()
+    try:
+        if not path.is_file():
+            return "absent"
+        connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    except (OSError, ValueError, sqlite3.Error):
+        return "absent"
+    try:
+        row = connection.execute(
+            "SELECT state FROM operator_repos WHERE slug = ?", (slug,)
+        ).fetchone()
+    except sqlite3.Error:
+        return "absent"
+    finally:
+        connection.close()
+    state = row[0] if row else None
+    return state if state in ("active", "closed") else "absent"
+
+
+def status_command(args) -> int:
+    """`ergane operator status`: one read-only line per installed repository."""
+    manifest = _load_manifest()
+    repos = manifest.get("repos", {})
+    if not isinstance(repos, Mapping) or not repos:
+        print("no repository has operator hooks; ergane operator install adds them")
+        return 0
+    for root, record in sorted(repos.items()):
+        if not isinstance(record, Mapping):
+            continue
+        slug = str(record.get("slug") or "")
+        settings_path = Path(
+            str(record.get("settings") or (Path(root) / SETTINGS_RELATIVE))
+        )
+        settings, _ = _settings(settings_path)
+        states = [entry["state"] for entry in entry_states(record, settings)]
+        current = states.count("current")
+        changed = states.count("changed")
+        missing = states.count("missing")
+        executable = str(record.get("executable") or "")
+        presence = "present" if executable and Path(executable).is_file() else "missing"
+        print(
+            f"{slug} {root} entries: {current} current, {changed} changed, "
+            f"{missing} missing; row: {_row_state(slug)}; "
+            f"executable: {executable} {presence}"
+        )
     return 0
