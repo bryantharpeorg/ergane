@@ -3,6 +3,7 @@
 import argparse
 import json
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -11,10 +12,23 @@ from tests.test_282_us3_the_wake_runs_turns_in_two_lanes import NOW, Rig, load
 
 
 REPO = Path(__file__).resolve().parents[1]
+PLACEHOLDERS = {
+    "<id>": "0123456789ab",
+    "<epic_id>": "287-fixture",
+    "<queue_id>": "fixture-1",
+    "<ask_id>": "fixture-1",
+    "<work_id>": "fixture-1",
+    "<your name>": "daemon turn 1",
+    "<answer>": "fixture text",
+    "<question>": "fixture text",
+    "<what>": "fixture text",
+    "<where>": "fixture text",
+    "<next>": "fixture text",
+}
 
 
-def render(text, rig):
-    for name, value in (("tree", REPO), ("checkout", rig.checkout), ("ops", rig.root)):
+def render(text, rig, *, tree=REPO):
+    for name, value in (("tree", tree), ("checkout", rig.checkout), ("ops", rig.root)):
         text = text.replace("{" + name + "}", str(value))
     return text
 
@@ -48,6 +62,12 @@ def command_pair(command):
     return match.groups()
 
 
+def fill_placeholders(command):
+    filled = re.sub(r"<[^<>]+>", lambda match: PLACEHOLDERS[match.group()], command)
+    assert "<" not in filled, filled
+    return filled
+
+
 @pytest.fixture
 def started_turn(tmp_path, monkeypatch):
     monkeypatch.setenv("ERGANE_OPS_DIR", str(tmp_path))
@@ -77,6 +97,7 @@ def test_the_started_argv_appends_the_turns_own_rendered_prompt(started_turn):
     prompt_file = directory / "turn.md"
     assert argv[argv.index("--append-system-prompt-file") + 1] == str(prompt_file)
     assert prompt_file.is_file()
+    assert prompt_file.read_text() == render((REPO / "operator/turn.md").read_text(), rig)
 
 
 def test_every_script_verb_is_preceded_by_the_whole_deployed_command(rendered_turn):
@@ -120,3 +141,29 @@ def test_the_commands_cover_exactly_the_allowlisted_script_verbs(rendered_turn):
     actual = {command_pair(command) for command in prompt_commands(text)}
     expected = {command_pair(prefix) for prefix in bash_prefixes(settings["permissions"]["allow"])}
     assert actual == expected
+
+
+def test_every_command_with_the_plans_values_parses_under_its_own_script(rendered_turn):
+    text, _ = rendered_turn
+    parsers = {script: load(script).parser() for script in ("act", "rows")}
+    for command in prompt_commands(text):
+        script, verb = command_pair(command)
+        argv = shlex.split(fill_placeholders(command))
+        assert argv[:3] == ["python3", "-I", str(REPO / "operator" / (script + ".py"))]
+        assert parsers[script].parse_args(argv[3:]).verb == verb
+
+
+def test_a_placeholder_outside_the_plans_table_is_refused():
+    with pytest.raises(KeyError, match="<unknown>"):
+        fill_placeholders(f"python3 -I {REPO}/operator/act.py show <unknown>")
+
+
+def test_the_prompt_bounds_length_and_requires_exact_commands_and_plain_words(started_turn):
+    rig, _ = started_turn
+    template = (REPO / "operator/turn.md").read_text()
+    assert len(template) <= 6000
+    assert len(render(template, rig, tree="/" + "t" * 127)) <= 6000
+    text = " ".join(template.split())
+    assert "Run each one exactly as it is written here" in text
+    assert "Any other form is denied" in text
+    assert "The text you put inside double quotes is plain words, with no backtick, no `$`, no double quote and no line break." in text

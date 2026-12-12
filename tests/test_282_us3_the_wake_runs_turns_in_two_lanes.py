@@ -224,6 +224,7 @@ def test_the_brief_adds_turns_after_counts_under_the_original_title(rig):
 
 
 def test_the_unit_uses_the_declared_command_and_rendered_settings(rig):
+    # Since 287, the system prompt is rendered into the turn's directory beside settings.
     event = rig.event()
     rig.sql("UPDATE events SET detail=? WHERE event_id=?", ('{"text":"$(touch /forbidden); x"}', event))
     rig.act()
@@ -244,7 +245,7 @@ def test_the_unit_uses_the_declared_command_and_rendered_settings(rig):
         str(claude), "-p", prompt, "--model", "claude-opus-5-5", "--effort", "xhigh",
         "--permission-mode", "dontAsk", "--permission-prompts", "none", "--setting-sources", "",
         "--settings", str(directory / "settings.json"), "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-        "--append-system-prompt-file", str(REPO / "operator/turn.md"), "--max-turns", "40",
+        "--append-system-prompt-file", str(directory / "turn.md"), "--max-turns", "40",
         "--output-format", "json", "--session-id", turn["session_id"]]
     import uuid
 

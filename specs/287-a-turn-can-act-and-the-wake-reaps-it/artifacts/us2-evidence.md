@@ -99,3 +99,37 @@ FAILED tests/test_287_us2_a_turn_is_told_the_commands_it_may_run.py::test_the_co
 ?? specs/287-a-turn-can-act-and-the-wake-reaps-it/artifacts/us2-evidence.md
 ?? tests/test_287_us2_a_turn_is_told_the_commands_it_may_run.py
 ```
+
+T012 passing development run, with the same five modules and output options:
+
+```text
+........................................................................ [ 52%]
+..................................................................       [100%]
+================================== live tiers ==================================
+live_capacity   did not run — runs when a server answers at TEMPORAL_ADDRESS/TEMPORAL_NAMESPACE
+live_epic       did not run — runs when Tier 1 env is set
+live_merge      did not run — runs when FACTORY_SAMPLE_REPO is set and gh is authenticated
+live_onramp     did not run — runs when every prerequisite in docs/onramp-exercise.md is present
+live_proxy      did not run — runs when LITELLM_PROXY_URL and LITELLM_MASTER_KEY are set
+live_telegram   did not run — runs when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set
+138 passed in 18.18s
+```
+
+```text
+Template turn.md: 3470 characters
+Rendered turn.md from the started turn: 4550 characters
+Rendered turn.md with 128-character tree path: 4934 characters
+```
+
+`git status --short` before the implementation commit:
+
+```text
+ M operator/turn.md
+ M operator/turns.py
+ M tests/test_282_us2_a_turns_tools_are_closed.py
+ M tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py
+ M tests/test_287_us2_a_turn_is_told_the_commands_it_may_run.py
+```
+
+The factory output check and complete declared gates were not run here;
+the factory owns those checks. The real-turn release check belongs to the Operator.
