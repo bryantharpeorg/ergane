@@ -232,7 +232,9 @@ def test_the_service_is_a_flocked_oneshot_the_timer_runs_every_two_minutes():
 
     assert service["Unit"]["description"] == "ergane operator wake (dry-run): record the floor; acts on nothing"
     assert service["Service"]["type"] == "oneshot"
-    assert service["Service"]["runtimemaxsec"] == "90"
+    # Since 287, the oneshot wake is limited by its start timeout.
+    assert service["Service"]["timeoutstartsec"] == "90"
+    assert "runtimemaxsec" not in service["Service"]
     assert service["Service"]["execstart"] == (
         "/usr/bin/flock -n %t/ergane-operator-wake.lock %h/.local/libexec/ergane-operator-wake")
     assert "Install" not in service

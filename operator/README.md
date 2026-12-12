@@ -394,4 +394,5 @@ To stop it, the Operator runs `systemctl --user disable --now
 ergane-operator-wake.timer`; the brief then shows the last wake as `STALE:`.
 
 The service takes one lock under `flock -n`, so two wakes never run at once,
-and systemd stops a wake after 90 seconds (`RuntimeMaxSec=90`).
+and systemd stops a wake after 90 seconds (`TimeoutStartSec=90`). A oneshot
+service ignores `RuntimeMaxSec`, so the wake's limit is its start timeout.
