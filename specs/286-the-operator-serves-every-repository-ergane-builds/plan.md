@@ -379,7 +379,13 @@ the longest chain is six stories, US1, US2,
 US3, US6, US7 and US8, where one US10 made it eight. If a builder measures
 more, it stops and asks (trap 22). Story size is Bryan's decision of
 2026-12-11: no split. Builders run on, trap 22 stops a story at 65,536 bytes,
-and a story is split only if it stalls.
+and a story is split only if it stalls. When trap 22 stops a story, the
+Operator tells it to continue. A story stalls when the factory refuses it
+above 98,304 bytes, or when it fails two attempts for its size; only then is
+it split, and Bryan is asked before it is dispatched again. This is Bryan's
+owner exception to Principle VIII's comfortable-fit rule, under which a
+story's work fits comfortably before dispatch and refinement reopens when it
+grows substantially (decision 5 of 2026-12-11).
 
 - **US1**, **US9**, **US10** and **US12** start first. US9 touches only the
   diff check, US10 only the package, its verb and its docs, and US12 only the
@@ -884,13 +890,25 @@ spec 282's, unchanged and shared by every repository (decision 8).
 
 One rule is added to them (Bryan, 2026-12-11): a `deadline`-class event of an
 active repository other than `ergane` starts its turn on the ordinary lane,
-under its hourly limits, never on the deadline lane, which has none. `act_on`'s
-deadline pass (which pass and lane switch pick it up is pending Bryan
-(2026-12-11)) holds such an event with `ordinary_hold`'s reason, as it holds an
-ordinary candidate, and otherwise calls `start_turn("ordinary", event)`, so
-the turn takes the ordinary lane's lease, `RuntimeMaxSec` and `Lane:` line.
-An `ergane` deadline event, and an `unknown` one, whose turn is an `ergane`
-turn, take the deadline lane as spec 282 left them.
+under its hourly limits, never on the deadline lane, which has none. In
+`act_on`:
+- **The deadline pass** is spec 282's, for the events it took before: an
+  `ergane` deadline event, and an `unknown` one, whose turn is an `ergane`
+  turn, take the deadline lane as spec 282 left them. It never takes such an
+  event.
+- **The ordinary pass** takes such an event as an ordinary candidate, in
+  `candidates`' order, so it competes oldest first with Ergane's
+  `needs_judgment` events and, like them, comes before the due queued rows
+  that 282's queue pass takes after the events (282's
+  `test_judgment_runs_before_queued_actions_and_queue_starts_count_against_caps`).
+  The `deadline` lane switch gates it, not `judgment`: with `deadline` off it
+  starts no turn. The pass holds it with `ordinary_hold`'s reason, as it holds
+  any ordinary candidate, and otherwise calls `start_turn("ordinary", event)`,
+  so the turn takes the ordinary lane's lease, `RuntimeMaxSec` and `Lane:`
+  line.
+- `ordinary_hold` is unchanged and runs only for an ordinary candidate, so a
+  wake with only `deadline` on and no such event due reads no usage, as 282's
+  `test_a_fresh_deadline_claims_then_starts_a_bounded_unit` asserts.
 
 **Starting the turn.** `start_turn` renders the template with five
 placeholders: `{tree}`, `{checkout}` (the Ergane checkout, as today), `{ops}`,
@@ -1581,7 +1599,9 @@ floor or `~/ergane-ops/plate-solver`.
    it and never writes it, and no further successor prompt is written.
 7. **Turns.** Once the host's lanes are on, plate-solver's turns observe and
    ask (decision 9), sharing the host's limits (decision 8), its
-   deadline-class events on the ordinary lane (US5).
+   deadline-class events taking the ordinary lane as ordinary candidates,
+   oldest first with Ergane's `needs_judgment` events, and starting no turn
+   while the `deadline` lane switch is off (US5).
 8. **The handoff skill.** In the same session, immediately after step 6, so
    that the skill cannot write the frozen packet in between, the Operator
    retires the installed `ergane-operator-handoff` skill, under
@@ -1773,7 +1793,12 @@ Any other path needs refinement first. No story writes `operator/bounds.yaml`,
     `factory/verify/factory_yaml.py`), so check 3 reads `origin/main`.
 22. **Measure, don't compress.** If your diff passes 65,536 bytes, stop and ask.
     Never shorten docstrings or prose to fit. No story is split in advance
-    (Bryan, 2026-12-11): one is split only if it stalls.
+    (Bryan, 2026-12-11): one is split only if it stalls. When you stop at
+    65,536 bytes, the Operator tells you to continue. A story stalls when the
+    factory refuses it above 98,304 bytes, or when it fails two attempts for
+    its size; only then is it split, and Bryan is asked before it is
+    dispatched again. This is Bryan's owner exception to Principle VIII's
+    comfortable-fit rule (decision 5 of 2026-12-11).
 23. **Edit nothing while a gate runs.** The parallel gate snapshots each
     worker's checkout as it starts. Finish every edit, evidence included,
     before you run anything long.
@@ -2127,7 +2152,8 @@ it is the draft's, not his words.
     - Uninstall carries no check; the Operator runs it through the link.
 
 **Bryan's decisions of 2026-12-11.** After the draft's review he settled
-eight points. Each is his, not the draft's, and is applied where it names:
+eight points, and between 7:17 and 7:19 PM the two questions decisions 5 and
+6 had left open. Each is his, not the draft's, and is applied where it names:
 1. With no checkout (`checkout_from` returned none) and `ERGANE_OPERATOR_EXE`
    unset, the brief's `--sizes` command and the Stop reason name the installed
    `ergane` command with no `cd <checkout>` (FR-031, US11-S2, US11's design).
@@ -2141,11 +2167,21 @@ eight points. Each is his, not the draft's, and is applied where it names:
    brief headings (US2's design), and the README's `## Repositories` section
    goes after `## Session hooks` (US6's design).
 5. Story size: no split. Builders run on, trap 22 stops a story at 65,536
-   bytes, and a story is split only if it stalls (Dispatch, trap 22).
+   bytes, and a story is split only if it stalls (Dispatch, trap 22). When
+   trap 22 stops a story, the Operator tells it to continue. A story stalls
+   when the factory refuses it above 98,304 bytes, or when it fails two
+   attempts for its size; only then is it split, and Bryan is asked before it
+   is dispatched again. This is Bryan's owner exception to Principle VIII's
+   comfortable-fit rule, under which a story's work fits comfortably before
+   dispatch and refinement reopens when it grows substantially.
 6. Another repository's deadline-class events, such as a plate-solver
    escalation or near-expiry question, start a turn on the ordinary lane,
-   under its limits, never on the deadline lane; Ergane's own deadline events
-   are unchanged (FR-017, US5-S1, US5's design).
+   under its limits, never on the deadline lane. They run in `act_on`'s
+   ordinary pass, not its deadline pass, as ordinary candidates competing
+   oldest first with Ergane's `needs_judgment` events under the ordinary
+   lane's limits and hold, and the `deadline` lane switch gates them: with
+   `deadline` off they start no turn. Ergane's own deadline events and the
+   deadline pass are unchanged (FR-017, US5-S1, US5's design).
 7. plate-solver's retirement is an Operator step after landing: its operator
    moves off its packet seat onto rows, the packet frozen and never written,
    and the `ergane-operator-handoff` skill, kept only for plate-solver, is
@@ -2544,7 +2580,7 @@ stories:
     - path: tests/test_286_us5_turns_run_in_their_repository.py
       status: new
       disposition: add
-      assertion: A deadline event of ergane starts a deadline turn as 282 left it and one of active plate-solver starts an ordinary turn, never a deadline one, its turns row lane ordinary, its systemd-run argv RuntimeMaxSec=1800, its claim --lease-min 35 and its prompt opening with the Lane line naming ordinary, and is held at cap 6/h once six ordinary turns started in the last hour, and a closed repository's event and one whose slug has no operator_repos row are each held as not active; with an ordinary ergane turn running an ordinary plate-solver candidate and a plate-solver deadline event each wait; no bounds are read before any turn and an unknown escalation goes to an ergane turn whose argv and rendered settings are what an ergane turn's are for that event, running in E with no ERGANE_OPERATOR_REPO, no Repository line and the brief run with --repo ergane; a turn for a plate-solver row inserted with SQL whose checkout holds a double quote renders settings whose allow and deny lists are the template's with only the values substituted; a plate-solver turn's settings allow Read of its checkout and run the brief with --repo plate-solver --checkout E, its unit runs in its checkout with ERGANE_OPERATOR_REPO=plate-solver, its prompt ends with the Repository line within 2,000 characters, and reaping copies its transcript from its checkout's Claude projects folder under HOME, read from the claimed event and named with every character outside A-Z, a-z and 0-9 replaced by -, so a checkout holding a dot is found, also after the repository is closed; an ergane turn's argv and prompt are 282's; act.py with ERGANE_OPERATOR_REPO=plate-solver exits 1 on press, answer and run-row before any store read or runner call, defers a plate-solver escalation that offers RETRY, keeps 282's reason check, refuses to defer another repository's escalation, an escalation with no escalation_pending event and an id the store holds as neither an escalation nor a question, reads status, pending and show as before, writes its away-log lines with (plate-solver) after the id, and refuses a slug with no active row; unset, act.py is 282's except that run-row refuses a queued row of a plate-solver grant, inserted with SQL; a turn for such a row, inserted with SQL, runs in P and is reaped from P's folder through row_repo; run-row for an ergane row exits 1 with landed bounds unavailable and runs nothing when the landed bounds hold an unknown placeholder, a bare $, HOME empty, or ERGANE_OPS_DIR with HOME empty and ERGANE_OPS_DIR unset, in the body or only in a comment, and runs as 282's with ERGANE_OPS_DIR set, unset or empty and HOME set; act.py's and the brief's placeholder rules agree on every listed text; press and answer read no bounds file; turn.md holds the plan's two sentences word for word.
+      assertion: A deadline event of ergane starts a deadline turn as 282 left it and one of active plate-solver starts an ordinary turn, never a deadline one, its turns row lane ordinary, its systemd-run argv RuntimeMaxSec=1800, its claim --lease-min 35 and its prompt opening with the Lane line naming ordinary, and is held at cap 6/h once six ordinary turns started in the last hour; with the deadline and judgment lane switches on a plate-solver deadline event older than an ergane needs_judgment event takes the ordinary turn ahead of it and a newer one does not, and with the deadline switch off neither starts a turn; a closed repository's event and one whose slug has no operator_repos row are each held as not active; with an ordinary ergane turn running an ordinary plate-solver candidate and a plate-solver deadline event each wait; no bounds are read before any turn and an unknown escalation goes to an ergane turn whose argv and rendered settings are what an ergane turn's are for that event, running in E with no ERGANE_OPERATOR_REPO, no Repository line and the brief run with --repo ergane; a turn for a plate-solver row inserted with SQL whose checkout holds a double quote renders settings whose allow and deny lists are the template's with only the values substituted; a plate-solver turn's settings allow Read of its checkout and run the brief with --repo plate-solver --checkout E, its unit runs in its checkout with ERGANE_OPERATOR_REPO=plate-solver, its prompt ends with the Repository line within 2,000 characters, and reaping copies its transcript from its checkout's Claude projects folder under HOME, read from the claimed event and named with every character outside A-Z, a-z and 0-9 replaced by -, so a checkout holding a dot is found, also after the repository is closed; an ergane turn's argv and prompt are 282's; act.py with ERGANE_OPERATOR_REPO=plate-solver exits 1 on press, answer and run-row before any store read or runner call, defers a plate-solver escalation that offers RETRY, keeps 282's reason check, refuses to defer another repository's escalation, an escalation with no escalation_pending event and an id the store holds as neither an escalation nor a question, reads status, pending and show as before, writes its away-log lines with (plate-solver) after the id, and refuses a slug with no active row; unset, act.py is 282's except that run-row refuses a queued row of a plate-solver grant, inserted with SQL; a turn for such a row, inserted with SQL, runs in P and is reaped from P's folder through row_repo; run-row for an ergane row exits 1 with landed bounds unavailable and runs nothing when the landed bounds hold an unknown placeholder, a bare $, HOME empty, or ERGANE_OPS_DIR with HOME empty and ERGANE_OPS_DIR unset, in the body or only in a comment, and runs as 282's with ERGANE_OPS_DIR set, unset or empty and HOME set; act.py's and the brief's placeholder rules agree on every listed text; press and answer read no bounds file; turn.md holds the plan's two sentences word for word.
       decision: spec.md FR-017 to FR-019; docs/decisions.md D-098
     - path: tests/test_282_us2_a_turns_tools_are_closed.py
       status: existing
@@ -2567,7 +2603,8 @@ stories:
       assertion: run-row's bound check, run-once marker and @landing_tip are unchanged for Ergane's rows.
       decision: spec.md FR-019
     preserved_behavior:
-    - The lanes, the one ordinary turn, the hourly limits and the usage ceiling are 282's and shared; only another repository's deadline-class event moves, to the ordinary lane.
+    - The lanes, the one ordinary turn, the hourly limits and the usage ceiling are 282's and shared; only another repository's deadline-class event moves, from the deadline pass to the ordinary pass and lane, still gated by the deadline lane switch.
+    - The deadline pass and ordinary_hold are 282's, so a wake with only the deadline switch on and no other repository's deadline event due reads no usage, as test_282_us3's test_a_fresh_deadline_claims_then_starts_a_bounded_unit asserts.
     - Every allow and deny rule of the template other than the two placeholder changes and two denials is unchanged.
     - tests/test_286_us4_the_wake_records_each_repository.py passes unedited.
     checks:
