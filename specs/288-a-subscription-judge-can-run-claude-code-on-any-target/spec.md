@@ -28,10 +28,11 @@ This spec makes exactly three changes:
 2. **Any target.** A subscription judge, Codex or Claude Code, no longer
    requires a target observed private.
 3. **A loud gateway fallback.** A subscription judge may declare one gateway
-   `fallback:` model. When the subscription judge is unavailable, the gateway
-   judge scores the node with that model, and the verification record, the
-   node's status line and the worker log say so. With none declared, nothing
-   changes.
+   `fallback:` model. When the subscription judge's first scoring call of an
+   attempt ends in an outage, the gateway judge scores the node with that
+   model, and the verification record, the node's status line and the worker
+   log say so. An isolation refusal never falls back. With none declared,
+   nothing changes.
 
 All three change recorded decisions (D-059, and the scorer clauses of D-077
 and D-080) and Constitution Principle XI. The spec's pull request, not a story,
@@ -214,9 +215,10 @@ A subscription judge's `fallback` keeps the field's meaning: one gateway alias.
 The epic already freezes it as the judge's second model, and the recorded
 snapshot already re-validates it. Nothing reads a subscription judge's second
 model today, because the registry refuses one. So the fallback needs no new
-registry field and no snapshot change. It needs one rule relaxed, one workflow
-branch, and one field on the judge's verdict that records why the gateway
-scored (plan, "US3 design").
+registry field and no snapshot change. It needs one rule relaxed, the
+transports' outages classified where they refuse, one workflow branch, and two
+fields on the judge's verdict: whether its UNAVAILABLE was an outage, and why
+the gateway scored (plan, "US3 design").
 
 ## User Scenarios & Testing
 
@@ -280,13 +282,14 @@ evaluation record and the launch record follow the result.
 6. **Given** output that is not one JSON object, or a result whose type is not
    `result`, whose subtype is not `success`, whose `is_error` is true, whose
    `num_turns` is not 1, whose `permission_denials` is not empty, whose
-   `result` is empty or missing, or with no `session_id`, or a nonzero exit,
+   `result` is missing or not a string, or with no `session_id`, or a nonzero exit,
    **When** it is scored, **Then** scoring is UNAVAILABLE, an unavailable
    evaluation is recorded, and the stub's text appears in neither the error nor
    the record.
-7. **Given** a result whose verdict is not JSON, scores no scenario, or says
-   `pass` beside a failing scenario, **When** it is scored, **Then** the verdict
-   is not PASS.
+7. **Given** a result whose verdict is empty, is not JSON, scores no scenario,
+   or says `pass` beside a failing scenario, **When** it is scored, **Then** the
+   verdict is not PASS, and an empty one is a malformed answer to the shared
+   parser, not UNAVAILABLE.
 8. **Given** a stub that runs past the declared timeout, one that prints more
    than 2 MiB, and one that forks a child, **When** each is scored, **Then** the
    first two are UNAVAILABLE, and the forked child is reaped on timeout,
@@ -338,16 +341,26 @@ Each scores its node with its own backend and passes, and none fails at start.
 ### User Story 3 - An unavailable subscription judge falls back to the gateway judge, loudly (Priority: P1)
 
 As the Operator, I can give a Codex or Claude Code subscription judge one
-gateway `fallback:` model. A node the subscription judge cannot score, because
-the window ran out, the token was revoked or the CLI failed, is scored by the
-gateway judge with that model instead of being killed. The node's verification
-record, its status line and the worker log all say so.
+gateway `fallback:` model. A node the subscription judge cannot score on its
+first scoring call because of an outage is scored by the gateway judge with
+that model instead of being killed. An outage is exactly this set, by Ergane's
+own classification where the transport refuses and never by a tool's message
+text: the usage window exhausted or rate-limited, an authentication failure or
+a revoked or missing token, the CLI missing, crashing or exiting nonzero, its
+declared timeout, or its output cap. The node's verification record, its
+status line and the worker log all say so. An isolation refusal (the judge
+attempted a tool, or Codex sent more than one message, or Claude Code took
+more than one turn or was denied a permission) never falls back: it stays
+UNAVAILABLE as today, and the status line and the worker log say the fallback
+was refused. A re-ask that ends UNAVAILABLE also stays as today, so an answer
+the subscription judge already gave is never discarded.
 
 **Independent Test**: In a one-node epic whose judge declares a fallback,
 make the subscription judge unavailable (Claude Code with no token, or Codex
 whose stub exits 1) and script the gateway scoring to pass. The node passes on
 the gateway judge's verdict, and the record, the status and a warning say so.
-With no fallback declared, the node is killed as it is today.
+With no fallback declared, after an isolation refusal, or when only a re-ask
+is unavailable, the node is killed as it is today.
 
 **Acceptance Scenarios**:
 
@@ -388,15 +401,38 @@ With no fallback declared, the node is killed as it is today.
    is scoring, **When** the scorer is cancelled, **Then** no judge key request
    has route `gateway` and no fallback runs.
 8. **Given** a verification result whose judge verdict carries a
-   `fallback_reason` and one whose verdict carries none, **When** each is
-   recorded in the evidence store and read back, **Then** each reads back equal
-   to what was recorded, and the stored judge JSON holds the key
-   `fallback_reason` in both, `null` in the second.
+   `fallback_reason`, one whose UNAVAILABLE verdict has `subscription_outage`
+   true, and one with neither, **When** each is recorded in the evidence store
+   and read back, **Then** each reads back equal to what was recorded, and the
+   stored judge JSON holds the keys `fallback_reason` and `subscription_outage`
+   in all three.
 9. **Given** `docs/subscription-judge.md` and `docs/architecture.md` §6.2,
    **When** they are read, **Then** they describe the declared gateway
-   fallback, where it is reported, and that without one an unavailable
+   fallback, which unavailability falls back and that an isolation refusal
+   never does, where it is reported, and that without one an unavailable
    subscription judge stays UNAVAILABLE. **And** `docs/subscription-judge.md`
-   no longer says the gateway returns "never an automatic fallback".
+   no longer says the gateway returns "never an automatic fallback", nor that
+   an outage always fails verification, and §6.2 no longer says every new
+   command is behind a patch marker.
+10. **Given** a subscription judge that declares a fallback, whose first
+    scoring call returns a failing verdict contradicting a gate the attempt
+    recorded PASS, so that it is re-asked, and whose re-ask exits 1, **When**
+    the node is scored with one attempt allowed, **Then** no judge key request
+    has route `gateway`, the node is killed with `judge_unavailable`, its
+    verdict carries no `fallback_reason`, and its `attempt_note` is empty, as
+    today.
+11. **Given** a subscription judge that declares a fallback and refuses for
+    isolation (a Codex stub that emits a tool item in its scoring turn, or a
+    Claude Code stub whose success result carries a permission denial),
+    **When** the node is scored with one attempt allowed, **Then** no judge key
+    request has route `gateway`, the node is killed with `judge_unavailable`,
+    its verdict carries no `fallback_reason` and `subscription_outage` false,
+    its `attempt_note` begins `judge fallback refused: attempt 1` and names the
+    refusal's reason, and the run logged a WARNING carrying that note. **And**
+    each transport's `JudgeUnavailableError` has `outage` true for a missing
+    token, a CLI that cannot start, a nonzero exit, the timeout, the output
+    cap and a failed turn the CLI reports, and false for an isolation refusal,
+    `error_max_turns` and output that is not the CLI's documented shape.
 
 ## Functional Requirements
 
@@ -432,9 +468,10 @@ With no fallback declared, the node is killed as it is today.
   declared gateway fallback (FR-017) is the workflow's, never the transport's.
 - **FR-006**: It MUST accept only one JSON object of type `result`, subtype
   `success`, `is_error` false, `num_turns` 1 and empty `permission_denials`,
-  with a nonempty `result` and `session_id`, from a zero exit. Anything else MUST
-  be UNAVAILABLE. It MUST read only those documented fields and `usage`, and
-  MUST match no message text.
+  with a string `result` and a nonempty `session_id`, from a zero exit. An
+  empty `result` MUST go to the shared parser as a malformed answer, as
+  Codex's empty message does. Anything else MUST be UNAVAILABLE. It MUST read
+  only those documented fields and `usage`, and MUST match no message text.
 - **FR-007**: Its `Completion` MUST carry `result` as content and the session id
   as response id, and MUST map `usage` as US1 scenario 5 says, leaving a counter
   unknown when its fields are absent or not counts. It MUST NOT record the cost,
@@ -462,28 +499,45 @@ With no fallback declared, the node is killed as it is today.
 - **FR-016**: The registry MUST accept a subscription `judge`, Codex or Claude
   Code, that declares one `fallback` model alias, keeping every other rule of
   FR-001, and the epic MUST freeze that alias as the judge's second model.
-- **FR-017**: When a subscription judge's scoring job ends UNAVAILABLE, the
-  judge declares a fallback, and the epic is not being stopped, the workflow
-  MUST run one more scoring job on the gateway route with the fallback alias as
-  its only model. That job has its own key, backend
-  `litellm-chat-completions`, invocation and scoring-job ids ending
+- **FR-017**: When a subscription judge's scoring job ends UNAVAILABLE on its
+  first scoring call because of an outage, the judge declares a fallback, and
+  the epic is not being stopped, the workflow MUST run one more scoring job on
+  the gateway route with the fallback alias as its only model. An outage is
+  exactly this set: the usage window exhausted or rate-limited, an
+  authentication failure or a revoked or missing token, the CLI missing,
+  crashing or exiting nonzero, its declared timeout, or its output cap. The
+  transport MUST classify it where it refuses, as `outage` on its
+  `JudgeUnavailableError`, and the decision MUST NOT read a tool's message
+  text (Principle II, D-098). An isolation refusal (a tool or non-scoring
+  item, a model that is not tool-isolated, or more than one message from
+  Codex; `num_turns` not 1, `error_max_turns` or a permission denial from
+  Claude Code), output that is not the CLI's documented shape, and a re-ask
+  that ends UNAVAILABLE MUST NOT fall back. The fallback job has its own key,
+  backend `litellm-chat-completions`, invocation and scoring-job ids ending
   `:fallback`, the transition reason `judge fallback scoring job`, and the
   gateway judge's own retries and re-asks. Its verdict MUST be the attempt's
   verdict, and actual agreement MUST still be required, so a failing or
-  unavailable fallback cannot yield a PASS. With no fallback declared, or on
-  any error that is not an outage, the workflow MUST behave exactly as today.
-  It MUST add no patch marker.
+  unavailable fallback cannot yield a PASS. With no fallback declared, after a
+  non-outage refusal, or on any error that propagates today, the node's
+  verdict MUST be exactly today's. It MUST add no patch marker.
 - **FR-018**: A fallback MUST be loud. The attempt's judge verdict MUST carry
   `fallback_reason`, reading `<subscription backend> <subscription model>
   unavailable: <Ergane's unavailable reason>`, with the fallback alias as its
-  `model_alias`. The evidence store MUST write `fallback_reason` in every
-  stored judge verdict (`null` when absent) and read it back. The node's
-  `attempt_note` MUST read `judge fallback: attempt <n> scored on the gateway
-  by <alias>; <fallback_reason>`, and the workflow MUST log that note as a
-  warning. The verification row's `persona`, `model_alias` and `route`, which
-  name the builder, MUST NOT change meaning.
+  `model_alias`. An UNAVAILABLE verdict MUST carry `subscription_outage`, true
+  only for a subscription transport's outage. The evidence store MUST write
+  `fallback_reason` (`null` when absent) and `subscription_outage` in every
+  stored judge verdict and read both back. The workflow MUST append the note
+  `judge fallback: attempt <n> scored on the gateway by <alias>;
+  <fallback_reason>` to the node's `attempt_note`, after any note it already
+  holds, and log that note as a warning. A declared fallback that a non-outage
+  refusal on the first call keeps from running MUST be as loud: the workflow
+  MUST append `judge fallback refused: attempt <n>; <subscription backend>
+  <subscription model> unavailable: <Ergane's unavailable reason>` the same
+  way and log it as a warning. The verification row's `persona`, `model_alias`
+  and `route`, which name the builder, MUST NOT change meaning.
 - **FR-019**: `docs/subscription-judge.md` and `docs/architecture.md` §6.2 MUST
-  describe the declared gateway fallback and where it is reported.
+  describe the declared gateway fallback, which unavailability falls back, and
+  where it is reported.
 
 ## Out of scope
 
@@ -491,10 +545,11 @@ With no fallback declared, the node is killed as it is today.
   `ollama-cloud/glm-5.4` (Bryan, 2026-12-11: "glm 5.4 is fine for now").
   Switching the shared registry's `judge` to a subscription entry is an
   Operator release step decided at release, with the model, effort, a timeout
-  of at most 600 seconds and the fallback alias Bryan chooses then (plan,
-  "Release"). A per-target file under `~/.config/ergane/personas.d/` that
-  declares its own `judge` replaces the registry's entry whole (D-079), so the
-  shared switch never reaches that target. Plate-solver's file does today
+  of at most 600 seconds and the fallback alias Bryan chooses then, outside
+  the builders' model family (plan, "Release"). A per-target file under
+  `~/.config/ergane/personas.d/` that declares its own `judge` replaces the
+  registry's entry whole (D-079), so the shared switch never reaches that
+  target. Plate-solver's file does today
   (`bake-072.yaml` and `bake-072b.yaml` link to it); switching it is a step
   for plate-solver's operator or Bryan, not for this spec's Operator.
 - **Builders.** No builder route, adapter, target or credential changes. The
@@ -524,6 +579,6 @@ US3:
   depends_on_merged: [US1, US2]
   implements: [FR-016, FR-017, FR-018, FR-019]
   consumes:
-    US1: [factory/config.py, factory/workgraph/workflow.py, tests/test_codex_judge.py, tests/test_288_us1_claude_code_judges_on_the_subscription.py]
+    US1: [factory/config.py, factory/workgraph/workflow.py, factory/verify/claude_judge.py, factory/activities/verify_activities.py, tests/test_codex_judge.py, tests/test_288_us1_claude_code_judges_on_the_subscription.py]
     US2: [factory/workgraph/workflow.py, docs/subscription-judge.md, docs/architecture.md, tests/test_subscription_judge_workflow.py]
 ```
