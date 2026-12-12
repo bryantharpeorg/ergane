@@ -59,6 +59,7 @@ teardown at the end.
 | `findings` | manage the findings ledger | [findings.md](findings.md) |
 | `usage` | read-only usage rollups over the ledger | [usage.md](usage.md) |
 | `repo` | manage target repositories | [repo.md](repo.md) |
+| `operator` | `ergane operator run` runs the packaged operator session scripts | [operator.md](operator.md) |
 | `roadmap` | run and steer the roadmap scheduler | [roadmap.md](roadmap.md) |
 | `env` | show environment variables the CLI reads | [env.md](env.md) |
 | `completion` | emit a shell completion script | [completion.md](completion.md) |
