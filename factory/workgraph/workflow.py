@@ -1459,11 +1459,6 @@ class EpicWorkflow:
             if workflow.patched("scorer-readiness-v1")
             else None
         )
-        if self._subscription_judging and profile.visibility.lower() != "private":
-            raise ApplicationError(
-                "subscription judge requires an observed private target",
-                type=GRAPH_INVALID, non_retryable=True,
-            )
 
         self._nodes = {
             item.node.id: NodeRecord(

@@ -2,10 +2,9 @@
 
 This is an explicit alternative for the `judge` persona, not a builder adapter
 or a landing-policy change. The default gateway judge remains unchanged.
-Enable only on a trusted worker with the selected scorer's login and an observed
-private target. Codex requires a saved ChatGPT login; Claude Code requires the
-worker's `CLAUDE_CODE_OAUTH_TOKEN`. Do not put account credentials or live account
-tests in CI.
+Enable only on a trusted worker with the selected scorer's login. Codex requires
+a saved ChatGPT login; Claude Code requires the worker's `CLAUDE_CODE_OAUTH_TOKEN`.
+Do not put account credentials or live account tests in CI.
 
 Example operator registry entry (the model is operator-selected, not hardcoded):
 
