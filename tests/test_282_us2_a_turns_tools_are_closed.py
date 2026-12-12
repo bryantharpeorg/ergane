@@ -93,6 +93,7 @@ def test_only_the_brief_session_start_hook_and_three_placeholders_exist(tmp_path
 
 
 def test_the_prompt_carries_the_seven_points_in_order_within_6000_characters():
+    # Since 287, commands use their verbs in prose and their whole deployed forms in the list.
     prompt = (OPERATOR / "turn.md").read_text()
     assert len(prompt) <= 6000
     text = " ".join(prompt.split())
@@ -111,13 +112,13 @@ def test_the_prompt_carries_the_seven_points_in_order_within_6000_characters():
         "started by the wake for one event, with nobody watching.",
         "Act only through the allowed commands. Everything else is denied.",
         "A denial means you stop and record an ask, not that you try another way.",
-        "half-done work with `rows.py work`",
-        "run `act.py show`, then `act.py press` with `RETRY` if it is offered, else `KILL`.",
-        "answer it through `act.py answer` if it is about what the spec means.",
-        'act.py defer <question_id> --reason "<the ask id>"',
-        "For anything beyond the bounds, record an ask with `rows.py ask`, then run `act.py defer`",
+        "half-done work with the `work` command",
+        "run the `show` command, then the `press` command with `RETRY` if it is offered, else with `KILL`.",
+        "answer it with the `answer` command if it is about what the spec means.",
+        'act.py defer <id> --reason "<ask_id>" --by "<your name>"',
+        "For anything beyond the bounds, record an ask with the `ask` command, then run the `defer` command",
         "Grants come only from Bryan's words in a session he is in.",
-        'act.py run-row <queue_id> --by "<that name>"',
+        'act.py run-row <queue_id> --by "<your name>"',
         "under the name in your prompt.",
         "in the foreground, and wait for it. Do not claim anything else.",
         "Your last message says, in one or two lines, what you did and what is left.",

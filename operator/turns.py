@@ -451,6 +451,11 @@ class TurnWake:
             template = template.replace("{" + name + "}", str(value))
         settings = directory / "settings.json"
         settings.write_text(json.dumps(json.loads(template), indent=2) + "\n")
+        prompt_file = directory / "turn.md"
+        text = (self.tree / "operator/turn.md").read_text()
+        for name, value in (("tree", self.tree), ("checkout", self.checkout), ("ops", self.ops)):
+            text = text.replace("{" + name + "}", str(value))
+        prompt_file.write_text(text)
         if "queue_id" in event:
             met = event["event"]
             due = (f"is due: its condition {event['when_json']} was met by {met['kind']} {met['subject']}."
@@ -474,7 +479,7 @@ class TurnWake:
                 str(CLAUDE), "-p", prompt, "--model", MODEL, "--effort", EFFORT,
                 "--permission-mode", "dontAsk", "--permission-prompts", "none", "--setting-sources", "",
                 "--settings", str(settings), "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-                "--append-system-prompt-file", str(self.tree / "operator/turn.md"),
+                "--append-system-prompt-file", str(prompt_file),
                 "--max-turns", "40", "--output-format", "json", "--session-id", session_id]
         try:
             result = self.runner(argv, timeout=15)
