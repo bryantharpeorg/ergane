@@ -99,6 +99,7 @@ def files_under(path):
 
 
 def test_sizes_prints_the_table_then_every_line_without_files(brief, tmp_path, monkeypatch, capsys):
+    # Since 286, written brief files carry the repository slug.
     seed_rows(brief, tmp_path)
     for folder in brief["brief_dirs"]():
         folder.mkdir(mode=0o700)
@@ -121,7 +122,7 @@ def test_sizes_prints_the_table_then_every_line_without_files(brief, tmp_path, m
     assert "10,000" in output and "9,500" in output
     assert "ERGANE_BRIEF_WINDOW_TOKENS" in output and "ERGANE_BRIEF_WARN_PERCENT" in output
     assert "shortened to ids" in output and "would be listed in " in output
-    assert str(tmp_path / "run/ergane-brief/brief-rows.md") in output
+    assert str(tmp_path / "run/ergane-brief/brief-rows.ergane.md") in output
     full = output[output.index("\n\n# Ergane operator brief, ") + 2:].removesuffix("\n")
     assert "SessionStart" not in full and "this session" not in full.lower()
     for name in ("asks_section", "grants_section", "queue_section", "work_section", "prompts_section"):
@@ -171,11 +172,12 @@ def test_section_and_part_counts_include_prompts_and_add_up_exactly(brief, tmp_p
 
 
 def test_full_output_equals_the_neutral_file_the_whole_hook_writes(brief, tmp_path, monkeypatch, capsys):
+    # Since 286, written brief files carry the repository slug.
     seed_rows(brief, tmp_path)
     _, full = split_report(invoke(brief, monkeypatch, capsys, "--sizes"))
     assert not (tmp_path / "run/ergane-brief").exists()
     hook = json.loads(invoke(brief, monkeypatch, capsys))["hookSpecificOutput"]["additionalContext"]
-    file = tmp_path / "run/ergane-brief/brief.md"
+    file = tmp_path / "run/ergane-brief/brief.ergane.md"
     assert file.read_text() == full
     assert full.startswith("# Ergane operator brief, 12:00 PM CST Dec 15\n")
     assert "This session is" not in full and "this session" not in full
@@ -215,11 +217,12 @@ def test_fit_report_matches_the_three_neutral_hook_strings(brief, tmp_path, monk
 
 
 def test_sizes_reports_moved_summaries_and_oversized_fixed_sections(brief, tmp_path, monkeypatch, capsys):
+    # Since 286, written brief files carry the repository slug.
     seed_rows(brief, tmp_path, 100)
     for name in ("peer_drops", "pull_requests", "findings", "specs"):
         brief[name] = lambda: "summary " * 300
     report, full = split_report(invoke(brief, monkeypatch, capsys, "--sizes"))
-    assert "sections would move to " + str(tmp_path / "run/ergane-brief/brief.md") in report
+    assert "sections would move to " + str(tmp_path / "run/ergane-brief/brief.ergane.md") in report
     assert full.count(("summary " * 300).rstrip()) == 4
     assert not (tmp_path / "run/ergane-brief").exists()
     brief["bounds"] = lambda: "B" * 12000
@@ -291,6 +294,7 @@ def test_skill_names_the_guarded_provider_neutral_command_and_output_contract(tm
 
 
 def test_readme_documents_parts_files_knobs_inspection_and_operator_install():
+    # Since 286, written brief files carry the repository slug.
     readme = (REPO / "operator/README.md").read_text()
     entries = readme.split("## What stays outside git")[0]
     assert "the operators, the floor" in entries and "unreconciled prompts" in entries
@@ -318,7 +322,7 @@ def test_readme_documents_parts_files_knobs_inspection_and_operator_install():
         assert sentence in size
     normalized = " ".join(size.split())
     for phrase in ("top of the head string", "does not document which of several strings Claude reads first",
-                   "brief.md", "brief-rows.md", "$XDG_RUNTIME_DIR/ergane-brief", "/tmp/ergane-brief-<uid>",
+                   "brief.<slug>.md", "brief-rows.<slug>.md", "$XDG_RUNTIME_DIR/ergane-brief", "/tmp/ergane-brief-<uid>",
                    "0700", "0600", "Every session start", "older than 24 hours", "3.5", "rounded up",
                    "ERGANE_BRIEF_WINDOW_TOKENS", "500000", "ERGANE_BRIEF_WARN_PERCENT", "default 1",
                    "ERGANE_BRIEF_STALE_ASK_DAYS` (7)", "ERGANE_BRIEF_STALE_GRANT_DAYS` (14)",

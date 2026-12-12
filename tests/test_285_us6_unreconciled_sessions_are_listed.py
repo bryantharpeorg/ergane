@@ -313,6 +313,7 @@ def test_no_database_schema_one_and_empty_schema_two_are_read_only(brief, rows, 
 def test_session_line_fits_and_overflow_files_use_no_session_or_hook_process(
     brief, rows, tmp_path, monkeypatch, capsys, part,
 ):
+    # Since 286, written brief files carry the repository slug.
     session = "s" * 128
     prompt(rows, tmp_path, session, 41)
     prompt(rows, tmp_path, "previous", 42)
@@ -331,7 +332,7 @@ def test_session_line_fits_and_overflow_files_use_no_session_or_hook_process(
     if part in ("head", "summaries"):
         assert files == []
     else:
-        assert [p.name for p in files] == ["brief-rows.md" if part == "rows" else "brief.md"]
+        assert [p.name for p in files] == ["brief-rows.ergane.md" if part == "rows" else "brief.ergane.md"]
         full = files[0].read_text()
         assert "this session" not in full.lower() and "SessionStart" not in full
         assert f"- {session} (running):" in full and "- previous (running):" in full
