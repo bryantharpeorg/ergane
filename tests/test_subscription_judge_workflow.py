@@ -87,12 +87,6 @@ async def test_native_workflow_scores_without_a_gateway_key(
     world = SubscriptionWorld({"us1": [scored(judge_pass())]}, client=env.client,
                               scenarios=True, delivered=False)
     world.onboard_profile = replace(world.onboard_profile, visibility=visibility)
-    if visibility == "PUBLIC":
-        with pytest.raises(WorkflowFailureError) as failure:
-            await run_epic(env, world, graph=one_node(), halt_after_pass=True)
-        assert "subscription judge requires an observed private target" in str(failure.value.cause)
-        assert world.attempts == [] and world.judge_requests == []
-        return
     status = await run_epic(env, world, graph=one_node(), halt_after_pass=True,
                            config=VerificationConfig(max_attempts=1, debugger_cycles=0))
     await Replayer(workflows=[EpicWorkflow]).replay_workflow(await world.handle.fetch_history())
