@@ -264,7 +264,8 @@ interpreter, the script's name alone, or two commands on one line.
 prompt or the `pending` command shows, and `<epic_id>` is the epic the `show`
 command prints. You choose `<ask_id>` and `<work_id>`: lowercase letters,
 digits, `.`, `_` and `-`, starting with a letter or digit, at most 64
-characters.
+characters. The text you put inside double quotes is plain words, with no
+backtick, no `$`, no double quote and no line break.
 
 **A deadline turn presses or answers first, and reasons after.**
 - For an escalation, run the `show` command, then the `press` command with
@@ -291,24 +292,28 @@ lines, what you did and what is left.
 ```
 
 The file is the text inside that fence, with no fence and one final newline.
-It is 3,355 characters, with 12 `{tree}`s.
+It is 3,470 characters, with 12 `{tree}`s.
 
-**Pending Bryan (2026-12-11): free-text form.** The template writes free text
-in double quotes: `"<answer>"`, `--question "<question>"`, and `--what`,
-`--where` and `--next` as `"<…>"`. Bryan is choosing between a plain-words
-rule and single quotes (Open questions, 5). Until he does, those forms stay as
-written here.
+**Free text.** The template keeps free text in double quotes: `"<answer>"`,
+`--question "<question>"`, and `--what`, `--where` and `--next` as `"<…>"`.
+Bryan chose a plain-words rule on 2026-12-11 (Bryan's answers, 5), so the
+paragraph after the list ends with one sentence: the text inside double
+quotes is plain words, with no backtick, no `$`, no double quote and no line
+break. Inside double quotes the shell still expands `$` and a backtick, a
+double quote ends the text, and Claude Code splits a command at a line break
+(Measured facts). US2-S5 also proves the quotes: its `fixture text` holds a
+space, so a free-text placeholder without its quotes would not parse.
 
 **The length bound.** The bound is 282's 6000 characters, for the template
 and for the text a turn is given. The rendered check uses a 128-character tree
 path. The wake's tree is the deployed one,
 `$HOME/.local/state/ergane/supervision/deployments/<8 hex>/tree`: 58
-characters after `$HOME`, 78 in all on 2026-12-11, where it renders to 4,219.
+characters after `$HOME`, 78 in all on 2026-12-11, where it renders to 4,334.
 128 leaves room for a `$HOME` of up to 70 characters. Rendered with it, the
-file is 4,819 characters, which leaves 1,181 under the bound. For 286's
+file is 4,934 characters, which leaves 1,066 under the bound. For 286's
 re-anchor: its two `turn.md` sentences add about 452 characters as 286 words
 them, and putting their two commands in 287's full command form adds about
-149 more each rendered at 128, which leaves about 430.
+149 more each rendered at 128, which leaves about 315.
 
 The prose names each command by its verb in its own code span (`show`,
 `press`), never as `act.py show`. A full command appears only in the list, so
@@ -378,10 +383,12 @@ vacuously.
 - **US2-S6.** The template is at most 6000 characters. Rendered with
   `"/" + "t" * 127` as the tree, it is at most 6000 characters ("The length
   bound"). The whitespace-collapsed text holds
-  `Run each one exactly as it is written here` and
-  `Any other form is denied`. 282 US2's tests prove the settings template
-  unchanged: they pin its allow and deny lists as sets and counts. Pending
-  Bryan (2026-12-11): free-text form; his choice may add a phrase here.
+  `Run each one exactly as it is written here`,
+  `Any other form is denied` and the plain-words sentence, written as one
+  Python string with its inner backticks:
+  ``The text you put inside double quotes is plain words, with no backtick, no `$`, no double quote and no line break.``
+  282 US2's tests prove the settings template unchanged: they pin its allow
+  and deny lists as sets and counts.
 
 | Placeholder | Value in the test |
 | --- | --- |
@@ -479,34 +486,37 @@ enabled again, which comes only after US2's real-turn release check passes.
 12. **Keep the service's other lines.** 280's test pins its description, type,
     `ExecStart` and the whole timer. Only `RuntimeMaxSec=90` changes.
 
-## Open questions for Bryan
+## Bryan's answers
 
-None blocks this draft. Each is for Bryan to decide, not this spec:
-
-1. **Turn 1 will read `done`.** Once reaped, turn 1's row says `done` and its
-   claim is finished `done`, because a person answered its question two
-   minutes after it started. 282's reap counts a question as handled when the
-   store resolves it, whoever resolved it. The row keeps its 11 denials beside
-   that outcome. Should a turn whose event someone else resolved be recorded
-   another way? This spec keeps 282's rule.
-2. **Where the tree's path reaches the turn.** This draft renders `turn.md`
-   for each turn. The other way keeps `turn.md` fixed and puts the tree's path
-   in each prompt. The draft does not take it: the commands would be half in
-   `turn.md` and half in the prompt, and an event's prompt is cut at 2,000
-   characters. Bryan may prefer the other way.
-3. **Left out on purpose.** A unit that is still `deactivating` when the wake
-   reaps it is read as stopped, and the wake service's description still says
-   it acts on nothing. Neither is one of the three defects. Either can be a
-   later spec.
-4. **A wake stopped in the middle of `start_turn`.** `TimeoutStartSec=90` is
-   the first limit systemd enforces on the wake. A wake it stops after
-   `systemd-run` has started the turn's unit, but before `start_turn` marks the
-   row `running`, leaves a `starting` row. Once that row is more than 5 minutes
-   old and its unit has ended, a later reap records it `killed` with the note
-   `never started`, though the turn ran. This spec keeps 282's 5-minute rule.
-5. **The free-text form** (pending Bryan, 2026-12-11). `turn.md` gives free
-   text in double quotes. Bryan is choosing between a plain-words rule and
-   single quotes. US2's design and US2-S6 carry the mark until he does.
+**Bryan's decisions of 2026-12-11.** At 7:19 PM he answered the draft's five
+open questions. Each answer is his, not the draft's, and is applied where it
+names:
+1. **Turn 1 reads `done`.** Bryan, 2026-12-11: accepted as drafted. Once
+   reaped, turn 1's row is `done` and its claim is finished `done`, though a
+   person answered its question two minutes after the turn started: 282's
+   reap counts a question as handled when the store resolves it, whoever
+   resolved it. The row keeps its 11 denials beside that outcome (Turn 1,
+   US1-S1).
+2. **The tree's path reaches the turn through `turn.md`.** Bryan, 2026-12-11:
+   accepted as drafted. The wake renders the commands, with the tree's path,
+   into each turn's `turn.md`, rather than giving the path in each prompt
+   (FR-004, US2's design).
+3. **Left out on purpose.** Bryan, 2026-12-11: accepted as drafted. A unit
+   that is still `deactivating` when the wake reaps it is read as stopped. The
+   wake service's description still says "dry-run", since spec 280's test
+   pins it. Both are left for a later spec (spec.md, Out of scope).
+4. **A wake stopped in the middle of `start_turn`.** Bryan, 2026-12-11:
+   accepted as drafted. `TimeoutStartSec=90` is the first limit systemd
+   enforces on the wake. A wake it stops after `systemd-run` has started the
+   turn's unit, but before `start_turn` marks the row `running`, leaves a
+   `starting` row. Once that row is more than 5 minutes old and its unit has
+   ended, a later reap records it `killed` with the note `never started`,
+   though the turn ran. 282's 5-minute rule stays (US1-S2).
+5. **Free text is plain words.** Bryan, 2026-12-11: a plain-words rule, not
+   single quotes. Free text stays inside double quotes in `turn.md`, and the
+   template says that the text inside them is plain words, with no backtick,
+   no `$`, no double quote and no line break (US2's design, "Free text";
+   US2-S6; T009 and T011).
 
 ## Refinement Record
 
@@ -567,8 +577,8 @@ stories:
     - path: tests/test_287_us2_a_turn_is_told_the_commands_it_may_run.py
       status: new
       disposition: add
-      assertion: The started argv appends <ops>/turns/<turn_id>/turn.md, which is operator/turn.md with tree, checkout and ops replaced by the settings' paths, and every other argv element is unchanged; every act.py or rows.py verb in it directly follows python3 -I <tree>/operator/; each of its 12 commands matches exactly one allow rule and no deny rule of the rendered settings under the documented Bash(<prefix> *) rule, whose shape every Bash rule is asserted to have, and holds no shell operator, while turn 1's five bare and relative forms match no allow rule; the commands use exactly the allowed act.py and rows.py verbs; each command with its placeholders filled from the plan's table parses under its script's own parser, and an unknown placeholder fails; the template and its rendering with a 128-character tree path are at most 6000 characters, and it says to run each command exactly as written and that any other form is denied.
-      decision: spec.md FR-004 to FR-006; docs/decisions.md D-095
+      assertion: The started argv appends <ops>/turns/<turn_id>/turn.md, which is operator/turn.md with tree, checkout and ops replaced by the settings' paths, and every other argv element is unchanged; every act.py or rows.py verb in it directly follows python3 -I <tree>/operator/; each of its 12 commands matches exactly one allow rule and no deny rule of the rendered settings under the documented Bash(<prefix> *) rule, whose shape every Bash rule is asserted to have, and holds no shell operator, while turn 1's five bare and relative forms match no allow rule; the commands use exactly the allowed act.py and rows.py verbs; each command with its placeholders filled from the plan's table parses under its script's own parser, and an unknown placeholder fails; the template and its rendering with a 128-character tree path are at most 6000 characters, and it says to run each command exactly as written, that any other form is denied, and that the text inside double quotes is plain words, with no backtick, no $, no double quote and no line break.
+      decision: spec.md FR-004 to FR-006; docs/decisions.md D-095; Bryan's plain-words rule of 2026-12-11 (plan.md, Bryan's answers, 5)
     - path: tests/test_282_us2_a_turns_tools_are_closed.py
       status: existing
       disposition: replace

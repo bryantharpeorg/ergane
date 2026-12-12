@@ -164,9 +164,10 @@ release check is still the proof that the allowlist works (D-095).
    placeholder the table does not hold fails the test.
 6. **Given** `operator/turn.md`, **Then** it keeps 282's seven points in order,
    tells a turn to run each command exactly as written, and says that any other
-   form is denied. It is at most 6000 characters, as the template and as
-   rendered with a 128-character tree path. **And** `operator/turn-settings.json`
-   is unchanged. Pending Bryan (2026-12-11): free-text form (plan, US2 design).
+   form is denied. It keeps free text inside double quotes, and says that the
+   text inside them is plain words: ``The text you put inside double quotes is plain words, with no backtick, no `$`, no double quote and no line break.``
+   It is at most 6000 characters, as the template and as rendered with a
+   128-character tree path. **And** `operator/turn-settings.json` is unchanged.
 
 ## Functional Requirements
 
