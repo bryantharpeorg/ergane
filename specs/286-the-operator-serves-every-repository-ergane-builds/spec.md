@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed: [285-operator-state-stays-current-between-sessions, 287-a-turn-can-act-and-the-wake-reaps-it]
 ---
 
