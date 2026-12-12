@@ -3158,6 +3158,7 @@ turns. Once two repositories' turns can act, which repository an epic belongs
 to decides whose floor a turn acts on, so it cannot rest on a value a node of
 either repository can rewrite.
 
-**Number**: spec 288's draft holds D-100 provisionally and has not landed,
-so this entry takes D-101; its number is re-checked against the landed log at
-289's flip (289's plan, trap 1).
+**Number**: D-100 is spec 288's, whose entry landed with that spec on the
+buildout branch at `324b4bf4` (#1019), so this entry takes D-101, the number
+after it; its number is still re-checked against the landed log when 289 is
+rebased for its flip (289's plan, trap 1).
