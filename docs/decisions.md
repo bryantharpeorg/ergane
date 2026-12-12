@@ -3092,3 +3092,40 @@ drifted: D-059's own pilot, PaperPelican, now reads internal and is refused by
 it. Bryan accepted the residual: on a target whose merged content others
 write, enforcement that text triggers lands on the account that also runs
 operator turns and the Claude builders. Spec 288 lands the code.
+
+## D-101 · Each repository's operator acts under its own bounds and turn limits (decided)
+
+**Date**: 2026-12-12
+
+**Decision**: Bryan asked why plate-solver's operator is not treated just like
+Ergane's, and said he expects each repository Ergane builds to be kept apart
+from the others. Spec 286 gives every repository its own rows, brief, bounds
+file, checkout and wake events, and keeps two things unequal: only Ergane's
+turns may press an escalation button, answer a question or run a queued row
+(286's decision 9, "Observe and ask"), and every repository shares one
+ordinary turn at a time and one set of hourly and daily limits (286's decision
+8, "One shared set"). On 2026-12-12 at 5:42 AM Bryan chose to land 286 first
+and to put both into a focused follow-up spec, in his words:
+- "Go ahead and draft the follow up spec as soon as you can"
+
+Spec 289 is drafted to meet this, and supersedes 286's decisions 8 and 9 for
+what it builds:
+- each repository's turns press, answer and run queued rows only as that
+  repository's own landed bounds allow, checked in code, and never as another
+  repository's allow;
+- each repository has its own ordinary turn and its own hourly and daily
+  limits, inside the one usage ceiling, which stays shared because it is read
+  for the one Claude account (D-095).
+
+How spec 289 builds these, its defaults, the names its bounds entries take
+and its order of Operator steps included, is its plan's design, not part of
+this decision. No Operator step is decided here.
+
+**Why**: Spec 286 kept the two rules because `operator/act.py`'s press and
+answer rules are coded from Ergane's own bounds, and a bound written as prose
+cannot be checked in code, so another repository's turns could only observe
+and ask; and because one ordinary turn at a time kept the host's actions
+serialized. With plate-solver about to move off its packet seat onto rows,
+that left its operator unable to do what its own standing approval already
+allows, and let one repository's busy floor hold every other repository's
+turns.
