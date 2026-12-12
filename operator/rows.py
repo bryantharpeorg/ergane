@@ -32,7 +32,7 @@ SESSION_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 PROMPT_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
 PROMPT_KEEP_DAYS = 30
 SILENT_VERBS = ("prompt", "seen", "session-end", "reconcile")
-ROWS_SCHEMA_VERSION = 2
+ROWS_SCHEMA_VERSION = 3
 ROWS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS rows_schema_version (version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS asks (
@@ -121,11 +121,32 @@ CREATE TABLE IF NOT EXISTS prompts (
     reconciled_at TEXT,
     reconciled_by TEXT
 );
+CREATE TABLE IF NOT EXISTS operator_repos (
+    slug TEXT PRIMARY KEY,
+    checkout TEXT NOT NULL,
+    landing_branch TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('active', 'closed')),
+    added_at TEXT NOT NULL,
+    added_by TEXT NOT NULL,
+    closed_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS operator_repos_active_checkout
+    ON operator_repos (checkout) WHERE state = 'active';
+CREATE TABLE IF NOT EXISTS repo_scope (
+    kind TEXT NOT NULL CHECK (kind IN ('ask', 'grant', 'work', 'session')),
+    row_id TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    PRIMARY KEY (kind, row_id)
+);
 """
 
 
 class Refused(Exception):
     """The requested state transition is not allowed."""
+
+
+class RepositoryUsageError(Refused):
+    """Repository selection is missing or conflicts with the turn's owner."""
 
 
 class SchemaMismatch(Exception):
@@ -153,11 +174,11 @@ def open_rows(path, *, begin_write: bool = False) -> sqlite3.Connection:
         versions = conn.execute("SELECT version FROM rows_schema_version").fetchall()
         if not versions:
             conn.execute("INSERT INTO rows_schema_version VALUES (?)", (ROWS_SCHEMA_VERSION,))
-        elif versions == [(1,)]:
+        elif versions in ([(1,)], [(2,)]):
             conn.execute("UPDATE rows_schema_version SET version = ?", (ROWS_SCHEMA_VERSION,))
         elif versions != [(ROWS_SCHEMA_VERSION,)]:
             raise SchemaMismatch(
-                f"{path}: rows_schema_version is {versions}; expected {ROWS_SCHEMA_VERSION}; 1 migrates"
+                f"{path}: rows_schema_version is {versions}; expected {ROWS_SCHEMA_VERSION}; 1 and 2 migrate"
             )
         if not begin_write:
             conn.commit()
@@ -173,9 +194,11 @@ def one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-def append_log(path, now: datetime, by: str, verb: str, row_id: str, summary: str, suffix: str = "") -> None:
+def append_log(path, now: datetime, by: str, verb: str, row_id: str, summary: str, suffix: str = "",
+               repo: str = "ergane") -> None:
     stamp = now.astimezone(CENTRAL).strftime("%Y-%m-%d %-I:%M %p %Z")
-    line = one_line(f"- {stamp} ({by}): rows {verb} {row_id}: {summary}")[:400 - len(suffix)] + suffix + "\n"
+    label = f" ({repo})" if repo != "ergane" else ""
+    line = one_line(f"- {stamp} ({by}): rows {verb} {row_id}{label}: {summary}")[:400 - len(suffix)] + suffix + "\n"
     data = line.encode("utf-8")
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
@@ -188,6 +211,24 @@ def append_log(path, now: datetime, by: str, verb: str, row_id: str, summary: st
 def identifier(value: str) -> str:
     if not ID_PATTERN.fullmatch(value):
         raise argparse.ArgumentTypeError(f"invalid id: {value!r}")
+    return value
+
+
+def repo_checkout(value: str) -> str:
+    home = os.environ.get("HOME")
+    if not home:
+        raise argparse.ArgumentTypeError("HOME is not set")
+    home = os.path.normpath(home)
+    if (not re.fullmatch(r"(/[A-Za-z0-9._-]+)+", value)
+            or any(part in (".", "..") for part in value.split("/"))
+            or value == home or home.startswith(value + "/")):
+        raise argparse.ArgumentTypeError("checkout must be an absolute safe path, neither HOME nor its ancestor")
+    return value
+
+
+def landing_branch(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", value):
+        raise argparse.ArgumentTypeError("invalid landing branch")
     return value
 
 
@@ -271,12 +312,14 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     verbs = result.add_subparsers(dest="verb", required=True)
     for verb in ("ask", "answer", "grant", "close-grant", "work", "close-work", "import-packet",
-                 "queue", "claim", "finish", "expire", "keep", *SILENT_VERBS):
+                 "queue", "claim", "finish", "expire", "keep", "repo", "close-repo", *SILENT_VERBS):
         command = verbs.add_parser(verb, allow_abbrev=False)
         command.add_argument("--db", type=Path, default=None)
         command.add_argument("--away-log", type=Path, default=None)
         command.add_argument("--by", required=True)
         command.add_argument("--session", type=session_identifier, required=verb in SILENT_VERBS)
+        if verb not in ("repo", "close-repo", "claim", "finish", "expire"):
+            command.add_argument("--repo", type=identifier)
         if verb in ("ask", "grant", "work"):
             command.add_argument("--at", type=lambda value: expiry_time(value, "at"))
         if verb in ("grant", "work"):
@@ -285,7 +328,10 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--packet", type=Path, default=DEFAULT_PACKET)
         elif verb not in SILENT_VERBS:
             command.add_argument("--id", type=identifier, required=True)
-        if verb in ("import-packet", "expire"):
+        if verb == "repo":
+            command.add_argument("--checkout", type=repo_checkout, required=True)
+            command.add_argument("--landing-branch", type=landing_branch, required=True)
+        elif verb in ("import-packet", "expire", "close-repo"):
             continue
         elif verb in ("prompt", "seen"):
             command.add_argument("--pid", type=positive_integer, required=True)
@@ -361,6 +407,106 @@ def require_state(conn, table: str, key: str, row_id: str, state: str):
     return row
 
 
+def record_repo(conn, args, stamp):
+    if args.verb == "close-repo":
+        if args.id == "ergane":
+            raise Refused("the home repository is never closed")
+        require_state(conn, "operator_repos", "slug", args.id, "active")
+        conn.execute("UPDATE operator_repos SET state='closed', closed_at=? WHERE slug=?", (stamp, args.id))
+        return "closed"
+    old = find(conn, "operator_repos", "slug", args.id)
+    if (old is not None and old["state"] == "active" and old["checkout"] == args.checkout
+            and old["landing_branch"] == args.landing_branch):
+        return None
+    other = conn.execute(
+        "SELECT slug FROM operator_repos WHERE checkout=? AND state='active' AND slug<>?",
+        (args.checkout, args.id),
+    ).fetchone()
+    if other is not None:
+        raise Refused(f"checkout {args.checkout} belongs to active repository {other['slug']}")
+    conn.execute(
+        "INSERT INTO operator_repos VALUES (?, ?, ?, 'active', ?, ?, NULL) "
+        "ON CONFLICT (slug) DO UPDATE SET checkout=excluded.checkout, "
+        "landing_branch=excluded.landing_branch, state='active', closed_at=NULL",
+        (args.id, args.checkout, args.landing_branch, stamp, args.by),
+    )
+    return f"{args.checkout} lands on {args.landing_branch}"
+
+
+def row_repo(conn, kind, row_id):
+    row = conn.execute("SELECT repo FROM repo_scope WHERE kind=? AND row_id=?", (kind, row_id)).fetchone()
+    return row["repo"] if row is not None else "ergane"
+
+
+def record_scope(conn, kind, row_id, repo):
+    conn.execute(
+        "INSERT INTO repo_scope VALUES (?, ?, ?) ON CONFLICT (kind, row_id) DO UPDATE SET repo=excluded.repo",
+        (kind, row_id, repo),
+    )
+
+
+def active_repo(conn, repo):
+    if repo != "ergane":
+        row = find(conn, "operator_repos", "slug", repo)
+        if row is None or row["state"] != "active":
+            raise Refused(f"{repo} is not an active operator repository")
+    return repo
+
+
+def resolve_repo(conn, args):
+    """Resolve a named owner; None leaves an existing row's owner in charge."""
+    if args.verb == "reconcile":
+        return None
+    if "ERGANE_TURN_DIR" in os.environ:
+        repo = active_repo(conn, os.environ.get("ERGANE_OPERATOR_REPO") or "ergane")
+        if args.repo is not None and args.repo != repo:
+            raise RepositoryUsageError(f"inside a turn the repository is {repo}; --repo cannot change it")
+        return repo
+    repo = getattr(args, "repo", None) or os.environ.get("ERGANE_OPERATOR_REPO")
+    if repo is not None:
+        return active_repo(conn, repo)
+    if args.session is not None:
+        session = conn.execute(
+            "SELECT repo FROM repo_scope WHERE kind='session' AND row_id=?", (args.session,),
+        ).fetchone()
+        if session is not None:
+            return session["repo"]
+    return None
+
+
+def existing_repo(conn, kind, row_id, resolved):
+    repo = row_repo(conn, kind, row_id)
+    if resolved is not None and resolved != repo:
+        raise Refused(f"{kind} {row_id} belongs to {repo}")
+    return repo
+
+
+def command_repo(conn, args):
+    """Bind row transitions before they can change any data."""
+    if args.verb in ("repo", "close-repo", "claim", "finish", "expire", "import-packet"):
+        return "ergane"
+    resolved = resolve_repo(conn, args)
+    kind = {"answer": "ask", "close-grant": "grant", "close-work": "work"}.get(args.verb)
+    if args.verb == "keep":
+        kind = args.kind
+    if args.verb == "work" and find(conn, "work", "work_id", args.id) is not None:
+        kind = "work"
+    if kind is not None:
+        return existing_repo(conn, kind, args.id, resolved)
+    if args.verb == "queue":
+        repo = existing_repo(conn, "grant", args.grant, resolved)
+        if repo != "ergane":
+            raise Refused(f"queued actions run only for ergane; {repo}'s turns observe and ask")
+        return repo
+    if args.verb == "grant" and args.ask is not None:
+        return existing_repo(conn, "ask", args.ask, resolved)
+    if args.verb in ("ask", "grant", "work") and resolved is None:
+        if conn.execute("SELECT 1 FROM operator_repos WHERE state='active' AND slug<>'ergane'").fetchone():
+            raise RepositoryUsageError("name the repository with --repo, or pass --session")
+        return "ergane"
+    return resolved or "ergane"
+
+
 def record_lifecycle(conn, kind, row_id, created_at, *, session_id=None, done_when=None,
                      review_after=None, review_note=""):
     # created_at is insert-only, including when an old row first gets metadata.
@@ -376,14 +522,18 @@ def record_lifecycle(conn, kind, row_id, created_at, *, session_id=None, done_wh
     )
 
 
-def record_grant(conn, row_id, action, scope, source, ask_id, supersedes, stamp, by, granted_at=None):
+def record_grant(conn, row_id, action, scope, source, ask_id, supersedes, stamp, by, granted_at=None,
+                 repo="ergane"):
     new_id(conn, "grants", "grant_id", row_id)
     supersedes = list(dict.fromkeys(supersedes))
     for old_id in supersedes:
         require_state(conn, "grants", "grant_id", old_id, "active")
+        existing_repo(conn, "grant", old_id, repo)
     for old in conn.execute(
-        "SELECT grant_id FROM grants WHERE state = 'active' AND action = ? ORDER BY grant_id",
-        (action,),
+        "SELECT grant_id FROM grants WHERE state = 'active' AND action = ? "
+        "AND COALESCE((SELECT repo FROM repo_scope WHERE kind='grant' AND row_id=grant_id), 'ergane') = ? "
+        "ORDER BY grant_id",
+        (action, repo),
     ):
         if old["grant_id"] not in supersedes:
             raise Refused(
@@ -391,6 +541,7 @@ def record_grant(conn, row_id, action, scope, source, ask_id, supersedes, stamp,
             )
     if ask_id is not None:
         require_state(conn, "asks", "ask_id", ask_id, "open")
+        existing_repo(conn, "ask", ask_id, repo)
     conn.execute(
         "INSERT INTO grants (grant_id, action, scope, source, ask_id, granted_at, recorded_by, state) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, 'active')",
@@ -488,6 +639,8 @@ def record_session(conn, args, stamp: str) -> str:
             raise Refused(f"no unreconciled prompts for session {args.session} through {args.through}")
         return ""
 
+    if args.repo is not None:
+        record_scope(conn, "session", args.session, args.repo)
     # Transcript omission preserves the previous path, including on session end.
     conn.execute(
         "INSERT INTO sessions (session_id, first_seen_at, last_seen_at, transcript_path) "
@@ -525,7 +678,9 @@ def record_session(conn, args, stamp: str) -> str:
     return str(prompt_key)
 
 
-def write_row(conn, args, stamp: str) -> str:
+def write_row(conn, args, stamp: str) -> str | None:
+    if args.verb in ("repo", "close-repo"):
+        return record_repo(conn, args, stamp)
     if args.verb in SILENT_VERBS:
         return record_session(conn, args, stamp)
     row_time = getattr(args, "at", None) or stamp
@@ -588,11 +743,14 @@ def write_row(conn, args, stamp: str) -> str:
             (args.id, args.question, args.by, row_time),
         )
         record_lifecycle(conn, "ask", args.id, row_time, session_id=args.session)
+        record_scope(conn, "ask", args.id, args.row_repo)
         return args.question
     if args.verb == "grant":
         summary = record_grant(conn, args.id, args.action, args.scope, args.source,
-                               args.ask, args.supersedes, stamp, args.by, granted_at=row_time)
+                               args.ask, args.supersedes, stamp, args.by, granted_at=row_time,
+                               repo=args.row_repo)
         record_lifecycle(conn, "grant", args.id, row_time, session_id=args.session, done_when=args.done_when)
+        record_scope(conn, "grant", args.id, args.row_repo)
         return summary
     if args.verb == "work":
         row = find(conn, "work", "work_id", args.id)
@@ -609,6 +767,8 @@ def write_row(conn, args, stamp: str) -> str:
         )
         created_at = row["touched_at"] if row is not None else row_time
         record_lifecycle(conn, "work", args.id, created_at, session_id=args.session, done_when=args.done_when)
+        if row is None:
+            record_scope(conn, "work", args.id, args.row_repo)
         return f"{args.what}; next: {args.next}"
     if args.verb == "answer":
         require_state(conn, "asks", "ask_id", args.id, "open")
@@ -742,22 +902,34 @@ def main(argv: list[str], now: datetime | None = None) -> int:
     if "ERGANE_TURN_DIR" in os.environ and (args.db is not None or args.away_log is not None):
         print("rows: refused: no path flags inside a turn", file=sys.stderr)
         return 2
+    if "ERGANE_TURN_DIR" in os.environ and args.verb in ("repo", "close-repo"):
+        print("rows: refused: repositories cannot change inside a turn", file=sys.stderr)
+        return 2
+    if args.verb == "import-packet" and any(
+        repo not in (None, "", "ergane") for repo in (args.repo, os.environ.get("ERGANE_OPERATOR_REPO"))
+    ):
+        print("rows: refused: import-packet writes only ergane's unscoped rows", file=sys.stderr)
+        return 2
     args.db = args.db if args.db is not None else DEFAULT_DB
     args.away_log = args.away_log if args.away_log is not None else DEFAULT_AWAY_LOG
     conn = None
     try:
         conn = open_rows(args.db, begin_write=True)
+        args.row_repo = command_repo(conn, args)
         if args.verb == "import-packet":
             args.id = args.packet.name
             summary = import_packet(conn, args.packet, args.by, utc(now))
         else:
             summary = write_row(conn, args, utc(now))
+        if summary is None:
+            conn.rollback()
+            return 0
         conn.commit()
     except Refused as error:
         if conn is not None:
             conn.rollback()
         print(f"rows: refused: {one_line(str(error))}", file=sys.stderr)
-        return 1
+        return 2 if isinstance(error, RepositoryUsageError) else 1
     except (OSError, sqlite3.Error, SchemaMismatch) as error:
         if conn is not None:
             conn.rollback()
@@ -774,7 +946,7 @@ def main(argv: list[str], now: datetime | None = None) -> int:
         suffix = f" (at {args.at})" if getattr(args, "at", None) is not None else ""
         if args.session is not None:
             suffix += f" [session {args.session}]"
-        append_log(args.away_log, now, args.by, args.verb, args.id, summary, suffix)
+        append_log(args.away_log, now, args.by, args.verb, args.id, summary, suffix, args.row_repo)
     except OSError as error:
         print(f"rows: row committed, but away-log append failed: {one_line(str(error))}", file=sys.stderr)
         return 5
