@@ -2990,6 +2990,19 @@ draft's default. Bryan answered "A", picking option (a), "a stable `current`
 link". How spec 286 builds on it is its plan's design, not part of this
 decision.
 
+**Answers (2026-12-12).** Two more questions followed at 5:42 AM, and Bryan
+answered them in his words: "1. A" and "2. B. Go ahead and draft the follow up
+spec as soon as you can". "A" picked option (A): another repository's
+deadline-class events, its escalations and near-expiry questions, start turns
+on the deadline lane under its rules, as Ergane's do, in place of the ordinary
+lane the draft first gave them. "B" picked option (b): "land 286 with A+B, then
+a focused follow-up spec", where (B) keeps an escalation or question a turn
+candidate while it is still waiting, not only for an hour after the wake
+first saw it. The follow-up is spec 289: checking each repository's actions
+against its own bounds, and giving each repository its own turn limits inside
+the shared usage ceiling. Until it lands, the "One shared set" and "Observe
+and ask" picks above stand, and plate-solver stays on its packet seat.
+
 **Why**: Everything the operator built so far serves the Ergane checkout only.
 The brief injects only when a session's folder is that checkout, the rows have
 no repository, the wake records every other repository's epics as `other` and
