@@ -183,7 +183,7 @@ can also be set to answer one exit for every unit, for US1-S3.
   insert a `starting` row with SQL, started 6 minutes before `now`, with a unit
   the runner has never seen, and assert `killed` with the note
   `never started`.
-- **US1-S3.** Answer exit 1 with stderr `Failed to connect to bus` for every
+- **US1-S3.** Answer exit 1 with stderr `fixture bus error` for every
   unit. Assert that `act_on` raises a `RuntimeError` matching
   `systemctl is-active exit 1`, and that the row is still `running` with no
   `ended_at`. Answer exit 0 and `active`, and assert the row stays `running`.
@@ -312,8 +312,10 @@ characters after `$HOME`, 78 in all on 2026-12-11, where it renders to 4,334.
 128 leaves room for a `$HOME` of up to 70 characters. Rendered with it, the
 file is 4,934 characters, which leaves 1,066 under the bound. For 286's
 re-anchor: its two `turn.md` sentences add about 452 characters as 286 words
-them, and putting their two commands in 287's full command form adds about
-149 more each rendered at 128, which leaves about 315.
+them. They must name their two commands by verb, as "the `ask` command" and
+"the `defer` command", and add no full command outside the list, because
+US2-S3 counts exactly 12. That costs about 9 more characters and leaves
+about 605.
 
 The prose names each command by its verb in its own code span (`show`,
 `press`), never as `act.py show`. A full command appears only in the list, so
