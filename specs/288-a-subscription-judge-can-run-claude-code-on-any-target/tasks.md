@@ -1,6 +1,6 @@
 # Tasks: A subscription judge can run Claude Code, on any target
 
-Two stories. Each story's development command is in `plan.md`, under its
+Three stories. Each story's development command is in `plan.md`, under its
 Refinement Record entry, and already carries the temp-folder recipe (plan trap
 13). Do not run `ergane`, `claude` or `codex` at any point, not even `--help`
 (plan trap 12). Do not edit `docs/decisions.md`,
@@ -25,3 +25,12 @@ declared gates after you stop.
 - [ ] T010 [US2-S1] [US2-S2] [US2-S3] (FR-013) In `factory/workgraph/workflow.py`'s `EpicWorkflow.run`, delete the five-line refusal `plan.md` quotes. Touch no patch marker and nothing else (plan trap 8).
 - [ ] T011 [US2-S4] (FR-014) Remove the private-target statements from `docs/subscription-judge.md` and `docs/architecture.md` §6.2, as `plan.md` gives them.
 - [ ] T012 [US2-S1] [US2-S2] [US2-S3] [US2-S4] Run the development command. Paste the green run's `pytest -q` summary and `git status --short` into `specs/288-a-subscription-judge-can-run-claude-code-on-any-target/artifacts/us2-evidence.md` (plan trap 14). Then stop.
+
+## Phase 3: User Story 3 - An unavailable subscription judge falls back to the gateway judge, loudly
+
+- [ ] T013 [US3-S1] [US3-S2] [US3-S3] [US3-S4] [US3-S5] [US3-S6] [US3-S7] [US3-S8] Write the failing tests first in `tests/test_288_us3_a_subscription_judge_falls_back_loudly.py`, as `plan.md` gives it, importing `fake_claude`, `fake_codex` and `SubscriptionWorld` (plan traps 18 and 20). Run the development command on your unchanged base with `--tb=line`, and paste only its summary and failing test ids into `specs/288-a-subscription-judge-can-run-claude-code-on-any-target/artifacts/us3-evidence.md` (plan trap 14).
+- [ ] T014 [US3-S1] (FR-016) In `factory/config.py`'s `_build_persona`, drop the fallback clause from the judge's subscription rule as `plan.md` gives it, and nothing else in the file. In `tests/test_codex_judge.py`, replace the one `{"fallback": "another-model"}` case in place with `{"write_scope": "docs"}`, and change nothing else (plan trap 21).
+- [ ] T015 [US3-S3] [US3-S8] (FR-018) In `factory/verify/models.py`, add `fallback_reason` to `JudgeVerdict`; in `factory/verify/store.py`, write it in `_judge_to_dict` and read it in `_judge_from_dict`, as `plan.md` gives them. Touch no store schema (plan trap 19).
+- [ ] T016 [US3-S2] [US3-S3] [US3-S4] [US3-S5] [US3-S6] [US3-S7] (FR-017, FR-018) In `factory/workgraph/workflow.py`, split `EpicWorkflow._judge` into `_judge` and `_scoring_job`, add the fallback branch, and use the per-persona subscription check in `_scoring_job` and `_score`, as `plan.md` gives them. Add no patch marker (plan trap 22).
+- [ ] T017 [US3-S9] (FR-019) Describe the fallback in `docs/subscription-judge.md` and `docs/architecture.md` §6.2, as `plan.md` lists.
+- [ ] T018 [US3-S1] [US3-S2] [US3-S3] [US3-S4] [US3-S5] [US3-S6] [US3-S7] [US3-S8] [US3-S9] Run the development command. Paste the green run's `pytest -q` summary and `git status --short` into `specs/288-a-subscription-judge-can-run-claude-code-on-any-target/artifacts/us3-evidence.md` (plan trap 14). Then stop.

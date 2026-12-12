@@ -12,9 +12,12 @@ like the codex judge. i also dont want to keep it to private only. we can expand
 to any repos unless theres some security risk." Earlier that evening he had
 asked for a small spec adding a Claude-subscription judge backend like Codex's,
 with no API spend. Opus runs only on the subscription, never on an Anthropic API
-key.
+key. Later that night he answered the plan's questions (plan, "Bryan's answers
+(2026-12-11)"): any target, a subscription judge counts as the independent
+judge, "Loudly fall back" when it is unavailable, and "glm 5.4 is fine for now"
+as the live judge.
 
-This spec makes exactly two changes:
+This spec makes exactly three changes:
 
 1. **A third judge backend.** The `judge` persona may declare `agent:
    claude-code` on `route: subscription`. Scoring then runs the unmodified
@@ -24,15 +27,20 @@ This spec makes exactly two changes:
    failure handling and the same evidence records.
 2. **Any target.** A subscription judge, Codex or Claude Code, no longer
    requires a target observed private.
+3. **A loud gateway fallback.** A subscription judge may declare one gateway
+   `fallback:` model. When the subscription judge is unavailable, the gateway
+   judge scores the node with that model, and the verification record, the
+   node's status line and the worker log say so. With none declared, nothing
+   changes.
 
-Both change recorded decisions (D-059, and the scorer clauses of D-077 and
-D-080) and Constitution Principle XI. The spec's pull request, not a story,
+All three change recorded decisions (D-059, and the scorer clauses of D-077
+and D-080) and Constitution Principle XI. The spec's pull request, not a story,
 records a new decision, D-099 (a placeholder: it takes the next free number at
 the ready flip), and amends Principle XI to 2.23.0. Both need Bryan's approval
-of their text (plan, "The spec's pull request").
+of their text at the ready flip (plan, "The spec's pull request").
 
-Out of scope: the live persona registry files (switching the live judge to the
-new backend after landing is a release step that needs Bryan's yes), the
+Out of scope: the live persona registry files (the live judge stays the
+gateway's `ollama-cloud/glm-5.4`; switching it is decided at release), the
 behaviour of every builder route and adapter, and the gateway judge's behaviour.
 
 ## What happens today
@@ -53,6 +61,14 @@ Read at `9fb6090c` on `ergane-buildout`, 2026-12-11:
   subscription judge unless the forge reports the target `private`. That comes
   from spec 191, D-057 and D-059. D-080 later let subscription builders run on
   public `bryantharpeorg/plate-solver` and kept the gateway judge.
+- **An unavailable subscription judge kills the node.** `compose_result`
+  (`factory/verify/models.py:1220`) requires actual agreement from a
+  subscription judge (`require_judge_pass`, set in `EpicWorkflow._verify`), and
+  the registry refuses a subscription judge with a `fallback`. So when the
+  subscription window runs out or the token is revoked, every
+  subscription-judged node is UNAVAILABLE and then killed. A persona's
+  `fallback` is otherwise a second gateway alias: the epic freezes it as the
+  persona's second model, and a gateway persona's key may call it.
 - **The private rule already refuses its own pilot.** On 2026-12-11
   `gh repo view` reported D-059's pilot target, `bryantharpeorg/paperpelican`,
   as `INTERNAL`, a visibility D-082 admits, so the check refuses it. Ergane
@@ -112,7 +128,8 @@ At least as closed on every line above, and stricter where Claude Code allows:
   key helper from them either. Managed (policy) settings under
   `/etc/claude-code` would still load; writing there takes root on the worker
   host, and the directory is absent there. A worker without the token gets
-  UNAVAILABLE, and nothing else is tried.
+  UNAVAILABLE, and the transport tries nothing else. A declared gateway
+  fallback (US3) is the workflow's, never the transport's.
 - **HOME and configuration.** HOME is a fresh, empty directory inside the
   scratch directory. Nothing of the account is on disk there; the token is the
   only thing of the account the child gets. No user, project or local settings
@@ -160,7 +177,8 @@ At least as closed on every line above, and stricter where Claude Code allows:
 - **The judge cannot act.** Whatever the evidence says, a tool-free single turn
   can only return a verdict. A steered verdict is the gateway judge's exposure
   too. Deterministic gates and native merge-group checks still decide landing,
-  and an unavailable subscription judge cannot pass a node.
+  and an unavailable judge cannot pass a node. With a declared fallback, the
+  gateway judge's own agreement is required instead.
 - **Visibility changes who else can read the same content, not what the judge
   reads.** The judge's output reaches a pull request only as its outcome word.
   `render_pr_body` (`factory/mergequeue/messages.py:52`) carries no feedback
@@ -174,17 +192,31 @@ At least as closed on every line above, and stricter where Claude Code allows:
   builders on plate-solver read the same content with tools. The judge reads
   less, with none.
 
-### What this does not cover
+### What Bryan accepted (2026-12-11)
 
-These are plan questions for Bryan, listed and not decided:
-- "any target" includes repositories whose merged content other people write.
-  On such a target the subscription account processes text the Operator did not
-  write. The argument above rests on Ergane's own builders and Ergane's own
-  specs (question 1).
-- Principle XI requires "the independent gateway judge" before a subscription
-  builder lands on Ergane or plate-solver. A Claude Code judge in the live
-  registry needs that clause widened, and the same question covers a judge on
-  the account a Claude subscription builder also uses (question 2).
+- **Any target means any target Ergane builds** (question 1, "Yes"). That
+  includes repositories whose merged content other people write, so the
+  subscription account may process text the Operator did not write. The judge
+  cannot act on it, but if such text triggers enforcement, the enforcement
+  lands on the one account that also runs operator turns and the Claude
+  builders. Bryan accepted that residual risk.
+- **A subscription judge is the independent judge** (question 2, "Yes for
+  both"). Principle XI's "independent gateway judge" before a subscription
+  builder lands on Ergane or plate-solver may be the gateway judge or a D-099
+  scorer, Codex or Claude Code. That holds for Codex subscription builders and
+  for Claude subscription builders on the judge's own account
+  (`haiku-implementer`, `sonnet-implementer`, `opus-closer`). No builder and
+  judge pair is refused for sharing a runner or an account.
+
+### Why the fallback reuses `fallback:`
+
+A subscription judge's `fallback` keeps the field's meaning: one gateway alias.
+The epic already freezes it as the judge's second model, and the recorded
+snapshot already re-validates it. Nothing reads a subscription judge's second
+model today, because the registry refuses one. So the fallback needs no new
+registry field and no snapshot change. It needs one rule relaxed, one workflow
+branch, and one field on the judge's verdict that records why the gateway
+scored (plan, "US3 design").
 
 ## User Scenarios & Testing
 
@@ -206,11 +238,10 @@ evaluation record and the launch record follow the result.
 1. **Given** a `judge` entry with `agent: claude-code`, `route: subscription`,
    a model, a `reasoning_effort` from Claude Code's five levels, a timeout from 1
    to 600, no fallback, `write_scope: read` and `needs_worktree: false`, **When**
-   the registry is loaded, **Then** it loads. **And** the same entry with a
-   fallback, no effort, the effort `minimal`, a timeout of 601 or none, worktree
-   scope, a worktree, or the agent `antigravity` with a `gemini-` model is
-   refused with `ConfigError`, and a Codex entry with the effort `minimal` still
-   loads.
+   the registry is loaded, **Then** it loads. **And** the same entry with no
+   effort, the effort `minimal`, a timeout of 601 or none, worktree scope, a
+   worktree, or the agent `antigravity` with a `gemini-` model is refused with
+   `ConfigError`, and a Codex entry with the effort `minimal` still loads.
 2. **Given** that judge and a stub `claude` on `PATH`, **When** a node is
    scored, **Then** the stub receives exactly these 23 arguments after its own
    name, in this order, each `""` an empty argument of its own: `-p`,
@@ -304,13 +335,76 @@ Each scores its node with its own backend and passes, and none fails at start.
    **When** they are read, **Then** neither says a subscription judge needs an
    observed private target.
 
+### User Story 3 - An unavailable subscription judge falls back to the gateway judge, loudly (Priority: P1)
+
+As the Operator, I can give a Codex or Claude Code subscription judge one
+gateway `fallback:` model. A node the subscription judge cannot score, because
+the window ran out, the token was revoked or the CLI failed, is scored by the
+gateway judge with that model instead of being killed. The node's verification
+record, its status line and the worker log all say so.
+
+**Independent Test**: In a one-node epic whose judge declares a fallback,
+make the subscription judge unavailable (Claude Code with no token, or Codex
+whose stub exits 1) and script the gateway scoring to pass. The node passes on
+the gateway judge's verdict, and the record, the status and a warning say so.
+With no fallback declared, the node is killed as it is today.
+
+**Acceptance Scenarios**:
+
+1. **Given** an otherwise valid Codex or Claude Code subscription `judge` entry
+   that declares `fallback:` with a model alias, **When** the registry is
+   loaded and an epic freezes its judge, **Then** it loads, and the frozen
+   judge's second model is that alias. **And** a Codex subscription judge with
+   `write_scope: docs` is still refused with `ConfigError`.
+2. **Given** that judge, made unavailable (Claude Code with no
+   `CLAUDE_CODE_OAUTH_TOKEN`, or Codex whose stub exits 1), in a one-node epic
+   whose gateway scoring is scripted to pass, **When** the node is scored,
+   **Then** the node passes. **And** the judge's second key request names route
+   `gateway`, models exactly the fallback alias, scoring backend
+   `litellm-chat-completions`, transition reason `judge fallback scoring job`
+   and an invocation id ending `:fallback`. **And** the second judge request
+   names backend `litellm-chat-completions`, route `gateway`, the fallback alias
+   and a nonempty key, and the history replays.
+3. **Given** that fallback, **When** the attempt is recorded, **Then** its
+   verification result's judge verdict names the fallback alias as
+   `model_alias` and carries a `fallback_reason` beginning with the
+   subscription backend, the subscription model and `unavailable: `, and
+   `judge_unavailable` is false. **And** the journal holds one unavailable
+   evaluation with route `subscription` and that judge's backend.
+4. **Given** that fallback, **When** the epic's status is queried, **Then** the
+   node's `attempt_note`, the line `ergane build status` prints under the node,
+   begins `judge fallback: attempt 1` and names the fallback alias and the same
+   reason. **And** the run logged a WARNING carrying that note.
+5. **Given** a fallback verdict that fails a scenario, or a gateway judge that
+   is itself unavailable, **When** the node is scored with one attempt allowed,
+   **Then** the node does not pass, and its judge verdict still carries
+   `fallback_reason`.
+6. **Given** an unavailable subscription judge that declares no fallback,
+   **When** the node is scored, **Then** there is exactly one judge request and
+   no judge key request with route `gateway`, the node is killed with
+   `judge_unavailable`, its `attempt_note` is empty and no fallback warning is
+   logged, as today.
+7. **Given** an epic stop while a subscription judge that declares a fallback
+   is scoring, **When** the scorer is cancelled, **Then** no judge key request
+   has route `gateway` and no fallback runs.
+8. **Given** a verification result whose judge verdict carries a
+   `fallback_reason` and one whose verdict carries none, **When** each is
+   recorded in the evidence store and read back, **Then** each reads back equal
+   to what was recorded, and the stored judge JSON holds the key
+   `fallback_reason` in both, `null` in the second.
+9. **Given** `docs/subscription-judge.md` and `docs/architecture.md` §6.2,
+   **When** they are read, **Then** they describe the declared gateway
+   fallback, where it is reported, and that without one an unavailable
+   subscription judge stays UNAVAILABLE. **And** `docs/subscription-judge.md`
+   no longer says the gateway returns "never an automatic fallback".
+
 ## Functional Requirements
 
 - **FR-001**: The registry MUST accept a subscription `judge` whose agent is
-  `codex` or `claude-code`, with no fallback, a declared effort from that
-  runner's own levels (Codex's seven, Claude Code's five), a timeout from 1 to
-  600 seconds, read scope and no worktree, and MUST refuse every other agent on
-  that route.
+  `codex` or `claude-code`, with a declared effort from that runner's own
+  levels (Codex's seven, Claude Code's five), a timeout from 1 to 600 seconds,
+  read scope and no worktree, and MUST refuse every other agent on that route.
+  It MUST leave the judge's fallback rule as it is; FR-016 changes that rule.
 - **FR-002**: A new transport, `factory/verify/claude_judge.py`, MUST expose
   `BACKEND = "claude-code-subscription"` and `complete(prompt, *, model_alias,
   reasoning_effort, timeout)`, returning the shared `Completion` or raising the
@@ -333,8 +427,9 @@ Each scores its node with its own backend and passes, and none fails at start.
   scratch directory when scoring returns.
 - **FR-005**: It MUST authenticate only with the worker's
   `CLAUDE_CODE_OAUTH_TOKEN`. It MUST NOT read, copy or refresh any saved login
-  file, and MUST NOT use an Anthropic API key, the gateway or any fallback. With
-  no token it MUST be UNAVAILABLE before any child starts.
+  file, and MUST NOT use an Anthropic API key, the gateway or any other
+  credential. With no token it MUST be UNAVAILABLE before any child starts. A
+  declared gateway fallback (FR-017) is the workflow's, never the transport's.
 - **FR-006**: It MUST accept only one JSON object of type `result`, subtype
   `success`, `is_error` false, `num_turns` 1 and empty `permission_denials`,
   with a nonempty `result` and `session_id`, from a zero exit. Anything else MUST
@@ -364,12 +459,39 @@ Each scores its node with its own backend and passes, and none fails at start.
 - **FR-015**: The gateway judge, the behaviour of every builder route and
   adapter (the adapter's one token comment excepted), the live registry files,
   `collect_readiness` and the scorer-readiness requirements MUST be unchanged.
+- **FR-016**: The registry MUST accept a subscription `judge`, Codex or Claude
+  Code, that declares one `fallback` model alias, keeping every other rule of
+  FR-001, and the epic MUST freeze that alias as the judge's second model.
+- **FR-017**: When a subscription judge's scoring job ends UNAVAILABLE, the
+  judge declares a fallback, and the epic is not being stopped, the workflow
+  MUST run one more scoring job on the gateway route with the fallback alias as
+  its only model. That job has its own key, backend
+  `litellm-chat-completions`, invocation and scoring-job ids ending
+  `:fallback`, the transition reason `judge fallback scoring job`, and the
+  gateway judge's own retries and re-asks. Its verdict MUST be the attempt's
+  verdict, and actual agreement MUST still be required, so a failing or
+  unavailable fallback cannot yield a PASS. With no fallback declared, or on
+  any error that is not an outage, the workflow MUST behave exactly as today.
+  It MUST add no patch marker.
+- **FR-018**: A fallback MUST be loud. The attempt's judge verdict MUST carry
+  `fallback_reason`, reading `<subscription backend> <subscription model>
+  unavailable: <Ergane's unavailable reason>`, with the fallback alias as its
+  `model_alias`. The evidence store MUST write `fallback_reason` in every
+  stored judge verdict (`null` when absent) and read it back. The node's
+  `attempt_note` MUST read `judge fallback: attempt <n> scored on the gateway
+  by <alias>; <fallback_reason>`, and the workflow MUST log that note as a
+  warning. The verification row's `persona`, `model_alias` and `route`, which
+  name the builder, MUST NOT change meaning.
+- **FR-019**: `docs/subscription-judge.md` and `docs/architecture.md` §6.2 MUST
+  describe the declared gateway fallback and where it is reported.
 
 ## Out of scope
 
-- **The live registry files.** Switching the shared registry's `judge` to the
-  Claude Code entry is an Operator release step that needs Bryan's yes, with
-  the model, effort and a timeout of at most 600 seconds he chooses (plan,
+- **The live registry files.** The live judge stays the gateway's
+  `ollama-cloud/glm-5.4` (Bryan, 2026-12-11: "glm 5.4 is fine for now").
+  Switching the shared registry's `judge` to a subscription entry is an
+  Operator release step decided at release, with the model, effort, a timeout
+  of at most 600 seconds and the fallback alias Bryan chooses then (plan,
   "Release"). A per-target file under `~/.config/ergane/personas.d/` that
   declares its own `judge` replaces the registry's entry whole (D-079), so the
   shared switch never reaches that target. Plate-solver's file does today
@@ -377,7 +499,8 @@ Each scores its node with its own backend and passes, and none fails at start.
   for plate-solver's operator or Bryan, not for this spec's Operator.
 - **Builders.** No builder route, adapter, target or credential changes. The
   builders keep copying `.credentials.json` as they do today.
-- **The gateway judge**, its outage semantics and its default.
+- **The gateway judge**, its outage semantics and its default. US3 runs it
+  unchanged as the fallback.
 - **Dormant scorer checks.** `collect_readiness` and the scorer-readiness
   requirements in `factory/activities/verify_activities.py` still name Codex as
   the only subscription scorer. Nothing in production calls the first or sets
@@ -396,4 +519,11 @@ US2:
   implements: [FR-013, FR-014]
   consumes:
     US1: [factory/workgraph/workflow.py, docs/subscription-judge.md, docs/architecture.md, tests/test_288_us1_claude_code_judges_on_the_subscription.py]
+US3:
+  depends_on: []
+  depends_on_merged: [US1, US2]
+  implements: [FR-016, FR-017, FR-018, FR-019]
+  consumes:
+    US1: [factory/config.py, factory/workgraph/workflow.py, tests/test_codex_judge.py, tests/test_288_us1_claude_code_judges_on_the_subscription.py]
+    US2: [factory/workgraph/workflow.py, docs/subscription-judge.md, docs/architecture.md, tests/test_subscription_judge_workflow.py]
 ```
