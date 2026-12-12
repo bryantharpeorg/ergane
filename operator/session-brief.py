@@ -318,8 +318,9 @@ def fit_wake(lines, total, path):
 
     def body(kept):
         missing = total - kept
-        tail = ([f'+ {missing} more events; all: sqlite3 -readonly {shlex.quote(str(path))} '
-                 '"SELECT * FROM events ORDER BY rowid DESC"'] if missing else [])
+        command = (f'sqlite3 -readonly {shlex.quote(str(path))} '
+                   '"SELECT * FROM events ORDER BY rowid DESC"')
+        tail = ([f'+ {missing} more events; all: {all_command(command)}'] if missing else [])
         return "\n".join([*fixed, *events[:kept], *tail])
 
     for kept in range(len(events), -1, -1):

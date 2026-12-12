@@ -609,3 +609,14 @@ def test_missing_home_prevents_the_ops_fallback(fixture, monkeypatch, repo, home
             monkeypatch.setenv(name, value)
     fixture.landed = "path: ${ERGANE_OPS_DIR}\n"
     assert bounds_part(fixture, monkeypatch, repo) == "unavailable: ValueError: HOME is not set"
+
+
+@pytest.mark.parametrize("repo", ["ergane", "plate-solver"])
+def test_wake_overflow_all_events_command_names_its_folder(fixture, monkeypatch, repo):
+    fixture.register()
+    fixture.invoke(monkeypatch, "--repo", repo, "--sizes")
+    lines = ["Last wake: fixture.", *("- event " + "x" * 300 for _ in range(20))]
+    text = fixture.ns["fit_wake"](lines, 20, fixture.db)
+    prefix = f"cd {fixture.e} && " if repo != "ergane" else ""
+    assert f'all: {prefix}sqlite3 -readonly {fixture.db} "SELECT * FROM events ORDER BY rowid DESC"' in text
+    assert len(text) <= fixture.ns["WAKE_MAX_CHARS"]
