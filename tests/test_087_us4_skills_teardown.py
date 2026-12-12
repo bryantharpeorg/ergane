@@ -222,7 +222,7 @@ def test_wide_uninstall_purge_preserves_only_needed_skill_evidence(
     first = drive(request)
 
     assert first.code == 0, first.stderr
-    assert first.stdout.index("5/7 skill teardown") < first.stdout.index("6/7 clear state")
+    assert first.stdout.index("6/8 skill teardown") < first.stdout.index("7/8 clear state")
     manifest = read_manifest(home)
     assert set(manifest["entries"]) == {".agents/skills/build-metrics/SKILL.md"}
     assert modified.read_text(encoding="utf-8") == "operator changed this\n"
@@ -275,7 +275,7 @@ def test_check_drives_real_skill_and_state_surveys_without_performs(
     assert performed == []
     assert snapshot(home.root) == before
     assert manifest_path(home).read_bytes() == before_manifest
-    assert result.stdout.index("5/7 skill teardown") < result.stdout.index("6/7 clear state")
+    assert result.stdout.index("6/8 skill teardown") < result.stdout.index("7/8 clear state")
 
 
 def test_malformed_manifest_refuses_before_the_wider_teardown_acts(
