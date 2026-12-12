@@ -354,6 +354,12 @@ JUDGE_PERSONA = "judge"
 #: every evaluation travels over.
 JUDGE_SCORING_BACKEND = "litellm-chat-completions"
 
+
+def _subscription_scoring_backend(agent: str) -> str:
+    """288 FR-010: Claude Code's transport, preserving 191's Codex value."""
+    return "claude-code-subscription" if agent == "claude-code" else "codex-subscription"
+
+
 #: How often the workflow reads what a live attempt has spent (R3). A poll is a
 #: read with no consequence — enforcement is deferred (D-021) — and its only
 #: product is the fallback figure teardown records when the final read fails.
@@ -4290,7 +4296,7 @@ class EpicWorkflow:
                 agent=judge.agent if self._subscription_judging else "",
                 route=judge.route if self._subscription_judging else "",
                 scoring_backend=(
-                    "codex-subscription" if self._subscription_judging else (
+                    _subscription_scoring_backend(judge.agent) if self._subscription_judging else (
                         JUDGE_SCORING_BACKEND
                         if workflow.patched("judge-scoring-boundary") else ""
                     )
@@ -4502,7 +4508,7 @@ class EpicWorkflow:
                 else "gateway"
             ),
             **({
-                "backend": "codex-subscription",
+                "backend": _subscription_scoring_backend(judge.agent),
                 "reasoning_effort": judge.reasoning_effort,
                 "timeout_s": judge.timeout_s,
             } if self._subscription_judging else {}),
@@ -4514,7 +4520,7 @@ class EpicWorkflow:
                 else "gateway"
             )
             backend = (
-                "codex-subscription"
+                _subscription_scoring_backend(judge.agent)
                 if self._subscription_judging
                 else (JUDGE_SCORING_BACKEND if workflow.patched("judge-scoring-boundary") else "")
             )

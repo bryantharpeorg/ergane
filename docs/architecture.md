@@ -551,7 +551,12 @@ not a producing-node adapter. The workflow freezes model, effort and timeout,
 refuses targets not observed private, and records a keyless scoring launch.
 The CLI runs tool-free with enforced ChatGPT login in a scratch read-only
 directory. Prompt assembly, scenario parsing and evaluation journaling remain
-shared with the gateway route. An unavailable subscription scorer cannot yield
+shared with the gateway route. D-100 adds the Claude Code/subscription transport
+beside Codex's: headless `claude` runs tool-free with the worker's token in an
+empty scratch HOME, disables settings, instruction files and MCP connectors,
+and accepts only a successful one-turn JSON result without permission denials,
+using the same verdict parser, process bounds and heartbeat contract.
+An unavailable subscription scorer cannot yield
 a PASS; the gateway behavior described above remains the legacy/default path.
 The new command and verdict choices are gated by a Temporal patch marker.
 See [subscription-judge.md](subscription-judge.md) for configuration and evidence.

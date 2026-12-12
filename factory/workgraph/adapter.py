@@ -155,7 +155,7 @@ DEFAULT_EXECUTABLE = "claude"
 #: The environment variable that carries the operator's long-lived subscription
 #: bearer token. `claude setup-token` mints it and tells the operator to export it
 #: under this name; the factory carries it into subscription-routed attempts and
-#: nowhere else (US1 FR-001/FR-003/FR-006).
+#: the Claude Code subscription judge (spec 288; US1 FR-001/FR-003/FR-006).
 CLAUDE_CODE_OAUTH_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"
 
 #: A subscription-routed attempt used the long-lived token from the worker
