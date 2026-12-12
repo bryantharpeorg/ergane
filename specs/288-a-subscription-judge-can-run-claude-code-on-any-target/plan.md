@@ -1,0 +1,710 @@
+# Plan: A subscription judge can run Claude Code, on any target
+
+## Reviewed source
+
+Reviewed at `9fb6090cb04fde233a992d7f7529f9ae73376dc2` on `ergane-buildout`
+(#1008). Recheck every anchor by its symbol at your assignment base; the line
+numbers are hints.
+
+- `_build_persona` (`factory/config.py:516` — `_build_persona`) holds the
+  judge's subscription rule: agent `codex`, no fallback, an effort from
+  `codex_judge.EFFORTS`, a timeout from 1 to 600, read scope, no worktree.
+  Claude Code's five levels are `CLAUDE_CODE_EFFORTS` (`factory/config.py:166`).
+- The Codex transport: `complete` (`factory/verify/codex_judge.py:154` —
+  `complete`), `_invoke_cli` (`factory/verify/codex_judge.py:98` —
+  `_invoke_cli`), `_unavailable` (`factory/verify/codex_judge.py:60` —
+  `_unavailable`) and `_completion` (`factory/verify/codex_judge.py:192` —
+  `_completion`). `OUTPUT_LIMIT` (`factory/verify/codex_judge.py:22`) is 2 MiB.
+- `run_judge` (`factory/verify/judge.py:901` — `run_judge`) picks the transport,
+  importing `factory.verify.codex_judge.complete` inside the call.
+- The workflow: the private-target refusal in `EpicWorkflow.run`
+  (`factory/workgraph/workflow.py:1456` — `run`); the literal
+  `codex-subscription` in `EpicWorkflow._judge`
+  (`factory/workgraph/workflow.py:4293` — `_judge`) and twice in
+  `EpicWorkflow._score` (`factory/workgraph/workflow.py:4505` — `_score`,
+  `factory/workgraph/workflow.py:4517` — `_score`). The scorer's heartbeat
+  timeout is `_SUBSCRIPTION_JUDGE_HEARTBEAT_TIMEOUT`
+  (`factory/workgraph/workflow.py:537`), 15 seconds.
+- The activity: `run_judge` (`factory/activities/verify_activities.py:713` —
+  `run_judge`) heartbeats only when `request.backend == "codex-subscription"`.
+- The builders' Claude path: `DEFAULT_EXECUTABLE` (`factory/workgraph/adapter.py:153`)
+  is `claude`; `CLAUDE_CODE_OAUTH_TOKEN` (`factory/workgraph/adapter.py:159`)
+  names the token; `PASSTHROUGH_ENV` (`factory/workgraph/adapter.py:149`) is
+  `PATH`, `LANG`, `TERM`; `attempt_env` (`factory/workgraph/adapter.py:1211` —
+  `attempt_env`) gives a subscription child the token; `_seed_node_home`
+  (`factory/workgraph/adapter.py:1144` — `_seed_node_home`) copies the
+  operator's credential file when one is found.
+- Key issuance mints no key for a subscription route, whatever the backend:
+  `_is_subscription_persona` (`factory/activities/usage_activities.py:232` —
+  `_is_subscription_persona`). The launch record's runner is the scoring
+  backend (`issue_attempt_key`, `factory/activities/usage_activities.py:329` —
+  `issue_attempt_key`).
+- The pull request body carries the judge's outcome and no feedback
+  (`render_pr_body`, `factory/mergequeue/messages.py:52` — `render_pr_body`).
+
+## Measured facts
+
+- **Claude Code's flags, measured 2026-12-08** (spec 282's plan, "Measured
+  facts"): `claude --version` is `2.1.330 (Claude Code)`. `claude -p`
+  accepted `--setting-sources ""`, which loads no settings file, and
+  `--permission-prompts none`, which denies anything that would prompt.
+  `--permission-mode dontAsk`, `--strict-mcp-config`, `--mcp-config`,
+  `--max-turns`, `--effort` and `--output-format json` are in its help.
+- **The JSON result, measured 2026-12-08**: one object with `type` `result`,
+  `subtype` `success`, `is_error` false, `session_id`, `num_turns`,
+  `total_cost_usd`, `permission_denials` (a list) and `usage` with
+  `input_tokens`, `output_tokens`, `cache_read_input_tokens` and
+  `cache_creation_input_tokens`. `operator/turns.py` reads five of them today.
+- **Read from the installed binary, not run, 2026-12-11.** The option table of
+  `~/.local/share/claude/versions/2.1.330` lists `--tools <tools...>`
+  ("Built-in tools to make available: "" for none"), `--disable-slash-commands`
+  ("Disable all skills and commands"), `--no-session-persistence` ("Don't save
+  sessions to disk") and `--max-turns <turns>` ("Stop after this many turns").
+  Its `--bare` help says "Anthropic auth is strictly ANTHROPIC_API_KEY or
+  apiKeyHelper via --settings (OAuth and keychain are never read)". Its result
+  object is built with `result`, `num_turns` and `is_error`, and the binary
+  names `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`. The release check confirms
+  the argv and the fields on a real call.
+- **The token in an empty HOME.** On 2026-11-23 the Operator ran
+  `claude -p --model haiku` in an empty HOME with only `CLAUDE_CODE_OAUTH_TOKEN`
+  set, after the worker's token was replaced, and it authenticated. The revoked
+  token had been refused.
+- **Targets, read 2026-12-11** with `gh repo view`: `bryantharpeorg/ergane`
+  `PRIVATE`, `bryantharpeorg/plate-solver` `PUBLIC`,
+  `bryantharpeorg/paperpelican` `INTERNAL`.
+- **The live registry, read 2026-12-11:** `judge` is `agent: claude-code`,
+  `model: ollama-cloud/glm-5.4`, no `route`, `timeout: 3600`,
+  `skills: [code-review]`. `haiku-implementer` is `claude-code` on
+  `subscription`, `claude-haiku-5-5`, effort `xhigh`.
+
+## The spec's pull request
+
+The pull request that lands this trio, not any story:
+
+- moves `EXPECTED_CORPUS_SIZE` (`tests/test_218_profile_validator.py:18`) from
+  256 to 257. This draft's commit already does;
+- appends the decision below to `docs/decisions.md`. **D-099 is a placeholder.**
+  #1005 took D-098, and spec 286, drafted elsewhere, also plans D-099. The
+  decision takes the next free number at the ready flip, and every `D-099` in
+  this trio is renamed with it;
+- amends Constitution Principle XI to 2.23.0 with the paragraph below;
+- edits `tests/test_190_us3_governance.py` the way #1005 did for 2.22.0. In
+  `test_d057_appends_after_d056_and_keeps_the_private_cell_closed`,
+  `"**Version**: 2.22.0 |"` becomes `"**Version**: 2.23.0 |"`. In
+  `test_d098_a_test_never_spells_out_a_third_party_tools_message`, the
+  version-line pin becomes the history note `"2.22.0 — D-098:"`. The four
+  comments that say D-098 (2.22.0) is the current version name D-099 (2.23.0).
+  A new `test_d099_…` checks the entry, the paragraph and the version line;
+- keeps every phrase that test pins, byte for byte: "independent gateway
+  judge", "Claude/gateway rollback", D-077's sentence naming "the exact
+  organization-owned private `bryantharpeorg/ergane`", and "`bryantharpeorg/ergane`
+  still requires observed private visibility. No other target, public or
+  private". The 2.23.0 note goes before `2.22.0 —` without reflowing any later
+  line, because `test_d078_…` compares the history after `(2.17.0 —` byte for
+  byte.
+
+Bryan approves the text of both before the flip (question 8). Neither story
+writes `docs/decisions.md`, `.specify/memory/constitution.md` or
+`tests/test_190_us3_governance.py`.
+
+### Draft decision
+
+```markdown
+## D-099 · A subscription judge may run Claude Code as well as Codex, on any target (decided)
+
+**Date**: <the ready flip's date>
+
+**Source**: Bryan, 2026-12-11
+
+**Decision**: Constitution Principle XI is amended (2.23.0). Two things change
+for the `judge` persona's subscription route, and nothing else:
+- A judge may declare `agent: claude-code` on `route: subscription`, beside
+  `agent: codex`. It is a completion transport at the same scoring seam: the
+  same ordered criteria, measurements and diff, the same strict parser and
+  bounded re-asks, a declared model and effort, a timeout of 1–600 seconds, no
+  fallback, read scope and no worktree. It runs the unmodified `claude` binary
+  headless with no tool offered, no settings file, no MCP server, no skill and
+  no saved session, in an empty scratch home, one turn at most. It
+  authenticates only with the worker-declared `CLAUDE_CODE_OAUTH_TOKEN` the
+  subscription builders use. Ergane never reads, copies or refreshes the
+  operator's interactive login, and never uses an API key.
+- A subscription judge, Codex or Claude Code, no longer requires a target
+  observed private. This supersedes D-059's "refuses a subscription scorer for
+  targets not observed private", and the scorer clause in the lists of what
+  D-077 and D-080 left unchanged.
+- [Question 2] The independent judge D-077 and D-080 require before a
+  subscription builder lands may be the gateway judge or one of these scorers.
+
+Unchanged:
+- the gateway judge is the default; switching the live registry's judge is an
+  Operator step that needs Bryan's yes;
+- an unavailable subscription judge cannot yield a PASS, and no other provider
+  is tried;
+- deterministic gates, native merge-group checks and protected landing; the
+  judge never runs in CI;
+- every builder route and target of D-077 and D-080, D-057's PaperPelican cell
+  and D-079; account usage stays unknown where unavailable;
+- no raw stderr, transcript, cost or credential is recorded.
+
+**Why**: Bryan, 2026-12-11: "i want a claude code judge that works like the
+codex judge. i also dont want to keep it to private only. we can expand to any
+repos unless theres some security risk." The judge reads only what Ergane
+assembles: a diff an Ergane builder wrote, criteria from the target's landing
+branch and Ergane's gate output, never an outside pull request, issue or fork.
+It holds no tool, so the content can at most steer a verdict, which the gateway
+judge is exposed to as well and the gates and merge-group checks still bound.
+Visibility decides who else can read that content, not what the judge reads,
+and a pull request carries only the judge's outcome. The private rule had
+already drifted: D-059's own pilot, PaperPelican, now reads internal and is
+refused by it. Spec 288 lands the code.
+```
+
+### Draft Principle XI paragraph
+
+Appended after D-080's paragraph, which stays as it is:
+
+```markdown
+D-099 widens the scoring-only exception, and nothing else. An operator may
+select a Codex/subscription or a Claude Code/subscription **scorer** for any
+target; observed visibility no longer decides it. Either scorer declares model,
+reasoning effort and a timeout of at most 600 seconds, has no fallback, runs
+tool-free on the evidence Ergane assembles, and cannot yield a PASS when
+unavailable. The Claude Code scorer authenticates only with the worker-declared
+long-lived token the subscription builders use, in an empty scratch home, and
+never with the operator's interactive login or an API key. [Question 2: the
+independent judge a subscription builder's landing requires may be the gateway
+judge or one of these scorers.] Builder routes, targets and landing are
+unchanged.
+```
+
+The version line's new note: `2.23.0 — D-099: Principle XI widens the
+scoring-only exception to a Claude Code/subscription scorer and to any target;
+builder routes and targets are unchanged.`
+
+## Dispatch
+
+Two stories. The preferred change is 65,536 bytes, and the refusal is above
+98,304 (`diff_refusal_bytes` in `ergane.yaml`). Comparables, measured with
+`git show --format= <sha> | wc -c`: 191 US1, which landed the Codex judge,
+79,344 bytes, 68,790 of them code, tests and docs; 284 US1 13,303 bytes; 287
+US1 53,021 bytes, 43,802 of them evidence. 285's stories ran 6% to 74% over
+their estimates.
+
+| Story | Estimate | Comparable |
+| --- | --- | --- |
+| US1 the Claude Code transport | 32 to 42 KB | 191 US1 less its workflow, parser and journal work; the transport reuses Codex's process code |
+| US2 any target | 7 to 11 KB | five deleted lines, one test branch, one test module, two doc lines |
+
+US1's parts: `claude_judge.py` 7 to 9 KB; its test module 14 to 18 KB; the
+registry, `run_judge`, workflow, activity and comment edits about 6 KB; docs
+about 3 KB; evidence at most 4 KB (trap 14). US2 starts once US1 is merged:
+both write `factory/workgraph/workflow.py` and the two docs, and US2's test
+imports US1's stub. Build both on the registry's implementer.
+
+## US1 design
+
+### The transport, `factory/verify/claude_judge.py`
+
+A completion transport like `codex_judge.py`, not a builder adapter. It imports
+`_invoke_cli` and `_unavailable` from `factory.verify.codex_judge`,
+`DEFAULT_EXECUTABLE`, `CLAUDE_CODE_OAUTH_TOKEN` and `PASSTHROUGH_ENV` from
+`factory.workgraph.adapter`, `CLAUDE_CODE_EFFORTS` from `factory.config`, and
+`Completion` from `factory.verify.judge_transport`.
+
+```python
+BACKEND = "claude-code-subscription"
+
+async def complete(prompt, *, model_alias: str, reasoning_effort: str, timeout: float):
+    if not model_alias or reasoning_effort not in CLAUDE_CODE_EFFORTS or not 0 < timeout <= 600:
+        raise ValueError("subscription judge needs a model, reasoning effort and timeout in (0, 600]")
+    token = os.environ.get(CLAUDE_CODE_OAUTH_TOKEN)
+    if not token:
+        raise _unavailable("subscription token is not configured")
+    with tempfile.TemporaryDirectory(prefix="ergane-judge-") as working:
+        home = Path(working) / "home"
+        home.mkdir(mode=0o700)
+        env = {name: os.environ[name] for name in PASSTHROUGH_ENV if os.environ.get(name)}
+        env.update({"HOME": str(home), CLAUDE_CODE_OAUTH_TOKEN: token,
+                    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+        instruction = (<the Codex transport's instruction, word for word>
+                       + "\n\n".join(message["content"] for message in prompt.messages))
+        stdout = await _invoke_cli(_argv(model_alias, reasoning_effort), env=env,
+                                   cwd=working, prompt=instruction.encode("utf-8"),
+                                   timeout=timeout)
+        return _completion(stdout)
+```
+
+The argv, exactly, in this order:
+
+```python
+[DEFAULT_EXECUTABLE, "-p", "--model", model_alias, "--effort", reasoning_effort,
+ "--output-format", "json", "--tools", "", "--permission-mode", "dontAsk",
+ "--permission-prompts", "none", "--setting-sources", "", "--strict-mcp-config",
+ "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
+ "--no-session-persistence", "--max-turns", "1"]
+```
+
+`_completion(stdout)` reads one JSON object and refuses, through
+`_unavailable` with Ergane's own reason, each of: output that is not one JSON
+object; `type` not `result`; `subtype` not `success` or `is_error` not exactly
+`False`; `num_turns` not exactly the int 1; `permission_denials` not exactly
+`[]`; `result` not a nonempty string; `session_id` not a nonempty string. It
+then returns:
+
+```python
+Completion(document["result"], response_id=session_id,
+           prompt_tokens=<fresh + written + read, or None if any is None>,
+           completion_tokens=counter("output_tokens"),
+           deliveries=(JudgeDelivery(1, "delivered", response_id=session_id),),
+           cached_input_tokens=counter("cache_read_input_tokens"))
+```
+
+`counter(name)` is Codex's: the value when it is an `int` of 0 or more, else
+`None`. `fresh`, `written` and `read` are `input_tokens`,
+`cache_creation_input_tokens` and `cache_read_input_tokens`; Claude Code
+counts cached tokens outside `input_tokens`, so the sum is the prompt the
+gateway and Codex count. `total_cost_usd` is never read.
+
+The module docstring says: it is the second reader of the builders' token; it
+copies no credential file, which the builders do; `--bare` is not used because
+it refuses the subscription login; and the stray `CLAUDE.md` residual is plan
+question 3.
+
+### `run_judge`
+
+In `factory/verify/judge.py`, the Codex branch becomes:
+
+```python
+        if backend in ("codex-subscription", "claude-code-subscription"):
+            if route != "subscription" or virtual_key:
+                raise ValueError("subscription judge refuses gateway credentials or route")
+            if backend == "codex-subscription":
+                from factory.verify.codex_judge import complete
+            else:
+                from factory.verify.claude_judge import complete
+            completion = await complete(
+                prompt, model_alias=model_alias, reasoning_effort=reasoning_effort,
+                timeout=timeout,
+            )
+```
+
+The docstring's paragraph on the Codex backend names both.
+
+### The registry
+
+In `_build_persona`, the judge's subscription rule becomes:
+
+```python
+        if agent not in ("codex", "claude-code") or fallback is not None:
+            raise fail("subscription judging requires codex or claude-code and no fallback model")
+        supported = EFFORTS if agent == "codex" else CLAUDE_CODE_EFFORTS
+        if not isinstance(reasoning_effort, str) or reasoning_effort not in supported:
+            raise fail("subscription judging requires a declared reasoning_effort")
+```
+
+The timeout, scope and worktree lines after it are unchanged.
+
+### The workflow
+
+Add beside `JUDGE_SCORING_BACKEND`:
+
+```python
+def _subscription_scoring_backend(agent: str) -> str:
+    """288 FR-010: Claude Code's transport for `claude-code`; every other
+    subscription judge keeps the Codex value 191 recorded."""
+    return "claude-code-subscription" if agent == "claude-code" else "codex-subscription"
+```
+
+Replace the three `"codex-subscription"` literals in `_judge` and `_score` with
+`_subscription_scoring_backend(judge.agent)`. Nothing else changes: no patch
+marker, and every Codex history sends the same value (trap 8).
+
+### The activity and the token's comment
+
+In the `run_judge` activity, heartbeat when
+`request.backend in ("codex-subscription", "claude-code-subscription")`.
+
+Above `CLAUDE_CODE_OAUTH_TOKEN` in `factory/workgraph/adapter.py`, the comment
+says the factory carries the token "into subscription-routed attempts and
+nowhere else". Change only that clause to say it also reaches the Claude Code
+subscription judge (spec 288). Change nothing else in the adapter.
+
+### Docs
+
+- `docs/subscription-judge.md`: a section for the Claude Code judge, with its
+  registry entry (a placeholder model, `reasoning_effort` from the five levels,
+  a timeout of at most 600), the argv above, the token-only login in an empty
+  scratch HOME, the result checks, the usage mapping, and the token as a
+  prerequisite on the worker. Leave the private-target sentence for US2.
+- `docs/architecture.md` §6.2: one sentence naming the Claude Code transport
+  beside Codex's.
+
+### The test module
+
+`tests/test_288_us1_claude_code_judges_on_the_subscription.py`. A helper,
+`fake_claude(tmp_path, monkeypatch, *, document=None, raw=None, exit_code=0,
+extra_script="")`, writes an executable `claude` into `tmp_path / "bin"`, on
+`PATH`. It records `argv`, the environment, `cwd`, a listing of `HOME` at start
+and stdin into a JSON file, runs `extra_script`, and prints `raw` or
+`json.dumps(document)`. The default document is a success result whose `result`
+is `verdict_json(scenarios=(("US1-S1", True),))` from `tests/judge_proxy.py`.
+The helper sets `CLAUDE_CODE_OAUTH_TOKEN` to a synthetic token, sets the parent
+credentials of US1-S3 to synthetic values, and points `HOME` at
+`tmp_path / "account"` holding a synthetic `.claude/.credentials.json` and
+`.claude/settings.json`. Reuse `CRITERIA` from `tests/test_codex_judge.py` and
+`SubscriptionWorld` from `tests/test_subscription_judge_workflow.py`.
+
+| Test | Scenario |
+| --- | --- |
+| `test_the_registry_admits_a_claude_code_subscription_judge_and_nothing_wider` | S1 |
+| `test_the_judge_runs_claude_with_the_declared_argv_and_the_evidence_on_stdin` | S2 |
+| `test_the_child_gets_the_token_in_an_empty_scratch_home_and_nothing_else` | S3 |
+| `test_no_token_is_unavailable_before_any_child_starts` | S4 |
+| `test_a_complete_result_passes_and_records_usage_without_cost` | S5 |
+| `test_any_other_result_is_unavailable_and_echoes_nothing` (parametrized) | S6 |
+| `test_the_shared_parser_still_owes_every_scenario` (parametrized) | S7 |
+| `test_timeout_and_oversized_output_are_unavailable` | S8 |
+| `test_scoring_reaps_its_own_descendants` (timeout, cancel, success) | S8 |
+| `test_run_judge_refuses_a_key_or_the_gateway_route` | S9 |
+| `test_the_activity_heartbeats_while_claude_scores` | S10 |
+| `test_an_epic_scores_with_the_claude_judge_on_a_private_target` | S11 |
+
+S3 compares the planted files' bytes and `stat` before and after, and asserts
+the listing of the child's HOME at start is empty. S5 gives `total_cost_usd`
+the value `7.654321` and asserts that text is absent from `repr` of the
+evaluation record. S6's stub text is `synthetic-sensitive-text`, asserted
+absent from the error and the records. S10 uses `ActivityEnvironment` with
+`on_heartbeat` recording, as `tests/test_verify_activities.py` does, and a stub
+that sleeps 1.5 seconds. S11 follows
+`test_native_workflow_scores_without_a_gateway_key` with a Claude Code registry
+entry and visibility `PRIVATE`, and replays the history.
+
+### Writes
+
+- `factory/verify/claude_judge.py` (new)
+- `factory/verify/judge.py`
+- `factory/config.py`
+- `factory/workgraph/workflow.py`
+- `factory/activities/verify_activities.py`
+- `factory/workgraph/adapter.py` (the one comment)
+- `docs/subscription-judge.md`
+- `docs/architecture.md`
+- `tests/test_288_us1_claude_code_judges_on_the_subscription.py` (new)
+- `tests/test_codex_judge.py` (one parametrize case, trap 6)
+- `specs/288-a-subscription-judge-can-run-claude-code-on-any-target/artifacts/us1-evidence.md`
+
+Any other path needs refinement first.
+
+## US2 design
+
+Delete the refusal from `EpicWorkflow.run`, all five lines:
+
+```python
+        if self._subscription_judging and profile.visibility.lower() != "private":
+            raise ApplicationError(
+                "subscription judge requires an observed private target",
+                type=GRAPH_INVALID, non_retryable=True,
+            )
+```
+
+Leave `self._subscription_judging` and its `workflow.patched` marker as they are.
+
+In `tests/test_subscription_judge_workflow.py`'s
+`test_native_workflow_scores_without_a_gateway_key`, delete only the
+`if visibility == "PUBLIC":` branch and its `return`, so `PUBLIC` runs the same
+assertions as `PRIVATE`. Keep the name and both parametrizations.
+
+`tests/test_288_us2_a_subscription_judge_scores_any_target.py` parametrizes the
+judge (Codex with `fake_codex`, Claude Code with US1's `fake_claude`) over
+visibility `PUBLIC`, `INTERNAL` and `""`: the epic completes, the node passes,
+the request names that judge's backend with no key, and the history replays.
+
+In `docs/subscription-judge.md`, the first paragraph's "and an observed private
+target" goes, and the prerequisite names the token or the Codex login. In
+`docs/architecture.md` §6.2, "refuses targets not observed private" goes.
+
+### Writes
+
+- `factory/workgraph/workflow.py`
+- `tests/test_subscription_judge_workflow.py`
+- `tests/test_288_us2_a_subscription_judge_scores_any_target.py` (new)
+- `docs/subscription-judge.md`
+- `docs/architecture.md`
+- `specs/288-a-subscription-judge-can-run-claude-code-on-any-target/artifacts/us2-evidence.md`
+
+## Deliberately unchanged
+
+- **`collect_readiness`** (`factory/supervision/readiness_checks.py:129` —
+  `collect_readiness`). Its `_runner_role_check`
+  (`factory/supervision/readiness_checks.py:215` — `_runner_role_check`)
+  admits only a Codex subscription scorer, and it already omits the Codex and
+  Antigravity subscription builders that run in production. Nothing in
+  production calls it; `tests/test_201_us3_readiness_checks.py` pins it.
+- **The scorer-readiness requirements.** `_scoring_requirements`
+  (`factory/activities/verify_activities.py:806` — `_scoring_requirements`)
+  refuses a subscription route with any backend but Codex's, and the receipt's
+  owner check expects a Codex owner. Nothing in production sets
+  `EpicInput.scoring_requirements`, so the check is dormant, and a Claude Code
+  judge there would fail closed as UNAVAILABLE. If it is ever wired, the owner
+  check needs the fix #921 gave the builders (`_OWNED_SUBSCRIPTION_RUNNERS`,
+  `factory/supervision/worker_readiness.py:80`).
+- **The builders.** `attempt_env`, `ClaudeCodeAdapter` and `_seed_node_home`
+  are unchanged, the credential copy included.
+- **The gateway judge** and `JUDGE_SCORING_BACKEND`.
+
+## Release
+
+Owner: the Operator, after both stories land, each step on Bryan's yes.
+
+1. The spec's pull request, with D-099 and 2.23.0, landed before dispatch.
+2. With no attempt in flight, one worker redeploy at or after US2's merge
+   serves both stories.
+3. **One real call** on the worker host, from the deployed tree, with the model
+   and effort Bryan chooses: call `factory.verify.claude_judge.complete` once on
+   a two-scenario synthetic criteria set and diff. It returns a parsed verdict,
+   and the CLI's result shows `num_turns` 1, no permission denial, a session id
+   and the four usage counters. The scratch directory is gone afterwards, and
+   the `stat` of `~/.claude/.credentials.json` is unchanged. A refusal here is
+   UNAVAILABLE, not a PASS; report it and stop.
+4. **The registry switch**, Bryan's call: the shared registry's `judge` becomes
+   `agent: claude-code`, `route: subscription`, his model and
+   `reasoning_effort`, a `timeout` of at most 600 (today's entry has 3600),
+   `fallback: null`, `write_scope: read`, `needs_worktree: false`. Skills are
+   ignored by both subscription transports. The next epic dispatched takes it;
+   a running epic keeps the judge it froze.
+5. Rollback is the gateway entry restored by hand, never an automatic fallback.
+
+## Named traps
+
+1. **Reuse the Codex transport's process code; do not copy or move it.**
+   Import `_invoke_cli` and `_unavailable` from `factory.verify.codex_judge`.
+   Do not edit `codex_judge.py`: `tests/test_codex_judge.py` calls
+   `codex_judge._invoke_cli` directly.
+2. **Keep each transport's import inside `run_judge`.**
+   `tests/test_195_us5_scorer_boundary.py` replaces
+   `factory.verify.codex_judge.complete` with `monkeypatch.setattr`, which
+   reaches the call only because the name is imported at call time.
+3. **Never write `ANTHROPIC_API_KEY` in factory code.**
+   `test_no_anthropic_api_key_introduced` (`tests/test_us1_long_lived_token.py:402`
+   — `test_no_anthropic_api_key_introduced`) fails on the name as an
+   identifier or in any non-docstring string under `factory/`. The environment
+   is built from an allowlist, so nothing needs to name a key to drop it. Tests
+   may set it in the parent environment.
+4. **The argv is exactly the plan's.** No `--bare`, which refuses the
+   subscription login. No `--dangerously-skip-permissions`, the builders'
+   flag. No `--settings`, `--allowedTools`, `--session-id` or `--json-schema`:
+   its output field is not measured, and the shared parser owns the verdict.
+   Keep `""` as its own argv element after `--tools` and `--setting-sources`.
+5. **Match no message text (Principle II, D-098).** Decide from the exit status
+   and the documented JSON fields only. A test never spells out Claude Code's
+   wording; the stub prints the test's own synthetic JSON, and Ergane's own
+   `JudgeUnavailableError` reasons are Ergane's to assert.
+6. **One registry test case becomes valid.**
+   `test_subscription_judge_requires_a_complete_explicit_declaration`
+   (`tests/test_codex_judge.py:310` —
+   `test_subscription_judge_requires_a_complete_explicit_declaration`)
+   expects `{"agent": "claude-code"}` with effort `high` to be refused. Replace
+   that one case with `{"agent": "opencode"}` and add
+   `{"agent": "claude-code", "reasoning_effort": "minimal"}`. Keep the name and
+   every other case.
+7. **One workflow test branch becomes wrong (US2).**
+   `test_native_workflow_scores_without_a_gateway_key`
+   (`tests/test_subscription_judge_workflow.py:68` —
+   `test_native_workflow_scores_without_a_gateway_key`) asserts the private
+   refusal for `PUBLIC`. Delete only that branch.
+8. **Replay.** Add no patch marker and touch no existing one
+   (`subscription-backed-judge`, `judge-scoring-boundary`). The Codex value is
+   unchanged, so a running Codex-judged history replays. US2's deleted raise
+   emits no command, and only a failed, closed history ever took it.
+9. **The scorer must heartbeat.** The workflow starts a subscription scorer
+   with a 15-second heartbeat timeout. Without FR-011 a Claude Code scorer is
+   killed 15 seconds in, whatever its own timeout.
+10. **Builders stay as they are.** Do not edit `attempt_env`,
+    `ClaudeCodeAdapter` or `_seed_node_home`. The judge does not copy the
+    credential file, which they do; that difference is this spec's, not theirs.
+11. **Leave the dormant checks** (`collect_readiness` and
+    `_scoring_requirements`, "Deliberately unchanged"). Their tests stay
+    unedited.
+12. **Never run the real thing.** No test runs `claude`, `codex` or `ergane`,
+    even `--help`. Every call goes through a stub on `PATH`. `HOME`,
+    `ERGANE_PERSONAS_PATH`, `ERGANE_ATTESTATION_DB` and `ERGANE_LEDGER_PATH`
+    point under `tmp_path`, as `tests/test_codex_judge.py` does; an activity
+    test without `ERGANE_ATTESTATION_DB` writes the real journal.
+13. **Run pytest with the temp-folder recipe.** Every development command
+    below sets `TMPDIR` and `--basetemp` under `.factory-tmp/pytest`, which git
+    ignores. Leftover pytest folders have exhausted `/tmp`'s inodes before. No
+    assertion may depend on a fixture path's length.
+14. **Keep the evidence short.** Paste the red run with `--tb=line` and the
+    green run's `pytest -q` summary, and `git status --short`, nothing more:
+    at most about 4 KB. 287 US1's evidence file was 43,802 bytes of its 53,021.
+15. **Rename no test.** A module's hosted timing hint is keyed by its node ids.
+    New modules may make `tests/test_251_balanced_shards.py` warn about hosted
+    coverage; that is a warning (D-091). Do not edit it or
+    `scripts/ci_evidence/hosted-timings.json`.
+16. **The judge sees only the diff and the gate results (D-037).** Every
+    scenario is proved by a test in the diff, which the declared `test` gate
+    runs, or by the diff's own text.
+17. **Not a story's writes:** `docs/decisions.md`,
+    `.specify/memory/constitution.md` and `tests/test_190_us3_governance.py`.
+    The spec's pull request carries them.
+18. **Import fixtures as the precedent does.** Import `env` from
+    `tests.test_interpreter`, as `tests/test_subscription_judge_workflow.py`
+    does. Never import a name starting with `test_` from another module, or
+    pytest collects that test again in yours.
+
+## Open questions for Bryan
+
+None blocks a story's code; each blocks the ready flip or the release.
+
+1. **What "any repository" covers.** The security argument rests on Ergane's
+   own builders and Ergane's own specs. On a target whose merged content other
+   people write, the subscription account would process text the Operator did
+   not write. The judge cannot act on it, but the account carries it. Options:
+   (a) any target, as drafted; (b) any target the forge reports owned by
+   `bryantharpeorg`; (c) the targets Principle XI already names.
+2. **The independent gateway judge.** Principle XI lets a subscription builder
+   land on Ergane or plate-solver "only after unchanged deterministic gates, the
+   independent gateway judge and native merge-group checks pass". A Claude Code
+   judge in the live registry needs that clause read as "the independent judge,
+   on the gateway or a D-099 scorer". The draft text does so, marked; without it
+   step 4 of the release cannot happen on those two targets.
+3. **`CLAUDE.md` above the scratch directory.** Codex is told
+   `project_doc_max_bytes=0`. Claude Code reads `CLAUDE.md` upward from its
+   working directory, and `--bare`, which stops it, refuses the subscription
+   login. Accept the residual, or add a refusal before launch when an ancestor
+   of the scratch directory holds `CLAUDE.md`, `CLAUDE.local.md` or
+   `.claude/CLAUDE.md` (about 1 KB and one test in US1)?
+4. **One account for builder and judge.** With `haiku-implementer` or
+   `opus-closer` building and a Claude Code judge scoring, both run on one
+   account. D-059 already allowed a Codex judge beside Codex subscription
+   builders. Accept, or refuse a same-runner pair at epic start?
+5. **Anthropic's terms.** This draft did not read the terms for headless,
+   single-turn subscription use; spec 275 read Google's for Antigravity. The
+   builders and operator turns already run headless on the subscription. Should
+   they be read before the release?
+6. **The shared window.** The judge spends the weekly window that operator
+   turns stop at 50% of (D-095) and the Claude builders share.
+7. **The switch itself.** Which model and effort, which timeout up to 600, and
+   when, after the real call.
+8. **Approve D-099 and the 2.23.0 paragraph** as drafted, with your answers to
+   1 and 2 folded in.
+
+## Refinement Record
+
+```yaml
+version: 1
+reviewed_revision: 9fb6090cb04fde233a992d7f7529f9ae73376dc2
+stories:
+  US1:
+    tests:
+    - path: tests/test_288_us1_claude_code_judges_on_the_subscription.py
+      status: new
+      disposition: add
+      assertion: A claude-code subscription judge with a Claude Code effort, a 1-600 timeout, no fallback, read scope and no worktree loads, and with a fallback, no effort, effort minimal, timeout 601 or none, worktree scope, a worktree or agent opencode is refused, while a Codex judge with effort minimal loads; scoring runs the stub claude with exactly the plan's argv and the scenarios and diff on stdin; the child's environment is the passthrough names the parent has, HOME, the parent's CLAUDE_CODE_OAUTH_TOKEN and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and none of the parent's Anthropic, gateway, OpenAI, XDG or Claude config variables; its HOME was empty, sits inside its working directory, is neither the parent HOME nor the caller's cwd, and both are gone after; the parent HOME's planted credential and settings files are unchanged and not copied; with no token scoring is unavailable before any child starts; a success result with one turn and no denial passes and records route subscription, backend claude-code-subscription, model, effort, tested revision, session id, the three-part prompt sum, output tokens, cache-read tokens and partial usage, and no cost; every other result shape, a nonzero exit, a timeout and output over 2 MiB are unavailable and echo none of the stub's text; a non-JSON, scenario-less or contradictory verdict is not PASS; the stub's forked child is reaped on timeout, cancel and success; run_judge raises ValueError for the Claude backend with a key or the gateway route and starts no child; the activity heartbeats while the stub sleeps 1.5 s; a one-node epic on a private target with the Claude judge passes with a keyless claude-code-subscription request, matching launch and evaluation, and replays.
+      decision: spec.md FR-001 to FR-011; Bryan 2026-12-11; D-099 in the spec's pull request
+    - path: tests/test_codex_judge.py
+      status: existing
+      disposition: replace
+      assertion: test_subscription_judge_requires_a_complete_explicit_declaration replaces its agent claude-code case, which FR-001 now admits, with agent opencode, and adds agent claude-code with effort minimal; both are refused, and every other case and test in the module is unchanged.
+      decision: spec.md FR-001; D-099 in the spec's pull request
+    - path: tests/test_subscription_judge_workflow.py
+      status: existing
+      disposition: preserve
+      assertion: A Codex subscription judge still sends codex-subscription with no key, its launch and evaluation still match, and an epic kill still reaps the scorer within 1.25 s with a 15 s heartbeat timeout.
+      decision: spec.md FR-010 and FR-011
+    - path: tests/test_195_us5_scorer_boundary.py
+      status: existing
+      disposition: preserve
+      assertion: Every scorer-readiness test passes unedited, its monkeypatch of factory.verify.codex_judge.complete still reaching the call, and the requirements still refuse a subscription route with a non-Codex backend.
+      decision: spec.md FR-009 and FR-015
+    - path: tests/test_us1_long_lived_token.py
+      status: existing
+      disposition: preserve
+      assertion: ANTHROPIC_API_KEY still appears nowhere in factory code outside a docstring, and the builders' token and credential-copy behaviour is unchanged.
+      decision: spec.md FR-005 and FR-015
+    - path: tests/test_201_us3_readiness_checks.py
+      status: existing
+      disposition: preserve
+      assertion: collect_readiness and its runner-role check are unchanged and pass unedited.
+      decision: spec.md FR-015
+    preserved_behavior:
+    - The Codex judge's argv, environment, model check, event grammar and backend value codex-subscription are unchanged, and so are its evaluation and launch records.
+    - The gateway judge and every builder route, adapter and credential path are unchanged.
+    - An unavailable subscription judge still cannot yield a PASS, the scorer is still delivered once with a 15 s heartbeat timeout, and an epic stop still reaps it.
+    - The private-target refusal is unchanged until US2.
+    checks:
+      development:
+      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_288_us1_claude_code_judges_on_the_subscription.py tests/test_codex_judge.py tests/test_subscription_judge_workflow.py tests/test_195_us5_scorer_boundary.py tests/test_us1_long_lived_token.py tests/test_201_us3_readiness_checks.py
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - 'release owner: Operator, each step on Bryan''s yes. The spec''s pull request with D-099 and constitution 2.23.0 lands before dispatch. After US2 merges, one worker redeploy with no attempt in flight serves both stories. One real call of factory.verify.claude_judge.complete on the worker host returns a parsed verdict, the CLI result shows num_turns 1, no permission denial, a session id and four usage counters, the scratch directory is gone and the stat of the operator''s .claude/.credentials.json is unchanged. Only then the shared registry''s judge may be switched to the Claude Code entry with a timeout of at most 600.'
+    writes:
+    - factory/verify/claude_judge.py
+    - factory/verify/judge.py
+    - factory/config.py
+    - factory/workgraph/workflow.py
+    - factory/activities/verify_activities.py
+    - factory/workgraph/adapter.py
+    - docs/subscription-judge.md
+    - docs/architecture.md
+    - tests/test_288_us1_claude_code_judges_on_the_subscription.py
+    - tests/test_codex_judge.py
+    - specs/288-a-subscription-judge-can-run-claude-code-on-any-target/artifacts/us1-evidence.md
+    no_write_reason: ""
+    shared_writes:
+    - path: factory/workgraph/workflow.py
+      other_spec: 288-a-subscription-judge-can-run-claude-code-on-any-target
+      other_story: US2
+      disposition: merge_order
+      reason: US2 deletes the refusal in EpicWorkflow.run after US1's backend change in _judge and _score is merged.
+    - path: docs/subscription-judge.md
+      other_spec: 288-a-subscription-judge-can-run-claude-code-on-any-target
+      other_story: US2
+      disposition: merge_order
+      reason: US2 removes the private-target sentence after US1's Claude Code section is merged.
+    - path: docs/architecture.md
+      other_spec: 288-a-subscription-judge-can-run-claude-code-on-any-target
+      other_story: US2
+      disposition: merge_order
+      reason: US2 removes the private-target clause from section 6.2 after US1's sentence is merged.
+    open_questions: []
+  US2:
+    tests:
+    - path: tests/test_288_us2_a_subscription_judge_scores_any_target.py
+      status: new
+      disposition: add
+      assertion: A one-node epic whose judge is the Codex or the Claude Code subscription entry, on a target observed PUBLIC, INTERNAL or with an empty visibility, does not fail at start; its node is scored with that judge's backend and no key and passes, and the history replays.
+      decision: spec.md FR-013; Bryan 2026-12-11; D-099 in the spec's pull request
+    - path: tests/test_subscription_judge_workflow.py
+      status: existing
+      disposition: replace
+      assertion: test_native_workflow_scores_without_a_gateway_key runs the same assertions for PUBLIC as for PRIVATE, a passing node for exit 0 and a node killed as judge unavailable for exit 1, in place of the observed-private refusal; its name, both parametrizations and every other test are unchanged.
+      decision: spec.md FR-013; D-099 in the spec's pull request
+    - path: tests/test_195_us5_scorer_boundary.py
+      status: existing
+      disposition: preserve
+      assertion: The scorer-readiness tests, which run on PRIVATE targets, pass unedited.
+      decision: spec.md FR-015
+    preserved_behavior:
+    - US1's test module, tests/test_288_us1_claude_code_judges_on_the_subscription.py, passes unedited, its private-target epic included; the development command runs it.
+    - The subscription-backed-judge patch marker, the scorer's single delivery, heartbeat and kill path are unchanged.
+    - A gateway judge's epic is unchanged on every target.
+    checks:
+      development:
+      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_288_us2_a_subscription_judge_scores_any_target.py tests/test_subscription_judge_workflow.py tests/test_288_us1_claude_code_judges_on_the_subscription.py tests/test_195_us5_scorer_boundary.py
+      handoff: declared_gates
+      independent: declared_pipeline
+      release:
+      - 'release owner: Operator. The same single redeploy as US1''s release serves this story. The first epic on plate-solver or another non-private target after a subscription judge is in the registry starts and scores its nodes instead of failing at start.'
+    writes:
+    - factory/workgraph/workflow.py
+    - tests/test_subscription_judge_workflow.py
+    - tests/test_288_us2_a_subscription_judge_scores_any_target.py
+    - docs/subscription-judge.md
+    - docs/architecture.md
+    - specs/288-a-subscription-judge-can-run-claude-code-on-any-target/artifacts/us2-evidence.md
+    no_write_reason: ""
+    shared_writes: []
+    open_questions: []
+```
