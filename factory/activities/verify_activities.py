@@ -710,7 +710,7 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             )
 
     heartbeat_task: asyncio.Task[None] | None = None
-    if request.backend == "codex-subscription":
+    if request.backend in ("codex-subscription", "claude-code-subscription"):
         async def heartbeat_subscription_scorer() -> None:
             while True:
                 activity.heartbeat("subscription-scoring")

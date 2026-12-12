@@ -848,9 +848,10 @@ async def run_judge(
     this module neither reads credentials from the environment nor knows a model
     name (constitution V, VII).
 
-    The explicit Codex/subscription backend requires an empty key and declared
-    reasoning effort. Its isolated CLI uses saved ChatGPT login with tools and
-    provider keys disabled; prompt assembly and verdict semantics stay here.
+    The explicit Codex/subscription and Claude Code/subscription backends require
+    an empty key and declared reasoning effort. Their isolated CLIs use saved
+    ChatGPT login or the worker's Claude token with tools and provider keys
+    disabled; prompt assembly and verdict semantics stay here.
 
     `gate_results` is this attempt's deterministic measurements, which the
     caller is already holding: `judge_required` was handed them one step
@@ -898,10 +899,13 @@ async def run_judge(
             evaluation_sink(_record)
 
     try:
-        if backend == "codex-subscription":
-            from factory.verify.codex_judge import complete
+        if backend in ("codex-subscription", "claude-code-subscription"):
             if route != "subscription" or virtual_key:
                 raise ValueError("subscription judge refuses gateway credentials or route")
+            if backend == "codex-subscription":
+                from factory.verify.codex_judge import complete
+            else:
+                from factory.verify.claude_judge import complete
             completion = await complete(
                 prompt, model_alias=model_alias, reasoning_effort=reasoning_effort,
                 timeout=timeout,

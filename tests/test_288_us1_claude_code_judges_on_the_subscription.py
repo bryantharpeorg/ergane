@@ -219,3 +219,200 @@ async def test_the_activity_heartbeats_while_claude_scores(tmp_path, monkeypatch
     assert (record.backend, record.model_alias, record.reasoning_effort) == (
         BACKEND, MODEL, "high",
     )
+
+
+async def test_a_complete_result_passes_and_records_usage_without_cost(tmp_path, monkeypatch):
+    fake_claude(tmp_path, monkeypatch)
+    records = []
+    result = await score(evaluation_sink=records.append, tested_revision="exact-tree",
+                         scoring_job_id="job", invocation_id="invocation")
+    assert result.outcome.value == "PASS"
+    record, = records
+    assert (record.route, record.backend, record.model_alias, record.reasoning_effort) == (
+        "subscription", BACKEND, MODEL, "high",
+    )
+    assert (record.tested_revision, record.criteria_fingerprint, record.invocation_id) == (
+        "exact-tree", CRITERIA.source_sha256, "invocation",
+    )
+    assert record.status == "valid"
+    delivery, = record.deliveries
+    assert delivery.response_id == "synthetic-scoring-session"
+    assert (record.prompt_tokens, record.completion_tokens, record.cached_input_tokens,
+            record.usage_status) == (150, 40, 30, "partial")
+    assert "7.654321" not in repr(record)
+    assert "total_cost_usd" not in repr(record)
+
+
+@pytest.mark.parametrize("counter", (
+    "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens",
+))
+@pytest.mark.parametrize("value", (None, True, -1, 1.5, "12"))
+async def test_unsupported_usage_counts_stay_unknown(counter, value, tmp_path, monkeypatch):
+    document = success_document()
+    if value is None:
+        del document["usage"][counter]
+    else:
+        document["usage"][counter] = value
+    fake_claude(tmp_path, monkeypatch, document=document)
+    records = []
+    assert (await score(evaluation_sink=records.append)).outcome.value == "PASS"
+    record, = records
+    assert record.prompt_tokens == (150 if counter == "output_tokens" else None)
+    assert record.completion_tokens == (None if counter == "output_tokens" else 40)
+    assert record.cached_input_tokens == (None if counter == "cache_read_input_tokens" else 30)
+    assert record.usage_status == "unknown"
+
+
+@pytest.mark.parametrize("usage", (None, [], {}, "synthetic-unknown"))
+async def test_absent_usage_stays_unknown(usage, tmp_path, monkeypatch):
+    document = success_document(usage=usage)
+    if usage is None:
+        del document["usage"]
+    fake_claude(tmp_path, monkeypatch, document=document)
+    records = []
+    assert (await score(evaluation_sink=records.append)).outcome.value == "PASS"
+    record, = records
+    assert (record.prompt_tokens, record.completion_tokens, record.cached_input_tokens,
+            record.usage_status) == (None, None, None, "unknown")
+
+
+@pytest.mark.parametrize("fault", (
+    "not-json", "two-objects", "array", "scalar", "type", "missing-type", "subtype",
+    "missing-subtype", "is-error", "missing-is-error", "numeric-is-error", "turns",
+    "missing-turns", "boolean-turns", "float-turns", "denials", "missing-denials",
+    "null-denials", "missing-result", "non-string-result", "missing-session",
+    "empty-session", "non-string-session", "nonzero-exit",
+))
+async def test_any_other_result_is_unavailable_and_echoes_nothing(fault, tmp_path, monkeypatch):
+    sensitive = "synthetic-sensitive-text"
+    document = success_document(result=sensitive)
+    changes = {
+        "type": ("type", "other"), "subtype": ("subtype", "other"),
+        "is-error": ("is_error", True), "numeric-is-error": ("is_error", 0),
+        "turns": ("num_turns", 2), "boolean-turns": ("num_turns", True),
+        "float-turns": ("num_turns", 1.0), "denials": ("permission_denials", [sensitive]),
+        "null-denials": ("permission_denials", None), "non-string-result": ("result", {}),
+        "empty-session": ("session_id", ""), "non-string-session": ("session_id", 1),
+    }
+    missing = {"missing-type": "type", "missing-subtype": "subtype",
+               "missing-is-error": "is_error", "missing-turns": "num_turns",
+               "missing-denials": "permission_denials", "missing-result": "result",
+               "missing-session": "session_id"}
+    if fault in changes:
+        name, value = changes[fault]
+        document[name] = value
+    if fault in missing:
+        del document[missing[fault]]
+    raw = {"not-json": sensitive, "two-objects": json.dumps(document) * 2,
+           "array": json.dumps([document]), "scalar": json.dumps(sensitive)}.get(fault)
+    fake_claude(tmp_path, monkeypatch, document=document, raw=raw,
+                exit_code=1 if fault == "nonzero-exit" else 0,
+                extra_script=f"print({sensitive!r}, file=sys.stderr)\n")
+    records = []
+    with pytest.raises(JudgeUnavailableError) as failure:
+        await score(evaluation_sink=records.append)
+    record, = records
+    assert record.status == "unavailable"
+    assert (record.route, record.backend) == ("subscription", BACKEND)
+    assert sensitive not in str(failure.value) + repr(records)
+
+
+@pytest.mark.parametrize("content", (
+    "", "not JSON", verdict_json(scenarios=()),
+    verdict_json(verdict="pass", scenarios=(("US1-S1", False),)),
+), ids=("empty", "not-json", "no-scenarios", "contradictory"))
+async def test_the_shared_parser_still_owes_every_scenario(content, tmp_path, monkeypatch):
+    fake_claude(tmp_path, monkeypatch, document=success_document(result=content))
+    records = []
+    result = await score(evaluation_sink=records.append)
+    assert result.outcome.value != "PASS"
+    record, = records
+    assert record.status != "unavailable"
+    if content == "":
+        assert record.status == "parse_error"
+
+
+@pytest.mark.parametrize("fault", ("timeout", "stdout", "stderr"))
+async def test_timeout_and_oversized_output_are_unavailable(fault, tmp_path, monkeypatch):
+    script = ("import time\ntime.sleep(60)\n" if fault == "timeout" else
+              f"sys.{fault}.write('x' * (2 * 1024 * 1024 + 1))\nsys.{fault}.flush()\n")
+    capture = fake_claude(tmp_path, monkeypatch, extra_script=script)
+    records = []
+    with pytest.raises(JudgeUnavailableError, match=(
+        "declared timeout" if fault == "timeout" else "output reached its declared limit"
+    )):
+        await score(timeout=0.5 if fault == "timeout" else 10, evaluation_sink=records.append)
+    record, = records
+    assert record.status == "unavailable"
+    assert not Path(json.loads(capture.read_text())["cwd"]).exists()
+
+
+@pytest.mark.parametrize("finish", ("timeout", "cancel", "success"))
+async def test_scoring_reaps_its_own_descendants(finish, tmp_path, monkeypatch):
+    child_file = tmp_path / "child.pid"
+    extra = (
+        "import time\nchild = os.fork()\n"
+        "if child == 0:\n    os.close(1)\n    os.close(2)\n    time.sleep(60)\n    sys.exit(0)\n"
+        f"Path({str(child_file)!r}).write_text(str(child))\n"
+    )
+    if finish != "success":
+        extra += "time.sleep(60)\n"
+    capture = fake_claude(tmp_path, monkeypatch, extra_script=extra)
+    task = asyncio.create_task(score(timeout=0.5 if finish == "timeout" else 10))
+    if finish == "cancel":
+        async with asyncio.timeout(5):
+            while not child_file.exists():
+                await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    elif finish == "timeout":
+        with pytest.raises(JudgeUnavailableError, match="declared timeout"):
+            await task
+    else:
+        assert (await task).outcome.value == "PASS"
+    assert not Path(json.loads(capture.read_text())["cwd"]).exists()
+    child = int(child_file.read_text())
+    async with asyncio.timeout(3):
+        while True:
+            try:
+                if Path(f"/proc/{child}/stat").read_text().split(")", 1)[1].split()[0] == "Z":
+                    break
+            except (FileNotFoundError, ProcessLookupError):
+                break
+            await asyncio.sleep(0.01)
+
+
+@pytest.mark.parametrize("changes", ({"virtual_key": "synthetic-key"}, {"route": "gateway"}))
+async def test_run_judge_refuses_a_key_or_the_gateway_route(changes, tmp_path, monkeypatch):
+    capture = fake_claude(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="subscription judge refuses gateway credentials or route"):
+        await score(**changes)
+    assert not capture.exists()
+
+
+async def test_an_epic_scores_with_the_claude_judge_on_a_private_target(
+    env, tmp_path, monkeypatch,
+):
+    fake_claude(tmp_path, monkeypatch)
+    world = SubscriptionWorld({"us1": [scored(judge_pass())]}, client=env.client,
+                              scenarios=True, delivered=False)
+    world.onboard_profile = replace(world.onboard_profile, visibility="PRIVATE")
+    status = await run_epic(env, world, graph=one_node(), halt_after_pass=True,
+                           config=VerificationConfig(max_attempts=1, debugger_cycles=0))
+    assert status.nodes["us1"].state == NodeState.PASSED
+    request, = world.judge_requests
+    assert request.virtual_key == ""
+    assert (request.backend, request.route, request.model_alias,
+            request.reasoning_effort, request.timeout_s) == (
+        BACKEND, "subscription", MODEL, "high", 60,
+    )
+    journal = tmp_path / "scoring.db"
+    launch, = read_launches(journal)
+    evaluation, = read_scoring_evaluations(journal)
+    assert launch.actual_rung.runner == evaluation.backend == BACKEND
+    assert launch.actual_rung.route == evaluation.route == "subscription"
+    assert launch.invocation_id == evaluation.invocation_id == request.invocation_id
+    assert evaluation.tested_revision == request.tested_revision
+    assert evaluation.criteria_fingerprint == request.criteria.source_sha256
+    await Replayer(workflows=[EpicWorkflow]).replay_workflow(await world.handle.fetch_history())
