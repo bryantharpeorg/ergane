@@ -306,7 +306,10 @@ def wake_daemon(db_path=None, now=None) -> str:
         if last is None:
             return f"No wake recorded in {path} yet. Nothing watches the floor until the timer has run once."
         lines = wake_lines(conn, *last, now)
-        total = conn.execute("SELECT count(*) FROM events WHERE class IN ('deadline', 'needs_judgment')").fetchone()[0]
+        scope, params = wake_scope_clause(conn)
+        total = conn.execute(
+            "SELECT count(*) FROM events WHERE class IN ('deadline', 'needs_judgment') "
+            f"AND {scope}", params).fetchone()[0]
     finally:
         conn.close()
     return fit_wake(lines, total, path)
@@ -343,6 +346,13 @@ def fit_wake(lines, total, path):
     return text
 
 
+def wake_scope_clause(conn):
+    """Old read-only brief fixtures have no target column and remain unfiltered."""
+    if any(row[1] == "target" for row in conn.execute("PRAGMA table_info(events)")):
+        return "target IN (?, 'unknown')", (REPO,)
+    return "1", ()
+
+
 def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
     """The wake's lines, the first ones the ones a long section keeps."""
     taken = datetime.fromisoformat(taken_at)
@@ -357,9 +367,10 @@ def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
     lines.append(f"Last wake {central(taken)} ({minutes} min ago): {outcome.strip()[:200]}.")
     # taken_at is UTC text that ends in Z, so 24 hours back compares as text.
     since = (now - timedelta(hours=24)).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    scope, params = wake_scope_clause(conn)
     counts = dict(conn.execute(
         "SELECT e.class, count(*) FROM events e JOIN wakes w ON w.wake_id = e.wake_id "
-        "WHERE w.taken_at >= ? GROUP BY e.class", (since,)))
+        f"WHERE w.taken_at >= ? AND {scope} GROUP BY e.class", (since, *params)))
     lines.append("Last 24 h: " + ", ".join(f"{name} {counts.get(name, 0)}" for name in WAKE_CLASSES) + ".")
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='turns'").fetchone():
         running = conn.execute("SELECT count(*) FROM turns WHERE outcome IN ('starting', 'running')").fetchone()[0]
@@ -375,7 +386,7 @@ def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
         lines.append(("; ".join(parts) + ".")[:300])
     lines += [f"- {cls} {kind} {subject[:48]}: would {would}" for cls, kind, subject, would in conn.execute(
         "SELECT class, kind, subject, would FROM events WHERE class IN ('deadline', 'needs_judgment') "
-        "ORDER BY wake_id DESC, rowid DESC LIMIT 5")]
+        f"AND {scope} ORDER BY wake_id DESC, rowid DESC LIMIT 5", params)]
     return lines
 
 
@@ -646,11 +657,16 @@ def pending_due(conn, now):
     running = ({row[0] for row in conn.execute(
         "SELECT claim_id FROM turns WHERE outcome IN ('starting', 'running')")}
         if "turns" in tables else set())
-    events = conn.execute("SELECT e.kind, e.detail, w.taken_at FROM events e "
+    events = conn.execute("SELECT e.kind, e.detail, w.taken_at, e.target FROM events e "
                           "JOIN wakes w ON w.wake_id=e.wake_id").fetchall()
+    repo_column, repo_join = "'ergane'", ""
+    if "repo_scope" in tables:
+        repo_column = "COALESCE(s.repo, 'ergane')"
+        repo_join = "LEFT JOIN repo_scope s ON s.kind='grant' AND s.row_id=q.grant_id"
     due = set()
-    for queue_id, raw, created in conn.execute(
-            "SELECT queue_id, when_json, created_at FROM queue WHERE state='pending' AND expires_at>?",
+    for queue_id, raw, created, repo in conn.execute(
+            f"SELECT q.queue_id, q.when_json, q.created_at, {repo_column} FROM queue q {repo_join} "
+            "WHERE q.state='pending' AND q.expires_at>?",
             (now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),)):
         if queue_id in running:
             continue
@@ -668,8 +684,8 @@ def pending_due(conn, now):
                   and isinstance(when["node"], str) and bool(when["node"]))
         if not (landing or completed or merged):
             continue
-        for kind, raw_detail, taken_at in events:
-            if taken_at <= created:
+        for kind, raw_detail, taken_at, target in events:
+            if taken_at <= created or target not in (repo, "unknown"):
                 continue
             try:
                 detail = json.loads(raw_detail)
