@@ -20,6 +20,7 @@ import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from string import Template
 from zoneinfo import ZoneInfo
 
 TREE = Path(__file__).resolve().parents[1]
@@ -35,10 +36,36 @@ ID = re.compile(r"^[0-9a-f]{12}$")
 MAX_ANSWER = 4000
 KNOWN_REQUIRES = {"no_draining_pinned_epics"}
 QUEUE_BOUND = "run_granted_queued_row"
+REPO = os.environ.get("ERGANE_OPERATOR_REPO") or "ergane"
+BOUND_PLACEHOLDERS = ("HOME", "ERGANE_OPS_DIR")
 
 
 class Refused(Exception):
     """A bound or a required read did not permit the action."""
+
+
+class BoundsTemplate(Template):
+    flags = 0
+    pattern = r"\$(?:(?P<escaped>(?!))|(?P<named>(?!))|\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)\}|(?P<invalid>))"
+
+
+def filled_bounds(text):
+    """Validate every dollar in source order, including those in comments."""
+    template = BoundsTemplate(text)
+    placeholders = False
+    for match in template.pattern.finditer(text):
+        name = match.group("braced")
+        if name is None:
+            raise ValueError("a $ that begins no placeholder")
+        if name not in BOUND_PLACEHOLDERS:
+            raise ValueError(f"unknown placeholder ${{{name}}}")
+        placeholders = True
+    if not placeholders:
+        return text
+    home = os.environ.get("HOME")
+    if not home:
+        raise ValueError("HOME is not set")
+    return template.substitute(HOME=home, ERGANE_OPS_DIR=os.environ.get("ERGANE_OPS_DIR") or home + "/ergane-ops")
 
 
 def run(argv, *, env_script=False, extra_env=None, timeout=60) -> subprocess.CompletedProcess:
@@ -189,7 +216,8 @@ def choices(row):
 
 def append_log(args, now, summary):
     stamp = now.astimezone(CENTRAL).strftime("%Y-%m-%d %-I:%M %p %Z")
-    line = " ".join(f"- {stamp} ({args.by}): act {args.verb} {args.id}: {summary}".split())[:400] + "\n"
+    repo = f" ({REPO})" if REPO != "ergane" else ""
+    line = " ".join(f"- {stamp} ({args.by}): act {args.verb} {args.id}{repo}: {summary}".split())[:400] + "\n"
     data = line.encode("utf-8")
     fd = os.open(args.away_log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     try:
@@ -270,7 +298,13 @@ def defer(args, now, turn_dir):
     if not 1 <= len(args.reason.strip()) <= 400:
         raise Refused("reason must be 1 to 400 characters")
     row = stored(args.store, "escalations", args.id)
-    if row and row["resolution"] is None and {"RETRY", "KILL"}.intersection(choices(row)):
+    if REPO != "ergane":
+        if row is not None:
+            if event_target(args, "escalation_pending", row["workflow_id"]) != REPO:
+                raise Refused(f"escalation_pending event's target is not {REPO}")
+        elif stored(args.store, "questions", args.id) is None:
+            raise Refused(f"{args.id} is neither an escalation nor a question in the store")
+    elif row and row["resolution"] is None and {"RETRY", "KILL"}.intersection(choices(row)):
         raise Refused("the bounds answer this escalation: press it")
     reason = args.reason.strip()
     (Path(turn_dir) / "handled.json").write_text(json.dumps({"id": args.id, "reason": reason}) + "\n")
@@ -335,6 +369,12 @@ def run_row(args, now, runner, turn_dir):
         row = conn.execute("SELECT * FROM queue WHERE queue_id = ?", (args.id,)).fetchone()
         if row is None or row["state"] != "claimed":
             raise Refused("queued row is missing or not claimed")
+        scope = None
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='repo_scope'").fetchone():
+            scope = conn.execute("SELECT repo FROM repo_scope WHERE kind='grant' AND row_id=?",
+                                 (row["grant_id"],)).fetchone()
+        if scope is not None and scope[0] != "ergane":
+            raise Refused(f"queued row {args.id} belongs to {scope[0]}")
         try:
             expires = datetime.fromisoformat(row["expires_at"])
             if expires.tzinfo is None or expires <= now:
@@ -351,6 +391,10 @@ def run_row(args, now, runner, turn_dir):
         bounds = base64.b64decode(encoded).decode("utf-8")
     except (ValueError, UnicodeError) as error:
         raise Refused("unreadable landed bounds") from error
+    try:
+        bounds = filled_bounds(bounds)
+    except ValueError as error:
+        raise Refused(f"landed bounds unavailable: {error}") from error
     in_allowed, allowed = False, False
     for line in bounds.splitlines():
         if line == "allowed_unattended:":
@@ -431,6 +475,16 @@ def main(argv, now=None, runner=run):
     except SystemExit as error:
         return error.code
     try:
+        if REPO != "ergane":
+            with read_db(args.db) as conn:
+                active = None
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operator_repos'").fetchone():
+                    active = conn.execute("SELECT 1 FROM operator_repos WHERE slug=? AND state='active'",
+                                          (REPO,)).fetchone()
+            if not active:
+                raise Refused(f"repository {REPO} is not active")
+            if args.verb in ("press", "answer", "run-row"):
+                raise Refused(f"turns for {REPO} observe and ask")
         if args.verb == "run-row":
             if turn_dir and args.by != "daemon turn " + Path(turn_dir).name:
                 raise Refused("run-row accepts only this turn's claim name")

@@ -490,7 +490,8 @@ def test_a_failed_systemd_launch_records_the_error_and_can_be_retried(rig):
 
 
 def test_candidates_filter_targets_age_pending_and_finished_or_live_claims(rig):
-    old = rig.event(age=3601)
+    # Since 286, the freshness window applies only to kinds without a waiting table.
+    old = rig.event("node_failed", "needs_judgment", "ergane", age=3601)
     unknown_question = rig.event("question_new", "needs_judgment", "unknown")
     unknown_node = rig.event("node_failed", "needs_judgment", "unknown")
     answered_question = rig.event("question_near_expiry")
@@ -518,8 +519,8 @@ def test_candidates_filter_targets_age_pending_and_finished_or_live_claims(rig):
     for event in (old, answered_question, answered_escalation):
         assert len(rig.sql("SELECT * FROM holds WHERE subject=?", (event,))) == 0
     unknown_escalation = rig.event(target="unknown")
-    fresh_boundary = rig.event(age=3600)
-    rig.act(("deadline",))
+    fresh_boundary = rig.event("node_failed", "needs_judgment", "ergane", age=3600)
+    rig.act(("deadline", "judgment"))
     assert len(rig.turns()) == before + 2
     assert {t["claim_id"] for t in rig.turns()} == {unknown_escalation, fresh_boundary}
 

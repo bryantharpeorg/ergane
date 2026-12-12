@@ -18,13 +18,15 @@ OPERATOR = REPO / "operator"
 
 def rendered_settings(tmp_path):
     template = (OPERATOR / "turn-settings.json").read_text()
-    paths = {name: str(tmp_path / name) for name in ("tree", "checkout", "ops")}
+    paths = {name: str(tmp_path / name) for name in ("tree", "checkout", "ops", "repo_checkout")}
+    paths["repo"] = "ergane"
     for name, path in paths.items():
         template = template.replace("{" + name + "}", path)
     return json.loads(template), paths
 
 
 def test_the_template_renders_as_json(tmp_path):
+    # Since 286, the checkout read names the turn's repository checkout.
     settings, paths = rendered_settings(tmp_path)
     assert set(settings) == {"permissions", "enableAllProjectMcpServers", "hooks"}
     assert set(settings["permissions"]) == {"defaultMode", "allow", "deny"}
@@ -37,7 +39,7 @@ def test_the_template_renders_as_json(tmp_path):
         f"Read(/{paths['ops']}/away-log.md)",
         f"Read(/{paths['ops']}/operator/**)",
         f"Read(/{paths['ops']}/turns/**)",
-        f"Read(/{paths['checkout']}/**)",
+        f"Read(/{paths['repo_checkout']}/**)",
     ]
     allowed = settings["permissions"]["allow"]
     assert set(allowed) == set(expected)
@@ -48,6 +50,7 @@ def test_the_template_renders_as_json(tmp_path):
 
 
 def test_every_bash_rule_is_a_fixed_prefix_and_forbidden_tools_are_denied(tmp_path):
+    # Since 286, turns cannot register or close repositories.
     settings, paths = rendered_settings(tmp_path)
     allowed = settings["permissions"]["allow"]
     for rule in allowed:
@@ -61,7 +64,7 @@ def test_every_bash_rule_is_a_fixed_prefix_and_forbidden_tools_are_denied(tmp_pa
     shells = {f"Bash({verb} *)" for verb in
               ("bash", "sh", "uv", "git", "gh", "temporal", "systemctl", "systemd-run")}
     rows = {f"Bash(python3 -I {paths['tree']}/operator/rows.py {verb} *)" for verb in
-            ("grant", "close-grant", "answer", "import-packet", "queue", "claim", "finish", "expire")}
+            ("grant", "close-grant", "answer", "import-packet", "queue", "claim", "finish", "expire", "repo", "close-repo")}
     expected = tools | shells | rows
     denied = settings["permissions"]["deny"]
     assert set(denied) == expected
@@ -72,12 +75,13 @@ def test_every_bash_rule_is_a_fixed_prefix_and_forbidden_tools_are_denied(tmp_pa
 
 
 def test_only_the_brief_session_start_hook_and_three_placeholders_exist(tmp_path):
+    # Since 286, five placeholders render a repository-specific brief hook.
     template = (OPERATOR / "turn-settings.json").read_text()
     raw = json.loads(template)
     strings = [*raw["permissions"]["allow"], *raw["permissions"]["deny"],
                raw["hooks"]["SessionStart"][0]["hooks"][0]["command"]]
     assert {match for value in strings for match in re.findall(r"\{([^{}]*)\}", value)} == {
-        "tree", "checkout", "ops",
+        "tree", "checkout", "ops", "repo", "repo_checkout",
     }
     settings, paths = rendered_settings(tmp_path)
     assert settings["hooks"] == {
@@ -85,7 +89,7 @@ def test_only_the_brief_session_start_hook_and_three_placeholders_exist(tmp_path
             "matcher": "startup",
             "hooks": [{
                 "type": "command",
-                "command": f"python3 -I {paths['tree']}/operator/session-brief.py --checkout {paths['checkout']}",
+                "command": f"python3 -I {paths['tree']}/operator/session-brief.py --repo {paths['repo']} --checkout {paths['checkout']}",
                 "timeout": 45,
             }],
         }],
