@@ -2878,3 +2878,61 @@ becomes a file path and a 2,000-character preview. A decision reached
 `operator.db` only if the session wrote it before it ended. The operator packet
 has been frozen since its import into rows, and the bounds still say to record
 asks in it.
+
+## D-098 · A test never spells out a third-party tool's message (decided)
+
+**Date**: 2026-12-11
+
+**Source**: Bryan, 2026-12-11
+
+**Decision**: The constitution's Principle II is amended (2.22.0). A test or
+check does not assert on, or match against, the human-readable wording of a
+message from a tool Ergane does not own, git first of all. That wording changes
+between releases and locales. A test keys instead on something the tool
+guarantees:
+- its exit status;
+- a documented machine-readable mode, such as `--porcelain`, `-z` or a
+  documented error code;
+- or, where the point is that the tool's message reaches Ergane's evidence, the
+  message itself, asked of the tool at test time under the same argv and
+  environment and asserted to arrive verbatim, as #894 does.
+
+What Ergane writes itself, such as its markers, its refusals and the paths it
+names, stays Ergane's to assert on. This supersedes nothing. It narrows
+Principle II beside D-054, which already keeps a test off ambient host state.
+This entry rewrites no existing test that asserts on a tool's wording.
+
+**Why**: The same assertion failed twice, once on each of two git releases.
+- **084/us1, #282, 2026-08-22.**
+  `test_an_unreadable_snapshot_is_evidence_not_a_clean_worktree` asserted that
+  the gate's output tail carries `/nonexistent-ergane-084`, the missing gitdir
+  that git echoes for a dangling gitfile. Git 2.43, where the story was built,
+  echoed it. The merge-queue runner's git printed
+  `fatal: not a git repository: (null)` instead, and the queue refused the
+  branch on that one assertion. `d25ad8a7` narrowed the assertion to
+  `fatal: not a git repository`, the part both releases printed. That was
+  still git's wording.
+- **Git 2.56.0, 2026-10-28.** Git 2.56.0 reworded the refusal for the same
+  gitfile to
+  `fatal: gitfile does not point to a valid repository: <worktree>/.git`.
+  GitHub's runners were rolling to it: #893's full run had six of eight
+  partitions on 2.56.0, and full-3, which holds this test, was one of them. The
+  test failed there while the gate behaved correctly: `DIRTIED_WORKTREE`,
+  failing closed, with a list returned. #894 (`6192e242`) runs the snapshot's
+  own call, `git -C <worktree> add -A` under `scrubbed_env()`, and asserts that
+  git's stderr arrives verbatim in the tail.
+
+The first fix kept the part of git's message that had not changed yet, and the
+next release changed it. The finding
+`ci/a-test-that-spells-out-gits-own-wording-breaks-on-the-next-git-release`
+recorded the second failure and named this rule as a candidate for the
+constitution. The Operator asked Bryan on 2026-12-09 whether to promote it, and
+he approved it on 2026-12-11.
+
+A check that classifies a tool's output by its prose fails the same way. Before
+078-US1 (#271), `tests/test_gh_argv_contract.py` called a `gh` argv refused only
+when stderr held one of three phrases. `gh` 2.45.0 refused the poller's
+`baseRefOid` field with `Unknown JSON field`, which matched none of them, and
+the check reported acceptance (finding
+`mergequeue/the-gh-argv-contract-test-classifies-a-rejected-json-field-as-acceptance-so-a-dead-poller-ships-green`).
+078-US1 classifies by the exit status instead.
