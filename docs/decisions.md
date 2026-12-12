@@ -3117,9 +3117,26 @@ what it builds:
   limits, inside the one usage ceiling, which stays shared because it is read
   for the one Claude account (D-095).
 
-How spec 289 builds these, its defaults, the names its bounds entries take
-and its order of Operator steps included, is its plan's design, not part of
-this decision. No Operator step is decided here.
+On 2026-12-12 at about 7:07 AM Bryan answered three questions the Operator put
+to him from the review of spec 289's first draft, in his words:
+- "1. Rec"
+- "2. Yes"
+- "3. Yes"
+
+The first accepted the recommendation that spec 289, not 286, decide whose
+epic the operator thinks it is: which repository an epic belongs to, and which
+repository's GitHub repository a turn's bounds are read from, come from values
+the operator records and no factory node can write, never from git
+configuration in a target's `.git`, Ergane's own included. The second is that
+Ergane's existing `escalation_buttons` entry allows both presses its scope
+names, RETRY while the ladder has budget and node-only KILL when it has none,
+so Ergane's bounds need no edit; a repository's bounds may name a narrower
+set. The third filed the exposure that predates 289 as the finding
+`hardening/a-node-can-rewrite-its-targets-origin-and-change-whose-epic-the-operator-thinks-it-is`.
+
+How spec 289 builds these, its defaults, the names its bounds entries take,
+the records it reads and its order of Operator steps included, is its plan's
+design, not part of this decision. No Operator step is decided here.
 
 **Why**: Spec 286 kept the two rules because `operator/act.py`'s press and
 answer rules are coded from Ergane's own bounds, and a bound written as prose
@@ -3128,4 +3145,10 @@ and ask; and because one ordinary turn at a time kept the host's actions
 serialized. With plate-solver about to move off its packet seat onto rows,
 that left its operator unable to do what its own standing approval already
 allows, and let one repository's busy floor hold every other repository's
-turns.
+turns. Once two repositories' turns can act, which repository an epic belongs
+to decides whose floor a turn acts on, so it cannot rest on a value a node of
+either repository can rewrite.
+
+**Number**: spec 288's draft holds D-100 provisionally and has not landed,
+so this entry takes D-101; its number is re-checked against the landed log at
+289's flip (289's plan, trap 1).
