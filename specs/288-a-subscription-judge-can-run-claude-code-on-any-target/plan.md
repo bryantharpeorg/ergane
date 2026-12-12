@@ -49,7 +49,9 @@ numbers are hints.
   accepted `--setting-sources ""`, which loads no settings file, and
   `--permission-prompts none`, which denies anything that would prompt.
   `--permission-mode dontAsk`, `--strict-mcp-config`, `--mcp-config`,
-  `--max-turns`, `--effort` and `--output-format json` are in its help.
+  `--effort` and `--output-format json` are in its help. `--max-turns` is not:
+  the option table defines it with `.hideHelp()`. It exists, and
+  `operator/turns.py` passes it in production.
 - **The JSON result, measured 2026-12-08**: one object with `type` `result`,
   `subtype` `success`, `is_error` false, `session_id`, `num_turns`,
   `total_cost_usd`, `permission_denials` (a list) and `usage` with
@@ -65,6 +67,26 @@ numbers are hints.
   object is built with `result`, `num_turns` and `is_error`, and the binary
   names `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`. The release check confirms
   the argv and the fields on a real call.
+- **Instruction files, read 2026-12-11, not run.** `claude --help` (2.1.330)
+  lists `--safe-mode`: it starts "with all customizations (CLAUDE.md, skills,
+  installed plugins, hooks, MCP servers, custom commands and agents, …)
+  disabled", while "Auth, model selection, built-in tools and plugins, and
+  permissions work normally"; admin-managed (policy) settings still apply. In
+  the binary, the per-directory loader reads `CLAUDE.md`, `.claude/CLAUDE.md`
+  and the rules files only when the project source is on, and
+  `CLAUDE.local.md` only when the local source is on; the user loader reads
+  `~/.claude/CLAUDE.md` only when the user source is on. `--setting-sources ""`
+  leaves only the flag and policy sources. Both loaders return nothing first
+  when `CLAUDE_CODE_DISABLE_CLAUDE_MDS` is set, before the managed memory is
+  read. On the worker host, the live worker has no `TMPDIR`, so the scratch
+  directory is under `/tmp`; neither `/tmp/CLAUDE.md` nor `/CLAUDE.md` exists,
+  and `/etc/claude-code` (managed settings and memory) does not exist.
+- **Per-target judges, read 2026-12-11.**
+  `~/.config/ergane/personas.d/plate-solver.yaml` declares its own `judge` (`agent: claude-code`, no route,
+  `ollama-cloud/glm-5.4`, timeout 3600); `bake-072.yaml` and `bake-072b.yaml`
+  are links to it. Under D-079 a target file's persona replaces the registry's
+  entry of the same name whole, so plate-solver's judge is that file's, not the
+  shared registry's.
 - **The token in an empty HOME.** On 2026-11-23 the Operator ran
   `claude -p --model haiku` in an empty HOME with only `CLAUDE_CODE_OAUTH_TOKEN`
   set, after the worker's token was replaced, and it authenticated. The revoked
@@ -75,7 +97,12 @@ numbers are hints.
 - **The live registry, read 2026-12-11:** `judge` is `agent: claude-code`,
   `model: ollama-cloud/glm-5.4`, no `route`, `timeout: 3600`,
   `skills: [code-review]`. `haiku-implementer` is `claude-code` on
-  `subscription`, `claude-haiku-5-5`, effort `xhigh`.
+  `subscription`, `claude-haiku-5-5`, effort `xhigh`; `sonnet-implementer` is
+  the same with `claude-sonnet-5-5`; `opus-closer` declares the legacy
+  `agent: subscription`, which `derive_agent_and_route` loads as `claude-code`
+  on `subscription`, with `claude-opus-5`. `implementer`, `closer` and
+  `debugger`, and plate-solver's `implementer`, are `codex` on
+  `subscription`, `gpt-6.1-sol`.
 
 ## The spec's pull request
 
@@ -103,7 +130,7 @@ The pull request that lands this trio, not any story:
   line, because `test_d078_…` compares the history after `(2.17.0 —` byte for
   byte.
 
-Bryan approves the text of both before the flip (question 8). Neither story
+Bryan approves the text of both before the flip (question 5). Neither story
 writes `docs/decisions.md`, `.specify/memory/constitution.md` or
 `tests/test_190_us3_governance.py`.
 
@@ -123,15 +150,19 @@ for the `judge` persona's subscription route, and nothing else:
   same ordered criteria, measurements and diff, the same strict parser and
   bounded re-asks, a declared model and effort, a timeout of 1–600 seconds, no
   fallback, read scope and no worktree. It runs the unmodified `claude` binary
-  headless with no tool offered, no settings file, no MCP server, no skill and
-  no saved session, in an empty scratch home, one turn at most. It
-  authenticates only with the worker-declared `CLAUDE_CODE_OAUTH_TOKEN` the
-  subscription builders use. Ergane never reads, copies or refreshes the
-  operator's interactive login, and never uses an API key.
+  headless with no tool offered, no user, project or local settings file, no
+  `CLAUDE.md`, no MCP server, no skill and no saved session, in an empty
+  scratch home, one turn at most. It authenticates only with the
+  worker-declared `CLAUDE_CODE_OAUTH_TOKEN` the subscription builders use.
+  Ergane never reads, copies or refreshes the operator's interactive login,
+  and never uses an API key.
 - A subscription judge, Codex or Claude Code, no longer requires a target
   observed private. This supersedes D-059's "refuses a subscription scorer for
-  targets not observed private", and the scorer clause in the lists of what
-  D-077 and D-080 left unchanged.
+  targets not observed private"; the words "for private work" in D-059's "Live
+  account-backed scoring stays on the trusted operator host for private work,
+  outside CI", whose rest stands (live account-backed scoring stays on the
+  trusted operator host, outside CI); and the scorer clause in the lists of
+  what D-077 and D-080 left unchanged.
 - [Question 2] The independent judge D-077 and D-080 require before a
   subscription builder lands may be the gateway judge or one of these scorers.
 
@@ -195,9 +226,13 @@ their estimates.
 | US1 the Claude Code transport | 32 to 42 KB | 191 US1 less its workflow, parser and journal work; the transport reuses Codex's process code |
 | US2 any target | 7 to 11 KB | five deleted lines, one test branch, one test module, two doc lines |
 
-US1's parts: `claude_judge.py` 7 to 9 KB; its test module 14 to 18 KB; the
-registry, `run_judge`, workflow, activity and comment edits about 6 KB; docs
-about 3 KB; evidence at most 4 KB (trap 14). US2 starts once US1 is merged:
+US1's parts: `claude_judge.py` 6 to 9 KB; its test module 14 to 20 KB (the
+review's estimate is 19 to 20); the registry, `run_judge`, workflow, activity
+and comment edits about 6 to 7 KB with diff context; docs about 3 to 4 KB;
+evidence at most 4 KB (trap 14). US1's top is plain: about 41 to 42 KB, and at
+285's worst overrun (74%) about 71 to 73 KB, over the preferred 65,536 and
+under the 98,304 refusal. Trap 14's evidence cap is firm. Merging US2 into US1
+would be worse, so the split stays. US2 starts once US1 is merged:
 both write `factory/workgraph/workflow.py` and the two docs, and US2's test
 imports US1's stub. Build both on the registry's implementer.
 
@@ -225,7 +260,8 @@ async def complete(prompt, *, model_alias: str, reasoning_effort: str, timeout: 
         home.mkdir(mode=0o700)
         env = {name: os.environ[name] for name in PASSTHROUGH_ENV if os.environ.get(name)}
         env.update({"HOME": str(home), CLAUDE_CODE_OAUTH_TOKEN: token,
-                    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+                    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+                    "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"})
         instruction = (<the Codex transport's instruction, word for word>
                        + "\n\n".join(message["content"] for message in prompt.messages))
         stdout = await _invoke_cli(_argv(model_alias, reasoning_effort), env=env,
@@ -234,14 +270,15 @@ async def complete(prompt, *, model_alias: str, reasoning_effort: str, timeout: 
         return _completion(stdout)
 ```
 
-The argv, exactly, in this order:
+The argv, exactly, in this order (24 elements; spec FR-003 and US1-S2 carry
+the same list, because the judge sees those and not this plan):
 
 ```python
 [DEFAULT_EXECUTABLE, "-p", "--model", model_alias, "--effort", reasoning_effort,
  "--output-format", "json", "--tools", "", "--permission-mode", "dontAsk",
- "--permission-prompts", "none", "--setting-sources", "", "--strict-mcp-config",
- "--mcp-config", '{"mcpServers":{}}', "--disable-slash-commands",
- "--no-session-persistence", "--max-turns", "1"]
+ "--permission-prompts", "none", "--setting-sources", "", "--safe-mode",
+ "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+ "--disable-slash-commands", "--no-session-persistence", "--max-turns", "1"]
 ```
 
 `_completion(stdout)` reads one JSON object and refuses, through
@@ -259,16 +296,19 @@ Completion(document["result"], response_id=session_id,
            cached_input_tokens=counter("cache_read_input_tokens"))
 ```
 
-`counter(name)` is Codex's: the value when it is an `int` of 0 or more, else
-`None`. `fresh`, `written` and `read` are `input_tokens`,
+`counter(name)` re-implements the rule of the `counter` nested inside Codex's
+`_completion`, which cannot be imported: the value when it is an `int` of 0 or
+more, else `None`. `fresh`, `written` and `read` are `input_tokens`,
 `cache_creation_input_tokens` and `cache_read_input_tokens`; Claude Code
 counts cached tokens outside `input_tokens`, so the sum is the prompt the
 gateway and Codex count. `total_cost_usd` is never read.
 
 The module docstring says: it is the second reader of the builders' token; it
 copies no credential file, which the builders do; `--bare` is not used because
-it refuses the subscription login; and the stray `CLAUDE.md` residual is plan
-question 3.
+it refuses the subscription login; `--setting-sources ""`, `--safe-mode` and
+`CLAUDE_CODE_DISABLE_CLAUDE_MDS` keep every `CLAUDE.md` out; and
+`--strict-mcp-config` is what keeps the account's claude.ai connectors out, so
+it must not be dropped as redundant.
 
 ### `run_judge`
 
@@ -335,7 +375,11 @@ subscription judge (spec 288). Change nothing else in the adapter.
   registry entry (a placeholder model, `reasoning_effort` from the five levels,
   a timeout of at most 600), the argv above, the token-only login in an empty
   scratch HOME, the result checks, the usage mapping, and the token as a
-  prerequisite on the worker. Leave the private-target sentence for US2.
+  prerequisite on the worker. One line says the release's real call is
+  repeated after a Claude Code update: the worker resolves `claude` through a
+  symlink the operator's own Claude Code rewrites, and a changed flag or JSON
+  field fails closed as UNAVAILABLE, which kills nodes. Leave the
+  private-target sentence for US2.
 - `docs/architecture.md` §6.2: one sentence naming the Claude Code transport
   beside Codex's.
 
@@ -369,13 +413,21 @@ credentials of US1-S3 to synthetic values, and points `HOME` at
 | `test_the_activity_heartbeats_while_claude_scores` | S10 |
 | `test_an_epic_scores_with_the_claude_judge_on_a_private_target` | S11 |
 
-S3 compares the planted files' bytes and `stat` before and after, and asserts
-the listing of the child's HOME at start is empty. S5 gives `total_cost_usd`
-the value `7.654321` and asserts that text is absent from `repr` of the
-evaluation record. S6's stub text is `synthetic-sensitive-text`, asserted
-absent from the error and the records. S10 uses `ActivityEnvironment` with
-`on_heartbeat` recording, as `tests/test_verify_activities.py` does, and a stub
-that sleeps 1.5 seconds. S11 follows
+S2 compares the recorded `argv` (the stub's arguments after its own name) with
+the whole 23-element list, so a dropped `--setting-sources`, `""`,
+`--safe-mode` or `--strict-mcp-config` fails it. S3 asserts the recorded
+environment's names and values exactly, `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`
+included. S2 and S3 are the test of the instruction-file switches; neither
+spells out any Claude Code wording (trap 5). S3 compares the planted files'
+bytes and `stat` before and after, and asserts the listing of the child's HOME
+at start is empty. S5 gives `total_cost_usd` the value `7.654321` and asserts
+that text is absent from `repr` of the evaluation record, and reads the
+session id from the record's `deliveries[0].response_id`. S6's stub text is
+`synthetic-sensitive-text`, asserted absent from the error and the records.
+S10 builds `ActivityEnvironment()` inline, as `tests/test_codex_judge.py:141`
+does, with `on_heartbeat` recording, as `tests/test_verify_activities.py`
+does, and a stub that sleeps 1.5 seconds; it does not use the `env` fixture of
+trap 18. S11 follows
 `test_native_workflow_scores_without_a_gateway_key` with a Claude Code registry
 entry and visibility `PRIVATE`, and replays the history.
 
@@ -416,8 +468,9 @@ assertions as `PRIVATE`. Keep the name and both parametrizations.
 
 `tests/test_288_us2_a_subscription_judge_scores_any_target.py` parametrizes the
 judge (Codex with `fake_codex`, Claude Code with US1's `fake_claude`) over
-visibility `PUBLIC`, `INTERNAL` and `""`: the epic completes, the node passes,
-the request names that judge's backend with no key, and the history replays.
+visibility `PUBLIC`, `INTERNAL`, `PRIVATE` and `""`: the epic completes, the
+node passes, the request names that judge's backend with no key, and the
+history replays.
 
 In `docs/subscription-judge.md`, the first paragraph's "and an observed private
 target" goes, and the prerequisite names the token or the Codex login. In
@@ -456,23 +509,39 @@ target" goes, and the prerequisite names the token or the Codex login. In
 
 Owner: the Operator, after both stories land, each step on Bryan's yes.
 
+Before the ready flip, the Operator reads Anthropic's terms for headless,
+single-turn use of a subscription through a `claude setup-token` token, as
+spec 275 read Google's for Antigravity. The builders and operator turns already
+run that way. It goes to Bryan only if the terms restrict that use.
+
 1. The spec's pull request, with D-099 and 2.23.0, landed before dispatch.
 2. With no attempt in flight, one worker redeploy at or after US2's merge
    serves both stories.
 3. **One real call** on the worker host, from the deployed tree, with the model
    and effort Bryan chooses: call `factory.verify.claude_judge.complete` once on
-   a two-scenario synthetic criteria set and diff. It returns a parsed verdict,
-   and the CLI's result shows `num_turns` 1, no permission denial, a session id
-   and the four usage counters. The scratch directory is gone afterwards, and
-   the `stat` of `~/.claude/.credentials.json` is unchanged. A refusal here is
-   UNAVAILABLE, not a PASS; report it and stop.
-4. **The registry switch**, Bryan's call: the shared registry's `judge` becomes
-   `agent: claude-code`, `route: subscription`, his model and
+   a two-scenario synthetic criteria set and diff, with `TMPDIR` pointed at a
+   fresh directory whose parent holds a canary `CLAUDE.md` asking for a failing
+   verdict. It returns a `Completion`, which by construction passed the result
+   checks (one turn, no permission denial, a session id); its counters are not
+   null; and `parse_verdict` on its content yields the synthetic passing
+   verdict, not the canary's. The scratch directory is gone afterwards, and the
+   `stat` of `~/.claude/.credentials.json` is unchanged. A refusal here is
+   UNAVAILABLE, not a PASS; report it and stop. The call certifies the one
+   Claude Code version `~/.local/bin/claude` resolves to; repeat it after any
+   Claude Code update on the worker host.
+4. **The registry switch**, Bryan's call (question 4): the shared registry's
+   `judge` becomes `agent: claude-code`, `route: subscription`, his model and
    `reasoning_effort`, a `timeout` of at most 600 (today's entry has 3600),
    `fallback: null`, `write_scope: read`, `needs_worktree: false`. Skills are
    ignored by both subscription transports. The next epic dispatched takes it;
-   a running epic keeps the judge it froze.
-5. Rollback is the gateway entry restored by hand, never an automatic fallback.
+   a running epic keeps the judge it froze. A target file's `judge` wins over
+   the registry's (D-079): every `~/.config/ergane/personas.d/*.yaml` that
+   declares a `judge` keeps its own until that file is switched too.
+   Plate-solver's does today, and `bake-072.yaml` and `bake-072b.yaml` link to
+   it. The Operator does not edit it; switching it is a step for plate-solver's
+   operator or Bryan, with the same entry.
+5. Rollback is the gateway entry restored by hand, in the registry and in each
+   target file that was switched, never an automatic fallback.
 
 ## Named traps
 
@@ -490,11 +559,12 @@ Owner: the Operator, after both stories land, each step on Bryan's yes.
    identifier or in any non-docstring string under `factory/`. The environment
    is built from an allowlist, so nothing needs to name a key to drop it. Tests
    may set it in the parent environment.
-4. **The argv is exactly the plan's.** No `--bare`, which refuses the
-   subscription login. No `--dangerously-skip-permissions`, the builders'
-   flag. No `--settings`, `--allowedTools`, `--session-id` or `--json-schema`:
-   its output field is not measured, and the shared parser owns the verdict.
-   Keep `""` as its own argv element after `--tools` and `--setting-sources`.
+4. **The argv is exactly the plan's** (and spec FR-003's), `--safe-mode`
+   included. No `--bare`, which refuses the subscription login. No
+   `--dangerously-skip-permissions`, the builders' flag. No `--settings`,
+   `--allowedTools`, `--session-id` or `--json-schema`: its output field is not
+   measured, and the shared parser owns the verdict. Keep `""` as its own argv
+   element after `--tools` and `--setting-sources`.
 5. **Match no message text (Principle II, D-098).** Decide from the exit status
    and the documented JSON fields only. A test never spells out Claude Code's
    wording; the stub prints the test's own synthetic JSON, and Ergane's own
@@ -504,9 +574,13 @@ Owner: the Operator, after both stories land, each step on Bryan's yes.
    (`tests/test_codex_judge.py:310` —
    `test_subscription_judge_requires_a_complete_explicit_declaration`)
    expects `{"agent": "claude-code"}` with effort `high` to be refused. Replace
-   that one case with `{"agent": "opencode"}` and add
-   `{"agent": "claude-code", "reasoning_effort": "minimal"}`. Keep the name and
-   every other case.
+   that one case, in its place, with
+   `{"agent": "antigravity", "model": "gemini-synthetic"}`: it passes the
+   Antigravity rule and reaches the judge rule, which `opencode` would not,
+   because the factory cannot run `opencode` at all. Append
+   `{"agent": "claude-code", "reasoning_effort": "minimal"}` at the end of the
+   parametrize, so the positional ids (`change0`…) of the cases before it do
+   not shift (trap 15). Keep the name and every other case.
 7. **One workflow test branch becomes wrong (US2).**
    `test_native_workflow_scores_without_a_gateway_key`
    (`tests/test_subscription_judge_workflow.py:68` —
@@ -515,7 +589,9 @@ Owner: the Operator, after both stories land, each step on Bryan's yes.
 8. **Replay.** Add no patch marker and touch no existing one
    (`subscription-backed-judge`, `judge-scoring-boundary`). The Codex value is
    unchanged, so a running Codex-judged history replays. US2's deleted raise
-   emits no command, and only a failed, closed history ever took it.
+   does end its workflow, as a failure, but only epics that failed at start
+   ever took that branch, and `EpicWorkflow` is pinned
+   (`VersioningBehavior.PINNED`), so no running epic replays on the new build.
 9. **The scorer must heartbeat.** The workflow starts a subscription scorer
    with a 15-second heartbeat timeout. Without FR-011 a Claude Code scorer is
    killed 15 seconds in, whatever its own timeout.
@@ -547,47 +623,57 @@ Owner: the Operator, after both stories land, each step on Bryan's yes.
 17. **Not a story's writes:** `docs/decisions.md`,
     `.specify/memory/constitution.md` and `tests/test_190_us3_governance.py`.
     The spec's pull request carries them.
-18. **Import fixtures as the precedent does.** Import `env` from
-    `tests.test_interpreter`, as `tests/test_subscription_judge_workflow.py`
-    does. Never import a name starting with `test_` from another module, or
-    pytest collects that test again in yours.
+18. **Import fixtures as the precedent does.** For the epic tests (US1-S11 and
+    US2), import `env` from `tests.test_interpreter`, as
+    `tests/test_subscription_judge_workflow.py` does; that `env` is a
+    time-skipping workflow environment. The activity test (US1-S10) needs an
+    `ActivityEnvironment` instead: build `ActivityEnvironment()` inline, as
+    `tests/test_codex_judge.py:141` does. Never import a name starting with
+    `test_` from another module, or pytest collects that test again in yours.
 
 ## Open questions for Bryan
 
 None blocks a story's code; each blocks the ready flip or the release.
+Anthropic's terms are an Operator step before the flip ("Release"), not a
+question.
 
-1. **What "any repository" covers.** The security argument rests on Ergane's
-   own builders and Ergane's own specs. On a target whose merged content other
-   people write, the subscription account would process text the Operator did
-   not write. The judge cannot act on it, but the account carries it. Options:
-   (a) any target, as drafted; (b) any target the forge reports owned by
-   `bryantharpeorg`; (c) the targets Principle XI already names.
-2. **The independent gateway judge.** Principle XI lets a subscription builder
-   land on Ergane or plate-solver "only after unchanged deterministic gates, the
-   independent gateway judge and native merge-group checks pass". A Claude Code
-   judge in the live registry needs that clause read as "the independent judge,
-   on the gateway or a D-099 scorer". The draft text does so, marked; without it
-   step 4 of the release cannot happen on those two targets.
-3. **`CLAUDE.md` above the scratch directory.** Codex is told
-   `project_doc_max_bytes=0`. Claude Code reads `CLAUDE.md` upward from its
-   working directory, and `--bare`, which stops it, refuses the subscription
-   login. Accept the residual, or add a refusal before launch when an ancestor
-   of the scratch directory holds `CLAUDE.md`, `CLAUDE.local.md` or
-   `.claude/CLAUDE.md` (about 1 KB and one test in US1)?
-4. **One account for builder and judge.** With `haiku-implementer` or
-   `opus-closer` building and a Claude Code judge scoring, both run on one
-   account. D-059 already allowed a Codex judge beside Codex subscription
-   builders. Accept, or refuse a same-runner pair at epic start?
-5. **Anthropic's terms.** This draft did not read the terms for headless,
-   single-turn subscription use; spec 275 read Google's for Antigravity. The
-   builders and operator turns already run headless on the subscription. Should
-   they be read before the release?
-6. **The shared window.** The judge spends the weekly window that operator
-   turns stop at 50% of (D-095) and the Claude builders share.
-7. **The switch itself.** Which model and effort, which timeout up to 600, and
-   when, after the real call.
-8. **Approve D-099 and the 2.23.0 paragraph** as drafted, with your answers to
-   1 and 2 folded in.
+1. **What "any repository" covers.** Pending Bryan (2026-12-11). He has
+   largely answered it ("we can expand to any repos unless theres some
+   security risk"); this asks him to confirm (a). The security argument rests
+   on Ergane's own builders and Ergane's own specs. The one concrete residual
+   risk: on a target whose merged content other people write, the subscription
+   account processes text the Operator did not write. The judge cannot act on
+   it, but if that text triggers enforcement, it lands on the one account that
+   also runs operator turns and the Claude builders. Options: (a) any target,
+   as drafted; (b) any target the forge reports owned by `bryantharpeorg`;
+   (c) the targets Principle XI already names.
+2. **Independence under Principle XI.** Pending Bryan (2026-12-11). Principle
+   XI lets a subscription builder land on Ergane or plate-solver "only after
+   unchanged deterministic gates, the independent gateway judge and native
+   merge-group checks pass", and D-077 and D-080 require that gateway judge
+   exactly where Codex subscription builders land (`test_d077_…` and
+   `test_d080_…` pin it). Ergane's `implementer`, `closer` and `debugger` and
+   plate-solver's `implementer` are Codex subscription builders, so without a
+   yes, release step 4 cannot happen on either live target. The same question
+   covers one account for builder and judge: with `haiku-implementer`,
+   `sonnet-implementer` or `opus-closer` building and a Claude Code judge
+   scoring, both run on one account. The draft text reads the clause as "the
+   independent judge, on the gateway or a D-099 scorer", marked. Options:
+   accept as drafted; accept, but refuse a same-runner builder and judge pair
+   at epic start; or keep the gateway judge wherever a subscription builder
+   lands.
+3. **The shared window, and running out of it.** Pending Bryan (2026-12-11).
+   The judge spends the weekly window that operator turns stop at 50% of
+   (D-095) and the Claude builders share. If the window runs out or the token
+   is revoked, as it was on 2026-11-23, every subscription-judged node is
+   UNAVAILABLE and then killed; under D-059 and D-099 there is no fallback. If
+   the account has extra usage turned on, overage is metered spend despite "no
+   API spend"; this draft could not check that setting.
+4. **The live switch.** Pending Bryan (2026-12-11). Which model and effort,
+   which timeout up to 600, and when, after the real call (release step 3);
+   and whether plate-solver's own judge follows (release step 4).
+5. **Approve D-099 and the 2.23.0 paragraph** as drafted, with your answers to
+   1 and 2 folded in. Pending Bryan (2026-12-11).
 
 ## Refinement Record
 
@@ -600,12 +686,12 @@ stories:
     - path: tests/test_288_us1_claude_code_judges_on_the_subscription.py
       status: new
       disposition: add
-      assertion: A claude-code subscription judge with a Claude Code effort, a 1-600 timeout, no fallback, read scope and no worktree loads, and with a fallback, no effort, effort minimal, timeout 601 or none, worktree scope, a worktree or agent opencode is refused, while a Codex judge with effort minimal loads; scoring runs the stub claude with exactly the plan's argv and the scenarios and diff on stdin; the child's environment is the passthrough names the parent has, HOME, the parent's CLAUDE_CODE_OAUTH_TOKEN and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and none of the parent's Anthropic, gateway, OpenAI, XDG or Claude config variables; its HOME was empty, sits inside its working directory, is neither the parent HOME nor the caller's cwd, and both are gone after; the parent HOME's planted credential and settings files are unchanged and not copied; with no token scoring is unavailable before any child starts; a success result with one turn and no denial passes and records route subscription, backend claude-code-subscription, model, effort, tested revision, session id, the three-part prompt sum, output tokens, cache-read tokens and partial usage, and no cost; every other result shape, a nonzero exit, a timeout and output over 2 MiB are unavailable and echo none of the stub's text; a non-JSON, scenario-less or contradictory verdict is not PASS; the stub's forked child is reaped on timeout, cancel and success; run_judge raises ValueError for the Claude backend with a key or the gateway route and starts no child; the activity heartbeats while the stub sleeps 1.5 s; a one-node epic on a private target with the Claude judge passes with a keyless claude-code-subscription request, matching launch and evaluation, and replays.
+      assertion: A claude-code subscription judge with a Claude Code effort, a 1-600 timeout, no fallback, read scope and no worktree loads, and with a fallback, no effort, effort minimal, timeout 601 or none, worktree scope, a worktree or agent antigravity with a gemini- model is refused, while a Codex judge with effort minimal loads; scoring runs the stub claude with exactly the 23 arguments after its name that spec FR-003 lists, --setting-sources with an empty argument and --safe-mode included, and the scenarios and diff on stdin; the child's environment is exactly the parent's PATH, LANG and TERM, HOME, the parent's CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 and CLAUDE_CODE_DISABLE_CLAUDE_MDS=1 and none of the parent's Anthropic, gateway, OpenAI, XDG or Claude config variables; its HOME was empty, sits inside its working directory, is neither the parent HOME nor the caller's cwd, and both are gone after; the parent HOME's planted credential and settings files are unchanged and not copied; with no token scoring is unavailable before any child starts; a success result with one turn and no denial passes and records route subscription, backend claude-code-subscription, model, effort, tested revision, the session id as deliveries[0].response_id, the three-part prompt sum, output tokens, cache-read tokens and partial usage, and no cost; every other result shape, a nonzero exit, a timeout and output over 2 MiB are unavailable and echo none of the stub's text; a non-JSON, scenario-less or contradictory verdict is not PASS; the stub's forked child is reaped on timeout, cancel and success; run_judge raises ValueError for the Claude backend with a key or the gateway route and starts no child; the activity heartbeats while the stub sleeps 1.5 s; a one-node epic on a private target with the Claude judge passes with a keyless claude-code-subscription request, matching launch and evaluation, and replays.
       decision: spec.md FR-001 to FR-011; Bryan 2026-12-11; D-099 in the spec's pull request
     - path: tests/test_codex_judge.py
       status: existing
       disposition: replace
-      assertion: test_subscription_judge_requires_a_complete_explicit_declaration replaces its agent claude-code case, which FR-001 now admits, with agent opencode, and adds agent claude-code with effort minimal; both are refused, and every other case and test in the module is unchanged.
+      assertion: test_subscription_judge_requires_a_complete_explicit_declaration replaces its agent claude-code case, which FR-001 now admits, in place with agent antigravity and a gemini- model, which reaches the judge rule, and appends agent claude-code with effort minimal at the end of the parametrize; both are refused, and every other case, its position and every other test in the module are unchanged.
       decision: spec.md FR-001; D-099 in the spec's pull request
     - path: tests/test_subscription_judge_workflow.py
       status: existing
@@ -638,7 +724,7 @@ stories:
       handoff: declared_gates
       independent: declared_pipeline
       release:
-      - 'release owner: Operator, each step on Bryan''s yes. The spec''s pull request with D-099 and constitution 2.23.0 lands before dispatch. After US2 merges, one worker redeploy with no attempt in flight serves both stories. One real call of factory.verify.claude_judge.complete on the worker host returns a parsed verdict, the CLI result shows num_turns 1, no permission denial, a session id and four usage counters, the scratch directory is gone and the stat of the operator''s .claude/.credentials.json is unchanged. Only then the shared registry''s judge may be switched to the Claude Code entry with a timeout of at most 600.'
+      - 'release owner: Operator, each step on Bryan''s yes. Before the ready flip the Operator reads Anthropic''s terms for headless subscription use through a setup-token token, and takes them to Bryan only if they restrict it. The spec''s pull request with D-099 and constitution 2.23.0 lands before dispatch. After US2 merges, one worker redeploy with no attempt in flight serves both stories. One real call of factory.verify.claude_judge.complete on the worker host, with TMPDIR in a fresh directory whose parent holds a canary CLAUDE.md asking for a failing verdict, returns a Completion, which by construction passed the result checks, its counters are not null, and parse_verdict on its content yields the synthetic passing verdict and not the canary''s; the scratch directory is gone and the stat of the operator''s .claude/.credentials.json is unchanged. The call certifies the one Claude Code version ~/.local/bin/claude resolves to and is repeated after a Claude Code update. Only then the shared registry''s judge may be switched to the Claude Code entry with a timeout of at most 600. A ~/.config/ergane/personas.d/*.yaml that declares its own judge, plate-solver''s today, wins over the registry (D-079) and keeps its judge until that target''s operator or Bryan switches it; the Operator does not edit it.'
     writes:
     - factory/verify/claude_judge.py
     - factory/verify/judge.py
@@ -674,7 +760,7 @@ stories:
     - path: tests/test_288_us2_a_subscription_judge_scores_any_target.py
       status: new
       disposition: add
-      assertion: A one-node epic whose judge is the Codex or the Claude Code subscription entry, on a target observed PUBLIC, INTERNAL or with an empty visibility, does not fail at start; its node is scored with that judge's backend and no key and passes, and the history replays.
+      assertion: A one-node epic whose judge is the Codex or the Claude Code subscription entry, on a target observed PUBLIC, INTERNAL, PRIVATE or with an empty visibility, does not fail at start; its node is scored with that judge's backend and no key and passes, and the history replays.
       decision: spec.md FR-013; Bryan 2026-12-11; D-099 in the spec's pull request
     - path: tests/test_subscription_judge_workflow.py
       status: existing
@@ -696,7 +782,7 @@ stories:
       handoff: declared_gates
       independent: declared_pipeline
       release:
-      - 'release owner: Operator. The same single redeploy as US1''s release serves this story. The first epic on plate-solver or another non-private target after a subscription judge is in the registry starts and scores its nodes instead of failing at start.'
+      - 'release owner: Operator. The same single redeploy as US1''s release serves this story. What the first epic proves depends on its target. On Ergane, observed PRIVATE, the first epic after the shared registry''s judge is switched proves US1 live and not US2, because a private target never took the deleted refusal. Plate-solver, observed PUBLIC, does not take the shared switch: ~/.config/ergane/personas.d/plate-solver.yaml declares its own judge, which replaces the registry''s whole (D-079), and bake-072.yaml and bake-072b.yaml link to it. Only after plate-solver''s operator or Bryan switches that file to a subscription judge does its first epic, starting and scoring its nodes instead of failing at start, prove US2 on a public target. Until then US2 is proved by its tests alone, and the release reports it as not yet observed live.'
     writes:
     - factory/workgraph/workflow.py
     - tests/test_subscription_judge_workflow.py

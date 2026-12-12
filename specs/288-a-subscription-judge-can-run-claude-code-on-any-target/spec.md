@@ -31,9 +31,9 @@ records a new decision, D-099 (a placeholder: it takes the next free number at
 the ready flip), and amends Principle XI to 2.23.0. Both need Bryan's approval
 of their text (plan, "The spec's pull request").
 
-Out of scope: the persona registry (switching the live judge to the new backend
-after landing is an Operator release step that needs Bryan's yes), every builder
-route and adapter, and the gateway judge's behaviour.
+Out of scope: the live persona registry files (switching the live judge to the
+new backend after landing is a release step that needs Bryan's yes), the
+behaviour of every builder route and adapter, and the gateway judge's behaviour.
 
 ## What happens today
 
@@ -108,13 +108,33 @@ At least as closed on every line above, and stricter where Claude Code allows:
   subscription builders use. Ergane never reads, copies or refreshes the
   operator's interactive login: no `.credentials.json` is read or copied. No
   Anthropic API key, gateway token or proxy URL reaches the child, and
-  `--setting-sources ""` loads no settings file, so no key helper either. A
-  worker without the token gets UNAVAILABLE, and nothing else is tried.
+  `--setting-sources ""` loads no user, project or local settings file, so no
+  key helper from them either. Managed (policy) settings under
+  `/etc/claude-code` would still load; writing there takes root on the worker
+  host, and the directory is absent there. A worker without the token gets
+  UNAVAILABLE, and nothing else is tried.
 - **HOME and configuration.** HOME is a fresh, empty directory inside the
   scratch directory. Nothing of the account is on disk there; the token is the
-  only thing of the account the child gets. No settings file, no MCP server, no
-  skill or command, no saved session.
-- **Tools.** `--tools ""` offers the model no tool. `dontAsk` with
+  only thing of the account the child gets. No user, project or local settings
+  file, no instruction file, no MCP server, no skill or command, no saved
+  session.
+- **Instruction files.** Codex is told `project_doc_max_bytes=0`. Claude Code
+  is kept from every `CLAUDE.md` three ways. `--setting-sources ""` turns off
+  the user, project and local sources, and in 2.1.330 the binary loads
+  `CLAUDE.md`, `.claude/CLAUDE.md`, the rules files, `CLAUDE.local.md` and
+  `~/.claude/CLAUDE.md` only from those sources. `--safe-mode` disables
+  CLAUDE.md and every other customization, and its help says auth works
+  normally under it; that help text is the promise, where the binary's
+  internals are not. `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` makes both
+  instruction-file loaders return nothing, managed memory included. The one
+  source none of them is promised to close is managed settings under
+  `/etc/claude-code`, above. The release's real call proves the property on
+  the real CLI with a canary `CLAUDE.md` above the scratch directory (plan,
+  "Release").
+- **Tools.** `--tools ""` offers the model no built-in tool.
+  `--strict-mcp-config` with an empty `--mcp-config` is what keeps out the
+  account's claude.ai connectors and every other MCP server; `dontAsk` would
+  deny them too, but the flag is not redundant and stays. `dontAsk` with
   `--permission-prompts none` denies anything that would prompt. `--max-turns
   1` stops a second turn. A result is refused unless it reports success, one
   turn and no permission denial. There is no model catalog to read, so nothing
@@ -123,19 +143,13 @@ At least as closed on every line above, and stricter where Claude Code allows:
 - **Files and process.** The same `_invoke_cli`: own process group, 2 MiB,
   declared timeout, group killed on every exit, stderr never recorded. The
   scratch directory and HOME are deleted when scoring returns.
-- **Network.** The model call only. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`,
+- **Network.** Anthropic's endpoints only: the model call and the account
+  endpoints Claude Code reaches itself. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`,
   Claude Code's documented switch, turns off the CLI's auto-update, telemetry
   and error reporting. Codex's judge sets nothing like it.
 - **Evidence.** Only Claude Code's documented JSON result fields are read
   (`--output-format json`). No message text is matched (Principle II, D-098).
   Usage counters are recorded and the cost is not.
-
-One line is not provably as closed. Codex is told `project_doc_max_bytes=0`.
-Claude Code reads `CLAUDE.md` files upward from its working directory, and the
-one switch whose help says it stops that, `--bare`, also refuses the
-subscription login. HOME is the scratch directory, so only the ancestors of the
-system temp directory remain. A file there needs write access to the worker
-host, which already holds the token. It is plan question 3, not a story.
 
 ### Why a subscription judge may score any target
 
@@ -150,7 +164,10 @@ host, which already holds the token. It is plan question 3, not a story.
 - **Visibility changes who else can read the same content, not what the judge
   reads.** The judge's output reaches a pull request only as its outcome word.
   `render_pr_body` (`factory/mergequeue/messages.py:52`) carries no feedback
-  and no transcript.
+  and no transcript. Its feedback does travel one way: after `screen_feedback`
+  (`factory/verify/remediation.py:191`), it is carried into the next builder
+  attempt's prompt, and that builder has tools. The gateway judge's feedback
+  takes the same path, so the exposure is not new.
 - **No target chooses its own judge.** A target's persona file lives beside the
   operator's registry, never in the target repository (D-079).
 - **Builders already run on subscriptions on a public target.** D-080's
@@ -166,7 +183,8 @@ These are plan questions for Bryan, listed and not decided:
   specs (question 1).
 - Principle XI requires "the independent gateway judge" before a subscription
   builder lands on Ergane or plate-solver. A Claude Code judge in the live
-  registry needs that clause widened (question 2).
+  registry needs that clause widened, and the same question covers a judge on
+  the account a Claude subscription builder also uses (question 2).
 
 ## User Scenarios & Testing
 
@@ -190,19 +208,28 @@ evaluation record and the launch record follow the result.
    to 600, no fallback, `write_scope: read` and `needs_worktree: false`, **When**
    the registry is loaded, **Then** it loads. **And** the same entry with a
    fallback, no effort, the effort `minimal`, a timeout of 601 or none, worktree
-   scope, a worktree, or the agent `opencode` is refused with `ConfigError`, and
-   a Codex entry with the effort `minimal` still loads.
-2. **Given** that judge and a stub `claude`, **When** a node is scored, **Then**
-   the stub receives exactly the argv in `plan.md` (US1 design), with the
-   declared model and effort, and no positional prompt. **And** its stdin
-   carries every dispatched scenario and the diff.
-3. **Given** a parent environment holding the token and also an Anthropic API
-   key, auth token and base URL, `LITELLM_MASTER_KEY`, `OPENAI_API_KEY`,
-   `XDG_CONFIG_HOME` and `CLAUDE_CONFIG_DIR`, and a parent HOME holding
-   `.claude/.credentials.json` and `.claude/settings.json`, **When** a node is
-   scored, **Then** the stub's environment holds only the builders'
-   passthrough names the parent has, `HOME`, `CLAUDE_CODE_OAUTH_TOKEN` with the
-   parent's value and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. **And** its
+   scope, a worktree, or the agent `antigravity` with a `gemini-` model is
+   refused with `ConfigError`, and a Codex entry with the effort `minimal` still
+   loads.
+2. **Given** that judge and a stub `claude` on `PATH`, **When** a node is
+   scored, **Then** the stub receives exactly these 23 arguments after its own
+   name, in this order, each `""` an empty argument of its own: `-p`,
+   `--model`, the declared model, `--effort`, the declared effort,
+   `--output-format`, `json`, `--tools`, `""`, `--permission-mode`, `dontAsk`,
+   `--permission-prompts`, `none`, `--setting-sources`, `""`, `--safe-mode`,
+   `--strict-mcp-config`, `--mcp-config`, `{"mcpServers":{}}`,
+   `--disable-slash-commands`, `--no-session-persistence`, `--max-turns`, `1`.
+   **And** there is no positional prompt, and its stdin carries every
+   dispatched scenario and the diff.
+3. **Given** a parent environment holding the token, `PATH`, `LANG` and `TERM`,
+   and also an Anthropic API key, auth token and base URL,
+   `LITELLM_MASTER_KEY`, `OPENAI_API_KEY`, `XDG_CONFIG_HOME` and
+   `CLAUDE_CONFIG_DIR`, and a parent HOME holding `.claude/.credentials.json`
+   and `.claude/settings.json`, **When** a node is scored, **Then** the stub's
+   environment holds exactly `PATH`, `LANG` and `TERM` with the parent's values,
+   `HOME`, `CLAUDE_CODE_OAUTH_TOKEN` with the parent's value,
+   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and
+   `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, and no other name. **And** its
    HOME is an empty directory inside its working directory, which is neither
    the parent's HOME nor the caller's working directory, both are gone when
    scoring returns, and both planted files are unchanged and were not copied.
@@ -215,10 +242,10 @@ evaluation record and the launch record follow the result.
    `session_id`, `usage` counters and a `total_cost_usd`, **When** it is scored,
    **Then** the verdict is PASS. **And** the evaluation record names route
    `subscription`, backend `claude-code-subscription`, the model, the effort, the
-   tested revision and the criteria fingerprint, with the session id as its
-   response id, prompt tokens as input plus cache-creation plus cache-read
-   tokens, completion tokens as output tokens, cached input as cache-read
-   tokens and usage `partial`. **And** the cost appears nowhere in it.
+   tested revision and the criteria fingerprint, with the session id as its one
+   delivery's response id (`deliveries[0].response_id`), prompt tokens as input
+   plus cache-creation plus cache-read tokens, completion tokens as output
+   tokens, cached input as cache-read tokens and usage `partial`. **And** the cost appears nowhere in it.
 6. **Given** output that is not one JSON object, or a result whose type is not
    `result`, whose subtype is not `success`, whose `is_error` is true, whose
    `num_turns` is not 1, whose `permission_denials` is not empty, whose
@@ -288,14 +315,22 @@ Each scores its node with its own backend and passes, and none fails at start.
   `BACKEND = "claude-code-subscription"` and `complete(prompt, *, model_alias,
   reasoning_effort, timeout)`, returning the shared `Completion` or raising the
   shared `JudgeUnavailableError`, as the Codex transport does.
-- **FR-003**: It MUST run `claude` with exactly the argv in `plan.md`, the
-  prompt on stdin, and the Codex transport's instruction to score only the
-  supplied evidence.
+- **FR-003**: It MUST run `claude` with exactly this argv, in this order, each
+  `""` an empty argument of its own: `claude`, `-p`, `--model`, the declared
+  model, `--effort`, the declared effort, `--output-format`, `json`, `--tools`,
+  `""`, `--permission-mode`, `dontAsk`, `--permission-prompts`, `none`,
+  `--setting-sources`, `""`, `--safe-mode`, `--strict-mcp-config`,
+  `--mcp-config`, `{"mcpServers":{}}`, `--disable-slash-commands`,
+  `--no-session-persistence`, `--max-turns`, `1`. It MUST pass the prompt on
+  stdin, with the Codex transport's instruction to score only the supplied
+  evidence.
 - **FR-004**: It MUST build the child's environment from the builders'
-  passthrough names, a fresh empty HOME inside a fresh scratch working
-  directory, `CLAUDE_CODE_OAUTH_TOKEN` and
-  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, and nothing else, and MUST
-  delete the scratch directory when scoring returns.
+  passthrough names (`PATH`, `LANG` and `TERM`, each only when the worker has
+  it), `HOME` set to a fresh empty directory inside a fresh scratch working
+  directory, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and
+  `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, and nothing else, and MUST delete the
+  scratch directory when scoring returns.
 - **FR-005**: It MUST authenticate only with the worker's
   `CLAUDE_CODE_OAUTH_TOKEN`. It MUST NOT read, copy or refresh any saved login
   file, and MUST NOT use an Anthropic API key, the gateway or any fallback. With
@@ -326,15 +361,20 @@ Each scores its node with its own backend and passes, and none fails at start.
   target visibility, observed or not.
 - **FR-014**: `docs/subscription-judge.md` and `docs/architecture.md` §6.2 MUST
   NOT say a subscription judge needs an observed private target.
-- **FR-015**: The gateway judge, every builder route and adapter, the persona
-  registry, `collect_readiness` and the scorer-readiness requirements MUST be
-  unchanged.
+- **FR-015**: The gateway judge, the behaviour of every builder route and
+  adapter (the adapter's one token comment excepted), the live registry files,
+  `collect_readiness` and the scorer-readiness requirements MUST be unchanged.
 
 ## Out of scope
 
-- **The live registry.** Switching the shared registry's `judge` to the Claude
-  Code entry is an Operator release step that needs Bryan's yes, with the model,
-  effort and a timeout of at most 600 seconds he chooses (plan, "Release").
+- **The live registry files.** Switching the shared registry's `judge` to the
+  Claude Code entry is an Operator release step that needs Bryan's yes, with
+  the model, effort and a timeout of at most 600 seconds he chooses (plan,
+  "Release"). A per-target file under `~/.config/ergane/personas.d/` that
+  declares its own `judge` replaces the registry's entry whole (D-079), so the
+  shared switch never reaches that target. Plate-solver's file does today
+  (`bake-072.yaml` and `bake-072b.yaml` link to it); switching it is a step
+  for plate-solver's operator or Bryan, not for this spec's Operator.
 - **Builders.** No builder route, adapter, target or credential changes. The
   builders keep copying `.credentials.json` as they do today.
 - **The gateway judge**, its outage semantics and its default.
