@@ -63,7 +63,7 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
 
     # D-061 is the explicit bounded successor; D-057's private PaperPelican
     # no-landing controls below remain unchanged.
-    assert "**Version**: 2.22.0 |" in constitution
+    assert "**Version**: 2.23.0 |" in constitution
     assert "### XI. Runner and route are separate; account execution is explicitly scoped" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution
@@ -160,7 +160,7 @@ def test_d078_appends_to_the_assignment_base_and_declares_independent_limits() -
         assert "Landing is not activation" in document
     original_constitution = subprocess.check_output(["git", "show", f"{base}:.specify/memory/constitution.md"], cwd=DECISIONS.parents[1]).decode()
     old = re.search(r"\*\*Version\*\*: (\d+)\.(\d+)\.0", original_constitution)
-    # D-078's bump is now a history note: D-098 (2.22.0) is the current version.
+    # D-078's bump is now a history note: D-100 (2.23.0) is the current version.
     assert f"{old[1]}.{int(old[2]) + 1}.0 — D-078:" in constitution
     # Historical amendment text is retained verbatim after the new version note.
     assert original_constitution.split("(2.17.0 —\n", 1)[1] in CONSTITUTION.read_text()
@@ -185,7 +185,7 @@ def test_d080_extends_the_subscription_route_to_plate_solver_and_nothing_else() 
         assert required in constitution
     # D-077's own text stays as it was: plate-solver is an extension, not a rewrite.
     assert "for the exact organization-owned private `bryantharpeorg/ergane`" in constitution
-    # D-080's bump is now a history note: D-098 (2.22.0) is the current version.
+    # D-080's bump is now a history note: D-100 (2.23.0) is the current version.
     assert "2.19.0 — D-080:" in constitution
 
 
@@ -209,7 +209,7 @@ def test_d081_moves_the_early_measurement_to_the_factory_and_gives_builders_no_c
         assert required in constitution
     # The implementer no longer runs the check itself.
     assert "The implementer runs the factory's exact output-size" not in constitution
-    # D-081's bump is now a history note: D-098 (2.22.0) is the current version.
+    # D-081's bump is now a history note: D-100 (2.23.0) is the current version.
     assert "2.20.0 — D-081:" in constitution
 
 
@@ -230,7 +230,7 @@ def test_d082_admits_internal_repositories_and_widens_nothing_else() -> None:
     # The stale public-only constraint is gone; Principle XI's own text is not touched.
     assert "target repos are public" not in constitution
     assert "`bryantharpeorg/ergane` still requires observed private visibility. No other target, public or private" in constitution
-    # D-082's bump is now a history note: D-098 (2.22.0) is the current version.
+    # D-082's bump is now a history note: D-100 (2.23.0) is the current version.
     assert "2.21.0 — D-082:" in constitution
 
 
@@ -260,7 +260,48 @@ def test_d098_a_test_never_spells_out_a_third_party_tools_message() -> None:
     # D-054's paragraph is not rewritten by the amendment that follows it.
     assert ("A test that cannot pass on a host doing unrelated work is not measuring the code."
             in principle_ii)
-    assert "**Version**: 2.22.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-11 (2.22.0 — D-098:" \
+    # D-098's bump is now a history note: D-100 (2.23.0) is the current version.
+    assert "2.22.0 — D-098:" in constitution
+
+
+def test_d100_lets_a_claude_code_scorer_judge_any_target_and_fall_back_loudly() -> None:
+    decisions = DECISIONS.read_text(encoding="utf-8")
+    constitution = " ".join(CONSTITUTION.read_text(encoding="utf-8").split())
+    successor = " ".join(decisions.split("## D-100 ·", 1)[1].split())
+    assert decisions.index("## D-099 ·") < decisions.index("## D-100 ·")
+    for required in ("**Date**: 2026-12-12", "**Source**: Bryan, 2026-12-11", "Principle XI", "2.23.0",
+                     "`agent: claude-code` on `route: subscription`", "a timeout of 1–600 seconds",
+                     "no tool offered", "`CLAUDE_CODE_OAUTH_TOKEN`", "never uses an API key",
+                     "may score any target Ergane builds", "supersedes D-059's",
+                     "the independent judge D-077 and D-080 require",
+                     "No builder and judge pair is refused for sharing a runner or an account",
+                     "one gateway `fallback` model", "never from a tool's message text",
+                     "never falls back", "The fallback is never silent",
+                     "Actual judge agreement is still required", "the gateway judge is the default",
+                     "the judge never runs in CI", "\"Loudly fall back\"", "Spec 288 lands the code"):
+        assert required in successor
+    # The amendment is Principle XI's, after D-080's paragraph, which it does not rewrite.
+    principle_xi = constitution.split("### XI. Runner and route are separate", 1)[1].split(
+        "## Environment Constraints", 1)[0]
+    for required in ("D-100 widens the scoring-only exception, and nothing else.",
+                     "a Codex/subscription or a Claude Code/subscription **scorer** for any target",
+                     "observed visibility no longer decides it", "a timeout of at most 600 seconds",
+                     "may declare one gateway fallback model", "never silent",
+                     "an isolation refusal never falls back",
+                     "Actual judge agreement is required either way.",
+                     "worker-declared long-lived token the subscription builders use",
+                     "never with the operator's interactive login or an API key",
+                     "\"the independent gateway judge\" D-077 and D-080 require",
+                     "the one exception to \"without provider keys or fallback\" above",
+                     "Builder routes, targets and landing are unchanged."):
+        assert required in principle_xi
+    assert principle_xi.index("no scorer or trust permission, expands.") < principle_xi.index(
+        "D-100 widens the scoring-only exception")
+    # D-059's scorer sentence and D-080's paragraph stay as they were.
+    assert "explicitly select a Codex/subscription **scorer** for an observed private target" in principle_xi
+    assert "`bryantharpeorg/ergane` still requires observed private visibility. No other target, public or private" \
+        in principle_xi
+    assert "**Version**: 2.23.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-12 (2.23.0 — D-100:" \
         in constitution
 
 
