@@ -484,6 +484,41 @@ def lifecycle_join(conn, kind, id_column):
             f"LEFT JOIN row_lifecycle l ON l.kind='{kind}' AND l.row_id=r.{id_column}")
 
 
+def repo_scope_clause(conn, kind, key_column):
+    """Select this repository, including legacy unscoped rows in Ergane only."""
+    exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                          "AND name='repo_scope'").fetchone()
+    if not exists:
+        return "'ergane' = ?", (REPO,)
+    return ("COALESCE((SELECT repo FROM repo_scope WHERE kind = ? "
+            f"AND row_id = {key_column}), 'ergane') = ?", (kind, REPO))
+
+
+def other_repos_line():
+    """Count other active repositories' open asks without exposing their rows."""
+    with rows_reader() as conn:
+        if conn is None:
+            return ""
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        active = {"ergane"}
+        if "operator_repos" in tables:
+            active.update(row[0] for row in conn.execute(
+                "SELECT slug FROM operator_repos WHERE state='active'"))
+        if "repo_scope" in tables:
+            counts = conn.execute(
+                "SELECT COALESCE(s.repo, 'ergane'), count(*) FROM asks r "
+                "LEFT JOIN repo_scope s ON s.kind='ask' AND s.row_id=r.ask_id "
+                "WHERE r.state='open' GROUP BY COALESCE(s.repo, 'ergane')").fetchall()
+        else:
+            counts = conn.execute("SELECT 'ergane', count(*) FROM asks WHERE state='open'").fetchall()
+    others = [f"{slug} {count}" for slug, count in sorted(counts)
+              if slug != REPO and slug in active and count]
+    if not others:
+        return ""
+    return (f"Other repositories' open asks: {', '.join(others)}. "
+            "Each repository's brief lists its own; --sizes --repo <slug> prints one.")
+
+
 def row_flag(kind, timestamp, review_after, done, now):
     if done:
         return "done", "DONE — close it"
@@ -507,9 +542,10 @@ def asks_section(db_path=None, now=None) -> Rows:
         if conn is None:
             return Rows("no rows yet")
         fields, join = lifecycle_join(conn, "ask", "ask_id")
+        scope, params = repo_scope_clause(conn, "ask", "r.ask_id")
         rows = conn.execute(
             f"SELECT r.ask_id, r.asked_at, r.question, {fields} FROM asks r {join} "
-            "WHERE r.state = 'open' ORDER BY r.asked_at, r.ask_id"
+            f"WHERE r.state = 'open' AND {scope} ORDER BY r.asked_at, r.ask_id", params,
         ).fetchall()
     items = []
     for ask_id, asked_at, question, review_after, _ in rows:
@@ -585,9 +621,10 @@ def grants_section(db_path=None, now=None) -> Rows:
         if conn is None:
             return Rows("no rows yet")
         fields, join = lifecycle_join(conn, "grant", "grant_id")
+        scope, params = repo_scope_clause(conn, "grant", "r.grant_id")
         rows = conn.execute(
             f"SELECT r.grant_id, r.granted_at, r.action, r.scope, {fields} FROM grants r {join} "
-            "WHERE r.state = 'active' ORDER BY r.granted_at DESC, r.grant_id"
+            f"WHERE r.state = 'active' AND {scope} ORDER BY r.granted_at DESC, r.grant_id", params,
         ).fetchall()
     checks = done_checks([row[-1] for row in rows if row[-1]])
     items = []
@@ -654,10 +691,11 @@ def queue_section(db_path=None, now=None) -> Rows:
     with rows_reader(db_path) as conn:
         if conn is None:
             return Rows("no rows yet")
+        scope, params = repo_scope_clause(conn, "grant", "q.grant_id")
         rows = conn.execute(
             "SELECT q.queue_id, q.state, q.grant_id, q.expires_at, q.when_json, c.claimed_by, c.lease_until "
             "FROM queue q LEFT JOIN claims c ON c.event_id = q.queue_id "
-            "WHERE q.state IN ('pending', 'claimed') ORDER BY q.expires_at, q.queue_id"
+            f"WHERE q.state IN ('pending', 'claimed') AND {scope} ORDER BY q.expires_at, q.queue_id", params,
         ).fetchall()
         due = pending_due(conn, now)
     if not rows:
@@ -686,9 +724,11 @@ def work_section(db_path=None, now=None) -> Rows:
         if conn is None:
             return Rows("no rows yet")
         fields, join = lifecycle_join(conn, "work", "work_id")
+        scope, params = repo_scope_clause(conn, "work", "r.work_id")
         rows = conn.execute(
             f"SELECT r.work_id, r.touched_at, r.touched_by, r.what, r.next_step, r.location, {fields} "
-            f"FROM work r {join} WHERE r.state = 'open' ORDER BY r.touched_at DESC, r.work_id"
+            f"FROM work r {join} WHERE r.state = 'open' AND {scope} "
+            "ORDER BY r.touched_at DESC, r.work_id", params,
         ).fetchall()
     checks = done_checks([row[-1] for row in rows if row[-1]])
     items = []
@@ -743,10 +783,12 @@ def prompts_section(db_path=None, now=None, session_id=SESSION_DEFAULT,
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='prompts'").fetchone():
             return Rows("the prompts table does not exist yet; rows schema 2 adds it.")
         conn.row_factory = sqlite3.Row
-        sessions = {r["session_id"]: r for r in conn.execute("SELECT * FROM sessions")}
+        scope, params = repo_scope_clause(conn, "session", "r.session_id")
+        sessions = {r["session_id"]: r for r in conn.execute(f"SELECT * FROM sessions r WHERE {scope}", params)}
         groups = {}
-        for row in conn.execute("SELECT session_id, prompt_key FROM prompts WHERE reconciled_at IS NULL "
-                                "ORDER BY submitted_at, prompt_key"):
+        for row in conn.execute("SELECT r.session_id, r.prompt_key FROM prompts r "
+                                f"WHERE r.reconciled_at IS NULL AND {scope} "
+                                "ORDER BY r.submitted_at, r.prompt_key", params):
             groups.setdefault(row["session_id"], []).append(row["prompt_key"])
     host = socket.gethostname()
     # Include sessions with no unreconciled prompts: they can own a process now.
@@ -1147,8 +1189,10 @@ def hook_header(title, source, part, parts, notices, session_id=None):
     else:
         header = (f"# {repo_name()} operator brief, part 2 of 3: open rows\n" if part == "rows" else
                   f"# {repo_name()} operator brief, part 3 of 3: live summaries\n")
+    other = other_repos_line() if part in (None, "head") else ""
     return header + "\n".join([
-        *notices, *(attention_lines(parts, session_id) if part in (None, "head") else [])])
+        *notices, *([other] if other else []),
+        *(attention_lines(parts, session_id) if part in (None, "head") else [])])
 
 
 def with_warning(text, warning):
@@ -1353,7 +1397,9 @@ def main() -> int:
 
     # A head/whole run measures the full view without this hook's identity.
     full_parts = neutral_parts() if part in (None, "head") else parts
-    full_title = title + "\n" + INTRO + "\n".join(attention_lines(full_parts))
+    other = other_repos_line()
+    full_title = title + "\n" + INTRO + "\n".join([
+        *([other] if other else []), *attention_lines(full_parts)])
     measure = measure_brief(full_title, full_parts)
     window, percent, notices = warning_knobs()
     notices += stale_knobs()[1]

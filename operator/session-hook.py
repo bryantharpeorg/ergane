@@ -48,6 +48,23 @@ def member(hook, checkout):
                 and Path(project).resolve() == checkout))
 
 
+def repository_checkout(slug, checkout):
+    """Resolve membership before loading executable rows source."""
+    if slug == "ergane":
+        return checkout
+    ops = Path(os.environ.get("ERGANE_OPS_DIR") or Path.home() / "ergane-ops")
+    db = ops / "operator" / "operator.db"
+    if not db.is_file():
+        return None
+    try:
+        with contextlib.closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            row = conn.execute("SELECT checkout FROM operator_repos WHERE slug=? AND state='active'",
+                               (slug,)).fetchone()
+        return Path(row[0]).resolve() if row else None
+    except (OSError, sqlite3.Error):
+        return None
+
+
 def process_start(pid):
     try:
         boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -112,6 +129,7 @@ def main(argv=None):
     command = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     command.add_argument("--checkout", type=Path, required=True)
     command.add_argument("--rows-file", type=Path)
+    command.add_argument("--repo")
     try:
         args = command.parse_args(argv)
     except SystemExit:
@@ -119,7 +137,9 @@ def main(argv=None):
     try:
         hook = json.load(sys.stdin)
         checkout = args.checkout.resolve()
-        if not isinstance(hook, dict) or not hook.get("session_id") or not member(hook, checkout):
+        repo_checkout = repository_checkout(args.repo, checkout) if args.repo is not None else checkout
+        if (not isinstance(hook, dict) or not hook.get("session_id") or repo_checkout is None
+                or not member(hook, repo_checkout)):
             return 0
     except (ValueError, OSError, RuntimeError):
         return 0
@@ -137,6 +157,8 @@ def main(argv=None):
         return 1 if event == "SessionEnd" else 0
 
     session = ["--session", str(hook["session_id"])]
+    if args.repo is not None:
+        session += ["--repo", args.repo]
     transcript = hook.get("transcript_path")
     if isinstance(transcript, str):
         session += ["--transcript", transcript]
