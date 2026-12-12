@@ -261,6 +261,20 @@ def check_output(
     if scope in DIFF_SCOPES:
         violations.extend(dispatched_spec_violations(changed, dispatched_spec_dir))
         violations.extend(frozen_contract_violations(changed, frozen_files))
+        if has_diff:
+            # Rename detection can hide the old path of committed renames.
+            # Read this rule's path separately, without changing other rules'
+            # inputs, and only when the judge's diff is also needed below.
+            bounds_diff = _git(
+                worktree, "diff", "--no-renames", "--name-only", "-z",
+                base_ref or "HEAD", "--", OPERATOR_BOUNDS_PATH,
+            )
+            if bounds_diff is None:
+                raise WorktreeMissingError(
+                    f"git could not read the operator bounds diff of the node worktree: {worktree}"
+                )
+            extra = [path for path in bounds_diff.split("\0") if path]
+            violations.extend(operator_bounds_violations(changed + extra))
     # Diff scopes only, and only when there is a diff to weigh: an empty diff
     # has already failed on `has_diff`, and a read node's patch is evidence
     # rather than the criterion, so neither is worth a read of the tree. One
@@ -406,6 +420,23 @@ def frozen_contract_violations(
         )
         for path in dict.fromkeys(paths)
         if path in frozen
+    ]
+
+
+OPERATOR_BOUNDS_PATH = "operator/bounds.yaml"
+OPERATOR_BOUNDS_RULE = (
+    "operator bounds: a node never changes operator/bounds.yaml; its owner "
+    "changes it in their own pull request. If your story needs a bound changed, "
+    "ask under ## OPERATOR QUESTION"
+)
+
+
+def operator_bounds_violations(paths: Sequence[str]) -> list[HygieneViolation]:
+    """Refuse the root bounds path in every target, once per changed path."""
+    return [
+        HygieneViolation(path=path, rule=OPERATOR_BOUNDS_RULE)
+        for path in dict.fromkeys(paths)
+        if path == OPERATOR_BOUNDS_PATH
     ]
 
 
