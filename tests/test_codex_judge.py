@@ -302,10 +302,11 @@ async def test_scoring_reaps_its_own_descendants(finish, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("change", (
-    {"agent": "claude-code"}, {"fallback": "another-model"}, {"timeout": None},
+    {"agent": "antigravity", "model": "gemini-synthetic"}, {"fallback": "another-model"}, {"timeout": None},
     {"timeout": 601}, {"timeout": True}, {"write_scope": "worktree"},
     {"needs_worktree": True}, {"reasoning_effort": None},
     {"reasoning_effort": "guess"}, {"model": None}, {"route": "gateway"},
+    {"agent": "claude-code", "reasoning_effort": "minimal"},
 ))
 def test_subscription_judge_requires_a_complete_explicit_declaration(change, tmp_path):
     entry = dict(agent="codex", route="subscription", model="synthetic-sol", fallback=None,
