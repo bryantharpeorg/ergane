@@ -298,6 +298,24 @@ protected landing, account usage kept unknown, and never the operator login.
 `bryantharpeorg/ergane` still requires observed private visibility. No other
 target, public or private, and no scorer or trust permission, expands.
 
+D-100 widens the scoring-only exception, and nothing else. An operator may
+select a Codex/subscription or a Claude Code/subscription **scorer** for any
+target; observed visibility no longer decides it. Either scorer declares model,
+reasoning effort and a timeout of at most 600 seconds, runs tool-free on the
+evidence Ergane assembles, and may declare one gateway fallback model. When the
+scorer's first call of an attempt is an outage, the gateway judge scores with
+that model, and the fallback is recorded, shown on the node and logged, never
+silent; an isolation refusal never falls back, and with none declared an
+unavailable scorer stays unavailable. Actual judge agreement is required
+either way. The Claude Code scorer authenticates only with the
+worker-declared long-lived token the subscription builders use, in an empty
+scratch home, and never with the operator's interactive login or an API key.
+Either scorer may be the independent judge a subscription builder's landing
+requires, including on the account a Claude subscription builder also uses,
+and is "the independent gateway judge" D-077 and D-080 require; its declared
+gateway fallback is the one exception to "without provider keys or fallback"
+above. Builder routes, targets and landing are unchanged.
+
 For whoever writes the citation: this is what makes the `— symbol` suffix load-bearing
 rather than decorative. A bare `path:NN` carries no name to fall back on, and is therefore
 a citation nobody but its author can repair.
@@ -345,7 +363,11 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.22.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-11 (2.22.0 —
+**Version**: 2.23.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-12 (2.23.0 —
+D-100: Principle XI widens the scoring-only exception to a Claude Code/subscription
+scorer and to any target, lets either scorer be the independent judge, and lets it
+declare a loud gateway fallback for an outage, never for an isolation refusal; builder
+routes and targets are unchanged. 2.22.0 —
 D-098: Principle II narrowed; a test or check never spells out a third-party tool's
 message. It keys on the tool's exit status, a documented machine-readable mode, or the
 tool's own message asked for at test time and asserted to arrive verbatim. 2.21.0 —

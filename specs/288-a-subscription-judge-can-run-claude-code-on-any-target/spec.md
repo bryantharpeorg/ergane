@@ -1,5 +1,5 @@
 ---
-state: draft
+state: ready
 depends_on_landed: []
 ---
 
@@ -36,9 +36,9 @@ This spec makes exactly three changes:
 
 All three change recorded decisions (D-059, and the scorer clauses of D-077
 and D-080) and Constitution Principle XI. The spec's pull request, not a story,
-records a new decision, D-099 (a placeholder: it takes the next free number at
-the ready flip), and amends Principle XI to 2.23.0. Both need Bryan's approval
-of their text at the ready flip (plan, "The spec's pull request").
+records a new decision, D-100, and amends Principle XI to 2.23.0. Bryan
+approved the text of both at the ready flip on 2026-12-12 (plan, "The spec's
+pull request").
 
 Out of scope: the live persona registry files (the live judge stays the
 gateway's `ollama-cloud/glm-5.4`; switching it is decided at release), the
@@ -46,7 +46,8 @@ behaviour of every builder route and adapter, and the gateway judge's behaviour.
 
 ## What happens today
 
-Read at `9fb6090c` on `ergane-buildout`, 2026-12-11:
+Read at `9fb6090c` on `ergane-buildout`, 2026-12-11, and re-checked at
+`7a29b069`, 2026-12-12, where every file cited below is unchanged:
 
 - **Two judge backends.** `run_judge` (`factory/verify/judge.py:820`) sends a
   `litellm-chat-completions` judge to the gateway and a `codex-subscription`
@@ -203,7 +204,7 @@ At least as closed on every line above, and stricter where Claude Code allows:
   builders. Bryan accepted that residual risk.
 - **A subscription judge is the independent judge** (question 2, "Yes for
   both"). Principle XI's "independent gateway judge" before a subscription
-  builder lands on Ergane or plate-solver may be the gateway judge or a D-099
+  builder lands on Ergane or plate-solver may be the gateway judge or a D-100
   scorer, Codex or Claude Code. That holds for Codex subscription builders and
   for Claude subscription builders on the judge's own account
   (`haiku-implementer`, `sonnet-implementer`, `opus-closer`). No builder and

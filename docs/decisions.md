@@ -3012,3 +3012,83 @@ settings.
 plate-solver, the first repository Ergane builds other than its own, is run by a
 seat whose state lives in an operator packet, a 757,698-byte README and 25
 successor prompts: the handoff files D-097 replaces.
+
+## D-100 · A subscription judge may run Claude Code as well as Codex, on any target, with a loud gateway fallback (decided)
+
+**Date**: 2026-12-12
+
+**Source**: Bryan, 2026-12-11
+
+**Decision**: Constitution Principle XI is amended (2.23.0). Four things change
+for the `judge` persona's subscription route, and nothing else:
+- A judge may declare `agent: claude-code` on `route: subscription`, beside
+  `agent: codex`. It is a completion transport at the same scoring seam: the
+  same ordered criteria, measurements and diff, the same strict parser and
+  bounded re-asks, a declared model and effort, a timeout of 1–600 seconds,
+  read scope and no worktree. It runs the unmodified `claude` binary headless
+  with no tool offered, no user, project or local settings file, no
+  `CLAUDE.md`, no MCP server, no skill and no saved session, in an empty
+  scratch home, one turn at most. It authenticates only with the
+  worker-declared `CLAUDE_CODE_OAUTH_TOKEN` the subscription builders use.
+  Ergane never reads, copies or refreshes the operator's interactive login,
+  and never uses an API key.
+- A subscription judge, Codex or Claude Code, may score any target Ergane
+  builds; it no longer requires a target observed private. This supersedes
+  D-059's "refuses a subscription scorer for targets not observed private";
+  the words "for private work" in D-059's "Live account-backed scoring stays
+  on the trusted operator host for private work, outside CI", whose rest
+  stands (live account-backed scoring stays on the trusted operator host,
+  outside CI); and the scorer clause in the lists of what D-077 and D-080 left
+  unchanged.
+- Either scorer, like the gateway judge, is the independent judge D-077 and
+  D-080 require before a subscription builder lands. That holds for Codex
+  subscription builders and for Claude subscription builders on the scorer's
+  own account. No builder and judge pair is refused for sharing a runner or an
+  account.
+- A subscription judge may declare one gateway `fallback` model. When the
+  subscription scorer's first scoring call of an attempt ends in an outage
+  (its window exhausted or rate-limited, an authentication failure or a
+  revoked or missing token, the CLI missing, crashing or exiting nonzero, its
+  timeout or its output cap, as Ergane classifies it where the transport
+  refuses, never from a tool's message text), the gateway judge scores the
+  node with that model, in a scoring job of its own. An isolation refusal (a
+  tool attempt, a second message or turn, a permission denial, read from the
+  CLI's documented result fields even when it exits nonzero) never falls
+  back: it stays UNAVAILABLE, a security signal, and is reported as a refused
+  fallback. Neither does a re-ask that ends UNAVAILABLE, so an answer the
+  scorer already gave is never discarded. The fallback is never silent: the
+  verification record names the model that scored and the unavailable reason,
+  the node's status shows it, and the worker logs a warning. Actual judge
+  agreement is still required, so an unavailable or failing fallback cannot
+  yield a PASS. With no fallback declared, an unavailable scorer stays
+  UNAVAILABLE. This supersedes D-059's "no fallback" for a declared gateway
+  fallback, and Principle XI's "without provider keys or fallback" to the same
+  extent.
+
+Unchanged:
+- the gateway judge is the default; switching the live registry's judge is an
+  Operator step decided at release;
+- no judge's outage yields a PASS, and the subscription transports themselves
+  try no other credential or provider;
+- deterministic gates, native merge-group checks and protected landing; the
+  judge never runs in CI;
+- every builder route and target of D-077 and D-080, D-057's PaperPelican cell
+  and D-079; account usage stays unknown where unavailable;
+- no raw stderr, transcript, cost or credential is recorded.
+
+**Why**: Bryan, 2026-12-11: "i want a claude code judge that works like the
+codex judge. i also dont want to keep it to private only. we can expand to any
+repos unless theres some security risk." Asked whether that means any target,
+whether a subscription scorer counts as the independent judge, and what
+happens when the shared window runs out, he answered "Yes", "Yes for both" and
+"Loudly fall back". The judge reads only what Ergane assembles: a diff an
+Ergane builder wrote, criteria from the target's landing branch and Ergane's
+gate output, never an outside pull request, issue or fork. It holds no tool,
+so the content can at most steer a verdict, which the gateway judge is exposed
+to as well and the gates and merge-group checks still bound. Visibility
+decides who else can read that content, not what the judge reads, and a pull
+request carries only the judge's outcome. The private rule had already
+drifted: D-059's own pilot, PaperPelican, now reads internal and is refused by
+it. Bryan accepted the residual: on a target whose merged content others
+write, enforcement that text triggers lands on the account that also runs
+operator turns and the Claude builders. Spec 288 lands the code.
