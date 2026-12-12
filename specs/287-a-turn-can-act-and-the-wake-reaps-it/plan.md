@@ -23,12 +23,20 @@ assignment base. The line numbers are hints.
 - `operator/rows.py:270` — `parser`. `ask` takes `--id`, `--by` and `--question`;
   `work` takes `--id`, `--by`, `--what`, `--where` and `--next`; `close-work`
   takes `--id`, `--by` and `--state` (`done` or `dropped`).
+- `operator/rows.py:29`, `ID_PATTERN`: `^[a-z0-9][a-z0-9_.-]{0,63}$`, which
+  every `--id` must match: a lowercase letter or digit first, then up to 63
+  lowercase letters, digits, `_`, `.` or `-`. `act.py`'s `row_identifier`
+  (`operator/act.py:63`) holds `run-row`'s and `defer`'s id to the same
+  pattern.
 - `operator/turn.md`, 34 lines, 1,578 characters. It names every verb bare.
 - `operator/turn-settings.json`. Every `Bash` allow rule is
   `Bash(python3 -I {tree}/operator/<act.py or rows.py> <verb> *)`.
 - `operator/systemd/ergane-operator-wake.service:6`, `RuntimeMaxSec=90`.
 - `operator/README.md:397`, the README's last line: "and systemd stops a wake
   after 90 seconds (`RuntimeMaxSec=90`)."
+- `operator/README.md:89` — before any lane is enabled, the Operator runs the
+  real-turn release check. `operator/README.md:377`, the unit copy, reads
+  `origin/ergane-buildout` with `git show`.
 - `tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:28` — `Rig`. Its
   runner answers `systemctl` with exit 0 for an active unit and exit 3 for any
   other (`tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py:86`).
@@ -102,7 +110,8 @@ The pull request that lands this trio, not any story:
   255 to 256;
 - records no decision. These fixes make the code do what spec 282 and D-095
   already decided. D-095 says one real turn proves the allowlist; US2's release
-  check makes that same turn also run the allowed read verbs.
+  check makes that same turn also run the allowed read verbs, and `ask`,
+  `work`, `close-work` and `defer` against a scratch ops directory.
 
 ## Dispatch
 
@@ -166,7 +175,11 @@ can also be set to answer one exit for every unit, for US1-S3.
   claim's outcome starts with `done` and its `finish` call passed
   `--by daemon turn <turn_id>`.
 - **US1-S2.** Stop a `running` turn with no result, with `collected` set to
-  `inactive` and then to `""`. Assert `killed` and an unfinished claim. Then
+  `inactive` and then to `""`. Assert `killed` and an unfinished claim. Use a
+  separate event, or a separate rig, for the `inactive` case and the `""`
+  case: on one shared event the second turn is either blocked by the first
+  claim's live lease or, once that lease lapses, ends with the claim finished
+  `failed` after 2 attempts. Then
   insert a `starting` row with SQL, started 6 minutes before `now`, with a unit
   the runner has never seen, and assert `killed` with the note
   `never started`.
@@ -183,23 +196,25 @@ can also be set to answer one exit for every unit, for US1-S3.
 
 ## US2 design
 
-**Rendering `turn.md`.** In `TurnWake.start_turn`, both files go through one
-local `render`, so they cannot use different paths:
+**Rendering `turn.md`.** In `TurnWake.start_turn`, the settings stay rendered
+exactly as 282 renders them. `turn.md` gets a render of its own, added right
+after `settings.write_text(...)`, with the same three replacements from the
+same values:
 
 ```python
-        def render(name):
-            text = (self.tree / "operator" / name).read_text()
-            for key, value in (("tree", self.tree), ("checkout", self.checkout), ("ops", self.ops)):
-                text = text.replace("{" + key + "}", str(value))
-            return text
-
-        settings = directory / "settings.json"
-        settings.write_text(json.dumps(json.loads(render("turn-settings.json")), indent=2) + "\n")
         prompt_file = directory / "turn.md"
-        prompt_file.write_text(render("turn.md"))
+        text = (self.tree / "operator/turn.md").read_text()
+        for name, value in (("tree", self.tree), ("checkout", self.checkout), ("ops", self.ops)):
+            text = text.replace("{" + name + "}", str(value))
+        prompt_file.write_text(text)
 ```
 
-and the argv's `--append-system-prompt-file` element becomes
+The two do not share a `render`: draft spec 286's US5 (its T031) renders the
+settings' placeholders inside the parsed template's strings, never in its raw
+text, while `turn.md` is plain text. Each keeps its own rendering, so 286
+changes the settings' without touching `turn.md`'s.
+
+The argv's `--append-system-prompt-file` element becomes
 `str(prompt_file)`. Every other element stays as it is. The rendered file sits
 beside `settings.json` under `<ops>/turns/<turn_id>/`, never under
 `<ops>/operator/` (282 trap 7). The turn may read it: its settings allow reads
@@ -248,7 +263,8 @@ interpreter, the script's name alone, or two commands on one line.
 `daemon turn 7`. `<id>` is the 12-character escalation or question id your
 prompt or the `pending` command shows, and `<epic_id>` is the epic the `show`
 command prints. You choose `<ask_id>` and `<work_id>`: lowercase letters,
-digits, `.`, `_` and `-`, at most 64 characters.
+digits, `.`, `_` and `-`, starting with a letter or digit, at most 64
+characters.
 
 **A deadline turn presses or answers first, and reasons after.**
 - For an escalation, run the `show` command, then the `press` command with
@@ -275,8 +291,24 @@ lines, what you did and what is left.
 ```
 
 The file is the text inside that fence, with no fence and one final newline.
-It is 3,322 characters. Rendered with the 78-character tree path deployed on
-2026-12-11 it is about 4,190, and with a 200-character path about 5,650.
+It is 3,355 characters, with 12 `{tree}`s.
+
+**Pending Bryan (2026-12-11): free-text form.** The template writes free text
+in double quotes: `"<answer>"`, `--question "<question>"`, and `--what`,
+`--where` and `--next` as `"<…>"`. Bryan is choosing between a plain-words
+rule and single quotes (Open questions, 5). Until he does, those forms stay as
+written here.
+
+**The length bound.** The bound is 282's 6000 characters, for the template
+and for the text a turn is given. The rendered check uses a 128-character tree
+path. The wake's tree is the deployed one,
+`$HOME/.local/state/ergane/supervision/deployments/<8 hex>/tree`: 58
+characters after `$HOME`, 78 in all on 2026-12-11, where it renders to 4,219.
+128 leaves room for a `$HOME` of up to 70 characters. Rendered with it, the
+file is 4,819 characters, which leaves 1,181 under the bound. For 286's
+re-anchor: its two `turn.md` sentences add about 452 characters as 286 words
+them, and putting their two commands in 287's full command form adds about
+149 more each rendered at 128, which leaves about 430.
 
 The prose names each command by its verb in its own code span (`show`,
 `press`), never as `act.py show`. A full command appears only in the list, so
@@ -311,6 +343,14 @@ and `<ops>/turns/<turn_id>/settings.json`. The rig passes `tree=REPO`, so the
 commands name this checkout's `operator/act.py` and `operator/rows.py`, and the
 parsers come from the same files.
 
+US2-S2 to US2-S4 check `operator/turn.md` as the test renders it, with the
+rig's tree, checkout and ops and the three `str.replace` calls: the text
+US2-S1 proves the wake writes. So they also run on the unchanged base, where
+`start_turn` renders no `turn.md`. T007's control runs them there, on 282's
+template: S2 flags 14 bare names, S3 finds 0 commands and S4's sets differ.
+That failure shows the checks catch turn 1's bare forms and do not pass
+vacuously.
+
 - **US2-S1.** The argv's `--append-system-prompt-file` names
   `<ops>/turns/<turn_id>/turn.md`. The file equals `operator/turn.md` with the
   three `str.replace` calls applied, using the rig's tree, checkout and ops.
@@ -336,10 +376,12 @@ parsers come from the same files.
   with `shlex.split`, and call the script's `parser().parse_args(argv[3:])`. It
   must not raise `SystemExit`. After the replacement no `<` is left.
 - **US2-S6.** The template is at most 6000 characters. Rendered with
-  `"/" + "t" * 199` as the tree, it is at most 6000 characters. The whitespace-
-  collapsed text holds `Run each one exactly as it is written here` and
+  `"/" + "t" * 127` as the tree, it is at most 6000 characters ("The length
+  bound"). The whitespace-collapsed text holds
+  `Run each one exactly as it is written here` and
   `Any other form is denied`. 282 US2's tests prove the settings template
-  unchanged: they pin its allow and deny lists as sets and counts.
+  unchanged: they pin its allow and deny lists as sets and counts. Pending
+  Bryan (2026-12-11): free-text form; his choice may add a phrase here.
 
 | Placeholder | Value in the test |
 | --- | --- |
@@ -371,9 +413,10 @@ deployed, read from `TurnWake.reap` and the measured rows above:
 6. No new turn starts for the event: its wake is far older than an hour.
 
 Two conditions hold first. The wake runs the current worker version's deployed
-tree, so US1 reaches it only after a redeploy at or after US1's merge. And only
-a wake run with a lane calls `act_on`; a `--dry-run` wake reaps nothing, so the
-row stays `running` until a lane is enabled again.
+tree, so US1 reaches it only after the one redeploy, at or after US2's merge,
+that serves both stories. And only a wake run with a lane calls `act_on`; a
+`--dry-run` wake reaps nothing, so the row stays `running` until a lane is
+enabled again, which comes only after US2's real-turn release check passes.
 
 ## Named traps
 
@@ -388,7 +431,7 @@ row stays `running` until a lane is enabled again.
    runs pytest with `TMPDIR` and `--basetemp` under `.factory-tmp/pytest`, which
    git ignores. A `tmp_path` there is about 90 characters longer than under the
    gate, so no assertion may depend on a fixture path's length. The
-   6000-character check renders a made-up 200-character path instead.
+   6000-character check renders a made-up 128-character path instead.
 3. **Reuse 282 US3's rig, and do not edit it.** Import `Rig`, `NOW` and `stamp`
    from `tests.test_282_us3_the_wake_runs_turns_in_two_lanes`, as
    `tests/test_251_balanced_shards.py` imports from
@@ -408,10 +451,11 @@ row stays `running` until a lane is enabled again.
    the rig's `lapse`, which sets `claims.lease_until` in the past with SQL. Never
    move `now` to do it.
 6. **Change only what the story names in `operator/turns.py`.** US1 changes the
-   `is-active` check in `TurnWake.reap`. US2 changes the rendering and one argv
-   element in `TurnWake.start_turn`. Both stories write the file, so US2 starts
-   after US1 is merged. Leave the lanes, caps, prompt, claim and every other
-   argv element alone.
+   `is-active` check in `TurnWake.reap`. US2 adds `turn.md`'s own rendering and
+   changes one argv element in `TurnWake.start_turn`. Both stories write the
+   file, so US2 starts after US1 is merged. Leave the settings' rendering as
+   282 has it (spec 286 rewrites it), and the lanes, caps, prompt, claim and
+   every other argv element alone.
 7. **Three landed assertions change, and only those.** US1 replaces 280's
    `runtimemaxsec` assertion. US2 replaces six phrases in 282 US2's prompt test
    and one argv element in 282 US3's command test. Every other assertion in
@@ -454,6 +498,15 @@ None blocks this draft. Each is for Bryan to decide, not this spec:
    reaps it is read as stopped, and the wake service's description still says
    it acts on nothing. Neither is one of the three defects. Either can be a
    later spec.
+4. **A wake stopped in the middle of `start_turn`.** `TimeoutStartSec=90` is
+   the first limit systemd enforces on the wake. A wake it stops after
+   `systemd-run` has started the turn's unit, but before `start_turn` marks the
+   row `running`, leaves a `starting` row. Once that row is more than 5 minutes
+   old and its unit has ended, a later reap records it `killed` with the note
+   `never started`, though the turn ran. This spec keeps 282's 5-minute rule.
+5. **The free-text form** (pending Bryan, 2026-12-11). `turn.md` gives free
+   text in double quotes. Bryan is choosing between a plain-words rule and
+   single quotes. US2's design and US2-S6 carry the mark until he does.
 
 ## Refinement Record
 
@@ -493,7 +546,7 @@ stories:
       handoff: declared_gates
       independent: declared_pipeline
       release:
-      - 'release owner: Operator. Redeploy the worker at or after US1''s merge, so the current version''s tree carries the fixed reap. Copy the landed service unit again and reload, as operator/README.md''s Installing it steps 2 and 3 give it; then systemctl --user show -p TimeoutStartUSec ergane-operator-wake.service prints TimeoutStartUSec=1min 30s, and the daemon-reload logs no RuntimeMaxSec warning. The first wake run with a lane, on Bryan''s word, reaps turn 1 and exits 0: turn 1''s row gets ended_at and an outcome.'
+      - 'release owner: Operator. One redeploy of the worker, at or after US2''s merge, serves both stories (US2 merges after US1), so the current version''s tree carries the fixed reap. After git fetch, copy the landed service unit again and reload, as operator/README.md''s Installing it steps 2 and 3 give it; then systemctl --user show -p TimeoutStartUSec ergane-operator-wake.service prints TimeoutStartUSec=1min 30s, and the daemon-reload logs no RuntimeMaxSec warning. US2''s real-turn release check runs next. Only after it passes, the first wake run with a lane, on Bryan''s word, reaps turn 1 and exits 0: turn 1''s row gets ended_at and an outcome.'
     writes:
     - operator/turns.py
     - operator/systemd/ergane-operator-wake.service
@@ -514,7 +567,7 @@ stories:
     - path: tests/test_287_us2_a_turn_is_told_the_commands_it_may_run.py
       status: new
       disposition: add
-      assertion: The started argv appends <ops>/turns/<turn_id>/turn.md, which is operator/turn.md with tree, checkout and ops replaced by the settings' paths, and every other argv element is unchanged; every act.py or rows.py verb in it directly follows python3 -I <tree>/operator/; each of its 12 commands matches exactly one allow rule and no deny rule of the rendered settings under the documented Bash(<prefix> *) rule, whose shape every Bash rule is asserted to have, and holds no shell operator, while turn 1's five bare and relative forms match no allow rule; the commands use exactly the allowed act.py and rows.py verbs; each command with its placeholders filled from the plan's table parses under its script's own parser, and an unknown placeholder fails; the template and its rendering with a 200-character tree path are at most 6000 characters, and it says to run each command exactly as written and that any other form is denied.
+      assertion: The started argv appends <ops>/turns/<turn_id>/turn.md, which is operator/turn.md with tree, checkout and ops replaced by the settings' paths, and every other argv element is unchanged; every act.py or rows.py verb in it directly follows python3 -I <tree>/operator/; each of its 12 commands matches exactly one allow rule and no deny rule of the rendered settings under the documented Bash(<prefix> *) rule, whose shape every Bash rule is asserted to have, and holds no shell operator, while turn 1's five bare and relative forms match no allow rule; the commands use exactly the allowed act.py and rows.py verbs; each command with its placeholders filled from the plan's table parses under its script's own parser, and an unknown placeholder fails; the template and its rendering with a 128-character tree path are at most 6000 characters, and it says to run each command exactly as written and that any other form is denied.
       decision: spec.md FR-004 to FR-006; docs/decisions.md D-095
     - path: tests/test_282_us2_a_turns_tools_are_closed.py
       status: existing
@@ -533,6 +586,7 @@ stories:
       decision: spec.md FR-005
     preserved_behavior:
     - operator/turn-settings.json, its allow and deny lists and its hook are unchanged.
+    - start_turn renders the settings exactly as 282 does; turn.md has its own rendering.
     - The turn's prompt, model, effort, permission flags, settings, MCP flags, limits and unit are unchanged.
     - act.py and rows.py are unchanged.
     checks:
@@ -541,7 +595,7 @@ stories:
       handoff: declared_gates
       independent: declared_pipeline
       release:
-      - 'release owner: Operator. After a redeploy at or after US2''s merge, and before any lane is enabled again, run spec 282''s trap 8 real turn under the settings and turn.md the wake renders, and add to it: the turn runs the show, pending and status commands exactly as the rendered turn.md gives them, and its result.json lists no permission denial for any of them, while each denial trap 8 lists still holds.'
+      - 'release owner: Operator. After the one redeploy at or after US2''s merge (US1''s release step), and before any lane is enabled again, run spec 282''s trap 8 real turn against a scratch ops directory. Before any lane is on the wake renders nothing, so the Operator renders operator/turn-settings.json and operator/turn.md from the deployed tree with start_turn''s three replacements, {tree} the deployed tree, {checkout} the checkout and {ops} the scratch ops directory, and runs the turn with ERGANE_OPS_DIR set to that directory and ERGANE_TURN_DIR to a turn directory inside it. Add to trap 8: the turn runs the show, pending and status commands, and the ask, work, close-work and defer commands, each exactly as the rendered turn.md gives them and each against the scratch ops directory, and its result.json lists no permission denial for any of them, while each denial trap 8 lists still holds. US1''s first wake run with a lane, which reaps turn 1, runs only after this check passes.'
     writes:
     - operator/turns.py
     - operator/turn.md

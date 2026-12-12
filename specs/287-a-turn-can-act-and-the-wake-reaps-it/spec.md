@@ -165,8 +165,8 @@ release check is still the proof that the allowlist works (D-095).
 6. **Given** `operator/turn.md`, **Then** it keeps 282's seven points in order,
    tells a turn to run each command exactly as written, and says that any other
    form is denied. It is at most 6000 characters, as the template and as
-   rendered with a 200-character tree path. **And** `operator/turn-settings.json`
-   is unchanged.
+   rendered with a 128-character tree path. **And** `operator/turn-settings.json`
+   is unchanged. Pending Bryan (2026-12-11): free-text form (plan, US2 design).
 
 ## Functional Requirements
 
@@ -174,7 +174,7 @@ release check is still the proof that the allowlist works (D-095).
   that is no longer running, whatever it prints, and reap that turn exactly as
   it reaps a unit whose `is-active` exits 3. Any exit other than 0, 3 and 4 MUST
   still stop the wake's acting with `systemctl is-active exit <n>`, and leave
-  every turn row as it was.
+  that turn's row as it was.
 - **FR-002**: `operator/systemd/ergane-operator-wake.service` MUST limit the
   oneshot wake with `TimeoutStartSec=90`, and MUST NOT set `RuntimeMaxSec`. Its
   type, its `ExecStart`, its description and the timer MUST stay as they are. A
@@ -195,7 +195,7 @@ release check is still the proof that the allowlist works (D-095).
   `operator/turn-settings.json` MUST stay as it is.
 - **FR-006**: `operator/turn.md` MUST keep 282's seven points in their order, and
   MUST be at most 6000 characters, both as the template and as rendered with a
-  200-character tree path.
+  128-character tree path.
 
 ## Out of scope
 
@@ -209,8 +209,9 @@ release check is still the proof that the allowlist works (D-095).
 - **`operator/STATELESS-DESIGN.md`**, which records the design Bryan approved
   with `RuntimeMaxSec=90` in it. `operator/README.md` is the operating
   document, and it changes.
-- **Operator steps.** Redeploying the worker, copying the unit again, and
-  enabling a lane are the Operator's, on Bryan's word.
+- **Operator steps.** Redeploying the worker once after US2's merge, copying
+  the unit again, running US2's real turn and only then enabling a lane are
+  the Operator's, on Bryan's word.
 - **Spec 286.** It is a draft that writes some of the same files, and is not
   changed here. Once this spec lands, 286 is checked against it again.
 
