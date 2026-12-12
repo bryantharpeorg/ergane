@@ -6,7 +6,7 @@ import argparse
 from typing import Any
 
 from factory.cli.nouns import Noun
-from factory.cli.operator_hooks import install_command
+from factory.cli.operator_hooks import install_command, status_command, uninstall_command
 from factory.cli.operator_run import SCRIPTS, run_command
 
 
@@ -44,6 +44,28 @@ def add_parser(subparsers: Any) -> None:
     installer.add_argument("path", help="the repository to wire")
     installer.add_argument("--by", required=True, help="who runs the install")
     installer.set_defaults(run=install_command)
+    uninstaller = verbs.add_parser(
+        "uninstall",
+        help="close a repository and remove its operator hooks",
+        description=(
+            "Close the repository through the packaged rows.py, then remove the "
+            "hook entries install wrote and nobody has edited, keeping and "
+            "naming an edited entry."
+        ),
+    )
+    uninstaller.add_argument("path", help="the repository to unwire")
+    uninstaller.add_argument("--by", required=True, help="who runs the uninstall")
+    uninstaller.set_defaults(run=uninstall_command)
+    status = verbs.add_parser(
+        "status",
+        help="report every installed repository and its entry states",
+        description=(
+            "Report each installed repository's slug, path, current, changed "
+            "and missing entries, its operator row's state and whether the "
+            "recorded ergane executable is present. Writes nothing."
+        ),
+    )
+    status.set_defaults(run=status_command)
 
 
 NOUN = Noun(

@@ -95,9 +95,48 @@ keeps and names hand-edited ones.
 
 The hooks run the session scripts packaged with the ergane executable install recorded, which `ergane operator status` names: install accepts an editable ergane only as `deployments/current/tree/.venv/bin/ergane`, the deployed worker's, so a change reaches the hooks with each `ergane worker deploy`, or, for a non-editable ergane, when it is reinstalled. Running the install, and moving a repository's operator from a seat to rows, are Operator steps on Bryan's word. The uninstall and teardown steps remove exactly the entries install wrote and nobody has edited since; an edited entry is kept and named.
 
+## `ergane operator uninstall <path> --by NAME`
+
+`ergane operator uninstall` closes the repository, then removes exactly the entries install wrote and nobody has edited since; an edited entry is kept and named.
+
+For a repository other than `ergane`, the command first runs the packaged
+`rows.py close-repo` through this CLI's `operator run`, so the repository's
+brief and hook stop acting before any settings write. An already-closed or
+unknown row is reported and is not a failure; any other nonzero status stops
+the command before it writes. `ergane` is the home repository and is never
+closed.
+
+Then each recorded entry is checked against the settings file. Unchanged
+entries are removed, an edited entry is kept and named, and an entry somebody
+deleted is dropped from the manifest as missing. The settings file keeps its
+mode; an empty event list or `hooks` object the removal leaves is removed; and a
+settings file install created is removed when what is left is `{}`. The
+manifest keeps only the edited entries, or drops the repository when none are
+left. A repository the manifest does not name has nothing to remove. Run
+uninstall with no Claude Code session open in that repository, as install.
+
+## `ergane operator status`
+
+`ergane operator status` reports every installed repository and writes
+nothing. It prints one line per manifest repository:
+
+```
+<slug> <path> entries: <n> current, <n> changed, <n> missing; row: active|closed|absent; executable: <path> present|missing
+```
+
+The entries are current when their canonical JSON still matches the manifest's
+digest, changed when the group still runs the recorded script, repository and
+part but was edited, and missing otherwise. The row is read read-only from
+`operator.db` at `$ERGANE_OPS_DIR/operator/operator.db`, or
+`~/ergane-ops/operator/operator.db` when `ERGANE_OPS_DIR` is unset, and is
+`absent` when there is no database, table or row. The executable is the one
+install recorded, `missing` when it is no longer a file, as after a redeploy
+removes its deployment tree. With no installed repository it prints `no
+repository has operator hooks; ergane operator install adds them`.
+
 ## Exit codes
 
 | code | meaning |
 | --- | --- |
 | the script's status | the script ran; its status is passed through |
-| 1 | an install refusal, a script name this ergane does not carry, or a package with no scripts |
+| 1 | an install or uninstall refusal, a script name this ergane does not carry, or a package with no scripts |
