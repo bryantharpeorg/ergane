@@ -307,7 +307,7 @@ two repositories the worst case is two ordinary turns at once and 12 an hour,
 each still at most 30 minutes. That is settled design: no host-wide ordinary
 limit beside the usage ceiling, and no per-repository lane switch.
 
-**The deadline limit** (question 1, pending Bryan). Today the deadline lane
+**The deadline limit** (question 1, Bryan, 2026-12-12). Today the deadline lane
 starts a turn for every waiting escalation and near-expiry question as soon as
 a wake sees it, with no usage read and no count beyond `MAX_TURNS_PER_CLAIM`
 per event, each at most 10 minutes. A repository may set escalation timeouts
@@ -1179,7 +1179,7 @@ plate-solver's own operator does its side.
 **The plate-solver move.** 286's steps 1 to 3 (the gate, Ergane's
 placeholders, Ergane installed) follow 286's landing. Its steps 4 to 8 follow
 this spec's, and wait for nothing else: US6 gives the brief its GitHub read in
-this spec (question 2, pending Bryan). In this order, each keeping every rule
+this spec (question 2, Bryan, 2026-12-12). In this order, each keeping every rule
 286 gives it:
 1. **Release steps 1 to 3** above.
 2. **plate-solver's bounds** (286's step 4). Bryan writes plate-solver's first
@@ -1500,7 +1500,7 @@ Any other path needs refinement first. No story writes
     `tmp_path` to the real `PATH` with `monkeypatch.setenv`, and assert that
     the folder appears in no `fixed_env` value.
 
-## Questions for Bryan
+## Bryan's answers
 
 Settled design, not asked: no host-wide ordinary limit beside the usage
 ceiling; no per-repository lane switches; plate-solver's first bounds grant
@@ -1510,11 +1510,13 @@ has no recorded target no wake falls back to an origin read, since Bryan ruled
 out node-writable git configuration (how far the resulting gap reaches is
 question 3).
 
-All three questions below are built into this draft as recommended, pending
-Bryan's word. Each names what changes if he picks the alternative.
+Bryan answered all three on 2026-12-12 by taking the recommendation: "3.
+yes" (question 1) and "4. yes" (question 2) at about 10:55 AM, and "ok, yes,
+recommended" (question 3) at about 11:10 AM. Each question's alternative
+stays below as the record of what he declined.
 
 1. **Should each repository's deadline turns be limited to a few at a time?**
-   (pending Bryan; built in US1.) Today the deadline lane starts a turn for
+   (Bryan: the recommendation; built in US1.) Today the deadline lane starts a turn for
    every waiting escalation and near-expiry question as soon as a wake sees
    it, with no usage read and no count beyond two turns per event, each at
    most 10 minutes. A repository may set escalation timeouts from 60 to
@@ -1540,7 +1542,7 @@ Bryan's word. Each names what changes if he picks the alternative.
      deadline clauses, FR-005 and the README's hard-limit sentence change
      before the flip.
 2. **Does plate-solver's move (286's steps 4 to 8) wait for the brief to read
-   its bounds from GitHub?** (pending Bryan; built in US6.) 286's brief shows
+   its bounds from GitHub?** (Bryan: the recommendation; built in US6.) 286's brief shows
    plate-solver's bounds from `origin/main` in its checkout, and every
    plate-solver node can move that ref. plate-solver's sessions act on that
    text unattended, and `act.py` does not confine a session: a session can
@@ -1559,7 +1561,7 @@ Bryan's word. Each names what changes if he picks the alternative.
      `Skipped` line stays, because target moves need it (US5 design), and
      US6 shrinks to it.
 3. **Should a missing Ergane target stop every wake, or only a wake that sees
-   an epic at an unrecorded path?** (pending Bryan; built in US5.) While
+   an epic at an unrecorded path?** (Bryan: the recommendation; built in US5.) While
    `operator_repos` holds an active `ergane` row and no target is recorded
    for it, an `ok` wake would count every Ergane epic `other` and move its
    base past their escalations for good (US5 design, "What changes for
@@ -1614,7 +1616,7 @@ stories:
       status: new
       disposition: add
       assertion: Through 282 US3's rig with plate-solver active, an ordinary ergane turn running lets a plate-solver needs_judgment candidate start and holds a second ergane candidate with held an ordinary turn is running, and a running plate-solver turn holds a second plate-solver candidate with the same text followed by (plate-solver) and lets an ergane one start; six ergane turns in 3590 s or sixty in 86390 s hold an ergane candidate at cap 6/h or cap 60/24h and let a plate-solver one start, and the same plate-solver counts hold plate-solver with (plate-solver); never-started turns count for no repository and a turn whose claim names no event or queued row counts as ergane's; usage at 50% or unreadable holds both repositories' candidates, plate-solver's reason ending (plate-solver), with one usage read; a due plate-solver queued row, inserted with SQL with a repo_scope row for its grant, starts beside a running ergane turn while a due ergane row is held, and its turn counts for plate-solver; with both repositories at their ordinary limits deadline events of both start deadline turns with no usage read and count toward no ordinary limit; with two deadline turns starting or running for ergane a third ergane deadline event is held with held deadline turns running while a plate-solver one starts, two for plate-solver hold a third plate-solver one with the same text followed by (plate-solver) while an ergane one starts, an unknown escalation's deadline turn counts as ergane's, the held event starts at the next wake once one ends, and no deadline candidate reads usage; ORDINARY_SLOTS is 1, DEADLINE_SLOTS 2, CAP_HOUR 6, CAP_DAY 60 and USAGE_CEILING 50, and CAP_HOUR patched to 2 holds at cap 2/h; turns SCHEMA_VERSION is still 1 and a database act_on acted on holds exactly spec 282's turns tables and turns columns; claim_repo gives ergane, ergane, plate-solver and plate-solver for turns of an ergane event, an unknown event, a plate-solver event and a plate-solver queued row, matching each started turn's ERGANE_OPERATOR_REPO; the README's Turns section holds the plan's ordinary-limits and deadline-limit sentences and neither of spec 282's two sentences they replace.
-      decision: spec.md FR-001 to FR-005; docs/decisions.md D-101; the deadline limit is plan.md question 1, built as recommended pending Bryan
+      decision: spec.md FR-001 to FR-005; docs/decisions.md D-101; the deadline limit is plan.md question 1, Bryan's answer of 2026-12-12
     - path: tests/test_282_us3_the_wake_runs_turns_in_two_lanes.py
       status: existing
       disposition: preserve
@@ -1887,7 +1889,7 @@ stories:
       status: new
       disposition: add
       assertion: With the brief exec'd as 285's and 286's modules do, run and login_home replaced by recording stubs, and plate-solver active at P on main with o/plate-solver recorded through spec 289's rows.py repo, plate-solver's Bounds section calls run once with gh api repos/o/plate-solver/contents/operator/bounds.yaml?ref=main --jq .content, no cwd keyword and fixed_env exactly PATH /usr/bin:/bin, HOME from login_home and XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS from os.getuid(), shows As landed on main in o/plate-solver on GitHub. Bryan's file; never edit it. Propose changes as asks. and the text without its comment line, fills HOME as 286 fills it, and with P holding another operator/bounds.yaml and the stub answering any git show with a third text shows only the GitHub text and makes no git call; no repo_identity table, no recorded github, a raising read, content that is not base64 or not UTF-8, and a text holding NOSUCH as a placeholder each make the section's body begin unavailable naming the cause with no bounds line; Ergane's Bounds section is 286's and none of Ergane's run calls carries fixed_env; the brief's run given fixed_env passes exactly that mapping as env and without it passes no env; with wakes of the last 24 hours at skipped_other 2 and 1 and an older one at 5, Ergane's and plate-solver's Wake sections hold the Skipped line with 3 after the Last 24 h and Turns lines and before any event line, and with every recent wake at 0 or a wakes table without the column no line begins Skipped and the rest is 286's; a last wake whose outcome is US5's identity text shows it whole on both briefs' Last wake lines, and with that wake, a 300-character Turns line, five event lines and the Skipped line in a section over 700 characters once every event line is dropped, the section equals the one the same database gives with every wake's skipped_other at 0, the Skipped line dropped whole before the Last wake or Turns line is cut.
-      decision: spec.md FR-025 and FR-026; docs/decisions.md D-101; plan.md question 2, built as recommended pending Bryan
+      decision: spec.md FR-025 and FR-026; docs/decisions.md D-101; plan.md question 2, Bryan's answer of 2026-12-12
     - path: tests/test_280_us3_the_brief_shows_the_wake.py
       status: existing
       disposition: preserve

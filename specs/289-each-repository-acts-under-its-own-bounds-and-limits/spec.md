@@ -44,8 +44,8 @@ words "1. Rec", "2. Yes", "3. Yes". Two of those answers shape this spec:
   narrower `escalation_retry`.
 
 How the spec builds these, its defaults included, is this draft's design, not
-Bryan's words. Three of its choices are recommendations still pending Bryan's
-word, built here as recommended: each repository runs at most 2 deadline turns
+Bryan's words. Three of its choices were put to Bryan, who took the recommendation for
+each on 2026-12-12: each repository runs at most 2 deadline turns
 at a time (US1), the brief reads another repository's bounds from GitHub
 (US6), and while Ergane has no recorded target every wake is unavailable
 (US5). The plan's three open questions give each one's alternative.
@@ -58,7 +58,7 @@ follows US5 alone, US3 follows US2, and US4 follows US3.
    ordinary turn at a time, 6 an hour and 60 a day become each repository's,
    inside the one usage ceiling, which stays shared because it is read for the
    one Claude account (D-095). Each repository also runs at most 2 deadline
-   turns at a time, with no usage read (pending Bryan).
+   turns at a time, with no usage read (Bryan, 2026-12-12).
 2. **A turn cannot choose its repository** (US2). With `ERGANE_TURN_DIR` set,
    `act.py` takes the repository from the turn the wake started, found through
    the turn's own systemd unit, and refuses everything when it cannot find
@@ -344,10 +344,9 @@ identities written with spec 289's `rows.py repo`, and a fixed clock. No `gh`,
 - **Spec 286 lands as its plan says.** Where 289 names 286's code, it names
   286's plan, not a tree line, because that code is being built now (plan:
   trap 1).
-- **Three recommendations are built pending Bryan's word**: the deadline limit
-  in US1, the brief's GitHub read in US6, and how far US5's identity gap
-  reaches. If he picks any one's alternative (plan: Questions for Bryan), that
-  story changes before the flip.
+- **Three choices are Bryan's (2026-12-12)**: the deadline limit in US1, the
+  brief's GitHub read in US6, and how far US5's identity gap reaches. He took
+  the recommendation for each (plan: Bryan's answers).
 - **Nodes cannot reach Temporal.** Attribution trusts a running workflow's
   dispatched `target_repo`. A node that drives Temporal's unauthenticated
   frontend can start a workflow with any `target_repo`, or resolve an

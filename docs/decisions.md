@@ -3134,6 +3134,15 @@ so Ergane's bounds need no edit; a repository's bounds may name a narrower
 set. The third filed the exposure that predates 289 as the finding
 `hardening/a-node-can-rewrite-its-targets-origin-and-change-whose-epic-the-operator-thinks-it-is`.
 
+Later the same morning Bryan answered three more, each by taking the
+recommendation: "3. yes" and "4. yes" at about 10:55 AM, and "ok, yes,
+recommended" at about 11:10 AM. Each repository runs at most two deadline
+turns at a time, with no usage read. A session's brief reads another
+repository's bounds from GitHub, as `act.py` does, so plate-solver's move
+waits only for spec 289. And while Ergane's operator row has no recorded
+target, every wake is recorded unavailable, with the command that records it,
+so no Ergane escalation is lost and no repository's turn starts until it is.
+
 How spec 289 builds these, its defaults, the names its bounds entries take,
 the records it reads and its order of Operator steps included, is its plan's
 design, not part of this decision. No Operator step is decided here.
