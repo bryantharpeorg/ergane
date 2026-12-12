@@ -60,11 +60,41 @@ Other repositories' open asks: ergane 16. Each repository's brief lists its own;
 ```text
  operator/session-brief.py                          |  64 +++-
  operator/session-hook.py                           |  24 +-
- .../artifacts/us3-evidence.md                      |  70 ++++
+ .../artifacts/us3-evidence.md                      | 100 +++++
  ...st_286_us3_each_repository_sees_its_own_rows.py | 423 +++++++++++++++++++++
- 4 files changed, 571 insertions(+), 10 deletions(-)
+ 4 files changed, 601 insertions(+), 10 deletions(-)
 ```
 
 The implementation checkpoint's raw diff estimate was 33,174 bytes; this is
 only an estimate. The factory's native output/hygiene check and declared gates
 remain the handoff authority. No factory CLI or complete declared gate was run.
+
+## Retry after the factory gate failure
+
+The supplied factory record failed only
+`test_256_us1_landing_rides_out_a_forge_outage.py::test_retry_restarts_the_bound_without_resending_work`.
+Its saved worker output shows two escalation requests where `assert_one_page`
+expected one (`ValueError: too many values to unpack (expected 1, got 2)`).
+No forge, workflow or existing test code was changed by US3.
+
+Focused diagnostic, with output in `.factory-tmp/us3-retry-forge-outage.log`:
+
+```sh
+mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_256_us1_landing_rides_out_a_forge_outage.py::test_retry_restarts_the_bound_without_resending_work
+```
+
+```text
+tests/test_256_us1_landing_rides_out_a_forge_outage.py::test_retry_restarts_the_bound_without_resending_work PASSED [100%]
+============================== 1 passed in 0.98s ===============================
+```
+
+The failure did not reproduce in isolation. The prescribed development command
+above then ran again unchanged; output is in
+`.factory-tmp/us3-development-retry.log`:
+
+```text
+============================= 542 passed in 44.47s =============================
+```
+
+This retry changes only this evidence. The full declared gate remains for the
+factory to rerun; the isolated pass does not replace its verdict.
