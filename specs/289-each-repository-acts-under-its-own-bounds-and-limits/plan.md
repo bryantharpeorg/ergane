@@ -769,8 +769,9 @@ pass through both unedited rather than to be edited by them:
   `test_other_repository_observations_keep_the_existing_read_behavior`
   (`tests/test_286_us5_turns_run_in_their_repository.py:411`) calls it. What
   `press`, `answer`, `run-row` and `defer` then do outside a turn is held by
-  the 282 US1 and 286 US5 modules, which run unedited at this story and
-  which US3 and US4 change in their own writes; a table of 286's exit codes,
+  the 282 US1 and 286 US5 modules' own tests of those verbs (this story
+  edits those modules only as T019 lists), which US3 and US4 change in
+  their own writes; a table of 286's exit codes,
   calls and refusal texts restated in this module would break at US3, and
   US2-S6 does not ask for one.
 US3 and US4 name this module among the behaviour they preserve, and run it.
@@ -1498,7 +1499,7 @@ plate-solver's own operator does its side.
 **Release steps.**
 1. **Ergane's identity, a hard precondition of every deploy that carries
    US5.** With 286's
-   release steps done and `ergane` installed (286's step 3), the Operator
+   release steps 1 to 3 done, so `ergane` is installed (286's step 3), the Operator
    takes Ergane's target
    from what dispatches Ergane's epics, never from a wake snapshot: `<ergane
    target>`, the `T=` path of the dispatch scripts that start them, on
@@ -1547,9 +1548,11 @@ plate-solver's own operator does its side.
    US5 is in the first wave. 286's step 3 needs a deploy of a build carrying
    every 286 story, which `deployments/current` already is (`d196cd6c`, read
    2026-12-12), a fresh `operator.db` backup, no Claude Code session open in
-   the Ergane checkout, the six hand-written settings entries removed, and
-   Bryan's word; so the Operator asks Bryan for 286's step 3 before this
-   spec is dispatched, and this step can then run as soon as US5 merges. On tharpebox,
+   the Ergane checkout, the hand-written settings entries removed (on
+   tharpebox one SessionStart entry, not six: the other five were never
+   installed), and Bryan's word; so the Operator asks Bryan for 286's step 3
+   before this spec is flipped to ready, since a running roadmap dispatches a
+   ready spec on its own, and this step can then run as soon as US5 merges. On tharpebox,
    at this writing, `operator_repos` holds no row at all: 286's step 3 has not
    run (Measured facts). The rows schema stays at version 3, so 286's
    deployed wake, hook and brief keep reading the database alongside it.
