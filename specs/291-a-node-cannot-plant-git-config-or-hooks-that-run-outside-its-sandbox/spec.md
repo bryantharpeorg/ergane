@@ -210,7 +210,8 @@ removes every one it finds there when it starts and when it ends, and names
 each in the worker log.
 
 That makes one guarantee: a link in a node's own `worktrees/<name>` is gone
-before the worker's git touches that node. It does not cover the paths every
+before the worker's git touches that node, as long as the node's link still
+checks out at the end of its run. It does not cover the paths every
 node of a target clone shares. A link one running node plants in the shared
 refs, reflogs or object store can be written through before that node's run
 ends: by another node's salvage or merge, by the fetch the worker runs before
@@ -494,8 +495,9 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
   symbolic link, and only when the worktree's link passes FR-002. It MUST
   first give its owner full access to each real folder it descends into, so
   a folder a node made unreadable hides nothing, and MUST reach each folder
-  only through its parent's descriptor, so a folder swapped for a link
-  mid-walk is never followed; it MUST touch nothing else there, MUST log a
+  only through its parent's descriptor, or back through `..` from a child it
+  holds with its identity checked, so a folder swapped for a link mid-walk is
+  never followed; it MUST touch nothing else there, MUST log a
   warning naming each removed path, and MUST go on past any folder it cannot
   read. A failure at argv build time MUST refuse the attempt as FR-006 does.
   After a run, a worktree whose link no longer passes FR-002 is not swept,
