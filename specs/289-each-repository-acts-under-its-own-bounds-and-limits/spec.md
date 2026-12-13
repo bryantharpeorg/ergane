@@ -1,5 +1,5 @@
 ---
-state: draft
+state: ready
 depends_on_landed: [286-the-operator-serves-every-repository-ergane-builds]
 slice_contention: order
 ---

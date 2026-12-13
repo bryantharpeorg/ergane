@@ -12,6 +12,14 @@ evidence files, not against 286's plan. Where the build differs from 286's
 plan, the design below follows the build and says so. Recheck every anchor by
 symbol at your assignment base; the line numbers are hints (trap 1).
 
+Rebased for the ready flip on 2026-12-12 onto `2a573a7d` (#1031). Between
+`d196cd6c` and that tip the buildout branch gained only spec 288's three
+stories and the 286 and 288 mark-landed commits. No `operator/` file
+changed. Two anchors this plan cites moved and are updated:
+`EpicWorkflow.epic_status` (`factory/workgraph/workflow.py:1226`) and
+`escalation_timeout_s` (`factory/verify/models.py:1471`). Every other cited
+line reads as it did.
+
 **Today's code this spec changes**, 286's included
 
 `operator/turns.py`
@@ -129,7 +137,7 @@ Measured on tharpebox on 2026-12-12, read-only:
   operator checkout.
   `git -C ~/code/ergane remote get-url origin` is
   `https://github.com/bryantharpeorg/ergane.git`.
-- **A dispatched target path is not node-writable.** `factory/workgraph/workflow.py:1213`
+- **A dispatched target path is not node-writable.** `factory/workgraph/workflow.py:1226`
   — `EpicWorkflow.epic_status` returns `target_repo` from the workflow's own
   state, set from the dispatch request's graph (`self._target_repo =
   request.graph.target_repo`), which no activity changes.
@@ -428,7 +436,7 @@ two slots free about every 12 minutes, so the k-th held event waits about
 ceil((k-2)/2) × 12 minutes, and longer when an event's second turn
 (`MAX_TURNS_PER_CLAIM`, 2) takes a slot. The consequence, stated plainly:
 **with the default `escalation_timeout_s` of 3,600
-(`factory/verify/models.py:1465`), a burst of about 11 or more escalations in
+(`factory/verify/models.py:1471`), a burst of about 11 or more escalations in
 one repository within the hour lets its tail expire while held**, with no
 turn having acted on it; a shorter timeout loses one sooner. Nothing starves
 or ages out: held events start oldest first (`operator/turns.py:327` —
@@ -2250,7 +2258,7 @@ the new entry the paragraph below foresaw.
 
 ```yaml
 version: 1
-reviewed_revision: d196cd6cec790396defbf901d1a87074508fd251
+reviewed_revision: 2a573a7dee3dd4f179043c7414761474667949d0
 stories:
   US1:
     tests:

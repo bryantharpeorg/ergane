@@ -3164,5 +3164,5 @@ either repository can rewrite.
 
 **Number**: D-100 is spec 288's, whose entry landed with that spec on the
 buildout branch at `324b4bf4` (#1019), so this entry takes D-101, the number
-after it; its number is still re-checked against the landed log when 289 is
-rebased for its flip (289's plan, trap 1).
+after it. The number was re-checked against the landed log at `2a573a7d`,
+when 289 was rebased for its flip (289's plan, trap 1).
