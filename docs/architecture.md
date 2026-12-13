@@ -556,9 +556,23 @@ beside Codex's: headless `claude` runs tool-free with the worker's token in an
 empty scratch HOME, disables settings, instruction files and MCP connectors,
 and accepts only a successful one-turn JSON result without permission denials,
 using the same verdict parser, process bounds and heartbeat contract.
-An unavailable subscription scorer cannot yield
-a PASS; the gateway behavior described above remains the legacy/default path.
-The new command and verdict choices are gated by a Temporal patch marker.
+An unavailable subscription scorer cannot yield a PASS. Either scorer may declare
+one gateway fallback model: after a first-call outage it scores in the scorer's
+place, with its own key, job and retries, and actual agreement still required.
+Outages are an exhausted or rate-limited usage window, authentication failure or
+revoked or missing token, a missing, crashing or nonzero-exit CLI, its timeout or
+output cap, classified by the transport rather than a tool's message text.
+Isolation refusals never fall back (tool attempts, multiple messages or turns,
+Claude Code's `error_max_turns` or permission denials, including results printed
+before exit 1); neither do malformed zero-exit output or a re-ask's outage.
+Without a fallback an unavailable subscription judge stays UNAVAILABLE.
+Fallback is loud: the judge verdict names the gateway alias and `fallback_reason`,
+the evaluation and launch journals retain both jobs, `ergane build status` shows
+the attempt note, and the worker logs a WARNING. A refused fallback is also noted
+and warned. The gateway behavior above remains the legacy/default path.
+191's command and verdict choices are gated by a Temporal patch marker. The
+fallback commands are not: no history before 288 can contain a subscription judge
+with a fallback, because the registry and recorded snapshot validation refused it.
 See [subscription-judge.md](subscription-judge.md) for configuration and evidence.
 
 ## 7. Component 3 — merge (LAST)

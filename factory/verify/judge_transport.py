@@ -8,11 +8,13 @@ from factory.attestation.models import JudgeDelivery
 
 
 class JudgeUnavailableError(RuntimeError):
-    """An outage; its deliveries are retained for the packet."""
+    """Unavailable scoring; typed subscription outages may use a declared fallback."""
 
-    def __init__(self, message: str, *, deliveries: tuple[JudgeDelivery, ...] = ()):
+    def __init__(self, message: str, *, deliveries: tuple[JudgeDelivery, ...] = (),
+                 outage: bool = False):
         super().__init__(message)
         self.deliveries = deliveries
+        self.outage = outage
 
 
 @dataclass(frozen=True)

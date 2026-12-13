@@ -302,7 +302,7 @@ async def test_scoring_reaps_its_own_descendants(finish, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("change", (
-    {"agent": "antigravity", "model": "gemini-synthetic"}, {"fallback": "another-model"}, {"timeout": None},
+    {"agent": "antigravity", "model": "gemini-synthetic"}, {"write_scope": "docs"}, {"timeout": None},
     {"timeout": 601}, {"timeout": True}, {"write_scope": "worktree"},
     {"needs_worktree": True}, {"reasoning_effort": None},
     {"reasoning_effort": "guess"}, {"model": None}, {"route": "gateway"},

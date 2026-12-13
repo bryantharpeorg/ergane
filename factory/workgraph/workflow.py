@@ -195,6 +195,7 @@ with workflow.unsafe.imports_passed_through():
     )
     from factory.activities.verify_activities import (
         JUDGE_UNAVAILABLE,
+        SUBSCRIPTION_OUTAGE,
         CheckOutputInput,
         DetectQuestionInput,
         RecordExternalCompletionInput,
@@ -256,6 +257,11 @@ with workflow.unsafe.imports_passed_through():
         uncharged_reason_for,
     )
     from factory.versioning import workflow_versioning_behavior
+    # Recorded persona validation imports the scorer's effort catalog. Keep
+    # that transport module outside the workflow sandbox, like the activities
+    # that call it, so replay cannot replace the host package's transport with
+    # a sandbox copy (and disconnect the activity's scoring seam).
+    import factory.verify.codex_judge
     from factory.verify.models import (
     FrozenCompleteInput, ReviewBinding, CompleteInputEvidence, CompleteInputRefused,
         UNKNOWN_BASE_REF,
@@ -301,6 +307,7 @@ with workflow.unsafe.imports_passed_through():
     from factory.config import (
         ANTIGRAVITY_AGENT,
         Persona,
+        ROUTE_GATEWAY,
         ROUTE_SUBSCRIPTION,
         SUBSCRIPTION_AGENT,
         effective_route,
@@ -4243,6 +4250,55 @@ class EpicWorkflow:
         spec_revision: str,
         complete_evidence: CompleteInputEvidence | None = None,
     ) -> JudgeVerdict:
+        """Use a declared gateway fallback only after a first-call outage."""
+        verdict = await self._scoring_job(
+            request, node, criteria, diff_text, attempt, judge, prior_feedback,
+            gate_results, tested_revision, spec_revision, complete_evidence,
+        )
+        if (verdict.outcome != JudgeOutcome.UNAVAILABLE or not self._subscription_judging
+                or len(judge.models) != 2 or self._kill_requested
+                or verdict.judge_attempt != 1):
+            return verdict
+        reason = (f"{_subscription_scoring_backend(judge.agent)} {judge.model_alias} "
+                  f"unavailable: {verdict.feedback}")
+        if not verdict.subscription_outage:
+            self._judge_note(node.id, f"judge fallback refused: attempt {attempt}; {reason}")
+            return verdict
+        gateway = replace(judge, route=ROUTE_GATEWAY, model_alias=judge.models[1],
+                          models=[judge.models[1]], reasoning_effort=None)
+        verdict = replace(
+            await self._scoring_job(
+                request, node, criteria, diff_text, attempt, gateway, prior_feedback,
+                gate_results, tested_revision, spec_revision, complete_evidence,
+                fallback=True,
+            ),
+            fallback_reason=reason,
+        )
+        self._judge_note(node.id, f"judge fallback: attempt {attempt} scored on the "
+                                  f"gateway by {gateway.model_alias}; {reason}")
+        return verdict
+
+    def _judge_note(self, node_id: str, note: str) -> None:
+        held = self._nodes[node_id].attempt_note
+        self._nodes[node_id].attempt_note = f"{held}; {note}" if held else note
+        workflow.logger.warning("%s", note)
+
+    async def _scoring_job(
+        self,
+        request: EpicInput,
+        node: WorkNode,
+        criteria: CriteriaSet,
+        diff_text: str,
+        attempt: int,
+        judge: ResolvedPersona,
+        prior_feedback: str | None,
+        gate_results: Sequence[GateResult],
+        tested_revision: str,
+        spec_revision: str,
+        complete_evidence: CompleteInputEvidence | None = None,
+        *,
+        fallback: bool = False,
+    ) -> JudgeVerdict:
         """Score the diff, on one key minted and revoked for this scoring alone.
 
         One key, not one per re-ask: the loop below retries a single scoring
@@ -4271,6 +4327,9 @@ class EpicWorkflow:
         off as judged because of one is the failure the flag exists to prevent.
         """
         verdict: JudgeVerdict | None = None
+        subscribed = (self._subscription_judging
+                      and effective_route(judge.route, judge.agent) == ROUTE_SUBSCRIPTION)
+        suffix = ":fallback" if fallback else ""
 
         lease = await workflow.execute_activity(
             issue_attempt_key,
@@ -4291,7 +4350,7 @@ class EpicWorkflow:
                 agent=judge.agent if self._subscription_judging else "",
                 route=judge.route if self._subscription_judging else "",
                 scoring_backend=(
-                    _subscription_scoring_backend(judge.agent) if self._subscription_judging else (
+                    _subscription_scoring_backend(judge.agent) if subscribed else (
                         JUDGE_SCORING_BACKEND
                         if workflow.patched("judge-scoring-boundary") else ""
                     )
@@ -4307,12 +4366,12 @@ class EpicWorkflow:
                 epic_run_id=workflow.info().run_id,
                 invocation_id=(
                     f"{workflow.info().run_id}:{node.id}:{JUDGE_PERSONA}:"
-                    f"score:{attempt}"
+                    f"score:{attempt}{suffix}"
                 ),
                 launch_ordinal=attempt,
                 ladder_ordinal=attempt,
-                scoring_job_id=f"{node.id}:{attempt}:score",
-                transition_reason="judge scoring job",
+                scoring_job_id=f"{node.id}:{attempt}:score{suffix}",
+                transition_reason="judge fallback scoring job" if fallback else "judge scoring job",
             ),
             start_to_close_timeout=_PROXY["start_to_close_timeout"],
             retry_policy=_ISSUE_KEY_RETRIES,
@@ -4477,6 +4536,8 @@ class EpicWorkflow:
         describe the same measurement, and a second reading would be a second
         moment.
         """
+        subscribed = (self._subscription_judging
+                      and effective_route(judge.route, judge.agent) == ROUTE_SUBSCRIPTION)
         scoring_input = RunJudgeInput(
             criteria=criteria,
             diff_text=diff_text,
@@ -4506,7 +4567,7 @@ class EpicWorkflow:
                 "backend": _subscription_scoring_backend(judge.agent),
                 "reasoning_effort": judge.reasoning_effort,
                 "timeout_s": judge.timeout_s,
-            } if self._subscription_judging else {}),
+            } if subscribed else {}),
         )
         if self._scoring_requirements is not None:
             route = (
@@ -4516,7 +4577,7 @@ class EpicWorkflow:
             )
             backend = (
                 _subscription_scoring_backend(judge.agent)
-                if self._subscription_judging
+                if subscribed
                 else (JUDGE_SCORING_BACKEND if workflow.patched("judge-scoring-boundary") else "")
             )
             scoring_input = replace(
@@ -4539,7 +4600,7 @@ class EpicWorkflow:
                 },
             )
         try:
-            if not self._subscription_judging:
+            if not subscribed:
                 return await workflow.execute_activity(
                     run_judge, scoring_input, **_JUDGE,
                 )
@@ -4586,6 +4647,7 @@ class EpicWorkflow:
                 judge_attempt=judge_attempt,
                 truncated_input=False,
                 model_alias=judge.model_alias,
+                subscription_outage=SUBSCRIPTION_OUTAGE in outage.details,
             )
 
     async def _escalate(

@@ -18,7 +18,7 @@ import tempfile
 from factory.attestation.models import JudgeDelivery
 from factory.config import CLAUDE_CODE_EFFORTS
 from factory.verify.codex_judge import _invoke_cli, _unavailable
-from factory.verify.judge_transport import Completion
+from factory.verify.judge_transport import Completion, JudgeUnavailableError
 from factory.workgraph.adapter import (
     CLAUDE_CODE_OAUTH_TOKEN, DEFAULT_EXECUTABLE, PASSTHROUGH_ENV,
 )
@@ -45,7 +45,7 @@ async def complete(
         raise ValueError("subscription judge needs a model, reasoning effort and timeout in (0, 600]")
     token = os.environ.get(CLAUDE_CODE_OAUTH_TOKEN)
     if not token:
-        raise _unavailable("subscription token is not configured")
+        raise _unavailable("subscription token is not configured", outage=True)
     with tempfile.TemporaryDirectory(prefix="ergane-judge-") as working:
         home = Path(working) / "home"
         home.mkdir(mode=0o700)
@@ -60,10 +60,30 @@ async def complete(
             "or ask questions. Return exactly one final JSON verdict.\n\n"
             + "\n\n".join(message["content"] for message in prompt.messages)
         )
-        stdout = await _invoke_cli(
-            _argv(model_alias, reasoning_effort), env=env, cwd=working,
-            prompt=instruction.encode("utf-8"), timeout=timeout,
-        )
+        failed_stdout: list[bytes] = []
+        try:
+            stdout = await _invoke_cli(
+                _argv(model_alias, reasoning_effort), env=env, cwd=working,
+                prompt=instruction.encode("utf-8"), timeout=timeout,
+                failed_stdout=failed_stdout,
+            )
+        except JudgeUnavailableError:
+            if failed_stdout:
+                # Claude exits 1 for every is_error result, isolation refusals
+                # included. Only documented isolation fields override the exit
+                # status; malformed failed output remains an outage. Never
+                # return a completion from a failed process or retain its text.
+                try:
+                    document = json.loads(failed_stdout[0].decode("utf-8"))
+                except (ValueError, UnicodeError):
+                    document = None
+                if isinstance(document, dict) and document.get("type") == "result":
+                    if (type(document.get("num_turns")) is not int
+                            or document["num_turns"] != 1
+                            or document.get("permission_denials") != []
+                            or document.get("subtype") == "error_max_turns"):
+                        _completion(failed_stdout[0])
+            raise
         return _completion(stdout)
 
 
@@ -81,7 +101,8 @@ def _completion(stdout: bytes) -> Completion:
     if document.get("permission_denials") != []:
         raise _unavailable("CLI reported a permission denial")
     if document.get("subtype") != "success" or document.get("is_error") is not False:
-        raise _unavailable("CLI reported a failed turn")
+        raise _unavailable("CLI reported a failed turn",
+                           outage=document.get("subtype") != "error_max_turns")
     if not isinstance(document.get("result"), str):
         raise _unavailable("CLI did not deliver a verdict string")
     session_id = document.get("session_id")

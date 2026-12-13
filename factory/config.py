@@ -515,8 +515,8 @@ def _build_persona(registry_path: Path, name: object, entry: object) -> Persona:
     reasoning_effort = entry.get("reasoning_effort")
     if name == "judge" and route == ROUTE_SUBSCRIPTION:
         from factory.verify import codex_judge
-        if agent not in ("codex", "claude-code") or fallback is not None:
-            raise fail("subscription judging requires codex or claude-code and no fallback model")
+        if agent not in ("codex", "claude-code"):
+            raise fail("subscription judging requires codex or claude-code")
         supported = codex_judge.EFFORTS if agent == "codex" else CLAUDE_CODE_EFFORTS
         if not isinstance(reasoning_effort, str) or reasoning_effort not in supported:
             raise fail("subscription judging requires a declared reasoning_effort")

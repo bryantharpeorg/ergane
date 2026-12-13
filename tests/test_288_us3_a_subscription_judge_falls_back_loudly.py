@@ -153,7 +153,7 @@ async def test_an_unavailable_subscription_judge_falls_back_to_the_gateway_and_s
     assert not result.judge_unavailable and not result.judge.subscription_outage
     # These columns keep naming the builder, independently of the deciding judge.
     assert (result.persona, result.model_alias, result.route) == (
-        "implementer", world.attempts[0].model_alias, world.attempts[0].route,
+        "implementer", world.attempts[0].model_alias, "gateway",
     )
     evaluation, = read_scoring_evaluations(tmp_path / "scoring.db")
     assert (evaluation.status, evaluation.route, evaluation.backend) == (

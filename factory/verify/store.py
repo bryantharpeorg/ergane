@@ -1371,6 +1371,8 @@ def _judge_to_dict(judge: JudgeVerdict) -> dict[str, Any]:
         # answer is no, make the row byte-identical to one written before this
         # spec — which is exactly the silence the field exists to break.
         "gates_shown": judge.gates_shown,
+        "fallback_reason": judge.fallback_reason,
+        "subscription_outage": judge.subscription_outage,
     }
 
 
@@ -1395,6 +1397,8 @@ def _judge_from_dict(data: dict[str, Any]) -> JudgeVerdict:
         # results through, so no verdict written before this key existed can
         # have been formed with them in front of it.
         gates_shown=bool(data.get("gates_shown", False)),
+        fallback_reason=data.get("fallback_reason"),
+        subscription_outage=bool(data.get("subscription_outage", False)),
     )
 
 
