@@ -2149,6 +2149,18 @@ quote. Neither gates anything before Bryan answers, and neither changes a
 story as recommended: until he answers question 4, D-101's recorded answer
 stands, and question 5's recommended default is what the trio now says.
 
+**Bryan's answers (2026-12-12, 7:22 PM).** Question 4: "B", so plate-solver's
+move also waits for the git-config hardening spec, landed and deployed; it is
+spec 291, and steps 4 and 5 of "The plate-solver move" wait for it. Question
+5: "A", the built rule, no wider trigger. The no-checkout question (a brief
+for another repository on a host with no Ergane checkout reads its bounds
+from GitHub with `cwd="/"`): "A", as US6 is written. He also gave his word to
+file the git-config finding, filed as
+`hardening/a-node-can-plant-git-config-or-hooks-that-run-outside-its-sandbox`
+(critical), and to draft spec 291, which dispatches before this spec. D-101
+has not landed, so it records the answer to question 4 itself, in place of
+the new entry the paragraph below foresaw.
+
 4. **How does plate-solver's move treat the git-config exposure?** A node
    with write access to its target's `.git` can plant `core.fsmonitor` or a
    hook that git then runs as the account, outside the sandbox (The premises

@@ -3138,8 +3138,12 @@ Later the same morning Bryan answered three more, each by taking the
 recommendation: "3. yes" and "4. yes" at about 10:55 AM, and "ok, yes,
 recommended" at about 11:10 AM. Each repository runs at most two deadline
 turns at a time, with no usage read. A session's brief reads another
-repository's bounds from GitHub, as `act.py` does, so plate-solver's move
-waits only for spec 289. And while Ergane's operator row has no recorded
+repository's bounds from GitHub, as `act.py` does. plate-solver's move
+waits for spec 289 and, on Bryan's later answer (2026-12-12, 7:22 PM, "3. B"),
+also for the git-config hardening spec, landed and deployed: a node that can
+write its target's `.git` can plant code git runs outside its sandbox
+(finding `hardening/a-node-can-plant-git-config-or-hooks-that-run-outside-its-sandbox`).
+And while Ergane's operator row has no recorded
 target, every wake is recorded unavailable, with the command that records it,
 so no Ergane escalation is lost and no repository's turn starts until it is.
 
