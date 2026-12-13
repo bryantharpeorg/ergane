@@ -359,8 +359,8 @@ worktree whose link does not check out is refused before the sandbox starts.
    its `objects`, **When** that attempt or gate ends, however it ends while
    the worker lives,
    **Then** the link is gone, the file or folder it pointed at is unchanged,
-   the worker log names the removed path, and no regular file or directory
-   there was touched. **And** a link already present when a sandbox's argv is
+   the worker log names the removed path, no regular file there was touched,
+   and the only change to a folder is its owner regaining full access. **And** a link already present when a sandbox's argv is
    built is removed the same way first. **And** the removal never follows a
    symbolic link, and runs only for a link that passes the checks of US1-S4.
 
@@ -492,9 +492,13 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
   `<common>/refs`, `<common>/logs` and `<common>/objects`, never following a
   symbolic link, and only when the worktree's link passes FR-002. It MUST
   first give its owner full access to each real folder it descends into, so
-  a folder a node made unreadable hides nothing; it MUST touch nothing else
-  there, and MUST log a warning naming each removed path. A failure at argv
-  build time MUST refuse the attempt as FR-006 does.
+  a folder a node made unreadable hides nothing, and MUST reach each folder
+  only through its parent's descriptor, so a folder swapped for a link
+  mid-walk is never followed; it MUST touch nothing else there, MUST log a
+  warning naming each removed path, and MUST go on past any folder it cannot
+  read. A failure at argv build time MUST refuse the attempt as FR-006 does.
+  After a run, a worktree whose link no longer passes FR-002 is not swept,
+  and the refusal is logged.
 - **FR-009**: A new module, `factory/git_safety.py`, MUST provide
   `safe_git_env()`, returning a new dictionary with exactly the nine entries of
   US2-S1, and nothing else.

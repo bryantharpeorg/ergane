@@ -210,6 +210,16 @@ rest are the drafting session's.
     link's target. With `chmod 0300 own`, `fwalk` raised `PermissionError`
     instead. Restoring the owner's `rwx` on each real folder before reading it
     removed both links.
+27. **A path-based walk can be raced (review 7).** A recursive walk that
+    reopened folders by path stopped with `RecursionError` on a node's chain
+    of 1,100 nested folders, and with `ENAMETOOLONG` on a longer one, never
+    reaching a link planted beside the chain, which salvage then wrote
+    through. A sibling node that swapped a shared folder for a link with
+    `renameat2(RENAME_EXCHANGE)` made a path-based `chmod` widen a worker file
+    outside `.git` from mode 0600 to 0777, and a path-based `unlink` delete
+    files in an outside folder. An iterative walk over directory descriptors
+    opened with `O_NOFOLLOW` changed nothing in 28,051 raced sweeps and removed
+    the planted link past the chain.
 
 ## What already exists, and what it saves
 
@@ -325,9 +335,10 @@ it, so the two cannot disagree.
 message naming the worktree and the reason. Examine every path with
 `os.lstat` before opening it, never open a file that is not a regular file
 (a FIFO would hang the read, measured fact 23), and turn any `OSError` (from
-`lstat`, a read, `iterdir` or `Path.resolve`), a `UnicodeError`, or the
-`RuntimeError` that `Path.resolve` raises on a symbolic-link loop under
-Python 3.12, into a refusal naming the path and the error:
+`lstat`, a read, `iterdir` or `Path.resolve`), a `UnicodeError`, the
+`ValueError` a NUL byte in a link file raises, or the `RuntimeError` that
+`Path.resolve` raises on a symbolic-link loop under Python 3.12, into a
+refusal naming the path and the error:
 
 1. `git_file = worktree / ".git"`. If `git_file.is_symlink()`, refuse: "its
    .git is a symbolic link".
@@ -384,8 +395,8 @@ Python 3.12, into a refusal naming the path and the error:
    `(resolved, [("--bind", resolved, resolved)])`, with
    `resolved = (worktree / ".git").resolve()`; that is today's directory case
    (FR-004). With no `.git`, return `(None, [])`.
-2. Wrap steps 2 and 3 in a `try` that turns any `OSError` into `GitLinkError`,
-   so a failure here refuses the attempt by name. `(common / "logs").mkdir(exist_ok=True)`.
+2. Wrap steps 2 and 3 in a `try` that turns any exception into
+   `GitLinkError`, so a failure here refuses the attempt by name. `(common / "logs").mkdir(exist_ok=True)`.
    Where they do not exist, create
    `common/packed-refs` holding only git's header line,
    `"# pack-refs with: peeled fully-peeled sorted \n"`, and
@@ -438,40 +449,100 @@ def remove_planted_git_links(worktree: Path, target_repo: Path | None = None) ->
 ```
 
 1. Call `_checked_git_link(worktree, target_repo)` inside a `try`. If it
-   returns `None` or raises `GitLinkError`, return `[]`.
+   returns `None`, return `[]`. If it raises `GitLinkError`, log the refusal
+   as a warning, so a worktree whose link no longer checks out is named after
+   its run, and return `[]`.
 2. For each of `own`, `common / "refs"`, `common / "logs"` and
-   `common / "objects"`, run this walk (trap 17). Step 10 above already
-   refused a top that is a link.
+   `common / "objects"`, run this walk (trap 17). It works only through
+   directory descriptors, opened with `O_NOFOLLOW` relative to their parent,
+   so no link is ever followed even if a sibling node swaps a folder for one
+   mid-walk (measured fact 27). It never stops early: an error inside one
+   folder is logged and the walk goes on to the next entry and the next top.
+   It holds one descriptor per level, and descends at most `_SWEEP_DEPTH`
+   levels, far below any path git writes in place, so neither a deep chain
+   nor a wide fan of folders can exhaust the worker's descriptors.
+
+   It needs `Iterator` from `collections.abc`, and `stat`, beside the
+   module's imports.
 
    ```python
+   #: Git writes in place no deeper than a branch's reflog, a handful of levels.
+   _SWEEP_DEPTH = 32
+
+
+   def _listing(fd: int) -> Iterator[tuple[str, bool, bool]]:
+       with os.scandir(fd) as entries:
+           return iter([(e.name, e.is_symlink(), e.is_dir(follow_symlinks=False))
+                        for e in entries])
+
+
    def _sweep(folder: Path, removed: list[Path]) -> None:
        try:
-           mode = os.lstat(folder).st_mode
-       except FileNotFoundError:
+           top = os.open(folder, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+       except OSError as error:
+           logger.warning("planted-link sweep skipped %s: %s", folder, error)
            return
-       if not stat.S_ISDIR(mode):
+       try:
+           mode = os.fstat(top).st_mode
+           if mode & 0o700 != 0o700:
+               # A node can make a folder unreadable to hide a link (fact 26).
+               os.chmod(f"/proc/self/fd/{top}", stat.S_IMODE(mode) | 0o700)
+           fd = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=top)
+           stack = [(fd, str(folder), _listing(fd))]
+       except OSError as error:
+           logger.warning("planted-link sweep skipped %s: %s", folder, error)
            return
-       if mode & 0o700 != 0o700:
-           # A node can make a folder unreadable to hide a link from the walk
-           # while host git still writes through it (measured fact 26).
-           os.chmod(folder, stat.S_IMODE(mode) | 0o700)
-       with os.scandir(folder) as entries:
-           for entry in entries:
+       finally:
+           os.close(top)
+       try:
+           while stack:
+               fd, path, names = stack[-1]
+               entry = next(names, None)
+               if entry is None:
+                   os.close(fd)
+                   stack.pop()
+                   continue
+               name, is_link, is_dir = entry
                try:
-                   if entry.is_symlink():
-                       os.unlink(entry.path)
-                       removed.append(Path(entry.path))
-                       logger.warning("removed a planted git link: %s", entry.path)
-                   elif entry.is_dir(follow_symlinks=False):
-                       _sweep(Path(entry.path), removed)
+                   if is_link:
+                       os.unlink(name, dir_fd=fd)
+                       removed.append(Path(path, name))
+                       logger.warning("removed a planted git link: %s/%s", path, name)
+                   elif is_dir and len(stack) >= _SWEEP_DEPTH:
+                       logger.warning("planted-link sweep stopped below %s/%s", path, name)
+                   elif is_dir:
+                       child_mode = os.lstat(name, dir_fd=fd).st_mode
+                       if stat.S_ISLNK(child_mode):
+                           # Swapped for a link since it was listed (fact 27).
+                           os.unlink(name, dir_fd=fd)
+                           removed.append(Path(path, name))
+                           logger.warning("removed a planted git link: %s/%s", path, name)
+                           continue
+                       if stat.S_ISDIR(child_mode) and child_mode & 0o700 != 0o700:
+                           os.chmod(name, stat.S_IMODE(child_mode) | 0o700,
+                                    dir_fd=fd, follow_symlinks=False)
+                       child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                       dir_fd=fd)
+                       try:
+                           stack.append((child, f"{path}/{name}", _listing(child)))
+                       except OSError:
+                           os.close(child)
+                           raise
                except FileNotFoundError:
                    continue  # a concurrent git's temporary file vanished
+               except Exception as error:  # one folder's failure never stops the walk
+                   logger.warning("planted-link sweep skipped %s/%s: %s", path, name, error)
+       finally:
+           for fd, _, _ in stack:
+               os.close(fd)
    ```
 
-   Any other `OSError` propagates. `node_git_binds` turns it into
-   `GitLinkError`; the post-run `finally` blocks log it. Between the `lstat`
-   and the `scandir`, a sibling node could swap a shared folder for a link;
-   that race belongs to the shared-path class the spec leaves out.
+   `os.chmod(..., dir_fd=..., follow_symlinks=False)` needs glibc 2.32 or
+   later, as tharpebox has. Where it is unavailable it raises, the walk logs
+   that folder and goes on, and an unreadable folder there stays unswept and
+   named in the log. `own` is reached through the link's resolved path, which
+   `_checked_git_link` already proved is a directory under `common/worktrees`;
+   `refs`, `logs` and `objects` were refused at step 10 if they were links.
 3. Return the removed paths.
 
 ### The two sandboxes
@@ -576,9 +647,21 @@ asserts the text of a message git prints (trap 20).
     again and its bind is present. Assert it creates an empty
     `own/config.worktree`, and a `<common>/packed-refs` holding exactly git's
     header line, when there are none.
-  - Patch `os.lstat` in the sweep to raise `FileNotFoundError` for one planted
-    link's name; `remove_planted_git_links` skips it and still removes the
-    others.
+  - Wrap `os.unlink` so that, for one planted link's name, it removes the link
+    itself first and then calls the real `os.unlink`, which raises
+    `FileNotFoundError`; `remove_planted_git_links` skips it and still removes
+    the others.
+  - Build a chain of 1,100 nested folders under `own`, and a second chain whose
+    path exceeds the system's maximum path length, and plant a link at
+    `own/logs/HEAD`; the link is removed, and `remove_planted_git_links`
+    returns normally.
+  - Make 2,000 empty folders directly under `own` and plant a link at
+    `own/logs/HEAD`; the link is removed.
+  - Wrap `os.scandir` so that, after listing `<common>/refs/heads`, the test
+    swaps that folder for a link to a scratch folder holding a regular file
+    and a folder with mode 0600; after the sweep, the scratch file still
+    exists, the scratch folder's mode is still 0600, and the link that took
+    `heads`'s place is removed (measured fact 27).
   - Plant links at `own/logs/HEAD` and `own/COMMIT_EDITMSG`, then
     `chmod 0300` first `own/logs` and, in a second case, `own`.
     `remove_planted_git_links` removes both links in each case, and
@@ -992,10 +1075,11 @@ stands only with Bryan's approval (question 5); without it, US1 threads
     mapping". That contradicts FR-011 once this spec lands. Build FR-011 as
     written. The Operator amends 289 before its pull request merges (Dispatch,
     question 2). Nothing in this story waits on that.
-17. **Remove only symbolic links, and never follow one.** Walk with
-    `os.fwalk(follow_symlinks=False)`, test each name with `os.lstat` against
-    the walk's directory descriptor, unlink only what is a link, and never
-    touch a regular file or a directory.
+17. **Remove only symbolic links, and never follow one.** Walk only through
+    directory descriptors opened with `O_NOFOLLOW` relative to their parent,
+    as `_sweep` does; never reopen a folder by its path, and never recurse.
+    Unlink only what is a link, never touch a regular file, and change a
+    folder only by giving its owner back full access.
 18. **A parent's `GIT_CONFIG_*` is replaced on purpose.** Do not merge the
     entries into a count a parent already set; nothing on the worker host sets
     one.
