@@ -77,7 +77,9 @@ follows US5 alone, US3 follows US2, and US4 follows US3.
    falls back to Ergane's.
 4. **A queued row runs only as its own repository's landed bounds allow**
    (US4). `act.py run-row` checks another repository's queued row the same
-   way, and `rows.py queue` accepts another repository's grant again.
+   way, and `rows.py queue` accepts another repository's grant again. The
+   turn template and the README then say what `act.py` checks for presses,
+   answers and queued rows alike.
 5. **A node cannot change whose epic it is** (US5). The wake and `act.py`
    attribute an epic by its dispatched target path, matched against what the
    operator recorded with `rows.py repo`, and read no `origin` to do it. While
@@ -87,7 +89,7 @@ follows US5 alone, US3 follows US2, and US4 follows US3.
    want of a target. Where Ergane has no active row at all, as on tharpebox
    until the Operator's first release step, no gap opens and Ergane's epics
    would be skipped as no repository's, so that step is a hard precondition
-   of the deploy.
+   of every worker deploy of a build that carries this story.
 6. **The brief reads another repository's bounds from GitHub** (US6). A
    repository's brief shows its bounds from the GitHub repository the operator
    recorded for it, with the same `gh` read `act.py` makes, never from a ref a
@@ -95,18 +97,19 @@ follows US5 alone, US3 follows US2, and US4 follows US3.
    because no repository records their path.
 
 **What stays with the Operator, on Bryan's word, after landing.** Recording
-Ergane's GitHub repository and target path before the deploy, the target taken
-from what dispatches Ergane's epics, a hard precondition the deploy waits on
-until a read-only query shows Ergane's active row and its recorded identity,
-and checking it at the first Ergane epic dispatched after the deploy; the
-worker deploy; the real-turn check; plate-solver's first bounds, through
-Bryan's own pull request in plate-solver's repository; and plate-solver's
-move from its packet seat onto rows, which waits for this spec and, by the
-plan's open question 4, for the git-config hardening spec (to be numbered) or
-a separate clone for plate-solver's epics (plan: "Operator steps after
-landing"). The Ergane operator never acts on plate-solver's floor and never
-writes its packet: plate-solver's own operator records its rows and freezes
-its packet.
+Ergane's GitHub repository and target path once US5 has merged, the target
+taken from what dispatches Ergane's epics, a hard precondition that every
+worker deploy of a build carrying US5 waits on until a read-only query shows
+Ergane's active row and its recorded identity, and checking it at the first
+Ergane epic dispatched after that deploy; the worker deploy; the real-turn
+check; plate-solver's first bounds, through Bryan's own pull request in
+plate-solver's repository; and plate-solver's move from its packet seat onto
+rows, which waits for this spec, as D-101 records. Whether it also waits for
+the git-config hardening spec (to be numbered), or builds from a separate
+clone, is the plan's open question 4; until Bryan answers, D-101's answer
+stands (plan: "Operator steps after landing"). The Ergane operator never acts
+on plate-solver's floor and never writes its packet: plate-solver's own
+operator records its rows and freezes its packet.
 
 No story writes `operator/bounds.yaml` in any repository (286's US9 refuses a
 node diff that does), and no story edits a settings file, a hook, a unit, an
@@ -181,7 +184,9 @@ merged. Where a fact is spec 286's code, it is named as such.
   git calls in that target, Ergane's clone included; from the brief's
   `git status` in another repository's checkout, in each of that repository's
   sessions and turns; and possibly from Claude Code's own git status in a
-  turn whose working folder is that checkout. No finding names this yet.
+  turn whose working folder is that checkout. No finding names this yet; the
+  plan's question 4 asks Bryan's word for the git-config finding the Operator
+  files.
 - **Turns are rare.** The live `operator.db` holds one turn (ordinary, done,
   2026-12-11) and, from 2026-12-11 15:18 UTC to 2026-12-12 13:50 UTC, 23
   milestone events, one `needs_judgment` event and no deadline event.
@@ -230,7 +235,7 @@ in-process with spec 282 US1's recording runner.
 **Acceptance Scenarios**:
 
 1. **Given** an `operator.db` where `plate-solver` is active at P with no recorded target, and `ergane` has the target T recorded, **When** a wake sees epics whose `target_repo` is P, `P/`, T and another path Q, **Then** the first three record their events with targets `plate-solver`, `plate-solver` and `ergane`, and Q's epic records none, its changes counted in `skipped_other`. **And** an epic at P whose origin the recorded sources answer with the operator checkout's origin is still `plate-solver`'s. **And** the wake makes no `git` call.
-2. **Given** an `operator.db` with an active `ergane` row and no target recorded for `ergane`, `plate-solver` active or not, **When** a wake runs, **Then** it records a `wakes` row whose outcome is `unavailable: identity: ergane has no recorded target; no repository's turn starts or is reaped until rows.py repo --id ergane --target <path> records it`, with no snapshot and no event, and calls no source. **And** after `rows.py repo --id ergane --target T`, the next wake records an `escalation_pending` event with target `ergane` for an escalation of an epic at T that first appeared while the wakes were unavailable. **And** with `operator_repos` holding only an active `plate-solver` row, an epic whose `target_repo` is not P, with the operator checkout's origin, records no event, its changes counted in `skipped_other`; an epic with no `target_repo` is `unknown`; and an epic at a path two active repositories record, written with SQL, is `unknown`. **And** with an `operator_repos` table holding no active row, every epic with a `target_repo` records no event, its changes counted in `skipped_other`. **And** none of these wakes makes a `git` call, and with no `operator_repos` table every target is as spec 280 left it.
+2. **Given** an `operator.db` with an active `ergane` row and no target recorded for `ergane`, `plate-solver` active or not, **When** a wake runs, **Then** it records a `wakes` row whose outcome is `unavailable: identity: ergane has no recorded target; no repository's turn starts or is reaped until the Operator records it with rows.py repo --target`, with no snapshot and no event, and calls no source. **And** after `rows.py repo --id ergane --checkout E --landing-branch ergane-buildout --target T`, E and `ergane-buildout` being the `ergane` row's recorded checkout and branch, the next wake records an `escalation_pending` event with target `ergane` for an escalation of an epic at T that first appeared while the wakes were unavailable. **And** with `operator_repos` holding only an active `plate-solver` row, an epic whose `target_repo` is not P, with the operator checkout's origin, records no event, its changes counted in `skipped_other`; an epic with no `target_repo` is `unknown`; and an epic at a path two active repositories record, written with SQL, is `unknown`. **And** with an `operator_repos` table holding no active row, every epic with a `target_repo` records no event, its changes counted in `skipped_other`. **And** none of these wakes makes a `git` call, and with no `operator_repos` table every target is as spec 280 left it.
 3. **Given** `rows.py repo` outside a turn, **When** it records `plate-solver` with `--github bryantharpeorg/plate-solver`, or `ergane` with `--github o/ergane --target T`, **Then** a `repo_identity` row holds each value given, the away-log summary is `<checkout> lands on <branch>; GitHub <github>; epics at <target>`, naming only what is recorded, and the same command again writes nothing and appends no line. **And** `repo` with neither flag keeps the recorded values. **And** a `--github` that is not a lower-case `owner/name`, or whose name is `.` or `..`, exits 2; a `--landing-branch` such as `a/../b` or `./main`, with a `.` or `..` segment, exits 2; a `--target` that 286's checkout rule refuses exits 2; a target equal to another active repository's recorded path exits 1; and, with `ergane`'s target T recorded, `repo --id plate-solver --checkout T --landing-branch main` with no `--target` exits 1, each writing nothing. **And** inside a turn `repo` with either flag exits 2 and writes nothing.
 4. **Given** `operator/rows.py`, **When** it is read, **Then** `ROWS_SCHEMA` and `ROWS_SCHEMA_VERSION` are as spec 286 left them, and `IDENTITY_SCHEMA` creates a `repo_identity` table with the columns `slug`, `github`, `target`, `recorded_at` and `recorded_by`. **And** a schema-3 database gains `repo_identity` only from a `repo` command that records `--github` or `--target`, with every other table, row and the version row unchanged, and a refused one leaves no table.
 5. **Given** an `ergane` turn pressing RETRY on an escalation whose event target is `unknown`, **When** `epic_status` gives a `target_repo` equal to `ergane`'s recorded target T, written as `T/` or `T/.`, **Then** the press runs as spec 282 left it after its target check, the first runner call is the `epic_status` query, the last is the resolve, and none is a `git` call. **And** when `target_repo` is another path or missing, no target is recorded for `ergane`, or the database has no `repo_identity` table, it exits 1 with `act: refused:` and the cause and runs no resolve.
@@ -246,9 +251,10 @@ repository or choose what its `gh` reads.
 **Independent Test**: Call `act.main` in-process with spec 282 US1's recording
 runner, a temporary `operator.db` holding operator repositories, events, queued
 rows and `turns` rows, the module's `CGROUP` pointed at a file under
-`tmp_path`, and the module's `login_home` returning the test's `HOME`. Test
-`act.run` itself with `subprocess.run` replaced by a recorder. No real
-`/proc` file is opened by any test that sets `ERGANE_TURN_DIR`.
+`tmp_path`, and the module's `login_home` replaced, since the gate's sandbox
+has no password database. Test `act.run` itself with `subprocess.run`
+replaced by a recorder. No real `/proc` file is opened by any test that sets
+`ERGANE_TURN_DIR`.
 
 **Acceptance Scenarios**:
 
@@ -256,11 +262,12 @@ rows and `turns` rows, the module's `CGROUP` pointed at a file under
 2. **Given** that cgroup file, **When** `ERGANE_TURN_DIR` names `<ops>/turns/8`, or a folder named `7` under a `turns` folder outside `<ops>`, or no `turns` row has id 7 and that unit, or turn 7's outcome is `done`, **Then** every verb exits 1 with `act: refused:` naming the cause, calls no runner and changes nothing.
 3. **Given** `ERGANE_TURN_DIR` set, **When** the cgroup file does not exist, or its path names no turn unit, such as one ending `app.slice/tmux-spawn-1.scope` or `app.slice/ergane-worker@abcdef12.service`, **Then** every verb exits 1 with `act: refused:` and `cannot read` or `no turn unit`, calls no runner and changes nothing.
 4. **Given** turn 7 for `plate-solver`, **When** `press`, `answer`, `run-row` or `defer` gives a `--by` other than `daemon turn 7`, **Then** it exits 1 with `act: refused:` naming `daemon turn 7`, and calls no runner.
-5. **Given** turn 7's unit and row, **When** any verb runs with `ERGANE_OPERATOR_CHECKOUT` set, with `ERGANE_VERIFICATION_DB_PATH` set, or with `HOME` other than the folder `login_home` returns, **Then** it exits 1 with `act: refused:` naming that variable, calls no runner and changes nothing.
-6. **Given** `ERGANE_TURN_DIR` unset and `CGROUP` pointed at a path that does not exist, **When** each verb runs as spec 286's tests run it, **Then** its exit status, runner calls and output are as spec 286 and this spec's US5 leave them for the repository `ERGANE_OPERATOR_REPO` names, or `ergane` when it is unset, and the cgroup file is never opened.
+5. **Given** turn 7's unit and row, **When** any verb runs with `ERGANE_OPERATOR_CHECKOUT` set, with `ERGANE_VERIFICATION_DB_PATH` set, or with `HOME` other than the folder `login_home` returns, **Then** it exits 1 with `act: refused:` naming that variable, calls no runner and changes nothing. **And** with `act.py`'s own `login_home`, not replaced, and `pwd.getpwuid` replaced by one raising `KeyError`, every verb in turn 7's unit exits 1 with `act: refused:` naming the password database and calls no runner, whatever `HOME` holds, and outside a turn a `run-row` that reaches its bounds read does the same and calls no `gh`.
+6. **Given** `ERGANE_TURN_DIR` unset and `CGROUP` pointed at a path that does not exist, **When** each verb runs as spec 286's tests run it, **Then** its exit status, runner calls and output are as spec 286 and this spec's US5 leave them for the repository `ERGANE_OPERATOR_REPO` names, or `ergane` when it is unset, apart from the `fixed_env` keyword US2-S9 gives `run-row`'s two `gh` reads, and the cgroup file is never opened.
 7. **Given** turn 7's claim names an `ergane` event, an `unknown` event, or a queued row whose grant has no `repo_scope` row, with `ERGANE_OPERATOR_REPO` unset, **When** `defer` runs for a question with `--by "daemon turn 7"`, **Then** it records the deferral as spec 286 left `defer` for `ergane`.
 8. **Given** `act.py`'s `TURN_UNIT`, **When** path components are matched, **Then** `ergane-operator-turn-7-0123abcd.service` matches with turn id 7, and `ergane-operator-turn-7-0123abcd.scope`, `ergane-operator-turn-7-0123ABCD.service`, `ergane-operator-turn-x-0123abcd.service` and `my-ergane-operator-turn-7-0123abcd.service` do not, nor does a match inside a longer component.
 9. **Given** an `ergane` turn bound as this story binds it, that claimed an `ergane` queued row whose payload sets a variable to `@landing_tip`, with landed bounds granting `run_granted_queued_row`, and whose own environment also holds `GH_TOKEN`, `GH_HOST`, `GH_REPO`, `GH_CONFIG_DIR`, `GH_ENTERPRISE_TOKEN`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set to values under `tmp_path`, and a folder under `tmp_path` prepended to `PATH`, **When** `run-row` runs, **Then** its bounds read's and its landing-tip read's runner calls each carry the keyword `fixed_env` equal to exactly `{"PATH": "/usr/bin:/bin", "HOME": <the folder login_home returns>, "XDG_RUNTIME_DIR": "/run/user/<uid>", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/<uid>/bus"}`, `<uid>` being `os.getuid()`, no value the turn's environment holds for any of those variables, `PATH` included, appears in either, and the row's own runner call carries no `fixed_env`. **And** `act.run` given `fixed_env` passes exactly that mapping as the command's environment, with nothing from `os.environ` and nothing from `extra_env`, while without it the environment is `os.environ` updated by `extra_env`, as spec 282 left it.
+10. **Given** claims of events targeting `ergane`, `unknown` and `plate-solver`, queued rows with and without a `repo_scope` row for their grant, and a claim naming neither, **When** `act.py`'s `claim_repo` and `operator/turns.py`'s `claim_repo` read each, **Then** they give the same repository.
 
 ### User Story 3 - A turn presses and answers only as its own repository's landed bounds allow (Priority: P1)
 
@@ -272,9 +279,7 @@ exactly what plate-solver's bounds allow and nothing that only Ergane's allow.
 **Independent Test**: Call `act.main` in-process with spec 282 US1's recording
 runner, whose `gh` answers are the test's own fixtures, a temporary
 `operator.db` holding operator repositories and recorded identities, a store,
-and turns bound as US2 binds them. Read `operator/turn.md` and
-`operator/README.md`, and render a started turn's `turn.md` as spec 287's tests
-do.
+and turns bound as US2 binds them.
 
 **Acceptance Scenarios**:
 
@@ -284,11 +289,8 @@ do.
 4. **Given** a `plate-solver` press that every other check allows, **When** `plate-solver` has no recorded GitHub repository, the bounds read exits non-zero (as it does for a repository with no bounds file), its content is not base64 or not UTF-8, the bounds hold `${NOSUCH}`, or `plate-solver` has no active row, **Then** `act.py` exits 1 with `act: refused:` and the cause, runs no action, and makes no other bounds read. **And** no runner call is a `git` command, reads a file in P, or reads `repos/o/ergane/`.
 5. **Given** a landed bounds text, **When** its grants are read, **Then** a name is granted only by a line `  - action: <name>`, indented two spaces with nothing after the name, inside the `allowed_unattended:` block. **And** blank and comment lines do not end the block and any other line at column 0 does. **And** the same name under `candidates:` or `always_ask:`, indented further, in quotes, followed by a comment, or misspelled grants nothing. **And** a text with no `version:` line at column 0, with two, or whose version is anything but `1` (such as `2` or `"1"`) refuses every action with `act: refused:` naming the version, for `ergane` and `plate-solver` alike.
 6. **Given** an unresolved escalation offering RETRY, or offering KILL and not RETRY, **When** `defer` runs for it in a turn of its repository, **Then** it exits 1 with spec 282's `press it` refusal after one bounds read when that repository's bounds grant the press spec 282's rule allows (`escalation_buttons` or `escalation_retry` for RETRY, `escalation_buttons` for KILL), and records the deferral when they lack it or cannot be read. **And** a question, a resolved escalation and an escalation offering neither choice are deferred with no bounds read.
-7. **Given** `operator/turn.md`, **When** it is read with its whitespace collapsed, **Then** it holds `` A turn for another repository, a deadline turn included, runs in its checkout and records its rows there; act.py checks every press, answer and queued row against the landed bounds of the repository the wake started you for, never another repository's. `` in place of spec 286's sentence beginning `A turn for another repository, a deadline turn included, runs in its checkout, records its rows there, and observes and asks:`, and directly after spec 286's sentence beginning `When the brief shows the bounds as unavailable`, holds `` If act.py refuses a press, an answer or a queued row because those bounds lack it or cannot be read, do not try another choice: record an ask with the `ask` command for what you would have done, run the `defer` command for your escalation or question with the ask id as its reason, and stop. `` **And** spec 287's checks of a started turn's rendered `turn.md` hold: its 12 full commands each match one allow rule and no deny rule, no `act.py` or `rows.py` verb is named in another form, and rendered with a 128-character tree path it is at most 6000 characters.
-8. **Given** `operator/README.md`, **When** its `## Turns` is read with its whitespace collapsed, **Then** directly after the landed sentence `` The `run_granted_queued_row` bound must land in `bounds.yaml` before the `queue` lane can run anything. ``, it holds, in order: `` `act.py` checks every press and answer against the landed `operator/bounds.yaml` of the turn's own repository, read through `gh api` from the GitHub repository the Operator recorded for it with `rows.py repo --github`, at its landing branch, never from a checkout. ``; `` Three entries under `allowed_unattended` are checked in code for them: `escalation_buttons` allows RETRY while it is offered and a node-only KILL when it is not, `escalation_retry` allows only that RETRY, and `answer_spec_interpretation_questions` allows an answer. ``; `` Each is an `- action: <name>` line indented two spaces with nothing after the name; any other entry grants nothing, and bounds that cannot be read or filled, or are not version 1, refuse every press and answer. ``; `` An epic is a repository's only when its dispatched target path is the one the Operator recorded for it with `rows.py repo --target`, or, for a repository other than Ergane, its checkout when none is recorded, and a turn's repository is read from the turn's own unit, so no repository's bounds widen another's. ``; `` While Ergane is installed with no target recorded with `rows.py repo --target`, every wake is unavailable and says so, and no repository's turn starts or is reaped until that target is recorded. `` **And** directly after the sentence beginning `Deadline turns have a 10-minute hard limit`, `An escalation or near-expiry question of another repository Ergane builds starts a deadline turn on the same terms while the deadline lane is on, and that turn presses or answers only as its own repository's landed bounds allow, recording an ask and deferring its event otherwise.` stands in place of spec 286's sentence ending `but that turn presses, answers and runs nothing: it records an ask and defers its event.`
-9. **Given** Ergane's `operator/bounds.yaml` as landed at this spec's base, version 1, pasted byte for byte into the test, **When** an `ergane` turn reads it as its landed bounds, **Then** it is accepted with no refusal and grants `escalation_buttons`, `answer_spec_interpretation_questions` and `run_granted_queued_row`, so a RETRY press, a KILL press on an escalation offering KILL and not RETRY, and an answer each run. **And** the same text with `escalation_buttons` replaced by `escalation_retry` lets the RETRY press run and refuses the KILL press naming `escalation_buttons`. **And** the worktree's own `operator/bounds.yaml`, read the same way with `HOME` set under `tmp_path`, is accepted with no refusal.
-10. **Given** claims of events targeting `ergane`, `unknown` and `plate-solver`, queued rows with and without a `repo_scope` row for their grant, and a claim naming neither, **When** `act.py`'s `claim_repo` and `operator/turns.py`'s `claim_repo` read each, **Then** they give the same repository.
-11. **Given** a `plate-solver` turn and an `ergane` turn, each bound as US2 binds it, whose environment also holds `GH_TOKEN`, `GH_HOST`, `GH_REPO`, `GH_CONFIG_DIR`, `GH_ENTERPRISE_TOKEN`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set to values under `tmp_path`, and a folder under `tmp_path` prepended to `PATH`, **When** each presses RETRY on its own escalation, **Then** its bounds read's runner call carries the keyword `fixed_env` equal to exactly `{"PATH": "/usr/bin:/bin", "HOME": <the folder login_home returns>, "XDG_RUNTIME_DIR": "/run/user/<uid>", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/<uid>/bus"}`, `<uid>` being `os.getuid()`, through US2's `gh_env`, and no value the turn's environment holds for any of those variables, `PATH` included, appears in it.
+7. **Given** Ergane's `operator/bounds.yaml` as landed at this spec's base, version 1, pasted byte for byte into the test, **When** an `ergane` turn reads it as its landed bounds, **Then** it is accepted with no refusal and grants `escalation_buttons`, `answer_spec_interpretation_questions` and `run_granted_queued_row`, so a RETRY press, a KILL press on an escalation offering KILL and not RETRY, and an answer each run. **And** the same text with `escalation_buttons` replaced by `escalation_retry` lets the RETRY press run and refuses the KILL press naming `escalation_buttons`. **And** the worktree's own `operator/bounds.yaml`, read the same way with `HOME` set under `tmp_path`, is accepted with no refusal.
+8. **Given** a `plate-solver` turn and an `ergane` turn, each bound as US2 binds it, whose environment also holds `GH_TOKEN`, `GH_HOST`, `GH_REPO`, `GH_CONFIG_DIR`, `GH_ENTERPRISE_TOKEN`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set to values under `tmp_path`, and a folder under `tmp_path` prepended to `PATH`, **When** each presses RETRY on its own escalation, **Then** its bounds read's runner call carries the keyword `fixed_env` equal to exactly `{"PATH": "/usr/bin:/bin", "HOME": <the folder login_home returns>, "XDG_RUNTIME_DIR": "/run/user/<uid>", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/<uid>/bus"}`, `<uid>` being `os.getuid()`, through US2's `gh_env`, and no value the turn's environment holds for any of those variables, `PATH` included, appears in it.
 
 ### User Story 4 - A queued row runs only as its own repository's landed bounds allow (Priority: P2)
 
@@ -300,14 +302,18 @@ queued and run the way an Ergane grant is, once Bryan's bounds allow it.
 **Independent Test**: Call `act.main` in-process with spec 282 US1's recording
 runner, a temporary `operator.db` holding operator repositories, recorded
 identities, grants, queued rows and claims, and turns bound as US2 binds them.
-Run `rows.py` against temporary databases.
+Run `rows.py` against temporary databases. Read `operator/turn.md` and
+`operator/README.md`, and render a started turn's `turn.md` as spec 287's tests
+do.
 
 **Acceptance Scenarios**:
 
 1. **Given** a `plate-solver` turn that claimed a `plate-solver` queued row, and the GitHub repository `o/plate-solver` recorded, **When** `run-row` runs with bounds granting `run_granted_queued_row`, **Then** the row runs as spec 282 runs it, its runner call carrying only the row's `extra_env` and `timeout`, with `@landing_tip` read from `gh api repos/o/plate-solver/branches/main --jq .commit.sha`. **And** the bounds read and the landing-tip read each carry `fixed_env` equal to exactly `{"PATH": "/usr/bin:/bin", "HOME": <the folder login_home returns>, "XDG_RUNTIME_DIR": "/run/user/<uid>", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/<uid>/bus"}`, `<uid>` being `os.getuid()`, with `GH_HOST` set and a folder under `tmp_path` prepended to `PATH` in the turn's environment. **And** without that entry it exits 1 naming `run_granted_queued_row` and leaves the claim, the row and the ran marker as they were. **And** an `ergane` turn's `run-row` of a `plate-solver` row, and a `plate-solver` turn's of an `ergane` row, exit 1 before any bounds read.
 2. **Given** an `ergane` queued row and the GitHub repository `o/ergane` recorded for `ergane`, **When** `run-row` runs, **Then** its bounds read is `repos/o/ergane/contents/operator/bounds.yaml?ref=ergane-buildout` and its landing tip read `repos/o/ergane/branches/ergane-buildout`. **And** bounds holding a comment line inside `allowed_unattended:` before the entry still grant it, and bounds with no `version:` line refuse it. **And** with no GitHub repository recorded for `ergane`, `run-row` exits 1 naming the missing record before any `gh` read.
 3. **Given** an active `plate-solver` grant, **When** `rows.py queue --grant <it>` runs with an `epic` condition, **Then** the queued row is written and is its grant's repository's. **And** with a `landing_tip_moved` condition it exits 1 and writes nothing. **And** with `--repo ergane` it exits 1 and writes nothing. **And** an `ergane` grant's row queues on either condition as spec 286 left it. **And** `ROWS_SCHEMA_VERSION` is still 3. **And** `operator/README.md`'s `## Rows`, with its whitespace collapsed, holds `` `import-packet` remains Ergane's, and imports add no scope rows; a queued row is its grant's repository's, and `act.py run-row` runs it only as that repository's landed bounds allow. `` and no longer holds `` Queued actions and `import-packet` remain Ergane's; imports add no scope rows. ``
-4. **Given** `operator/README.md`, **When** it is read with its whitespace collapsed, **Then** its `## Turns`, directly after US3's sentence beginning `While Ergane is installed with no target recorded`, holds `` `act.py run-row` reads the same file the same way for a queued row, whose grant's repository must be the turn's own, and runs the row only when that file grants a fourth entry, `run_granted_queued_row`, by such a line; bounds that cannot be read or filled, or are not version 1, refuse every queued row. `` **And** its `## Rows`, directly after the sentence US4-S3 quotes, holds `` `repo` also takes `--github <owner>/<name>`, the GitHub repository a repository's landed bounds are read from, and `--target <absolute-path>`, the path its epics are dispatched with, and records them in a `repo_identity` table that the first such `repo` creates without changing the rows schema; an omitted flag keeps the recorded value. ``
+4. **Given** `operator/README.md`, **When** its `## Rows` is read with its whitespace collapsed, **Then** directly after the sentence US4-S3 quotes, it holds `` `repo` also takes `--github <owner>/<name>`, the GitHub repository a repository's landed bounds are read from, and `--target <absolute-path>`, the path its epics are dispatched with, and records them in a `repo_identity` table that the first such `repo` creates without changing the rows schema; an omitted flag keeps the recorded value. ``
+5. **Given** `operator/turn.md`, **When** it is read with its whitespace collapsed, **Then** it holds `` A turn for another repository, a deadline turn included, runs in its checkout and records its rows there; act.py checks every press, answer and queued row against the landed bounds of the repository the wake started you for, never another repository's. `` in place of spec 286's sentence beginning `A turn for another repository, a deadline turn included, runs in its checkout, records its rows there, and observes and asks:`, and directly after spec 286's sentence beginning `When the brief shows the bounds as unavailable`, holds `` If act.py refuses a press, an answer or a queued row because those bounds lack it or cannot be read, do not try another choice: record an ask with the `ask` command for what you would have done, run the `defer` command for your escalation or question with the ask id as its reason, and stop. `` **And** spec 287's checks of a started turn's rendered `turn.md` hold: its 12 full commands each match one allow rule and no deny rule, no `act.py` or `rows.py` verb is named in another form, and rendered with a 128-character tree path it is at most 6000 characters.
+6. **Given** `operator/README.md`, **When** its `## Turns` is read with its whitespace collapsed, **Then** directly after the landed sentence `` The `run_granted_queued_row` bound must land in `bounds.yaml` before the `queue` lane can run anything. ``, it holds, in order: `` `act.py` checks every press and answer against the landed `operator/bounds.yaml` of the turn's own repository, read through `gh api` from the GitHub repository the Operator recorded for it with `rows.py repo --github`, at its landing branch, never from a checkout. ``; `` Three entries under `allowed_unattended` are checked in code for them: `escalation_buttons` allows RETRY while it is offered and a node-only KILL when it is not, `escalation_retry` allows only that RETRY, and `answer_spec_interpretation_questions` allows an answer. ``; `` Each is an `- action: <name>` line indented two spaces with nothing after the name; any other entry grants nothing, and bounds that cannot be read or filled, or are not version 1, refuse every press and answer. ``; `` `act.py run-row` reads the turn's own repository's landed `operator/bounds.yaml` the same way for a queued row, whose grant's repository must be the turn's own, and runs the row only when that file grants a fourth entry, `run_granted_queued_row`, by such a line; bounds that cannot be read or filled, or are not version 1, refuse every queued row. ``; `` An epic is a repository's only when its dispatched target path is the one the Operator recorded for it with `rows.py repo --target`, or, for a repository other than Ergane, its checkout when none is recorded, and a turn's repository is read from the turn's own unit, so no repository's bounds widen another's. ``; `` While Ergane is installed with no target recorded with `rows.py repo --target`, every wake is unavailable and says so, and no repository's turn starts or is reaped until that target is recorded. `` **And** directly after the sentence beginning `Deadline turns have a 10-minute hard limit`, `An escalation or near-expiry question of another repository Ergane builds starts a deadline turn on the same terms while the deadline lane is on, and that turn presses or answers only as its own repository's landed bounds allow, recording an ask and deferring its event otherwise.` stands in place of spec 286's sentence ending `but that turn presses, answers and runs nothing: it records an ask and defers its event.`
 
 ### User Story 6 - The brief reads another repository's bounds from GitHub (Priority: P1)
 
@@ -326,9 +332,9 @@ identities written with spec 289's `rows.py repo`, and a fixed clock. No `gh`,
 **Acceptance Scenarios**:
 
 1. **Given** `plate-solver` active at P on `main` with `o/plate-solver` recorded, and the stub answering the bounds read with base64 of a version-1 text that has a comment line, **When** plate-solver's brief builds its Bounds section, **Then** it calls `run` once for the section, with `["gh", "api", "repos/o/plate-solver/contents/operator/bounds.yaml?ref=main", "--jq", ".content"]`, no `cwd` keyword and `fixed_env` equal to exactly `{"PATH": "/usr/bin:/bin", "HOME": <the folder login_home returns>, "XDG_RUNTIME_DIR": "/run/user/<uid>", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/<uid>/bus"}`, `<uid>` being `os.getuid()`, and the section holds `As landed on main in o/plate-solver on GitHub. Bryan's file; never edit it. Propose changes as asks.` and the text without its comment line. **And** with P holding an `operator/bounds.yaml` of another text and the stub answering any `git show` with a third, the section shows only the GitHub text and no `run` call is a `git` command. **And** a text holding `${HOME}` shows with `HOME` filled, as spec 286 fills it. **And** with no Ergane checkout, as spec 286's US11 builds another repository's brief, that one call carries `cwd` `/` beside the same argv and `fixed_env`, and the section holds the same GitHub text.
-2. **Given** that brief, **When** `operator.db` has no `repo_identity` table, `plate-solver` has no recorded GitHub repository, the read raises, its content is not base64 or not UTF-8, or the text holds `${NOSUCH}`, **Then** the section's body begins `unavailable:` and names the cause, and holds no line of any bounds text. **And** Ergane's brief builds its Bounds section as spec 286 left it, no `run` call of Ergane's brief carrying `fixed_env`. **And** the brief's own `run` given `fixed_env` passes exactly that mapping as the command's environment, and without it passes no `env`, as spec 285 left it.
+2. **Given** that brief, **When** `operator.db` has no `repo_identity` table, `plate-solver` has no recorded GitHub repository, the brief's own `login_home`, not replaced, finds no password-database entry because `pwd.getpwuid` is replaced by one raising `KeyError`, the read raises, its content is not base64 or not UTF-8, or the text holds `${NOSUCH}`, **Then** the section's body begins `unavailable:` and names the cause, and holds no line of any bounds text. **And** Ergane's brief builds its Bounds section as spec 286 left it, no `run` call of Ergane's brief carrying `fixed_env`. **And** the brief's own `run` given `fixed_env` passes exactly that mapping as the command's environment, and without it passes no `env`, as spec 285 left it.
 3. **Given** a wake database whose wakes of the last 24 hours have `skipped_other` 2 and 1, and an older wake 5, **When** Ergane's or plate-solver's Wake section is built, **Then** it holds `Skipped (all repositories, last 24 h): 3 changes of epics at a path no repository records, recorded as no event.` after its `Last 24 h:` line and its `Turns:` line, before any event line. **And** with every wake of the last 24 hours at 0, or a `wakes` table with no `skipped_other` column, no line begins `Skipped`, and every other line is as spec 286 left it.
-4. **Given** a last wake whose outcome is `unavailable: identity: ergane has no recorded target; no repository's turn starts or is reaped until rows.py repo --id ergane --target <path> records it`, **When** Ergane's and plate-solver's Wake sections are built, **Then** each one's `Last wake` line holds that outcome whole. **And** with that last wake, a 300-character `Turns` line, five event lines and a `Skipped` line, in a database whose Wake section passes 700 characters once every event line is dropped, the section is exactly the one the same database gives with every wake's `skipped_other` at 0: the `Skipped` line is dropped whole before the `Last wake` outcome or the `Turns` line is cut, so it never costs either a character.
+4. **Given** a last wake whose outcome is `unavailable: identity: ergane has no recorded target; no repository's turn starts or is reaped until the Operator records it with rows.py repo --target`, **When** Ergane's and plate-solver's Wake sections are built, **Then** each one's `Last wake` line holds that outcome whole. **And** with that last wake, a 300-character `Turns` line, five event lines and a `Skipped` line, in a database whose Wake section passes 700 characters once every event line is dropped, the section is exactly the one the same database gives with every wake's `skipped_other` at 0: the `Skipped` line is dropped whole before the `Last wake` outcome or the `Turns` line is cut, so it never costs either a character.
 
 ## Functional Requirements
 
@@ -339,7 +345,7 @@ identities written with spec 289's `rows.py repo`, and a fixed clock. No `gh`,
 - **FR-005**: The deadline lane, its pass, the lane switches, `MAX_TURNS_PER_CLAIM` and the turn time limits MUST stay as spec 286 left them, except that a deadline candidate MUST be held while its repository, by `claim_repo`, has `DEADLINE_SLOTS` deadline turns starting or running, with `held: deadline turns running`, followed by ` (<slug>)` for a repository other than `ergane`. `DEADLINE_SLOTS` MUST be 2. A deadline candidate MUST NOT read the usage, and a deadline turn MUST neither wait on nor count toward any ordinary limit. `operator/README.md` MUST say that each repository has its own ordinary turn and limits under the one usage ceiling, and that each repository runs at most 2 deadline turns at a time.
 - **FR-006**: With `ERGANE_TURN_DIR` set, `act.py` MUST read the cgroup file `CGROUP` names before any verb reads or runs anything, and MUST refuse every verb when it cannot be read or no component of its path names a turn unit. When one does, `act.py` MUST take the repository from that turn's `turns` row, as `claim_repo` of its claim, and MUST refuse every verb when no row has that turn id and unit, the row is not `starting` or `running`, `ERGANE_TURN_DIR` does not resolve to `<ops>/turns/<turn id>`, or `ERGANE_OPERATOR_REPO`, or `ergane` when it is unset, is not that repository.
 - **FR-007**: Inside a turn unit, `press`, `answer`, `run-row` and `defer` MUST refuse a `--by` other than `daemon turn <turn id>`.
-- **FR-008**: Inside a turn unit, `act.py` MUST refuse every verb while `ERGANE_OPERATOR_CHECKOUT` or `ERGANE_VERIFICATION_DB_PATH` is set, or `HOME` is not the account's home from the password database, as `login_home` reads it.
+- **FR-008**: Inside a turn unit, `act.py` MUST refuse every verb while `ERGANE_OPERATOR_CHECKOUT` or `ERGANE_VERIFICATION_DB_PATH` is set, or `HOME` is not the account's home from the password database, as `login_home` reads it. `login_home` MUST refuse when the password database has no entry for the process's uid, and MUST NOT fall back to `HOME`, `Path.home()` or any other value from the environment.
 - **FR-009**: With `ERGANE_TURN_DIR` unset, `act.py` MUST take the repository as spec 286 left it, and MUST NOT open the cgroup file.
 - **FR-010**: `act.py` MUST press RETRY only when the acting repository's landed bounds grant `escalation_buttons` or `escalation_retry`, press KILL only when they grant `escalation_buttons`, and answer only when they grant `answer_spec_interpretation_questions`, each after every check spec 282 and spec 286 make, which stay its ceiling.
 - **FR-011**: `act.py` MUST read the acting repository's landed bounds as `gh api repos/<github>/contents/operator/bounds.yaml?ref=<landing branch> --jq .content`, with FR-024's environment, `<github>` being the GitHub repository recorded for that repository in `repo_identity` and the landing branch `ergane-buildout` for `ergane` and the repository's `operator_repos` branch otherwise, and MUST refuse, reading nothing, when no GitHub repository is recorded. It MUST apply spec 286's placeholder rule to the decoded text, MUST refuse on any failed read, decoding or placeholder, MUST NOT read bounds from a local ref, a working copy or a remote's configuration, and MUST NOT read any repository's bounds but the acting one's.
@@ -351,20 +357,24 @@ identities written with spec 289's `rows.py repo`, and a fixed clock. No `gh`,
 - **FR-017**: `act.py`'s `claim_repo` MUST give the same answers as `operator/turns.py`'s.
 - **FR-018**: `run-row` MUST refuse a queued row whose grant is not the acting repository's, MUST run a row only when the acting repository's landed bounds, read as FR-011 reads them, grant `run_granted_queued_row`, and MUST read `@landing_tip` as `gh api repos/<github>/branches/<landing branch> --jq .commit.sha` for the acting repository, both `gh` reads with FR-024's environment. The row MUST otherwise run exactly as spec 282 runs it, in the Ergane checkout. Spec 286's refusal of every `run-row` for another repository MUST be gone. `operator/README.md` MUST say that `run-row` reads the same file the same way, for its grant's repository, and runs a row only when that file grants `run_granted_queued_row`.
 - **FR-019**: `rows.py queue` MUST accept an active grant of any repository, MUST refuse, writing nothing, a `--when` holding `landing_tip_moved` for a grant that is not `ergane`'s, and MUST keep spec 286's refusal of a named repository other than the grant's. `operator/README.md` MUST no longer say that queued actions remain Ergane's, and its `## Rows` MUST name `repo`'s `--github` and `--target` and the `repo_identity` table they write.
-- **FR-020**: `rows.py repo` MUST take `--github OWNER/NAME` and `--target PATH`, record each given value in `repo_identity` for the slug, keep a recorded value when its flag is omitted, refuse a malformed value, and a `--landing-branch` with a `.` or `..` segment, with exit 2 and a target equal to another active repository's recorded path with exit 1, writing nothing on any refusal and nothing when every value is unchanged. `repo_identity` MUST be created only by such a write; `ROWS_SCHEMA` and `ROWS_SCHEMA_VERSION` MUST stay as spec 286 left them.
+- **FR-020**: `rows.py repo` MUST take `--github OWNER/NAME` and `--target PATH`, while `--checkout` and `--landing-branch` stay required, as spec 286 left them, record each given value in `repo_identity` for the slug, keep a recorded value when its flag is omitted, refuse a malformed value, and a `--landing-branch` with a `.` or `..` segment, with exit 2 and a target equal to another active repository's recorded path with exit 1, writing nothing on any refusal and nothing when every value is unchanged. `repo_identity` MUST be created only by such a write; `ROWS_SCHEMA` and `ROWS_SCHEMA_VERSION` MUST stay as spec 286 left them.
 - **FR-021**: When `operator_repos` exists, whatever rows it holds, the wake MUST attribute an epic only by its `target_repo`, normalized, equal to exactly one active repository's recorded path: its `repo_identity` target, or, for a repository other than `ergane`, its checkout when no target is recorded. It MUST record two or more matches and a missing `target_repo` as `unknown`, MUST record no event of any other epic, counting its changes in `skipped_other`, and MUST read no `origin`. With no `operator_repos` table it MUST keep spec 280's rule.
 - **FR-022**: `act.py` MUST recover an `unknown` escalation for `ergane` only when `epic_status`'s `target_repo`, normalized, equals `ergane`'s recorded target, refusing otherwise, and MUST read no `origin` and load no `operator/wake.py` to do it.
-- **FR-023**: While `operator_repos` holds an active `ergane` row and no target is recorded for `ergane`, the wake MUST record its row as `unavailable: identity: ergane has no recorded target; no repository's turn starts or is reaped until rows.py repo --id ergane --target <path> records it`, before taking a snapshot, storing no snapshot, recording no event and calling no source, so that the last `ok` wake stays the base.
+- **FR-023**: While `operator_repos` holds an active `ergane` row and no target is recorded for `ergane`, the wake MUST record its row as `unavailable: identity: ergane has no recorded target; no repository's turn starts or is reaped until the Operator records it with rows.py repo --target`, before taking a snapshot, storing no snapshot, recording no event and calling no source, so that the last `ok` wake stays the base.
 - **FR-024**: Every `gh` read `act.py` makes MUST run with an environment of exactly `PATH=/usr/bin:/bin`, `HOME` from the password database, as `login_home` reads it, `XDG_RUNTIME_DIR=/run/user/<uid>` and `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/<uid>/bus`, `<uid>` being the process's own uid, passed as `run`'s `fixed_env` keyword, inside a turn or not, with no value taken from the caller's environment. `run` given `fixed_env` MUST pass exactly that mapping as the command's environment; without it, `run` MUST keep spec 282's environment.
-- **FR-025**: For a repository other than `ergane`, the brief's Bounds section MUST read the landed bounds as `gh api repos/<github>/contents/operator/bounds.yaml?ref=<landing branch> --jq .content`, `<github>` read from `repo_identity` on the brief's read-only connection, in the Ergane checkout, or in `/` when the brief runs with no Ergane checkout, never in that repository's checkout, and with FR-024's environment, and MUST apply spec 286's placeholder rule. It MUST show the section `unavailable:` with the cause when no GitHub repository is recorded or the read, the decoding or the placeholder rule fails, and MUST NOT read that repository's bounds from a local ref, a working copy or a remote's configuration. Ergane's Bounds section MUST stay as spec 286 left it.
+- **FR-025**: For a repository other than `ergane`, the brief's Bounds section MUST read the landed bounds as `gh api repos/<github>/contents/operator/bounds.yaml?ref=<landing branch> --jq .content`, `<github>` read from `repo_identity` on the brief's read-only connection, in the Ergane checkout, or in `/` when the brief runs with no Ergane checkout, never in that repository's checkout, and with FR-024's environment, its `HOME` from the brief's own `login_home`, and MUST apply spec 286's placeholder rule. It MUST show the section `unavailable:` with the cause when no GitHub repository is recorded, `login_home` finds no password-database entry, or the read, the decoding or the placeholder rule fails, and MUST NOT read that repository's bounds from a local ref, a working copy or a remote's configuration. Ergane's Bounds section MUST stay as spec 286 left it.
 - **FR-026**: Every repository's Wake section MUST show the sum of `skipped_other` over the wakes of the last 24 hours, labelled for all repositories and saying those changes were recorded as no event, when that sum is above 0 and `wakes` has that column, and MUST show nothing for it otherwise. When the section passes its limit with every event line dropped, that line MUST be dropped whole before any other line is cut.
 
 ## Assumptions
 
-- **Each story fits the preferred change.** The plan estimates every story
-  under 64 KB against a landed story of the same shape (plan: Dispatch). No
-  exception to Principle VIII is asked for. `gh`'s fixed environment (FR-024)
-  is US2's, not US3's, so that US3, the largest story, fits comfortably.
+- **Each story stays well under the refusal.** The plan estimates every
+  story from its scenario bytes and the landed stories' diff bytes per
+  scenario byte (plan: Dispatch). Some may pass the preferred 65,536 bytes,
+  which D-078 makes an informational warning that decides no verdict; only
+  98,304 refuses, and a builder stops and asks only past about 90,000 bytes.
+  `gh`'s fixed environment (FR-024) and the `claim_repo` parity test
+  (FR-017) are US2's, and the `turn.md` and README sentences (FR-015,
+  FR-016) are US4's, so that US3 is no longer the largest story by far.
 - **One new table, no version change.** `rows.py repo` creates
   `repo_identity` the first time it records a GitHub repository or a target.
   `ROWS_SCHEMA`, the rows version 3, the wake's schema 2 and the turns schema
@@ -395,13 +405,14 @@ identities written with spec 289's `rows.py repo`, and a fixed clock. No `gh`,
   `operator_repos`, run `ergane build resolve`, or use the account's GitHub
   token, past every check here. That undercuts what US5 and US6 protect.
   This spec does not fix it, and no story's scope changes for it: the fix is
-  the git-config hardening spec (to be numbered), which Bryan is being asked
-  about, and plate-solver's install waits on it, or on a separate clone, by
-  the plan's open question 4.
-- **Two questions are open** (plan: Open questions for Bryan): whether
-  plate-solver's install waits for the git-config hardening spec or a
-  separate clone, and whether the identity gap also opens where Ergane has
-  no active row. The first gates an Operator step; the second's recommended
+  the git-config hardening spec (to be numbered), which the plan's question 4
+  asks Bryan about, with whether plate-solver's move waits for it. Until he
+  answers, D-101's answer stands: the move waits only for this spec.
+- **Two questions are open** (plan: Open questions for Bryan): how
+  plate-solver's move treats the git-config exposure, and whether the
+  identity gap also opens where Ergane has no active row. Neither gates
+  anything before Bryan answers: the first chooses when an Operator step
+  runs, D-101's answer standing until then, and the second's recommended
   default is what US5 builds, matching D-101.
 
 ## Out of scope
@@ -454,7 +465,7 @@ US5:
 US2:
   depends_on: []
   depends_on_merged: [US1, US5]
-  implements: [FR-006, FR-007, FR-008, FR-009, FR-024]
+  implements: [FR-006, FR-007, FR-008, FR-009, FR-017, FR-024]
   consumes:
     US1: [operator/turns.py::claim_repo]
     US5: [tests/test_282_us1_a_turn_acts_through_one_script.py::rig]
@@ -466,17 +477,17 @@ US6:
     US5: [operator/rows.py::IDENTITY_SCHEMA]
 US3:
   depends_on: []
-  depends_on_merged: [US1, US2, US5]
-  implements: [FR-010, FR-011, FR-012, FR-013, FR-014, FR-015, FR-016, FR-017]
+  depends_on_merged: [US2, US5]
+  implements: [FR-010, FR-011, FR-012, FR-013, FR-014]
   consumes:
-    US1: [operator/turns.py::claim_repo]
     US2: [operator/act.py::acting_repo, operator/act.py::gh_env]
     US5: [operator/act.py::recorded_identity]
 US4:
   depends_on: []
-  depends_on_merged: [US3, US5]
-  implements: [FR-018, FR-019]
+  depends_on_merged: [US1, US3, US5]
+  implements: [FR-015, FR-016, FR-018, FR-019]
   consumes:
+    US1: [operator/README.md, tests/test_286_us6_ergane_operator_installs_a_repository.py::test_readme_repositories_section_and_turns_sentences_follow_the_plan]
     US3: [operator/act.py::landed_bounds]
     US5: [operator/act.py::recorded_identity]
 ```
@@ -485,9 +496,15 @@ US2 is declared to merge after US1 and US5 for the files it shares with them:
 `tests/test_286_us5_turns_run_in_their_repository.py` with US1, and
 `operator/act.py` and `tests/test_282_us1_a_turn_acts_through_one_script.py`
 with US5. The validator requires each such edge to name an artifact, so US2's
-`consumes` names what each edge carries, though US2 needs neither: US1's
-`claim_repo`, the rule US2's own copy in `act.py` mirrors without loading
-`turns.py`, and the 282 US1 `rig` as US5 leaves it, which US2's `inside_turn`
-helper extends without using what US5 adds to it.
+`consumes` names what each edge carries: US1's `claim_repo`, which US2's
+parity test (US2-S10) holds `act.py`'s own copy to, and the 282 US1 `rig` as
+US5 leaves it, which US2's `inside_turn` helper extends without using what
+US5 adds to it.
+US3 follows US2, and through it US1, for `acting_repo` and `gh_env`, and US5
+for the recorded identity; it shares no file with US1 that US2 does not
+already order. US4 follows US3 for `landed_bounds`, and is declared to merge
+after US1 as well, for the two files it shares with US1: `operator/README.md`,
+whose deadline-lane sentence US4 replaces directly after US1's hard-limit
+sentence, and the 286 US6 test that US1 re-anchors on that sentence.
 US6 shares no file with any other story; it waits only for US5's
 `repo_identity` table.
