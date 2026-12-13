@@ -79,3 +79,19 @@ test_real_refs_survive_maintenance_and_explicit_packing
 tests/test_us4_boundary.py::test_hanging_agent_is_killed_at_deadline_with_no_survivors
 72 failed, 330 passed, 1 skipped in 51.62s
 ```
+
+Final plan development command, with `env -u TERM` as above; real bwrap tests ran.
+
+```text
+======================= 402 passed, 1 skipped in 52.28s ========================
+```
+
+`git status --short` before the implementation checkpoint:
+
+```text
+ M factory/verify/gates.py
+ M factory/workgraph/adapter.py
+ M specs/291-a-node-cannot-plant-git-config-or-hooks-that-run-outside-its-sandbox/artifacts/us1-evidence.md
+```
+
+Declared gates and native output/hygiene measurement remain with the factory; no factory CLI was invoked.
