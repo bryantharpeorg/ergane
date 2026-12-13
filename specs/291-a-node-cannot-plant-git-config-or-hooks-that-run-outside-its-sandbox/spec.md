@@ -47,7 +47,7 @@ This spec makes three changes:
    `packed-refs` and the node's own `config.worktree` are read-only too, and
    the node's own git runs with automatic maintenance off.
 2. **The worker's git runs no planted fsmonitor or hook.** Every git command
-   the worker runs in a target clone or a node worktree carries
+   the worker's own code runs in a target clone or a node worktree carries
    `core.fsmonitor=false` and `core.hooksPath=/dev/null` at command scope, and
    runs no automatic maintenance.
 3. **The operator scripts' git runs no planted fsmonitor or hook.** The same
@@ -131,9 +131,10 @@ bind the real `packed-refs` read-only over the overlay, and the worker creates
 an empty one first when the clone has none. Git then fails to replace it and
 deletes nothing: review 4 measured `git gc` exiting 0 with all 33 refs intact
 and `git pack-refs` failing outright. A node that deletes or renames a packed
-ref sees that fail too. The node's own git also runs with automatic
-maintenance off, through the configuration the factory seeds into its home,
-so its commits stay quiet.
+ref sees that fail too, though git still removes that ref's reflog. The
+configuration the factory seeds into the node's home also turns automatic
+maintenance off, which keeps its commits quiet unless the clone's own
+configuration turns it back on.
 
 The other direction stays open in code: a host that packs refs while a node's
 sandbox runs leaves that node reading stale refs, and review 4 measured its
@@ -141,7 +142,9 @@ next commit dropping its earlier ones. The worker's own git runs with
 maintenance off (change 2). The operator's own git in a target clone, which
 for plate-solver is the operator's checkout, does not; turning maintenance off
 in each target clone's own configuration is a condition of the deploy (plan,
-"Operator steps after landing").
+"Operator steps after landing"). No code sets or checks it, so a target
+onboarded or re-cloned later needs the same setting before its first node
+starts; a running sandbox keeps the configuration it started with.
 
 ### Why the link is checked, and against what
 
@@ -175,7 +178,16 @@ Both plate-solver's clone and `~/code/ergane` set `extensions.worktreeConfig`
 worktree's metadata, which for a node is its own writable `worktrees/<name>`.
 So both sandboxes bind an empty read-only file over it, which the worker
 creates when it is missing, and a sandbox refuses a link whose
-`config.worktree` is anything but an empty regular file.
+`config.worktree` is anything but an empty regular file. `git worktree add`
+copies the main worktree's own `config.worktree` into every new worktree, so
+a target whose main worktree holds a non-empty one would have every node
+refused; the deploy check requires it absent or empty.
+
+The files the check reads must be regular files, since a FIFO in their place
+hangs whatever opens it, and the target's `config` must exist. A target that
+keeps its refs in git's reftable format is refused: its refs live directly in
+the `.git` directory, so inside the overlay a node's commits would never reach
+its branch (review 5).
 
 A refused link fails the attempt before the agent process or the gate command
 starts, the way a missing tool does today, and names the worktree and the
@@ -327,6 +339,9 @@ worktree whose link does not check out is refused before the sandbox starts.
      more than one name;
    - a `config.worktree` in the node's own metadata that is not an empty
      regular file;
+   - a link file, or the target's `config` or `packed-refs`, that is not a
+     regular file, or a target with no `config`;
+   - a target that keeps its refs in reftable format;
    - a symbolic link as the worktree's `.git`;
    - for the agent only, a link into any `.git` but the declared target
      clone's, or no declared target at all.
@@ -431,8 +446,12 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
   symbolic link; and
   `<common>/config`, `<common>/packed-refs`, every file in `<common>/hooks`,
   `<path>/commondir`, `<path>/gitdir` and the worktree's `.git` file each have
-  exactly one name.
-  Otherwise, and when any of those files cannot be read or decoded, it MUST
+  exactly one name; `<common>/config`, `<path>/commondir`, `<path>/gitdir` and
+  the worktree's `.git` file exist and are regular files, and so are
+  `<common>/packed-refs` and `<path>/config.worktree` when they exist; and
+  `<common>/reftable` does not exist.
+  Otherwise, and when any of those files cannot be examined, read or decoded,
+  it MUST
   raise `GitLinkError`, a subclass of `ToolchainError`
   (`factory/verify/toolchain.py:165`), naming the worktree and the reason. A
   worktree whose `.git` is a symbolic link MUST be refused the same way.
@@ -442,7 +461,8 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
   `<common>/worktrees/<name>/commondir`, `<common>/worktrees/<name>/gitdir`,
   `<common>/worktrees/<name>/config.worktree` and the worktree's `.git` file
   read-only, and `<common>/packed-refs` read-only. The function MUST create
-  `<common>/logs`, an empty `<common>/packed-refs` and an empty
+  `<common>/logs`, a `<common>/packed-refs` holding only git's header line,
+  and an empty
   `<common>/worktrees/<name>/config.worktree` when they are missing. The git
   configuration the factory seeds into a node's home MUST set
   `maintenance.auto` to `false` and `gc.auto` to `0`. Each sandbox MUST keep
