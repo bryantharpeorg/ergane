@@ -4,8 +4,8 @@
 
 Read on 2026-12-12 at `2a573a7d` on `ergane-buildout`, the tip after spec
 288's mark-landed commit (#1031). This revision was reworked after cynical
-reviews 1, 2 and 3 (`~/ergane-ops/reviews/291-review-1.md`, `291-review-2.md`
-and `291-review-3.md`). Every anchor below is a tree line at that revision.
+reviews 1 to 4 (`~/ergane-ops/reviews/291-review-1.md` to
+`291-review-4.md`). Every anchor below is a tree line at that revision.
 Recheck every anchor by symbol at your assignment base; the line numbers are
 hints (trap 1).
 
@@ -14,8 +14,8 @@ hints (trap 1).
 All ran on tharpebox on 2026-12-12, in throwaway repositories under the
 operator session's scratchpad, with git 2.53.0, bwrap 0.11.1, kernel
 7.0.0-43, `GIT_CONFIG_NOSYSTEM=1` and a throwaway `HOME`. None touched a live
-repository. "Review 1", "review 2" and "review 3" mark facts those reviews
-measured; the rest are the drafting session's.
+repository. "Review 1" to "review 4" mark facts those reviews measured; the
+rest are the drafting session's.
 
 1. **A `commondir` file redirects a main repository's configuration.** In a
    repository with one commit, writing `<repo>/.git/commondir` naming another
@@ -163,6 +163,29 @@ measured; the rest are the drafting session's.
     `git fetch --quiet origin` with US2's settings ran the script. So step 2
     of "Operator steps after landing" compares against the keys a clone is
     expected to hold.
+17. **A read-only `packed-refs` stops every ref packing (review 4).** With
+    `<common>/packed-refs` bound read-only over the overlay, a `git gc` inside
+    the sandbox exited 0 and all 33 refs survived, and `git pack-refs --all`
+    exited 128. Without the bind, the same `git gc` exited 0 and left 0 refs.
+    Every US1-S2 operation still exited 0 with no output under the bind.
+18. **Git 2.53's defaults rarely pack (review 4).** Thirty loose branches did
+    not trigger packing on a commit with git's default maintenance strategy.
+    With `maintenance.strategy geometric` in the clone's config, the same
+    commit packed them all away under the old mounts and left them all with
+    the protection in place.
+19. **A host packing under a running node (review 4).** A host
+    `git pack-refs --all` while a node's sandbox ran left the node's `HEAD`
+    unborn inside it; its next commit had no parent, and its earlier commit
+    was dropped from its branch.
+20. **`git worktree add` copies the main worktree's `config.worktree`
+    (review 4).** Every new linked worktree got a copy, which this spec's
+    link check would then refuse. Neither live clone has one today.
+21. **A FIFO passes a regular-file-blind check (review 4).** A FIFO planted at
+    `<own>/config.worktree` passed a check that tested only its size and
+    links, and host git in that worktree then hung until killed.
+22. **Submodule git directories live in the node's metadata (review 4).** For
+    a linked worktree, git keeps a submodule's git directory under
+    `<common>/worktrees/<name>/modules/`, which the node can write.
 
 ## What already exists, and what it saves
 
@@ -304,17 +327,21 @@ message naming the worktree and the reason:
 9. `common / "commondir"` must not exist (`os.path.lexists`). Otherwise
    refuse: "<common> holds a commondir file".
 10. None of these may be a symbolic link (`os.path.islink`): `common/config`,
-    `common/hooks`, every entry directly in `common/hooks`, `common/objects`,
+    `common/packed-refs`, `common/hooks`, every entry directly in
+    `common/hooks`, `common/objects`,
     `common/refs`, `common/logs`, `own/commondir`, `own/gitdir` and
     `own/config.worktree`. Otherwise refuse: "<path> is a symbolic link". A
     clone with no `hooks` folder passes: there is nothing in it to check.
-11. Each of `common/config`, every regular file directly in `common/hooks`,
-    `own/commondir`, `own/gitdir`, `own/config.worktree` when it exists, and
-    `git_file` must have `os.lstat(path).st_nlink == 1`. Otherwise refuse:
-    "<path> has another name".
-12. `own/config.worktree`, when it exists, must be empty
-    (`os.lstat(path).st_size == 0`). Otherwise refuse: "<path> is not empty"
-    (measured fact 6).
+11. Each of these files must have `os.lstat(path).st_nlink == 1`:
+    `common/config`, `common/packed-refs` when it exists, every regular file
+    directly in `common/hooks`, `own/commondir`, `own/gitdir`,
+    `own/config.worktree` when it exists, and `git_file`. Directories are not
+    checked. Otherwise refuse: "<path> has another name".
+12. `own/config.worktree` and `common/packed-refs`, when they exist, must be
+    regular files (`stat.S_ISREG(os.lstat(path).st_mode)`), and
+    `own/config.worktree` must be empty (`st_size == 0`). Otherwise refuse:
+    "<path> is not an empty regular file" or "<path> is not a regular file"
+    (measured facts 6 and 21).
 
 `node_git_binds(worktree, target_repo)`:
 
@@ -322,16 +349,18 @@ message naming the worktree and the reason:
    `(resolved, [("--bind", resolved, resolved)])`, with
    `resolved = (worktree / ".git").resolve()`; that is today's directory case
    (FR-004). With no `.git`, return `(None, [])`.
-2. `(common / "logs").mkdir(exist_ok=True)`, and create `own/config.worktree`
-   as an empty file if it does not exist (`open(path, "x")`, ignoring
-   `FileExistsError`). bwrap cannot bind a source that does not exist
-   (trap 6).
+2. `(common / "logs").mkdir(exist_ok=True)`, and create `common/packed-refs`
+   and `own/config.worktree` as empty files where they do not exist
+   (`open(path, "x")`, ignoring `FileExistsError`). Git reads an empty
+   `packed-refs` as no packed refs. bwrap cannot bind a source that does not
+   exist (trap 6).
 3. Call `remove_planted_git_links(worktree, target_repo)`.
 4. Return `common` and these entries, each path a string:
 
 ```python
 [
     ("--tmp-overlay", common, common),
+    ("--ro-bind", common / "packed-refs", common / "packed-refs"),
     ("--bind", common / "objects", common / "objects"),
     ("--bind", common / "refs", common / "refs"),
     ("--bind", common / "logs", common / "logs"),
@@ -343,23 +372,10 @@ message naming the worktree and the reason:
 ]
 ```
 
-Next to them, add the sandbox's git settings:
-
-```python
-#: Command-scope git settings inside a node's sandboxes (291 US1). The
-#: target's `packed-refs` lives in the throwaway overlay, so a ref packing
-#: inside the sandbox would delete the real loose refs it superseded.
-NODE_SANDBOX_GIT_ENV: Mapping[str, str] = MappingProxyType({
-    "GIT_CONFIG_COUNT": "2",
-    "GIT_CONFIG_KEY_0": "maintenance.auto",
-    "GIT_CONFIG_VALUE_0": "false",
-    "GIT_CONFIG_KEY_1": "gc.auto",
-    "GIT_CONFIG_VALUE_1": "0",
-})
-```
-
-Import `MappingProxyType` from `types` and `Mapping` from `collections.abc`
-if the module lacks them.
+`packed-refs` is read-only for the reason the spec's overlay section gives
+(measured facts 15 and 17). Inside the sandbox the node can still read it,
+and every ordinary operation that does not pack or delete a packed ref
+succeeds.
 
 In `ordered_binds` (`factory/verify/gates.py:168`), emit an entry whose flag
 is `--tmp-overlay` as `["--overlay-src", source, "--tmp-overlay", dest]`, and
@@ -410,10 +426,8 @@ def remove_planted_git_links(worktree: Path, target_repo: Path | None = None) ->
   The skip rule for the working tree is the one that block has today. Rewrite
   its comment to say what the mounts now are and why the gate passes no target
   (spec, Assumptions; "Constitution IX: the gate's one exception" below).
-  After the identity loop (`factory/verify/gates.py:863`), when
-  `target_git_dir` is not `None`, add a `--setenv` for each entry of
-  `NODE_SANDBOX_GIT_ENV`, after every other `--setenv`. In
-  `BwrapGateExecutor.run`'s `finally`
+  The gate's environment is unchanged. In `BwrapGateExecutor.run`'s
+  `finally`
   (`factory/verify/gates.py:722`), call
   `remove_planted_git_links(Path(invocation.cwd))` after the process is
   reaped, inside a `try` that logs and swallows `OSError`, so a failed
@@ -434,14 +448,11 @@ def remove_planted_git_links(worktree: Path, target_repo: Path | None = None) ->
   In the "Git plumbing" block (`factory/workgraph/adapter.py:667`), keep the
   working-tree line with its own skip rule `(worktree.parent, home)`, and
   replace the `--bind` of `target_git_dir` with `binds.extend(git_binds)`.
-  After the pass-through loop that ends at `factory/workgraph/adapter.py:773`,
-  when `target_git_dir` is not `None`, add a `--setenv` for each entry of
-  `NODE_SANDBOX_GIT_ENV`, after every other `--setenv`.
   Delete `BwrapBackend._resolve_target_git_dir`
   (`factory/workgraph/adapter.py:783`). Import `GitLinkError`,
-  `node_git_binds`, `remove_planted_git_links` and `NODE_SANDBOX_GIT_ENV` from
-  `factory.verify.gates` beside the names this module already imports from
-  it. `adapter.py` has no module logger at `2a573a7d`: add
+  `node_git_binds` and `remove_planted_git_links` from `factory.verify.gates`
+  beside the names this module already imports from it. `adapter.py` has no
+  module logger at `2a573a7d`: add `import logging` and
   `logger = logging.getLogger(__name__)` beside its imports for the
   `finally` below.
 - **After every attempt.** In `SharedAttemptPolicy.run_attempt`'s `finally`
@@ -450,6 +461,11 @@ def remove_planted_git_links(worktree: Path, target_repo: Path | None = None) ->
   with the same log-and-swallow `try`. `AttemptContext.worktree_path` and
   `AttemptContext.target_repo` are at `factory/workgraph/models.py:537` and
   `:550`.
+- **Quiet commits.** In `_seed_node_home` (`factory/workgraph/adapter.py:1114`),
+  append `"[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"` to the
+  config it writes, and say why in its docstring: with `packed-refs`
+  read-only, a pack would fail and print an error after a commit. This is for
+  the builder's quiet, not for safety; the read-only bind is the safety.
 
 The first argv build in each sandbox's spawn path is the one that raises, and
 it is already inside the `try` that catches `ToolchainError` (trap 8). Before
@@ -467,7 +483,7 @@ asserts the text of a message git prints (trap 20).
   `git init` and one commit under `tmp_path`, and a linked worktree at
   `tmp_path/rt/worktrees/<epic>/<node>` with `git worktree add`.
   - Assert `node_git_binds(worktree, target)` returns the target's `.git` and
-    exactly the nine entries above, and that `ordered_binds` emits the first
+    exactly the ten entries above, and that `ordered_binds` emits the first
     as `--overlay-src <common> --tmp-overlay <common>` before the deeper
     entries.
   - Assert it raises `GitLinkError` for each of these: a `.git` file rewritten
@@ -477,7 +493,8 @@ asserts the text of a message git prints (trap 20).
     `<wt>/.v/.git/worktrees/<node>/{gitdir,commondir}` with the `.git` file
     pointing at it, given the real target; the real link given another
     repository as the target; a `commondir` file in `<common>`; a non-empty
-    `own/config.worktree`; one that is a symbolic link; `config`
+    `own/config.worktree`; one that is a symbolic link; one that is a FIFO
+    (`os.mkfifo`); `packed-refs` replaced by a symbolic link; `config`
     replaced by a symbolic link into `objects/`; `hooks` replaced by one; a
     symbolic link inside `hooks`; `objects` replaced by one; a hard link from
     `objects/info/keep` to `config`; two lines; no `gitdir: ` prefix; bytes
@@ -487,7 +504,8 @@ asserts the text of a message git prints (trap 20).
     `(None, [])`.
   - Remove `<common>/logs`, call the function, and assert the directory exists
     again and its bind is present. Assert it creates an empty
-    `own/config.worktree` when there is none.
+    `own/config.worktree` and an empty `<common>/packed-refs` when there are
+    none.
   - Plant symbolic links at `own/COMMIT_EDITMSG` (to a scratch file),
     `own/logs/HEAD`, `<common>/logs/refs/heads/<branch>` and
     `<common>/objects/ab` (to a scratch folder holding a symbolic link of its
@@ -503,10 +521,9 @@ asserts the text of a message git prints (trap 20).
   - Build the gate sandbox's argv with
     `BwrapGateExecutor()._build_argv(GateInvocation(...))`, and the agent
     sandbox's argv the way `tests/test_164_us2_sandbox_launch.py` builds one,
-    with `target_repo` set. Assert each contains the nine entries as
-    `ordered_binds` emits them, no `--bind` whose destination is `<common>`
-    itself, and a `--setenv` for each entry of `NODE_SANDBOX_GIT_ENV` after
-    every other `--setenv`.
+    with `target_repo` set. Assert each contains the ten entries as
+    `ordered_binds` emits them, a `--ro-bind` of `<common>/packed-refs`, and
+    no `--bind` whose destination is `<common>` itself.
   - With a rewritten link, assert the gate's `run` returns
     `never_started=True` and its output names the worktree and the link
     reason.
@@ -517,8 +534,11 @@ asserts the text of a message git prints (trap 20).
   - Patch the gate executor's `subprocess.Popen` with a stand-in process that
     plants a link at `own/COMMIT_EDITMSG` when it starts and then exits.
     After `BwrapGateExecutor().run`, the link is gone. Do the same through an
-    agent attempt, with a stand-in that plants the link while it runs, and
-    assert the link is gone after `run_attempt` returns. The link must not
+    agent attempt on the host backend with the stub agent scripted to plant
+    the link, the way `tests/test_us4_boundary.py`'s host-backend test runs
+    an attempt, and assert the link is gone after `run_attempt` returns.
+  - Assert `_seed_node_home` writes `auto = false` under `[maintenance]` and
+    `auto = 0` under `[gc]`, and still names the salvage identity. The link must not
     exist before the run, so a sweep at argv build time cannot be what removed
     it.
 - **Real bwrap** (S2, S3, S7), each test guarded by a copy of
@@ -526,10 +546,13 @@ asserts the text of a message git prints (trap 20).
   when `bwrap --help` does not list `--tmp-overlay` (trap 22). For the
   agent sandbox, reuse that module's target repository, worktree and
   stub-agent scripting, which `test_git_plumbing_succeeds_inside_bwrap_boundary`
-  uses. Import them, and import its autouse fixture `_stub_on_path` and
+  uses. Import its stub scripting helpers and `_bwrap_available`, and its
+  autouse fixture `_stub_on_path` and
   `tests/test_235_disk_backed_sandbox_temp.py`'s autouse `disk_state` by name,
-  since an autouse fixture applies only where it is imported. Give the target a
-  second branch whose commit conflicts with the node's file. Script the stub to
+  since an autouse fixture applies only where it is imported. Do not reuse its
+  `_build_target_repo`, which leaves a folder outside `tmp_path` and leaves
+  maintenance on (trap 23): build the target in `tmp_path` here. Give the
+  target a second branch whose commit conflicts with the node's file. Script the stub to
   run each operation of US1-S2 and print `ok:<name>` or `failed:<name>` from
   its exit code, then make the three writes into `<common>` and the three
   rewrites, printing their exit codes the same way, and plant a link at
@@ -544,11 +567,16 @@ asserts the text of a message git prints (trap 20).
   `BwrapGateExecutor().run` whose command makes the same writes and
   rewrites and plants the same link, and assert the same.
 - **Refs survive** (S2), real bwrap. In a fresh target, set
-  `extensions.worktreeConfig true` and create 30 loose branches, and leave
-  maintenance at git's defaults in this one test (trap 13). Run the stub with
-  one commit inside the agent sandbox. Afterwards every branch the target had
-  before still resolves, and `own/config.worktree` on the host is still
-  empty.
+  `extensions.worktreeConfig true`, `maintenance.strategy geometric` and
+  `maintenance.auto true` in the clone's own config, and create 30 loose
+  branches (trap 13). First, as the control, commit once with plain git on a
+  copy of that target outside any sandbox and assert its loose branches were
+  packed away, so the trigger is live (measured fact 18). Then run the stub
+  inside the agent sandbox with its home's maintenance setting removed: it
+  commits, runs `git gc`, and runs `git pack-refs --all`. Assert the commit
+  and the gc exit 0, the pack-refs exits nonzero, every branch the target had
+  before still resolves, the stub's try to write `own/config.worktree` fails,
+  and `own/config.worktree` on the host is still empty.
 
 Existing tests are preserved as the Refinement Record lists.
 `tests/test_us3_boundary.py`'s plumbing test proves that today's in-sandbox
@@ -629,9 +657,9 @@ node targets, and `rev-parse` consults neither fsmonitor nor hooks.
   `tests/target_repo.py` builds none. It plants `core.fsmonitor` as
   `touch <markers>/fsmonitor; false` with `git config`, and writes executable
   `.git/hooks/post-checkout`, `pre-commit` and `post-commit` hooks, each
-  touching its own marker. A control test runs plain `git status --porcelain`
-  and `git worktree add` in a second copy and asserts the `fsmonitor` and
-  `post-checkout` markers appear, so the plants are live (trap 13).
+  touching its own marker. A control test runs plain `git status --porcelain`,
+  `git worktree add` and a plain commit in a second copy and asserts all four
+  markers appear, so every plant is live (trap 13).
 - S1: `safe_git_env()` equals the nine entries exactly, and two calls return
   distinct objects.
 - S2: `worktree.ensure` prepares a node worktree in the planted target under a
@@ -717,11 +745,14 @@ No live target uses Git LFS or a hook today (checked by review 1), and
   `run_read(argv, env_script=False, checkout=<checkout>)`, `act.py`'s `run`
   with `CHECKOUT` the scratch checkout, and the session hook's `run(argv, cwd)`.
   Each returns, and the marker folder is empty.
-- S3: with each module's `subprocess.run` patched to record its keyword
-  arguments, each runner's `env` holds every `os.environ` entry and the five.
-  `act.py`'s `run` with
-  `extra_env={"GIT_CONFIG_VALUE_0": "true", "TURN_TEST": "x"}` passes
-  `TURN_TEST=x` and `GIT_CONFIG_VALUE_0=false`.
+- S3: with `monkeypatch.setenv` giving the parent its own
+  `GIT_CONFIG_COUNT=1`, `GIT_CONFIG_KEY_0=x.y` and `GIT_CONFIG_VALUE_0=z`,
+  and each module's `subprocess.run` patched to record its keyword
+  arguments, each runner's `env` equals `{**os.environ, **SAFE_GIT_ENV}`
+  exactly. `act.py`'s `run` with
+  `extra_env={"GIT_CONFIG_VALUE_0": "true", "TURN_TEST": "x"}` passes exactly
+  `{**os.environ, **extra_env, **SAFE_GIT_ENV}`, so `TURN_TEST=x` and
+  `GIT_CONFIG_VALUE_0=false` (trap 18).
 
 ## Deliberately unchanged
 
@@ -758,7 +789,12 @@ Each step that changes the host is an ask unless a grant covers it.
      `branch.*.merge`, `extensions.worktreeconfig`, `user.*`), reporting every
      other key (measured fact 16);
    - every `<common>/worktrees/*/config.worktree`, which must be empty, and
-     `<common>/config.worktree` and everything in `<common>/info`, reported;
+     `<common>/config.worktree`, which must be absent or empty, since
+     `git worktree add` copies it into every new worktree (measured fact 20);
+   - everything in `<common>/info`, reported;
+   - `remote.origin.url`, compared with the repository the operator recorded
+     for that target (its `operator_repos` row, or the dispatch's
+     `target_repo` and its GitHub name);
    - any file in `<common>/hooks` other than git's `*.sample` files;
    - `find <common> -maxdepth 2 -type l` and
      `find <common> -maxdepth 2 -type f -links +1` printing nothing;
@@ -771,17 +807,23 @@ Each step that changes the host is an ask unless a grant covers it.
 
    Report anything found to Bryan before deploying. The 2026-12-12 check
    covered only hooks and a few keys, on two clones.
-3. **Confirm the overlay works on the worker host:** bwrap 0.10 or later and
+3. **Turn maintenance off in every target clone's own configuration:**
+   `git -C <target> config maintenance.auto false` and
+   `git -C <target> config gc.auto 0`, so neither the operator's own git nor a
+   turn repacks refs under a running node (measured fact 19). On
+   plate-solver's checkout that is a change on its floor, and Bryan's
+   (question 4). Run maintenance by hand only between epics.
+4. **Confirm the overlay works on the worker host:** bwrap 0.10 or later and
    kernel 5.11 or later, as on tharpebox. Ubuntu 24.04's packaged bwrap is
    0.9.0, which has no overlay.
-4. **Deploy the worker** at the landing tip, with no attempt in flight. The
+5. **Deploy the worker** at the landing tip, with no attempt in flight. The
    brief and the session hook run from the deployed tree through
    `ergane operator run`, and the wake and `act.py` from the deployed tree too,
    so this one deploy carries all three stories.
-5. **The first node attempt after the deploy is the live proof.** Its git work
+6. **The first node attempt after the deploy is the live proof.** Its git work
    succeeds and lands, or it is refused with `AdapterError` naming its
    worktree's link, which step 2 should have caught.
-6. **Mark the spec landed** under `mark_spec_landed`. Its pull request names
+7. **Mark the spec landed** under `mark_spec_landed`. Its pull request names
    the two findings `fixes:` resolves.
 
 ## Constitution IX: the gate's one exception
@@ -796,8 +838,9 @@ attempt in the same worktree on the same build, that attempt's sandbox
 compared the same link with the declaration, and no node can change any half
 of the link afterwards. Threading `target_repo` into the gate would close the
 exception, at the cost of a workflow input change and every gate test that
-builds a `GateInvocation` by hand. This spec takes the exception and states
-it here.
+builds a `GateInvocation` by hand. This spec proposes the exception, and it
+stands only with Bryan's approval (question 5); without it, US1 threads
+`target_repo` through `RunGatesInput` instead.
 
 ## Named traps
 
@@ -813,7 +856,7 @@ it here.
    argv-level, refusal and post-run test free of bwrap, so the hosted runner
    proves what it can (FR-013).
 5. **Let `ordered_binds` order the mounts.** Do not hand-order or dedupe
-   them. Ties keep the caller's order, and no two of the nine entries share a
+   them. Ties keep the caller's order, and no two of the ten entries share a
    destination.
 6. **bwrap mounts only sources that exist.** The function creates
    `<common>/logs`, and the link check requires `own/commondir` and
@@ -867,14 +910,17 @@ it here.
 20. **Assert exit codes and state, never git's message text** (constitution
     II, D-098). A git operation succeeded when it exited 0; an abort finished
     when `git rev-parse -q --verify CHERRY_PICK_HEAD` exits nonzero.
-21. **No ref packing inside a sandbox.** An explicit `git gc`,
-    `git pack-refs` or `git maintenance run` in a node's sandbox still writes
-    `packed-refs` into the overlay and deletes the real loose refs (measured
-    fact 15). No test may run one inside a sandbox, and the refs-survive test
-    is the only one that leaves maintenance at git's defaults.
+21. **The read-only `packed-refs` is the safety, not the configuration.**
+    With it, a pack inside a sandbox fails before it deletes anything
+    (measured fact 17). The seeded maintenance setting only keeps a builder's
+    commits quiet, and a gate has no such setting. Only the refs-survive test
+    packs refs inside a sandbox on purpose.
 22. **Skip where the overlay cannot mount.** A host whose bwrap has no
     `--tmp-overlay` fails after the fork, not with a named refusal. The
     real-bwrap tests' guard checks `bwrap --help` for it and skips otherwise.
+23. **Do not reuse `_build_target_repo`.** `tests/test_us3_boundary.py`'s
+    helper creates its repository with `tempfile.mkdtemp`, outside `tmp_path`,
+    and leaves maintenance on. Build each target in `tmp_path`.
 
 ## Bryan's answers (2026-12-12)
 
@@ -926,15 +972,19 @@ it here.
    commit-graph and grafts off, or from objects it verified). An earlier
    draft added `GIT_NO_REPLACE_OBJECTS=1` here; it covers one of the three,
    and Bryan did not ask for it, so it is out.
-4. **How should the operator's own git maintain plate-solver's clone while
-   nodes run?** Measured fact 15's host direction: a ref packing in
-   `~/code/plate-solver`, from git's own auto-maintenance after an operator or
-   Claude Code commit, can make a running node lose its own commits. This
-   spec turns maintenance off only in the sandboxes and the worker.
-   Recommended: set `maintenance.auto=false` and `gc.auto=0` in that clone's
-   own config at plate-solver's move, and run maintenance between epics. That
-   is a change on plate-solver's floor, so it is Bryan's.
-5. **Who builds, at what cap?** The three stories are independent.
+4. **Turn maintenance off in plate-solver's clone before the deploy?**
+   Measured fact 19: a ref packing in `~/code/plate-solver`, from git's own
+   auto-maintenance after an operator or Claude Code commit, can make a
+   running node lose its own commits, a hazard the overlay introduces. Step 3
+   of "Operator steps after landing" makes maintenance off in every target
+   clone's own config a condition of the deploy. Recommended: yes, and run
+   maintenance by hand only between epics. On plate-solver's checkout it is a
+   change on its floor, so it is Bryan's.
+5. **Approve the gate's constitution IX exception?** "Constitution IX: the
+   gate's one exception" gives the reasoning. Recommended: yes. Without it,
+   US1 also threads `target_repo` through `RunGatesInput` and `run_gates`
+   into `GateInvocation`, and the gate tests that build one by hand change.
+6. **Who builds, at what cap?** The three stories are independent.
    Recommended: the default `implementer` (Sol) at cap 3. 291's own build runs
    on today's worker, so question 1's limit does not apply to it.
 
@@ -949,7 +999,7 @@ stories:
     - path: tests/test_291_us1_a_nodes_sandboxes_cannot_change_the_targets_git_configuration.py
       status: new
       disposition: add
-      assertion: For a linked worktree of its declared target node_git_binds returns the target's .git and exactly the nine entries of plan US1 design, creating an empty own/config.worktree when missing, and ordered_binds emits the overlay as --overlay-src <common> --tmp-overlay <common> before the deeper entries; it raises GitLinkError for a .git file naming <tmp>/home/.config/ergane/x, a gitdir naming another worktree, a commondir naming a directory in the worktree, a fake .git/worktrees structure inside the worktree given the real target, the real link given another target, a commondir file in <common>, a non-empty or symlinked own/config.worktree, config, hooks or objects replaced by a symbolic link, a symbolic link inside hooks, a hard link to config, two lines, no gitdir prefix, non-UTF-8 bytes, a symlinked .git and a missing commondir; a .git directory gets one --bind of itself and no .git gets (None, []); a missing <common>/logs is created and bound; remove_planted_git_links removes exactly the planted links under own, refs, logs and objects without following a linked folder, logs each, leaves regular files and link targets unchanged, and removes nothing for a fake link; with a stand-in bwrap binary the gate and agent argv each carry the nine entries in ordered_binds order, no writable bind of <common>, and a --setenv for each NODE_SANDBOX_GIT_ENV entry after every other, a refused link gives the gate never_started naming the worktree and reason, a refused link or a missing target gives the agent AdapterError with the agent process never started, and a link planted during a gate run or an agent attempt is gone after it; with bwrap, the agent stub's commit, amend, branch and back, stash and pop, soft reset, status, log and conflicting cherry-pick then abort each exit 0, CHERRY_PICK_HEAD does not verify after the abort, its last commit is the node branch tip, its config line, commondir file and post-checkout hook are absent from the real .git afterwards, its rewrites of the .git file and both link files fail and leave them byte-identical, the same holds for a gate, a COMMIT_EDITMSG link the stub or gate plants is gone afterwards, and in a target with extensions.worktreeConfig and 30 loose branches, with maintenance at git's defaults, every branch still resolves after a sandboxed commit and own/config.worktree stays empty.
+      assertion: For a linked worktree of its declared target node_git_binds returns the target's .git and exactly the ten entries of plan US1 design, creating an empty own/config.worktree and an empty <common>/packed-refs when missing, and ordered_binds emits the overlay as --overlay-src <common> --tmp-overlay <common> before the deeper entries; it raises GitLinkError for a .git file naming <tmp>/home/.config/ergane/x, a gitdir naming another worktree, a commondir naming a directory in the worktree, a fake .git/worktrees structure inside the worktree given the real target, the real link given another target, a commondir file in <common>, an own/config.worktree that is non-empty, a symbolic link or a FIFO, config, packed-refs, hooks or objects replaced by a symbolic link, a symbolic link inside hooks, a hard link to config, two lines, no gitdir prefix, non-UTF-8 bytes, a symlinked .git and a missing commondir; a .git directory gets one --bind of itself and no .git gets (None, []); a missing <common>/logs is created and bound; remove_planted_git_links removes exactly the planted links under own, refs, logs and objects without following a linked folder, logs each, leaves regular files and link targets unchanged, and removes nothing for a fake link; with a stand-in bwrap binary the gate and agent argv each carry the ten entries in ordered_binds order, a read-only packed-refs and no writable bind of <common>, a refused link gives the gate never_started naming the worktree and reason, a refused link or a missing target gives the agent AdapterError with the agent process never started, and a link planted during a gate run or a host-backend agent attempt is gone after it; _seed_node_home writes maintenance auto = false and gc auto = 0 beside the salvage identity; with bwrap, the agent stub's commit, amend, branch and back, stash and pop, soft reset, status, log and conflicting cherry-pick then abort each exit 0, CHERRY_PICK_HEAD does not verify after the abort, its last commit is the node branch tip, its config line, commondir file and post-checkout hook are absent from the real .git afterwards, its rewrites of the .git file and both link files fail and leave them byte-identical, the same holds for a gate, a COMMIT_EDITMSG link the stub or gate plants is gone afterwards, and in a target with extensions.worktreeConfig, the geometric maintenance strategy and 30 loose branches, whose packing a host commit on a copy proves live, the stub's commit and git gc exit 0, its pack-refs exits nonzero, its config.worktree write fails, and every branch still resolves.
       decision: spec.md FR-001 to FR-008 and FR-013; Bryan 2026-12-12 7:22 PM, '6. A', and about 10:11 PM, 'Yes'
     - path: tests/test_us3_boundary.py
       status: existing
@@ -1006,6 +1056,16 @@ stories:
       disposition: preserve
       assertion: A boundary that refuses before forking is still marked never started, unedited.
       decision: spec.md FR-006
+    - path: tests/test_155_us1_codex_gateway.py
+      status: existing
+      disposition: preserve
+      assertion: The seeded node .gitconfig still names the salvage author and email, unedited.
+      decision: spec.md FR-003
+    - path: tests/test_config.py
+      status: existing
+      disposition: preserve
+      assertion: The Antigravity home still receives only the seeded .gitconfig, naming Ergane Factory, unedited.
+      decision: spec.md FR-003
     - path: tests/test_101_declared_caches.py
       status: existing
       disposition: preserve
@@ -1022,9 +1082,10 @@ stories:
     - The target working tree's read-only bind and its skip rule are each sandbox's own and unchanged.
     - A refused attempt is named, through the existing ToolchainError paths.
     - ordered_binds emits every entry but the overlay exactly as before.
+    - The gate's environment is unchanged, and the seeded .gitconfig still carries the salvage identity.
     checks:
       development:
-      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_291_us1_a_nodes_sandboxes_cannot_change_the_targets_git_configuration.py tests/test_us3_boundary.py tests/test_us4_boundary.py tests/test_us5_gates.py tests/test_a_gate_that_writes_does_not_pass.py tests/test_gates.py tests/test_adapter.py tests/test_164_us2_sandbox_launch.py tests/test_an_agent_reaches_the_toolchain_its_gates_reach.py tests/test_235_disk_backed_sandbox_temp.py tests/test_275_us3_the_sandbox_reaches_only_the_keyring.py tests/test_142_us1_boundary_never_started.py tests/test_101_declared_caches.py tests/test_us1_long_lived_token.py
+      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_291_us1_a_nodes_sandboxes_cannot_change_the_targets_git_configuration.py tests/test_us3_boundary.py tests/test_us4_boundary.py tests/test_us5_gates.py tests/test_a_gate_that_writes_does_not_pass.py tests/test_gates.py tests/test_adapter.py tests/test_164_us2_sandbox_launch.py tests/test_an_agent_reaches_the_toolchain_its_gates_reach.py tests/test_235_disk_backed_sandbox_temp.py tests/test_275_us3_the_sandbox_reaches_only_the_keyring.py tests/test_142_us1_boundary_never_started.py tests/test_101_declared_caches.py tests/test_us1_long_lived_token.py tests/test_155_us1_codex_gateway.py tests/test_config.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
@@ -1122,7 +1183,7 @@ stories:
     - path: tests/test_291_us3_the_operator_scripts_git_runs_no_planted_fsmonitor_or_hook.py
       status: new
       disposition: add
-      assertion: Each of session-brief.py, wake.py, act.py and session-hook.py defines a module-level SAFE_GIT_ENV equal to the five entries and imports only the standard library; in a scratch checkout whose planted fsmonitor and post-checkout hook leave markers under plain git, git status --porcelain and git worktree add through the brief's run, the wake's run_read, act.py's run and the session hook's run succeed and leave no marker; each runner's env holds every os.environ entry and the five, and act.py's run with extra_env GIT_CONFIG_VALUE_0=true and TURN_TEST=x passes TURN_TEST=x and GIT_CONFIG_VALUE_0=false.
+      assertion: Each of session-brief.py, wake.py, act.py and session-hook.py defines a module-level SAFE_GIT_ENV equal to the five entries and imports only the standard library; in a scratch checkout whose planted fsmonitor and post-checkout hook leave markers under plain git, git status --porcelain and git worktree add through the brief's run, the wake's run_read, act.py's run and the session hook's run succeed and leave no marker; with the parent carrying its own GIT_CONFIG_COUNT=1, GIT_CONFIG_KEY_0=x.y and GIT_CONFIG_VALUE_0=z, each runner's env equals {**os.environ, **SAFE_GIT_ENV} exactly, and act.py's run with extra_env GIT_CONFIG_VALUE_0=true and TURN_TEST=x passes exactly {**os.environ, **extra_env, **SAFE_GIT_ENV}.
       decision: spec.md FR-011 and FR-012; Bryan 2026-12-12 7:22 PM, '6. A'
     - path: tests/test_282_us1_a_turn_acts_through_one_script.py
       status: existing
