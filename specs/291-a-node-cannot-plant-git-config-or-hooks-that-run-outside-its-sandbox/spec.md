@@ -45,7 +45,8 @@ This spec makes three changes:
    clone. Any symbolic link a node leaves in the real git paths it can write is
    removed when each of its sandbox runs starts and ends. The target's
    `packed-refs` and the node's own `config.worktree` are read-only too, and
-   the node's own git runs with automatic maintenance off.
+   the configuration seeded into the node's home turns its automatic
+   maintenance off.
 2. **The worker's git runs no planted fsmonitor or hook.** Every git command
    the worker's own code runs in a target clone or a node worktree carries
    `core.fsmonitor=false` and `core.hooksPath=/dev/null` at command scope, and
@@ -128,13 +129,16 @@ refs, as its automatic maintenance or a plain `git gc` does, it writes the new
 that emptying the target clone: every branch that was loose, `main` and the
 salvage refs included, was gone when the sandbox exited. So both sandboxes
 bind the real `packed-refs` read-only over the overlay, and the worker creates
-an empty one first when the clone has none. Git then fails to replace it and
+one holding only git's header line first when the clone has none. Git then fails to replace it and
 deletes nothing: review 4 measured `git gc` exiting 0 with all 33 refs intact
 and `git pack-refs` failing outright. A node that deletes or renames a packed
 ref sees that fail too, though git still removes that ref's reflog. The
 configuration the factory seeds into the node's home also turns automatic
 maintenance off, which keeps its commits quiet unless the clone's own
-configuration turns it back on.
+configuration turns it back on. A node that runs `git worktree add` itself
+leaves a branch in the real refs and a checkout in its own worktree, while the
+new worktree's metadata vanishes with the overlay; salvage then commits that
+checkout as plain files, which the diff and the judge both show.
 
 The other direction stays open in code: a host that packs refs while a node's
 sandbox runs leaves that node reading stale refs, and review 4 measured its
@@ -450,8 +454,8 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
   the worktree's `.git` file exist and are regular files, and so are
   `<common>/packed-refs` and `<path>/config.worktree` when they exist; and
   `<common>/reftable` does not exist.
-  Otherwise, and when any of those files cannot be examined, read or decoded,
-  it MUST
+  Otherwise, and when any of those files or folders cannot be examined, read
+  or decoded, or a path cannot be resolved, it MUST
   raise `GitLinkError`, a subclass of `ToolchainError`
   (`factory/verify/toolchain.py:165`), naming the worktree and the reason. A
   worktree whose `.git` is a symbolic link MUST be refused the same way.
@@ -487,7 +491,10 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
   remove every symbolic link under `<common>/worktrees/<name>`,
   `<common>/refs`, `<common>/logs` and `<common>/objects`, never following a
   symbolic link, and only when the worktree's link passes FR-002. It MUST
-  touch nothing else there, and MUST log a warning naming each removed path.
+  first give its owner full access to each real folder it descends into, so
+  a folder a node made unreadable hides nothing; it MUST touch nothing else
+  there, and MUST log a warning naming each removed path. A failure at argv
+  build time MUST refuse the attempt as FR-006 does.
 - **FR-009**: A new module, `factory/git_safety.py`, MUST provide
   `safe_git_env()`, returning a new dictionary with exactly the nine entries of
   US2-S1, and nothing else.
