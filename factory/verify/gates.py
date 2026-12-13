@@ -358,10 +358,6 @@ def node_git_binds(
     return common, [(flag, str(path), str(path)) for flag, path in entries]
 
 
-#: Git cannot write a longer path, so there is no need to walk below it.
-_PATH_MAX = os.pathconf("/", "PC_PATH_MAX")
-
-
 def _listing(fd: int) -> Iterator[tuple[str, bool, bool]]:
     with os.scandir(fd) as entries:
         return iter([(e.name, e.is_symlink(), e.is_dir(follow_symlinks=False))
@@ -369,6 +365,7 @@ def _listing(fd: int) -> Iterator[tuple[str, bool, bool]]:
 
 
 def _record_removal(removed: list[Path], path: str, name: str) -> None:
+    # Keep diagnostic paths lexical: descriptor walks can pass PATH_MAX.
     removed.append(Path(path, name))
     logger.warning("removed a planted git link: %s/%s", path, name)
 
@@ -425,8 +422,6 @@ def _sweep(folder: Path, removed: list[Path]) -> None:
                 if not is_dir:
                     continue
                 child_path = f"{path}/{name}"
-                if len(os.fsencode(child_path)) >= _PATH_MAX:
-                    continue
                 child_mode = os.lstat(name, dir_fd=fd).st_mode
                 if stat.S_ISLNK(child_mode):
                     os.unlink(name, dir_fd=fd)

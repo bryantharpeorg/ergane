@@ -346,11 +346,13 @@ def test_sweep_is_iterative_and_uses_bounded_descriptors(rig, shape):
     # Build and dismantle the over-PATH_MAX chain by descriptor too, so pytest's
     # cleanup never has to recurse through it or open an overlong path.
     code = '''
-import os, resource, sys
+import io, logging, os, resource, sys
 from pathlib import Path
 from factory.verify.gates import remove_planted_git_links
 wt, target, own = map(Path, sys.argv[1:4])
 resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+log = io.StringIO()
+logging.getLogger("factory.verify.gates").addHandler(logging.StreamHandler(log))
 heads = []
 try:
     if sys.argv[4] == "deep":
@@ -375,8 +377,12 @@ try:
     link.symlink_to("/nonexistent-control")
     removed = remove_planted_git_links(wt, target)
     assert link in removed and not link.is_symlink()
-    if heads:
-        assert own / "deep" / Path(*(["d"] * 1100)) / "link" in removed
+    for base, count in heads:
+        deep_link = base / Path(*(["d"] * count)) / "link"
+        if base.name == "past-max":
+            assert len(os.fsencode(deep_link)) > os.pathconf("/", "PC_PATH_MAX")
+        assert deep_link in removed
+        assert f"removed a planted git link: {deep_link}" in log.getvalue()
 finally:
     for base, count in heads:
         fd = os.open(base, os.O_RDONLY | os.O_DIRECTORY)
