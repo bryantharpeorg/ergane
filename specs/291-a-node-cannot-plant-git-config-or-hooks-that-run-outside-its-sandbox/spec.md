@@ -43,11 +43,13 @@ This spec makes three changes:
    are read-only. Both sandboxes check that link before they mount anything,
    and the agent sandbox also checks it against the epic's declared target
    clone. Any symbolic link a node leaves in the real git paths it can write is
-   removed when each of its sandbox runs starts and ends.
+   removed when each of its sandbox runs starts and ends. Git's automatic
+   maintenance is off inside both sandboxes, and the node's own
+   `config.worktree` is an empty read-only file.
 2. **The worker's git runs no planted fsmonitor or hook.** Every git command
    the worker runs in a target clone or a node worktree carries
    `core.fsmonitor=false` and `core.hooksPath=/dev/null` at command scope, and
-   ignores replace refs.
+   runs no automatic maintenance.
 3. **The operator scripts' git runs no planted fsmonitor or hook.** The same
    two settings reach every git command the brief, the wake, `act.py` and the
    session hook run.
@@ -117,6 +119,21 @@ real directories mounted over the overlay. One consequence: a node that
 deletes or renames a ref git keeps in `packed-refs` changes only its overlay,
 so the change does not persist.
 
+The overlay has one hazard of its own. `packed-refs` sits directly in the
+`.git` directory, so inside the sandbox it lives in the throwaway layer, while
+the loose refs it supersedes live in the real `refs`. When git packs refs by
+itself, as its automatic maintenance does after a commit, it writes the new
+`packed-refs` into the throwaway layer and deletes the loose files from the
+real directory, and every branch that was loose is gone from the target clone
+when the sandbox exits. Review 3 measured exactly that. A host that packs refs
+while a node's sandbox runs leaves that node reading stale refs, and its next
+commit can drop its own earlier commits. So both sandboxes turn git's
+automatic maintenance off at command scope (`maintenance.auto=false`,
+`gc.auto=0`), and so does the worker's own git. Review 3 measured every ref
+surviving a sandboxed commit with both set. A node that runs `git gc`,
+`git pack-refs` or `git maintenance run` itself still loses refs that way, as
+it could already delete any ref directly.
+
 ### Why the link is checked, and against what
 
 A node could write its worktree's `.git` file before this spec deploys, so
@@ -143,6 +160,13 @@ such as the object store. So a sandbox also refuses a link whose
 configuration, hooks, link files, object store, refs or reflogs are symbolic
 links or have a second name, and one whose git directory holds a `commondir`
 file of its own.
+
+Both plate-solver's clone and `~/code/ergane` set `extensions.worktreeConfig`
+(review 3), so git also reads a `config.worktree` file in each linked
+worktree's metadata, which for a node is its own writable `worktrees/<name>`.
+So both sandboxes bind an empty read-only file over it, which the worker
+creates when it is missing, and a sandbox refuses a link whose
+`config.worktree` already holds anything.
 
 A refused link fails the attempt before the agent process or the gate command
 starts, the way a missing tool does today, and names the worktree and the
@@ -183,10 +207,9 @@ environment. Git has read these variables since 2.31. A parent's own
 `GIT_CONFIG_*` entries are replaced, deliberately: nothing on the worker host
 sets any.
 
-The worker's environment also sets `GIT_NO_REPLACE_OBJECTS=1`. A node can
-write a replace ref from inside its sandbox, and review 2 measured one
-changing the diff the worker computes, which is the evidence the judge
-scores. The operator scripts read no diff, so theirs does not.
+The worker's environment also turns git's automatic maintenance off, for the
+reason the overlay section gives. The operator scripts run no command that
+maintains the repository, so theirs does not.
 
 ### What stays out of reach of this spec
 
@@ -213,10 +236,15 @@ scores. The operator scripts read no diff, so theirs does not.
   configuration, a node cannot name one there. The two settings stay as the
   brief asked: fsmonitor and hooks are the two that run on the commands the
   worker and the brief already run.
-- **Refs and alternates.** A node can still write any ref in the target clone,
-  its own branch among them, which is how its commits land. Replace refs are
-  covered above. A node can also add `objects/info/alternates`, which adds an
-  object store to read from but replaces no object the clone already has.
+- **Refs.** A node can still write any ref in the target clone, its own
+  branch among them, which is how its commits land.
+- **What the worker's git reports about history.** A node can write files
+  into the real refs and object store that change what git reports without
+  changing any object: a replace ref, a commit-graph file, an alternates file.
+  Reviews 2 and 3 measured a replace ref and a commit-graph each changing the
+  diff the worker computes, which is the evidence the judge scores. That is a
+  different defect from this spec's, and its fix is its own (plan, question
+  3).
 - **Claude Code's own git.** An interactive session or a turn runs Claude
   Code, which runs git itself. Change 1 covers those calls: no node can change
   the target's configuration or hooks, or point git at configuration anywhere
@@ -247,8 +275,10 @@ worktree whose link does not check out is refused before the sandbox starts.
    (`--overlay-src <common> --tmp-overlay <common>`), binds exactly its
    `objects`, `refs` and `logs` directories and the node's own
    `worktrees/<name>` directory read-write, and binds that directory's
-   `commondir` and `gitdir` files and the worktree's `.git` file read-only.
-   **And** no `--bind` names the `.git` directory itself. **And** the gate
+   `commondir`, `gitdir` and `config.worktree` files and the worktree's `.git`
+   file read-only, `config.worktree` being an empty file. **And** it sets
+   `maintenance.auto=false` and `gc.auto=0` at command scope in the sandboxed
+   environment. **And** no `--bind` names the `.git` directory itself. **And** the gate
    sandbox's argv carries the same git mounts.
 2. **Given** that worktree and a host with a working bwrap, **When** the agent
    stub runs inside the agent sandbox, **Then** each of these exits 0: adding
@@ -261,9 +291,14 @@ worktree whose link does not check out is refused before the sandbox starts.
    `core.fsmonitor` line in its `config`, a `commondir` file, a
    `hooks/post-checkout`. **And** the stub's rewrites of the worktree's `.git`
    file and of its `worktrees/<name>/commondir` and `worktrees/<name>/gitdir`
-   each fail, and all three are byte-identical afterwards.
+   each fail, and all three are byte-identical afterwards. **And** in a
+   clone holding more than 16 loose refs, with the stub's git left at its own
+   defaults, every ref the clone held before the attempt still resolves after
+   it.
 3. **Given** the same worktree, **When** a gate command inside the gate
-   sandbox makes the same writes, **Then** the same holds.
+   sandbox makes the same three writes into the `.git` directory and the same
+   three rewrites, **Then** the writes are absent from the real `.git` after
+   the gate, and the rewrites fail and leave their files byte-identical.
 4. **Given** a worktree whose link fails a check, **When** an agent attempt
    starts, **Then** it fails with `AdapterError` naming the worktree and the
    reason before the agent process starts, and a gate in that worktree
@@ -276,6 +311,8 @@ worktree whose link does not check out is refused before the sandbox starts.
    - a `commondir` file directly in the target's `.git`;
    - a target `config`, `hooks`, `objects`, `refs` or `logs`, a hook, or a link
      file that is a symbolic link or has more than one name;
+   - a `config.worktree` in the node's own metadata that is a symbolic link or
+     is not empty;
    - a symbolic link as the worktree's `.git`;
    - for the agent only, a link into any `.git` but the declared target
      clone's, or no declared target at all.
@@ -286,7 +323,8 @@ worktree whose link does not check out is refused before the sandbox starts.
    argv is built, **Then** the directory is created first and bound writable.
 7. **Given** a symbolic link that a node's agent attempt or gate creates while
    it runs, in its own `worktrees/<name>`, the target's `refs`, its `logs` or
-   its `objects`, **When** that attempt or gate ends, however it ends,
+   its `objects`, **When** that attempt or gate ends, however it ends while
+   the worker lives,
    **Then** the link is gone, the file or folder it pointed at is unchanged,
    the worker log names the removed path, and no regular file or directory
    there was touched. **And** a link already present when a sandbox's argv is
@@ -297,8 +335,8 @@ worktree whose link does not check out is refused before the sandbox starts.
 
 As the Operator, I can let the worker prepare, inspect and salvage node
 worktrees in any target clone knowing that a `core.fsmonitor` or a hook
-planted in that clone does not run, and that a node's replace ref does not
-change the diff the worker computes.
+planted in that clone does not run, and that the worker never repacks refs
+under a node's running sandbox.
 
 **Independent Test**: Plant a `core.fsmonitor` command and hooks, each of
 which leaves a marker file, in a scratch target clone. Run the worker's git
@@ -309,9 +347,11 @@ appears. Plain git in the same clone leaves the markers.
 
 1. **Given** the new module `factory/git_safety.py`, **When** `safe_git_env()`
    is called, **Then** it returns a new dictionary holding exactly
-   `GIT_CONFIG_COUNT=2`, `GIT_CONFIG_KEY_0=core.fsmonitor`,
+   `GIT_CONFIG_COUNT=4`, `GIT_CONFIG_KEY_0=core.fsmonitor`,
    `GIT_CONFIG_VALUE_0=false`, `GIT_CONFIG_KEY_1=core.hooksPath`,
-   `GIT_CONFIG_VALUE_1=/dev/null` and `GIT_NO_REPLACE_OBJECTS=1`.
+   `GIT_CONFIG_VALUE_1=/dev/null`, `GIT_CONFIG_KEY_2=maintenance.auto`,
+   `GIT_CONFIG_VALUE_2=false`, `GIT_CONFIG_KEY_3=gc.auto` and
+   `GIT_CONFIG_VALUE_3=0`.
 2. **Given** a scratch target clone with the plants live (plain `git status`
    and plain `git worktree add` leave the markers), **When** `worktree.ensure`
    prepares a node worktree in it, and `_is_dirty`, `_git`, `_git_bytes`,
@@ -320,17 +360,15 @@ appears. Plain git in the same clone leaves the markers.
    commits a change, **Then** no marker exists.
 3. **Given** the same clone, **When** diffcheck's `_git`, worktree_snapshot's
    `_git`, the detector's `_git` and git_evidence's `_git` each run a git
-   command in it, **Then** no marker exists. **And** with a replace ref that
-   swaps one committed blob for another, git_evidence's `_git` still shows the
-   committed blob.
+   command in it, **Then** no marker exists.
 4. **Given** the five modules this story changes, **When** their source is
    read, **Then** every `subprocess` call that starts git passes an
    environment, and in every expression that builds one of those
    environments, `safe_git_env()` is the last entry merged.
 5. **Given** a worker git helper called with `env_extra`, **When** it runs,
    **Then** the child's environment is still the scrubbed allowlist with
-   `GIT_TERMINAL_PROMPT=0` and the extra entries, plus the six entries, and no
-   extra entry can replace one of the six.
+   `GIT_TERMINAL_PROMPT=0` and the extra entries, plus the nine entries, and
+   no extra entry can replace one of the nine.
 
 ### User Story 3 - The operator scripts' git runs no planted fsmonitor or hook (Priority: P1)
 
@@ -371,9 +409,11 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
   `.git`; `<path>/gitdir` resolves to this worktree's `.git` file;
   `<path>/commondir` resolves, against `<path>`, to `<common>`; `<common>` is
   the declared target clone's `.git` when one is given; `<common>` holds no
-  `commondir` file; none of `<common>/config`, `<common>/hooks`, the entries
+  `commondir` file; `<path>/config.worktree`, when it exists, is empty; none
+  of `<common>/config`, `<common>/hooks`, the entries
   in `<common>/hooks`, `<common>/objects`, `<common>/refs`, `<common>/logs`,
-  `<path>/commondir` and `<path>/gitdir` is a symbolic link; and
+  `<path>/commondir`, `<path>/gitdir` and `<path>/config.worktree` is a
+  symbolic link; and
   `<common>/config`, every file in `<common>/hooks`, `<path>/commondir`,
   `<path>/gitdir` and the worktree's `.git` file each have exactly one name.
   Otherwise, and when any of those files cannot be read or decoded, it MUST
@@ -383,9 +423,13 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
 - **FR-003**: For an accepted link, the mounts MUST be: `<common>` as a
   temporary overlay; `<common>/objects`, `<common>/refs` and `<common>/logs`
   read-write; `<common>/worktrees/<name>` read-write;
-  `<common>/worktrees/<name>/commondir`, `<common>/worktrees/<name>/gitdir`
-  and the worktree's `.git` file read-only. The function MUST create
-  `<common>/logs` when it is missing. Each sandbox MUST keep its own read-only
+  `<common>/worktrees/<name>/commondir`, `<common>/worktrees/<name>/gitdir`,
+  `<common>/worktrees/<name>/config.worktree` and the worktree's `.git` file
+  read-only. The function MUST create `<common>/logs` and an empty
+  `<common>/worktrees/<name>/config.worktree` when they are missing. Both
+  sandboxes MUST set `maintenance.auto=false` and `gc.auto=0` at command scope
+  in the sandboxed environment of a worktree that has git mounts. Each sandbox
+  MUST keep its own read-only
   bind of the target's working tree, under the rule it applies today.
 - **FR-004**: For a worktree whose `.git` is a directory and not a symbolic
   link, and for one with no `.git`, the binds MUST be what they are today.
@@ -401,13 +445,14 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
 - **FR-007**: `AgentInvocation` MUST carry the declared target clone, and the
   agent sandbox MUST refuse a linked worktree when it carries none.
 - **FR-008**: When each sandbox's argv is built, and after every agent attempt
-  and every gate run in a linked worktree however it ends, the worker MUST
+  and every gate run in a linked worktree however it ends while the worker
+  lives, the worker MUST
   remove every symbolic link under `<common>/worktrees/<name>`,
   `<common>/refs`, `<common>/logs` and `<common>/objects`, never following a
   symbolic link, and only when the worktree's link passes FR-002. It MUST
   touch nothing else there, and MUST log a warning naming each removed path.
 - **FR-009**: A new module, `factory/git_safety.py`, MUST provide
-  `safe_git_env()`, returning a new dictionary with exactly the six entries of
+  `safe_git_env()`, returning a new dictionary with exactly the nine entries of
   US2-S1, and nothing else.
 - **FR-010**: Every git process started by `factory/workgraph/worktree.py`,
   `factory/workgraph/detector.py`, `factory/verify/diffcheck.py`,
@@ -415,7 +460,7 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
   MUST receive `safe_git_env()`'s entries, applied after every other entry of
   its environment. Each environment MUST otherwise hold what it holds today;
   git_evidence's `_git`, which passes no environment today, MUST pass the
-  parent's environment plus the six entries.
+  parent's environment plus the nine entries.
 - **FR-011**: `operator/session-brief.py`, `operator/wake.py`,
   `operator/act.py` and `operator/session-hook.py` MUST each define
   `SAFE_GIT_ENV` with the five entries of US3-S1, and the brief's `run`, the
@@ -432,8 +477,8 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
 ## Out of scope
 
 - **A repository a node makes inside its worktree**, **links in the shared
-  refs, reflogs and object store**, and **the candidate manifest parser**, as
-  the Assumptions say.
+  refs, reflogs and object store**, **what the worker's git reports about
+  history**, and **the candidate manifest parser**, as the Assumptions say.
 - **The command-line tools.** `ergane` commands an operator types, such as
   `worker deploy`, `init`, `install`, `uninstall`, `status`, `spec` and
   `build`, keep their git calls as they are. They run only when an operator
