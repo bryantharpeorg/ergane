@@ -18,6 +18,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+#: Git's command-scope settings for every command this script runs (spec 291):
+#: a core.fsmonitor or hook planted in the checkout does not run.
+SAFE_GIT_ENV = {
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "core.fsmonitor",
+    "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "core.hooksPath",
+    "GIT_CONFIG_VALUE_1": "/dev/null",
+}
+
 PROMPT_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
 REASON_PATTERN = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
 
@@ -27,7 +37,10 @@ def one_line(value):
 
 
 def run(argv, cwd):
-    result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=10)
+    result = subprocess.run(
+        argv, cwd=cwd, capture_output=True, text=True, timeout=10,
+        env={**os.environ, **SAFE_GIT_ENV},
+    )
     if result.returncode:
         raise RuntimeError(f"git show exit {result.returncode}: {one_line(result.stderr)}")
     return result.stdout

@@ -36,6 +36,16 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+#: Git's command-scope settings for every command this script runs (spec 291):
+#: a core.fsmonitor or hook planted in the checkout does not run.
+SAFE_GIT_ENV = {
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "core.fsmonitor",
+    "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "core.hooksPath",
+    "GIT_CONFIG_VALUE_1": "/dev/null",
+}
+
 # Runtime state stays outside git, where the brief keeps its packet and away-log.
 OPS = Path(os.environ.get("ERGANE_OPS_DIR") or Path.home() / "ergane-ops")
 DEFAULT_DB = OPS / "operator" / "operator.db"
@@ -163,7 +173,7 @@ def run_read(argv: list[str], *, env_script: bool, checkout: Path) -> str:
         argv = ["bash", "-c", 'eval "$(scripts/ergane-env.sh)" >/dev/null 2>&1 && exec "$@"', "_", *argv]
     result = subprocess.run(
         argv, cwd=checkout, capture_output=True, text=True, timeout=READ_TIMEOUT_S,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL, env={**os.environ, **SAFE_GIT_ENV},
     )
     if result.returncode != 0:
         tail = (result.stderr or result.stdout).strip().splitlines()
