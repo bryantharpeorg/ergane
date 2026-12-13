@@ -43,7 +43,8 @@ This spec makes three changes:
    are read-only. Both sandboxes check that link before they mount anything,
    and the agent sandbox also checks it against the epic's declared target
    clone. Any symbolic link a node leaves in the real git paths it can write is
-   removed when each of its sandbox runs starts and ends. The target's
+   removed when each of its sandbox runs starts, and when it ends if its link
+   still checks out. The target's
    `packed-refs` and the node's own `config.worktree` are read-only too, and
    the configuration seeded into the node's home turns its automatic
    maintenance off.

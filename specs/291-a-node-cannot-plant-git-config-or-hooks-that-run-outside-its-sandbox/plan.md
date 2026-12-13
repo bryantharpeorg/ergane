@@ -4,8 +4,8 @@
 
 Read on 2026-12-12 at `2a573a7d` on `ergane-buildout`, the tip after spec
 288's mark-landed commit (#1031). This revision was reworked after cynical
-reviews 1 to 6 (`~/ergane-ops/reviews/291-review-1.md` to
-`291-review-6.md`). Every anchor below is a tree line at that revision.
+reviews 1 to 8 (`~/ergane-ops/reviews/291-review-1.md` to
+`291-review-8.md`). Every anchor below is a tree line at that revision.
 Recheck every anchor by symbol at your assignment base; the line numbers are
 hints (trap 1).
 
@@ -14,7 +14,7 @@ hints (trap 1).
 All ran on tharpebox on 2026-12-12, in throwaway repositories under the
 operator session's scratchpad, with git 2.53.0, bwrap 0.11.1, kernel
 7.0.0-43, `GIT_CONFIG_NOSYSTEM=1` and a throwaway `HOME`. None touched a live
-repository. "Review 1" to "review 6" mark facts those reviews measured; the
+repository. "Review 1" to "review 8" mark facts those reviews measured; the
 rest are the drafting session's.
 
 1. **A `commondir` file redirects a main repository's configuration.** In a
@@ -220,6 +220,13 @@ rest are the drafting session's.
     files in an outside folder. An iterative walk over directory descriptors
     opened with `O_NOFOLLOW` changed nothing in 28,051 raced sweeps and removed
     the planted link past the chain.
+28. **A level cap hides a link git writes through (review 8).** Inside its
+    sandbox, a node ran `git symbolic-ref HEAD refs/worktree/a1/.../a29/z`,
+    made the folders, and planted a link at that ref's reflog, more than 32
+    levels down. A walk capped at 32 levels removed nothing, the next argv
+    build accepted the worktree, and `worktree.salvage`, committing on `HEAD`,
+    appended to the link's target; with the target's `.git/config` as the
+    target, `git status` then failed with a bad config line.
 
 ## What already exists, and what it saves
 
@@ -454,20 +461,22 @@ def remove_planted_git_links(worktree: Path, target_repo: Path | None = None) ->
    its run, and return `[]`.
 2. For each of `own`, `common / "refs"`, `common / "logs"` and
    `common / "objects"`, run this walk (trap 17). It works only through
-   directory descriptors, opened with `O_NOFOLLOW` relative to their parent,
+   directory descriptors opened with `O_NOFOLLOW` relative to their parent,
    so no link is ever followed even if a sibling node swaps a folder for one
-   mid-walk (measured fact 27). It never stops early: an error inside one
-   folder is logged and the walk goes on to the next entry and the next top.
-   It holds one descriptor per level, and descends at most `_SWEEP_DEPTH`
-   levels, far below any path git writes in place, so neither a deep chain
-   nor a wide fan of folders can exhaust the worker's descriptors.
+   mid-walk (measured fact 27). It holds one folder open at a time, whatever
+   the depth: it keeps each level's listing and identity in memory and climbs
+   back through `..`, checking that it reached the folder it left. It goes as
+   deep as git itself can write, which is to the system's maximum path
+   length, because a node chooses how deep git writes by pointing its own
+   `HEAD` at a deep ref (measured fact 28). An error inside one folder is
+   logged and the walk goes on to the next entry.
 
    It needs `Iterator` from `collections.abc`, and `stat`, beside the
    module's imports.
 
    ```python
-   #: Git writes in place no deeper than a branch's reflog, a handful of levels.
-   _SWEEP_DEPTH = 32
+   #: Git cannot write a path longer than this, so the walk need go no deeper.
+   _PATH_MAX = os.pathconf("/", "PC_PATH_MAX")
 
 
    def _listing(fd: int) -> Iterator[tuple[str, bool, bool]]:
@@ -476,65 +485,89 @@ def remove_planted_git_links(worktree: Path, target_repo: Path | None = None) ->
                         for e in entries])
 
 
+   def _record_removal(removed: list[Path], path: str, name: str) -> None:
+       removed.append(Path(path, name))
+       logger.warning("removed a planted git link: %s/%s", path, name)
+
+
    def _sweep(folder: Path, removed: list[Path]) -> None:
        try:
            top = os.open(folder, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
        except OSError as error:
            logger.warning("planted-link sweep skipped %s: %s", folder, error)
            return
+       fd = -1
        try:
            mode = os.fstat(top).st_mode
            if mode & 0o700 != 0o700:
                # A node can make a folder unreadable to hide a link (fact 26).
                os.chmod(f"/proc/self/fd/{top}", stat.S_IMODE(mode) | 0o700)
            fd = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=top)
-           stack = [(fd, str(folder), _listing(fd))]
+           here = os.fstat(fd)
+           levels = [((here.st_dev, here.st_ino), str(folder), _listing(fd))]
        except OSError as error:
            logger.warning("planted-link sweep skipped %s: %s", folder, error)
+           if fd >= 0:
+               os.close(fd)
            return
        finally:
            os.close(top)
        try:
-           while stack:
-               fd, path, names = stack[-1]
+           while levels:
+               _, path, names = levels[-1]
                entry = next(names, None)
                if entry is None:
+                   levels.pop()
+                   if not levels:
+                       break
+                   parent = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
                    os.close(fd)
-                   stack.pop()
+                   fd = parent
+                   back = os.fstat(fd)
+                   if (back.st_dev, back.st_ino) != levels[-1][0]:
+                       # Only a sibling moving a shared folder mid-walk does this.
+                       logger.warning("planted-link sweep lost its place under %s", folder)
+                       return
                    continue
                name, is_link, is_dir = entry
                try:
                    if is_link:
                        os.unlink(name, dir_fd=fd)
-                       removed.append(Path(path, name))
-                       logger.warning("removed a planted git link: %s/%s", path, name)
-                   elif is_dir and len(stack) >= _SWEEP_DEPTH:
-                       logger.warning("planted-link sweep stopped below %s/%s", path, name)
-                   elif is_dir:
-                       child_mode = os.lstat(name, dir_fd=fd).st_mode
-                       if stat.S_ISLNK(child_mode):
-                           # Swapped for a link since it was listed (fact 27).
-                           os.unlink(name, dir_fd=fd)
-                           removed.append(Path(path, name))
-                           logger.warning("removed a planted git link: %s/%s", path, name)
-                           continue
-                       if stat.S_ISDIR(child_mode) and child_mode & 0o700 != 0o700:
-                           os.chmod(name, stat.S_IMODE(child_mode) | 0o700,
-                                    dir_fd=fd, follow_symlinks=False)
-                       child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                                       dir_fd=fd)
-                       try:
-                           stack.append((child, f"{path}/{name}", _listing(child)))
-                       except OSError:
-                           os.close(child)
-                           raise
+                       _record_removal(removed, path, name)
+                       continue
+                   if not is_dir:
+                       continue
+                   child_path = f"{path}/{name}"
+                   if len(os.fsencode(child_path)) >= _PATH_MAX:
+                       continue  # git cannot write below here
+                   child_mode = os.lstat(name, dir_fd=fd).st_mode
+                   if stat.S_ISLNK(child_mode):
+                       # Swapped for a link since it was listed (fact 27).
+                       os.unlink(name, dir_fd=fd)
+                       _record_removal(removed, path, name)
+                       continue
+                   if not stat.S_ISDIR(child_mode):
+                       continue
+                   if child_mode & 0o700 != 0o700:
+                       os.chmod(name, stat.S_IMODE(child_mode) | 0o700,
+                                dir_fd=fd, follow_symlinks=False)
+                   child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                   dir_fd=fd)
+                   try:
+                       there = os.fstat(child)
+                       listing = _listing(child)
+                   except OSError:
+                       os.close(child)
+                       raise
+                   os.close(fd)
+                   fd = child
+                   levels.append(((there.st_dev, there.st_ino), child_path, listing))
                except FileNotFoundError:
                    continue  # a concurrent git's temporary file vanished
                except Exception as error:  # one folder's failure never stops the walk
                    logger.warning("planted-link sweep skipped %s/%s: %s", path, name, error)
        finally:
-           for fd, _, _ in stack:
-               os.close(fd)
+           os.close(fd)
    ```
 
    `os.chmod(..., dir_fd=..., follow_symlinks=False)` needs glibc 2.32 or
@@ -543,6 +576,9 @@ def remove_planted_git_links(worktree: Path, target_repo: Path | None = None) ->
    named in the log. `own` is reached through the link's resolved path, which
    `_checked_git_link` already proved is a directory under `common/worktrees`;
    `refs`, `logs` and `objects` were refused at step 10 if they were links.
+   The walk returns early only when climbing back lands somewhere other than
+   the folder it left, which only a sibling node moving a shared folder can
+   cause, inside the shared-path class the spec leaves out.
 3. Return the removed paths.
 
 ### The two sandboxes
@@ -656,12 +692,23 @@ asserts the text of a message git prints (trap 20).
     `own/logs/HEAD`; the link is removed, and `remove_planted_git_links`
     returns normally.
   - Make 2,000 empty folders directly under `own` and plant a link at
-    `own/logs/HEAD`; the link is removed.
-  - Wrap `os.scandir` so that, after listing `<common>/refs/heads`, the test
-    swaps that folder for a link to a scratch folder holding a regular file
+    `own/logs/HEAD`, and run the sweep with `RLIMIT_NOFILE` lowered to 64
+    (`resource.setrlimit` in a child process); the link is removed.
+  - Point `own/HEAD` at `refs/worktree/a1/a2/.../a29/z` with
+    `git symbolic-ref`, make the matching folders under `<common>/logs`, and
+    plant a link at that ref's reflog; the sweep removes it, and a
+    `worktree.salvage` afterwards leaves the link's former target unchanged
+    (measured fact 28).
+  - Call `remove_planted_git_links` on a worktree whose `.git` file was
+    rewritten to a fake link, and assert it logs the refusal (`caplog`) and
+    returns `[]`.
+  - Wrap `os.scandir` so that, after listing `<common>/refs`, the test swaps
+    `<common>/refs/heads` for a link to a scratch folder holding a regular file
     and a folder with mode 0600; after the sweep, the scratch file still
     exists, the scratch folder's mode is still 0600, and the link that took
-    `heads`'s place is removed (measured fact 27).
+    `heads`'s place is removed (measured fact 27). A swap after the walk has
+    already examined that entry is logged and left; it can only come from a
+    sibling node in a shared path.
   - Plant links at `own/logs/HEAD` and `own/COMMIT_EDITMSG`, then
     `chmod 0300` first `own/logs` and, in a second case, `own`.
     `remove_planted_git_links` removes both links in each case, and
@@ -1188,7 +1235,7 @@ stories:
     - path: tests/test_291_us1_a_nodes_sandboxes_cannot_change_the_targets_git_configuration.py
       status: new
       disposition: add
-      assertion: For a linked worktree of its declared target node_git_binds returns the target's .git and exactly the ten entries of plan US1 design, creating an empty own/config.worktree and a <common>/packed-refs holding only git's header line when missing, and ordered_binds emits the overlay as --overlay-src <common> --tmp-overlay <common> before the deeper entries; it raises GitLinkError for a .git file naming <tmp>/home/.config/ergane/x, a gitdir naming another worktree, a commondir naming a directory in the worktree, a fake .git/worktrees structure inside the worktree given the real target, the real link given another target, a commondir file in <common>, an own/config.worktree that is non-empty, a symbolic link or a FIFO, a FIFO at own/gitdir, own/commondir, the .git file or config, no config, a <common>/reftable directory, config, packed-refs, hooks or objects replaced by a symbolic link, a symbolic link inside hooks, a hard link to config, two lines, no gitdir prefix, non-UTF-8 bytes, a symlinked .git and a missing commondir; a .git directory gets one --bind of itself and no .git gets (None, []); a missing <common>/logs is created and bound; remove_planted_git_links removes exactly the planted links under own, refs, logs and objects without following a linked folder, logs each, leaves regular files and link targets unchanged, and removes nothing for a fake link, skips a name that vanishes mid-walk, and removes links hidden under a folder chmodded 0300; with a stand-in bwrap binary the gate and agent argv each carry the ten entries in ordered_binds order, a read-only packed-refs and no writable bind of <common>, a refused link gives the gate never_started naming the worktree and reason, a refused link or a missing target gives the agent AdapterError with the agent process never started, and a link planted during a gate run, by a stand-in that leaves a marker, or during a host-backend agent attempt is gone after it; _seed_node_home writes maintenance auto = false and gc auto = 0 beside the salvage identity; with bwrap, the agent stub's commit, amend, branch and back, stash and pop, soft reset, status, log and conflicting cherry-pick then abort each exit 0, CHERRY_PICK_HEAD does not verify after the abort, its last commit is the node branch tip, its config line, commondir file and post-checkout hook are absent from the real .git afterwards, its rewrites of the .git file and both link files fail and leave them byte-identical, the same holds for a gate, a COMMIT_EDITMSG link the stub or gate plants is gone afterwards, and in a target with extensions.worktreeConfig, the geometric maintenance strategy and 30 loose branches, where a plain pack-refs on a copy removes the loose files, the stub's commit exits 0, its pack-refs exits nonzero, its config.worktree write fails, and every branch still resolves.
+      assertion: For a linked worktree of its declared target node_git_binds returns the target's .git and exactly the ten entries of plan US1 design, creating an empty own/config.worktree and a <common>/packed-refs holding only git's header line when missing, and ordered_binds emits the overlay as --overlay-src <common> --tmp-overlay <common> before the deeper entries; it raises GitLinkError for a .git file naming <tmp>/home/.config/ergane/x, a gitdir naming another worktree, a commondir naming a directory in the worktree, a fake .git/worktrees structure inside the worktree given the real target, the real link given another target, a commondir file in <common>, an own/config.worktree that is non-empty, a symbolic link or a FIFO, a FIFO at own/gitdir, own/commondir, the .git file or config, no config, a <common>/reftable directory, config, packed-refs, hooks or objects replaced by a symbolic link, a symbolic link inside hooks, a hard link to config, two lines, no gitdir prefix, non-UTF-8 bytes, a symlinked .git and a missing commondir; a .git directory gets one --bind of itself and no .git gets (None, []); a missing <common>/logs is created and bound; remove_planted_git_links removes exactly the planted links under own, refs, logs and objects without following a linked folder, logs each, leaves regular files and link targets unchanged, and logs the refusal and removes nothing for a fake link, skips a name that vanishes mid-walk, removes links hidden under a folder chmodded 0300, removes a link past a 1,100-level chain and past 2,000 sibling folders under a 64-descriptor limit, removes the link at the reflog of a 29-level ref own/HEAD names so a later salvage writes nothing through it, and, when <common>/refs/heads is swapped for a link after <common>/refs is listed, touches nothing outside and removes the swapped-in link; with a stand-in bwrap binary the gate and agent argv each carry the ten entries in ordered_binds order, a read-only packed-refs and no writable bind of <common>, a refused link gives the gate never_started naming the worktree and reason, a refused link or a missing target gives the agent AdapterError with the agent process never started, and a link planted during a gate run, by a stand-in that leaves a marker, or during a host-backend agent attempt is gone after it; _seed_node_home writes maintenance auto = false and gc auto = 0 beside the salvage identity; with bwrap, the agent stub's commit, amend, branch and back, stash and pop, soft reset, status, log and conflicting cherry-pick then abort each exit 0, CHERRY_PICK_HEAD does not verify after the abort, its last commit is the node branch tip, its config line, commondir file and post-checkout hook are absent from the real .git afterwards, its rewrites of the .git file and both link files fail and leave them byte-identical, the same holds for a gate, a COMMIT_EDITMSG link the stub or gate plants is gone afterwards, and in a target with extensions.worktreeConfig, the geometric maintenance strategy and 30 loose branches, where a plain pack-refs on a copy removes the loose files, the stub's commit exits 0, its pack-refs exits nonzero, its config.worktree write fails, and every branch still resolves.
       decision: spec.md FR-001 to FR-008 and FR-013; Bryan 2026-12-12 7:22 PM, '6. A', and about 10:11 PM, 'Yes'
     - path: tests/test_us3_boundary.py
       status: existing
