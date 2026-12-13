@@ -30,3 +30,21 @@ The four preserved-test failures came from git discovering the containing checko
 ```text
 ============================== 4 passed in 0.12s ===============================
 ```
+
+Green run: the declared US2 development command, with the same in-tree temp recipe and discovery boundary above.
+
+```text
+================== 282 passed, 1 warning in 96.75s (0:01:36) ===================
+```
+
+`git status --short` after the green run:
+
+```text
+ M factory/verify/diffcheck.py
+ M factory/verify/git_evidence.py
+ M factory/verify/worktree_snapshot.py
+ M factory/workgraph/detector.py
+ M factory/workgraph/worktree.py
+ M specs/291-a-node-cannot-plant-git-config-or-hooks-that-run-outside-its-sandbox/artifacts/us2-evidence.md
+?? factory/git_safety.py
+```

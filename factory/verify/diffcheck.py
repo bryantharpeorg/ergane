@@ -106,6 +106,7 @@ from typing import Mapping, Sequence
 
 from factory.config import WriteScope
 from factory.env import ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, resolve_env_path
+from factory.git_safety import safe_git_env
 from factory.verify.diffbounds import (
     DIFF_INPUT_LIMIT,
     DIFF_PREFERRED_BYTES,
@@ -634,13 +635,15 @@ def _git(
     `GIT_DIR`/`GIT_WORK_TREE` along with them keeps the worker's own environment
     from redirecting the read. `GIT_OPTIONAL_LOCKS=0` stops a check that is only
     ever asking a question from taking the index lock to answer it.
+    Command-scope settings applied last disable planted fsmonitor commands and
+    hooks, and automatic maintenance (291).
 
     `allowed_codes` exists because one caller needs an exit code that is an
     answer rather than a failure: `check-ignore` reports "nothing matched" as
     exit 1, and collapsing that into None would make an unreadable exclude file
     indistinguishable from a clean diff.
     """
-    env = scrubbed_env() | {"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+    env = scrubbed_env() | {"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"} | safe_git_env()
     try:
         completed = subprocess.run(
             ["git", "-C", str(worktree), *args],
