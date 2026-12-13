@@ -100,7 +100,9 @@ follows US5 alone, US3 follows US2, and US4 follows US3.
 Ergane's GitHub repository and target path once US5 has merged, the target
 taken from what dispatches Ergane's epics, a hard precondition that every
 worker deploy of a build carrying US5 waits on until a read-only query shows
-Ergane's active row and its recorded identity, and checking it at the first
+Ergane's active row and its recorded identity (the recording needs Ergane
+installed by 286's step 3, so until both have run, only a build from before
+US5's merge can be deployed), and checking it at the first
 Ergane epic dispatched after that deploy; the worker deploy; the real-turn
 check; plate-solver's first bounds, through Bryan's own pull request in
 plate-solver's repository; and plate-solver's move from its packet seat onto
@@ -230,7 +232,7 @@ escalation look like Ergane's by rewriting its clone's `origin`.
 **Independent Test**: Drive `operator/wake.py` with the recorded sources the
 280 tests use and an `operator.db` holding operator repositories and recorded
 identities. Run `rows.py` against temporary databases. Call `act.main`
-in-process with spec 282 US1's recording runner.
+in-process on spec 282 US1's `rig`, outside a turn.
 
 **Acceptance Scenarios**:
 
@@ -238,7 +240,7 @@ in-process with spec 282 US1's recording runner.
 2. **Given** an `operator.db` with an active `ergane` row and no target recorded for `ergane`, `plate-solver` active or not, **When** a wake runs, **Then** it records a `wakes` row whose outcome is `unavailable: identity: ergane has no recorded target; no repository's turn starts or is reaped until the Operator records it with rows.py repo --target`, with no snapshot and no event, and calls no source. **And** after `rows.py repo --id ergane --checkout E --landing-branch ergane-buildout --target T`, E and `ergane-buildout` being the `ergane` row's recorded checkout and branch, the next wake records an `escalation_pending` event with target `ergane` for an escalation of an epic at T that first appeared while the wakes were unavailable. **And** with `operator_repos` holding only an active `plate-solver` row, an epic whose `target_repo` is not P, with the operator checkout's origin, records no event, its changes counted in `skipped_other`; an epic with no `target_repo` is `unknown`; and an epic at a path two active repositories record, written with SQL, is `unknown`. **And** with an `operator_repos` table holding no active row, every epic with a `target_repo` records no event, its changes counted in `skipped_other`. **And** none of these wakes makes a `git` call, and with no `operator_repos` table every target is as spec 280 left it.
 3. **Given** `rows.py repo` outside a turn, **When** it records `plate-solver` with `--github bryantharpeorg/plate-solver`, or `ergane` with `--github o/ergane --target T`, **Then** a `repo_identity` row holds each value given, the away-log summary is `<checkout> lands on <branch>; GitHub <github>; epics at <target>`, naming only what is recorded, and the same command again writes nothing and appends no line. **And** `repo` with neither flag keeps the recorded values. **And** a `--github` that is not a lower-case `owner/name`, or whose name is `.` or `..`, exits 2; a `--landing-branch` such as `a/../b` or `./main`, with a `.` or `..` segment, exits 2; a `--target` that 286's checkout rule refuses exits 2; a target equal to another active repository's recorded path exits 1; and, with `ergane`'s target T recorded, `repo --id plate-solver --checkout T --landing-branch main` with no `--target` exits 1, each writing nothing. **And** inside a turn `repo` with either flag exits 2 and writes nothing.
 4. **Given** `operator/rows.py`, **When** it is read, **Then** `ROWS_SCHEMA` and `ROWS_SCHEMA_VERSION` are as spec 286 left them, and `IDENTITY_SCHEMA` creates a `repo_identity` table with the columns `slug`, `github`, `target`, `recorded_at` and `recorded_by`. **And** a schema-3 database gains `repo_identity` only from a `repo` command that records `--github` or `--target`, with every other table, row and the version row unchanged, and a refused one leaves no table.
-5. **Given** an `ergane` turn pressing RETRY on an escalation whose event target is `unknown`, **When** `epic_status` gives a `target_repo` equal to `ergane`'s recorded target T, written as `T/` or `T/.`, **Then** the press runs as spec 282 left it after its target check, the first runner call is the `epic_status` query, the last is the resolve, and none is a `git` call. **And** when `target_repo` is another path or missing, no target is recorded for `ergane`, or the database has no `repo_identity` table, it exits 1 with `act: refused:` and the cause and runs no resolve.
+5. **Given** `press <id> RETRY` run outside a turn, with `ERGANE_OPERATOR_REPO` unset, on an escalation whose event target is `unknown`, **When** `epic_status` gives a `target_repo` equal to `ergane`'s recorded target T, written as `T/` or `T/.`, **Then** the press exits 0, the first runner call is the `epic_status` query, the last is the resolve, and none is a `git` call. **And** when `target_repo` is another path or missing, no target is recorded for `ergane`, or the database has no `repo_identity` table, it exits 1 with `act: refused:` and the cause and runs no resolve.
 
 ### User Story 2 - A turn cannot choose its repository (Priority: P1)
 
@@ -248,11 +250,12 @@ it cannot see that unit, and to run every `gh` read with an environment it
 builds, so that no command a turn writes can make it act as another
 repository or choose what its `gh` reads.
 
-**Independent Test**: Call `act.main` in-process with spec 282 US1's recording
-runner, a temporary `operator.db` holding operator repositories, events, queued
-rows and `turns` rows, the module's `CGROUP` pointed at a file under
-`tmp_path`, and the module's `login_home` replaced, since the gate's sandbox
-has no password database. Test `act.run` itself with `subprocess.run`
+**Independent Test**: Call `act.main` in-process on spec 282 US1's `rig`: its
+recording runner and a temporary `operator.db` holding operator repositories,
+events and queued rows, to which the `inside_turn` helper this story adds to
+that module writes `turns` rows, pointing the module's `CGROUP` at a file
+under `tmp_path` and replacing the module's `login_home`, since the gate's
+sandbox has no password database. Test `act.run` itself with `subprocess.run`
 replaced by a recorder. No real `/proc` file is opened by any test that sets
 `ERGANE_TURN_DIR`.
 
@@ -263,7 +266,7 @@ replaced by a recorder. No real `/proc` file is opened by any test that sets
 3. **Given** `ERGANE_TURN_DIR` set, **When** the cgroup file does not exist, or its path names no turn unit, such as one ending `app.slice/tmux-spawn-1.scope` or `app.slice/ergane-worker@abcdef12.service`, **Then** every verb exits 1 with `act: refused:` and `cannot read` or `no turn unit`, calls no runner and changes nothing.
 4. **Given** turn 7 for `plate-solver`, **When** `press`, `answer`, `run-row` or `defer` gives a `--by` other than `daemon turn 7`, **Then** it exits 1 with `act: refused:` naming `daemon turn 7`, and calls no runner.
 5. **Given** turn 7's unit and row, **When** any verb runs with `ERGANE_OPERATOR_CHECKOUT` set, with `ERGANE_VERIFICATION_DB_PATH` set, or with `HOME` other than the folder `login_home` returns, **Then** it exits 1 with `act: refused:` naming that variable, calls no runner and changes nothing. **And** with `act.py`'s own `login_home`, not replaced, and `pwd.getpwuid` replaced by one raising `KeyError`, every verb in turn 7's unit exits 1 with `act: refused:` naming the password database and calls no runner, whatever `HOME` holds, and outside a turn a `run-row` that reaches its bounds read does the same and calls no `gh`.
-6. **Given** `ERGANE_TURN_DIR` unset and `CGROUP` pointed at a path that does not exist, **When** each verb runs as spec 286's tests run it, **Then** its exit status, runner calls and output are as spec 286 and this spec's US5 leave them for the repository `ERGANE_OPERATOR_REPO` names, or `ergane` when it is unset, apart from the `fixed_env` keyword US2-S9 gives `run-row`'s two `gh` reads, and the cgroup file is never opened.
+6. **Given** `ERGANE_TURN_DIR` unset and `CGROUP` pointed at a path that does not exist, **When** each verb runs, **Then** none opens the cgroup file, and none is refused naming `cannot read` or `no turn unit`. **And** the repository is the one `ERGANE_OPERATOR_REPO` names, or `ergane` when it is unset: with `ERGANE_OPERATOR_REPO=plate-solver` and no active `plate-solver` row, `status`, `pending`, `show`, `press`, `answer` and `run-row` each exit 1 with `act: refused: repository plate-solver is not active` and call no runner; and with `plate-solver` active, and again with the variable unset, spec 282's `test_status_pending_show_only_read_and_print_their_sources`, called on this story's rig as spec 286's `test_other_repository_observations_keep_the_existing_read_behavior` calls it, passes. **And** no other exit status, runner call or output of `press`, `answer`, `run-row` or `defer` is asserted here: spec 282's and 286's modules hold those, unedited at this story, and US3 and US4 change them.
 7. **Given** turn 7's claim names an `ergane` event, an `unknown` event, or a queued row whose grant has no `repo_scope` row, with `ERGANE_OPERATOR_REPO` unset, **When** `defer` runs for a question with `--by "daemon turn 7"`, **Then** it records the deferral as spec 286 left `defer` for `ergane`.
 8. **Given** `act.py`'s `TURN_UNIT`, **When** path components are matched, **Then** `ergane-operator-turn-7-0123abcd.service` matches with turn id 7, and `ergane-operator-turn-7-0123abcd.scope`, `ergane-operator-turn-7-0123ABCD.service`, `ergane-operator-turn-x-0123abcd.service` and `my-ergane-operator-turn-7-0123abcd.service` do not, nor does a match inside a longer component.
 9. **Given** an `ergane` turn bound as this story binds it, that claimed an `ergane` queued row whose payload sets a variable to `@landing_tip`, with landed bounds granting `run_granted_queued_row`, and whose own environment also holds `GH_TOKEN`, `GH_HOST`, `GH_REPO`, `GH_CONFIG_DIR`, `GH_ENTERPRISE_TOKEN`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set to values under `tmp_path`, and a folder under `tmp_path` prepended to `PATH`, **When** `run-row` runs, **Then** its bounds read's and its landing-tip read's runner calls each carry the keyword `fixed_env` equal to exactly `{"PATH": "/usr/bin:/bin", "HOME": <the folder login_home returns>, "XDG_RUNTIME_DIR": "/run/user/<uid>", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/<uid>/bus"}`, `<uid>` being `os.getuid()`, no value the turn's environment holds for any of those variables, `PATH` included, appears in either, and the row's own runner call carries no `fixed_env`. **And** `act.run` given `fixed_env` passes exactly that mapping as the command's environment, with nothing from `os.environ` and nothing from `extra_env`, while without it the environment is `os.environ` updated by `extra_env`, as spec 282 left it.
