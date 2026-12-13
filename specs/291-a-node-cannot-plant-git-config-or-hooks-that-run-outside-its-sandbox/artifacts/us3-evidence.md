@@ -46,3 +46,41 @@ Green: prescribed development command, with all seven preserved test modules une
 ```
 
 The factory output-size check and complete declared gates were left to the factory.
+
+## Merge-queue rejection review
+
+The hosted [merge-group run](https://github.com/bryantharpeorg/ergane/actions/runs/49176805838)
+tested `990aaecd429a7496ebd893c27b0c82139f0a378e`. Its only failing test was
+outside US3's write scope. Excerpt from job `151280637016` (timestamps removed):
+
+```text
+ergane: 1 failing tests in lane-junit.xml; the first 1 are named on the last lines
+FAILED tests/test_131_us5_bounded_reads.py::test_a_landed_amended_spec_still_renders_amended
+>           assert amended.drifted is True
+E           AssertionError: assert False is True
+tests/test_131_us5_bounded_reads.py:368: AssertionError
+```
+
+That test waits for `_ActivityRecordingInterceptor` to record activity entry,
+then queries the workflow. The interceptor records before awaiting the activity;
+the workflow publishes `_drift` after awaiting `_compute_drift`. The query can
+therefore precede that publication. No roadmap source or existing test was edited.
+
+An isolated rerun of the named roadmap test made no progress and was interrupted;
+it supplies no pass result (exit 2):
+
+```text
+====================== no tests ran in 112.69s (0:01:52) =======================
+```
+
+The prescribed US3 development command rerun after the landing-branch merge:
+
+```text
+======================== 461 passed in 63.13s (0:01:03) ========================
+```
+
+`git status --short` before this review's checkpoint:
+
+```text
+ M specs/291-a-node-cannot-plant-git-config-or-hooks-that-run-outside-its-sandbox/artifacts/us3-evidence.md
+```
