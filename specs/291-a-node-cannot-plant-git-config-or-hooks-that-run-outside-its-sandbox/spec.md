@@ -1,5 +1,5 @@
 ---
-state: draft
+state: ready
 depends_on_landed: []
 fixes:
 - hardening/a-node-can-plant-git-config-or-hooks-that-run-outside-its-sandbox

@@ -293,7 +293,8 @@ Three stories, no dependencies between them and no file in common:
 | US2 | `factory/git_safety.py` (new), `factory/workgraph/worktree.py`, `factory/workgraph/detector.py`, `factory/verify/diffcheck.py`, `factory/verify/worktree_snapshot.py`, `factory/verify/git_evidence.py`, a new test module |
 | US3 | `operator/session-brief.py`, `operator/wake.py`, `operator/act.py`, `operator/session-hook.py`, a new test module |
 
-The persona and the cap are Bryan's (question 6). US1 is the largest story;
+Bryan chose Sol (question 6), at cap 1 under the interim rule that came
+with his answer to question 1. US1 is the largest story;
 review 5 estimated its diff at about 45 KB, within the bound.
 
 **A precondition on 289, not an expectation.** Spec 289 is marked ready in
@@ -1097,9 +1098,9 @@ attempt in the same worktree on the same build, that attempt's sandbox
 compared the same link with the declaration, and no node can change any half
 of the link afterwards. Threading `target_repo` into the gate would close the
 exception, at the cost of a workflow input change and every gate test that
-builds a `GateInvocation` by hand. This spec proposes the exception, and it
-stands only with Bryan's approval (question 5); without it, US1 threads
-`target_repo` through `RunGatesInput` instead.
+builds a `GateInvocation` by hand. Bryan approved the exception on
+2026-12-13 (question 5), so US1 does not thread `target_repo` through
+`RunGatesInput`.
 
 ## Named traps
 
@@ -1188,7 +1189,7 @@ stands only with Bryan's approval (question 5); without it, US1 threads
     the real `refs` and its checkout in the node's worktree, where salvage
     would commit it as plain files. No test does it, and a builder must not.
 
-## Bryan's answers (2026-12-12)
+## Bryan's answers
 
 - **"Yes", at about 10:11 PM, to filing the link finding** that measured fact
   8 shows and adding it to `fixes:`. It is filed as
@@ -1200,8 +1201,23 @@ stands only with Bryan's approval (question 5); without it, US1 threads
   (critical), and this spec leaves it out of reach.
 - **"2. Yes", at about 11:20 PM, to amending 289 for this spec's runners.**
   Dispatch says when.
+- **"1. Yes" to "4. Yes", then "5. Yes" and "6. Sol", at about 7:10 AM on
+  2026-12-13, to the six questions below:**
+  1. The shared-path finding is filed as
+     `hardening/a-node-can-plant-links-in-a-target-clones-shared-git-paths-that-others-git-writes-through`
+     (critical). Until the follow-up spec lands, one node runs at a time per
+     target clone.
+  2. 289 is amended inside #1032 as question 2 says, after this spec's pull
+     request lands.
+  3. The history-metadata finding is filed as
+     `verify/a-node-can-change-the-diff-the-judge-scores-by-writing-replace-refs-or-a-commit-graph`
+     (critical), with its own spec to come.
+  4. Maintenance goes off in plate-solver's clone at its move, and before this
+     spec's deploy at the latest, and in every target onboarded later.
+  5. The gate's constitution IX exception stands.
+  6. Sol builds it. Bryan's "Yes" at about 7:20 AM set the cap at 1.
 
-## Open questions for Bryan
+## Questions for Bryan, all answered (see Bryan's answers)
 
 1. **File the shared-path finding?** Measured fact 11 is a defect this spec
    narrows but does not close: a link a running node plants in a target
@@ -1269,7 +1285,7 @@ stories:
       status: new
       disposition: add
       assertion: For a linked worktree of its declared target node_git_binds returns the target's .git and exactly the ten entries of plan US1 design, creating an empty own/config.worktree and a <common>/packed-refs holding only git's header line when missing, and ordered_binds emits the overlay as --overlay-src <common> --tmp-overlay <common> before the deeper entries; it raises GitLinkError for a .git file naming <tmp>/home/.config/ergane/x, a gitdir naming another worktree, a commondir naming a directory in the worktree, a fake .git/worktrees structure inside the worktree given the real target, the real link given another target, a commondir file in <common>, an own/config.worktree that is non-empty, a symbolic link or a FIFO, a FIFO at own/gitdir, own/commondir, the .git file or config, no config, a <common>/reftable directory, config, packed-refs, hooks or objects replaced by a symbolic link, a symbolic link inside hooks, a hard link to config, two lines, no gitdir prefix, non-UTF-8 bytes, a symlinked .git and a missing commondir; a .git directory gets one --bind of itself and no .git gets (None, []); a missing <common>/logs is created and bound; remove_planted_git_links removes exactly the planted links under own, refs, logs and objects without following a linked folder, logs each, leaves regular files and link targets unchanged, and logs the refusal and removes nothing for a fake link, skips a name that vanishes mid-walk, removes links hidden under a folder chmodded 0300, removes a link at the bottom of a 1,100-level chain and beside a chain past PATH_MAX, and one past 2,000 sibling folders, each under a 64-descriptor limit, returns normally and keeps sweeping logs when a refs folder loses its access mid-walk, removes the link at the own/logs reflog of a 29-level refs/worktree ref own/HEAD names so a later salvage writes nothing through it, and, when <common>/refs/heads is swapped for a link after <common>/refs is listed, touches nothing outside and removes the swapped-in link, and at the lstat-to-chmod and chmod-to-open windows leaves the 0600 folder the link names at 0600; with a stand-in bwrap binary the gate and agent argv each carry the ten entries in ordered_binds order, a read-only packed-refs and no writable bind of <common>, a refused link gives the gate never_started naming the worktree and reason, a refused link or a missing target gives the agent AdapterError with the agent process never started, and a link planted during a gate run, by a stand-in that leaves a marker, or during a host-backend agent attempt is gone after it; _seed_node_home writes maintenance auto = false and gc auto = 0 beside the salvage identity; with bwrap, the agent stub's commit, amend, branch and back, stash and pop, soft reset, status, log and conflicting cherry-pick then abort each exit 0, CHERRY_PICK_HEAD does not verify after the abort, its last commit is the node branch tip, its config line, commondir file and post-checkout hook are absent from the real .git afterwards, its rewrites of the .git file and both link files fail and leave them byte-identical, the same holds for a gate, a COMMIT_EDITMSG link the stub or gate plants is gone afterwards, and in a target with extensions.worktreeConfig, the geometric maintenance strategy and 30 loose branches, where a plain pack-refs on a copy removes the loose files, the stub's commit exits 0, its pack-refs exits nonzero, its config.worktree write fails, and every branch still resolves.
-      decision: spec.md FR-001 to FR-008 and FR-013; Bryan 2026-12-12 7:22 PM, '6. A', and about 10:11 PM, 'Yes'
+      decision: spec.md FR-001 to FR-008 and FR-013; Bryan 2026-12-12 7:22 PM, '6. A', and about 10:11 PM, 'Yes'; 2026-12-13 about 7:10 AM, '5. Yes' (the gate's IX exception)
     - path: tests/test_us3_boundary.py
       status: existing
       disposition: preserve
@@ -1366,8 +1382,7 @@ stories:
     - specs/291-a-node-cannot-plant-git-config-or-hooks-that-run-outside-its-sandbox/artifacts/us1-evidence.md
     no_write_reason: ""
     shared_writes: []
-    open_questions:
-    - 'plan question 5: approve the gate''s constitution IX exception, or thread target_repo through RunGatesInput (factory/activities/verify_activities.py:275), the workflow''s _gate_input (factory/workgraph/workflow.py:1054), run_gates and GateInvocation, which changes US1-S4''s agent-only clause, the Assumptions, task T003, the gate tests and US1''s writes'
+    open_questions: []
   US2:
     tests:
     - path: tests/test_291_us2_the_workers_git_runs_no_planted_fsmonitor_or_hook.py
