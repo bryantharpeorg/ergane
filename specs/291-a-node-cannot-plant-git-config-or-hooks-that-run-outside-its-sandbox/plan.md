@@ -4,8 +4,8 @@
 
 Read on 2026-12-12 at `2a573a7d` on `ergane-buildout`, the tip after spec
 288's mark-landed commit (#1031). This revision was reworked after cynical
-reviews 1 to 9 (`~/ergane-ops/reviews/291-review-1.md` to
-`291-review-9.md`). Every anchor below is a tree line at that revision.
+reviews 1 to 10 (`~/ergane-ops/reviews/291-review-1.md` to
+`291-review-10.md`). Every anchor below is a tree line at that revision.
 Recheck every anchor by symbol at your assignment base; the line numbers are
 hints (trap 1).
 
@@ -14,8 +14,8 @@ hints (trap 1).
 All ran on tharpebox on 2026-12-12 and 2026-12-13, in throwaway
 repositories under the operator session's scratchpad, with git 2.53.0, bwrap 0.11.1, kernel
 7.0.0-43, `GIT_CONFIG_NOSYSTEM=1` and a throwaway `HOME`. None touched a live
-repository. "Review 1" to "review 9" mark facts those reviews measured; the
-rest are the drafting session's.
+repository. "Review 1" to "review 10" mark facts those reviews measured;
+the rest are the drafting session's.
 
 1. **A `commondir` file redirects a main repository's configuration.** In a
    repository with one commit, writing `<repo>/.git/commondir` naming another
@@ -228,12 +228,14 @@ rest are the drafting session's.
     appended to the link's target; with the target's `.git/config` as the
     target, `git status` then failed with a bad config line. (Review 8 ran
     salvage's two git commands, `add -A` and `commit`, not the function.)
-29. **A sibling's `chmod` can break the climb (review 9).** Climbing out of a
-    folder needs search access to it, and opening the parent needs read
-    access. A sibling node running `chmod 000` on shared folders made an
-    unguarded climb raise `PermissionError` in 3,085 of 26,586 raced sweeps,
-    refusing another node's every argv build. With the climb inside a `try`
-    that logs and returns, it refused none in 11,042.
+29. **A sibling's `chmod` can break the climb (reviews 9 and 10).** Climbing
+    out of a folder needs search access to it, and opening the parent needs
+    read access. Against review 7's racer, which mixes `chmod 0o077` with
+    folder swaps, an unguarded climb raised in 3,085 of 26,586 sweeps. A
+    sibling spinning `chmod 000` on 20 shared folders inside its own bwrap
+    refused 12,576 of 12,576 of another node's argv builds. With the climb
+    inside a `try` that logs and returns, review 10 measured 0 of 11,094
+    refused, and no control link left behind in 10,138 builds.
 
 ## What already exists, and what it saves
 
@@ -591,9 +593,10 @@ def remove_planted_git_links(worktree: Path, target_repo: Path | None = None) ->
    `_checked_git_link` already proved is a directory under `common/worktrees`;
    `refs`, `logs` and `objects` were refused at step 10 if they were links.
    The walk returns early only when climbing back fails or lands somewhere
-   other than the folder it left, which only a sibling node changing a shared
-   folder mid-walk can cause, inside the shared-path class the spec leaves
-   out. The next top is still swept, since each top is its own call. A node
+   other than the folder it left. A sibling node changing a shared folder
+   mid-walk can cause that, inside the shared-path class the spec leaves out,
+   and so can running out of descriptors at the moment of the climb, which
+   needs a spike elsewhere in the worker. The next top is still swept, since each top is its own call. A node
    cannot do it in its own `worktrees/<name>`, because its processes die with
    its sandbox before the end-of-run sweep (review 9).
 3. Return the removed paths.
@@ -704,8 +707,9 @@ asserts the text of a message git prints (trap 20).
     itself first and then calls the real `os.unlink`, which raises
     `FileNotFoundError`; `remove_planted_git_links` skips it and still removes
     the others.
-  - Build a chain of 1,100 nested folders under `own` with a link at its
-    bottom, and a second chain whose path exceeds the system's maximum path
+  - Build a chain of 1,100 nested folders under `own`, each named `d`, with a
+    link at its bottom (one-letter names keep that link under the maximum
+    path length), and a second chain whose path exceeds the maximum path
     length, and plant a link at `own/logs/HEAD`. Run the sweep in a child
     process with `RLIMIT_NOFILE` lowered to 64: both links are removed, and
     `remove_planted_git_links` returns normally. A walk that held one
@@ -732,8 +736,10 @@ asserts the text of a message git prints (trap 20).
     `heads`'s place is removed (measured fact 27). Add two injections at the
     narrower windows, a swap between the walk's `lstat` of `heads` and its
     `chmod` (with `heads` at mode 0300), and one between its `chmod` and its
-    `open`: in each, nothing outside is touched and the walk logs the folder
-    it skipped. A swap after the walk has opened `heads` is left unremoved
+    `open`. In each, the swapped-in link points straight at the 0600 scratch
+    folder, and afterwards that folder's mode is still 0600, nothing else
+    outside is touched, and the walk logs the folder it skipped; a `chmod`
+    that followed the link would fail this. A swap after the walk has opened `heads` is left unremoved
     and unlogged; it can only come from a sibling node in a shared path.
   - Plant links at `own/logs/HEAD` and `own/COMMIT_EDITMSG`, then
     `chmod 0300` first `own/logs` and, in a second case, `own`.
@@ -1262,7 +1268,7 @@ stories:
     - path: tests/test_291_us1_a_nodes_sandboxes_cannot_change_the_targets_git_configuration.py
       status: new
       disposition: add
-      assertion: For a linked worktree of its declared target node_git_binds returns the target's .git and exactly the ten entries of plan US1 design, creating an empty own/config.worktree and a <common>/packed-refs holding only git's header line when missing, and ordered_binds emits the overlay as --overlay-src <common> --tmp-overlay <common> before the deeper entries; it raises GitLinkError for a .git file naming <tmp>/home/.config/ergane/x, a gitdir naming another worktree, a commondir naming a directory in the worktree, a fake .git/worktrees structure inside the worktree given the real target, the real link given another target, a commondir file in <common>, an own/config.worktree that is non-empty, a symbolic link or a FIFO, a FIFO at own/gitdir, own/commondir, the .git file or config, no config, a <common>/reftable directory, config, packed-refs, hooks or objects replaced by a symbolic link, a symbolic link inside hooks, a hard link to config, two lines, no gitdir prefix, non-UTF-8 bytes, a symlinked .git and a missing commondir; a .git directory gets one --bind of itself and no .git gets (None, []); a missing <common>/logs is created and bound; remove_planted_git_links removes exactly the planted links under own, refs, logs and objects without following a linked folder, logs each, leaves regular files and link targets unchanged, and logs the refusal and removes nothing for a fake link, skips a name that vanishes mid-walk, removes links hidden under a folder chmodded 0300, removes a link at the bottom of a 1,100-level chain and beside a chain past PATH_MAX, and one past 2,000 sibling folders, each under a 64-descriptor limit, returns normally and keeps sweeping logs when a refs folder loses its access mid-walk, removes the link at the own/logs reflog of a 29-level refs/worktree ref own/HEAD names so a later salvage writes nothing through it, and, when <common>/refs/heads is swapped for a link after <common>/refs is listed, touches nothing outside and removes the swapped-in link; with a stand-in bwrap binary the gate and agent argv each carry the ten entries in ordered_binds order, a read-only packed-refs and no writable bind of <common>, a refused link gives the gate never_started naming the worktree and reason, a refused link or a missing target gives the agent AdapterError with the agent process never started, and a link planted during a gate run, by a stand-in that leaves a marker, or during a host-backend agent attempt is gone after it; _seed_node_home writes maintenance auto = false and gc auto = 0 beside the salvage identity; with bwrap, the agent stub's commit, amend, branch and back, stash and pop, soft reset, status, log and conflicting cherry-pick then abort each exit 0, CHERRY_PICK_HEAD does not verify after the abort, its last commit is the node branch tip, its config line, commondir file and post-checkout hook are absent from the real .git afterwards, its rewrites of the .git file and both link files fail and leave them byte-identical, the same holds for a gate, a COMMIT_EDITMSG link the stub or gate plants is gone afterwards, and in a target with extensions.worktreeConfig, the geometric maintenance strategy and 30 loose branches, where a plain pack-refs on a copy removes the loose files, the stub's commit exits 0, its pack-refs exits nonzero, its config.worktree write fails, and every branch still resolves.
+      assertion: For a linked worktree of its declared target node_git_binds returns the target's .git and exactly the ten entries of plan US1 design, creating an empty own/config.worktree and a <common>/packed-refs holding only git's header line when missing, and ordered_binds emits the overlay as --overlay-src <common> --tmp-overlay <common> before the deeper entries; it raises GitLinkError for a .git file naming <tmp>/home/.config/ergane/x, a gitdir naming another worktree, a commondir naming a directory in the worktree, a fake .git/worktrees structure inside the worktree given the real target, the real link given another target, a commondir file in <common>, an own/config.worktree that is non-empty, a symbolic link or a FIFO, a FIFO at own/gitdir, own/commondir, the .git file or config, no config, a <common>/reftable directory, config, packed-refs, hooks or objects replaced by a symbolic link, a symbolic link inside hooks, a hard link to config, two lines, no gitdir prefix, non-UTF-8 bytes, a symlinked .git and a missing commondir; a .git directory gets one --bind of itself and no .git gets (None, []); a missing <common>/logs is created and bound; remove_planted_git_links removes exactly the planted links under own, refs, logs and objects without following a linked folder, logs each, leaves regular files and link targets unchanged, and logs the refusal and removes nothing for a fake link, skips a name that vanishes mid-walk, removes links hidden under a folder chmodded 0300, removes a link at the bottom of a 1,100-level chain and beside a chain past PATH_MAX, and one past 2,000 sibling folders, each under a 64-descriptor limit, returns normally and keeps sweeping logs when a refs folder loses its access mid-walk, removes the link at the own/logs reflog of a 29-level refs/worktree ref own/HEAD names so a later salvage writes nothing through it, and, when <common>/refs/heads is swapped for a link after <common>/refs is listed, touches nothing outside and removes the swapped-in link, and at the lstat-to-chmod and chmod-to-open windows leaves the 0600 folder the link names at 0600; with a stand-in bwrap binary the gate and agent argv each carry the ten entries in ordered_binds order, a read-only packed-refs and no writable bind of <common>, a refused link gives the gate never_started naming the worktree and reason, a refused link or a missing target gives the agent AdapterError with the agent process never started, and a link planted during a gate run, by a stand-in that leaves a marker, or during a host-backend agent attempt is gone after it; _seed_node_home writes maintenance auto = false and gc auto = 0 beside the salvage identity; with bwrap, the agent stub's commit, amend, branch and back, stash and pop, soft reset, status, log and conflicting cherry-pick then abort each exit 0, CHERRY_PICK_HEAD does not verify after the abort, its last commit is the node branch tip, its config line, commondir file and post-checkout hook are absent from the real .git afterwards, its rewrites of the .git file and both link files fail and leave them byte-identical, the same holds for a gate, a COMMIT_EDITMSG link the stub or gate plants is gone afterwards, and in a target with extensions.worktreeConfig, the geometric maintenance strategy and 30 loose branches, where a plain pack-refs on a copy removes the loose files, the stub's commit exits 0, its pack-refs exits nonzero, its config.worktree write fails, and every branch still resolves.
       decision: spec.md FR-001 to FR-008 and FR-013; Bryan 2026-12-12 7:22 PM, '6. A', and about 10:11 PM, 'Yes'
     - path: tests/test_us3_boundary.py
       status: existing

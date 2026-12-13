@@ -206,8 +206,8 @@ A node can still create symbolic links in the real paths: its own
 writes loose objects into whatever folder `objects/<xx>` names, so the
 worker's own git writes through such a link to any file the worker can write.
 Git never creates a symbolic link in those paths itself. So each sandbox run
-removes every one it finds there when it starts and when it ends, and names
-each in the worker log.
+removes every one it finds there when it starts, and when it ends if the
+node's link still checks out, and names each in the worker log.
 
 That makes one guarantee: a link in a node's own `worktrees/<name>` is gone
 before the worker's git touches that node, as long as the node's link still
@@ -499,7 +499,8 @@ script's own runner in that checkout. No marker appears. Plain git leaves both.
   holds with its identity checked, so a folder swapped for a link mid-walk is
   never followed; it MUST touch nothing else there, MUST log a
   warning naming each removed path, and MUST go on past any folder it cannot
-  read. A failure at argv build time MUST refuse the attempt as FR-006 does.
+  read. When climbing back to a folder it has left fails or lands elsewhere,
+  it MUST log that and stop that one path, and MUST still sweep the next. A failure at argv build time MUST refuse the attempt as FR-006 does.
   After a run, a worktree whose link no longer passes FR-002 is not swept,
   and the refusal is logged.
 - **FR-009**: A new module, `factory/git_safety.py`, MUST provide
