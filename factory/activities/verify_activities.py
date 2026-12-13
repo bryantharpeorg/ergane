@@ -150,6 +150,7 @@ _GATE_SLOT_POLL_S = 30.0
 #: HTTP retries. Retryable, unlike every other error here: a backend that is down
 #: now may be up in a minute.
 JUDGE_UNAVAILABLE = "JUDGE_UNAVAILABLE"
+SUBSCRIPTION_OUTAGE = "subscription-outage"
 SCORING_REQUIREMENTS_VERSION = 1
 SCORING_POLICY_VERSION = "scorer-readiness-v1"
 
@@ -746,7 +747,10 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
     except judge.JudgeUnavailableError as exc:
         # The library already scrubbed its own message; nothing is added here
         # that was not already safe to write down (FR-009).
-        raise ApplicationError(str(exc), type=JUDGE_UNAVAILABLE) from exc
+        raise ApplicationError(
+            str(exc), *((SUBSCRIPTION_OUTAGE,) if exc.outage else ()),
+            type=JUDGE_UNAVAILABLE,
+        ) from exc
     finally:
         if heartbeat_task is not None:
             heartbeat_task.cancel()

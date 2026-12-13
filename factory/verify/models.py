@@ -816,6 +816,12 @@ class JudgeVerdict:
     truncated_input: bool
     model_alias: str
     gates_shown: bool = False
+    #: 288 FR-018: subscription backend, model and unavailable reason when a
+    #: declared gateway fallback scored; model_alias then names that fallback.
+    fallback_reason: str | None = None
+    #: True only for an UNAVAILABLE subscription transport outage, never for
+    #: gateway unavailability or a refusal of the scorer's isolation contract.
+    subscription_outage: bool = False
 
 
 # Gate contradictions (116-US2) ----------------------------------------------

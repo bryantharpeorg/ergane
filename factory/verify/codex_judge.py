@@ -57,10 +57,11 @@ def response_schema() -> dict:
     }
 
 
-def _unavailable(reason: str):
+def _unavailable(reason: str, *, outage: bool = False):
     return JudgeUnavailableError(
         f"subscription judge unavailable: {reason}",
         deliveries=(JudgeDelivery(1, "transport_error", error=reason),),
+        outage=outage,
     )
 
 
@@ -69,7 +70,7 @@ async def _read_bounded(stream) -> bytes:
     while chunk := await stream.read(65536):
         content.extend(chunk)
         if len(content) > OUTPUT_LIMIT:
-            raise _unavailable("CLI output reached its declared limit")
+            raise _unavailable("CLI output reached its declared limit", outage=True)
     return bytes(content)
 
 
@@ -95,7 +96,8 @@ async def _exchange(process, prompt: bytes) -> tuple[bytes, bytes]:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def _invoke_cli(args, *, env, cwd: str, prompt: bytes, timeout: float) -> bytes:
+async def _invoke_cli(args, *, env, cwd: str, prompt: bytes, timeout: float,
+                      failed_stdout: list[bytes] | None = None) -> bytes:
     process = None
     try:
         async with asyncio.timeout(timeout):
@@ -106,14 +108,16 @@ async def _invoke_cli(args, *, env, cwd: str, prompt: bytes, timeout: float) -> 
             )
             stdout, _ = await _exchange(process, prompt)
             if process.returncode != 0:
-                raise _unavailable(f"CLI exited with status {process.returncode}")
+                if failed_stdout is not None:
+                    failed_stdout.append(stdout)
+                raise _unavailable(f"CLI exited with status {process.returncode}", outage=True)
             return stdout
     except TimeoutError:
-        raise _unavailable("CLI reached its declared timeout") from None
+        raise _unavailable("CLI reached its declared timeout", outage=True) from None
     except (OSError, BrokenPipeError):
         # Raw errors/stderr may echo auth or local configuration. They are
         # deliberately not attached to workflow or journal evidence.
-        raise _unavailable("CLI could not be started or communicated with") from None
+        raise _unavailable("CLI could not be started or communicated with", outage=True) from None
     finally:
         if process is not None:
             try:
@@ -216,7 +220,7 @@ def _completion(stdout: bytes):
             usage = event.get("usage")
             phase = "completed"
         elif kind in {"error", "turn.failed"}:
-            raise _unavailable("CLI reported a failed turn")
+            raise _unavailable("CLI reported a failed turn", outage=True)
         elif kind in {"item.started", "item.updated", "item.completed"}:
             item = event.get("item")
             if (

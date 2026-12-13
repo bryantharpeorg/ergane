@@ -24,8 +24,8 @@ The timeout must be an integer from 1 through 600 seconds. Resolve and test the
 selected model on the actual worker before dispatch; a saved login alone does
 not prove model availability. Never restart or upgrade a worker mid-attempt.
 Changing the registry changes the next execution, not a judge already frozen
-in workflow history. Returning to the gateway entry is an explicit operator
-change, never an automatic fallback.
+in workflow history. Returning to the gateway entry for good remains an explicit
+operator change; a declared fallback scores only an unavailable node (below).
 
 The completion uses `codex exec --ignore-user-config --ephemeral --json` in a
 scratch directory, with read-only sandboxing, disabled tools and enforced
@@ -47,13 +47,56 @@ tool event or incomplete turn is accepted. Structured output and exit0 alone
 are not approval: all dispatched scenarios still must be scored correctly.
 Native activity failures are not automatically redelivered; normal bounded
 malformed-verdict re-asks remain. An outage is recorded as UNAVAILABLE and fails
-verification for this route. Existing gateway outage semantics and historical
+verification for this route unless it is the first scoring call's and the entry
+declares a gateway fallback (below). Existing gateway outage semantics and historical
 workflow replay are unchanged.
 
 The native scoring activity heartbeats independently of model output. Its
 15-second heartbeat timeout lets an epic stop cancel the activity; cancellation
 then reaps the Codex process group before the scoring lease is torn down. The
 configured completion timeout remains the upper bound when no stop is requested.
+
+## Declared gateway fallback
+
+Either subscription judge may declare one gateway model alias, for example
+`fallback: synthetic-gateway-judge`, instead of `fallback: null`. If its first
+scoring call of an attempt is unavailable because of an outage, the gateway judge
+scores that attempt with the fallback as its only model, using its own key,
+scoring job, retries and re-asks. Actual judge agreement is still required: a
+failing or unavailable fallback cannot pass the node. The registry stays as it is.
+
+An outage is a usage window exhausted or rate-limited, authentication failure or
+a revoked or missing token, a CLI that is missing, crashes or exits nonzero, its
+declared timeout, or its output cap. The transport classifies outages where it
+refuses; no decision matches a tool's message text. Claude Code prints its result
+before exiting 1 when `is_error` is true, so its documented isolation fields are
+checked even on a failed exit. A failed process never supplies a verdict.
+
+Isolation refusals never fall back: a tool or non-scoring item, a model that is
+not tool-isolated, multiple Codex messages, or Claude Code's `num_turns` other
+than 1, `error_max_turns` or permission denial stays UNAVAILABLE. Output from a
+zero exit that is not the CLI's documented shape also never falls back. Neither
+does an outage on a re-ask: an answer already given is never discarded. An epic
+stop runs no fallback. With no fallback declared, an unavailable subscription
+judge stays UNAVAILABLE and the node is killed as before.
+
+Fallback is reported in the verification result's judge verdict: `model_alias`
+names the gateway alias and `fallback_reason` names the subscription backend,
+model and unavailable reason. `subscription_outage` marks only an UNAVAILABLE
+verdict from a subscription outage. The verification row's builder persona,
+model and route keep their meaning. The evaluation journal retains the unavailable
+subscription call, and the launch journal records the gateway job with invocation
+and scoring-job ids ending `:fallback` and reason `judge fallback scoring job`.
+The node's `attempt_note`, printed under it by `ergane build status`, begins
+`judge fallback: attempt <n> scored on the gateway by <alias>; <reason>` (appended
+after any existing note), and the worker logs that note as a WARNING. A declared
+fallback refused after a first-call non-outage refusal is equally visible:
+`judge fallback refused: attempt <n>; <reason>` in the note and a WARNING; its
+UNAVAILABLE verdict and evaluation retain the refusal reason.
+
+Preflight does not check a subscription judge's fallback alias. A wrong alias
+fails closed when the first fallback tries it. Restoring the gateway entry in the
+shared registry and any target override is the explicit permanent rollback.
 
 ## Claude Code subscription judge
 
