@@ -61,6 +61,7 @@ from typing import Any, Mapping
 
 from factory.doctor.models import Finding, Severity, Status, parse_findings_batch
 from factory.doctor.store import connect, report
+from factory.git_safety import safe_git_env
 from factory.workgraph.models import AttemptContext
 
 
@@ -176,13 +177,14 @@ def _now_iso() -> str:
 
 
 def _git_env() -> dict[str, str]:
+    """The detector's isolated environment with git safety settings applied last."""
     return {
         "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
         "HOME": os.devnull,
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_SYSTEM": os.devnull,
         "GIT_TERMINAL_PROMPT": "0",
-    }
+    } | safe_git_env()
 
 
 def _git(cwd: Path, *args: str) -> str:

@@ -59,7 +59,8 @@ Salvage carries its own identity rather than borrowing the host's. Reading
 factory's automated commits to a person who did not make them, and would produce
 differently-attributed history for the same attempt on two machines. For the same
 reason the subprocess environment is 002's gate allowlist: git spawned by the
-factory sees no factory credentials (constitution V).
+factory sees no factory credentials (constitution V). Command-scope settings
+disable planted fsmonitor commands and hooks, and automatic maintenance (291).
 
 Every failure here raises `WorktreeError` naming the path involved. None of it
 fails open: a worktree that cannot be created, committed to, or removed is an
@@ -82,6 +83,7 @@ from enum import StrEnum
 from collections.abc import Mapping
 from pathlib import Path
 
+from factory.git_safety import safe_git_env
 from factory.usage.models import Termination
 from factory.verify.models import RefConflictInfo
 from factory.env import (
@@ -1137,7 +1139,7 @@ def _repo_identity(cwd: Path) -> tuple[Path, Path] | None:
             ],
             capture_output=True,
             text=True,
-            env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"},
+            env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | safe_git_env(),
             timeout=GIT_TIMEOUT_S,
         )
     except (OSError, subprocess.SubprocessError) as exc:
@@ -2083,7 +2085,7 @@ def _has_commit(repo: Path, sha: str) -> bool:
         ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"],
         capture_output=True,
         text=True,
-        env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"},
+        env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | safe_git_env(),
         timeout=GIT_TIMEOUT_S,
     )
     return completed.returncode == 0
@@ -2101,6 +2103,8 @@ def _git(
     call needs: git spawned by the factory carries no factory credentials, and
     `GIT_TERMINAL_PROMPT=0` turns a repository that wants a password into an
     error rather than a subprocess waiting on a terminal nobody is watching.
+    Command-scope settings applied last disable planted fsmonitor commands and
+    hooks, and automatic maintenance, even when `env_extra` tries to enable them.
 
     `refusal` renames the failure a caller already understands: given git's own
     output it returns the message to raise, in place of this helper's generic
@@ -2113,7 +2117,7 @@ def _git(
     could not be run at all did not refuse anything, and a caller's account of a
     refusal would be a lie about it.
     """
-    env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | (env_extra or {})
+    env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | (env_extra or {}) | safe_git_env()
     try:
         completed = subprocess.run(
             ["git", "-C", str(cwd), *args],
@@ -2138,8 +2142,8 @@ def _git(
 
 
 def _git_bytes(cwd: Path, *args: str, env_extra: dict[str, str] | None = None) -> bytes:
-    """Run one read-only git command, returning its stdout as bytes."""
-    env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | (env_extra or {})
+    """Run one read-only git command as bytes, with `_git`'s protected environment."""
+    env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | (env_extra or {}) | safe_git_env()
     try:
         completed = subprocess.run(
             ["git", "-C", str(cwd), *args],
@@ -2183,7 +2187,7 @@ def _is_ancestor(repo: Path, ancestor: str, descendant: str | None = None) -> bo
         ["git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, descendant],
         capture_output=True,
         text=True,
-        env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"},
+        env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | safe_git_env(),
         timeout=GIT_TIMEOUT_S,
     )
     if completed.returncode == 0:
@@ -2212,7 +2216,7 @@ def _commits_behind(repo: Path, ancestor: str, descendant: str | None = None) ->
         ["git", "-C", str(repo), "rev-list", "--count", f"{ancestor}..{descendant}"],
         capture_output=True,
         text=True,
-        env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"},
+        env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | safe_git_env(),
         timeout=GIT_TIMEOUT_S,
     )
     if completed.returncode != 0:
@@ -2229,7 +2233,7 @@ def _branch_exists(repo: Path, branch: str) -> bool:
         ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
         capture_output=True,
         text=True,
-        env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"},
+        env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | safe_git_env(),
         timeout=GIT_TIMEOUT_S,
     )
     return completed.returncode == 0
@@ -2240,7 +2244,7 @@ def _has_remote(repo: Path, remote: str) -> bool:
         ["git", "-C", str(repo), "remote", "get-url", remote],
         capture_output=True,
         text=True,
-        env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"},
+        env=scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | safe_git_env(),
         timeout=GIT_TIMEOUT_S,
     )
     return completed.returncode == 0
