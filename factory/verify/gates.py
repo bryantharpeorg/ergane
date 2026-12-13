@@ -351,10 +351,6 @@ def node_git_binds(
     return common, [(flag, str(path), str(path)) for flag, path in entries]
 
 
-#: Git cannot write a longer path, so the sweep need go no deeper.
-_PATH_MAX = os.pathconf("/", "PC_PATH_MAX")
-
-
 def _listing(fd: int) -> Iterator[tuple[str, bool, bool]]:
     with os.scandir(fd) as entries:
         return iter([(e.name, e.is_symlink(), e.is_dir(follow_symlinks=False))
@@ -372,7 +368,8 @@ def _sweep(folder: Path, removed: list[Path]) -> None:
     Reach children only from the held parent, restore owner access, and climb
     through the child descriptor with an identity check. Concurrent git may
     remove temporary names; a sibling may move or chmod a shared folder. Neither
-    makes a path outside these stores safe to open, chmod or unlink.
+    makes a path outside these stores safe to open, chmod or unlink. Display
+    paths never limit the walk: descriptors reach even beyond PATH_MAX.
     """
     try:
         top = os.open(folder, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -417,14 +414,14 @@ def _sweep(folder: Path, removed: list[Path]) -> None:
             name, is_link, is_dir = entry
             try:
                 if is_link:
-                    os.unlink(name, dir_fd=fd)
-                    _record_removal(removed, path, name)
+                    # A sibling may have replaced the listed link with a file.
+                    if stat.S_ISLNK(os.lstat(name, dir_fd=fd).st_mode):
+                        os.unlink(name, dir_fd=fd)
+                        _record_removal(removed, path, name)
                     continue
                 if not is_dir:
                     continue
                 child_path = f"{path}/{name}"
-                if len(os.fsencode(child_path)) >= _PATH_MAX:
-                    continue
                 child_mode = os.lstat(name, dir_fd=fd).st_mode
                 if stat.S_ISLNK(child_mode):
                     os.unlink(name, dir_fd=fd)

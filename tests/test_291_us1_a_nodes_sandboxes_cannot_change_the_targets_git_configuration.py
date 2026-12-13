@@ -295,6 +295,30 @@ def test_vanishing_link_does_not_stop_the_sweep(repo, tmp_path, monkeypatch):
     assert kept in removed and not gone.is_symlink() and not kept.is_symlink()
 
 
+def test_link_replaced_by_a_regular_file_is_left_alone(repo, tmp_path, monkeypatch):
+    target = tmp_path / "private"
+    target.write_bytes(b"private")
+    link = plant(repo.own / "listed-link", target)
+    listing = gates._listing
+    replaced = False
+
+    def replace_after_listing(fd):
+        nonlocal replaced
+        entries = listing(fd)
+        if os.fstat(fd).st_ino == repo.own.stat().st_ino:
+            link.unlink()
+            link.write_bytes(b"replacement")
+            replaced = True
+        return entries
+
+    monkeypatch.setattr(gates, "_listing", replace_after_listing)
+    removed = gates.remove_planted_git_links(repo.worktree, repo.target)
+    assert replaced
+    assert link not in removed
+    assert link.read_bytes() == b"replacement"
+    assert target.read_bytes() == b"private"
+
+
 @pytest.mark.parametrize("locked", ["logs", "."])
 def test_unreadable_folders_cannot_hide_links(repo, tmp_path, locked):
     target = tmp_path / "target-file"
@@ -316,7 +340,7 @@ def test_walk_is_iterative_and_uses_bounded_descriptors(repo, tmp_path, shape):
     # Build and remove the long chains through descriptors too, so fixture
     # cleanup is independent of Python's recursion and pathname limits.
     script = """
-import os, resource, sys
+import io, logging, os, resource, sys
 from pathlib import Path
 from factory.verify.gates import remove_planted_git_links
 wt, target, own = map(Path, sys.argv[1:4])
@@ -327,6 +351,9 @@ link = own / 'logs/HEAD'
 link.unlink(missing_ok=True)
 link.symlink_to(marker)
 chains = []
+log = io.StringIO()
+logger = logging.getLogger('factory.verify.gates')
+logger.addHandler(logging.StreamHandler(log))
 try:
     if sys.argv[4] == 'deep':
         for label, depth in [('deep', 1100), ('long', os.pathconf('/', 'PC_PATH_MAX'))]:
@@ -338,21 +365,25 @@ try:
                 child = os.open('d', os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
                 os.close(fd)
                 fd = child
-            if label == 'deep':
-                os.symlink(marker, 'plant', dir_fd=fd)
+            os.symlink(marker, 'plant', dir_fd=fd)
             chains.append((top, fd, depth))
     else:
         for n in range(2000):
             (own / f'folder-{n}').mkdir()
     removed = remove_planted_git_links(wt, target)
     assert link in removed and not link.is_symlink()
-    if chains:
+    for top, fd, depth in chains:
+        link_path = Path(str(top) + '/d' * depth + '/plant')
+        if top.name == 'long':
+            assert len(os.fsencode(link_path)) > os.pathconf('/', 'PC_PATH_MAX')
+        assert link_path in removed
         try:
-            os.lstat('plant', dir_fd=chains[0][1])
+            os.lstat('plant', dir_fd=fd)
         except FileNotFoundError:
             pass
         else:
             raise AssertionError('deep link survived')
+        assert 'removed a planted git link: ' + str(link_path) in log.getvalue()
     assert marker.read_bytes() == b'private'
 finally:
     for top, fd, depth in chains:
