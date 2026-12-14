@@ -39,6 +39,16 @@ from pathlib import Path
 from string import Template
 from zoneinfo import ZoneInfo
 
+#: Git's command-scope settings for every command this script runs (spec 291):
+#: a core.fsmonitor or hook planted in the checkout does not run.
+SAFE_GIT_ENV = {
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "core.fsmonitor",
+    "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "core.hooksPath",
+    "GIT_CONFIG_VALUE_1": "/dev/null",
+}
+
 CHECKOUT = Path(".")  # set in main() from --checkout or this file's repository
 HAS_CHECKOUT = True  # source callers that set CHECKOUT retain the landed behaviour
 # Runtime rows and peer drops stay outside git.
@@ -144,7 +154,7 @@ def run(argv: list[str], timeout: float = 20, env_script: bool = False, cwd=None
     try:
         result = subprocess.run(
             argv, cwd=CHECKOUT if cwd is None else cwd, capture_output=True, text=True, timeout=min(timeout, remaining),
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL, env={**os.environ, **SAFE_GIT_ENV},
         )
     except subprocess.TimeoutExpired:
         if deadline_binds:

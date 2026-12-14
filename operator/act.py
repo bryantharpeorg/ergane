@@ -23,6 +23,16 @@ from pathlib import Path
 from string import Template
 from zoneinfo import ZoneInfo
 
+#: Git's command-scope settings for every command this script runs (spec 291):
+#: a core.fsmonitor or hook planted in the checkout does not run.
+SAFE_GIT_ENV = {
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "core.fsmonitor",
+    "GIT_CONFIG_VALUE_0": "false",
+    "GIT_CONFIG_KEY_1": "core.hooksPath",
+    "GIT_CONFIG_VALUE_1": "/dev/null",
+}
+
 TREE = Path(__file__).resolve().parents[1]
 OPS = Path(os.environ.get("ERGANE_OPS_DIR") or Path.home() / "ergane-ops")
 DEFAULT_DB = OPS / "operator" / "operator.db"
@@ -73,7 +83,7 @@ def run(argv, *, env_script=False, extra_env=None, timeout=60) -> subprocess.Com
         argv = ["bash", "-c", 'eval "$(scripts/ergane-env.sh)" >/dev/null 2>&1 && exec "$@"', "_", *argv]
     return subprocess.run(
         argv, cwd=CHECKOUT, stdin=subprocess.DEVNULL, capture_output=True,
-        text=True, timeout=timeout, env={**os.environ, **(extra_env or {})},
+        text=True, timeout=timeout, env={**os.environ, **(extra_env or {}), **SAFE_GIT_ENV},
     )
 
 
