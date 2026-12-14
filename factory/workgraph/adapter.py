@@ -66,6 +66,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import pwd
 import re
@@ -89,7 +90,10 @@ from factory.config import (
 )
 from factory.usage.models import Termination, UsageSnapshot
 from factory.verify.factory_yaml import FactoryConfigError, MANIFEST_NAME, load_factory_config, resolve_manifest_path
-from factory.verify.gates import BwrapGateExecutor, ordered_binds
+from factory.verify.gates import (
+    BwrapGateExecutor, GitLinkError, node_git_binds, ordered_binds,
+    remove_planted_git_links,
+)
 from factory.verify.toolchain import (
     CODEX_RUNNER,
     CodexToolchainLayout,
@@ -331,6 +335,9 @@ class AdapterError(RuntimeError):
     """
 
 
+logger = logging.getLogger(__name__)
+
+
 # The launch seam (US2) --------------------------------------------------------
 
 
@@ -362,6 +369,8 @@ class AgentInvocation:
     #: the host launch reaches the session bus as it always did, and every
     #: other runner's sandbox is handed none and binds none.
     session_bus: Path | None = None
+    #: The epic's declared target; a linked sandbox must not infer its owner.
+    target_repo: Path | None = None
 
 
 class AgentBackend(Protocol):
@@ -455,11 +464,12 @@ class BwrapBackend(AgentBackendBase):
     path, and only the leaf worktree — never the runtime root that contains it.
 
     Git worktrees keep their metadata in the parent repository's `.git` tree:
-    the worktree's `.git` file points back to `.git/worktrees/<name>`. The
-    minimal set (shared object store + worktree metadata) proved brittle: git
-    needs to write `index.lock`, refs and objects during commit/diff. Binding the
-    parent repo's whole `.git` directory writable is therefore the chosen route;
-    the working tree remains outside the boundary (trap 1).
+    the worktree's `.git` file points back to `.git/worktrees/<name>`. After
+    checking that link against the declared target, a temporary overlay lets git
+    write configuration and pseudorefs without persisting them. Real objects,
+    refs, logs and the node's own metadata stay writable so commits land; link
+    files, config.worktree and packed-refs stay read-only (291 US1). The target's
+    working tree remains read-only.
 
     The toolchain is *discovered*, not declared: `uv`, `node`, `git` and the
     agent runner are resolved on the host at dispatch time and bound read-only
@@ -596,9 +606,11 @@ class BwrapBackend(AgentBackendBase):
         home = Path(env.get("HOME") or worktree)
         home = home.resolve()
 
-        # Find the target repository root from the worktree's .git file so the
-        # whole parent .git directory can be bound writable for git plumbing.
-        target_git_dir = self._resolve_target_git_dir(worktree)
+        # Check all halves of a linked worktree against the epic's declaration
+        # before exposing its git stores. Configuration and hooks stay temporary.
+        if (worktree / ".git").is_file() and invocation.target_repo is None:
+            raise GitLinkError(f"{worktree}: no declared target repository for its .git link")
+        target_git_dir, git_binds = node_git_binds(worktree, invocation.target_repo)
 
         argv: list[str] = [
             binary,
@@ -664,14 +676,14 @@ class BwrapBackend(AgentBackendBase):
             binds.append(("--ro-bind", str(runtime_root), str(runtime_root)))
         binds.append(("--bind", str(home), str(home)))
 
-        # Git plumbing: whole parent .git writable. The working tree root is
-        # read-only, and depth ordering is what makes the writable `.git` and
-        # the writable worktree survive inside it (trap 1, US3-S1).
+        # Git plumbing: writable stores over disposable configuration, with
+        # read-only link files and packed refs. Depth ordering preserves these
+        # mounts inside the read-only target working tree, with its own skip rule.
         if target_git_dir is not None:
             target_worktree = target_git_dir.parent
             if target_worktree not in (worktree.parent, home):
                 binds.append(("--ro-bind", str(target_worktree), str(target_worktree)))
-            binds.append(("--bind", str(target_git_dir), str(target_git_dir)))
+            binds.extend(git_binds)
 
         # Read-only toolchain leaves (trap 13), plus the three things any
         # attempt that runs the repo's own suite needs. The agent runs the gate
@@ -779,32 +791,6 @@ class BwrapBackend(AgentBackendBase):
         argv.append("--")
         argv.extend(invocation.argv)
         return argv
-
-    def _resolve_target_git_dir(self, worktree: Path) -> Path | None:
-        """Return the parent repository's `.git` directory if this is a worktree.
-
-        A normal git repository has `.git` as a directory. A linked worktree
-        has `.git` as a file pointing at the real metadata under the parent
-        repo's `.git/worktrees/<name>`. Either way the parent `.git` directory
-        must be mounted writable for commit/diff to work (trap 1).
-        """
-        git_file = worktree / ".git"
-        if not git_file.exists():
-            return None
-        if git_file.is_dir():
-            return git_file.resolve()
-        # Linked worktree: parse `gitdir: <path>`.
-        try:
-            text = git_file.read_text(encoding="utf-8").strip()
-        except OSError:
-            return None
-        prefix = "gitdir:"
-        if not text.startswith(prefix):
-            return None
-        gitdir = Path(text[len(prefix):].strip()).resolve()
-        # The worktree metadata lives under <repo>/.git/worktrees/<name>; the
-        # parent repo root is the directory containing .git.
-        return gitdir.parent.parent.resolve()
 
     def _bind_executable(self, invocation: AgentInvocation) -> list[str]:
         """Bind the agent executable itself so it is resolvable inside the namespace.
@@ -1117,8 +1103,10 @@ def _seed_node_home(home: Path, credential_path: Path | None = None) -> None:
     T001 found the answer is almost nothing: the CLI writes its own
     `.claude.json`, `plugins/`, `projects/`, `sessions/` and `backups/` from
     fresh defaults when given a bare writable home. The factory therefore
-    writes only git identity, and it writes it from constants already owned by
-    the factory's salvage path (FR-005).
+    writes git identity from constants owned by the salvage path (FR-005),
+    and disables automatic maintenance. With packed-refs read-only, a pack
+    would fail and print an error after a commit; these settings keep ordinary
+    commits quiet, while the read-only mount supplies the safety (291 US1).
 
     For subscription-routed personas the operator's credential is also copied
     into this home (US3 FR-007). The placement is a file copy: per-node HOMEs
@@ -1139,6 +1127,7 @@ def _seed_node_home(home: Path, credential_path: Path | None = None) -> None:
         "[user]\n"
         f"\tname = {_SALVAGE_AUTHOR_NAME}\n"
         f"\temail = {_SALVAGE_AUTHOR_EMAIL}\n"
+        "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
     )
     (home / ".gitconfig").write_text(config, encoding="utf-8")
     if credential_path is not None:
@@ -1312,6 +1301,15 @@ class SharedAttemptPolicy:
             finish_scratch(lease, process_dead=bool(dead), diagnostic=
                 transcript_dir(factory_root, context.epic_id, context.node_id,
                                context.attempt) / 'sandbox-scratch.json')
+            # Every backend and termination path reaches here after the agent
+            # is reaped. A cleanup error must not replace the attempt's result.
+            try:
+                remove_planted_git_links(
+                    Path(context.worktree_path),
+                    Path(context.target_repo) if context.target_repo else None,
+                )
+            except OSError as error:
+                logger.warning("post-attempt planted-link sweep failed for %s: %s", context.worktree_path, error)
 
     async def _run_attempt(
         self,
@@ -1776,6 +1774,7 @@ class SharedAttemptPolicy:
                 standards_path=self._standards_path(worktree, target_repo),
                 model_alias=context.model_alias,
                 session_bus=session_bus,
+                target_repo=target_repo,
             )
         return AgentInvocation(
             argv=self._cli._argv(context),
@@ -1787,6 +1786,7 @@ class SharedAttemptPolicy:
             standards_path=self._standards_path(worktree, target_repo),
             model_alias=context.model_alias,
             session_bus=session_bus,
+            target_repo=target_repo,
         )
 
     def _standards_path(

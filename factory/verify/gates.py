@@ -51,10 +51,12 @@ import logging
 import hashlib
 import os
 import signal
+import stat
 import subprocess
 import threading
 import time
 import dataclasses
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Callable, Mapping, Protocol, Sequence
@@ -185,13 +187,291 @@ def ordered_binds(binds: Sequence[tuple[str, str, str]]) -> list[str]:
     callers happen to list them in, which is the property the mount set needs
     and the one an ad-hoc "is this the immediate parent?" guard cannot provide.
     Ties keep the caller's order, so two binds at the same depth stay as
-    written.
+    written. A temporary overlay is emitted as ``--overlay-src <source>
+    --tmp-overlay <destination>`` at its destination's depth, before the
+    deeper writable stores and read-only link files it contains (291 US1).
     """
     ordered = sorted(binds, key=lambda bind: len(Path(bind[2]).parts))
     argv: list[str] = []
     for flag, source, dest in ordered:
-        argv.extend([flag, source, dest])
+        if flag == "--tmp-overlay":
+            argv.extend(["--overlay-src", source, flag, dest])
+        else:
+            argv.extend([flag, source, dest])
     return argv
+
+
+class GitLinkError(ToolchainError):
+    """A node's git link failed validation before its sandbox started (291 US1)."""
+
+
+def _checked_git_link(
+    worktree: Path, target_repo: Path | None = None,
+) -> tuple[Path, Path] | None:
+    """Check all three link files and the real paths the sandbox will expose.
+
+    Examine files before reading them: a FIFO must be refused, never opened.
+    Both mounting and cleanup use this check, so cleanup cannot reach paths a
+    sandbox would refuse. Directory and absent .git cases keep their old binds.
+    """
+    examining = worktree / ".git"
+
+    def refuse(reason: str) -> None:
+        raise GitLinkError(f"{worktree}: {reason}")
+
+    def metadata(path: Path) -> os.stat_result | None:
+        nonlocal examining
+        examining = path
+        try:
+            return os.lstat(path)
+        except FileNotFoundError:
+            return None
+
+    def regular_text(path: Path) -> str:
+        info = metadata(path)
+        if info is None or not stat.S_ISREG(info.st_mode):
+            refuse(f"{path} is missing or not a regular file")
+        return path.read_text(encoding="utf-8").strip()
+
+    def resolved(path: Path) -> Path:
+        nonlocal examining
+        examining = path
+        return path.resolve()
+
+    try:
+        git_file = worktree / ".git"
+        info = metadata(git_file)
+        if info is not None and stat.S_ISLNK(info.st_mode):
+            refuse("its .git is a symbolic link")
+        if info is None or stat.S_ISDIR(info.st_mode):
+            return None
+        text = regular_text(git_file)
+        if len(text.splitlines()) != 1 or not text.startswith("gitdir: "):
+            refuse("its .git file is not one gitdir line")
+        own = resolved(worktree / text[len("gitdir: "):])
+        common = own.parent.parent
+        own_info = metadata(own)
+        if (own.parent.name != "worktrees" or common.name != ".git"
+                or own_info is None or not stat.S_ISDIR(own_info.st_mode)):
+            refuse(f"its .git file names {own}, which is not a .git/worktrees/<name> directory")
+
+        back = regular_text(own / "gitdir")
+        if resolved(own / back) != resolved(git_file):
+            refuse(f"{own}/gitdir does not link back to it")
+        shared = regular_text(own / "commondir")
+        if resolved(own / shared) != common:
+            refuse(f"{own}/commondir does not name {common}")
+        if target_repo is not None and common != resolved(Path(target_repo) / ".git"):
+            refuse(f"its .git links into {common}, not the declared target {target_repo}")
+
+        if metadata(common / "commondir") is not None:
+            refuse(f"{common} holds a commondir file")
+        if metadata(common / "reftable") is not None:
+            refuse(f"{common} keeps its refs in reftable format")
+        config = metadata(common / "config")
+        if config is None or not stat.S_ISREG(config.st_mode):
+            refuse(f"{common}/config is missing or not a regular file")
+
+        paths = [common / name for name in
+                 ("config", "packed-refs", "hooks", "objects", "refs", "logs")]
+        hooks = metadata(common / "hooks")
+        if hooks is not None:
+            if stat.S_ISLNK(hooks.st_mode):
+                refuse(f"{common}/hooks is a symbolic link")
+            examining = common / "hooks"
+            paths.extend((common / "hooks").iterdir())
+        paths.extend(own / name for name in ("commondir", "gitdir", "config.worktree"))
+        for path in paths:
+            entry = metadata(path)
+            if entry is not None and stat.S_ISLNK(entry.st_mode):
+                refuse(f"{path} is a symbolic link")
+
+        files = [common / "config", common / "packed-refs", own / "commondir",
+                 own / "gitdir", own / "config.worktree", git_file]
+        files.extend(path for path in paths if path.parent == common / "hooks")
+        for path in files:
+            entry = metadata(path)
+            if entry is not None and stat.S_ISREG(entry.st_mode) and entry.st_nlink != 1:
+                refuse(f"{path} has another name")
+        for path in (own / "config.worktree", common / "packed-refs"):
+            entry = metadata(path)
+            if entry is not None:
+                if path.name == "config.worktree":
+                    if not stat.S_ISREG(entry.st_mode) or entry.st_size != 0:
+                        refuse(f"{path} is not an empty regular file")
+                elif not stat.S_ISREG(entry.st_mode):
+                    refuse(f"{path} is not a regular file")
+        return common, own
+    except GitLinkError:
+        raise
+    except (OSError, UnicodeError, ValueError, RuntimeError) as error:
+        raise GitLinkError(f"{worktree}: cannot examine {examining}: {error}") from error
+
+
+def node_git_binds(
+    worktree: Path, target_repo: Path | None = None,
+) -> tuple[Path | None, list[tuple[str, str, str]]]:
+    """Return the target git directory and the mounts both sandboxes use.
+
+    A checked linked worktree gets a temporary overlay for configuration and
+    hooks, with real objects, refs, logs and its own metadata writable so its
+    commits land. Link files, empty config.worktree and packed-refs are read-only:
+    packing refs into a disposable layer could otherwise delete the real refs.
+    """
+    link = _checked_git_link(worktree, target_repo)
+    if link is None:
+        git_file = worktree / ".git"
+        if git_file.is_dir():
+            common = git_file.resolve()
+            return common, [("--bind", str(common), str(common))]
+        return None, []
+    common, own = link
+    try:
+        (common / "logs").mkdir(exist_ok=True)
+        for path, content in (
+            (common / "packed-refs", "# pack-refs with: peeled fully-peeled sorted \n"),
+            (own / "config.worktree", ""),
+        ):
+            try:
+                with path.open("x", encoding="utf-8") as stream:
+                    stream.write(content)
+            except FileExistsError:
+                pass
+        remove_planted_git_links(worktree, target_repo)
+    except Exception as error:
+        raise GitLinkError(f"{worktree}: cannot prepare git mounts: {error}") from error
+    entries = [
+        ("--tmp-overlay", common),
+        ("--ro-bind", common / "packed-refs"),
+        *(("--bind", common / name) for name in ("objects", "refs", "logs")),
+        ("--bind", own),
+        *(("--ro-bind", own / name) for name in ("commondir", "gitdir", "config.worktree")),
+        ("--ro-bind", worktree / ".git"),
+    ]
+    return common, [(flag, str(path), str(path)) for flag, path in entries]
+
+
+def _listing(fd: int) -> Iterator[tuple[str, bool, bool]]:
+    with os.scandir(fd) as entries:
+        return iter([(e.name, e.is_symlink(), e.is_dir(follow_symlinks=False))
+                     for e in entries])
+
+
+def _record_removal(removed: list[Path], path: str, name: str) -> None:
+    removed.append(Path(path, name))
+    logger.warning("removed a planted git link: %s/%s", path, name)
+
+
+def _sweep(folder: Path, removed: list[Path]) -> None:
+    """Walk without recursion or a descriptor per depth, never following links.
+
+    Reach children only from the held parent, restore owner access, and climb
+    through the child descriptor with an identity check. Concurrent git may
+    remove temporary names; a sibling may move or chmod a shared folder. Neither
+    makes a path outside these stores safe to open, chmod or unlink. Display
+    paths never limit the walk: descriptors reach even beyond PATH_MAX.
+    """
+    try:
+        top = os.open(folder, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as error:
+        logger.warning("planted-link sweep skipped %s: %s", folder, error)
+        return
+    fd = -1
+    try:
+        mode = os.fstat(top).st_mode
+        if mode & 0o700 != 0o700:
+            os.chmod(f"/proc/self/fd/{top}", stat.S_IMODE(mode) | 0o700)
+        fd = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=top)
+        here = os.fstat(fd)
+        levels = [((here.st_dev, here.st_ino), str(folder), _listing(fd))]
+    except OSError as error:
+        logger.warning("planted-link sweep skipped %s: %s", folder, error)
+        if fd >= 0:
+            os.close(fd)
+        return
+    finally:
+        os.close(top)
+    try:
+        while levels:
+            _, path, names = levels[-1]
+            entry = next(names, None)
+            if entry is None:
+                levels.pop()
+                if not levels:
+                    break
+                try:
+                    parent = os.open("..", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+                    os.close(fd)
+                    fd = parent
+                    back = os.fstat(fd)
+                except OSError as error:
+                    logger.warning("planted-link sweep lost its place under %s: %s", folder, error)
+                    return
+                if (back.st_dev, back.st_ino) != levels[-1][0]:
+                    logger.warning("planted-link sweep lost its place under %s", folder)
+                    return
+                continue
+            name, is_link, is_dir = entry
+            try:
+                if is_link:
+                    # A sibling may have replaced the listed link with a file.
+                    if stat.S_ISLNK(os.lstat(name, dir_fd=fd).st_mode):
+                        os.unlink(name, dir_fd=fd)
+                        _record_removal(removed, path, name)
+                    continue
+                if not is_dir:
+                    continue
+                child_path = f"{path}/{name}"
+                child_mode = os.lstat(name, dir_fd=fd).st_mode
+                if stat.S_ISLNK(child_mode):
+                    os.unlink(name, dir_fd=fd)
+                    _record_removal(removed, path, name)
+                    continue
+                if not stat.S_ISDIR(child_mode):
+                    continue
+                if child_mode & 0o700 != 0o700:
+                    os.chmod(name, stat.S_IMODE(child_mode) | 0o700,
+                             dir_fd=fd, follow_symlinks=False)
+                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                dir_fd=fd)
+                try:
+                    there = os.fstat(child)
+                    listing = _listing(child)
+                except OSError:
+                    os.close(child)
+                    raise
+                os.close(fd)
+                fd = child
+                levels.append(((there.st_dev, there.st_ino), child_path, listing))
+            except FileNotFoundError:
+                continue
+            except Exception as error:
+                logger.warning("planted-link sweep skipped %s/%s: %s", path, name, error)
+    finally:
+        os.close(fd)
+
+
+def remove_planted_git_links(
+    worktree: Path, target_repo: Path | None = None,
+) -> list[Path]:
+    """Remove and log links left where git writes in place (291 US1).
+
+    Git itself makes no symbolic links in these paths. Leave regular files and
+    link targets alone; restore only owner access on real folders. Refuse to
+    sweep a worktree whose three link files no longer check out.
+    """
+    try:
+        link = _checked_git_link(worktree, target_repo)
+    except GitLinkError as error:
+        logger.warning("planted-link sweep refused: %s", error)
+        return []
+    if link is None:
+        return []
+    common, own = link
+    removed: list[Path] = []
+    for folder in (own, common / "refs", common / "logs", common / "objects"):
+        _sweep(folder, removed)
+    return removed
 
 
 _READ_CHUNK = 64 * 1024
@@ -657,7 +937,7 @@ class BwrapGateExecutor:
 
     The mount set is deliberately minimal: a read-only system tree, private disk
     for the gate's scratch state, the node worktree writable, the parent repo's
-    `.git` writable for git plumbing, and read-only toolchain leaves. Network
+    git stores writable beneath a temporary git overlay, and read-only toolchain leaves. Network
     is intentionally not unshared — egress is out of scope — and the gate runs
     in its own PID namespace with `--die-with-parent` so the existing group-kill
     path reaches the whole tree.
@@ -736,6 +1016,12 @@ class BwrapGateExecutor:
             lifecycle = finish_scratch(lease, process_dead=dead)
             if lifecycle:
                 report += ('\n' if report else '') + lifecycle
+            # Reap first: a finished gate cannot plant another link after this
+            # sweep. Cleanup must never hide the gate's original outcome.
+            try:
+                remove_planted_git_links(Path(invocation.cwd))
+            except OSError as error:
+                logger.warning("post-gate planted-link sweep failed for %s: %s", invocation.cwd, error)
         output = buffer.text()
         if report:
             logger.info('%s', report)
@@ -807,17 +1093,18 @@ class BwrapGateExecutor:
             binds.append(("--ro-bind", str(worktree.parent), str(worktree.parent)))
         binds.append(("--bind", str(worktree), str(worktree)))
 
-        # Git plumbing: a linked worktree's `.git` file points back to the
-        # parent repo's `.git/worktrees/<name>`. Bind the whole parent `.git`
-        # writable so commit/diff work; the working tree is read-only.
-        target_git_dir = _resolve_target_git_dir(worktree)
+        # Git plumbing: disposable configuration and hooks, writable stores,
+        # read-only link files and packed refs. Gates have no target declaration;
+        # the preceding agent checked this same immutable link against its target
+        # (291's approved gate exception). Keep this working-tree skip rule.
+        target_git_dir, git_binds = node_git_binds(worktree)
         if target_git_dir is not None:
             target_worktree = target_git_dir.parent
             if target_worktree not in (worktree.parent, Path("/")):
                 binds.append(
                     ("--ro-bind", str(target_worktree), str(target_worktree))
                 )
-            binds.append(("--bind", str(target_git_dir), str(target_git_dir)))
+            binds.extend(git_binds)
 
         # Read-only toolchain leaves (trap 13), collected with the rest so a
         # leaf inside the worktree could not be overlaid by it either, plus the
@@ -1133,30 +1420,6 @@ class BwrapGateExecutor:
         `factory.verify.toolchain`, so the agent boundary shares it.
         """
         return container_path(self._toolchain())
-
-
-def _resolve_target_git_dir(worktree: Path) -> Path | None:
-    """Return the parent repository's `.git` directory if this is a worktree.
-
-    A normal git repository has `.git` as a directory. A linked worktree
-    has `.git` as a file pointing at the real metadata under the parent
-    repo's `.git/worktrees/<name>`. Either way the parent `.git` directory
-    must be mounted writable for commit/diff to work (trap 1).
-    """
-    git_file = worktree / ".git"
-    if not git_file.exists():
-        return None
-    if git_file.is_dir():
-        return git_file.resolve()
-    try:
-        text = git_file.read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    prefix = "gitdir:"
-    if not text.startswith(prefix):
-        return None
-    gitdir = Path(text[len(prefix):].strip()).resolve()
-    return gitdir.parent.parent.resolve()
 
 
 # Candidate parser implementation --------------------------------------------
