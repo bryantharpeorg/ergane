@@ -26,8 +26,8 @@ scrubbed_env`, so a gate-runner import of `factory.workgraph.worktree` closes a
 cycle that bites at import time rather than at test time (084 trap 4). For the
 same reason the environment arrives as an argument instead of being fetched from
 `factory.verify.gates`, which imports this module: the caller already computed
-`scrubbed_env()` for the gate itself, and passing it means the snapshot runs
-git under exactly the environment the gate ran under.
+`scrubbed_env()` for the gate itself, and the snapshot keeps those entries
+alongside the worker's git safety settings.
 
 Nothing here raises past its caller for a git refusal. `run_gates` promises one
 result per declared gate and never raises (`factory/verify/gates.py:1111-1115`),
@@ -42,6 +42,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
+
+from factory.git_safety import safe_git_env
 
 #: How long a snapshot's git invocation may take. Matched to
 #: `factory.workgraph.worktree.GIT_TIMEOUT_S`, which bounds the same plumbing
@@ -149,8 +151,10 @@ def _git(
     `GIT_TERMINAL_PROMPT=0` for the same reason `factory.workgraph.worktree`
     sets it: a repository that wants a password becomes an error rather than a
     subprocess waiting on a terminal nobody is watching.
+    Command-scope settings applied after the supplied environment and index
+    entries disable planted fsmonitor commands and hooks, and automatic maintenance.
     """
-    environment = dict(env) | {"GIT_TERMINAL_PROMPT": "0"} | dict(index or {})
+    environment = dict(env) | {"GIT_TERMINAL_PROMPT": "0"} | dict(index or {}) | safe_git_env()
     try:
         completed = subprocess.run(
             ["git", "-C", str(cwd), *args],

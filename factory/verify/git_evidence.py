@@ -1,8 +1,10 @@
+import os
 import subprocess
 from pathlib import Path
 
 from factory.attestation.journal import record_attempt_evidence
 from factory.attestation.models import AttemptGitEvidence, GitFileChange
+from factory.git_safety import safe_git_env
 from factory.verify.gates import scrubbed_env
 from factory.verify.models import GateResult
 from factory.verify.worktree_snapshot import snapshot_tree
@@ -56,7 +58,15 @@ def _rev_parse(cwd: Path, ref: str) -> str:
 
 
 def _git(cwd: Path, *args: str) -> bytes:
-    return subprocess.run(["git", *args], cwd=cwd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+    """Run git with the parent's environment and git safety settings applied last."""
+    return subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env={**os.environ, **safe_git_env()},
+    ).stdout
 
 
 def _file_manifest(cwd: Path, base: str, attempted: str) -> tuple[GitFileChange, ...]:
