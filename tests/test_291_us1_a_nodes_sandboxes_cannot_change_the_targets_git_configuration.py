@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -639,17 +640,72 @@ def test_invocation_carries_the_declaration(repo, per_node_home, policy):
     assert invocation.target_repo == repo.target
 
 
-@pytest.fixture
-def real_overlay(tmp_path):
+@pytest.mark.parametrize("capability", ["absent", "no-overlay", "overlay"])
+def test_real_sandbox_skip_contract_is_visible_at_collection(tmp_path, capability):
+    binary = tmp_path / "bwrap"
+    if capability != "absent":
+        binary.write_text("#!/bin/sh\nexit " + ("0" if capability == "overlay" else "1") + "\n")
+        binary.chmod(0o700)
+    # Exercise the collector and result auditor used by hosted CI. Only the
+    # capability probe is stood in for; sandbox test bodies are never executed.
+    script = """
+import sys
+from pathlib import Path
+import pytest
+from factory.workgraph import adapter
+from tests import test_us3_boundary as boundary
+from scripts.ci_evidence.test_lanes import _item_record, _result_outcomes
+adapter.BWRAP_BACKEND_BINARY = boundary.BWRAP_BACKEND_BINARY = Path(sys.argv[1])
+expected = {'absent': ['bwrap unavailable'],
+            'no-overlay': ['bwrap temporary overlay unavailable'], 'overlay': []}[sys.argv[2]]
+
+class Collection:
+    def pytest_collection_finish(self, session):
+        records = [_item_record(item) for item in session.items]
+        real = [node for node in records if node['nodeid'].rsplit('::', 1)[-1] in {
+            'test_real_agent_git_work_lands_and_plants_vanish',
+            'test_real_gate_plants_vanish',
+            'test_real_refs_survive_maintenance_and_explicit_packing'}]
+        assert len(real) == 3
+        for node in records:
+            assert node['static_skip_reasons'] == (expected if node in real else []), node
+        if expected:
+            phases = [dict(nodeid=node['nodeid'], phase=phase, outcome=outcome,
+                           skip_reason='Skipped: ' + expected[0])
+                      for node in real
+                      for phase, outcome in [('setup', 'skipped'), ('teardown', 'passed')]]
+            reasons = []
+            outcomes = _result_outcomes(real, phases, reasons)
+            assert not reasons, reasons
+            assert set(outcomes.values()) == {'skipped'}
+
+raise SystemExit(pytest.main(['--collect-only', '-q', '-p', 'no:cacheprovider',
+                             sys.argv[3]], plugins=[Collection()]))
+"""
+    result = subprocess.run([sys.executable, "-c", script, str(binary), capability, __file__],
+                            env={**os.environ, "TMPDIR": str(tmp_path)},
+                            text=True, capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _overlay_skip_reason():
+    """Probe once at collection so hosted evidence records capability skips."""
     if not _bwrap_available():
-        pytest.skip("bwrap unavailable")
-    folder = tmp_path / "overlay-probe"
-    folder.mkdir()
-    result = subprocess.run([str(adapter.BWRAP_BACKEND_BINARY), "--ro-bind", "/", "/",
-                             "--overlay-src", str(folder), "--tmp-overlay", str(folder),
-                             "true"], capture_output=True)
-    if result.returncode:
-        pytest.skip("bwrap temporary overlay unavailable")
+        return "bwrap unavailable"
+    with tempfile.TemporaryDirectory(prefix="291-overlay-probe-") as folder:
+        try:
+            result = subprocess.run(
+                [str(adapter.BWRAP_BACKEND_BINARY), "--ro-bind", "/", "/",
+                 "--overlay-src", folder, "--tmp-overlay", folder, "true"],
+                capture_output=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return "bwrap temporary overlay unavailable"
+    return "bwrap temporary overlay unavailable" if result.returncode else None
+
+
+_overlay_reason = _overlay_skip_reason()
+_requires_overlay = pytest.mark.skipif(
+    _overlay_reason is not None, reason=_overlay_reason or "bwrap temporary overlay unavailable")
 
 
 def report(label, command):
@@ -684,9 +740,10 @@ def assert_plants_confined(r, log, before):
     assert not (r.own / "COMMIT_EDITMSG").is_symlink()
 
 
+@_requires_overlay
 @pytest.mark.asyncio
 async def test_real_agent_git_work_lands_and_plants_vanish(
-        repo, real_overlay, factory_root, per_node_home):
+        repo, factory_root, per_node_home):
     # A branch whose edit conflicts with the node's later edit.
     git(repo.target, "checkout", "-qb", "conflicting")
     (repo.target / "conflict").write_text("other\n")
@@ -720,16 +777,18 @@ async def test_real_agent_git_work_lands_and_plants_vanish(
     assert_plants_confined(repo, log, before)
 
 
-def test_real_gate_plants_vanish(repo, real_overlay):
+@_requires_overlay
+def test_real_gate_plants_vanish(repo):
     before = link_snapshot(repo)
     result = gates.BwrapGateExecutor().run(gate_invocation(repo, plants_script(repo)))
     assert not result.never_started and result.exit_code == 0
     assert_plants_confined(repo, result.output, before)
 
 
+@_requires_overlay
 @pytest.mark.asyncio
 async def test_real_refs_survive_maintenance_and_explicit_packing(
-        repo, real_overlay, tmp_path, factory_root, per_node_home):
+        repo, tmp_path, factory_root, per_node_home):
     for key, value in (("extensions.worktreeConfig", "true"),
                        ("maintenance.strategy", "geometric"), ("maintenance.auto", "true")):
         git(repo.target, "config", key, value)

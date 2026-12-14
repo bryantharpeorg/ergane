@@ -80,32 +80,31 @@ tests/test_us4_boundary.py::test_hanging_agent_is_killed_at_deadline_with_no_sur
 72 failed, 330 passed, 1 skipped in 51.62s
 ```
 
-Retry regressions before the fix, same temp recipe, `--tb=line`,
-`-k 'walk_is_iterative or link_replaced_by_a_regular_file'`:
+Landing repair: declare capability skips at collection. Before repair,
+`-k skip_contract --tb=line`:
 
 ```text
-test_link_replaced_by_a_regular_file_is_left_alone
-test_walk_is_iterative_and_uses_bounded_descriptors[deep]
-================== 2 failed, 1 passed, 69 deselected in 0.53s ==================
+test_real_sandbox_skip_contract_is_visible_at_collection[absent]
+test_real_sandbox_skip_contract_is_visible_at_collection[no-overlay]
+================== 2 failed, 1 passed, 72 deselected in 1.38s ==================
 ```
 
-After removing the depth cutoff and rechecking listed links:
+After repair, same focused command:
 
 ```text
-======================= 3 passed, 69 deselected in 0.48s =======================
+======================= 3 passed, 72 deselected in 1.41s =======================
 ```
 
-Final plan development command, `env -u TERM`, worktree-local `UV_CACHE_DIR`;
-all three new real-bwrap tests passed:
+Final plan development command, `env -u TERM`, worktree-local `TMPDIR`,
+`--basetemp` and `UV_CACHE_DIR`; all three real-bwrap tests passed:
 
 ```text
-======================= 403 passed, 1 skipped in 52.30s ========================
+======================= 406 passed, 1 skipped in 53.70s ========================
 ```
 
-`git status --short` before the retry checkpoint:
+`git status --short` before checkpoint:
 
 ```text
- M factory/verify/gates.py
  M specs/291-a-node-cannot-plant-git-config-or-hooks-that-run-outside-its-sandbox/artifacts/us1-evidence.md
  M tests/test_291_us1_a_nodes_sandboxes_cannot_change_the_targets_git_configuration.py
 ```
