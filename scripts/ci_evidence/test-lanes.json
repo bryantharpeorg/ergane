@@ -15,6 +15,7 @@
     {"nodeid_prefix": "tests/test_us3_boundary.py::test_", "reason_contains": "not available on this host", "environment": "The pinned bwrap boundary executable is unavailable."},
     {"nodeid_prefix": "tests/test_us3_boundary.py::test_agent_can_run_the_repos_toolchain_inside_the_boundary", "reason_contains": "uv not on PATH", "environment": "The approved uv executable is unavailable."},
     {"nodeid_prefix": "tests/test_us4_boundary.py::test_", "reason_contains": "not available on this host", "environment": "The pinned bwrap boundary executable is unavailable."},
+    {"nodeid_prefix": "tests/test_291_us1_a_nodes_sandboxes_cannot_change_the_targets_git_configuration.py::test_", "reason_contains": "bwrap", "environment": "bwrap, or its temporary overlay, is unavailable on this host."},
     {"nodeid_prefix": "tests/test_a_gate_that_writes_does_not_pass.py::test_a_dirtying_gate_is_refused_under_every_executor[", "reason_contains": "not available on this host", "environment": "The bwrap executor parameter is unavailable."},
     {"nodeid_prefix": "tests/test_worker_versioning.py::TestEngagedTheWorkerRegistersItsRevision::", "reason_contains": "no dev server available", "environment": "Temporal's local development server cannot start on this host."},
     {"nodeid_prefix": "tests/test_gh_argv_contract.py::test_gh_client_method_argv_is_accepted_by_real_gh[", "reason_contains": "environment's gh is behind the tree", "environment": "The installed gh is present but lacks a required field vocabulary."},
