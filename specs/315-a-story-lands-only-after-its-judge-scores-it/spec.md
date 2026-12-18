@@ -32,8 +32,8 @@ judge UNAVAILABLE → PASS with `judge_unavailable=true`"
 (`specs/002-verification-gating/data-model.md`), restated in
 `factory/verify/models.py`'s and `factory/verify/judge.py`'s docstrings and in
 `docs/architecture.md` §6. It makes D-100's "no judge's outage yields a PASS"
-true of the gateway judge too. The spec's pull request, not a story, records
-the decision as D-124. No constitution principle states the old rule, so none
+true of the gateway judge too. The pull request that flips this spec to ready,
+not a story, records the decision as D-124 (plan, "The spec's pull request"). No constitution principle states the old rule, so none
 is amended.
 
 **Spec 194** (`independent-review-stays-pending-until-it-actually-approves`,
@@ -134,14 +134,18 @@ should not be swept and rebuilt because nobody answered within the hour. So
 the hold's default is RETRY: when the page expires, the attempt is re-scored;
 if the judge is back it lands, and if not, a new page is raised. A page that
 could not be delivered waits the same hour before its re-score, so an outage
-of the notifier costs one scoring call an hour, not a loop. The epic is not
-paused: other stories keep their places and run within the epic's cap. A held
+of the notifier costs one scoring call an hour, not a loop. Each unanswered
+hour adds a few dozen events to the epic's history, so a hold left for weeks
+approaches Temporal's history limit; KILL ends it. The epic is not paused: other stories keep their places and run within the epic's cap. A held
 attempt keeps its execution slot; releasing it is 194's capacity rule. This is
 open question 2 below, for Bryan.
 
 The expiry notice today always says "applying the default: KILL the node",
-which is already wrong for the authentication pages whose default is
-PAUSE_EPIC. It is changed to name the default the record carries.
+and a press on an expired page is answered "the node was killed by
+default"; both are already wrong for the authentication pages whose default
+is PAUSE_EPIC. The notice is changed to name the default the record carries,
+and the stale-press reply to say only that the page had expired and its
+default was applied.
 
 Every UNAVAILABLE verdict is held: an outage, a scorer-readiness refusal and a
 subscription judge's isolation refusal alike. None of them may pass a story,
@@ -155,7 +159,10 @@ operator is paged about it. The hold keeps that rule: the attempt's row is
 written FAIL, with `judge_unavailable` set, before the page is raised. A
 re-score writes the attempt's row again under the same key
 (`epic_id, node_id, attempt, form, dispatch`), so the attempt still ends with
-one row, which never reads PASS while the attempt is held.
+one row, which never reads PASS while the attempt is held. A re-score that is
+still unavailable records the row again before its own page. The row's FAIL
+means "not accepted", not a code rejection: there is no third verdict, and
+the row's `judge_unavailable` flag says why.
 
 ### What a re-score is
 
@@ -212,11 +219,11 @@ merges, with one builder attempt.
 1. **Given** a gateway judge that stays unavailable through the workflow's own retries, and an attempt whose gates and output check passed, **When** the node is verified, **Then** the attempt's verification row is recorded FAIL with `judge_unavailable` true before exactly one escalation is raised for the node, whose history summary names the node id, the attempt number, the judge's model alias and the judge's unavailable reason, offering `RETRY`, `KILL`, `PAUSE_EPIC` and `KILL_EPIC` with default `RETRY`, no `open_landing_pr` call is made, and while it is open the epic status shows the node `awaiting_operator` with an `attempt_note` that says the attempt is held because the judge could not score it and gives the reason.
 2. **Given** that held node, **When** the operator presses `RETRY` and the judge now answers PASS, **Then** the same diff is scored once more on a new judge key whose invocation id ends `:rescore1`, the gates are not run again, the builder is dispatched once in all, the attempt's row is recorded again under the same attempt and dispatch, now PASS with judge outcome PASS and `judge_unavailable` false, and the node reaches `MERGED`. **And** the node's status reads attempt 1 and ladder ordinal 1.
 3. **Given** that held node, **When** the operator presses `RETRY` and the judge is still unavailable, **Then** a second escalation is raised for the same node and attempt, the re-score's key request carries invocation id suffix `:rescore1`, and nothing lands.
-4. **Given** that held node, **When** the operator presses `KILL`, **Then** the node ends `KILLED`, its row reads FAIL with `judge_unavailable` true, no landing pull request is opened, and no further escalation is raised. **And** when the page is not delivered and the judge recovers, the attempt is re-scored only after the escalation timeout, under `:rescore1`, and merges, while an independent node of the same epic also merges.
+4. **Given** that held node, **When** the operator presses `KILL`, **Then** the node ends `KILLED`, its row reads FAIL with `judge_unavailable` true, no landing pull request is opened, and no further escalation is raised. **And** when the page is not delivered and the judge recovers, the attempt is re-scored only after the escalation timeout, under `:rescore1`, and merges, while an independent node of the same epic, run at a cap of two, merges before that re-score.
 5. **Given** a Codex or Claude Code subscription judge with no fallback, whose scoring is an outage, **When** the node is verified, **Then** the node is held and paged as in scenario 1, and the builder is dispatched once, not again by the ladder.
 6. **Given** a judge that answers PASS, or one that answers FAIL, **When** the node is verified, **Then** no hold escalation is raised and the node behaves as today: a PASS lands, and a FAIL goes to the ladder with the same retry and re-ask budget and the same gate-contradiction handling.
 7. **Given** an epic stop while the judge is unavailable, or while a hold page is open, **When** the stop lands, **Then** no hold page is raised, or the open one is cancelled, and the node ends `KILLED` with nothing landed.
-8. **Given** a status document for an epic whose node is held, **When** `render_status` renders it, **Then** the node's note line names the hold and the judge's reason, `nodes_awaiting_operator` lists the node, and no history entry for the held attempt reads PASS. **And** `resolution_notice` for an expired escalation whose record carries default `RETRY` names `RETRY` as the default applied, and one with no default still names `KILL`.
+8. **Given** a status document for an epic whose node is held, **When** `render_status` renders it, **Then** the node's note line names the hold and the judge's reason, `nodes_awaiting_operator` lists the node, and no history entry for the held attempt reads PASS. **And** `resolution_notice` for an expired escalation whose record carries default `RETRY` names `RETRY` as the default applied, one with no default still names `KILL`, and the reply to a press on an expired escalation says its default was applied without claiming a kill.
 9. **Given** an UNAVAILABLE judge verdict behind green gates and a passing output check, **When** `compose_result` is called with `judge_unavailable_blocks=True`, **Then** the verdict is FAIL with `judge_unavailable` true. **And** with the parameter left at its default, the verdict is PASS with `judge_unavailable` true, as before.
 
 ---
@@ -268,12 +275,15 @@ merges, with one builder attempt.
   `_refuse_unoffered`.
 - **FR-010**: A hold MUST NOT be raised when the epic is stopping, and an open
   hold MUST be cancelled by an epic stop, as every page is.
-- **FR-011**: While a node is held, `epic_status` MUST report it
-  `awaiting_operator`, and its `attempt_note` MUST say the attempt is held
-  because the judge could not score it, with the reason. After a re-score the
-  note MUST also say the attempt was re-scored, and with what outcome.
+- **FR-011**: While a hold's page is open, `epic_status` MUST report the node
+  `awaiting_operator`. While a node is held, page open or not, its
+  `attempt_note` MUST say the attempt is held because the judge could not
+  score it, with the latest reason and how many re-scores it has had, written
+  once and updated in place rather than appended to each hour.
 - **FR-012**: `resolution_notice` MUST name, for an expired escalation, the
-  default its record carries, and `KILL` when it carries none.
+  default its record carries, and `KILL` when it carries none. The bridge's
+  reply to a press on an expired escalation MUST say its default was applied,
+  not that the node was killed.
 - **FR-013**: The docstrings and docs that state the old rule MUST state the
   new one: `factory/verify/models.py`'s module docstring and `compose_result`;
   `factory/verify/judge.py`'s module docstring; the `run_judge` activity's
@@ -288,7 +298,8 @@ merges, with one builder attempt.
    capacity rule (recommended). The alternatives: supersede all of 194 and
    defer it, or keep this spec to US1 and let the hold wait for 194.
 2. **Silence on a hold.** This draft re-scores on expiry and pages again while
-   the judge stays down (recommended). The alternatives: PAUSE_EPIC after the
+   the judge stays down, at a few dozen history events an hour
+   (recommended). The alternatives: PAUSE_EPIC after the
    hour, which sweeps the held story's worktree so it must be rebuilt; or one
    page with an eight-hour wait, then PAUSE_EPIC.
 

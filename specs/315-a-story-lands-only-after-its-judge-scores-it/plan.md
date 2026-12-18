@@ -14,7 +14,7 @@ Every anchor below was read at `8953a413` on `ergane-buildout`, the tip on
   4156 (`gate_names = ...`), calls `compose_result` at line 4160 with
   `require_judge_pass=(self._subscription_judging or request.complete_input is
   not None) and verdict is not None` at line 4168, records through
-  `record_verification` at line 4214, observes `"verification", "ended"` at
+  `record_verification` at line 4219, observes `"verification", "ended"` at
   line 4231 and returns at line 4237.
 - `factory/workgraph/workflow.py:4239` — `_judge` falls back to the gateway
   only on a first-call subscription outage, and calls `_scoring_job` twice
@@ -76,6 +76,14 @@ Every anchor below was read at `8953a413` on `ergane-buildout`, the tip on
   default: KILL the node." for every expiry (line 529), whatever the record's
   `default_choice`. `_CHOICE_EFFECTS` (`factory/notify/messages.py:135`) gives
   RETRY the effect "one more attempt" on every page.
+- `_ANSWER_EXPIRED` (`factory/notify/service.py:154`) is the bridge's reply to
+  a press on an expired page: "the node was killed by default", whatever the
+  default was.
+- A timed `workflow.wait_condition` raises `asyncio.TimeoutError` when its
+  timeout runs out; every timed wait in `factory/workgraph/workflow.py`
+  catches it (for example at line 1566).
+- `ScriptedWorld.record_verification` (`tests/test_interpreter.py:1650`)
+  appends every call to `records`; no world overrides it.
 - `factory/cli/nouns/build.py:532` — `render_status`,
   `factory/cli/nouns/build.py:870` — `_attempt_note_lines` and
   `factory/cli/nouns/build.py:2445` — `nodes_awaiting_operator`.
@@ -109,11 +117,11 @@ Read on 2026-12-18 between 6:54 and 7:40 AM CST, by observation only.
 
 ## The spec's pull request
 
-The pull request that adds this trio also appends D-124 to
-`docs/decisions.md`, marked `(proposed)`. The flip to ready changes
-`(proposed)` to `(decided)` with Bryan's approval and his answers to the
-spec's two open questions, as for D-100. No story writes `docs/decisions.md`
-(trap 7).
+The decision log is immutable, and no entry has landed in it as proposed, so
+the draft pull request carries D-124 only in this plan. The pull request that
+flips this spec to ready appends it to `docs/decisions.md` as `(decided)`,
+with Bryan's approval and his answers to the two open questions folded in. No
+story writes `docs/decisions.md` (trap 7).
 
 **Number.** The landed log ends at D-101 (`8953a413`). Open drafts outside
 this pull request already claim D-102 (spec 290's worktree) and D-102 to
@@ -123,7 +131,7 @@ number against the landed log at the flip.
 ### Draft decision
 
 ```markdown
-## D-124 · A story lands only after the judge the epic resolved has scored it (proposed)
+## D-124 · A story lands only after the judge the epic resolved has scored it (decided)
 
 **Date**: 2026-12-18
 
@@ -140,7 +148,8 @@ number against the landed log at the flip.
   and that refusal is not retried.
 - An unreachable judge no longer passes a story. When the judge is still
   UNAVAILABLE after the judge's own bounded retries and any declared
-  fallback, the attempt does not land and its row reads FAIL. On the ladder's
+  fallback, the attempt does not land and its row reads FAIL, meaning not
+  accepted rather than rejected, flagged `judge_unavailable`. On the ladder's
   verification the attempt waits in pending review on a work hold: the FAIL
   row is recorded, then one operator escalation names the story, the attempt,
   the judge's model and its reason, and offers RETRY, KILL, PAUSE_EPIC and
@@ -188,7 +197,7 @@ Two stories, in order, both on `factory/workgraph/workflow.py`:
 | Story | Writes |
 | --- | --- |
 | US1 | `factory/workgraph/workflow.py` (`_scoring_job`), `factory/activities/usage_activities.py`, `factory/verify/judge.py`, `factory/verify/judge_transport.py`, `factory/activities/verify_activities.py`, a new test module |
-| US2 | `factory/workgraph/workflow.py`, `factory/workgraph/models.py`, `factory/verify/models.py`, `factory/verify/judge.py` and `factory/activities/verify_activities.py` (docstrings only), `factory/notify/messages.py`, two docs, a new test module, four existing test modules (trap 9) |
+| US2 | `factory/workgraph/workflow.py`, `factory/workgraph/models.py`, `factory/verify/models.py`, `factory/verify/judge.py` and `factory/activities/verify_activities.py` (docstrings only), `factory/notify/messages.py`, `factory/notify/service.py`, two docs, a new test module, four existing test modules (trap 9) |
 
 US2 waits for US1 to merge (`depends_on_merged`), because both edit
 `_scoring_job` and two docstrings US1 touches. Estimated diffs: US1 about
@@ -374,6 +383,7 @@ if (hold and outage_holds and verdict is not None
     verdict = await self._hold_for_the_judge(
         request, node, criteria, diff_text, attempt, judge, prior_feedback,
         gate_results, tested_revision, spec_revision, verdict,
+        record_row=lambda held: settle(held, observe=False),
     )
 return await settle(verdict)
 ```
@@ -392,14 +402,18 @@ A new method beside `_judge_note`:
 ```python
 async def _hold_for_the_judge(self, request, node, criteria, diff_text, attempt,
                               judge, prior_feedback, gate_results,
-                              tested_revision, spec_revision, verdict):
+                              tested_revision, spec_revision, verdict, *,
+                              record_row):
     record = self._nodes[node.id]
     timeout = request.config.escalation_timeout_s
+    before = record.attempt_note  # what the note said before the hold
     rescore = 0
     while verdict.outcome == JudgeOutcome.UNAVAILABLE and not self._kill_requested:
-        self._judge_note(node.id, (
-            f"judge unavailable: attempt {attempt} is held and has not landed; "
-            f"RETRY re-scores it once the judge is back; {verdict.feedback}"))
+        held = (f"judge unavailable: attempt {attempt} is held and has not landed; "
+                f"re-scored {rescore} times; RETRY re-scores it once the judge is "
+                f"back; {verdict.feedback}")
+        record.attempt_note = f"{before}; {held}" if before else held
+        workflow.logger.warning("%s", held)
         outcome = await self._page_the_operator(record, EscalationRequest(
             epic_id=request.graph.epic_id,
             node_id=node.id,
@@ -416,12 +430,19 @@ async def _hold_for_the_judge(self, request, node, criteria, diff_text, attempt,
             return verdict
         if not outcome.delivered:
             # Nobody was paged: wait the page's own hour before re-scoring,
-            # so a notifier outage costs one scoring an hour, not a loop.
-            await workflow.wait_condition(
-                lambda: self._kill_requested, timeout=timedelta(seconds=timeout))
+            # so a notifier outage costs one scoring an hour, not a loop. A
+            # timed wait raises on expiry (trap 16).
+            try:
+                await workflow.wait_condition(
+                    lambda: self._kill_requested, timeout=timedelta(seconds=timeout))
+            except asyncio.TimeoutError:
+                pass
             if self._kill_requested:
                 return verdict
         rescore += 1
+        self._observe("judge", "started", node_id=node.id, attempt=attempt,
+                      phase="judge", persona=JUDGE_PERSONA,
+                      model_alias=judge.model_alias)
         try:
             verdict = await self._judge(
                 request, node, criteria, diff_text, attempt, judge,
@@ -434,10 +455,21 @@ async def _hold_for_the_judge(self, request, node, criteria, diff_text, attempt,
                           model_alias=judge.model_alias,
                           detail=_terminal_reason_class(_failure_detail(error)))
             raise
-        self._judge_note(node.id, (
-            f"judge re-scored attempt {attempt}: {verdict.outcome.value}"))
+        self._observe("judge", "ended", node_id=node.id, attempt=attempt,
+                      phase="judge", state=verdict.outcome.value,
+                      persona=JUDGE_PERSONA, model_alias=judge.model_alias)
+        if verdict.outcome == JudgeOutcome.UNAVAILABLE:
+            await record_row(verdict)  # record before the next page
+    if verdict.outcome != JudgeOutcome.UNAVAILABLE:
+        done = f"judge re-scored attempt {attempt} after {rescore} hold(s): {verdict.outcome.value}"
+        record.attempt_note = f"{before}; {done}" if before else done
     return verdict
 ```
+
+The note is written once per hold and rewritten in place on each page, so an
+hour of silence does not grow it (FR-011). `_judge`'s own fallback notes still
+append through `_judge_note` on a re-score that falls back, as on a first
+scoring.
 
 `_judge_hold_summary` is a module-level function beside `_refusal_reason`
 returning:
@@ -469,12 +501,13 @@ Factor lines 3230–3257's answer handling into one method both sites call:
 
 ```python
 def _apply_ending_answer(self, record: NodeRecord, answer: str) -> tuple[bool, bool]:
-    """Apply an answer that ends the node; return (refused, parked)."""
+    """Apply an operator's answer; return (refused, parked)."""
     if self._refuse_unoffered(record, answer):
         record.terminal_reason = _refusal_reason(record)
         return True, False
     record.escalations.append(answer)
-    record.ending_answer = answer
+    if answer != EscalationChoice.RETRY:
+        record.ending_answer = answer
     if answer == EscalationChoice.PAUSE_EPIC:
         self._paused = True
         return False, True
@@ -483,10 +516,12 @@ def _apply_ending_answer(self, record: NodeRecord, answer: str) -> tuple[bool, b
     return False, False
 ```
 
-The ladder site keeps its own order of reads, including its second
-`next_action` and the external-completion chance, and calls the helper only
-for the refusal and the ending branches it already has; it must behave
-exactly as today. `NodeRecord` gains `judge_hold_answer: str | None = None`,
+The RETRY guard is the ladder site's own (lines 3236–3243): a granted RETRY
+is appended without ending the node. So the ladder site calls the helper for
+every answer, in place of its refusal, append, ending and epic-level lines,
+and keeps its own order of reads around it, including its second
+`next_action` and the external-completion chance; it must behave exactly as
+today. The hold's consumer below never passes RETRY. `NodeRecord` gains `judge_hold_answer: str | None = None`,
 with a comment saying it is the answer that ended a hold, read once by
 `_run_node`. In `_run_node`, after the history append and the ladder ordinal
 (line 3162) and before `_ladder_view`:
@@ -515,7 +550,9 @@ default = record.default_choice.value if record.default_choice is not None else 
 footer = f"\n\nNo answer within the hour ({EXPIRED}) — applying the default: {default}."
 ```
 
-No test pins the old wording.
+In `factory/notify/service.py`, change `_ANSWER_EXPIRED` to
+`"Stale press: this escalation had already expired and its default was applied; nothing was changed."`,
+which is true whatever the default. No test pins either old wording.
 
 ### Docstrings and docs
 
@@ -577,10 +614,13 @@ Import `env`, `ScriptedWorld`, `scored_world`, `scored`, `judge_pass`,
   suffix `:rescore1`, no landing.
 - **US2-S4.** `press="KILL"`, `delivered=True`: node `KILLED`, its last
   record FAIL with `judge_unavailable` true, one escalation, no landing. And
-  the recovering world with `delivered=False`, a graph with an independent
-  second node, `run_epic`: both nodes `MERGED`, one escalation for `us1`, and
-  the re-score's key request made after the escalation timeout had elapsed
-  in workflow time.
+  the recovering world with the outage scoped to `us1`, `delivered=False`, a
+  graph with an independent `us2`, `max_concurrent_nodes=2`, `run_epic`: both
+  nodes `MERGED`; one escalation, for `us1`; `us2`'s landing before `us1`'s
+  re-score key request in the call sequence; and, from
+  `activity.info().scheduled_time` recorded by the replaced
+  `issue_attempt_key`, at least `escalation_timeout_s` between `us1`'s first
+  judge key request and its re-score's.
 - **US2-S5.** On `SubscriptionWorld` with a Codex subscription judge, no
   fallback, `fake_codex(exit_code=1)`, `delivered=True` and `press="KILL"`:
   one escalation, one agent dispatch, node `KILLED`.
@@ -590,7 +630,11 @@ Import `env`, `ScriptedWorld`, `scored_world`, `scored`, `judge_pass`,
   escalation after the configured attempts, with the same `run_judge` call
   count as today and no hold escalation.
 - **US2-S7.** Stop the epic while the hold page is open: the page is
-  cancelled, the node `KILLED`, nothing landed.
+  cancelled, the node `KILLED`, nothing landed. And replace `run_judge`
+  through `activities()` with one that signals `EpicWorkflow.kill_epic` and
+  then raises `JUDGE_UNAVAILABLE`: `escalation_requests` stays empty and the
+  node ends `KILLED`. (`signal_during` fires during the agent run, not during
+  judging.)
 - **US2-S8.** Take the status document from the held epic in US2-S1 (the
   `epic_status` query as the CLI serializes it) and call `render_status`:
   the note line names the hold and the reason; `nodes_awaiting_operator`
@@ -609,7 +653,13 @@ Do not change `ScriptedWorld` itself (trap 8).
 Each keeps its function name (trap 4) and replaces only what D-124 changes.
 Every one gets `delivered=True, press="KILL"` for its outage case; a
 `delivered=False` world with an undelivered hold re-scores every hour of
-skipped time and never ends (trap 9).
+skipped time and never ends (trap 9). A held attempt that ends on KILL is
+recorded twice, FAIL before the page and FAIL after it, and the worlds'
+`record_verification` appends both (trap 17). So wherever a replaced test
+unpacks one record (`result, = world.records` or `record, = world.records`),
+replace that line with `*_, result = world.records` (or `record`), plus
+`assert len(world.records) == 2` and
+`assert world.records[0].verdict == OverallVerdict.FAIL`.
 
 - `tests/test_interpreter.py:4842` —
   `test_an_unavailable_judge_passes_a_green_node_and_records_that_it_did`:
@@ -624,24 +674,31 @@ skipped time and never ends (trap 9).
   press="KILL"` from these four tests, changing nothing else in them except
   as stated:
   - `test_a_failing_or_unavailable_fallback_does_not_pass` (line 172), for
-    its `unavailable` case only; plus one escalation for that case.
+    its `unavailable` case only; plus one escalation and the two-record
+    unpacking for that case (its `retry` case still has one record).
   - `test_without_a_fallback_an_unavailable_judge_still_kills_the_node`
     (line 191): replace `assert not status.nodes["us1"].attempt_note` with an
     assertion that the note starts with `judge unavailable: attempt 1 is
-    held`.
+    held`, and its record unpacking (line 203) as above.
   - `test_an_outage_on_a_re_ask_keeps_the_answer_already_given` (line 261):
-    replace `assert not status.nodes["us1"].attempt_note` the same way.
+    replace `assert not status.nodes["us1"].attempt_note` the same way, and
+    its record unpacking (line 287) as above.
   - `test_an_isolation_refusal_never_falls_back_and_says_so` (line 294), both
     cases: keep `note.startswith("judge fallback refused: attempt 1; ")`;
     the hold note is appended after it and ends with the same feedback, so
-    `note.endswith(refusal)` still holds and stays.
+    `note.endswith(refusal)` still holds and stays. Replace its record
+    unpacking (line 317) as above, and in its log assertion (line 323) replace
+    `record.getMessage().startswith(note)` with
+    `record.getMessage().startswith("judge fallback refused: attempt 1; ")`,
+    because the note now joins two clauses that were logged separately.
 - `tests/test_subscription_judge_workflow.py:68` —
   `test_native_workflow_scores_without_a_gateway_key`: for exit code 1 build
-  the world with `delivered=True, press="KILL"`; every assertion stands.
+  the world with `delivered=True, press="KILL"`, and replace its record
+  unpacking (line 95) as above; every other assertion stands.
 - `tests/test_195_us5_scorer_boundary.py:482` —
   `test_workflow_refusal_returns_unavailable_and_teardown`: build its world
   with `delivered=True, press="KILL"`; every assertion stands, `KILLED` within
-  five seconds included.
+  five seconds included (it unpacks no record).
 
 These are every epic-level test whose judge ends UNAVAILABLE on the ladder.
 The sweep rule, which a builder can repeat: every `run_epic` or `start_epic`
@@ -669,6 +726,12 @@ factory runs the declared gate after you stop (trap 9).
 - The row's `finished_at` is taken when the row is composed, so a held
   attempt's final row spans the hold. Accepted: the duration is real wall
   time, and the hold's start is in the escalation's own record.
+- The builder's key stays open through the hold, as it does through today's
+  ladder escalation. Its time to live is a day; a hold longer than that meets
+  an expired key at teardown, which teardown tolerates, and the attempt's
+  spend may then read as unknown. Accepted.
+- Each `settle` recomputes criteria drift from its own `record_verification`.
+  Accepted: the final row reports the drift as of the final scoring.
 
 ## Release
 
@@ -738,6 +801,15 @@ factory runs the declared gate after you stop (trap 9).
     runs.
 15. **Add no runtime skip.** A test skipped at run time fails CI's lane
     check unless declared; these tests need no skip.
+16. **A timed `wait_condition` raises on expiry.** It raises
+    `asyncio.TimeoutError` rather than returning, and every timed wait in
+    `factory/workgraph/workflow.py` catches it. Uncaught in the hold, it
+    reaches `_reap_finished` and kills the node an hour after an undelivered
+    page.
+17. **Two settles mean two records in a test world.** The real store upserts
+    the row; `ScriptedWorld.record_verification` appends every call. A held
+    attempt therefore leaves two entries in `world.records`. Assert on the
+    last one, and on the count.
 
 ## Refinement Record
 
@@ -809,7 +881,7 @@ stories:
     - path: tests/test_315_us2_an_unjudged_story_is_held.py
       status: new
       disposition: add
-      assertion: An unavailable judge behind green gates records a FAIL row flagged judge_unavailable before raising one escalation naming the node, the attempt, the judge alias and its reason, offering RETRY, KILL, PAUSE_EPIC and KILL_EPIC with default RETRY, opens no landing pull request, and shows the node awaiting the operator with the hold note; RETRY with the judge restored re-scores the same diff once under :rescore1 with no second gate run or builder dispatch, records the attempt's row again as PASS and merges at attempt 1 and ladder ordinal 1; RETRY with the judge still down raises a second escalation; KILL ends the node KILLED; an undelivered page re-scores after the escalation timeout and merges while an independent node merges too; a subscription judge with no fallback is held with one builder dispatch; a judge PASS or FAIL raises no hold and behaves as today; an epic stop cancels the hold; render_status shows the hold note and nodes_awaiting_operator lists the node; an expired escalation's notice names the record's default; compose_result fails an unavailable judge only when judge_unavailable_blocks is true.
+      assertion: An unavailable judge behind green gates records a FAIL row flagged judge_unavailable before raising one escalation naming the node, the attempt, the judge alias and its reason, offering RETRY, KILL, PAUSE_EPIC and KILL_EPIC with default RETRY, opens no landing pull request, and shows the node awaiting the operator with the hold note; RETRY with the judge restored re-scores the same diff once under :rescore1 with no second gate run or builder dispatch, records the attempt's row again as PASS and merges at attempt 1 and ladder ordinal 1; RETRY with the judge still down raises a second escalation; KILL ends the node KILLED; an undelivered page re-scores no sooner than the escalation timeout and merges, while an independent node at a cap of two merges before that re-score; a subscription judge with no fallback is held with one builder dispatch; a judge PASS or FAIL raises no hold and behaves as today; an epic stop during scoring raises no hold and one during the page cancels it; render_status shows the hold note and nodes_awaiting_operator lists the node; an expired escalation's notice names the record's default and the stale-press reply claims no kill; compose_result fails an unavailable judge only when judge_unavailable_blocks is true.
       decision: spec.md FR-005 to FR-013; Bryan 2026-12-18; D-124 in the spec's pull request
     - path: tests/test_interpreter.py
       status: existing
@@ -819,12 +891,12 @@ stories:
     - path: tests/test_288_us3_a_subscription_judge_falls_back_loudly.py
       status: existing
       disposition: replace
-      assertion: world_for gains pass-through delivered and press keywords; the unavailable case of test_a_failing_or_unavailable_fallback_does_not_pass, test_without_a_fallback_an_unavailable_judge_still_kills_the_node, test_an_outage_on_a_re_ask_keeps_the_answer_already_given and both cases of test_an_isolation_refusal_never_falls_back_and_says_so run delivered with a KILL press and keep every assertion, except that the two which asserted an empty attempt note now assert the hold note, and the first gains one escalation for its unavailable case.
+      assertion: world_for gains pass-through delivered and press keywords; the unavailable case of test_a_failing_or_unavailable_fallback_does_not_pass, test_without_a_fallback_an_unavailable_judge_still_kills_the_node, test_an_outage_on_a_re_ask_keeps_the_answer_already_given and both cases of test_an_isolation_refusal_never_falls_back_and_says_so run delivered with a KILL press and keep every assertion, except that each held case reads its last of two records and asserts the count and the first record's FAIL, the two which asserted an empty attempt note now assert the hold note, the isolation test's log assertion matches the refusal clause, and the first gains one escalation for its unavailable case.
       decision: spec.md FR-007 and FR-011; D-124 in the spec's pull request
     - path: tests/test_subscription_judge_workflow.py
       status: existing
       disposition: replace
-      assertion: test_native_workflow_scores_without_a_gateway_key builds its exit-code-1 world delivered with a KILL press and keeps every assertion.
+      assertion: test_native_workflow_scores_without_a_gateway_key builds its exit-code-1 world delivered with a KILL press, reads its last of two records with the count and the first record's FAIL asserted, and keeps every other assertion.
       decision: spec.md FR-007; D-124 in the spec's pull request
     - path: tests/test_195_us5_scorer_boundary.py
       status: existing
@@ -844,7 +916,12 @@ stories:
     - path: tests/test_notify.py
       status: existing
       disposition: preserve
-      assertion: Every escalation and resolution message other than the expiry footer renders as before.
+      assertion: Every escalation and resolution message other than the expiry footer, and every bridge reply other than the stale-press one, renders as before.
+      decision: spec.md FR-012
+    - path: tests/test_pressed_button_reaches_the_store.py
+      status: existing
+      disposition: preserve
+      assertion: A press on an expired escalation is still refused as BridgeOutcome.EXPIRED and changes nothing in the store.
       decision: spec.md FR-012
     preserved_behavior:
     - A judge PASS lands and a judge FAIL or RETRY goes to the ladder with the same budget, re-asks and gate-contradiction handling as today.
@@ -854,7 +931,7 @@ stories:
     - The external completion and landing recovery paths keep their own failure handling and raise no hold.
     checks:
       development:
-      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_315_us2_an_unjudged_story_is_held.py tests/test_315_us1_the_judge_key_follows_the_resolved_judge.py tests/test_interpreter.py tests/test_288_us3_a_subscription_judge_falls_back_loudly.py tests/test_subscription_judge_workflow.py tests/test_195_us5_scorer_boundary.py tests/test_verify_activities.py tests/test_pr_messages.py tests/test_238_complete_review_input.py tests/test_notify.py
+      - mkdir -p .factory-tmp/pytest && TMPDIR="$PWD/.factory-tmp/pytest" uv run pytest -q -p no:cacheprovider --basetemp="$PWD/.factory-tmp/pytest/base" tests/test_315_us2_an_unjudged_story_is_held.py tests/test_315_us1_the_judge_key_follows_the_resolved_judge.py tests/test_interpreter.py tests/test_288_us3_a_subscription_judge_falls_back_loudly.py tests/test_subscription_judge_workflow.py tests/test_195_us5_scorer_boundary.py tests/test_verify_activities.py tests/test_pr_messages.py tests/test_238_complete_review_input.py tests/test_notify.py tests/test_pressed_button_reaches_the_store.py
       handoff: declared_gates
       independent: declared_pipeline
       release:
@@ -866,6 +943,7 @@ stories:
     - factory/verify/judge.py
     - factory/activities/verify_activities.py
     - factory/notify/messages.py
+    - factory/notify/service.py
     - docs/architecture.md
     - docs/subscription-judge.md
     - tests/test_315_us2_an_unjudged_story_is_held.py
