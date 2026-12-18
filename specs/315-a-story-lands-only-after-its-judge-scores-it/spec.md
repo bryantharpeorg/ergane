@@ -10,7 +10,9 @@ depends_on_landed: []
 On Friday 2026-12-18 the judge never ran on any of the eleven stories of
 plate-solver's epic 077, and every story merged as a PASS. Bryan asked for two
 fixes that morning, and decided the second in his words: "if a judge doesn't
-work ... this is a major failure".
+work ... this is a major failure". He answered the draft's two questions the
+same morning: the split with spec 194 below, and a cap on re-scores "so we
+don't just burn through tokens forever".
 
 This spec makes exactly two changes:
 
@@ -25,7 +27,9 @@ This spec makes exactly two changes:
    attempt waits in **pending review** on a **work hold** (CONTEXT.md): one
    operator escalation names the story and the judge's reason. RETRY, pressed
    or applied when nobody answers, re-scores the same diff and spends no
-   attempt. `ergane build status` shows the hold.
+   attempt. Silence re-scores at most three times; after that, it pauses the
+   epic and the story stays held until a resume re-scores it. `ergane build
+   status` shows the hold.
 
 The second change reverses spec 002's rule that "all gates PASS + output ok +
 judge UNAVAILABLE → PASS with `judge_unavailable=true`"
@@ -43,8 +47,8 @@ execution slot held while waiting, and the external-completion and
 landing-recovery callers (its US4). This spec delivers the ladder's own path
 now, in a smaller form, and D-124 records that it supersedes 194's US3 for
 that path. 194's US4, its quiet-retry window and its capacity rule stay with
-194, which is re-refined against this spec before it dispatches. That split
-is open question 1 below, for Bryan.
+194, which is re-refined against this spec before it dispatches. Bryan chose
+that split on 2026-12-18.
 
 Out of scope: the persona registry files (the shared `personas.yaml` and every
 `personas.d/*.yaml`), the judge's retry, re-ask and fallback budgets, every
@@ -126,22 +130,49 @@ The hold is an ordinary escalation, raised through the same
 `_page_the_operator` every escalation uses, so it is delivered, recorded,
 answered, cancelled on a stop and expired by the machinery that exists. It
 offers all four choices. RETRY re-scores the same diff and spends nothing from
-the ladder. KILL, PAUSE_EPIC and KILL_EPIC mean what they mean on any page.
+the ladder. KILL and KILL_EPIC mean what they mean on any page. PAUSE_EPIC
+pauses the epic but, unlike on other pages, does not park the story, as
+below.
 
-Silence applies RETRY, not a choice that ends or parks the story. An outage is
-a condition of the judge, not of the story, and a story whose gates passed
-should not be swept and rebuilt because nobody answered within the hour. So
-the hold's default is RETRY: when the page expires, the attempt is re-scored;
-if the judge is back it lands, and if not, a new page is raised. A page that
-could not be delivered waits the same hour before its re-score, so an outage
-of the notifier costs one scoring call an hour, not a loop. Each unanswered
-hour adds a few dozen events to the epic's history, and each re-score carries
-the attempt's diff, up to 96 KiB, into it. Temporal's 50 MB history limit
-therefore binds first: about two and a half weeks for one held story, sooner
-with several, and reaching it ends the whole epic. KILL ends a hold before
-then. The epic is not paused: other stories keep their places and run within the epic's cap. A held
-attempt keeps its execution slot; releasing it is 194's capacity rule. This is
-open question 2 below, for Bryan.
+Silence applies RETRY at first, not a choice that ends or parks the story.
+An outage is a condition of the judge, not of the story, and a story whose
+gates passed should not be swept and rebuilt because nobody answered within
+the hour. So the first pages default to RETRY: when one expires, the attempt
+is re-scored; if the judge is back it lands, and if not, a new page is
+raised. A page that could not be delivered waits the same hour before its
+re-score, so an outage of the notifier costs one scoring call an hour, not a
+loop.
+
+Silence is capped. A hold re-scores at most three times before its default
+changes: the page raised after the hold's third re-score, pressed or applied,
+defaults to PAUSE_EPIC. PAUSE_EPIC is already the default of the
+authentication and boundary pages (095, 142), for the same reason: a dead
+credential or host is repaired, not killed around.
+
+On a hold, PAUSE_EPIC, pressed or applied, pauses the epic and keeps the
+story held. It does not park the node as it does on other pages, because a
+resume never rebuilds a parked node: the epic would finish without the
+story, and only a relaunch, with a new build, would get it back. The held
+attempt keeps its worktree, its diff and its slot, and `ergane build resume`
+re-scores it, once per resume. The pause stops the epic dispatching new
+stories, which would only be held behind the same judge. It does not stop
+work already started: stories in flight finish their ladders, and another
+held story re-scores up to its own cap. The pause rests on a re-score one
+escalation timeout old, so a judge that came back within that hour still
+leaves the epic paused until someone resumes it; the resume re-scores at
+once, so that costs only the wait. A resume releases new dispatch only once
+the held story's re-score has ended its hold: if the judge is still down,
+the re-score raises a new page, and the epic starts nothing new during that
+page's hour although its status reads RUNNING. A resume sent before the
+hold pauses the epic changes nothing. A pressed RETRY re-scores on any page,
+before the cap or after it. The cap is a workflow constant, not an
+`ergane.yaml` key. It also bounds the history: each scoring carries the
+attempt's diff, its gate results and its criteria into the epic's history,
+about a megabyte for an unanswered hold, against Temporal's 50 MB limit.
+
+The epic is not paused while a hold re-scores: other stories keep their
+places and run within the epic's cap. A held attempt keeps its execution
+slot; releasing it is 194's capacity rule.
 
 The expiry notice today always says "applying the default: KILL the node",
 and a press on an expired page is answered "the node was killed by
@@ -208,8 +239,10 @@ As the Operator, I am paged when the judge cannot score a story, with the
 story and the judge's reason in the page, and the story does not land until a
 judge has scored it. When the judge is back I press RETRY, or let the page
 expire, and the same work is scored and lands like any other judged story,
-without a second build. A judge that answers, PASS or FAIL, works exactly as
-it does today.
+without a second build. If nobody answers through three re-scores, the epic
+pauses rather than re-scoring forever, and the story waits, held, until I
+resume the epic, which re-scores it. A judge that answers, PASS or FAIL,
+works exactly as it does today.
 
 **Independent Test**: In a one-node epic with green gates, make the judge
 unavailable. No landing pull request is opened, the attempt's row reads FAIL,
@@ -225,9 +258,11 @@ merges, with one builder attempt.
 4. **Given** that held node, **When** the operator presses `KILL`, **Then** the node ends `KILLED`, its row reads FAIL with `judge_unavailable` true, no landing pull request is opened, and no further escalation is raised. **And** when the page is not delivered and the judge recovers, the attempt is re-scored only after the escalation timeout, under `:rescore1`, and merges, while an independent node of the same epic, run at a cap of two, merges before that re-score.
 5. **Given** a Codex or Claude Code subscription judge with no fallback, whose scoring is an outage, **When** the node is verified, **Then** the node is held and paged as in scenario 1, and the builder is dispatched once, not again by the ladder.
 6. **Given** a judge that answers PASS, or one that answers FAIL, **When** the node is verified, **Then** no hold escalation is raised and the node behaves as today: a PASS lands, and a FAIL goes to the ladder with the same retry and re-ask budget and the same gate-contradiction handling.
-7. **Given** an epic stop while the judge is unavailable, or while a hold page is open, **When** the stop lands, **Then** no hold page is raised, or the open one is cancelled, and the node ends `KILLED` with nothing landed.
+7. **Given** an epic stop while the judge is unavailable, while a hold page is open, or while the epic is paused with the node held, **When** the stop lands, **Then** no hold page is raised, or the open one is cancelled, and the node ends `KILLED` with nothing landed, its builder key torn down once, and a note that no longer offers a re-score.
 8. **Given** a status document for an epic whose node is held, **When** `render_status` renders it, **Then** the node's note line names the hold and the judge's reason, `nodes_awaiting_operator` lists the node, and no history entry for the held attempt reads PASS. **And** `resolution_notice` for an expired escalation whose record carries default `RETRY` names `RETRY` as the default applied, one with no default still names `KILL`, and the reply to a press on an expired escalation says its default was applied without claiming a kill.
 9. **Given** an UNAVAILABLE judge verdict behind green gates and a passing output check, **When** `compose_result` is called with `judge_unavailable_blocks=True`, **Then** the verdict is FAIL with `judge_unavailable` true. **And** with the parameter left at its default, the verdict is PASS with `judge_unavailable` true, as before.
+10. **Given** a held node whose judge stays unavailable, with every page delivered and none answered, **When** three pages have expired, **Then** the attempt has been re-scored under `:rescore1`, `:rescore2` and `:rescore3`, and the fourth escalation offers the same four choices with default `PAUSE_EPIC` and a history summary saying the hold has reached its cap; and when that page expires, no `:rescore4` key is requested, the epic reads `PAUSED`, the node's note says the epic is paused and a resume re-scores the attempt, and nothing lands. **And** when the epic is then resumed with the judge restored, the attempt is re-scored under `:rescore4` and the node merges at attempt 1, with the builder dispatched once.
+11. **Given** a held node whose judge stays unavailable, **When** the operator presses `RETRY` on a page that defaults to `PAUSE_EPIC`, **Then** the attempt is re-scored at once and the next page also defaults to `PAUSE_EPIC`. **And** when the operator presses `PAUSE_EPIC` on a hold's first page, the epic reads `PAUSED`, no re-score is made, and the epic's resume, with the judge restored, re-scores the attempt under `:rescore1` and the node merges. **And** when an epic paused at the cap is resumed with the judge still down, the attempt is re-scored under `:rescore4`, a fifth page defaulting to `PAUSE_EPIC` is raised, the node is not ended, and its expiry pauses the epic again.
 
 ---
 
@@ -261,8 +296,9 @@ merges, with one builder attempt.
   FAIL row and then hold the attempt: write the attempt note, and raise one
   escalation through `_page_the_operator` with cause `judge_unavailable`, the
   choices `offered_choices` gives for `retry_grants_work=True`, the epic's
-  escalation timeout, default `RETRY`, and a history summary naming the node,
-  the attempt, the judge's model alias and its unavailable reason.
+  escalation timeout, the default FR-014 gives, and a history summary naming
+  the node, the attempt, the judge's model alias, its unavailable reason and
+  what silence will apply.
 - **FR-008**: A `RETRY` on a hold, pressed or applied on expiry, MUST re-score
   the held attempt's diff with the epic's judge, its declared fallback rule
   included, as a new scoring job whose invocation id and scoring job id carry
@@ -271,13 +307,15 @@ merges, with one builder attempt.
   its ladder ordinal. When the page was not delivered, the re-score MUST wait
   the escalation timeout first. A re-score MUST record the attempt's row again,
   and one that ends UNAVAILABLE MUST hold again.
-- **FR-009**: Any other answer to a hold MUST end the node as the same answer
-  ends it on a ladder escalation, through one helper both sites share: `KILL`
-  ends the node, `PAUSE_EPIC` parks it and pauses the epic, `KILL_EPIC` stops
-  the epic, and an answer the hold never offered is refused by name with
-  `_refuse_unoffered`.
-- **FR-010**: A hold MUST NOT be raised when the epic is stopping, and an open
-  hold MUST be cancelled by an epic stop, as every page is.
+- **FR-009**: `KILL` or `KILL_EPIC` on a hold, or an answer the hold never
+  offered, MUST end the node as the same answer does on a ladder escalation,
+  through one helper both sites share: `KILL` ends the node, `KILL_EPIC`
+  stops the epic, and an unoffered answer is refused by name with
+  `_refuse_unoffered`. `PAUSE_EPIC` on a hold follows FR-014.
+- **FR-010**: A hold MUST NOT be raised when the epic is stopping, an open
+  hold MUST be cancelled by an epic stop, as every page is, and a hold
+  waiting on the epic's resume MUST end on an epic stop, closing its node's
+  bracket before the epic finishes.
 - **FR-011**: While a hold's page is open, `epic_status` MUST report the node
   `awaiting_operator`. While a node is held, page open or not, its
   `attempt_note` MUST say the attempt is held because the judge could not
@@ -293,19 +331,27 @@ merges, with one builder attempt.
   docstring; `factory/workgraph/workflow.py`'s module docstring item 7 and the
   `_verify` and `_scoring_job` docstrings; `docs/architecture.md` §6
   item 6 and §6.2; and the outage sentences of `docs/subscription-judge.md`.
+- **FR-014**: A hold's page MUST default to `RETRY` while the hold has
+  re-scored the attempt fewer than `_JUDGE_HOLD_RESCORES` times, a new
+  workflow constant equal to 3, counting pressed and applied re-scores alike,
+  and to `PAUSE_EPIC` from then on. A `PAUSE_EPIC` on a hold, pressed,
+  applied on expiry, or applied at once to an undelivered page, MUST pause the
+  epic and keep the attempt held rather than park the node: the epic reads
+  `PAUSED`, the node's note says the epic is paused and a resume re-scores
+  the attempt, and the epic's resume MUST re-score it at once, as a pressed
+  `RETRY` does. A pressed `RETRY` MUST re-score on every page. A hold that
+  ends without a score MUST leave a note that says so and offers no
+  re-score.
 
 ## Open questions
 
-1. **Spec 194.** This draft supersedes 194's US3 for the ladder's own
-   verification and leaves 194 its US4, its quiet-retry window and its
-   capacity rule (recommended). The alternatives: supersede all of 194 and
-   defer it, or keep this spec to US1 and let the hold wait for 194.
-2. **Silence on a hold.** This draft re-scores on expiry and pages again while
-   the judge stays down (recommended). Each held hour adds up to one diff to
-   the epic's history, so an unanswered hold reaches Temporal's 50 MB limit
-   in about two and a half weeks, sooner with several held stories. The alternatives: PAUSE_EPIC after the
-   hour, which sweeps the held story's worktree so it must be rebuilt; or one
-   page with an eight-hour wait, then PAUSE_EPIC.
+None. Bryan answered both of the draft's questions on 2026-12-18. This spec
+supersedes 194's US3 for the ladder's own verification and leaves 194 the
+rest ("Scope and authority"), and silence on a hold re-scores a capped number
+of times, then pauses the epic with the story still held (FR-014). The cap's
+size, three, its counting of pressed re-scores, and the pause that keeps the
+story are this draft's reading of that answer, for Bryan to confirm at the
+flip.
 
 ## Out of scope
 
@@ -339,7 +385,7 @@ US1:
 US2:
   depends_on: []
   depends_on_merged: [US1]
-  implements: [FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013]
+  implements: [FR-005, FR-006, FR-007, FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-014]
   consumes:
     US1: [factory/workgraph/workflow.py, factory/verify/judge.py, factory/activities/verify_activities.py]
 ```
