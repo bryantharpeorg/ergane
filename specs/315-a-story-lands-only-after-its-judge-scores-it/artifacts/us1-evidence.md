@@ -35,3 +35,30 @@ Green development run (exit 0):
  M factory/workgraph/workflow.py
  M specs/315-a-story-lands-only-after-its-judge-scores-it/artifacts/us1-evidence.md
 ```
+
+Retry after the handoff fixture-safety failure: US1-S4 now explicitly points
+at its own temporary registry inside the test body, where the source guard
+can see it. Its legacy payload still omits both agent and route; the guard
+and runtime implementation are unchanged in this retry.
+
+Focused reproduction before that test edit (`--tb=line`, same temp recipe):
+
+```text
+FAILED tests/test_123_no_fixture_pins_the_builder.py::test_no_fixture_leases_a_virtual_key_against_a_registry_persona
+============================== 1 failed in 1.15s ===============================
+```
+
+Current development run: the command above with the previously failing
+`tests/test_123_no_fixture_pins_the_builder.py::test_no_fixture_leases_a_virtual_key_against_a_registry_persona`
+appended (exit 0):
+
+```text
+======================= 250 passed, 1 warning in 23.98s ========================
+```
+
+`git status --short` before the retry checkpoint:
+
+```text
+ M specs/315-a-story-lands-only-after-its-judge-scores-it/artifacts/us1-evidence.md
+ M tests/test_315_us1_the_judge_key_follows_the_resolved_judge.py
+```

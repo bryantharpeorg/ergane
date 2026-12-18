@@ -230,9 +230,11 @@ async def test_subscription_outage_mints_a_key_only_for_the_gateway_fallback(
 
 
 async def test_legacy_key_request_reads_the_targets_registry_then_the_shared_default(
-    tmp_path, proxies,
+    tmp_path, monkeypatch, proxies,
 ):
     """US1-S4: absent route fields resolve against the declared target."""
+    # This legacy payload omits routing, so explicitly own its registry here.
+    monkeypatch.setenv("ERGANE_PERSONAS_PATH", str(tmp_path / "personas.yaml"))
     keys, _ = proxies
     graph = registries(tmp_path, entry(subscription=True), entry())
     request = IssueKeyInput(
