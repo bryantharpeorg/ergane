@@ -125,10 +125,10 @@ Read on 2026-12-18 between 6:54 and 7:40 AM CST, by observation only.
 ## The spec's pull request
 
 The decision log is immutable, and no entry has landed in it as proposed, so
-the draft pull request carries D-124 only in this plan. The pull request that
-flips this spec to ready appends it to `docs/decisions.md` as `(decided)`,
-with Bryan's approval. His 2026-12-18 answers to the draft's two questions
-are already folded into it. No story writes `docs/decisions.md` (trap 7).
+the draft carried D-124 only in this plan. Bryan approved the flip on
+2026-12-18, with his answers to the draft's two questions folded in, and the
+flip appends it to `docs/decisions.md` as `(decided)`, unchanged from the
+block below. No story writes `docs/decisions.md` (trap 7).
 
 **Number.** The landed log ends at D-101 (`8953a413`). Open drafts outside
 this pull request already claim D-102 (spec 290's worktree) and D-102 to
@@ -203,6 +203,12 @@ anyone. Bryan: "if a judge doesn't work ... this is a major failure". D-100
 already said no judge's outage yields a PASS; the gateway path did not honour
 it. On the draft, Bryan capped the hold's re-scores "so we don't just burn
 through tokens forever". Spec 315 lands the code.
+
+**Number**: The landed log ends at D-101, spec 289's, at `8953a413`. Open
+drafts already claim D-102 (spec 290) and D-102 to D-123 (the brownfield
+specs), so this entry takes D-124 and leaves those numbers to them. The
+number was re-checked against the landed log at `8953a413` when this spec
+was flipped.
 ```
 
 ## Dispatch
