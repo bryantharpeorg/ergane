@@ -11,10 +11,11 @@ class JudgeUnavailableError(RuntimeError):
     """Unavailable scoring; typed subscription outages may use a declared fallback."""
 
     def __init__(self, message: str, *, deliveries: tuple[JudgeDelivery, ...] = (),
-                 outage: bool = False):
+                 outage: bool = False, permanent: bool = False):
         super().__init__(message)
         self.deliveries = deliveries
         self.outage = outage
+        self.permanent = permanent
 
 
 @dataclass(frozen=True)

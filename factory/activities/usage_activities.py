@@ -221,10 +221,10 @@ def _is_subscription_persona(request: IssueKeyInput) -> bool:
     need to reload the persona registry. 154-US1 (FR-006): the route axis
     decides — `effective_route` reads the dispatch's `route` field when it has
     one and answers a pre-field payload from the legacy `agent` sentinel. When
-    neither is present (legacy payloads), fall back to the file registry for
-    backward compatibility.
+    neither is present (legacy payloads), read the file registry as the
+    request's target sees it, at delivery, for backward compatibility.
     """
-    from factory.config import ROUTE_SUBSCRIPTION, load_personas
+    from factory.config import ROUTE_SUBSCRIPTION, load_personas, with_target_personas
 
     if request.route or request.agent:
         from factory.config import effective_route
@@ -232,7 +232,7 @@ def _is_subscription_persona(request: IssueKeyInput) -> bool:
         return effective_route(request.route, request.agent) == ROUTE_SUBSCRIPTION
 
     try:
-        registry = load_personas()
+        registry = with_target_personas(load_personas(), request.target or None)
     except Exception:
         return False
     entry = registry.get(request.persona)

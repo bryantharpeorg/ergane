@@ -911,6 +911,12 @@ async def run_judge(
                 timeout=timeout,
             )
         elif backend == "litellm-chat-completions" and route == "gateway":
+            if not virtual_key.strip():
+                raise JudgeUnavailableError(
+                    "the gateway judge has no key: key issuance returned an empty "
+                    "key for a gateway-routed judge, so no request was sent",
+                    permanent=True,
+                )
             completion = await _complete(
                 prompt, proxy_url=proxy_url, virtual_key=virtual_key,
                 model_alias=model_alias, transport=transport, timeout=timeout,

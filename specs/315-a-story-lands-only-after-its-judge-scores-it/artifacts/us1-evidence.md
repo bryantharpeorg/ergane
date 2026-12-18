@@ -18,3 +18,20 @@ FAILED tests/test_315_us1_the_judge_key_follows_the_resolved_judge.py::test_gate
 
 The factory owns the native output-size/hygiene measurement and declared
 handoff gates; neither its CLI nor the complete declared gates were run here.
+
+Green development run (exit 0):
+
+```text
+======================= 249 passed, 1 warning in 22.87s ========================
+```
+
+`git status --short` before the final checkpoint:
+
+```text
+ M factory/activities/usage_activities.py
+ M factory/activities/verify_activities.py
+ M factory/verify/judge.py
+ M factory/verify/judge_transport.py
+ M factory/workgraph/workflow.py
+ M specs/315-a-story-lands-only-after-its-judge-scores-it/artifacts/us1-evidence.md
+```

@@ -666,7 +666,9 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
     A response the strict parser refuses is not an error: it consumes one judge
     attempt and comes back as RETRY, or as FAIL once `judge_attempt` has reached
     the cap, carrying the parse failure as the next prompt's feedback. Only an
-    unreachable proxy raises, as `JUDGE_UNAVAILABLE`, and it is retryable —
+    unreachable proxy or permanent refusal raises as `JUDGE_UNAVAILABLE`. An
+    outage is retryable; a refusal Ergane knows to be permanent, an empty
+    gateway key, is not. After an outage,
     falling back to a gates-only verdict is `compose_result`'s decision to make
     after the workflow's retry budget is spent, not this activity's.
     """
@@ -750,6 +752,7 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
         raise ApplicationError(
             str(exc), *((SUBSCRIPTION_OUTAGE,) if exc.outage else ()),
             type=JUDGE_UNAVAILABLE,
+            non_retryable=exc.permanent,
         ) from exc
     finally:
         if heartbeat_task is not None:

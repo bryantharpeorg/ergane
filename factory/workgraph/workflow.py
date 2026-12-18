@@ -4345,10 +4345,10 @@ class EpicWorkflow:
                 # else: a key that could call anything is attribution
                 # without constraint (constitution V).
                 models=list(judge.models),
-                # Subscription scoring uses its frozen route and no proxy key.
-                # Preserve the older gateway payload behind the patch marker.
-                agent=judge.agent if self._subscription_judging else "",
-                route=judge.route if self._subscription_judging else "",
+                # The key follows the persona being scored, including a
+                # declared gateway fallback, rather than the shared registry.
+                agent=judge.agent,
+                route=effective_route(judge.route, judge.agent),
                 scoring_backend=(
                     _subscription_scoring_backend(judge.agent) if subscribed else (
                         JUDGE_SCORING_BACKEND
