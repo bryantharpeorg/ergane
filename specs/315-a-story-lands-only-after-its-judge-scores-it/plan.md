@@ -458,6 +458,13 @@ async def _hold_for_the_judge(self, request, node, criteria, diff_text, attempt,
         self._observe("judge", "ended", node_id=node.id, attempt=attempt,
                       phase="judge", state=verdict.outcome.value,
                       persona=JUDGE_PERSONA, model_alias=judge.model_alias)
+        # Keep whatever `_judge` appended during the re-score (a fallback
+        # note, D-100), so the next in-place rewrite does not erase it.
+        current = f"{before}; {held}" if before else held
+        if record.attempt_note and record.attempt_note.startswith(current):
+            extra = record.attempt_note[len(current):].lstrip("; ")
+            if extra:
+                before = f"{before}; {extra}" if before else extra
         if verdict.outcome == JudgeOutcome.UNAVAILABLE:
             await record_row(verdict)  # record before the next page
     if verdict.outcome != JudgeOutcome.UNAVAILABLE:
@@ -466,10 +473,10 @@ async def _hold_for_the_judge(self, request, node, criteria, diff_text, attempt,
     return verdict
 ```
 
-The note is written once per hold and rewritten in place on each page, so an
-hour of silence does not grow it (FR-011). `_judge`'s own fallback notes still
-append through `_judge_note` on a re-score that falls back, as on a first
-scoring.
+The hold's clause is written once per hold and rewritten in place on each
+page, so an hour of silence does not grow it (FR-011). `_judge`'s own fallback
+notes still append through `_judge_note` on a re-score that falls back, and
+are carried into `before`, so the node's status keeps showing them (D-100).
 
 `_judge_hold_summary` is a module-level function beside `_refusal_reason`
 returning:
@@ -641,7 +648,9 @@ Import `env`, `ScriptedWorld`, `scored_world`, `scored`, `judge_pass`,
   returns `("us1",)`; no history entry for attempt 1 reads PASS. Then call
   `resolution_notice` with an `EscalationRecord` carrying `default_choice`
   RETRY and resolution `EXPIRED`, and one with no default: the footers name
-  RETRY and KILL.
+  RETRY and KILL. And `factory.notify.service._ANSWER_EXPIRED` starts with
+  `Stale press`, says the default was applied, and does not contain
+  `killed`.
 - **US2-S9.** `compose_result` directly with green gates, a passing output
   check and `judge_unavailable()`: FAIL with `judge_unavailable` true under
   `judge_unavailable_blocks=True`, PASS with it true by default.
@@ -735,8 +744,9 @@ factory runs the declared gate after you stop (trap 9).
 
 ## Release
 
-1. Land this pull request (D-124 `(proposed)`); at the flip, D-124 becomes
-   `(decided)` with Bryan's answers to the two open questions.
+1. Land this pull request, which carries D-124 only in this plan. The flip's
+   pull request appends D-124 to `docs/decisions.md` as `(decided)`, with
+   Bryan's answers to the two open questions.
 2. After US2 merges, mark the spec landed under `mark_spec_landed`.
 3. **Bryan's go:** deploy the worker at the landed tip with
    `ergane worker deploy <full sha>`, with no attempt in flight on any
@@ -956,5 +966,5 @@ stories:
     shared_writes: []
     open_questions:
     - 'Spec 194: this draft supersedes 194''s US3 for the ladder''s own verification and leaves 194 its US4, quiet-retry window and capacity rule (recommended); or supersede all of 194 and defer it; or keep this spec to US1 and let the hold wait for 194. Bryan''s to answer (ask spec_315_vs_194).'
-    - 'Silence on a hold: this draft re-scores on expiry and pages again while the judge stays down (recommended); or PAUSE_EPIC after the hour, which sweeps the held story''s worktree so it must be rebuilt; or one page with an eight-hour wait, then PAUSE_EPIC. Bryan''s to answer (ask spec_315_silence).'
+    - 'Silence on a hold: this draft re-scores on expiry and pages again while the judge stays down, each held hour adding up to one diff to the epic''s history so an unanswered hold reaches the 50 MB limit in about two and a half weeks (recommended); or PAUSE_EPIC after the hour, which sweeps the held story''s worktree so it must be rebuilt; or one page with an eight-hour wait, then PAUSE_EPIC. Bryan''s to answer (ask spec_315_silence).'
 ```

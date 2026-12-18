@@ -135,8 +135,11 @@ the hold's default is RETRY: when the page expires, the attempt is re-scored;
 if the judge is back it lands, and if not, a new page is raised. A page that
 could not be delivered waits the same hour before its re-score, so an outage
 of the notifier costs one scoring call an hour, not a loop. Each unanswered
-hour adds a few dozen events to the epic's history, so a hold left for weeks
-approaches Temporal's history limit; KILL ends it. The epic is not paused: other stories keep their places and run within the epic's cap. A held
+hour adds a few dozen events to the epic's history, and each re-score carries
+the attempt's diff, up to 96 KiB, into it. Temporal's 50 MB history limit
+therefore binds first: about two and a half weeks for one held story, sooner
+with several, and reaching it ends the whole epic. KILL ends a hold before
+then. The epic is not paused: other stories keep their places and run within the epic's cap. A held
 attempt keeps its execution slot; releasing it is 194's capacity rule. This is
 open question 2 below, for Bryan.
 
@@ -298,8 +301,9 @@ merges, with one builder attempt.
    capacity rule (recommended). The alternatives: supersede all of 194 and
    defer it, or keep this spec to US1 and let the hold wait for 194.
 2. **Silence on a hold.** This draft re-scores on expiry and pages again while
-   the judge stays down, at a few dozen history events an hour
-   (recommended). The alternatives: PAUSE_EPIC after the
+   the judge stays down (recommended). Each held hour adds up to one diff to
+   the epic's history, so an unanswered hold reaches Temporal's 50 MB limit
+   in about two and a half weeks, sooner with several held stories. The alternatives: PAUSE_EPIC after the
    hour, which sweeps the held story's worktree so it must be rebuilt; or one
    page with an eight-hour wait, then PAUSE_EPIC.
 
