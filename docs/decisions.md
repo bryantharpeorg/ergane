@@ -3166,3 +3166,75 @@ either repository can rewrite.
 buildout branch at `324b4bf4` (#1019), so this entry takes D-101, the number
 after it. The number was re-checked against the landed log at `2a573a7d`,
 when 289 was rebased for its flip (289's plan, trap 1).
+
+## D-124 · A story lands only after the judge the epic resolved has scored it (decided)
+
+**Date**: 2026-12-18
+
+**Source**: Bryan, 2026-12-18
+
+**Decision**: Two rules change, and nothing else.
+- A scoring job's key is issued for the judge that scores it: the agent and
+  route of the persona the epic froze at dispatch, or of its declared gateway
+  fallback, sent by the workflow with every judge key request. The key
+  activity never re-derives the judge from the shared registry when a target
+  declares its own (D-079). A request that carries neither field is answered
+  from the registry as that request's target sees it. A gateway judge handed
+  an empty key refuses before any request is sent, naming the missing key,
+  and that refusal is not retried.
+- An unreachable judge no longer passes a story. When the judge is still
+  UNAVAILABLE after the judge's own bounded retries and any declared
+  fallback, the attempt does not land and its row reads FAIL, meaning not
+  accepted rather than rejected, flagged `judge_unavailable`. On the ladder's
+  verification the attempt waits in pending review on a work hold: the FAIL
+  row is recorded, then one operator escalation names the story, the attempt,
+  the judge's model and its reason, and offers RETRY, KILL, PAUSE_EPIC and
+  KILL_EPIC. RETRY re-scores the same diff with the same judge and spends no
+  attempt. Silence applies RETRY too, after the escalation timeout, so a
+  story whose gates passed is not swept for want of one answer, but at most
+  three times per hold: the page raised after the hold's third re-score
+  defaults to PAUSE_EPIC, as the authentication pages do. On a hold,
+  PAUSE_EPIC pauses the epic without parking the story, because a resume
+  never rebuilds a parked node: the attempt stays held, and the epic's
+  resume re-scores it. So an outage that outlasts the cap stops the epic
+  dispatching new work instead of re-scoring forever, and the story's work
+  is kept. A pressed RETRY re-scores on any page. A re-score that is still
+  unavailable holds again. The epic is not paused while a hold re-scores,
+  and the held attempt keeps its execution slot. This supersedes spec 002's
+  data-model rule "all gates PASS + output ok + judge UNAVAILABLE → PASS with
+  `judge_unavailable=true`"; it replaces, for a subscription judge, the
+  ladder retry an outage used to buy with the same hold; and it supersedes
+  spec 194's US3 for the ladder's own verification. 194's US4 (external
+  completion and landing recovery), its quiet-retry window and its capacity
+  rule stay with 194, which is re-refined against this decision before it
+  dispatches.
+
+Unchanged:
+- a judge that answers decides as before: PASS lands, FAIL and RETRY go to the
+  ladder, and gate contradictions are neutralised as 116 decided;
+- the judge's HTTP retries, the activity retries (except the one empty-key
+  refusal above), re-asks, D-100's fallback rule and the escalation timeout;
+- the persona registries, every builder route and target, and the
+  complete-input pipeline, which already required agreement;
+- an operator's external completion and a landing recovery's re-verification
+  compose under the new rule and so cannot pass on an outage, but keep their
+  own failure handling; the recovery path still spends a recovery cycle on an
+  outage.
+
+**Why**: On 2026-12-18 the judge never scored any of the eleven stories of
+plate-solver's epic 077, and all eleven merged as PASS. The shared registry's
+judge had moved to the subscription route on 2026-12-12 while plate-solver's
+own judge stayed on the gateway; the workflow sent the judge's key request
+without its route, the key activity read the shared file and issued no key,
+and the gateway judge failed on an empty credential in two seconds per story.
+The verdict rule then counted the outage as acceptance, so nothing paged
+anyone. Bryan: "if a judge doesn't work ... this is a major failure". D-100
+already said no judge's outage yields a PASS; the gateway path did not honour
+it. On the draft, Bryan capped the hold's re-scores "so we don't just burn
+through tokens forever". Spec 315 lands the code.
+
+**Number**: The landed log ends at D-101, spec 289's, at `8953a413`. Open
+drafts already claim D-102 (spec 290) and D-102 to D-123 (the brownfield
+specs), so this entry takes D-124 and leaves those numbers to them. The
+number was re-checked against the landed log at `8953a413` when this spec
+was flipped.
