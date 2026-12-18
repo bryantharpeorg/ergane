@@ -32,7 +32,8 @@ words "1. Rec", "2. Yes", "3. Yes". Two of those answers shape this spec:
 - **Whose epic it is, and whose bounds to read, come from what the operator
   recorded.** Today an epic counts as Ergane's when its target clone's git
   `origin` matches the operator checkout's: git configuration that every
-  factory node could write until spec 291 landed, and that writers outside a
+  factory node could write until spec 291 landed, that a node can still
+  reach through the cases 291 leaves open, and that writers outside a
   node's sandbox still can. This spec attributes epics and names each
   repository's GitHub repository from values only the operator records, never
   from git configuration (US5). The pre-existing exposure is filed as the open
@@ -85,8 +86,9 @@ follows US5 alone, US3 follows US2, and US4 follows US3.
 5. **A node cannot change whose epic it is** (US5). The wake and `act.py`
    attribute an epic by its dispatched target path, matched against what the
    operator recorded with `rows.py repo`, and read no `origin` to do it. No
-   node and no turn can write either, so attribution no longer trusts git
-   configuration, which anything with write access to a checkout can change.
+   node confined to its sandbox and no turn can write either, so attribution
+   no longer trusts git configuration, which anything with write access to a
+   checkout can change.
    Its recorded `github` is what US3, US4 and US6 consume. The Operator kept
    this story at P1 after spec 291 landed, on 2026-12-18, and told Bryan, who
    can reopen it. While Ergane is installed with no recorded target, every wake records
@@ -444,14 +446,13 @@ identities written with spec 289's `rows.py repo`, and a fixed clock. No `gh`,
   clean filter, which the worker's `git status`, `git diff` and `git add`
   then run outside the sandbox: the open critical finding
   `hardening/a-nested-repository-in-a-node-worktree-can-run-its-own-git-filter-in-the-workers-git`.
-  For a target whose worktree carries `factory/verify/factory_yaml.py`,
-  today Ergane's own, the gates run that worktree's Python on the host: the
-  open critical finding
-  `hardening/candidate-manifest-parser-executes-worktree-python-on-the-host`,
-  so 291's guarantees hold for plate-solver's nodes and not for Ergane's own.
+  The gates run a worktree's `factory/verify/factory_yaml.py` on the host
+  whenever that file exists, and any node can write it in its own worktree,
+  plate-solver's included: the open critical finding
+  `hardening/candidate-manifest-parser-executes-worktree-python-on-the-host`.
   And a link a node plants in its target's shared `refs`, `logs` or
   `objects` can be written through by other git before the sweep removes
-  it, which damages files rather than running code:
+  it, which damages files (291 found no way to run code through it):
   `hardening/a-node-can-plant-links-in-a-target-clones-shared-git-paths-that-others-git-writes-through`.
   Beside those, a worktree whose `.git` is a directory gets its own git
   directory bound whole and read-write, and the host backend, which runs only

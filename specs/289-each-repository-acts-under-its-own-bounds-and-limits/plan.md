@@ -27,9 +27,9 @@ its `SAFE_GIT_ENV` literal and comment, near the top of `operator/act.py`,
 them moved down by ten. It added the same literal to
 `operator/session-hook.py`, which this plan cites only at that literal, and
 it changed `factory/verify/gates.py`, `factory/workgraph/adapter.py`,
-`factory/workgraph/worktree.py` and `factory/verify/diffcheck.py`, among
-other `factory/` files this plan does not cite, whose cited lines moved with
-it. `operator/rows.py`, `operator/turns.py`,
+`factory/workgraph/worktree.py` and `factory/verify/diffcheck.py`, whose
+cited lines moved with it, added `factory/git_safety.py`, which this plan
+cites, and changed other `factory/` files this plan does not cite. `operator/rows.py`, `operator/turns.py`,
 `operator/README.md` and every test module this plan cited at `2a573a7d` did
 not change; 291 added
 `tests/test_291_us3_the_operator_scripts_git_runs_no_planted_fsmonitor_or_hook.py`,
@@ -1130,23 +1130,21 @@ stands; `docs/cli/operator.md` holds none of them.
 target's `remote.origin.url`, an `insteadOf` or a legacy
 `.git/remotes/origin` on a discarded overlay (`factory/verify/gates.py:311` —
 `node_git_binds`), and the wake reads `origin` on the host
-(`operator/wake.py:272` — `CliSources.remote_url`). That closes a node's
-direct path to the origin the wake compares only where 291's guarantees
-hold: for plate-solver's linked nodes under bwrap, not for Ergane's own
-while the candidate manifest parser runs a worktree's Python on the host,
-and not for a node that runs code as the account through a nested
-repository's clean filter (The premises this rests on). US5 is no boundary
+(`operator/wake.py:272` — `CliSources.remote_url`). That closes a linked
+node's direct path to the origin the wake compares, but not for a node
+that runs code as the account through a case 291 leaves open: the
+candidate manifest parser, which runs any node's worktree Python on the
+host, or a nested repository's clean filter (The premises this rests on). US5 is no boundary
 against anything that runs as the account: such a writer can run `rows.py
 repo` outside a turn, since `main` refuses it only inside one
 (`operator/rows.py:905` — `main`), or `sqlite3`, as easily as it can
 repoint `origin`. What US5 changes is
 where attribution comes from: the epic's dispatched target path matched
-against the operator's own record, which no node and no turn can write,
-rather than git configuration, which anything with write access to the
-checkout can change. Under the origin rule, a plate-solver session that
+against the operator's own record, which no node confined to its sandbox
+and no turn can write, rather than git configuration, which anything with
+write access to the checkout can change. Under the origin rule, a plate-solver session that
 repointed its checkout's `origin`, by accident or on purpose, at the
-operator checkout's URL would make plate-solver's epics Ergane's, and at
-`slalom`'s would make them no repository's. US5 also records each
+operator checkout's URL would make plate-solver's epics Ergane's. US5 also records each
 repository's `github`, which US3, US4 and US6 consume. The Operator kept
 US5 at P1, with its scope and its identity gap, on 2026-12-18, after 291
 landed, and told Bryan, who can reopen it.
@@ -1561,16 +1559,15 @@ is resolved. What 291's own spec leaves open, and 289 does not close:
   diff` and `git add` run outside the sandbox, which no command-scope
   setting stops: the open critical finding
   `hardening/a-nested-repository-in-a-node-worktree-can-run-its-own-git-filter-in-the-workers-git`;
-- the candidate manifest parser: for a target whose worktree carries
-  `factory/verify/factory_yaml.py`, today Ergane's own, the gates run that
-  worktree's Python on the host (`factory/verify/gates.py:1709` —
-  `run_gates`), the open critical finding
-  `hardening/candidate-manifest-parser-executes-worktree-python-on-the-host`,
-  so 291's guarantees hold for plate-solver's nodes and not for Ergane's own;
+- the candidate manifest parser: the gates run a worktree's
+  `factory/verify/factory_yaml.py` on the host whenever that file exists
+  (`factory/verify/gates.py:1709` — `run_gates`), and any node can write it
+  in its own worktree, plate-solver's included: the open critical finding
+  `hardening/candidate-manifest-parser-executes-worktree-python-on-the-host`;
 - a link a node plants in its target's shared `refs`, `logs` or `objects`,
   which another node's salvage, the worker's fetch or the operator's own git
   can write through before the sweep removes it, damaging any file the
-  account can write rather than running code: the open critical finding
+  account can write (291 found no way to run code through it): the open critical finding
   `hardening/a-node-can-plant-links-in-a-target-clones-shared-git-paths-that-others-git-writes-through`,
   which 291's plan files.
 Beside those, a worktree whose `.git` is a directory gets its own git
@@ -1587,13 +1584,13 @@ metadata, its target's `objects`, `refs` and `logs`, and its own home, as
 as the account through one of the cases above, cannot change whose epic it
 is, which repository's bounds a turn acts under, what those bounds say, or
 what a session is shown. From US5 on, attribution comes from the dispatched
-target path matched against the operator's own record, which no node and no
-turn can write, rather than from git configuration, which anything with
+target path matched against the operator's own record, which no node
+confined to its sandbox and no turn can write, rather than from git
+configuration, which anything with
 write access to a checkout can change. What 289 does not cover: a node that
 reaches Temporal, as that finding describes; code a node runs as the
 account through one of the cases above, which 291 leaves open for every
-node through a nested repository and for Ergane's own nodes through the
-manifest parser; and any process that already runs as the account, a
+node, through a nested repository or the manifest parser; and any process that already runs as the account, a
 session included, which can change attribution through `rows.py repo` or
 the database (spec: Out of scope, "Confining a session"). No story changes
 the sandbox's network, Temporal's authentication or what git runs from a
@@ -1833,8 +1830,8 @@ it:
    step 4. 291 also pinned the worker's own git calls in whichever folder
    plate-solver's epics build, today `~/code/plate-solver`: they carry
    `safe_git_env()` last, as they do in Ergane's clone, though a nested
-   repository's clean filter still runs there (The premises this rests
-   on). Then plate-solver is installed by the
+   repository's clean filter and the candidate manifest parser still run
+   code there (The premises this rests on). Then plate-solver is installed by the
    Ergane operator through the same executable, and in the same session its
    identity is recorded:
    `<ergane> operator run rows repo --id plate-solver --checkout
