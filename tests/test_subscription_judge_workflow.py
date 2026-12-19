@@ -85,14 +85,17 @@ async def test_native_workflow_scores_without_a_gateway_key(
     monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(journal))
     monkeypatch.setenv("ERGANE_LEDGER_PATH", str(tmp_path / "usage.db"))
     world = SubscriptionWorld({"us1": [scored(judge_pass())]}, client=env.client,
-                              scenarios=True, delivered=False)
+                              scenarios=True, delivered=bool(exit_code),
+                              press="KILL" if exit_code else None)
     world.onboard_profile = replace(world.onboard_profile, visibility=visibility)
     status = await run_epic(env, world, graph=one_node(), halt_after_pass=True,
                            config=VerificationConfig(max_attempts=1, debugger_cycles=0))
     await Replayer(workflows=[EpicWorkflow]).replay_workflow(await world.handle.fetch_history())
     if exit_code:
         assert status.nodes["us1"].state == NodeState.KILLED
-        record, = world.records
+        *_, record = world.records
+        assert len(world.records) == 2
+        assert world.records[0].verdict == OverallVerdict.FAIL
         assert record.verdict == OverallVerdict.FAIL and record.judge_unavailable
         assert len(world.judge_requests) == 1
         assert all(row.status == "unavailable" for row in read_scoring_evaluations(journal))

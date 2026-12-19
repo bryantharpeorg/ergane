@@ -506,7 +506,7 @@ async def test_workflow_refusal_returns_unavailable_and_teardown(
         lambda: ("free", "admitted"),
     )
     world = SubscriptionWorld(
-        {"us1": [scored(judge_pass())]}, client=env.client, scenarios=True, delivered=False
+        {"us1": [scored(judge_pass())]}, client=env.client, scenarios=True, delivered=True, press="KILL"
     )
     world.onboard_profile = replace(world.onboard_profile, visibility="PRIVATE")
     graph = one_node()

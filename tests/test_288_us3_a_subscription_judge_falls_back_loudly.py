@@ -92,9 +92,9 @@ def unavailable_scorer(tmp_path, monkeypatch, agent):
         monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN")
 
 
-def world_for(env, verdict=None):
+def world_for(env, verdict=None, *, delivered=False, press=None):
     return FallbackWorld({"us1": [scored(verdict or judge_pass(FALLBACK))]},
-                         client=env.client, scenarios=True, delivered=False)
+                         client=env.client, scenarios=True, delivered=delivered, press=press)
 
 
 def judge_keys(world):
@@ -176,10 +176,17 @@ async def test_a_failing_or_unavailable_fallback_does_not_pass(
     registry(tmp_path, monkeypatch)
     verdict = replace(judge_retry() if answer == "retry" else judge_unavailable(),
                       model_alias=FALLBACK)
-    world = world_for(env, verdict)
+    world = world_for(env, verdict, delivered=answer == "unavailable",
+                      press="KILL" if answer == "unavailable" else None)
     status = await run_epic(env, world, graph=one_node(), halt_after_pass=True, config=CONFIG)
     assert status.nodes["us1"].state == NodeState.KILLED
-    result, = world.records
+    *_, result = world.records
+    if answer == "unavailable":
+        assert len(world.escalation_requests) == 1
+        assert len(world.records) == 2
+        assert world.records[0].verdict == OverallVerdict.FAIL
+    else:
+        assert len(world.records) == 1
     assert result.verdict == OverallVerdict.FAIL
     assert result.judge.fallback_reason and result.judge.model_alias == FALLBACK
     assert result.judge_unavailable == (answer == "unavailable")
@@ -193,14 +200,16 @@ async def test_without_a_fallback_an_unavailable_judge_still_kills_the_node(
 ):
     unavailable_scorer(tmp_path, monkeypatch, agent)
     registry(tmp_path, monkeypatch, agent, fallback=None)
-    world = world_for(env)
+    world = world_for(env, delivered=True, press="KILL")
     with caplog.at_level(logging.WARNING, logger="temporalio.workflow"):
         status = await run_epic(env, world, graph=one_node(), halt_after_pass=True, config=CONFIG)
     assert status.nodes["us1"].state == NodeState.KILLED
-    assert not status.nodes["us1"].attempt_note
+    assert status.nodes["us1"].attempt_note.startswith("judge unavailable: attempt 1 is held")
     assert len(world.judge_requests) == 1
     no_gateway(world)
-    result, = world.records
+    *_, result = world.records
+    assert len(world.records) == 2
+    assert world.records[0].verdict == OverallVerdict.FAIL
     assert result.judge_unavailable and result.judge.fallback_reason is None
     assert result.judge.subscription_outage
     assert not any("judge fallback" in record.getMessage() for record in caplog.records)
@@ -278,13 +287,15 @@ async def test_an_outage_on_a_re_ask_keeps_the_answer_already_given(
         "if calls: sys.exit(1)\n"
     ))
     registry(tmp_path, monkeypatch)
-    world = world_for(env)
+    world = world_for(env, delivered=True, press="KILL")
     status = await run_epic(env, world, graph=one_node(), halt_after_pass=True, config=CONFIG)
     assert counter.read_text() == "2" and len(world.judge_requests) == 2
     no_gateway(world)
     assert status.nodes["us1"].state == NodeState.KILLED
-    assert not status.nodes["us1"].attempt_note
-    result, = world.records
+    assert status.nodes["us1"].attempt_note.startswith("judge unavailable: attempt 1 is held")
+    *_, result = world.records
+    assert len(world.records) == 2
+    assert world.records[0].verdict == OverallVerdict.FAIL
     assert result.judge_unavailable and result.judge.judge_attempt == 2
     assert result.judge.fallback_reason is None
     await replay(world)
@@ -308,19 +319,21 @@ async def test_an_isolation_refusal_never_falls_back_and_says_so(
         ), exit_code=1)
         refusal = "CLI reported a permission denial"
     registry(tmp_path, monkeypatch, agent)
-    world = world_for(env)
+    world = world_for(env, delivered=True, press="KILL")
     with caplog.at_level(logging.WARNING, logger="temporalio.workflow"):
         status = await run_epic(env, world, graph=one_node(), halt_after_pass=True, config=CONFIG)
     no_gateway(world)
     assert len(world.judge_requests) == 1
     assert status.nodes["us1"].state == NodeState.KILLED
-    result, = world.records
+    *_, result = world.records
+    assert len(world.records) == 2
+    assert world.records[0].verdict == OverallVerdict.FAIL
     assert result.judge_unavailable and result.judge.fallback_reason is None
     assert not result.judge.subscription_outage
     assert result.judge.feedback.endswith(refusal)
     note = status.nodes["us1"].attempt_note
     assert note.startswith("judge fallback refused: attempt 1; ") and note.endswith(refusal)
-    assert any(record.levelno == logging.WARNING and record.getMessage().startswith(note)
+    assert any(record.levelno == logging.WARNING and record.getMessage().startswith("judge fallback refused: attempt 1; ")
                for record in caplog.records)
     evaluation, = read_scoring_evaluations(tmp_path / "scoring.db")
     assert evaluation.status == "unavailable" and evaluation.route == "subscription"

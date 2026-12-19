@@ -7,6 +7,7 @@ import re
 
 import pytest
 from temporalio import activity
+from temporalio.client import WorkflowExecutionStatus
 from temporalio.exceptions import ApplicationError
 from temporalio.worker import Replayer
 
@@ -63,7 +64,8 @@ class RecoveringWorld(ScriptedWorld):
         @activity.defn(name="issue_attempt_key")
         async def issue(request: IssueKeyInput):
             self.key_times.append((request, activity.info().scheduled_time))
-            return await original["issue_attempt_key"](request)
+            lease = await original["issue_attempt_key"](request)
+            return replace(lease, scoring_job_id=request.scoring_job_id) if request.persona == "judge" else lease
 
         @activity.defn(name="run_judge")
         async def score(request: RunJudgeInput):
@@ -77,7 +79,7 @@ class RecoveringWorld(ScriptedWorld):
             match = re.search(r":rescore(\d+)", request.invocation_id)
             rescore = int(match[1]) if match else 0
             if node_id == "us1" and (rescore < self.recovers_at or self.stop_during_score):
-                raise ApplicationError(REASON, type=JUDGE_UNAVAILABLE)
+                raise ApplicationError(f"{REASON} (score {rescore})", type=JUDGE_UNAVAILABLE)
             # The script supplies a scored answer after recovery, even with an
             # independent node running concurrently (no shared current-node read).
             verdict = self._script[node_id][attempt - 1].judge[-1]
@@ -122,8 +124,9 @@ async def test_outage_records_before_one_page_and_renders_the_hold(env):
     world = world_for(env)
     async with start_epic(env, world, graph=one_node(), config=CONFIG) as handle:
         try:
-            status = await wait_for_status(handle, lambda s: s.nodes["us1"].awaiting_operator,
-                                           what="the judge hold page", timeout=3)
+            status = await wait_for_status(handle, lambda s: "us1" in s.nodes and s.nodes["us1"].awaiting_operator
+                                           and len(world.escalation_requests) == 1,
+                                           what="the judge hold page", timeout=10)
             page, = world.escalation_requests
             assert set(page.choices) == CHOICES
             assert len(page.choices) == 4 and page.default_choice == EscalationChoice.RETRY
@@ -146,6 +149,8 @@ async def test_outage_records_before_one_page_and_renders_the_hold(env):
             stopped = await bounded(handle.result())
         assert_closed(stopped, world)
     assert world.escalation_ids[0] not in world.expirations
+    page = await env.client.get_workflow_handle(world.escalation_ids[0]).describe()
+    assert page.status == WorkflowExecutionStatus.CANCELED
 
 
 async def test_retry_scores_the_same_diff_with_a_new_job_without_rebuilding(env):
@@ -167,6 +172,8 @@ async def test_retry_scores_the_same_diff_with_a_new_job_without_rebuilding(env)
     assert failed.attempt == passed.attempt == 1 and failed.dispatch == passed.dispatch
     initial, final = world.scoring_inputs[0], world.scoring_inputs[-1]
     assert initial.diff_text == final.diff_text
+    assert initial.scoring_job_id == first.scoring_job_id
+    assert final.scoring_job_id == second.scoring_job_id
     assert initial.tested_revision == final.tested_revision
     assert initial.prior_feedback == final.prior_feedback
     await Replayer(workflows=[EpicWorkflow]).replay_workflow(await world.handle.fetch_history())
@@ -205,14 +212,15 @@ async def test_undelivered_retry_waits_while_an_independent_node_lands(env):
                              "us2": [scored(judge_pass(story_key="US2"))]},
                             client=env.client, scenarios=True, delivered=False)
     graph = make_graph([make_node("us1", "US1"), make_node("us2", "US2")])
-    status = await bounded(run_epic(env, world, graph=graph, config=CONFIG, max_concurrent_nodes=2))
+    config = replace(CONFIG, escalation_timeout_s=120)
+    status = await bounded(run_epic(env, world, graph=graph, config=config, max_concurrent_nodes=2))
     assert all(n.state == NodeState.MERGED for n in status.nodes.values())
     page, = world.escalation_requests
     assert page.node_id == "us1"
     keys = [(key, time) for key, time in world.key_times
             if key.persona == "judge" and key.node_id == "us1"]
     assert len(keys) == 2
-    assert (keys[1][1] - keys[0][1]).total_seconds() >= CONFIG.escalation_timeout_s
+    assert (keys[1][1] - keys[0][1]).total_seconds() >= config.escalation_timeout_s
     sequence = world.node_calls
     independent = sequence.index(("us2", "poll_landing"))
     rescoring = [i for i, call in enumerate(sequence) if call == ("us1", "issue_attempt_key:judge")][1]
@@ -256,19 +264,39 @@ async def test_stop_during_unavailable_scoring_never_raises_a_hold(env):
     assert "did not land" in note and "re-scores" not in note
 
 
+async def paused_status(env, handle, *, pages=None, world=None):
+    async def advance():
+        while True:
+            status = await handle.query(EpicWorkflow.epic_status)
+            if status.epic_state == EpicState.PAUSED and (
+                    pages is None or len(world.escalation_requests) == pages):
+                return status
+            await env.sleep(1)
+    return await bounded(advance())
+
+
+async def finish_with_finite_time(env, result):
+    async def advance():
+        while not result.done():
+            await env.sleep(1)
+        return await result
+    return await bounded(advance())
+
+
 async def test_stop_closes_the_builder_bracket_while_a_hold_is_paused(env):
     world = world_for(env, recovers_at=99, presses=["PAUSE_EPIC"])
-    async with start_epic(env, world, graph=one_node(), config=CONFIG) as handle:
-        result = asyncio.create_task(handle.result())
-        try:
-            await wait_for_status(handle, lambda s: s.epic_state == EpicState.PAUSED,
-                                  what="the hold to pause", timeout=3)
-            await handle.signal(EpicWorkflow.kill_epic)
-            status = await bounded(result)
-            assert_closed(status, world)
-        finally:
-            result.cancel()
-
+    # An untimed pause must stay observable instead of auto-skipping to the
+    # test server's ten-year execution timeout. The result still runs in a task.
+    with env.auto_time_skipping_disabled():
+        async with start_epic(env, world, graph=one_node(), config=CONFIG) as handle:
+            result = asyncio.create_task(handle.result())
+            try:
+                await paused_status(env, handle)
+                await handle.signal(EpicWorkflow.kill_epic)
+                status = await finish_with_finite_time(env, result)
+                assert_closed(status, world)
+            finally:
+                result.cancel()
 
 def test_expiry_notices_name_the_recorded_default_and_the_stale_reply_claims_no_kill():
     record = EscalationRecord(escalation_id="page", workflow_id="workflow", epic_id="epic",
@@ -292,32 +320,38 @@ def test_compose_only_blocks_unavailable_when_the_caller_requests_it():
 
 async def test_silence_rescores_three_times_then_pauses_until_resume(env):
     world = world_for(env, recovers_at=4)
-    async with start_epic(env, world, graph=one_node(), config=CONFIG) as handle:
-        result = asyncio.create_task(handle.result())
-        try:
-            status = await wait_for_status(handle, lambda s: s.epic_state == EpicState.PAUSED,
-                                           what="the fourth page to pause", timeout=3)
-            assert [p.default_choice for p in world.escalation_requests] == [
-                EscalationChoice.RETRY, EscalationChoice.RETRY, EscalationChoice.RETRY,
-                EscalationChoice.PAUSE_EPIC,
-            ]
-            assert "cap of 3 re-scores" in world.escalation_requests[-1].history_summary
-            keys = judge_keys(world)
-            assert len(keys) == 4
-            for n, key in enumerate(keys[1:], 1):
-                assert key.invocation_id.endswith(f":rescore{n}")
-            note = status.nodes["us1"].attempt_note
-            assert "epic is paused" in note and "re-scores this attempt" in note
-            assert note.count("judge unavailable:") == 1
-            no_landing(world)
-            await handle.signal(EpicWorkflow.resume_epic)
-            status = await bounded(result)
-            assert status.nodes["us1"].state == NodeState.MERGED
-            assert status.nodes["us1"].attempt == status.nodes["us1"].ladder_ordinal == 1
-            assert len(world.attempts) == 1
-            assert judge_keys(world)[-1].invocation_id.endswith(":rescore4")
-        finally:
-            result.cancel()
+    # An untimed pause must stay observable instead of auto-skipping to the
+    # test server's ten-year execution timeout. The result still runs in a task.
+    with env.auto_time_skipping_disabled():
+        async with start_epic(env, world, graph=one_node(), config=CONFIG) as handle:
+            result = asyncio.create_task(handle.result())
+            try:
+                status = await paused_status(env, handle)
+                assert [p.default_choice for p in world.escalation_requests] == [
+                    EscalationChoice.RETRY, EscalationChoice.RETRY, EscalationChoice.RETRY,
+                    EscalationChoice.PAUSE_EPIC,
+                ]
+                assert "cap of 3 re-scores" in world.escalation_requests[-1].history_summary
+                keys = judge_keys(world)
+                assert len(keys) == 4
+                for n, key in enumerate(keys[1:], 1):
+                    assert key.invocation_id.endswith(f":rescore{n}")
+                note = status.nodes["us1"].attempt_note
+                assert "epic is paused" in note and "re-scores this attempt" in note
+                assert note.count("judge unavailable:") == 1
+                assert "(score 3)" in note
+                assert len(world.records) == 4
+                assert all(r.verdict == OverallVerdict.FAIL and r.judge_unavailable
+                           for r in world.records)
+                no_landing(world)
+                await handle.signal(EpicWorkflow.resume_epic)
+                status = await finish_with_finite_time(env, result)
+                assert status.nodes["us1"].state == NodeState.MERGED
+                assert status.nodes["us1"].attempt == status.nodes["us1"].ladder_ordinal == 1
+                assert len(world.attempts) == 1
+                assert judge_keys(world)[-1].invocation_id.endswith(":rescore4")
+            finally:
+                result.cancel()
 
 
 async def test_retry_pressed_at_the_cap_still_rescores_and_next_page_keeps_the_cap(env):
@@ -333,44 +367,45 @@ async def test_retry_pressed_at_the_cap_still_rescores_and_next_page_keeps_the_c
 
 async def test_a_pressed_pause_keeps_the_attempt_for_resume(env):
     world = world_for(env, presses=["PAUSE_EPIC"])
-    async with start_epic(env, world, graph=one_node(), config=CONFIG) as handle:
-        result = asyncio.create_task(handle.result())
-        try:
-            await wait_for_status(handle, lambda s: s.epic_state == EpicState.PAUSED,
-                                  what="the pressed pause", timeout=3)
-            assert len(world.escalation_requests) == len(judge_keys(world)) == 1
-            await handle.signal(EpicWorkflow.resume_epic)
-            status = await bounded(result)
-            assert status.nodes["us1"].state == NodeState.MERGED
-            assert judge_keys(world)[-1].invocation_id.endswith(":rescore1")
-            assert len(world.attempts) == 1
-        finally:
-            result.cancel()
+    # An untimed pause must stay observable instead of auto-skipping to the
+    # test server's ten-year execution timeout. The result still runs in a task.
+    with env.auto_time_skipping_disabled():
+        async with start_epic(env, world, graph=one_node(), config=CONFIG) as handle:
+            result = asyncio.create_task(handle.result())
+            try:
+                await paused_status(env, handle)
+                assert len(world.escalation_requests) == len(judge_keys(world)) == 1
+                await handle.signal(EpicWorkflow.resume_epic)
+                status = await finish_with_finite_time(env, result)
+                assert status.nodes["us1"].state == NodeState.MERGED
+                assert judge_keys(world)[-1].invocation_id.endswith(":rescore1")
+                assert len(world.attempts) == 1
+            finally:
+                result.cancel()
 
 
 async def test_resume_during_an_outage_pages_and_pauses_again_without_ending_the_node(env):
     world = world_for(env, recovers_at=5)
-    async with start_epic(env, world, graph=one_node(), config=CONFIG) as handle:
-        result = asyncio.create_task(handle.result())
-        try:
-            await wait_for_status(handle, lambda s: s.epic_state == EpicState.PAUSED,
-                                  what="the initial pause", timeout=3)
-            await handle.signal(EpicWorkflow.resume_epic)
-            status = await wait_for_status(
-                handle, lambda s: len(world.escalation_requests) == 5 and s.epic_state == EpicState.PAUSED,
-                what="the fifth page to pause again", timeout=3,
-            )
-            assert world.escalation_requests[-1].default_choice == EscalationChoice.PAUSE_EPIC
-            assert judge_keys(world)[-1].invocation_id.endswith(":rescore4")
-            assert status.nodes["us1"].state == NodeState.VERIFYING
-            no_landing(world)
-            await handle.signal(EpicWorkflow.resume_epic)
-            status = await bounded(result)
-            assert status.nodes["us1"].state == NodeState.MERGED
-            assert judge_keys(world)[-1].invocation_id.endswith(":rescore5")
-            assert len(world.attempts) == 1
-        finally:
-            result.cancel()
+    # An untimed pause must stay observable instead of auto-skipping to the
+    # test server's ten-year execution timeout. The result still runs in a task.
+    with env.auto_time_skipping_disabled():
+        async with start_epic(env, world, graph=one_node(), config=CONFIG) as handle:
+            result = asyncio.create_task(handle.result())
+            try:
+                await paused_status(env, handle)
+                await handle.signal(EpicWorkflow.resume_epic)
+                status = await paused_status(env, handle, pages=5, world=world)
+                assert world.escalation_requests[-1].default_choice == EscalationChoice.PAUSE_EPIC
+                assert judge_keys(world)[-1].invocation_id.endswith(":rescore4")
+                assert status.nodes["us1"].state == NodeState.VERIFYING
+                no_landing(world)
+                await handle.signal(EpicWorkflow.resume_epic)
+                status = await finish_with_finite_time(env, result)
+                assert status.nodes["us1"].state == NodeState.MERGED
+                assert judge_keys(world)[-1].invocation_id.endswith(":rescore5")
+                assert len(world.attempts) == 1
+            finally:
+                result.cancel()
 
 
 async def test_pre_marker_history_keeps_the_legacy_outage_verdict_and_replays(env, monkeypatch):

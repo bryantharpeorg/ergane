@@ -668,9 +668,9 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
     the cap, carrying the parse failure as the next prompt's feedback. Only an
     unreachable proxy or permanent refusal raises as `JUDGE_UNAVAILABLE`. An
     outage is retryable; a refusal Ergane knows to be permanent, an empty
-    gateway key, is not. After an outage,
-    falling back to a gates-only verdict is `compose_result`'s decision to make
-    after the workflow's retry budget is spent, not this activity's.
+    gateway key, is not. After the workflow's retry budget is spent, it records
+    the attempt FAIL and holds it on the ladder for an operator to re-score;
+    elsewhere it fails, and an outage never becomes a PASS (D-124).
     """
     if request.complete_input is not None:
         from factory.verify.factory_yaml import check_complete_input

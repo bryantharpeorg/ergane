@@ -15,8 +15,9 @@ Three invariants show up here as types rather than as checks:
 
 - There is no third overall verdict. `OverallVerdict` has exactly PASS and FAIL
   because those are the only two values edge unlocking can read (FR-005) — a
-  judge that was unreachable is a PASS carrying `judge_unavailable`, not a
-  separate "unknown" that downstream code could accidentally treat as passing.
+  judge that was unreachable carries `judge_unavailable`. Callers can block
+  acceptance on an outage; the workflow does, recording FAIL rather than a
+  separate "unknown" that downstream code could accidentally treat as passing (D-124).
 - `None` on `VerificationResult.judge` means *the judge never ran* — gates failed
   (cheapest-first) or the node has no scenarios — never "ran and said nothing".
   A judge that ran and failed to be parsed is a `JudgeVerdict` with outcome FAIL.
@@ -1245,6 +1246,7 @@ def compose_result(
     model_alias: str = UNKNOWN_BUILDER,
     route: str = UNKNOWN_BUILDER,
     require_judge_pass: bool = False,
+    judge_unavailable_blocks: bool = False,
 ) -> VerificationResult:
     """Turn one attempt's evidence into the verdict downstream edges read.
 
@@ -1264,11 +1266,11 @@ def compose_result(
     the verdict — and recorded on the row as a `GateContradiction`, so a PASS
     reached over a FAIL verdict says why it was.
 
-    An unreachable judge is the other asymmetry: it does not block a PASS, but
-    the PASS is flagged `judge_unavailable` so nobody reads it later as judged
-    work. Drift is carried through untouched — it flags a result whose spec moved
-    under it (R8) and never moves the verdict, or the flag would silently become
-    a second, quieter gate.
+    An unreachable judge is flagged `judge_unavailable`. It blocks a PASS when
+    `judge_unavailable_blocks` is true, as the workflow requires (D-124); the
+    default keeps historical callers and replay unchanged. Drift is carried
+    through untouched — it flags a result whose spec moved under it (R8) and
+    never moves the verdict, or the flag would silently become a second, quieter gate.
 
     `loop_digest` and `loop_summary` default to the unconfigured loop so a v1
     repo records the explicit default rather than an absent field (US4-S3).
@@ -1317,7 +1319,7 @@ def compose_result(
     judge_accepts = (
         judge is None
         or judge.outcome == JudgeOutcome.PASS
-        or judge_unavailable
+        or (judge_unavailable and not judge_unavailable_blocks)
         or (bool(contradictions) and not standing)
     )
     # Explicit subscription scoring requires actual agreement. Keep the

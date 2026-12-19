@@ -151,7 +151,7 @@ _ANSWER_NOT_OFFERED = "That choice was not offered for this escalation."
 #: The two stale refusals say the word (FR-008). The guard is what stops an old
 #: message re-answering a live node; an operator told only "nothing was changed"
 #: cannot tell that from a bridge that dropped their press.
-_ANSWER_EXPIRED = "Stale press: the hour ran out and the node was killed by default."
+_ANSWER_EXPIRED = "Stale press: this escalation had already expired and its default was applied; nothing was changed."
 _ANSWER_ALREADY = "Stale press: already resolved as {resolution}; nothing was changed."
 _ANSWER_SIGNAL_FAILED = "Could not reach the orchestrator — nothing recorded, press again."
 _ANSWER_RESOLVED = "{choice} recorded."
