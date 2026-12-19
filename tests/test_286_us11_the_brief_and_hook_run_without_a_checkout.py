@@ -1,5 +1,6 @@
 """US11: packaged briefs and session hooks need no Ergane checkout."""
 
+import base64
 import contextlib
 import io
 import json
@@ -17,6 +18,7 @@ ROWS = ROOT / "operator/rows.py"
 BRIEF = ROOT / "operator/session-brief.py"
 HOOK = ROOT / "operator/session-hook.py"
 NOW = datetime(2026, 12, 15, 18, tzinfo=timezone.utc)
+BOUNDS_READ = ["gh", "api", "repos/o/plate-solver/contents/operator/bounds.yaml?ref=main", "--jq", ".content"]
 
 
 def load(path):
@@ -48,10 +50,11 @@ class Fixture:
             conn.execute("INSERT INTO events VALUES ('target-event', 1, 'needs_judgment', "
                          "'node_failed', 'target-node', 'plate-solver', '{}', 'start an ordinary turn')")
         self.ns = load(BRIEF)
+        # The gate's sandbox has no password database, so the brief's own login_home is replaced.
         self.ns.update(clock=lambda: NOW, session_process=lambda: None,
-                       BRIEF_FALLBACK_ROOT=root / "fallback")
+                       BRIEF_FALLBACK_ROOT=root / "fallback", login_home=lambda: root / "login-home")
         (root / "fallback").mkdir(mode=0o700)
-        self.calls = []
+        self.calls, self.fixed = [], []
         self.ns["run"] = self.run
         self.hook_ns = load(HOOK)
         original = self.hook_ns["load_rows"]
@@ -80,9 +83,13 @@ class Fixture:
         with contextlib.closing(sqlite3.connect(self.db)) as conn, conn:
             return conn.execute(sql, params).fetchall()
 
-    def run(self, argv, timeout=20, env_script=False, cwd=None):
+    def run(self, argv, timeout=20, env_script=False, cwd=None, fixed_env=None):
         folder = self.ns["CHECKOUT"] if cwd is None else cwd
         self.calls.append((argv, folder, env_script))
+        if fixed_env is not None:
+            self.fixed.append((argv, fixed_env))
+        if argv == BOUNDS_READ:
+            return base64.b64encode(b"version: 1\nallowed: observe\n").decode()
         if argv[:2] == ["git", "show"] and argv[2].endswith(":operator/bounds.yaml"):
             return "version: 1\nallowed: observe\n"
         if argv[:2] == ["gh", "api"]:
@@ -150,6 +157,9 @@ def section(text, title):
 @pytest.mark.parametrize("mode", ["--sizes", "--text", "hook"])
 def test_a_registered_repository_brief_needs_no_ergane_checkout(fixture, selector, mode):
     f = fixture
+    # 289 US6: with a GitHub repository recorded, the Bounds read goes through GitHub, in / without a checkout.
+    f.write("repo", "--id", "plate-solver", "--checkout", str(f.p), "--landing-branch", "main",
+            "--github", "o/plate-solver")
     f.write("ask", "--repo", "plate-solver", "--id", "target-ask", "--question", "target question")
     f.write("grant", "--repo", "plate-solver", "--id", "target-grant", "--action", "observe",
             "--scope", "target scope", "--source", "Bryan")
@@ -176,12 +186,18 @@ def test_a_registered_repository_brief_needs_no_ergane_checkout(fixture, selecto
     assert "target-session" in section(out, "Unreconciled prompts")
     assert "#12 CLEAN" in section(out, "Open PRs")
     assert "There is no seat" in section(out, "Operators")
-    assert "As landed on origin/main." in section(out, "Bounds (operator/bounds.yaml)")
+    assert section(out, "Bounds (operator/bounds.yaml)").startswith(
+        "As landed on main in o/plate-solver on GitHub. Bryan's file; never edit it.")
     assert "## Peer drops" not in out
     assert "needs_judgment 1" in section(out, "Wake daemon (dry-run)")
     assert "target-node" in section(out, "Wake daemon (dry-run)")
     assert f.calls
-    assert all(cwd == f.p and not env and argv[0] != "uv" for argv, cwd, env in f.calls)
+    gh_env = {"PATH": "/usr/bin:/bin", "HOME": str(f.root / "login-home"),
+              "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
+              "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{os.getuid()}/bus"}
+    assert [(cwd, env) for argv, cwd, env in f.calls if argv == BOUNDS_READ] == [(Path("/"), False)]
+    assert f.fixed == [(BOUNDS_READ, gh_env)]
+    assert all(cwd == f.p and not env and argv[0] != "uv" for argv, cwd, env in f.calls if argv != BOUNDS_READ)
 
 
 @pytest.mark.parametrize("selection", ["home", "fallback", "neither"])

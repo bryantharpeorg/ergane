@@ -21,9 +21,11 @@ python3 operator/session-brief.py --sizes < /dev/null
 
 from __future__ import annotations
 
+import base64
 import json
 import math
 import os
+import pwd
 import re
 import sqlite3
 import stat
@@ -140,8 +142,11 @@ def clock() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def run(argv: list[str], timeout: float = 20, env_script: bool = False, cwd=None) -> str:
-    """Run one read-only command in the named checkout and return stdout."""
+def run(argv: list[str], timeout: float = 20, env_script: bool = False, cwd=None, fixed_env=None) -> str:
+    """Run one read-only command in the named checkout and return stdout.
+
+    With `fixed_env` the command's environment is that mapping and nothing from this process's.
+    """
     if not HAS_CHECKOUT and (cwd is None or env_script):
         raise RuntimeError("no Ergane checkout")
     if env_script:
@@ -154,7 +159,7 @@ def run(argv: list[str], timeout: float = 20, env_script: bool = False, cwd=None
     try:
         result = subprocess.run(
             argv, cwd=CHECKOUT if cwd is None else cwd, capture_output=True, text=True, timeout=min(timeout, remaining),
-            stdin=subprocess.DEVNULL, env={**os.environ, **SAFE_GIT_ENV},
+            stdin=subprocess.DEVNULL, env={**(os.environ if fixed_env is None else fixed_env), **SAFE_GIT_ENV},
         )
     except subprocess.TimeoutExpired:
         if deadline_binds:
@@ -237,7 +242,58 @@ def filled_bounds(text):
     return template.substitute(HOME=home, ERGANE_OPS_DIR=os.environ.get("ERGANE_OPS_DIR") or home + "/ergane-ops")
 
 
+def login_home():
+    """The account's home from the password database, which no environment variable changes."""
+    try:
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        raise RuntimeError("the account has no home in the password database") from None
+
+
+def gh_env():
+    """The environment `act.py` gives every `gh` read, so the same file is read by both."""
+    uid = os.getuid()
+    return {"PATH": "/usr/bin:/bin", "HOME": str(login_home()),
+            "XDG_RUNTIME_DIR": f"/run/user/{uid}", "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{uid}/bus"}
+
+
+def recorded_github():
+    """The GitHub repository the operator recorded for this repository, read-only."""
+    github = None
+    with rows_reader() as conn:
+        if conn is not None and conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='repo_identity'"
+        ).fetchone():
+            row = conn.execute("SELECT github FROM repo_identity WHERE slug = ?", (REPO,)).fetchone()
+            github = row[0] if row else None
+    if not github:
+        raise RuntimeError(f"{REPO} has no recorded GitHub repository; "
+                           "the Operator records it with rows.py repo --github")
+    return github
+
+
+def github_bounds() -> str:
+    """Another repository's landed bounds, read as `act.py` reads them: from GitHub, never from a checkout."""
+    github = recorded_github()
+    # In the Ergane checkout, or in / with none, never in the repository's own, whose git configuration its
+    # sessions can change.
+    where = {} if HAS_CHECKOUT else {"cwd": Path("/")}
+    encoded = run(["gh", "api", f"repos/{github}/contents/{BOUNDS}?ref={REPO_BRANCH}", "--jq", ".content"],
+                  timeout=15, fixed_env=gh_env(), **where)
+    try:
+        # GitHub wraps its content at 60 characters, so only whitespace is dropped; any other character outside
+        # the base64 alphabet is not base64 and must not be silently discarded.
+        text = base64.b64decode("".join(encoded.split()), validate=True).decode("utf-8")
+    except (ValueError, UnicodeError) as error:
+        raise RuntimeError("unreadable landed bounds") from error
+    kept = [line for line in filled_bounds(text).splitlines() if not line.startswith("#")]
+    return (f"As landed on {REPO_BRANCH} in {github} on GitHub. Bryan's file; never edit it. "
+            "Propose changes as asks.\n" + "\n".join(kept).strip())
+
+
 def bounds() -> str:
+    if REPO != "ergane":
+        return github_bounds()
     local = CHECKOUT / BOUNDS if HAS_CHECKOUT else None
     ref = f"origin/{REPO_BRANCH}"
     try:
@@ -349,7 +405,14 @@ def fit_wake(lines, total, path):
         text = body(kept)
         if len(text) <= WAKE_MAX_CHARS:
             return text
-    # All events have gone. Each status cut is computed once, never searched.
+    # All events have gone. The Skipped line goes whole before any other line is cut.
+    skipped = next((i for i, line in enumerate(fixed) if line.startswith("Skipped")), None)
+    if skipped is not None:
+        del fixed[skipped]
+        text = body(0)
+        if len(text) <= WAKE_MAX_CHARS:
+            return text
+    # Each status cut is computed once, never searched.
     last = next((i for i, line in enumerate(fixed) if line.startswith("Last wake ")), None)
     if last is not None:
         prefix, separator, outcome = fixed[last].partition("): ")
@@ -403,6 +466,13 @@ def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
             minutes_held = max(0, int((now - datetime.fromisoformat(hold[1])).total_seconds() // 60))
             parts.append(f"latest hold: {hold[0]} ({minutes_held} min ago)")
         lines.append(("; ".join(parts) + ".")[:300])
+    # Only a wakes table with the column is read: older fixtures and stores have none.
+    if any(row[1] == "skipped_other" for row in conn.execute("PRAGMA table_info(wakes)")):
+        skipped = conn.execute("SELECT COALESCE(SUM(skipped_other), 0) FROM wakes WHERE taken_at >= ?",
+                               (since,)).fetchone()[0]
+        if skipped > 0:
+            lines.append(f"Skipped (all repositories, last 24 h): {skipped} changes of epics at a path "
+                         "no repository records, recorded as no event.")
     lines += [f"- {cls} {kind} {subject[:48]}: would {would}" for cls, kind, subject, would in conn.execute(
         "SELECT class, kind, subject, would FROM events WHERE class IN ('deadline', 'needs_judgment') "
         f"AND {scope} ORDER BY wake_id DESC, rowid DESC LIMIT 5", params)]

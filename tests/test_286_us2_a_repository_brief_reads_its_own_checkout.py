@@ -1,6 +1,7 @@
 """US2: repository selection, declared reads, bounds and isolated brief files."""
 
 import ast
+import base64
 import io
 import json
 import os
@@ -72,6 +73,7 @@ none pending
 Counts: 1 ready, 1 landed; all: eval "$(scripts/ergane-env.sh)" && uv run ergane spec list specs
 Ready (the roadmap dispatches these on its own if it runs): 001
 """
+BOUNDS_READ = ["gh", "api", "repos/o/plate-solver/contents/operator/bounds.yaml?ref=main", "--jq", ".content"]
 BASE_BOUNDS = """As landed on origin/ergane-buildout. Bryan's file; never edit it. Propose changes as asks.
 version: 1
 allowed: observe"""
@@ -94,8 +96,9 @@ class Fixture:
         self.local_bounds.parent.mkdir()
         self.local_bounds.write_text(LANDED_BOUNDS)
         self.ns = load_source(SOURCE)
+        # The gate's sandbox has no password database, so the brief's own login_home is replaced.
         self.ns.update(CHECKOUT=self.e, clock=lambda: NOW, session_process=lambda: None,
-                       BRIEF_FALLBACK_ROOT=root / "fallback")
+                       BRIEF_FALLBACK_ROOT=root / "fallback", login_home=lambda: root / "login-home")
         self.calls = []
         self.landed = LANDED_BOUNDS
         self.bounds_error = None
@@ -115,6 +118,14 @@ class Fixture:
             conn.execute("INSERT OR REPLACE INTO operator_repos VALUES (?, ?, ?, ?, ?, 'fixture', NULL)",
                          (slug, str(checkout or self.p), branch, state, NOW.isoformat()))
 
+    def identify(self, slug="plate-solver", github="o/plate-solver"):
+        """Record a repository's GitHub repository with 289's rows.py, before a test changes HOME."""
+        rows = load_source(ROOT / "operator/rows.py")
+        argv = ["repo", "--id", slug, "--checkout", str(self.p), "--landing-branch", "main",
+                "--github", github, "--by", "fixture"]
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+            assert rows["main"](argv, now=NOW) == 0, err.getvalue()
+
     def run(self, argv, timeout=20, env_script=False, **kwargs):
         folder = Path(kwargs.get("cwd", self.ns["CHECKOUT"]))
         self.calls.append((list(argv), folder, env_script, kwargs))
@@ -131,6 +142,10 @@ class Fixture:
                                 "execution": {"workflowId": "waiting"}, "startTime": "2026-12-15T17:00"},
                                {"type": {"name": "WorkGraph"},
                                 "execution": {"workflowId": "building"}, "startTime": "2026-12-15T16:00"}])
+        if argv[:2] == ["gh", "api"] and argv[2].endswith("/contents/operator/bounds.yaml?ref=main"):
+            if self.bounds_error:
+                raise RuntimeError(self.bounds_error)
+            return base64.b64encode(self.landed.encode()).decode()
         if argv[:2] == ["gh", "api"]:
             return "12345678abcdef\n"
         if argv == ["git", "branch", "--show-current"]:
@@ -274,7 +289,9 @@ def bounds_part(fixture, monkeypatch, repo):
 
 
 def test_repository_reads_and_all_commands_name_their_folder(fixture, monkeypatch):
+    # Since 289 US6 plate-solver's bounds are read through GitHub, from its recorded repository.
     fixture.register()
+    fixture.identify()
     real_glob = Path.glob
     def no_peer_reads(path, *args, **kwargs):
         assert path != fixture.ns["PEER_DROPS"]
@@ -290,15 +307,19 @@ def test_repository_reads_and_all_commands_name_their_folder(fixture, monkeypatc
         (["git", "branch", "--show-current"], fixture.p, False),
         (["git", "rev-parse", "--short=8", "HEAD"], fixture.p, False),
         (["git", "status", "--porcelain"], fixture.p, False),
-        (["git", "show", "origin/main:operator/bounds.yaml"], fixture.p, False),
+        (BOUNDS_READ, fixture.e, False),
         (["gh", "pr", "list", "--state", "open", "--limit", "200", "--json",
           "number,title,isDraft,mergeStateStatus,updatedAt"], fixture.p, False),
         (["uv", "run", "--quiet", "ergane", "findings", "list"], fixture.e, True),
         (["uv", "run", "--quiet", "ergane", "spec", "list", str(fixture.p / "specs")], fixture.e, True),
     ]
     assert [(a, folder, env) for a, folder, env, _ in fixture.calls] == expected
-    assert all((kwargs == {"cwd": fixture.p}) if folder == fixture.p else not kwargs
-               for _, folder, _, kwargs in fixture.calls)
+    gh_env = {"PATH": "/usr/bin:/bin", "HOME": str(fixture.root / "login-home"),
+              "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}",
+              "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{os.getuid()}/bus"}
+    assert all(kwargs == ({"cwd": fixture.p} if folder == fixture.p else
+                          {"fixed_env": gh_env} if argv == BOUNDS_READ else {})
+               for argv, folder, _, kwargs in fixture.calls)
     assert "- Workers (host-wide):" in text and "- ESCALATIONS PENDING (host-wide):" in text
     assert "- Running workflows (host-wide):" in text
     assert "- main tip on GitHub: 12345678\n" in text
@@ -311,7 +332,7 @@ def test_repository_reads_and_all_commands_name_their_folder(fixture, monkeypatc
     assert f"all: cd {fixture.e} && {fixture.ns['ALL_FINDINGS']}" in text
     assert f"all: cd {fixture.e} && " in text
     assert f"uv run ergane spec list {fixture.p / 'specs'}" in text
-    assert "As landed on origin/main. Bryan's file; never edit it. Propose changes as asks." in text
+    assert "As landed on main in o/plate-solver on GitHub. Bryan's file; never edit it. Propose changes as asks." in text
     # A missing landed bounds read never falls back to another repository's working tree.
     local = fixture.p / "operator/bounds.yaml"
     local.parent.mkdir()
@@ -334,7 +355,9 @@ def test_non_main_repository_tip_includes_the_promotion_branch(fixture, monkeypa
 @pytest.mark.parametrize("repo", ["ergane", "plate-solver"])
 @pytest.mark.parametrize("ops", [None, "", "explicit-ops"])
 def test_bounds_fill_both_names_from_the_environment_before_comparison(fixture, monkeypatch, repo, ops):
+    # 289 US6: plate-solver's text is served as base64 through its GitHub read.
     fixture.register()
+    fixture.identify()
     home = str(fixture.root / "placeholder-home")
     monkeypatch.setenv("HOME", home)
     if ops is None:
@@ -367,7 +390,9 @@ def test_bounds_fill_both_names_from_the_environment_before_comparison(fixture, 
 def test_whole_bounds_validation_precedes_comments_home_and_fallback(
     fixture, monkeypatch, repo, home, text, cause,
 ):
+    # 289 US6: plate-solver's text is served as base64 through its GitHub read.
     fixture.register()
+    fixture.identify()
     if home is None:
         monkeypatch.delenv("HOME")
     else:
@@ -601,7 +626,9 @@ def test_repository_selection_reads_old_or_missing_stores_without_creating_them(
 @pytest.mark.parametrize("home", [None, ""])
 @pytest.mark.parametrize("ops", [None, ""])
 def test_missing_home_prevents_the_ops_fallback(fixture, monkeypatch, repo, home, ops):
+    # 289 US6: plate-solver's text is served as base64 through its GitHub read.
     fixture.register()
+    fixture.identify()
     for name, value in (("HOME", home), ("ERGANE_OPS_DIR", ops)):
         if value is None:
             monkeypatch.delenv(name)
