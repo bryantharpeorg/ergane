@@ -139,6 +139,16 @@ CREATE TABLE IF NOT EXISTS repo_scope (
     PRIMARY KEY (kind, row_id)
 );
 """
+#: Created only by a `repo` command that records an identity, in that command's transaction.
+IDENTITY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS repo_identity (
+    slug TEXT PRIMARY KEY,
+    github TEXT,
+    target TEXT,
+    recorded_at TEXT NOT NULL,
+    recorded_by TEXT NOT NULL
+);
+"""
 
 
 class Refused(Exception):
@@ -227,8 +237,17 @@ def repo_checkout(value: str) -> str:
 
 
 def landing_branch(value: str) -> str:
-    if not re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", value):
+    # No git ref has a . or .. segment, and the branch is put into a `gh api` path.
+    if (not re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", value)
+            or any(part in (".", "..") for part in value.split("/"))):
         raise argparse.ArgumentTypeError("invalid landing branch")
+    return value
+
+
+def github_repository(value: str) -> str:
+    if (not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,38}/[a-z0-9._-]{1,100}", value)
+            or value.split("/")[1] in (".", "..")):
+        raise argparse.ArgumentTypeError("--github must be a lower-case owner/name")
     return value
 
 
@@ -331,6 +350,8 @@ def parser() -> argparse.ArgumentParser:
         if verb == "repo":
             command.add_argument("--checkout", type=repo_checkout, required=True)
             command.add_argument("--landing-branch", type=landing_branch, required=True)
+            command.add_argument("--github", type=github_repository)
+            command.add_argument("--target", type=repo_checkout)
         elif verb in ("import-packet", "expire", "close-repo"):
             continue
         elif verb in ("prompt", "seen"):
@@ -407,6 +428,17 @@ def require_state(conn, table: str, key: str, row_id: str, state: str):
     return row
 
 
+def has_table(conn, name):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
+def recorded_paths(conn):
+    """Each active repository's recorded path: its target, or its checkout unless it is `ergane`."""
+    targets = {row["slug"]: row["target"] for row in conn.execute("SELECT slug, target FROM repo_identity")}
+    return {row["slug"]: targets.get(row["slug"]) or (row["checkout"] if row["slug"] != "ergane" else None)
+            for row in conn.execute("SELECT slug, checkout FROM operator_repos WHERE state='active' ORDER BY slug")}
+
+
 def record_repo(conn, args, stamp):
     if args.verb == "close-repo":
         if args.id == "ergane":
@@ -415,8 +447,11 @@ def record_repo(conn, args, stamp):
         conn.execute("UPDATE operator_repos SET state='closed', closed_at=? WHERE slug=?", (stamp, args.id))
         return "closed"
     old = find(conn, "operator_repos", "slug", args.id)
+    identity = find(conn, "repo_identity", "slug", args.id) if has_table(conn, "repo_identity") else None
+    new_values = {key: value for key, value in (("github", args.github), ("target", args.target))
+                  if value is not None and (identity is None or identity[key] != value)}
     if (old is not None and old["state"] == "active" and old["checkout"] == args.checkout
-            and old["landing_branch"] == args.landing_branch):
+            and old["landing_branch"] == args.landing_branch and not new_values):
         return None
     other = conn.execute(
         "SELECT slug FROM operator_repos WHERE checkout=? AND state='active' AND slug<>?",
@@ -430,7 +465,29 @@ def record_repo(conn, args, stamp):
         "landing_branch=excluded.landing_branch, state='active', closed_at=NULL",
         (args.id, args.checkout, args.landing_branch, stamp, args.by),
     )
-    return f"{args.checkout} lands on {args.landing_branch}"
+    if new_values:  # the table exists only once an identity has been recorded
+        conn.execute(IDENTITY_SCHEMA)
+        conn.execute(
+            "INSERT INTO repo_identity (slug, github, target, recorded_at, recorded_by) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (slug) DO UPDATE SET github=COALESCE(excluded.github, repo_identity.github), "
+            "target=COALESCE(excluded.target, repo_identity.target), "
+            "recorded_at=excluded.recorded_at, recorded_by=excluded.recorded_by",
+            (args.id, args.github, args.target, stamp, args.by),
+        )
+    summary = f"{args.checkout} lands on {args.landing_branch}"
+    if has_table(conn, "repo_identity"):
+        # No two active repositories may share a recorded path, so no epic's path names two.
+        paths = recorded_paths(conn)
+        mine = paths.get(args.id)
+        for slug, path in paths.items():
+            if mine is not None and slug != args.id and path == mine:
+                raise Refused(f"{mine} is already {slug}'s recorded path")
+        recorded = find(conn, "repo_identity", "slug", args.id)
+        if recorded is not None:
+            summary += "".join(f"; {label} {recorded[key]}" for key, label in (("github", "GitHub"),
+                                                                          ("target", "epics at"))
+                               if recorded[key])
+    return summary
 
 
 def row_repo(conn, kind, row_id):

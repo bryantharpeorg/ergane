@@ -102,7 +102,9 @@ def rig(tmp_path, monkeypatch):
     db.parent.mkdir()
     wake, rows = load("wake"), load("rows")
     with sqlite3.connect(db) as conn:
-        conn.executescript(wake.SCHEMA + rows.ROWS_SCHEMA)
+        conn.executescript(wake.SCHEMA + rows.ROWS_SCHEMA + rows.IDENTITY_SCHEMA)
+        # ergane's identity as `rows.py repo --github --target` records it: the target_repo its epics are dispatched with.
+        conn.execute("INSERT INTO repo_identity VALUES ('ergane', 'o/ergane', '/declared/target', 'x', 'fixture')")
         conn.execute("INSERT INTO wakes (taken_at, outcome) VALUES (?, 'ok')", (NOW.isoformat(),))
         conn.execute("INSERT INTO events VALUES (?, 1, 'deadline', 'escalation_pending', ?, 'ergane', '{}', '')",
                      ("a" * 64, "waiting-escalation"))
@@ -178,13 +180,16 @@ def test_press_requires_unresolved_row_and_its_workflow_event(rig, capsys, defec
     assert state(rig) == before
 
 
-@pytest.mark.parametrize("defect", [None, "different", "failed-origin", "failed-query", "missing-target", "bad-json"])
+@pytest.mark.parametrize("defect", [None, "trailing", "different", "unrecorded", "failed-query",
+                                    "missing-target", "bad-json"])
 def test_unknown_target_is_resolved_from_the_epics_own_repository(rig, capsys, defect):
+    # Since 289 the epic's own dispatched path is matched against ergane's recorded target; no origin is read.
     sql(rig.db, "UPDATE events SET target = 'unknown'")
-    if defect == "different":
-        rig.runner.responses["origin-target"] = "https://github.com/bryantharpeorg/other.git"
-    elif defect == "failed-origin":
-        rig.runner.responses["origin-target"] = subprocess.CompletedProcess([], 1, "", "origin unavailable")
+    if defect in ("trailing", "different"):
+        path = {"trailing": "/declared/target/", "different": "/declared/other"}[defect]
+        rig.runner.responses["query"] = json.dumps({"queryResult": [{"target_repo": path}]})
+    elif defect == "unrecorded":
+        sql(rig.db, "UPDATE repo_identity SET target = NULL WHERE slug = 'ergane'")
     elif defect == "failed-query":
         rig.runner.responses["query"] = subprocess.TimeoutExpired([], 60)
     elif defect == "missing-target":
@@ -192,15 +197,16 @@ def test_unknown_target_is_resolved_from_the_epics_own_repository(rig, capsys, d
     elif defect == "bad-json":
         rig.runner.responses["query"] = "not JSON"
     before = state(rig)
-    assert invoke(rig, "press", ESC, "RETRY", "--by", "X") == (0 if defect is None else 1)
-    query, options = rig.runner.calls[0]
-    assert query == [str(rig.act.TEMPORAL), "workflow", "query", "-w", "epic-" + EPIC,
-                     "--type", "epic_status", "--namespace", "factory", "-o", "json"]
-    assert options["env_script"] is True
-    if defect is None:
-        assert [argv for argv, _ in rig.runner.calls[1:3]] == [
-            ["git", "-C", "/declared/target", "remote", "get-url", "origin"],
-            ["git", "-C", str(rig.act.CHECKOUT), "remote", "get-url", "origin"]]
+    assert invoke(rig, "press", ESC, "RETRY", "--by", "X") == (0 if defect in (None, "trailing") else 1)
+    assert all(argv[0] != "git" for argv, _ in rig.runner.calls)
+    if defect == "unrecorded":
+        assert rig.runner.calls == []  # the record is read before the query
+    else:
+        query, options = rig.runner.calls[0]
+        assert query == [str(rig.act.TEMPORAL), "workflow", "query", "-w", "epic-" + EPIC,
+                         "--type", "epic_status", "--namespace", "factory", "-o", "json"]
+        assert options["env_script"] is True
+    if defect in (None, "trailing"):
         assert Recorder.kind(rig.runner.calls[-1][0]) == "cli"
     else:
         assert "refused" in capsys.readouterr().err
