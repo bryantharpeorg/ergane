@@ -552,8 +552,10 @@ def command_repo(conn, args):
         return existing_repo(conn, kind, args.id, resolved)
     if args.verb == "queue":
         repo = existing_repo(conn, "grant", args.grant, resolved)
-        if repo != "ergane":
-            raise Refused(f"queued actions run only for ergane; {repo}'s turns observe and ask")
+        # The wake records landing_tip_moved for Ergane's landing tip only, so another repository's row could never
+        # come due on it.
+        if repo != "ergane" and "landing_tip_moved" in json.loads(args.when):
+            raise Refused(f"{repo}'s queued rows wait on an epic or a node; landing_tip_moved is ergane's landing tip")
         return repo
     if args.verb == "grant" and args.ask is not None:
         return existing_repo(conn, "ask", args.ask, resolved)

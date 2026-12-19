@@ -401,6 +401,8 @@ def test_session_verbs_record_explicit_scope_and_reconcile_ignores_it(tmp_path, 
 
 
 def test_queue_uses_its_grant_without_scope_and_only_ergane_may_queue(tmp_path, capsys):
+    # Since 289 US4 a plate-solver grant queues too, as its grant's repository with no scope row of its own; a named
+    # repository other than the grant's is still refused.
     rows = load_rows()
     register(rows, tmp_path)
     invoke(rows, "grant", "--id", "home-grant", *NEW_ARGS["grant"], "--repo", "ergane")
@@ -414,10 +416,10 @@ def test_queue_uses_its_grant_without_scope_and_only_ergane_may_queue(tmp_path, 
     invoke(rows, "queue", "--id", "wrong-ps", "--grant", "ps-grant", *QUEUE_ARGS,
            "--repo", "ergane", status=1)
     assert "grant ps-grant belongs to plate-solver" in capsys.readouterr().err
-    invoke(rows, "queue", "--id", "ps-queue", "--grant", "ps-grant", *QUEUE_ARGS, status=1)
-    assert "queued actions run only for ergane; plate-solver's turns observe and ask" in capsys.readouterr().err
-    invoke(rows, "queue", "--id", "ps-explicit", "--grant", "ps-grant", *QUEUE_ARGS,
-           "--repo", "plate-solver", status=1)
+    invoke(rows, "queue", "--id", "ps-queue", "--grant", "ps-grant", *QUEUE_ARGS)
+    invoke(rows, "queue", "--id", "ps-explicit", "--grant", "ps-grant", *QUEUE_ARGS, "--repo", "plate-solver")
+    assert [row[0] for row in records(rows["DEFAULT_DB"], "queue")] == ["ps-explicit", "ps-queue", "queued"]
+    assert scope(rows, "queue", "ps-queue") == [] and scope(rows, "queue", "ps-explicit") == []
 
 
 @pytest.mark.parametrize("turn_repo", [None, "plate-solver"])

@@ -173,16 +173,19 @@ def in_turn(rig, monkeypatch):
     ["press", acts_base.ESC, "RETRY"], ["answer", acts_base.QUESTION, "text"], ["run-row", "q1"],
 ])
 def test_other_repository_cannot_act_or_read_the_store(act_rig, monkeypatch, capsys, argv):
-    # Since 289 press and answer read the store, then refuse a plate-solver with no recorded GitHub repository
-    # before any read of bounds; run-row still observes and asks until US4.
+    # Since 289 press, answer and run-row refuse a plate-solver with no recorded GitHub repository before any read
+    # of bounds; press and answer read the store first, run-row reads a plate-solver queued row (inserted with SQL,
+    # its grant scoped to plate-solver) and leaves the claim, the row and the ran marker as they were.
     act_repository(act_rig, monkeypatch)
     if argv[0] == "run-row":
-        monkeypatch.setattr(act_rig.act, "stored", lambda *args: pytest.fail("store read before refusal"))
-        act_rig.store.unlink()
-        assert acts_base.invoke(act_rig, *argv, "--by", "X") == 1
-        assert "turns for plate-solver observe and ask" in capsys.readouterr().err
-        assert not act_rig.store.exists() and not act_rig.log.exists()
-        assert act_rig.runner.calls == []
+        monkeypatch.setattr(act_rig.act, "stored", lambda *args: pytest.fail("run-row reads no store"))
+        acts_base.queued(act_rig)
+        acts_base.sql(act_rig.db, "INSERT INTO repo_scope VALUES ('grant', 'g1', 'plate-solver')")
+        before = acts_base.state(act_rig)
+        assert acts_base.invoke(act_rig, *argv, "--by", "daemon turn 9") == 1
+        assert "plate-solver has no recorded GitHub repository" in capsys.readouterr().err
+        assert act_rig.runner.calls == [] and acts_base.state(act_rig) == before
+        assert not (act_rig.root / "turns/ran/q1").exists()
         return
     acts_base.question(act_rig)
     acts_base.sql(act_rig.db, "UPDATE events SET target='plate-solver'")
@@ -518,19 +521,25 @@ def test_both_placeholder_rules_agree_on_values_errors_and_source_order(tmp_path
 
 
 def test_prompt_adds_the_two_exact_sentences_in_one_paragraph():
+    # Since 289 US4 the paragraph is 289's checking sentence, 286's unavailable-bounds sentence and 289's refusal
+    # sentence, joined by single spaces.
     paragraphs = [" ".join(part.split()) for part in (turns_base.REPO / "operator/turn.md").read_text().split("\n\n")]
     first = (
-        "A turn for another repository, a deadline turn included, runs in its checkout, records its rows there, "
-        "and observes and asks: act.py does not press, answer or run a queued row for it, so record an ask with "
-        "the `ask` command for what you would have done and run the `defer` command for your escalation or "
-        "question with the ask id as its reason."
+        "A turn for another repository, a deadline turn included, runs in its checkout and records its rows there; "
+        "act.py checks every press, answer and queued row against the landed bounds of the repository the wake "
+        "started you for, never another repository's."
     )
     second = (
         "When the brief shows the bounds as unavailable, act on nothing, a deadline turn included: do not "
         "press, answer or run a queued row; record an ask with the `ask` command for what you would have done, "
         "run the `defer` command for your event with the ask id as its reason, and stop if act.py refuses it."
     )
+    third = (
+        "If act.py refuses a press, an answer or a queued row because those bounds lack it or cannot be read, do "
+        "not try another choice: record an ask with the `ask` command for what you would have done, run the "
+        "`defer` command for your escalation or question with the ask id as its reason, and stop."
+    )
     index = next(n for n, paragraph in enumerate(paragraphs) if paragraph.startswith("**An ordinary turn**"))
     assert paragraphs[index].endswith("with the ask id as its reason.")
-    assert paragraphs[index + 1] == first + " " + second
+    assert paragraphs[index + 1] == " ".join((first, second, third))
     assert paragraphs[index + 2].startswith("You never record a grant.")
