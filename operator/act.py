@@ -12,6 +12,7 @@ import argparse
 import base64
 import json
 import os
+import pwd
 import re
 import sqlite3
 import subprocess
@@ -46,6 +47,10 @@ MAX_ANSWER = 4000
 KNOWN_REQUIRES = {"no_draining_pinned_epics"}
 QUEUE_BOUND = "run_granted_queued_row"
 REPO = os.environ.get("ERGANE_OPERATOR_REPO") or "ergane"
+#: A turn's cgroup, where its unit shows; a test points this at a file under its own folder.
+CGROUP = Path("/proc/self/cgroup")
+#: The unit `start_turn` names, with systemd's suffix; matched against one path component at a time.
+TURN_UNIT = re.compile(r"ergane-operator-turn-([0-9]+)-[0-9a-f]{8}\.service")
 BOUND_PLACEHOLDERS = ("HOME", "ERGANE_OPS_DIR")
 
 
@@ -77,12 +82,33 @@ def filled_bounds(text):
     return template.substitute(HOME=home, ERGANE_OPS_DIR=os.environ.get("ERGANE_OPS_DIR") or home + "/ergane-ops")
 
 
-def run(argv, *, env_script=False, extra_env=None, timeout=60) -> subprocess.CompletedProcess:
+def login_home():
+    """The account's home from the password database, which no environment variable changes.
+
+    A uid with no entry refuses. It never falls back to HOME, Path.home() or anything else the environment holds.
+    """
+    try:
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError as error:
+        raise Refused("the account has no home in the password database") from error
+
+
+def gh_env():
+    """The whole environment of a `gh` read: nothing in it comes from the caller's."""
+    uid = os.getuid()
+    return {"PATH": "/usr/bin:/bin", "HOME": str(login_home()), "XDG_RUNTIME_DIR": f"/run/user/{uid}",
+            "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{uid}/bus"}
+
+
+def run(argv, *, env_script=False, extra_env=None, timeout=60, fixed_env=None) -> subprocess.CompletedProcess:
     if env_script:
         argv = ["bash", "-c", 'eval "$(scripts/ergane-env.sh)" >/dev/null 2>&1 && exec "$@"', "_", *argv]
+    # With fixed_env nothing comes from the caller's environment or extra_env; SAFE_GIT_ENV is last either way.
+    env = ({**os.environ, **(extra_env or {}), **SAFE_GIT_ENV} if fixed_env is None
+           else {**fixed_env, **SAFE_GIT_ENV})
     return subprocess.run(
         argv, cwd=CHECKOUT, stdin=subprocess.DEVNULL, capture_output=True,
-        text=True, timeout=timeout, env={**os.environ, **(extra_env or {}), **SAFE_GIT_ENV},
+        text=True, timeout=timeout, env=env,
     )
 
 
@@ -160,9 +186,9 @@ def event_target(args, kind, workflow_id):
     return row["target"]
 
 
-def read_command(runner, argv, *, env_script=False):
+def read_command(runner, argv, *, env_script=False, fixed_env=None):
     try:
-        result = runner(argv, env_script=env_script)
+        result = runner(argv, env_script=env_script, **({} if fixed_env is None else {"fixed_env": fixed_env}))
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         raise Refused(f"read failed: {error}") from error
     if result.returncode:
@@ -202,6 +228,79 @@ def recorded_identity(db, slug):
     return {"github": None, "target": None}
 
 
+def has_table(conn, name):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+
+
+def claim_repo(conn, claim_id):
+    """The repository of a claim: an event's target, else its queued row's grant's, else Ergane's.
+
+    `unknown` is Ergane's. operator/turns.py holds the same rule, since no script imports another; a test holds the
+    two to the same answers.
+    """
+    event = (conn.execute("SELECT target FROM events WHERE event_id = ?", (claim_id,)).fetchone()
+             if has_table(conn, "events") else None)
+    repo = "ergane"
+    if event is not None:
+        repo = event[0]
+    elif has_table(conn, "queue") and has_table(conn, "repo_scope"):
+        scope = conn.execute("SELECT s.repo FROM queue q JOIN repo_scope s "
+                             "ON s.kind = 'grant' AND s.row_id = q.grant_id WHERE q.queue_id = ?",
+                             (claim_id,)).fetchone()
+        repo = scope[0] if scope is not None else repo
+    return "ergane" if repo == "unknown" else repo
+
+
+def own_turn():
+    """The turn this process runs in, `(turn id, unit)`, from the unit its cgroup path names; None when none does."""
+    try:
+        text = CGROUP.read_text()
+    except (OSError, UnicodeError) as error:
+        raise Refused(f"cannot read {CGROUP}: {error}") from error
+    for line in text.splitlines():
+        fields = line.split(":", 2)  # hierarchy:controllers:path
+        if len(fields) < 3:
+            continue
+        for part in fields[2].split("/"):
+            match = TURN_UNIT.fullmatch(part)
+            if match:
+                return int(match.group(1)), part.removesuffix(".service")
+    return None
+
+
+def acting_repo(args, turn_dir):
+    """The repository `act.py` acts for, and inside a turn the turn's id.
+
+    Outside a turn it is the environment's, as spec 286 left it, and the cgroup file is never opened. Inside one it
+    is the repository the wake started the turn for, found through the unit the turn runs in; what the turn's own
+    commands can set (the environment, the folder it names) must agree with it, or every verb is refused.
+    """
+    if turn_dir is None:
+        return REPO, None
+    found = own_turn()
+    if found is None:
+        raise Refused(f"no turn unit in {CGROUP}; a turn's act.py runs only in the unit the wake started")
+    turn_id, unit = found
+    for name in ("ERGANE_OPERATOR_CHECKOUT", "ERGANE_VERIFICATION_DB_PATH"):
+        if name in os.environ:
+            raise Refused(f"inside turn {turn_id}, {name} is set; the wake sets neither")
+    if os.environ.get("HOME") != str(login_home()):
+        raise Refused(f"inside turn {turn_id}, HOME is not the account's home")
+    if Path(turn_dir).resolve() != (OPS / "turns" / str(turn_id)).resolve():
+        raise Refused(f"ERGANE_TURN_DIR does not name turn {turn_id}'s folder")
+    with read_db(args.db) as conn:
+        row = (conn.execute("SELECT claim_id, outcome FROM turns WHERE turn_id = ? AND unit = ?",
+                            (turn_id, unit)).fetchone() if has_table(conn, "turns") else None)
+        if row is None:
+            raise Refused(f"turn {turn_id} has no row for its unit")
+        if row["outcome"] not in ("starting", "running"):
+            raise Refused(f"turn {turn_id} is {row['outcome']}")
+        repo = claim_repo(conn, row["claim_id"])
+    if (os.environ.get("ERGANE_OPERATOR_REPO") or "ergane") != repo:
+        raise Refused(f"turn {turn_id} is for {repo}")
+    return repo, turn_id
+
+
 def check_target(args, row, runner):
     target = event_target(args, "escalation_pending", row["workflow_id"])
     if target == "ergane":
@@ -232,7 +331,7 @@ def choices(row):
 
 def append_log(args, now, summary):
     stamp = now.astimezone(CENTRAL).strftime("%Y-%m-%d %-I:%M %p %Z")
-    repo = f" ({REPO})" if REPO != "ergane" else ""
+    repo = f" ({args.repo})" if args.repo != "ergane" else ""
     line = " ".join(f"- {stamp} ({args.by}): act {args.verb} {args.id}{repo}: {summary}".split())[:400] + "\n"
     data = line.encode("utf-8")
     fd = os.open(args.away_log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
@@ -314,10 +413,10 @@ def defer(args, now, turn_dir):
     if not 1 <= len(args.reason.strip()) <= 400:
         raise Refused("reason must be 1 to 400 characters")
     row = stored(args.store, "escalations", args.id)
-    if REPO != "ergane":
+    if args.repo != "ergane":
         if row is not None:
-            if event_target(args, "escalation_pending", row["workflow_id"]) != REPO:
-                raise Refused(f"escalation_pending event's target is not {REPO}")
+            if event_target(args, "escalation_pending", row["workflow_id"]) != args.repo:
+                raise Refused(f"escalation_pending event's target is not {args.repo}")
         elif stored(args.store, "questions", args.id) is None:
             raise Refused(f"{args.id} is neither an escalation nor a question in the store")
     elif row and row["resolution"] is None and {"RETRY", "KILL"}.intersection(choices(row)):
@@ -402,7 +501,8 @@ def run_row(args, now, runner, turn_dir):
             raise Refused("grant is not active")
     # No database connection or transaction spans an external command.
     encoded = read_command(runner, ["gh", "api",
-        "repos/{owner}/{repo}/contents/operator/bounds.yaml?ref=ergane-buildout", "--jq", ".content"])
+        "repos/{owner}/{repo}/contents/operator/bounds.yaml?ref=ergane-buildout", "--jq", ".content"],
+        fixed_env=gh_env())
     try:
         bounds = base64.b64decode(encoded).decode("utf-8")
     except (ValueError, UnicodeError) as error:
@@ -430,7 +530,7 @@ def run_row(args, now, runner, turn_dir):
         raise Refused("unknown @ environment value")
     if "@landing_tip" in env.values():
         tip = read_command(runner, ["gh", "api", "repos/{owner}/{repo}/branches/ergane-buildout",
-                                    "--jq", ".commit.sha"])
+                                    "--jq", ".commit.sha"], fixed_env=gh_env())
         if not re.fullmatch(r"[0-9a-f]{40,64}", tip):
             raise Refused("unreadable landing tip")
         env = {key: tip if value == "@landing_tip" else value for key, value in env.items()}
@@ -491,19 +591,21 @@ def main(argv, now=None, runner=run):
     except SystemExit as error:
         return error.code
     try:
-        if REPO != "ergane":
+        args.repo, turn_id = acting_repo(args, turn_dir)
+        if (turn_id is not None and args.verb in ("press", "answer", "run-row", "defer")
+                and args.by != f"daemon turn {turn_id}"):
+            raise Refused(f"inside turn {turn_id}, --by is daemon turn {turn_id}")
+        if args.repo != "ergane":
             with read_db(args.db) as conn:
                 active = None
-                if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operator_repos'").fetchone():
+                if has_table(conn, "operator_repos"):
                     active = conn.execute("SELECT 1 FROM operator_repos WHERE slug=? AND state='active'",
-                                          (REPO,)).fetchone()
+                                          (args.repo,)).fetchone()
             if not active:
-                raise Refused(f"repository {REPO} is not active")
+                raise Refused(f"repository {args.repo} is not active")
             if args.verb in ("press", "answer", "run-row"):
-                raise Refused(f"turns for {REPO} observe and ask")
+                raise Refused(f"turns for {args.repo} observe and ask")
         if args.verb == "run-row":
-            if turn_dir and args.by != "daemon turn " + Path(turn_dir).name:
-                raise Refused("run-row accepts only this turn's claim name")
             return run_row(args, now, runner, turn_dir)
         if args.verb in ("press", "answer"):
             return floor_action(args, now, runner)
