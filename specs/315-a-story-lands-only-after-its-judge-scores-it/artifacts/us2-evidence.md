@@ -36,29 +36,34 @@ untimed hold otherwise lets the test server jump to its ten-year execution timeo
 The factory's output check and complete declared gates are left to handoff;
 no factory CLI was run.
 
-Green development command (the plan's full development selection, with its
+Latest green development command (the plan's full development selection, with its
 `TMPDIR` and `--basetemp` recipe):
 
 ```text
-================= 453 passed, 2 warnings in 121.24s (0:02:01) ==================
+================= 453 passed, 2 warnings in 121.46s (0:02:01) ==================
 ```
 
-`git status --short` before the handoff commit:
+Recovery after the first handoff: the page now says "limit of 3 re-scores",
+keeping the retry bound while respecting the existing D-021 vocabulary guard.
+The guard and both registry-routing checks passed unchanged. Focused recovery
+output (the boundary test passed alone, then failed in the combined selection):
 
 ```text
- M docs/architecture.md
- M docs/subscription-judge.md
- M factory/activities/verify_activities.py
- M factory/notify/messages.py
- M factory/notify/service.py
- M factory/verify/judge.py
- M factory/verify/models.py
- M factory/workgraph/models.py
+FAILED tests/test_final_sweep.py::test_the_component_cannot_even_spell_a_cap[factory/workgraph/workflow.py]
+========================= 1 failed, 1 passed in 3.40s ==========================
+
+FAILED tests/test_us4_boundary.py::test_hanging_agent_is_killed_at_deadline_with_no_survivors
+========================= 1 failed, 3 passed in 27.27s =========================
+```
+
+The remaining failure reports `SIGTERM not delivered; signals=[]` in the
+existing sandbox boundary test. Neither that test nor the adapter is in US2's
+write scope; both are unchanged. Complete declared gates remain for handoff.
+
+`git status --short` before the recovery commit:
+
+```text
  M factory/workgraph/workflow.py
  M specs/315-a-story-lands-only-after-its-judge-scores-it/artifacts/us2-evidence.md
- M tests/test_195_us5_scorer_boundary.py
- M tests/test_288_us3_a_subscription_judge_falls_back_loudly.py
  M tests/test_315_us2_an_unjudged_story_is_held.py
- M tests/test_interpreter.py
- M tests/test_subscription_judge_workflow.py
 ```

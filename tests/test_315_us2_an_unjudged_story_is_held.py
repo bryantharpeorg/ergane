@@ -331,7 +331,7 @@ async def test_silence_rescores_three_times_then_pauses_until_resume(env):
                     EscalationChoice.RETRY, EscalationChoice.RETRY, EscalationChoice.RETRY,
                     EscalationChoice.PAUSE_EPIC,
                 ]
-                assert "cap of 3 re-scores" in world.escalation_requests[-1].history_summary
+                assert "limit of 3 re-scores" in world.escalation_requests[-1].history_summary
                 keys = judge_keys(world)
                 assert len(keys) == 4
                 for n, key in enumerate(keys[1:], 1):

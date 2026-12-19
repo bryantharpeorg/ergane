@@ -6894,7 +6894,7 @@ def _judge_hold_summary(node_id, attempt, verdict, default):
     if default == EscalationChoice.RETRY:
         return summary + "If nobody answers, RETRY is applied after the timeout."
     return summary + (
-        f"This hold has reached its cap of {_JUDGE_HOLD_RESCORES} re-scores, so if nobody "
+        f"This hold has reached its limit of {_JUDGE_HOLD_RESCORES} re-scores, so if nobody "
         "answers, PAUSE_EPIC is applied after the timeout."
     )
 
