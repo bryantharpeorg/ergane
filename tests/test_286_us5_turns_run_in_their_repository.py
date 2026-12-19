@@ -154,13 +154,19 @@ def act_repository(rig, monkeypatch, slug="plate-solver", state="active"):
                   (slug, str(rig.root / slug), state, turns_base.stamp(NOW)))
     monkeypatch.setenv("ERGANE_OPERATOR_REPO", slug)
     rig.act = acts_base.load("act")
+    # As the rig does: no gh read may reach the password database, which the gate's sandbox lacks.
+    rig.own_login_home, rig.act.login_home = rig.act.login_home, lambda: rig.root / "home"
 
 
 def in_turn(rig, monkeypatch):
-    directory = rig.root / "turns/9"
-    directory.mkdir(parents=True)
-    monkeypatch.setenv("ERGANE_TURN_DIR", str(directory))
-    return directory
+    """Turn 9 for plate-solver, claiming a queued row of that repository inserted with SQL, never an event.
+
+    These tests update and delete every event row, which would change an event claim's repository. Since 289 the
+    turn is entered through its unit and its row, and its --by is its own name.
+    """
+    acts_base.queued(rig)
+    acts_base.sql(rig.db, "INSERT INTO repo_scope VALUES ('grant', 'g1', 'plate-solver')")
+    return acts_base.inside_turn(rig, monkeypatch, "q1")
 
 
 @pytest.mark.parametrize("argv", [
@@ -186,7 +192,7 @@ def test_other_repository_defers_and_logs_without_pressing(act_rig, monkeypatch,
         acts_base.sql(act_rig.db, "DELETE FROM events WHERE kind='question_new'")
     directory = in_turn(act_rig, monkeypatch)
     row_id = acts_base.ESC if subject == "escalation" else acts_base.QUESTION
-    assert act_rig.act.main(["defer", row_id, "--reason", "ask-286", "--by", "X"],
+    assert act_rig.act.main(["defer", row_id, "--reason", "ask-286", "--by", "daemon turn 9"],
                             now=NOW, runner=act_rig.runner) == 0
     assert json.loads((directory / "handled.json").read_text()) == {"id": row_id, "reason": "ask-286"}
     assert f"act defer {row_id} (plate-solver): deferred: ask-286" in act_rig.log.read_text()
@@ -213,7 +219,7 @@ def test_other_repository_deferral_requires_its_recorded_escalation_or_a_questio
     reason = " " if defect == "empty-reason" else "x" * 401 if defect == "long-reason" else "ask-286"
     directory = in_turn(act_rig, monkeypatch)
     before = acts_base.state(act_rig)
-    assert act_rig.act.main(["defer", acts_base.ESC, "--reason", reason, "--by", "X"],
+    assert act_rig.act.main(["defer", acts_base.ESC, "--reason", reason, "--by", "daemon turn 9"],
                             now=NOW, runner=act_rig.runner) == 1
     assert message in capsys.readouterr().err
     assert not (directory / "handled.json").exists()
@@ -435,7 +441,7 @@ def test_foreign_deferral_adds_no_choices_or_resolution_refusal(act_rig, monkeyp
     acts_base.sql(act_rig.store, "UPDATE escalations SET choices=?, resolution=?, resolved_at=?",
                   (choices, resolution, turns_base.stamp(NOW) if resolution else None))
     in_turn(act_rig, monkeypatch)
-    assert act_rig.act.main(["defer", acts_base.ESC, "--reason", "ask-286", "--by", "X"],
+    assert act_rig.act.main(["defer", acts_base.ESC, "--reason", "ask-286", "--by", "daemon turn 9"],
                             now=NOW, runner=act_rig.runner) == 0
     assert act_rig.runner.calls == []
 

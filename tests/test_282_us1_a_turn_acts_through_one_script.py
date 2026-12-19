@@ -113,13 +113,45 @@ def rig(tmp_path, monkeypatch):
         conn.execute("INSERT INTO escalations (escalation_id, workflow_id, epic_id, node_id, "
                      "choices, history_summary, sent_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                      (ESC, "waiting-escalation", EPIC, "us1", '["RETRY", "KILL"]', "past attempts", "x", "2099-01-01T00:00:00Z"))
-    return SimpleNamespace(act=load("act"), db=db, store=store, log=tmp_path / "away-log.md",
-                           root=tmp_path, runner=Recorder(tmp_path))
+    act = load("act")
+    # Every gh read act.py makes builds its environment with login_home, which raises where there is no password
+    # database, as in the gate's sandbox and the builder's; the rig's own is kept for the one test of it.
+    own_login_home, act.login_home = act.login_home, lambda: tmp_path / "home"
+    return SimpleNamespace(act=act, db=db, store=store, log=tmp_path / "away-log.md",
+                           root=tmp_path, runner=Recorder(tmp_path), own_login_home=own_login_home)
 
 
 def invoke(rig, *argv):
     return rig.act.main([*argv, "--db", str(rig.db), "--store", str(rig.store),
                          "--away-log", str(rig.log)], now=NOW, runner=rig.runner)
+
+
+def inside_turn(rig, monkeypatch, claim, turn_id=9):
+    """Run as turn `turn_id`'s own process: its unit in a fixture cgroup file, its row running for `claim`.
+
+    Since 289 act.py finds its turn through its cgroup, so this points CGROUP at a file under the rig's root and
+    replaces login_home, as no test may read the host's /proc or password database. Both are assigned as attributes
+    of the rig's own act.py, which each test loads afresh, because monkeypatch.setattr refuses an attribute that
+    the module lacks.
+    """
+    unit = f"ergane-operator-turn-{turn_id}-0123abcd"
+    cgroup = rig.root / "cgroup"
+    cgroup.write_text(f"0::/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}.service\n")
+    home = rig.root / "home"
+    monkeypatch.setenv("HOME", str(home))
+    for name in ("ERGANE_OPERATOR_CHECKOUT", "ERGANE_VERIFICATION_DB_PATH"):
+        monkeypatch.delenv(name, raising=False)  # the rig set both; act.py read them when it loaded
+    rig.act.CGROUP = cgroup
+    rig.act.login_home = lambda: home
+    with sqlite3.connect(rig.db) as conn:
+        conn.executescript(load("turns").SCHEMA)
+        conn.execute("INSERT INTO turns (turn_id, lane, claim_id, claimed_as, unit, session_id, started_at, outcome) "
+                     "VALUES (?, 'ordinary', ?, ?, ?, 'session', 'x', 'running')",
+                     (turn_id, claim, f"daemon turn {turn_id}", unit))
+    folder = rig.root / "turns" / str(turn_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("ERGANE_TURN_DIR", str(folder))
+    return folder
 
 
 def test_press_runs_only_the_deployed_resolve_and_logs_it(rig):
@@ -459,8 +491,9 @@ def test_every_verb_refuses_all_path_spellings_inside_turn(rig, monkeypatch, arg
 
 
 def test_run_row_inside_turn_uses_its_own_claim_and_default_paths(rig, monkeypatch):
+    # Since 289 the turn is entered through its unit and its row, not an environment variable alone.
     queued(rig)
-    monkeypatch.setenv("ERGANE_TURN_DIR", str(rig.root / "turns/9"))
+    inside_turn(rig, monkeypatch, "q1")
     before = state(rig)
     assert rig.act.main(["run-row", "q1", "--by", "daemon turn 8"], now=NOW, runner=rig.runner) == 1
     assert state(rig) == before and rig.runner.calls == []
@@ -471,14 +504,13 @@ def test_run_row_inside_turn_uses_its_own_claim_and_default_paths(rig, monkeypat
 
 
 def test_defer_is_only_inside_a_turn_and_records_handled_id_and_reason(rig, monkeypatch):
+    # Since 289 the turn is entered through its unit and its row, and its --by is its own name.
     question(rig)
-    argv = ["defer", QUESTION, "--reason", "  ask-42\nneeds Bryan  ", "--by", "X"]
+    argv = ["defer", QUESTION, "--reason", "  ask-42\nneeds Bryan  ", "--by", "daemon turn 9"]
     before = state(rig)
     assert rig.act.main(argv, now=NOW, runner=rig.runner) == 2
     assert state(rig) == before
-    turn_dir = rig.root / "turns/9"
-    turn_dir.mkdir(parents=True)
-    monkeypatch.setenv("ERGANE_TURN_DIR", str(turn_dir))
+    turn_dir = inside_turn(rig, monkeypatch, "b" * 64)
     assert rig.act.main(argv, now=NOW, runner=rig.runner) == 0
     assert json.loads((turn_dir / "handled.json").read_text()) == {"id": QUESTION, "reason": "ask-42\nneeds Bryan"}
     line, = rig.log.read_text().splitlines()
@@ -492,11 +524,10 @@ def test_defer_cannot_abandon_an_escalation_the_bounds_answer(rig, monkeypatch, 
     sql(rig.store, "UPDATE escalations SET choices = ?", (json.dumps(offered),))
     if resolved:
         sql(rig.store, "UPDATE escalations SET resolution = 'RETRY', resolved_at = 'x'")
-    turn = rig.root / "turns/9"
-    turn.mkdir(parents=True)
-    monkeypatch.setenv("ERGANE_TURN_DIR", str(turn))
+    # Since 289 the turn is entered through its unit and its row, and its --by is its own name.
+    turn = inside_turn(rig, monkeypatch, "a" * 64)
     before = state(rig)
-    assert rig.act.main(["defer", ESC, "--reason", "ask", "--by", "X"], now=NOW, runner=rig.runner) == code
+    assert rig.act.main(["defer", ESC, "--reason", "ask", "--by", "daemon turn 9"], now=NOW, runner=rig.runner) == code
     if code:
         assert "press it" in capsys.readouterr().err
         assert state(rig) == before and not (turn / "handled.json").exists()
@@ -507,9 +538,11 @@ def test_defer_cannot_abandon_an_escalation_the_bounds_answer(rig, monkeypatch, 
 
 @pytest.mark.parametrize("reason", [" \n\t", "x" * 401], ids=["empty", "too-long"])
 def test_defer_requires_a_bounded_reason(rig, monkeypatch, reason):
-    monkeypatch.setenv("ERGANE_TURN_DIR", str(rig.root / "turns/9"))
+    # Since 289 the turn is entered through its unit and its row, so the host's cgroup file is never read.
+    inside_turn(rig, monkeypatch, "b" * 64)
     before = state(rig)
-    assert rig.act.main(["defer", QUESTION, "--reason", reason, "--by", "X"], now=NOW, runner=rig.runner) == 1
+    assert rig.act.main(["defer", QUESTION, "--reason", reason, "--by", "daemon turn 9"],
+                        now=NOW, runner=rig.runner) == 1
     assert state(rig) == before
 
 
@@ -522,10 +555,12 @@ def test_untrusted_log_fields_cannot_forge_lines_and_are_cut_to_400(rig, monkeyp
     elif verb == "answer":
         code = invoke(rig, "answer", QUESTION, "answer\n\t- forged answer", "--by", by)
     else:
-        turn = rig.root / "turns/9"
-        turn.mkdir(parents=True)
-        monkeypatch.setenv("ERGANE_TURN_DIR", str(turn))
-        code = rig.act.main(["defer", QUESTION, "--reason", "ask\n\t- forged reason", "--by", by], now=NOW, runner=rig.runner)
+        # Since 289 inside a turn --by is the turn's own name, so the forged text goes in --reason: at most 400
+        # characters, and still carrying the line past 400.
+        inside_turn(rig, monkeypatch, "b" * 64)
+        reason = "ask\n\t- forged reason " + "x" * 370
+        code = rig.act.main(["defer", QUESTION, "--reason", reason, "--by", "daemon turn 9"],
+                            now=NOW, runner=rig.runner)
     assert code == 0
     text = rig.log.read_text()
     assert len(text) == 401 and text.endswith("\n")
