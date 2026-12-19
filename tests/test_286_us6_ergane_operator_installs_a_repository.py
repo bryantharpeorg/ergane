@@ -788,11 +788,12 @@ REAL_TURN_SENTENCE = (
     "That check proves that a turn's allowed commands get through, not only that "
     "its denied ones are blocked."
 )
+# Since 289 US4 another repository's deadline turn presses and answers as its own landed bounds allow.
 DEADLINE_SENTENCE = (
     "An escalation or near-expiry question of another repository Ergane builds "
-    "starts a deadline turn on the same terms while the deadline lane is on, but "
-    "that turn presses, answers and runs nothing: it records an ask and defers its "
-    "event."
+    "starts a deadline turn on the same terms while the deadline lane is on, and "
+    "that turn presses or answers only as its own repository's landed bounds "
+    "allow, recording an ask and deferring its event otherwise."
 )
 DESIGN_NOTE = (
     "Spec 286 extends this design to every repository Ergane builds; where this "

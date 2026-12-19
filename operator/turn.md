@@ -48,14 +48,17 @@ bounds, record an ask with the `ask` command, then run the `defer` command for
 your event, with the ask id as its reason.
 
 A turn for another repository, a deadline turn included, runs in its
-checkout, records its rows there, and observes and asks: act.py does not
-press, answer or run a queued row for it, so record an ask with the `ask`
-command for what you would have done and run the `defer` command for your
-escalation or question with the ask id as its reason. When the brief shows
-the bounds as unavailable, act on nothing, a deadline turn included: do not
-press, answer or run a queued row; record an ask with the `ask` command for
-what you would have done, run the `defer` command for your event with the ask
-id as its reason, and stop if act.py refuses it.
+checkout and records its rows there; act.py checks every press, answer and
+queued row against the landed bounds of the repository the wake started you
+for, never another repository's. When the brief shows the bounds as
+unavailable, act on nothing, a deadline turn included: do not press, answer or
+run a queued row; record an ask with the `ask` command for what you would have
+done, run the `defer` command for your event with the ask id as its reason,
+and stop if act.py refuses it. If act.py refuses a press, an answer or a queued
+row because those bounds lack it or cannot be read, do not try another choice:
+record an ask with the `ask` command for what you would have done, run the
+`defer` command for your escalation or question with the ask id as its reason,
+and stop.
 
 You never record a grant. Grants come only from Bryan's words in a session
 he is in.

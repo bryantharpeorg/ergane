@@ -77,8 +77,14 @@ keeping its scoped rows; `ergane`, the home repository, is never closed.
 `ERGANE_OPERATOR_REPO`, then the recorded `--session` repository, supplies it.
 An existing row keeps its repository and refuses a different named owner.
 Inside a turn the environment fixes its repository (default `ergane`), and
-`repo` and `close-repo` are refused. Queued actions and `import-packet` remain
-Ergane's; imports add no scope rows.
+`repo` and `close-repo` are refused. `import-packet` remains Ergane's, and
+imports add no scope rows; a queued row is its grant's repository's, and
+`act.py run-row` runs it only as that repository's landed bounds allow. `repo`
+also takes `--github <owner>/<name>`, the GitHub repository a repository's
+landed bounds are read from, and `--target <absolute-path>`, the path its epics
+are dispatched with, and records them in a `repo_identity` table that the first
+such `repo` creates without changing the rows schema; an omitted flag keeps the
+recorded value.
 
 Importing the packet is an Operator step, run once on Bryan's word.
 The `import-packet` verb copies its approvals, asks, pending decision and next
@@ -103,7 +109,31 @@ and `turn.md`, then stops. The wake's lanes are:
 
 Installing the turn lanes and enabling a lane is an Operator step on Bryan's
 word. The `run_granted_queued_row` bound must land in `bounds.yaml` before the
-`queue` lane can run anything. Before any lane is enabled, the Operator runs
+`queue` lane can run anything.
+`act.py` checks every press and answer against the landed
+`operator/bounds.yaml` of the turn's own repository, read through `gh api` from
+the GitHub repository the Operator recorded for it with `rows.py repo
+--github`, at its landing branch, never from a checkout.
+Three entries under `allowed_unattended` are checked in code for them:
+`escalation_buttons` allows RETRY while it is offered and a node-only KILL when
+it is not, `escalation_retry` allows only that RETRY, and
+`answer_spec_interpretation_questions` allows an answer.
+Each is an `- action: <name>` line indented two spaces with nothing after the
+name; any other entry grants nothing, and bounds that cannot be read or filled,
+or are not version 1, refuse every press and answer.
+`act.py run-row` reads the turn's own repository's landed `operator/bounds.yaml`
+the same way for a queued row, whose grant's repository must be the turn's own,
+and runs the row only when that file grants a fourth entry,
+`run_granted_queued_row`, by such a line; bounds that cannot be read or filled,
+or are not version 1, refuse every queued row.
+An epic is a repository's only when its dispatched target path is the one the
+Operator recorded for it with `rows.py repo --target`, or, for a repository
+other than Ergane, its checkout when none is recorded, and a turn's repository
+is read from the turn's own unit, so no repository's bounds widen another's.
+While Ergane is installed with no target recorded with `rows.py repo --target`,
+every wake is unavailable and says so, and no repository's turn starts or is
+reaped until that target is recorded.
+Before any lane is enabled, the Operator runs
 the real-turn release check of the template's denials and brief hook.
 That check proves that a turn's allowed commands get through, not only that its denied ones are blocked.
 
@@ -114,7 +144,7 @@ wake remains a dry run. For example, `ERGANE_OPERATOR_LANES=deadline,judgment`
 selects those two lanes. Deadline turns have a 10-minute hard limit, never wait
 on the usage ceiling or an ordinary limit, and run at most 2 at a time for each
 repository; another waits until one of them ends.
-An escalation or near-expiry question of another repository Ergane builds starts a deadline turn on the same terms while the deadline lane is on, but that turn presses, answers and runs nothing: it records an ask and defers its event.
+An escalation or near-expiry question of another repository Ergane builds starts a deadline turn on the same terms while the deadline lane is on, and that turn presses or answers only as its own repository's landed bounds allow, recording an ask and deferring its event otherwise.
 Each repository's ordinary turns run one at a time, for at most
 30 minutes, at most 6 an hour and 60 a day for that repository; every
 repository's ordinary turns wait when the account's weekly usage is 50% or

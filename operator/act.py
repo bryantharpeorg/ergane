@@ -348,24 +348,32 @@ def granted(text):
     return names
 
 
+def landing(args, repo):
+    """`repo`'s recorded GitHub repository and its landing branch: where its bounds and its landing tip are read.
+
+    Both come from the operator's own records, never from a checkout's remotes; a repository with no recorded
+    GitHub repository, or another repository's with no active row, is refused before any read.
+    """
+    github = recorded_identity(args.db, repo)["github"]
+    if not github:
+        raise Refused(f"{repo} has no recorded GitHub repository; the Operator records it with rows.py repo --github")
+    if repo == "ergane":
+        return github, LANDING_BRANCH
+    with read_db(args.db) as conn:
+        row = (conn.execute("SELECT landing_branch FROM operator_repos WHERE slug = ? AND state = 'active'",
+                            (repo,)).fetchone() if has_table(conn, "operator_repos") else None)
+    if row is None:
+        raise Refused(f"repository {repo} is not active")
+    return github, row["landing_branch"]
+
+
 def landed_bounds(args, repo, runner):
     """The names `repo`'s landed bounds grant, read once from the GitHub repository the operator recorded for it.
 
     Never from a local ref, a working copy or a remote's configuration, never `gh`'s `{owner}/{repo}` guess, and
     never another repository's file: a repository with no record, no file or unusable text is refused.
     """
-    github = recorded_identity(args.db, repo)["github"]
-    if not github:
-        raise Refused(f"{repo} has no recorded GitHub repository; the Operator records it with rows.py repo --github")
-    if repo == "ergane":
-        branch = LANDING_BRANCH
-    else:
-        with read_db(args.db) as conn:
-            row = (conn.execute("SELECT landing_branch FROM operator_repos WHERE slug = ? AND state = 'active'",
-                                (repo,)).fetchone() if has_table(conn, "operator_repos") else None)
-        if row is None:
-            raise Refused(f"repository {repo} is not active")
-        branch = row["landing_branch"]
+    github, branch = landing(args, repo)
     encoded = read_command(runner, ["gh", "api", f"repos/{github}/contents/operator/bounds.yaml?ref={branch}",
                                     "--jq", ".content"], fixed_env=gh_env())
     try:
@@ -590,8 +598,10 @@ def run_row(args, now, runner, turn_dir):
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='repo_scope'").fetchone():
             scope = conn.execute("SELECT repo FROM repo_scope WHERE kind='grant' AND row_id=?",
                                  (row["grant_id"],)).fetchone()
-        if scope is not None and scope[0] != "ergane":
-            raise Refused(f"queued row {args.id} belongs to {scope[0]}")
+        # A grant with no repo_scope row is Ergane's. A queued row runs only for its grant's repository.
+        owner = scope[0] if scope is not None else "ergane"
+        if owner != args.repo:
+            raise Refused(f"queued row {args.id} belongs to {owner}")
         try:
             expires = datetime.fromisoformat(row["expires_at"])
             if expires.tzinfo is None or expires <= now:
@@ -602,27 +612,7 @@ def run_row(args, now, runner, turn_dir):
         if grant is None or grant["state"] != "active":
             raise Refused("grant is not active")
     # No database connection or transaction spans an external command.
-    encoded = read_command(runner, ["gh", "api",
-        "repos/{owner}/{repo}/contents/operator/bounds.yaml?ref=ergane-buildout", "--jq", ".content"],
-        fixed_env=gh_env())
-    try:
-        bounds = base64.b64decode(encoded).decode("utf-8")
-    except (ValueError, UnicodeError) as error:
-        raise Refused("unreadable landed bounds") from error
-    try:
-        bounds = filled_bounds(bounds)
-    except ValueError as error:
-        raise Refused(f"landed bounds unavailable: {error}") from error
-    in_allowed, allowed = False, False
-    for line in bounds.splitlines():
-        if line == "allowed_unattended:":
-            in_allowed = True
-        elif line and not line[0].isspace():
-            in_allowed = False
-        elif in_allowed and line.strip() == "- action: " + QUEUE_BOUND:
-            allowed = True
-    if not allowed:
-        raise Refused(f"landed bounds lack {QUEUE_BOUND}")
+    require_bound(args, args.repo, (QUEUE_BOUND,), runner)
     worker = current_worker(runner)
     requires, argv, env = queue_payload(row)
     check_requires(requires, worker, runner)
@@ -631,8 +621,9 @@ def run_row(args, now, runner, turn_dir):
     if any(value.startswith("@") and value not in ("@landing_tip", "@current_worker") for value in env.values()):
         raise Refused("unknown @ environment value")
     if "@landing_tip" in env.values():
-        tip = read_command(runner, ["gh", "api", "repos/{owner}/{repo}/branches/ergane-buildout",
-                                    "--jq", ".commit.sha"], fixed_env=gh_env())
+        github, branch = landing(args, args.repo)
+        tip = read_command(runner, ["gh", "api", f"repos/{github}/branches/{branch}", "--jq", ".commit.sha"],
+                           fixed_env=gh_env())
         if not re.fullmatch(r"[0-9a-f]{40,64}", tip):
             raise Refused("unreadable landing tip")
         env = {key: tip if value == "@landing_tip" else value for key, value in env.items()}
@@ -705,8 +696,6 @@ def main(argv, now=None, runner=run):
                                           (args.repo,)).fetchone()
             if not active:
                 raise Refused(f"repository {args.repo} is not active")
-            if args.verb == "run-row":
-                raise Refused(f"turns for {args.repo} observe and ask")
         if args.verb == "run-row":
             return run_row(args, now, runner, turn_dir)
         if args.verb in ("press", "answer"):
