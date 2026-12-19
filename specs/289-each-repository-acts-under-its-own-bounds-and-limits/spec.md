@@ -1,5 +1,5 @@
 ---
-state: ready
+state: landed
 depends_on_landed: [286-the-operator-serves-every-repository-ergane-builds, 291-a-node-cannot-plant-git-config-or-hooks-that-run-outside-its-sandbox]
 ---
 
