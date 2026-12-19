@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import importlib.util
 import json
 import os
 import re
@@ -193,25 +192,32 @@ def epic_status(runner, workflow_id, run_id=None):
         raise Refused(f"unreadable epic_status for {workflow_id}") from error
 
 
+def recorded_identity(db, slug):
+    """What the operator recorded for a repository with `rows.py repo`: `github` and `target`, None where missing."""
+    with read_db(db) as conn:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='repo_identity'").fetchone():
+            row = conn.execute("SELECT github, target FROM repo_identity WHERE slug = ?", (slug,)).fetchone()
+            if row is not None:
+                return {"github": row["github"], "target": row["target"]}
+    return {"github": None, "target": None}
+
+
 def check_target(args, row, runner):
     target = event_target(args, "escalation_pending", row["workflow_id"])
     if target == "ergane":
         return
     if target != "unknown":
         raise Refused("the epic is not Ergane's")
+    # The epic's own dispatched path, matched against what the operator recorded; no origin is read.
+    recorded = recorded_identity(args.db, "ergane")["target"]
+    if not recorded:
+        raise Refused("ergane has no recorded target to match an unknown escalation's epic")
     status = epic_status(runner, "epic-" + row["epic_id"])
     target_repo = status.get("target_repo")
     if not isinstance(target_repo, str) or not target_repo:
         raise Refused("epic_status has no target_repo")
-    # Loaded only for this recovery of an unknown recorded target.
-    spec = importlib.util.spec_from_file_location("act_wake", TREE / "operator" / "wake.py")
-    wake = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(wake)
-    origins = [wake.normalize_remote(read_command(
-        runner, ["git", "-C", str(path), "remote", "get-url", "origin"]))
-        for path in (target_repo, CHECKOUT)]
-    if not origins[0].startswith("github.com/") or origins[0] != origins[1]:
-        raise Refused("the epic's target_repo is another repository, not the checkout's origin")
+    if os.path.normpath(target_repo) != recorded:
+        raise Refused("the epic's target_repo is not ergane's recorded target")
 
 
 def choices(row):

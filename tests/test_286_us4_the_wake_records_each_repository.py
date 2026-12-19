@@ -205,6 +205,17 @@ class Floor:
         finally:
             conn.close()
 
+    def identity(self, slug, target):
+        """A repository's recorded target, as `rows.py repo --target` records it (289 US5)."""
+        conn = self.rows.open_rows(self.db)
+        try:
+            with conn:
+                conn.execute(self.rows.IDENTITY_SCHEMA)
+                conn.execute("INSERT INTO repo_identity VALUES (?, NULL, ?, ?, 'fixture')",
+                             (slug, str(target), self.wake.stamp(TAKEN)))
+        finally:
+            conn.close()
+
     def store_rows(self, **kwargs):
         self.store.unlink()
         build_store(self.store, **kwargs)
@@ -241,32 +252,30 @@ def test_the_next_wake_migrates_schema_one_before_appending_its_record(stage):
 
 
 def test_epic_events_match_active_origins_and_keep_home_precedence(stage):
+    # Since 289 an epic is attributed by its dispatched path against the recorded paths; no origin is read.
     s = stage
-    plate = s.path("plate-checkout", "https://github.com/o/plate-solver.git")
-    plate_epic = s.path("plate-build", "git@github.com:o/plate-solver")
+    operator_origin = "https://github.com/o/ergane.git"
+    home_build = s.path("ergane-build", "https://github.com/o/some-clone.git")
+    s.repo("ergane", s.checkout)
+    s.identity("ergane", home_build)
+    plate = s.path("plate-checkout", operator_origin)  # whatever its origin, a repository's checkout is its own
     s.repo("plate-solver", plate)
     closed = s.path("closed-checkout", "https://github.com/o/closed.git")
     s.repo("closed-repo", closed, "closed")
-    unregistered = s.path("unregistered", "https://github.com/o/unregistered.git")
-    duplicate = s.path("duplicate-one", "https://github.com/o/duplicate.git")
-    s.repo("duplicate-a", duplicate)
-    s.repo("duplicate-b", s.path("duplicate-two", "git@github.com:o/duplicate"))
-    # Even two active matches cannot displace the operator checkout's identity.
-    s.repo("home-alias-a", s.path("home-a", "git@github.com:o/ergane"))
-    s.repo("home-alias-b", s.path("home-b", "https://github.com/o/ergane/"))
-    ignored_home = s.path("ignored-home-row", RuntimeError("must never read the ergane row"))
-    s.repo("ergane", ignored_home)
-    unreadable = s.path("unreadable", RuntimeError("fixture origin unavailable"))
-    # A broken active checkout does not turn other readable origins into matches.
-    s.repo("broken", s.path("broken-checkout", RuntimeError("fixture broken checkout")))
+    unrecorded = s.path("unrecorded", "https://github.com/o/unrecorded.git")
+    shared = s.path("shared", "https://github.com/o/shared.git")
+    s.repo("shared-a", shared)
+    s.repo("shared-b", s.path("shared-b-checkout", "https://github.com/o/shared-b.git"))
+    s.identity("shared-b", shared)  # two active repositories record one path; rows.py refuses to, so SQL
     targets = {
-        "epic-home": (s.checkout, "ergane"), "epic-plate": (plate_epic, "plate-solver"),
-        "epic-plate-again": (plate_epic, "plate-solver"), "epic-closed": (closed, "other"),
-        "epic-unregistered": (unregistered, "other"), "epic-duplicate": (duplicate, "unknown"),
-        "epic-unreadable": (unreadable, "unknown"),
+        "epic-home": (home_build, "ergane"), "epic-plate": (plate, "plate-solver"),
+        "epic-plate-again": (f"{plate}/", "plate-solver"), "epic-closed": (closed, "other"),
+        "epic-unrecorded": (unrecorded, "other"), "epic-operator-checkout": (s.checkout, "other"),
+        "epic-shared": (shared, "unknown"), "epic-no-path": (None, "unknown"),
     }
-    initial = {wf: ("run-1", answer(repo=str(path))) for wf, (path, _) in targets.items()}
-    changed = {wf: ("run-1", answer(repo=str(path), nodes={"us1": node("MERGED", 1, "MERGED", 7)}))
+    initial = {wf: ("run-1", answer(repo=None if path is None else str(path))) for wf, (path, _) in targets.items()}
+    changed = {wf: ("run-1", answer(repo=None if path is None else str(path),
+                                    nodes={"us1": node("MERGED", 1, "MERGED", 7)}))
                for wf, (path, _) in targets.items()}
 
     s.run(epics=initial)
@@ -275,26 +284,24 @@ def test_epic_events_match_active_origins_and_keep_home_precedence(stage):
     kept = rows(s.db, "SELECT kind, target, detail FROM events ORDER BY rowid")
     assert [(kind, target, json.loads(detail)["epic"]) for kind, target, detail in kept] == [
         ("node_merged", target, wf) for wf, (_, target) in targets.items() if target != "other"]
-    assert counters(s.db) == [("ok", 0, 0), ("ok", 0, 2)]
-    for recorder in s.recorders:
-        reads = [argv[2] for argv, _ in recorder.calls if argv[:2] == ["git", "-C"]]
-        assert len(reads) == len(set(reads))  # active checkouts and epic paths each read once per wake
-        assert str(ignored_home) not in reads
-        assert str(plate) in reads
+    assert counters(s.db) == [("ok", 0, 0), ("ok", 0, 3)]
+    assert not [argv for recorder in s.recorders for argv, _ in recorder.calls if argv[0] == "git"]
 
 
 @pytest.mark.parametrize("target", ["ergane", "plate-solver", "unknown"])
 def test_deadline_events_keep_the_deadline_lane_label_for_every_target(stage, target):
     s = stage
+    home_build = s.path("ergane-build", "https://github.com/o/some-clone.git")
+    s.repo("ergane", s.checkout)
+    s.identity("ergane", home_build)
     plate = s.path("plate-checkout", "https://github.com/o/plate-solver.git")
     s.repo("plate-solver", plate)
-    epic_path = {"ergane": s.checkout, "plate-solver": plate,
-                 "unknown": s.path("unreadable", RuntimeError("origin unavailable"))}[target]
+    epic_path = {"ergane": str(home_build), "plate-solver": str(plate), "unknown": None}[target]
     expiry = (TAKEN + timedelta(minutes=30)).isoformat()
     s.store_rows(escalations={"esc-1": ("12-x", "us1", expiry)},
                  questions={"q-1": ("12-x", "us1", expiry)})
 
-    s.run(epics={"epic-12-x": ("run-1", answer(repo=str(epic_path)))},
+    s.run(epics={"epic-12-x": ("run-1", answer(repo=epic_path))},
           escalations=("esc-1",), questions=("q-1",))
 
     assert recorded(s.db) == [

@@ -9,8 +9,8 @@ on any operator session being open.
 What changed since the last good wake is then classified. A change is one
 event of class `milestone`, `needs_judgment` or `deadline`, each saying what an
 operator turn would do about it, or it is noise, counted on the wake row.
-The home repository and active operator repositories give events under their
-slugs; other repositories' changes are counted as `skipped_other`.
+An epic belongs to the repository whose recorded path is the one it was dispatched
+with; with no such record its changes are counted as `skipped_other`.
 
 It reads only, and acts on nothing: no signal, termination, reset, fetch, push,
 merge or answer. Nothing is done with what it records until phase 2. It writes
@@ -514,47 +514,82 @@ def ended_runs(sources, base, current) -> dict[tuple[str, str], dict]:
     return ended
 
 
-def resolve_targets(sources, base, current, repos=()) -> dict[str, str]:
+class IdentityGap(Exception):
+    """`ergane` is installed with no recorded target, so no epic can be attributed."""
+
+
+#: The wake's outcome while the identity gap lasts (FR-023): the cause, what it stops, and the flag that ends it.
+IDENTITY_GAP = ("ergane has no recorded target; no repository's turn starts or is reaped until the Operator "
+                "records it with rows.py repo --target")
+
+
+def recorded_paths(conn) -> list[tuple[str, str]] | None:
+    """Each active repository's recorded path as (slug, path), or None when `operator_repos` does not exist.
+
+    A repository's path is its `repo_identity` target or, for a repository other than
+    `ergane`, its checkout when no target is recorded. Raises IdentityGap while `ergane`
+    is active with no target. The operator wrote these values with `rows.py repo`, which
+    no turn can run; a clone's git configuration is never read.
+    """
+    def has(table: str) -> bool:
+        found = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+        return found is not None
+
+    if not has("operator_repos"):
+        return None
+    targets = dict(conn.execute("SELECT slug, target FROM repo_identity").fetchall()) if has("repo_identity") else {}
+    paths = []
+    for slug, checkout in conn.execute("SELECT slug, checkout FROM operator_repos WHERE state = 'active'").fetchall():
+        path = targets.get(slug) or (checkout if slug != "ergane" else None)
+        if path is None:
+            raise IdentityGap(IDENTITY_GAP)
+        paths.append((slug, path))
+    return paths
+
+
+def resolve_targets(sources, base, current, repos=None) -> dict[str, str]:
     """Each epic's target: its operator repository's slug, `other` or `unknown`.
 
-    The operator checkout's origin wins before active repository matches.
-    Ambiguous or unreadable origins are `unknown`, never a failed wake.
-    `repos` holds (slug, checkout) pairs. Each checkout is read once per wake.
+    `repos` is None for a database with no `operator_repos` table, and then spec 280's
+    rule holds: an epic whose `target_repo` has the operator checkout's origin is
+    `ergane`, another readable origin is `other`, and an unreadable one is `unknown`.
+
+    Otherwise `repos` holds the active repositories' recorded (slug, path) pairs, possibly
+    none, and no origin is read. An epic is the repository whose recorded path is its
+    normalized `target_repo`, `unknown` when it has none or two repositories record its
+    path, and `other` when no repository does.
     """
-    origins = {}
+    if repos is None:
+        origins = {}
 
-    def origin_of(path):
-        key = str(path) if path else ""
-        if key not in origins:
-            try:
-                origins[key] = normalize_remote(sources.remote_url(path)) if path else ""
-            except SourceUnavailable:
-                origins[key] = ""
-        return origins[key]
+        def origin_of(path):
+            key = str(path) if path else ""
+            if key not in origins:
+                try:
+                    origins[key] = normalize_remote(sources.remote_url(path)) if path else ""
+                except SourceUnavailable:
+                    origins[key] = ""
+            return origins[key]
 
-    here = origin_of(sources.checkout)
-    registered = {}
-    for slug, checkout in repos:
-        if slug != "ergane":  # only the operator checkout declares the home repository
-            origin = origin_of(checkout)
-            if origin:
-                registered.setdefault(origin, set()).add(slug)
-    targets, resolved = {}, {}
+        here = origin_of(sources.checkout)
+
+        def decide(repo):
+            origin = origin_of(repo)
+            if not (origin and here):
+                return "unknown"
+            return "ergane" if origin == here else "other"
+    else:
+        def decide(repo):
+            if not isinstance(repo, str) or not repo:
+                return "unknown"
+            where = os.path.normpath(repo)
+            matches = {slug for slug, path in repos if path == where}
+            return "other" if not matches else next(iter(matches)) if len(matches) == 1 else "unknown"
+
+    targets = {}
     for snapshot in (base, current):
         for workflow_id, epic in (snapshot or {}).get("epics", {}).items():
-            repo = epic.get("target_repo")
-            if repo not in resolved:
-                origin = origin_of(repo)
-                matches = registered.get(origin, set())
-                if not (origin and here):
-                    resolved[repo] = "unknown"
-                elif origin == here:
-                    resolved[repo] = "ergane"
-                elif matches:
-                    resolved[repo] = next(iter(matches)) if len(matches) == 1 else "unknown"
-                else:
-                    resolved[repo] = "other"
-            targets[workflow_id] = resolved[repo]
+            targets[workflow_id] = decide(epic.get("target_repo"))
     return targets
 
 
@@ -571,7 +606,11 @@ def wake(sources, db_path, now: datetime) -> int:
         taken_at = stamp(now)
         found = Classified([])
         try:
+            # Before any source is called: while ergane has no recorded target no epic can be attributed.
+            repos = recorded_paths(conn)
             snapshot = take_snapshot(sources)
+        except IdentityGap as gap:
+            outcome, fingerprint, stored = f"unavailable: identity: {gap}", None, None
         except SourceUnavailable as error:
             # One line of at most 200 characters: the outcome is read as one line.
             # An unavailable wake classifies nothing: its floor is unknown, not empty.
@@ -587,9 +626,6 @@ def wake(sources, db_path, now: datetime) -> int:
             base = json.loads(last[1]) if last else None
             if last and last[0] == fingerprint:
                 stored = None
-            repos = ()
-            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operator_repos'").fetchone():
-                repos = conn.execute("SELECT slug, checkout FROM operator_repos WHERE state = 'active'").fetchall()
             found = classify(base, snapshot, ended_runs(sources, base, snapshot),
                             resolve_targets(sources, base, snapshot, repos=repos), now)
         row = conn.execute(
