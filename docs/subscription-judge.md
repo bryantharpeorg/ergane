@@ -46,10 +46,10 @@ is recognized as the intentional tool denial. No other error, mid-turn copy,
 tool event or incomplete turn is accepted. Structured output and exit0 alone
 are not approval: all dispatched scenarios still must be scored correctly.
 Native activity failures are not automatically redelivered; normal bounded
-malformed-verdict re-asks remain. An outage is recorded as UNAVAILABLE and fails
-verification for this route unless it is the first scoring call's and the entry
-declares a gateway fallback (below). Existing gateway outage semantics and historical
-workflow replay are unchanged.
+malformed-verdict re-asks remain. An outage is recorded as UNAVAILABLE and holds
+the attempt for the operator unless it is the first scoring call's and the entry
+declares a gateway fallback (below). All judge outages hold the attempt (D-124);
+historical workflow replay is unchanged.
 
 The native scoring activity heartbeats independently of model output. Its
 15-second heartbeat timeout lets an epic stop cancel the activity; cancellation
@@ -78,7 +78,7 @@ than 1, `error_max_turns` or permission denial stays UNAVAILABLE. Output from a
 zero exit that is not the CLI's documented shape also never falls back. Neither
 does an outage on a re-ask: an answer already given is never discarded. An epic
 stop runs no fallback. With no fallback declared, an unavailable subscription
-judge stays UNAVAILABLE and the node is killed as before.
+judge stays UNAVAILABLE and the node is held for the operator.
 
 Fallback is reported in the verification result's judge verdict: `model_alias`
 names the gateway alias and `fallback_reason` names the subscription backend,
@@ -166,7 +166,7 @@ is never read or recorded.
 
 Repeat the release's real synthetic scoring call after every Claude Code update:
 the worker resolves `claude` through a symlink the operator's Claude Code rewrites.
-A changed flag or JSON field fails closed as UNAVAILABLE, which kills nodes.
+A changed flag or JSON field fails closed as UNAVAILABLE, which holds nodes.
 
 The keyless launch and its evaluations share an invocation identity. Evaluations
 carry the tested revision, criteria fingerprint, model, effort, backend, route

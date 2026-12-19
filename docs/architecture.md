@@ -493,8 +493,11 @@ The pipeline, cheapest signal first:
    entirely when a gate already failed — a two-second lint failure costs no completion. A
    loop that excludes `judge` mints no judge key at all (SC-005).
 6. **Composed verdict, recorded first** — any failing gate, a failed output check, or a
-   judge `retry`/`fail` makes the attempt FAIL; an unreachable judge behind green gates
-   passes with `judge_unavailable` recorded rather than fabricated. One judge finding is
+   judge `retry`/`fail` makes the attempt FAIL; an unreachable judge never passes: the
+   attempt is recorded FAIL and held on an operator escalation that names the judge's
+   reason; RETRY re-scores the same diff, whether pressed or, up to three times, applied
+   on silence; after the third re-score, silence pauses the epic with the attempt still
+   held, and a resume re-scores it (D-124). One judge finding is
    not the node's to answer for (116-US2): one asserting that a gate would fail, about a
    gate this same attempt recorded PASS. It is neutralised where `judge_accepts` is
    derived and recorded on the row as a `GateContradiction`, so a PASS composed over a
@@ -565,7 +568,8 @@ output cap, classified by the transport rather than a tool's message text.
 Isolation refusals never fall back (tool attempts, multiple messages or turns,
 Claude Code's `error_max_turns` or permission denials, including results printed
 before exit 1); neither do malformed zero-exit output or a re-ask's outage.
-Without a fallback an unavailable subscription judge stays UNAVAILABLE.
+Without a fallback an unavailable subscription judge stays UNAVAILABLE, and its
+attempt is held as any judge outage is.
 Fallback is loud: the judge verdict names the gateway alias and `fallback_reason`,
 the evaluation and launch journals retain both jobs, `ergane build status` shows
 the attempt note, and the worker logs a WARNING. A refused fallback is also noted

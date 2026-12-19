@@ -524,10 +524,8 @@ def resolution_notice(
     value = _value(resolution)
     if value == EXPIRED:
         title = "⏱️ Escalation expired"
-        footer = (
-            f"\n\nNo answer within the hour ({EXPIRED}) — "
-            "applying the default: KILL the node."
-        )
+        default = record.default_choice.value if record.default_choice is not None else "KILL"
+        footer = f"\n\nNo answer within the hour ({EXPIRED}) — applying the default: {default}."
     else:
         title = "✅ Escalation resolved"
         footer = f"\n\nResolved by button: {value}."

@@ -4842,20 +4842,17 @@ async def test_an_unreadable_judge_response_is_re_asked_inside_the_attempt(
 async def test_an_unavailable_judge_passes_a_green_node_and_records_that_it_did(
     env: WorkflowEnvironment,
 ) -> None:
-    """The one asymmetry in the verdict table (002 data-model.md).
+    """D-124: an unavailable judge holds work until scored or explicitly killed.
 
-    A judge that stayed down does not block a PASS — the deterministic evidence
-    is green and an outage is not a finding — but the row carries
-    `judge_unavailable`, which is the one column that says this PASS was reached
-    without judge agreement. The fallback is composed only after the workflow's
-    own retry budget is spent, and the key the judge never used is still torn
-    down.
+    The name states the superseded rule and stays so hosted timing still matches.
+    The workflow spends its own outage retries and tears down the judge key,
+    records FAIL, then pages before any landing can occur.
     """
-    script = scored_world(scored(judge_unavailable()), client=env.client)
+    script = scored_world(scored(judge_unavailable()), client=env.client, delivered=True, press="KILL")
 
     status = await run_epic(env, script, graph=one_node())
 
-    assert states(status) == {"us1": NodeState.MERGED}
+    assert states(status) == {"us1": NodeState.KILLED}
     assert attempt_counts(status) == {"us1": 1}
 
     # Retried as an outage, not accepted as a verdict, before anything is
@@ -4864,8 +4861,11 @@ async def test_an_unavailable_judge_passes_a_green_node_and_records_that_it_did(
     assert [key.attempt for key in judge_keys(script)] == [1]
     assert len([t for t in script.teardowns if t.lease.persona == JUDGE_PERSONA]) == 1
 
-    [record] = script.records
-    assert record.verdict == OverallVerdict.PASS
+    *_, record = script.records
+    assert len(script.records) == 2
+    assert script.records[0].verdict == OverallVerdict.FAIL
+    assert len(script.escalation_requests) == 1
+    assert record.verdict == OverallVerdict.FAIL
     assert record.judge_unavailable is True
     assert record.judge is not None
     assert record.judge.outcome == JudgeOutcome.UNAVAILABLE

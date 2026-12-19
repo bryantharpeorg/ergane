@@ -24,8 +24,8 @@ this module is a way to talk the factory into a false PASS:
 
 Two things this module deliberately does not decide. It never falls back to a
 gates-only verdict: a backend that stays down through `MAX_HTTP_ATTEMPTS` raises
-`JudgeUnavailableError`, and whether that becomes a PASS with `judge_unavailable`
-set belongs to the verdict composer. And it never reads a credential from the
+`JudgeUnavailableError`; whether the attempt is held belongs to the workflow,
+and an outage never becomes a PASS (D-124). And it never reads a credential from the
 environment — the per-attempt virtual key component 1 minted for persona `judge`
 arrives as an argument, so the master key sitting in the same worker process has
 no path into these bytes (FR-009, constitution V).

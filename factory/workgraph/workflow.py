@@ -86,9 +86,9 @@ Seven orderings are this module's own contribution, and each is load-bearing:
    `judge` and constrained to that persona's aliases, so scoring is spend
    attributed to the scorer (constitution V); it is torn down whatever the call
    did, an outage included. A judge that stayed down through the workflow's own
-   retry budget does not block a PASS the deterministic evidence already earned,
-   but the row carries `judge_unavailable` — the one column that says this PASS
-   was reached without judge agreement, so nobody reads it later as judged work.
+   retry budget never passes: its attempt is recorded FAIL with
+   `judge_unavailable`, held on the ladder for an operator to re-score, and
+   fails elsewhere (D-124).
 
 The debugger cycle runs on the node's own resolved alias and deadline for the
 same reason — the registry snapshot covers graph nodes — but its key is minted
@@ -3120,6 +3120,7 @@ class EpicWorkflow:
                     # ran under, so the row cannot name a third resolution
                     # (117 US2, FR-005).
                     routing=routing,
+                    hold=True,
                     spec_revision=record.spec_revision
                     if workflow.patched("judge-scoring-boundary")
                     else None,
@@ -3161,6 +3162,12 @@ class EpicWorkflow:
                 # not a refusal the boundary spent no rung on.
                 if termination != Termination.PRE_AGENT_FAILURE and not uncharged:
                     record.ladder_ordinal += 1
+
+                answer, record.judge_hold_answer = record.judge_hold_answer, None
+                if answer is not None:
+                    self._apply_ending_answer(record, answer)
+                    action = NextAction.KILLED
+                    break
 
                 ladder_history, ladder_escalations = self._ladder_view(record)
                 action = next_action(
@@ -3227,34 +3234,11 @@ class EpicWorkflow:
                             # kill catches.
                             action = NextAction.KILLED
                             break
-                        if self._refuse_unoffered(record, escalation.resolution):
-                            # 079-US1 (FR-004): nobody offered this, so it is not
-                            # an answer. `escalations` is left alone — the ladder
-                            # is never told an operator decided anything.
-                            record.terminal_reason = _refusal_reason(record)
+                        refused, parked = self._apply_ending_answer(record, escalation.resolution)
+                        if refused:
                             action = NextAction.KILLED
                             break
-                        record.escalations.append(escalation.resolution)
                         ladder_history, ladder_escalations = self._ladder_view(record)
-                        if escalation.resolution != EscalationChoice.RETRY:
-                            # FR-005: answered, and the answer ends the node. No
-                            # second page is raised for it, whatever else in the
-                            # epic reaches for one.
-                            record.ending_answer = escalation.resolution
-                        if escalation.resolution == EscalationChoice.PAUSE_EPIC:
-                            # The press the ladder can only half answer: it ends the
-                            # node (as every non-grant does), and the epic-level half —
-                            # park rather than abandon, and stop dispatching — is this
-                            # component's to supply (contracts/workflow.md).
-                            parked = True
-                            self._paused = True
-                        elif escalation.resolution == EscalationChoice.KILL_EPIC:
-                            # 068 FR-008's other half: the ladder ends this node
-                            # (every non-grant does), and the epic-level supply
-                            # PAUSE_EPIC gets goes one step further — the
-                            # scheduler's own stop, so sibling pages are
-                            # cancelled and undispatched nodes never dispatch.
-                            self._kill_requested = True
                         action = next_action(
                             ladder_history, request.config, escalations=ladder_escalations
                         )
@@ -3926,6 +3910,7 @@ class EpicWorkflow:
         provenance: str | None = None,
         routing: ResolvedPersona | None = None,
         spec_revision: str | None = None,
+        hold: bool = False,
     ) -> tuple[VerificationResult, JudgeVerdict | None]:
         """Declared cheap checks, final output, then the judge when it can matter.
 
@@ -3939,10 +3924,10 @@ class EpicWorkflow:
         scoring — reading a patch nobody will score is work for an answer already
         known.
 
-        The verdict itself is `compose_result`'s, which is also where an
-        unreachable judge becomes a PASS carrying `judge_unavailable` rather than
-        a third kind of answer. The row lands before anything acts on it
-        (invariant 3).
+        The verdict itself is `compose_result`'s. An unreachable judge never
+        passes: the attempt is recorded FAIL with `judge_unavailable`, held on
+        the ladder for an operator to re-score, and fails elsewhere (D-124).
+        The row lands before anything acts on it (invariant 3).
 
         `provenance` is recorded for externally-completed work (035-US1).
 
@@ -4095,6 +4080,8 @@ class EpicWorkflow:
                 raise
 
         verdict: JudgeVerdict | None = None
+        outage_holds = False
+        tested_revision = git_evidence.attempted_commit if git_evidence is not None else ""
         if judge_required(gate_results, output, criteria):
             try:
                 diff_text = await workflow.execute_activity(
@@ -4115,6 +4102,7 @@ class EpicWorkflow:
                 phase="judge", persona=JUDGE_PERSONA,
                 model_alias=judge.model_alias,
             )
+            outage_holds = workflow.patched("judge-outage-holds-the-attempt")
             try:
                 verdict = await self._judge(
                     request,
@@ -4130,7 +4118,7 @@ class EpicWorkflow:
                     # unscoreable — the judge was asked to guess an answer the
                     # factory had already written down.
                     gate_results,
-                    git_evidence.attempted_commit if git_evidence is not None else "",
+                    tested_revision,
                     spec_revision,
                     **({'complete_evidence': output.complete_input}
                        if request.complete_input is not None else {}),
@@ -4153,88 +4141,106 @@ class EpicWorkflow:
                 persona=JUDGE_PERSONA, model_alias=judge.model_alias,
             )
 
-        gate_names = tuple(r.name for r in gate_results)
-        resolved_digest = loop_digest(config, request.verify_order, gate_names)
-        resolved_summary = loop_summary(config, request.verify_order, gate_names)
+        async def settle(final: JudgeVerdict | None, *, observe: bool = True):
+            gate_names = tuple(r.name for r in gate_results)
+            resolved_digest = loop_digest(config, request.verify_order, gate_names)
+            resolved_summary = loop_summary(config, request.verify_order, gate_names)
 
-        result = compose_result(
-            epic_id=request.graph.epic_id,
-            node_id=node.id,
-            attempt=attempt,
-            form=VerificationForm.PHASE,
-            gate_results=gate_results,
-            output_check=output,
-            judge=verdict,
-            require_judge_pass=(self._subscription_judging or request.complete_input is not None) and verdict is not None,
-            criteria_sha256=criteria.source_sha256,
-            spec_ref=node.spec_ref,
-            started_at=started_at,
-            finished_at=_now(),
-            loop_digest=resolved_digest,
-            loop_summary=resolved_summary,
-            # 118 US2 (FR-006, plan trap 5): the pin the prepared worktree
-            # already carries — the same value the gates and the judge above
-            # were handed. Re-deriving it here would answer a *later* moment
-            # than the one this verdict was measured on, which is the class of
-            # defect this spec exists to end.
-            base_ref=prepared.base_ref,
-            # 117 US1 (FR-001, plan trap 4): this dispatch's own identity, read
-            # from the run that is executing rather than minted here. A retried
-            # `record_verification` replays into the same run id and lands on
-            # the row it already wrote; a re-dispatch is a different run and
-            # adds rows instead of overwriting the last build's evidence. A
-            # timestamp or a fresh uuid would satisfy neither half.
-            dispatch=dispatch,
-            # 117 US2 (FR-005, FR-006, plan trap 5): read off the entry that
-            # dispatched this attempt, at the point the rung resolved it. The
-            # persona is the *rung's* — an operator's hand-back has no routing
-            # and falls back to the node's, which is the only persona a branch
-            # nobody's model wrote can honestly be filed under — and the alias
-            # and the route are only ever the routing's, because an attempt no
-            # model ran must not borrow one.
-            persona=routing.persona if routing is not None else node.persona,
-            model_alias=(
-                routing.model_alias if routing is not None else UNKNOWN_BUILDER
-            ),
-            route=(
-                route_of(effective_route(routing.route, routing.agent))
-                if routing is not None
-                else UNKNOWN_BUILDER
-            ),
-        )
-        if provenance is not None:
-            result = replace(result, provenance=provenance)
-        if request.complete_input is not None:
-            # The existing provenance column retains the scoped receipt even
-            # for readers whose OutputCheck JSON predates the new typed field.
-            result = replace(result, provenance=json.dumps({
-                'complete_input': asdict(request.complete_input),
-                'receipt': asdict(output.complete_input) if output.complete_input else None,
-                'independent_invocation': f'{dispatch}:{node.id}:{JUDGE_PERSONA}:score:{attempt}'
-                    if verdict is not None else None,
-                'judge_outcome': verdict.outcome.value if verdict is not None else None,
-            }, sort_keys=True))
-
-        recorded = await workflow.execute_activity(
-            record_verification,
-            RecordVerificationInput(
-                result=result, criteria_source_path=criteria.source_path,
-                worktree_path=prepared.path,
-                dispatched_spec_dir=dispatched_spec_directory(
-                    request.graph.specs_root, request.graph.target_repo,
-                    request.graph.feature,
+            result = compose_result(
+                epic_id=request.graph.epic_id,
+                node_id=node.id,
+                attempt=attempt,
+                form=VerificationForm.PHASE,
+                gate_results=gate_results,
+                output_check=output,
+                judge=final,
+                require_judge_pass=(self._subscription_judging or request.complete_input is not None) and final is not None,
+                judge_unavailable_blocks=outage_holds,
+                criteria_sha256=criteria.source_sha256,
+                spec_ref=node.spec_ref,
+                started_at=started_at,
+                finished_at=_now(),
+                loop_digest=resolved_digest,
+                loop_summary=resolved_summary,
+                # 118 US2 (FR-006, plan trap 5): the pin the prepared worktree
+                # already carries — the same value the gates and the judge above
+                # were handed. Re-deriving it here would answer a *later* moment
+                # than the one this verdict was measured on, which is the class of
+                # defect this spec exists to end.
+                base_ref=prepared.base_ref,
+                # 117 US1 (FR-001, plan trap 4): this dispatch's own identity, read
+                # from the run that is executing rather than minted here. A retried
+                # `record_verification` replays into the same run id and lands on
+                # the row it already wrote; a re-dispatch is a different run and
+                # adds rows instead of overwriting the last build's evidence. A
+                # timestamp or a fresh uuid would satisfy neither half.
+                dispatch=dispatch,
+                # 117 US2 (FR-005, FR-006, plan trap 5): read off the entry that
+                # dispatched this attempt, at the point the rung resolved it. The
+                # persona is the *rung's* — an operator's hand-back has no routing
+                # and falls back to the node's, which is the only persona a branch
+                # nobody's model wrote can honestly be filed under — and the alias
+                # and the route are only ever the routing's, because an attempt no
+                # model ran must not borrow one.
+                persona=routing.persona if routing is not None else node.persona,
+                model_alias=(
+                    routing.model_alias if routing is not None else UNKNOWN_BUILDER
                 ),
-            ),
-            **_FAST,
-        )
-        self._observe(
-            "verification", "ended", node_id=node.id, attempt=attempt,
-            phase="verification", state=result.verdict.value,
-        )
-        # The activity re-hashed the spec file and may have found drift the
-        # workflow could not see; the retry prompt and the escalation summary are
-        # built from this bundle, so they read what the row reads (002 R8).
-        return replace(result, criteria_drift=recorded.criteria_drift), verdict
+                route=(
+                    route_of(effective_route(routing.route, routing.agent))
+                    if routing is not None
+                    else UNKNOWN_BUILDER
+                ),
+            )
+            if provenance is not None:
+                result = replace(result, provenance=provenance)
+            if request.complete_input is not None:
+                # The existing provenance column retains the scoped receipt even
+                # for readers whose OutputCheck JSON predates the new typed field.
+                result = replace(result, provenance=json.dumps({
+                    'complete_input': asdict(request.complete_input),
+                    'receipt': asdict(output.complete_input) if output.complete_input else None,
+                    'independent_invocation': f'{dispatch}:{node.id}:{JUDGE_PERSONA}:score:{attempt}'
+                        if final is not None else None,
+                    'judge_outcome': final.outcome.value if final is not None else None,
+                }, sort_keys=True))
+
+            recorded = await workflow.execute_activity(
+                record_verification,
+                RecordVerificationInput(
+                    result=result, criteria_source_path=criteria.source_path,
+                    worktree_path=prepared.path,
+                    dispatched_spec_dir=dispatched_spec_directory(
+                        request.graph.specs_root, request.graph.target_repo,
+                        request.graph.feature,
+                    ),
+                ),
+                **_FAST,
+            )
+            if observe:
+                self._observe(
+                    "verification", "ended", node_id=node.id, attempt=attempt,
+                    phase="verification", state=result.verdict.value,
+                )
+            # The activity re-hashed the spec file and may have found drift the
+            # workflow could not see; the retry prompt and the escalation summary are
+            # built from this bundle, so they read what the row reads (002 R8).
+            return replace(result, criteria_drift=recorded.criteria_drift), final
+
+        if (hold and outage_holds and verdict is not None
+                and verdict.outcome == JudgeOutcome.UNAVAILABLE
+                and request.complete_input is None):
+            if not self._kill_requested:
+                await settle(verdict, observe=False)  # FAIL before the page.
+                verdict = await self._hold_for_the_judge(
+                    request, node, criteria, diff_text, attempt, judge, prior_feedback,
+                    gate_results, tested_revision, spec_revision, verdict,
+                    record_row=lambda held: settle(held, observe=False),
+                )
+            elif verdict.feedback != "subscription scoring cancelled by epic stop":
+                self._judge_note(node.id, f"judge unavailable: attempt {attempt} did not land; "
+                                 f"the epic stopped before it could be scored; {verdict.feedback}")
+        return await settle(verdict)
 
     async def _judge(
         self,
@@ -4249,11 +4255,14 @@ class EpicWorkflow:
         tested_revision: str,
         spec_revision: str,
         complete_evidence: CompleteInputEvidence | None = None,
+        *,
+        rescore: int = 0,
     ) -> JudgeVerdict:
         """Use a declared gateway fallback only after a first-call outage."""
         verdict = await self._scoring_job(
             request, node, criteria, diff_text, attempt, judge, prior_feedback,
             gate_results, tested_revision, spec_revision, complete_evidence,
+            rescore=rescore,
         )
         if (verdict.outcome != JudgeOutcome.UNAVAILABLE or not self._subscription_judging
                 or len(judge.models) != 2 or self._kill_requested
@@ -4270,7 +4279,7 @@ class EpicWorkflow:
             await self._scoring_job(
                 request, node, criteria, diff_text, attempt, gateway, prior_feedback,
                 gate_results, tested_revision, spec_revision, complete_evidence,
-                fallback=True,
+                fallback=True, rescore=rescore,
             ),
             fallback_reason=reason,
         )
@@ -4282,6 +4291,100 @@ class EpicWorkflow:
         held = self._nodes[node_id].attempt_note
         self._nodes[node_id].attempt_note = f"{held}; {note}" if held else note
         workflow.logger.warning("%s", note)
+
+    async def _hold_for_the_judge(
+        self, request, node, criteria, diff_text, attempt, judge, prior_feedback,
+        gate_results, tested_revision, spec_revision, verdict, *, record_row,
+    ):
+        """Keep this attempt's work and bracket until it is scored or stopped."""
+        record = self._nodes[node.id]
+        timeout = request.config.escalation_timeout_s
+        before = record.attempt_note
+        rescore = 0
+
+        def end(why):
+            # End the hold without offering a re-score; keep its latest reason.
+            gone = (f"judge unavailable: attempt {attempt} is held no longer and did not land; "
+                    f"{why}; {verdict.feedback}")
+            record.attempt_note = f"{before}; {gone}" if before else gone
+            return verdict
+
+        while verdict.outcome == JudgeOutcome.UNAVAILABLE and not self._kill_requested:
+            default = (EscalationChoice.RETRY if rescore < _JUDGE_HOLD_RESCORES
+                       else EscalationChoice.PAUSE_EPIC)
+            held = (f"judge unavailable: attempt {attempt} is held and has not landed; "
+                    f"re-scored {rescore} times; RETRY re-scores it once the judge is "
+                    f"back, and silence applies {default.value}; {verdict.feedback}")
+            record.attempt_note = f"{before}; {held}" if before else held
+            workflow.logger.warning("%s", held)
+            outcome = await self._page_the_operator(record, EscalationRequest(
+                epic_id=request.graph.epic_id,
+                node_id=node.id,
+                question=f"{node.id}: the judge could not score attempt {attempt}",
+                history_summary=_judge_hold_summary(node.id, attempt, verdict, default),
+                choices=offered_choices(retry_grants_work=True),
+                timeout_s=timeout,
+                default_choice=default,
+            ), cause="judge_unavailable")
+            if outcome is None:
+                return end("the epic stopped while it was held")
+            if outcome.resolution == EscalationChoice.PAUSE_EPIC.value:
+                paused = (f"judge unavailable: attempt {attempt} is held and has not "
+                          f"landed; re-scored {rescore} times; the epic is paused, and "
+                          f"resuming it re-scores this attempt; {verdict.feedback}")
+                record.attempt_note = f"{before}; {paused}" if before else paused
+                # Keep VERIFYING: the pause and kill drains must await this
+                # node's still-open builder bracket, rather than skip a park.
+                self._paused = True
+                self._epic_state = EpicState.PAUSED
+                await workflow.wait_condition(lambda: not self._paused or self._kill_requested)
+                if self._kill_requested:
+                    return end("the epic stopped while it was paused")
+                self._epic_state = EpicState.RUNNING
+            elif outcome.resolution != EscalationChoice.RETRY.value:
+                record.judge_hold_answer = outcome.resolution
+                return end(f"the hold ended on {outcome.resolution}")
+            elif not outcome.delivered:
+                # An undelivered page applies its default at once; only a
+                # re-score waits, so notifier outages cannot buy a tight loop.
+                try:
+                    await workflow.wait_condition(
+                        lambda: self._kill_requested, timeout=timedelta(seconds=timeout))
+                except asyncio.TimeoutError:
+                    pass
+                if self._kill_requested:
+                    return end("the epic stopped while it was held")
+            rescore += 1
+            current = record.attempt_note
+            self._observe("judge", "started", node_id=node.id, attempt=attempt,
+                          phase="judge", persona=JUDGE_PERSONA, model_alias=judge.model_alias)
+            try:
+                verdict = await self._judge(
+                    request, node, criteria, diff_text, attempt, judge, prior_feedback,
+                    gate_results, tested_revision, spec_revision, rescore=rescore,
+                )
+            except Exception as error:
+                self._observe("judge", "ended", node_id=node.id, attempt=attempt,
+                              phase="judge", state="ERROR", persona=JUDGE_PERSONA,
+                              model_alias=judge.model_alias,
+                              detail=_terminal_reason_class(_failure_detail(error)))
+                raise
+            self._observe("judge", "ended", node_id=node.id, attempt=attempt,
+                          phase="judge", state=verdict.outcome.value,
+                          persona=JUDGE_PERSONA, model_alias=judge.model_alias)
+            # Preserve fallback notes appended during this score (D-100), but
+            # replace the hold clause in place instead of growing it each hour.
+            if record.attempt_note and current and record.attempt_note.startswith(current):
+                extra = record.attempt_note[len(current):].lstrip("; ")
+                if extra:
+                    before = f"{before}; {extra}" if before else extra
+            if verdict.outcome == JudgeOutcome.UNAVAILABLE:
+                await record_row(verdict)
+        if verdict.outcome == JudgeOutcome.UNAVAILABLE:
+            return end("the epic stopped while it was held")
+        done = f"judge re-scored attempt {attempt} after {rescore} hold(s): {verdict.outcome.value}"
+        record.attempt_note = f"{before}; {done}" if before else done
+        return verdict
 
     async def _scoring_job(
         self,
@@ -4298,6 +4401,7 @@ class EpicWorkflow:
         complete_evidence: CompleteInputEvidence | None = None,
         *,
         fallback: bool = False,
+        rescore: int = 0,
     ) -> JudgeVerdict:
         """Score the diff, on one key minted and revoked for this scoring alone.
 
@@ -4319,17 +4423,15 @@ class EpicWorkflow:
         would buy the same verdict at twice the price, so it ends the attempt
         and the ladder takes over.
 
-        On the legacy gateway route an outage is not a failure of the node: once the
-        workflow's own retry budget is spent, `JUDGE_UNAVAILABLE` becomes the
-        UNAVAILABLE verdict `compose_result` reads as "did not block this PASS,
-        and say so in the row". Every other error propagates — a judge that
-        cannot be called for any other reason is a wiring fault, and passing work
-        off as judged because of one is the failure the flag exists to prevent.
+        Once the workflow's retry budget is spent, `JUDGE_UNAVAILABLE` becomes
+        an UNAVAILABLE verdict. Its attempt is recorded FAIL and held on the
+        ladder for an operator to re-score; elsewhere it fails, and it never
+        passes (D-124). Every other error propagates as a wiring fault.
         """
         verdict: JudgeVerdict | None = None
         subscribed = (self._subscription_judging
                       and effective_route(judge.route, judge.agent) == ROUTE_SUBSCRIPTION)
-        suffix = ":fallback" if fallback else ""
+        suffix = (f":rescore{rescore}" if rescore else "") + (":fallback" if fallback else "")
 
         lease = await workflow.execute_activity(
             issue_attempt_key,
@@ -4371,7 +4473,8 @@ class EpicWorkflow:
                 launch_ordinal=attempt,
                 ladder_ordinal=attempt,
                 scoring_job_id=f"{node.id}:{attempt}:score{suffix}",
-                transition_reason="judge fallback scoring job" if fallback else "judge scoring job",
+                transition_reason=("judge fallback scoring job" if fallback else
+                                   "judge re-scoring job" if rescore else "judge scoring job"),
             ),
             start_to_close_timeout=_PROXY["start_to_close_timeout"],
             retry_policy=_ISSUE_KEY_RETRIES,
@@ -4789,6 +4892,21 @@ class EpicWorkflow:
             return outcome
         finally:
             record.pending_escalation_id = None
+
+    def _apply_ending_answer(self, record: NodeRecord, answer: str) -> tuple[bool, bool]:
+        """Apply an operator's answer; return (refused, parked)."""
+        if self._refuse_unoffered(record, answer):
+            record.terminal_reason = _refusal_reason(record)
+            return True, False
+        record.escalations.append(answer)
+        if answer != EscalationChoice.RETRY:
+            record.ending_answer = answer
+        if answer == EscalationChoice.PAUSE_EPIC:
+            self._paused = True
+            return False, True
+        if answer == EscalationChoice.KILL_EPIC:
+            self._kill_requested = True
+        return False, False
 
     def _refuse_unoffered(self, record: NodeRecord, resolution: str) -> bool:
         """Refuse a resolution nobody offered, by name, and say that it was.
@@ -6759,6 +6877,26 @@ def _is_ref_conflict(exc: ActivityError) -> bool:
 #: A refusal is not an answer, so the page is raised again — but a channel that
 #: keeps returning choices nobody offered must not page an operator forever.
 _REFUSALS_BEFORE_FAILSAFE = 3
+
+
+#: Re-scores a judge hold makes before silence pauses the epic instead (D-124).
+_JUDGE_HOLD_RESCORES = 3
+
+
+def _judge_hold_summary(node_id, attempt, verdict, default):
+    summary = (
+        f"{node_id} attempt {attempt} is held: the judge ({verdict.model_alias}) could not "
+        f"score it, so it has not landed. Reason: {verdict.feedback}. On this page, whatever "
+        "the button legend below says, RETRY re-scores this attempt's diff and spends no "
+        "attempt, and PAUSE_EPIC pauses the epic but keeps this attempt held for a resume "
+        "to re-score. "
+    )
+    if default == EscalationChoice.RETRY:
+        return summary + "If nobody answers, RETRY is applied after the timeout."
+    return summary + (
+        f"This hold has reached its limit of {_JUDGE_HOLD_RESCORES} re-scores, so if nobody "
+        "answers, PAUSE_EPIC is applied after the timeout."
+    )
 
 
 def _refusal_reason(record: NodeRecord) -> str:
