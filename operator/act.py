@@ -46,6 +46,16 @@ ID = re.compile(r"^[0-9a-f]{12}$")
 MAX_ANSWER = 4000
 KNOWN_REQUIRES = {"no_draining_pinned_epics"}
 QUEUE_BOUND = "run_granted_queued_row"
+BUTTONS_BOUND = "escalation_buttons"
+RETRY_BOUND = "escalation_retry"
+ANSWER_BOUND = "answer_spec_interpretation_questions"
+#: The entries that let `press` send each choice. Spec 282's rule on which choice is offered stays the ceiling.
+CHOICE_BOUNDS = {"RETRY": (BUTTONS_BOUND, RETRY_BOUND), "KILL": (BUTTONS_BOUND,)}
+#: A name is granted only by a line of exactly this form inside the `allowed_unattended:` block.
+BOUND_ENTRY = re.compile(r"  - action: ([a-z][a-z0-9_]*)")
+#: Every line at column 0 that starts with this counts as a version line, so a bare `version:` is a second one.
+BOUND_VERSION = "version:"
+LANDING_BRANCH = "ergane-buildout"
 REPO = os.environ.get("ERGANE_OPERATOR_REPO") or "ergane"
 #: A turn's cgroup, where its unit shows; a test points this at a file under its own folder.
 CGROUP = Path("/proc/self/cgroup")
@@ -301,12 +311,87 @@ def acting_repo(args, turn_dir):
     return repo, turn_id
 
 
+def bounds_version(text, repo):
+    """Refuse a landed bounds text that does not hold exactly one `version:` line at column 0, whose value is 1.
+
+    Every column-0 line that starts with `version:` counts, whatever follows it, so `version:` alone or
+    `version:<tab>2` is a second version rather than something the count skips.
+    """
+    lines = [line for line in text.split("\n") if line.startswith(BOUND_VERSION)]
+    if not lines:
+        raise Refused(f"landed bounds of {repo} name no version; act.py reads version 1")
+    if len(lines) > 1:
+        raise Refused(f"landed bounds of {repo} name {len(lines)} versions; act.py reads version 1")
+    value = lines[0][len(BOUND_VERSION):]
+    if value != " 1":
+        shown = f"have version {value[1:]!r}" if value.startswith(" ") else f"have the version line {lines[0]!r}"
+        raise Refused(f"landed bounds of {repo} {shown}; act.py reads version 1")
+
+
+def granted(text):
+    """The names an `allowed_unattended:` block grants, each by a line of exactly `  - action: <name>`.
+
+    A blank or comment line neither ends the block nor grants; any other line at column 0 ends it. A name under
+    another key, indented further, quoted, followed by a comment or misspelled grants nothing: every mistake
+    narrows. Prose names such as `observe` are returned too; `require_bound` decides what a name lets act.py do.
+    """
+    names, inside = set(), False
+    for line in text.split("\n"):
+        if line == "allowed_unattended:":
+            inside = True
+        elif not line.strip() or line.lstrip(" ").startswith("#"):
+            continue
+        elif not line.startswith(" "):
+            inside = False
+        elif inside and (entry := BOUND_ENTRY.fullmatch(line)):
+            names.add(entry.group(1))
+    return names
+
+
+def landed_bounds(args, repo, runner):
+    """The names `repo`'s landed bounds grant, read once from the GitHub repository the operator recorded for it.
+
+    Never from a local ref, a working copy or a remote's configuration, never `gh`'s `{owner}/{repo}` guess, and
+    never another repository's file: a repository with no record, no file or unusable text is refused.
+    """
+    github = recorded_identity(args.db, repo)["github"]
+    if not github:
+        raise Refused(f"{repo} has no recorded GitHub repository; the Operator records it with rows.py repo --github")
+    if repo == "ergane":
+        branch = LANDING_BRANCH
+    else:
+        with read_db(args.db) as conn:
+            row = (conn.execute("SELECT landing_branch FROM operator_repos WHERE slug = ? AND state = 'active'",
+                                (repo,)).fetchone() if has_table(conn, "operator_repos") else None)
+        if row is None:
+            raise Refused(f"repository {repo} is not active")
+        branch = row["landing_branch"]
+    encoded = read_command(runner, ["gh", "api", f"repos/{github}/contents/operator/bounds.yaml?ref={branch}",
+                                    "--jq", ".content"], fixed_env=gh_env())
+    try:
+        # GitHub breaks `.content` into lines, so those newlines go; any other character outside base64 refuses.
+        text = base64.b64decode(encoded.replace("\n", ""), validate=True).decode("utf-8")
+    except (ValueError, UnicodeError) as error:
+        raise Refused("unreadable landed bounds") from error
+    try:
+        text = filled_bounds(text)
+    except ValueError as error:
+        raise Refused(f"landed bounds unavailable: {error}") from error
+    bounds_version(text, repo)
+    return granted(text)
+
+
+def require_bound(args, repo, names, runner):
+    if not set(names) & landed_bounds(args, repo, runner):
+        raise Refused(f"landed bounds of {repo} lack {' or '.join(names)}")
+
+
 def check_target(args, row, runner):
     target = event_target(args, "escalation_pending", row["workflow_id"])
-    if target == "ergane":
+    if target == args.repo:
         return
-    if target != "unknown":
-        raise Refused("the epic is not Ergane's")
+    if args.repo != "ergane" or target != "unknown":
+        raise Refused(f"the epic is not {args.repo}'s: its escalation_pending event's target is {target}")
     # The epic's own dispatched path, matched against what the operator recorded; no origin is read.
     recorded = recorded_identity(args.db, "ergane")["target"]
     if not recorded:
@@ -327,6 +412,12 @@ def choices(row):
     if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
         raise Refused("unreadable escalation choices")
     return values
+
+
+def press_choice(row):
+    """The one choice spec 282's rule lets `press` send: RETRY while it is offered, KILL only when it is not."""
+    offered = choices(row)
+    return "RETRY" if "RETRY" in offered else "KILL" if "KILL" in offered else None
 
 
 def append_log(args, now, summary):
@@ -363,18 +454,21 @@ def floor_action(args, now, runner):
     row = unresolved(args, table)
     if args.verb == "press":
         check_target(args, row, runner)
-        offered = choices(row)
-        allowed = "RETRY" if "RETRY" in offered else "KILL" if "KILL" in offered else None
+        allowed = press_choice(row)
         if args.choice != allowed:
             raise Refused("RETRY is offered so the bounds allow only RETRY" if allowed == "RETRY" else
                           "the bounds allow RETRY while it is offered, and KILL only when it is not")
+        # Every check of spec 282 and 286 is behind this one, so the bounds are read last before the action.
+        require_bound(args, args.repo, CHOICE_BOUNDS[args.choice], runner)
         argv = ergane("build", "resolve", row["epic_id"], args.id, args.choice)
     else:
         args.text = args.text.strip()
         if not 1 <= len(args.text) <= MAX_ANSWER:
             raise Refused(f"answer must be 1 to {MAX_ANSWER} characters")
-        if event_target(args, "question_new", row["workflow_id"]) != "ergane":
-            raise Refused("question_new event's target is not ergane")
+        target = event_target(args, "question_new", row["workflow_id"])
+        if target != args.repo:
+            raise Refused(f"the question is not {args.repo}'s: its question_new event's target is {target}")
+        require_bound(args, args.repo, (ANSWER_BOUND,), runner)
         argv = ergane("build", "answer", row["epic_id"], args.id, args.text)
     try:
         result = runner(argv, env_script=True, extra_env={"ERGANE_VERIFICATION_DB_PATH": str(args.store)})
@@ -409,7 +503,7 @@ def observe(args, runner):
     return 0
 
 
-def defer(args, now, turn_dir):
+def defer(args, now, turn_dir, runner):
     if not 1 <= len(args.reason.strip()) <= 400:
         raise Refused("reason must be 1 to 400 characters")
     row = stored(args.store, "escalations", args.id)
@@ -419,8 +513,16 @@ def defer(args, now, turn_dir):
                 raise Refused(f"escalation_pending event's target is not {args.repo}")
         elif stored(args.store, "questions", args.id) is None:
             raise Refused(f"{args.id} is neither an escalation nor a question in the store")
-    elif row and row["resolution"] is None and {"RETRY", "KILL"}.intersection(choices(row)):
-        raise Refused("the bounds answer this escalation: press it")
+    # The resolution is checked before the choices are parsed. A question, a resolved escalation and one offering
+    # neither choice are deferred with no bounds read.
+    choice = press_choice(row) if row is not None and row["resolution"] is None else None
+    if choice:
+        try:
+            require_bound(args, args.repo, CHOICE_BOUNDS[choice], runner)
+        except Refused:
+            pass  # bounds that lack the entry, or cannot be read, grant no press: the deferral is recorded
+        else:
+            raise Refused("the bounds answer this escalation: press it")
     reason = args.reason.strip()
     (Path(turn_dir) / "handled.json").write_text(json.dumps({"id": args.id, "reason": reason}) + "\n")
     return logged(args, now, f"deferred: {reason}", 0)
@@ -603,14 +705,14 @@ def main(argv, now=None, runner=run):
                                           (args.repo,)).fetchone()
             if not active:
                 raise Refused(f"repository {args.repo} is not active")
-            if args.verb in ("press", "answer", "run-row"):
+            if args.verb == "run-row":
                 raise Refused(f"turns for {args.repo} observe and ask")
         if args.verb == "run-row":
             return run_row(args, now, runner, turn_dir)
         if args.verb in ("press", "answer"):
             return floor_action(args, now, runner)
         if args.verb == "defer":
-            return defer(args, now, turn_dir)
+            return defer(args, now, turn_dir, runner)
         return observe(args, runner)
     except Refused as error:
         print("act: refused: " + " ".join(str(error).split()), file=sys.stderr)

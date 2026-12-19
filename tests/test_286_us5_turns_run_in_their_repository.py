@@ -173,13 +173,27 @@ def in_turn(rig, monkeypatch):
     ["press", acts_base.ESC, "RETRY"], ["answer", acts_base.QUESTION, "text"], ["run-row", "q1"],
 ])
 def test_other_repository_cannot_act_or_read_the_store(act_rig, monkeypatch, capsys, argv):
+    # Since 289 press and answer read the store, then refuse a plate-solver with no recorded GitHub repository
+    # before any read of bounds; run-row still observes and asks until US4.
     act_repository(act_rig, monkeypatch)
-    monkeypatch.setattr(act_rig.act, "stored", lambda *args: pytest.fail("store read before refusal"))
-    act_rig.store.unlink()
+    if argv[0] == "run-row":
+        monkeypatch.setattr(act_rig.act, "stored", lambda *args: pytest.fail("store read before refusal"))
+        act_rig.store.unlink()
+        assert acts_base.invoke(act_rig, *argv, "--by", "X") == 1
+        assert "turns for plate-solver observe and ask" in capsys.readouterr().err
+        assert not act_rig.store.exists() and not act_rig.log.exists()
+        assert act_rig.runner.calls == []
+        return
+    acts_base.question(act_rig)
+    acts_base.sql(act_rig.db, "UPDATE events SET target='plate-solver'")
+    read = []
+    stored = act_rig.act.stored
+    monkeypatch.setattr(act_rig.act, "stored", lambda *args: read.append(args[1]) or stored(*args))
+    before = acts_base.state(act_rig)
     assert acts_base.invoke(act_rig, *argv, "--by", "X") == 1
-    assert "turns for plate-solver observe and ask" in capsys.readouterr().err
-    assert not act_rig.store.exists() and not act_rig.log.exists()
-    assert act_rig.runner.calls == []
+    assert "plate-solver has no recorded GitHub repository" in capsys.readouterr().err
+    assert read == ["escalations" if argv[0] == "press" else "questions"]
+    assert act_rig.runner.calls == [] and acts_base.state(act_rig) == before
 
 
 @pytest.mark.parametrize("subject", ["escalation", "question"])
@@ -448,12 +462,16 @@ def test_foreign_deferral_adds_no_choices_or_resolution_refusal(act_rig, monkeyp
 
 @pytest.mark.parametrize("verb", ["press", "answer"])
 def test_home_press_and_answer_never_read_bounds(act_rig, monkeypatch, verb):
+    # Since 289 an ergane press and answer each read Ergane's landed bounds once, through filled_bounds, last
+    # before the action.
     acts_base.question(act_rig)
-    act_rig.runner.responses["bounds"] = AssertionError("unexpected bounds read")
-    monkeypatch.setattr(act_rig.act, "filled_bounds", lambda text: pytest.fail("bounds validation during floor action"))
+    filled, fill = [], act_rig.act.filled_bounds
+    monkeypatch.setattr(act_rig.act, "filled_bounds", lambda text: filled.append(text) or fill(text))
     args = ["press", acts_base.ESC, "RETRY"] if verb == "press" else ["answer", acts_base.QUESTION, "text"]
     assert acts_base.invoke(act_rig, *args, "--by", "X") == 0
-    assert all(acts_base.Recorder.kind(argv) != "bounds" for argv, _ in act_rig.runner.calls)
+    assert [acts_base.Recorder.kind(argv) for argv, _ in act_rig.runner.calls] == ["bounds", "cli"]
+    assert act_rig.runner.calls[0] == acts_base.bounds_read(act_rig)
+    assert filled == [acts_base.BOUNDS]
 
 
 def test_both_placeholder_rules_agree_on_values_errors_and_source_order(tmp_path, monkeypatch):

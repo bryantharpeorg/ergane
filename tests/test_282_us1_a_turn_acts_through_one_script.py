@@ -26,6 +26,8 @@ WORKER = "abcdef12"
 ROW_ARGV = ["/bin/bash", "/declared/run.sh", "a; $(no shell)\nsecond line"]
 BOUNDS = """version: 1
 allowed_unattended:
+  - action: escalation_buttons
+  - action: answer_spec_interpretation_questions
   - action: run_granted_queued_row
 always_ask:
   - other
@@ -121,6 +123,19 @@ def rig(tmp_path, monkeypatch):
                            root=tmp_path, runner=Recorder(tmp_path), own_login_home=own_login_home)
 
 
+def gh_environment(rig):
+    """The whole environment a gh read gets since 289: the rig's login_home and the uid's session bus."""
+    uid = os.getuid()
+    return {"PATH": "/usr/bin:/bin", "HOME": str(rig.root / "home"), "XDG_RUNTIME_DIR": f"/run/user/{uid}",
+            "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{uid}/bus"}
+
+
+def bounds_read(rig, github="o/ergane", branch="ergane-buildout"):
+    """The one landed-bounds read a press or answer makes since 289, as the runner records it."""
+    return (["gh", "api", f"repos/{github}/contents/operator/bounds.yaml?ref={branch}", "--jq", ".content"],
+            {"env_script": False, "fixed_env": gh_environment(rig)})
+
+
 def invoke(rig, *argv):
     return rig.act.main([*argv, "--db", str(rig.db), "--store", str(rig.store),
                          "--away-log", str(rig.log)], now=NOW, runner=rig.runner)
@@ -155,8 +170,10 @@ def inside_turn(rig, monkeypatch, claim, turn_id=9):
 
 
 def test_press_runs_only_the_deployed_resolve_and_logs_it(rig):
+    # Since 289 the one bounds read, of Ergane's recorded GitHub repository, comes before the resolve.
     assert invoke(rig, "press", ESC, "RETRY", "--by", "daemon turn 7") == 0
     assert rig.runner.calls == [
+        bounds_read(rig),
         ([str(REPO / ".venv/bin/ergane"), "build", "resolve", EPIC, ESC, "RETRY"],
          {"env_script": True, "extra_env": {"ERGANE_VERIFICATION_DB_PATH": str(rig.store)}})
     ]
@@ -191,7 +208,9 @@ def test_choice_bound(rig, capsys, offered, choice, code, message):
         assert state(rig) == before
         assert rig.runner.calls == []
     else:
-        assert rig.runner.calls[0][0][-1] == choice
+        # Since 289 the resolve follows one bounds read; every refusal above still calls no runner.
+        assert rig.runner.calls[0] == bounds_read(rig)
+        assert len(rig.runner.calls) == 2 and rig.runner.calls[-1][0][-1] == choice
 
 
 @pytest.mark.parametrize("defect,message", [("resolved", "resolved"), ("missing", "not in the store"),
@@ -258,7 +277,8 @@ def question(rig):
 def test_answer_is_one_stripped_argument_and_logs_first_200_characters(rig, text):
     question(rig)
     assert invoke(rig, "answer", QUESTION, text, "--by", "X") == 0
-    assert rig.runner.calls == [(rig.act.ergane("build", "answer", EPIC, QUESTION, text.strip()),
+    # Since 289 the answer follows one bounds read.
+    assert rig.runner.calls == [bounds_read(rig), (rig.act.ergane("build", "answer", EPIC, QUESTION, text.strip()),
                                 {"env_script": True, "extra_env": {"ERGANE_VERIFICATION_DB_PATH": str(rig.store)}})]
     line, = rig.log.read_text().splitlines()
     assert " ".join(text.strip()[:200].split()) in line
@@ -533,7 +553,9 @@ def test_defer_cannot_abandon_an_escalation_the_bounds_answer(rig, monkeypatch, 
         assert state(rig) == before and not (turn / "handled.json").exists()
     else:
         assert json.loads((turn / "handled.json").read_text())["id"] == ESC
-    assert rig.runner.calls == []
+    # Since 289 an unresolved escalation offering RETRY, or KILL and not RETRY, costs one bounds read; no other
+    # escalation does.
+    assert rig.runner.calls == ([bounds_read(rig)] if offered in (["RETRY"], ["KILL"]) and not resolved else [])
 
 
 @pytest.mark.parametrize("reason", [" \n\t", "x" * 401], ids=["empty", "too-long"])
@@ -581,7 +603,7 @@ def test_failed_floor_actions_still_append_one_log_line(rig, verb):
 def test_away_log_failure_is_distinct_from_action_failure(rig):
     rig.log.mkdir()
     assert invoke(rig, "press", ESC, "RETRY", "--by", "X") == 5
-    assert len(rig.runner.calls) == 1
+    assert len(rig.runner.calls) == 2  # since 289 the bounds read and the resolve
 
 
 @pytest.mark.parametrize("path", ["db", "store"])
