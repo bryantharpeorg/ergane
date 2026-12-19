@@ -31,15 +31,19 @@ words "1. Rec", "2. Yes", "3. Yes". Two of those answers shape this spec:
 
 - **Whose epic it is, and whose bounds to read, come from what the operator
   recorded.** Today an epic counts as Ergane's when its target clone's git
-  `origin` matches the operator checkout's, and every factory node can write
-  its target's `.git`. This spec attributes epics and names each repository's
-  GitHub repository from values only the operator records, never from git
-  configuration a node can write (US5). The pre-existing exposure is filed as
-  the open finding
+  `origin` matches the operator checkout's: git configuration that every
+  factory node could write until spec 291 landed, that a node can still
+  reach through the cases 291 leaves open, and that writers outside a
+  node's sandbox still can. This spec attributes epics and names each
+  repository's GitHub repository from values only the operator records, never
+  from git configuration (US5). The pre-existing exposure is filed as the open
+  finding
   `hardening/a-node-can-rewrite-its-targets-origin-and-change-whose-epic-the-operator-thinks-it-is`.
-  Reading no git configuration does not stop git from running what that
-  configuration names: a node can still run code outside its sandbox through
-  its target's `.git`, which this spec does not close (Assumptions).
+  Spec 291 has since stopped a node's configuration and hook writes to its
+  target's `.git` from persisting, and pinned the worker's and the operator
+  scripts' git against a planted `core.fsmonitor` or hook; the cases its own
+  spec leaves open, two of them open critical findings by which a node still
+  runs code as the account, are in the Assumptions.
 - **Ergane's existing `escalation_buttons` entry allows both presses**: RETRY
   while the ladder has budget, and node-only KILL when it has none, as its
   scope says. Ergane's bounds need no edit. A repository's bounds may name the
@@ -50,7 +54,7 @@ Bryan's words. Three of its choices were put to Bryan, who took the recommendati
 each on 2026-12-12: each repository runs at most 2 deadline turns
 at a time (US1), the brief reads another repository's bounds from GitHub
 (US6), and while Ergane has no recorded target every wake is unavailable
-(US5). The plan's three open questions give each one's alternative.
+(US5). The plan's "Bryan's answers" gives each one's alternative.
 
 **What the spec builds.** Six stories. The scenarios below give them as US1,
 US5, US2, US3, US4 and US6. US1 and US5 start together; US2 follows both, US6
@@ -81,14 +85,22 @@ follows US5 alone, US3 follows US2, and US4 follows US3.
    answers and queued rows alike.
 5. **A node cannot change whose epic it is** (US5). The wake and `act.py`
    attribute an epic by its dispatched target path, matched against what the
-   operator recorded with `rows.py repo`, and read no `origin` to do it. While
-   Ergane is installed with no recorded target, every wake records itself
-   unavailable, saying that no repository's turn starts or is reaped until the
-   command it names records one, so no Ergane escalation is lost unseen for
-   want of a target. Where Ergane has no active row at all, as on tharpebox
-   until the Operator's first release step, no gap opens and Ergane's epics
-   would be skipped as no repository's, so that step is a hard precondition
-   of every worker deploy of a build that carries this story.
+   operator recorded with `rows.py repo`, and read no `origin` to do it. No
+   node confined to its sandbox and no turn can write either, so attribution
+   no longer trusts git configuration, which anything with write access to a
+   checkout can change.
+   Its recorded `github` is what US3, US4 and US6 consume. The Operator kept
+   this story at P1 after spec 291 landed, on 2026-12-18, and told Bryan, who
+   can reopen it. While Ergane is installed with no recorded target, every wake records
+   itself unavailable, saying that no repository's turn starts or is reaped
+   until the command it names records one, so no Ergane escalation is lost
+   unseen for want of a target. Where Ergane has no active row at all, no gap
+   opens and Ergane's epics would be skipped as no repository's. On tharpebox
+   Ergane has had an active row since 2026-12-12 at 9:16 PM Central
+   (2026-12-13T03:16:45Z), so any worker deploy that
+   carries this story opens the gap, loudly, until the Operator's first
+   release step records Ergane's target; that step runs after this story
+   merges and before the first deploy that carries it.
 6. **The brief reads another repository's bounds from GitHub** (US6). A
    repository's brief shows its bounds from the GitHub repository the operator
    recorded for it, with the same `gh` read `act.py` makes, never from a ref a
@@ -99,16 +111,19 @@ follows US5 alone, US3 follows US2, and US4 follows US3.
 Ergane's GitHub repository and target path once US5 has merged, the target
 taken from what dispatches Ergane's epics, a hard precondition that every
 worker deploy of a build carrying US5 waits on until a read-only query shows
-Ergane's active row and its recorded identity (the recording needs Ergane
-installed by 286's step 3, so until both have run, only a build from before
-US5's merge can be deployed), and checking it at the first
+Ergane's active row and its recorded identity (286's step 3 installed Ergane
+on 2026-12-12 at 9:16 PM Central, 2026-12-13T03:16:45Z, so the recording can
+run as soon as US5 merges; until it has,
+only a build from before US5's merge can be deployed, since a deploy that
+carries US5 opens the identity gap), and checking it at the first
 Ergane epic dispatched after that deploy; the worker deploy; the real-turn
 check; plate-solver's first bounds, through Bryan's own pull request in
 plate-solver's repository; and plate-solver's move from its packet seat onto
-rows, which waits for this spec, as D-101 records. Whether it also waits for
-the git-config hardening spec (to be numbered), or builds from a separate
-clone, is the plan's open question 4; until Bryan answers, D-101's answer
-stands (plan: "Operator steps after landing"). The Ergane operator never acts
+rows, which waits for this spec and, on Bryan's answer to the plan's
+question 4 ("B", 2026-12-12), for the git-config hardening spec, landed and
+deployed, as D-101 records. That spec is 291, landed on 2026-12-13 Central
+and deployed on worker `8953a413` that evening, so that precondition is met
+(plan: "Operator steps after landing"). The Ergane operator never acts
 on plate-solver's floor and never writes its packet: plate-solver's own
 operator records its rows and freezes its packet.
 
@@ -120,7 +135,8 @@ installed skill or `operator.db` on this host.
 
 Measured on tharpebox on 2026-12-12, read-only, before spec 286's deploy, and
 re-checked against the tree at `d196cd6c`, where every story of spec 286 is
-merged. Where a fact is spec 286's code, it is named as such.
+merged, and again on 2026-12-18 at `da9e7846`, after spec 291 landed. Where a
+fact is spec 286's or spec 291's code, it is named as such.
 
 - **Actions are coded from Ergane's bounds.** `act.py` presses RETRY while it
   is offered and KILL only when it is not, for any escalation whose event
@@ -138,8 +154,13 @@ merged. Where a fact is spec 286's code, it is named as such.
 - **An epic is Ergane's by its clone's `origin`.** The wake calls an epic
   `ergane` when its `target_repo`'s `origin` matches the operator checkout's,
   and `act.py` repeats that comparison before pressing an escalation whose
-  target is `unknown`. Every node binds its target's whole `.git` read-write,
-  so a node can rewrite that `origin`.
+  target is `unknown`. Until spec 291 landed, every node bound its target's
+  whole `.git` read-write, so a node could rewrite that `origin`. Since 291,
+  a linked node's writes to its target's configuration land on a temporary
+  overlay and do not persist, but the comparison still trusts git
+  configuration that writers outside a node's sandbox can change, such as
+  plate-solver's own sessions, which work in its checkout, and the finding
+  that names it is still open.
 - **One ordinary turn and one set of limits for the host.** The ordinary and
   queue lanes start a turn only when no ordinary turn is running and fewer than
   6 started in the last hour and 60 in the last day, all repositories counted
@@ -153,8 +174,11 @@ merged. Where a fact is spec 286's code, it is named as such.
   them, and that a Bash rule "isn't a security boundary around the program".
 - **A factory target's checkout is not private to the operator.** plate-solver
   is its own factory target, so every node of its epics works in a linked
-  worktree of `~/code/plate-solver`, sharing its refs and configuration. That
-  checkout has two remotes, `origin` and `slalom`.
+  worktree of `~/code/plate-solver`, sharing its objects and refs, and its
+  refs are node-writable. Since spec 291 a node's writes to that checkout's
+  configuration do not persist, while plate-solver's own sessions, which work
+  in that checkout, can still change it. That checkout has two remotes,
+  `origin` and `slalom`.
 - **286's brief shows another repository's bounds from that checkout.** It
   reads plate-solver's bounds with `git show origin/main:operator/bounds.yaml`
   in `~/code/plate-solver`, whose `refs/remotes/origin/main` any plate-solver
@@ -174,27 +198,37 @@ merged. Where a fact is spec 286's code, it is named as such.
   frontend listens unauthenticated on port 7233 on the loopback address, so a
   node can start a workflow or signal one directly: the open critical finding
   `hardening/sandboxes-share-the-host-network-so-an-agent-can-drive-the-unauthenticated-temporal-frontend`.
-- **A node can run code outside its sandbox through its target's `.git`.**
-  Git runs what a repository's configuration names. With this host's git
-  2.53.0, a `core.fsmonitor` line in `.git/config` runs its program on
-  `git status`, and a hook under `.git/hooks` runs on `git worktree add`;
-  neither the global nor the system configuration sets `core.hooksPath` or
-  `core.fsmonitor`, and no factory or operator code overrides them. Every
-  node can write its target's `.git`, so a node can plant either. Git then
-  runs that code as the account, outside any sandbox: from the worker's own
-  git calls in that target, Ergane's clone included; from the brief's
-  `git status` in another repository's checkout, in each of that repository's
-  sessions and turns; and possibly from Claude Code's own git status in a
-  turn whose working folder is that checkout. No finding names this yet; the
-  plan's question 4 asks Bryan's word for the git-config finding the Operator
-  files.
+- **Spec 291 closed a node's persistent writes to its target's `.git`, not
+  every way a node runs code outside its sandbox.** Git runs what a
+  repository's configuration names. With
+  this host's git 2.53.0, a `core.fsmonitor` line in `.git/config` runs its
+  program on `git status`, and a hook under `.git/hooks` runs on
+  `git worktree add`. Before 291 every node could write its target's `.git`
+  and so plant either, for git to run as the account outside any sandbox.
+  Spec 291, landed on 2026-12-13 Central, mounts a linked node's target
+  `.git` as a temporary overlay, so configuration and hook writes do not
+  persist; the worker's git calls in a target clone or node worktree carry
+  `safe_git_env()`, and the four operator scripts,
+  `act.py`, `wake.py`, `session-brief.py` and `session-hook.py`, run every
+  command, git or not, with `SAFE_GIT_ENV` (`operator/act.py:28`), each
+  last, and both pin `core.fsmonitor` off and `core.hooksPath` to
+  `/dev/null`; and after every attempt and gate a sweep removes any symbolic
+  link a node left in its worktree metadata, `refs`, `logs` or `objects`.
+  Its finding,
+  `hardening/a-node-can-plant-git-config-or-hooks-that-run-outside-its-sandbox`,
+  is resolved. 291's own spec leaves other paths open, two of them open
+  critical findings by which a node still runs code as the account
+  (Assumptions). A node still writes its target's `objects`, `refs` and
+  `logs`, so it can still move `refs/remotes/origin/<branch>`.
 - **Turns are rare.** The live `operator.db` holds one turn (ordinary, done,
   2026-12-11) and, from 2026-12-11 15:18 UTC to 2026-12-12 13:50 UTC, 23
   milestone events, one `needs_judgment` event and no deadline event.
-- **No repository is recorded yet.** At 22:47 UTC the live `operator.db` was
-  at rows schema 3, written by a 286 `rows.py`, with an `operator_repos`
-  table holding no row and no `repo_identity` table: Ergane has not been
-  installed through `ergane operator install`.
+- **Only Ergane is recorded.** On 2026-12-12 at 22:47 UTC the live
+  `operator.db` held an empty `operator_repos` table. `ergane operator
+  install` recorded one active row at 2026-12-13T03:16:45Z: `ergane`, with
+  its checkout and `ergane-buildout`. On 2026-12-18 there is still no
+  `repo_identity` table, so no target is recorded for Ergane, and there is
+  no row for plate-solver.
 
 ## User Scenarios & Testing
 
@@ -225,8 +259,9 @@ history and queued rows, and fixed clocks. No `systemd-run`, `systemctl` or
 As Bryan, I want the wake and `act.py` to decide which repository an epic
 belongs to from the target path it was dispatched with, matched against what
 the operator recorded, and to name each repository's GitHub repository from
-the operator's own record, so that no node can make another repository's
-escalation look like Ergane's by rewriting its clone's `origin`.
+the operator's own record, so that no repository's escalation can be made to
+look like Ergane's by rewriting a clone's `origin`, whether by a node or by a
+writer outside any node's sandbox.
 
 **Independent Test**: Drive `operator/wake.py` with the recorded sources the
 280 tests use and an `operator.db` holding operator repositories and recorded
@@ -386,8 +421,8 @@ identities written with spec 289's `rows.py repo`, and a fixed clock. No `gh`,
   unchanged: `escalation_buttons` grants both presses, as its scope says. A
   repository with no bounds file, or one of another version, acts on nothing;
   nothing falls back to Ergane's.
-- **Spec 286 is landed.** 289 names 286's code by tree anchors at
-  `d196cd6c`, checked against what each of 286's stories built rather than
+- **Specs 286 and 291 are landed.** 289 names their code by tree anchors at
+  `da9e7846`, checked against what each of 286's stories built rather than
   against 286's plan, and its design follows the build where the two differ
   (plan: Reviewed source, trap 1).
 - **Three choices are Bryan's (2026-12-12)**: the deadline limit in US1, the
@@ -399,23 +434,37 @@ identities written with spec 289's `rows.py repo`, and a fixed clock. No `gh`,
   escalation itself, past every check here; that is the open critical finding
   named under "What happens today", which this spec does not fix.
 - **Nodes cannot run code outside their sandbox through their target's
-  `.git`.** US5 and US6 stop operator code from reading git configuration a
-  node can write, but they cannot stop git from running what that
-  configuration names. A node that plants `core.fsmonitor` or a hook in its
-  target's `.git` has that code run as the account, outside the sandbox
-  (What happens today), and from there it can rewrite `repo_identity` and
-  `operator_repos`, run `ergane build resolve`, or use the account's GitHub
-  token, past every check here. That undercuts what US5 and US6 protect.
-  This spec does not fix it, and no story's scope changes for it: the fix is
-  the git-config hardening spec (to be numbered), which the plan's question 4
-  asks Bryan about, with whether plate-solver's move waits for it. Until he
-  answers, D-101's answer stands: the move waits only for this spec.
-- **Two questions are open** (plan: Open questions for Bryan): how
-  plate-solver's move treats the git-config exposure, and whether the
-  identity gap also opens where Ergane has no active row. Neither gates
-  anything before Bryan answers: the first chooses when an Operator step
-  runs, D-101's answer standing until then, and the second's recommended
-  default is what US5 builds, matching D-101.
+  `.git`.** US5 and US6 stop operator code from reading git configuration,
+  but they cannot stop git, or anything else on the host, from running code
+  a node planted. Spec 291, landed on 2026-12-13 Central, closed what its
+  name says: a node's configuration and hook writes to its target's `.git`
+  no longer persist, and the worker's and the operator scripts' git ignore a
+  planted `core.fsmonitor` or hook (What happens today). Its finding,
+  `hardening/a-node-can-plant-git-config-or-hooks-that-run-outside-its-sandbox`,
+  is resolved. 291's own spec leaves these open. A node can make a nested
+  repository or submodule in its worktree whose own configuration names a
+  clean filter, which the worker's `git status`, `git diff` and `git add`
+  then run outside the sandbox: the open critical finding
+  `hardening/a-nested-repository-in-a-node-worktree-can-run-its-own-git-filter-in-the-workers-git`.
+  The gates run a worktree's `factory/verify/factory_yaml.py` on the host
+  whenever that file exists, and any node can write it in its own worktree,
+  plate-solver's included: the open critical finding
+  `hardening/candidate-manifest-parser-executes-worktree-python-on-the-host`.
+  And a link a node plants in its target's shared `refs`, `logs` or
+  `objects` can be written through by other git before the sweep removes
+  it, which damages files (291 found no way to run code through it):
+  `hardening/a-node-can-plant-links-in-a-target-clones-shared-git-paths-that-others-git-writes-through`.
+  Beside those, a worktree whose `.git` is a directory gets its own git
+  directory bound whole and read-write, and the host backend, which runs only
+  controls, binds nothing. Code a node runs as the account through any of
+  them can rewrite `repo_identity` and `operator_repos`, run `ergane build
+  resolve`, or use the account's GitHub token, past every check here. This
+  spec does not change them, and no story's scope changes for them.
+- **Both of the plan's later questions are answered** (plan: Questions 4 and
+  5, answered). Bryan answered on 2026-12-12 that plate-solver's move also
+  waits for the git-config hardening spec, landed and deployed ("B"), which
+  D-101 records and spec 291 has met, and that the identity gap opens only
+  where Ergane has an active row ("A"), as US5 builds it.
 
 ## Out of scope
 
@@ -428,18 +477,22 @@ identities written with spec 289's `rows.py repo`, and a fixed clock. No `gh`,
 - **Confining a session.** `act.py` run by a session, outside a turn, takes
   its repository from `ERGANE_OPERATOR_REPO` as spec 286 left it, and a
   session is not confined to `act.py` at all: it can run `ergane build
-  resolve` or `rows.py` itself. A session acts within the bounds its brief
-  shows, which is why US6 reads them from GitHub.
+  resolve` or `rows.py` itself, `rows.py repo` included, which changes whose
+  epic it is, since `rows.py` refuses `repo` only inside a turn. A session
+  acts within the bounds its brief shows, which is why US6 reads them from
+  GitHub.
 - **Ergane's brief bounds and the brief's other reads.** Ergane's Bounds
   section keeps spec 285's read of `origin/ergane-buildout` in the Ergane
   checkout, which is no factory target. A repository's tip line, open pull
   requests and done checks keep spec 286's reads in its checkout. Their text
-  grants nothing, but the brief's `git` calls there run whatever a node
-  planted in that checkout's `.git` (Assumptions).
-- **What git runs from a target's `.git`.** No story overrides
-  `core.fsmonitor`, `core.hooksPath` or a filter in any git call, the
-  worker's or the brief's; that is the git-config hardening spec (to be
-  numbered) (Assumptions).
+  grants nothing, and since spec 291 the brief runs them with `SAFE_GIT_ENV`
+  last.
+- **What git runs from a target's `.git`.** No story changes it. Spec 291
+  pins `core.fsmonitor` and `core.hooksPath` in the worker's and the operator
+  scripts' git, and its overlay keeps a linked node's configuration writes
+  from persisting; the cases its own spec leaves open, a nested repository's
+  clean filter and the candidate manifest parser among them, are in the
+  Assumptions.
 - **Temporal's open frontend.** The finding
   `hardening/sandboxes-share-the-host-network-so-an-agent-can-drive-the-unauthenticated-temporal-frontend`
   stays open; no story changes the sandbox's network or Temporal's
