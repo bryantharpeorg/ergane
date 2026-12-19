@@ -111,12 +111,14 @@ The installed launcher is a copy: a lane takes effect only once the landed
 `wake-current.sh` has been copied again and `ERGANE_OPERATOR_LANES` is set in
 the service to the comma-separated lanes to enable. With no lanes set, the
 wake remains a dry run. For example, `ERGANE_OPERATOR_LANES=deadline,judgment`
-selects those two lanes. Deadline turns have a 10-minute hard limit and bypass
-usage and concurrency caps.
+selects those two lanes. Deadline turns have a 10-minute hard limit, never wait
+on the usage ceiling or an ordinary limit, and run at most 2 at a time for each
+repository; another waits until one of them ends.
 An escalation or near-expiry question of another repository Ergane builds starts a deadline turn on the same terms while the deadline lane is on, but that turn presses, answers and runs nothing: it records an ask and defers its event.
-Ordinary turns run one at a time, for at most
-30 minutes, capped at 6 an hour and 60 a day; they wait when weekly usage is
-50% or higher, or unreadable. The brief shows running turns and held reasons.
+Each repository's ordinary turns run one at a time, for at most
+30 minutes, at most 6 an hour and 60 a day for that repository; every
+repository's ordinary turns wait when the account's weekly usage is 50% or
+higher, or unreadable. The brief shows running turns and held reasons.
 
 ## Hooking it up
 
