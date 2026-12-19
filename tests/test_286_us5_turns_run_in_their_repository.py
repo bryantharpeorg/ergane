@@ -270,15 +270,21 @@ def test_run_row_accepts_filled_ops_placeholder(act_rig, monkeypatch, ops):
     assert acts_base.sql(act_rig.db, "SELECT outcome FROM claims") == [("done: exit 0",)]
 
 
-@pytest.mark.parametrize("hold", ["running", "hourly"])
-def test_foreign_deadlines_bypass_shared_ordinary_holds_without_usage(rig, hold):
+@pytest.mark.parametrize("hold,owner", [("running", "plate-solver"), ("hourly", "plate-solver"),
+                                        ("running", "ergane"), ("hourly", "ergane")],
+                         ids=["running", "hourly", "running-ergane", "hourly-ergane"])
+def test_foreign_deadlines_bypass_shared_ordinary_holds_without_usage(rig, hold, owner):
+    # Since 289 each repository holds only itself: only a running turn or six turns of the same repository hold.
     repository(rig, "plate-solver")
     if hold == "running":
-        home = rig.event("node_failed", "needs_judgment")
+        first = rig.event("node_failed", "needs_judgment", owner)
         rig.act(("judgment",), now=NOW)
-        assert rig.turns()[0]["claim_id"] == home
+        assert rig.turns()[0]["claim_id"] == first
     else:
         rig.history(6, age=10)
+        if owner != "ergane":
+            old = rig.event("epic_completed", "milestone", owner, age=7200)
+            rig.sql("UPDATE turns SET claim_id=?", (old,))
     rig.calls.clear()
     rig.sql("DELETE FROM usage_reads")
     deadline = rig.event(target="plate-solver")
@@ -287,11 +293,19 @@ def test_foreign_deadlines_bypass_shared_ordinary_holds_without_usage(rig, hold)
     turn, = rig.sql("SELECT * FROM turns WHERE claim_id=?", (deadline,))
     assert turn["lane"] == "deadline"
     assert launch(rig, turn)[launch(rig, turn).index("-p") + 1].startswith("Lane: deadline.")
-    reason = "held: an ordinary turn is running" if hold == "running" else "held: cap 6/h"
-    assert rig.sql("SELECT reason FROM holds WHERE subject=?", (ordinary,)) == [{"reason": reason}]
-    assert not rig.sql("SELECT * FROM turns WHERE claim_id=?", (ordinary,))
-    assert not rig.sql("SELECT * FROM usage_reads")
-    assert not any(call[0][1:3] == ["-p", "/usage"] for call in rig.calls)
+    reads = [index for index, call in enumerate(rig.calls) if call[0][1:3] == ["-p", "/usage"]]
+    if owner == "plate-solver":
+        reason = "held: an ordinary turn is running" if hold == "running" else "held: cap 6/h"
+        assert rig.sql("SELECT reason FROM holds WHERE subject=?", (ordinary,)) == [{"reason": f"{reason} (plate-solver)"}]
+        assert not rig.sql("SELECT * FROM turns WHERE claim_id=?", (ordinary,))
+        assert not reads and not rig.sql("SELECT * FROM usage_reads")
+    else:
+        assert [(row["lane"], row["outcome"]) for row in rig.sql("SELECT * FROM turns WHERE claim_id=?", (ordinary,))] == [
+            ("ordinary", "running")]
+        assert not rig.sql("SELECT * FROM holds")
+        launched = next(index for index, call in enumerate(rig.calls)
+                        if call[0][0] == "systemd-run" and turn["unit"] in call[0])
+        assert len(reads) == 1 and launched < reads[0] and len(rig.sql("SELECT * FROM usage_reads")) == 1
 
 
 def test_judgment_switch_does_not_enable_a_foreign_deadline(rig):

@@ -835,7 +835,11 @@ def test_readme_repositories_section_and_turns_sentences_follow_the_plan() -> No
 
     turns = " ".join(readme.split("## Turns\n", 1)[1].split("\n## ", 1)[0].split())
     release = "the real-turn release check of the template's denials and brief hook."
-    deadline = "Deadline turns have a 10-minute hard limit and bypass usage and concurrency caps."
+    # Since 289 the hard-limit sentence also states each repository's two deadline slots.
+    deadline = (
+        "Deadline turns have a 10-minute hard limit, never wait on the usage ceiling or an ordinary limit, "
+        "and run at most 2 at a time for each repository; another waits until one of them ends."
+    )
     assert f"{release} {REAL_TURN_SENTENCE}" in turns
     assert f"{deadline} {DEADLINE_SENTENCE}" in turns
 

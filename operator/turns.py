@@ -28,6 +28,7 @@ CLAUDE = Path(os.environ.get("ERGANE_CLAUDE_BIN") or Path.home() / ".local/bin/c
 CENTRAL = ZoneInfo("America/Chicago")
 DEADLINE_S, ORDINARY_S = 600, 1800
 DEADLINE_LEASE_MIN, ORDINARY_LEASE_MIN = 12, 35
+ORDINARY_SLOTS, DEADLINE_SLOTS = 1, 2
 CAP_HOUR, CAP_DAY = 6, 60
 USAGE_CEILING, USAGE_TIMEOUT_S, USAGE_REUSE_S = 50, 20, 600
 FRESH_S, MAX_TURNS_PER_CLAIM = 3600, 2
@@ -110,6 +111,17 @@ def row_repo(conn, kind, row_id):
         if scope is not None:
             return scope[0]
     return "ergane"
+
+
+def claim_repo(conn, claim_id):
+    """The repository a claim is for: an event's target, else its queued row's grant's, else Ergane."""
+    event = (conn.execute("SELECT target FROM events WHERE event_id=?", (claim_id,)).fetchone()
+             if has_table(conn, "events") else None)
+    if event is not None:
+        repo = event[0]
+    else:
+        repo = row_repo(conn, "queue", claim_id) if has_table(conn, "queue") else "ergane"
+    return "ergane" if repo == "unknown" else repo
 
 
 def known_when(when):
@@ -247,9 +259,7 @@ class TurnWake:
             conn.close()
 
     def claim_repo(self, claim_id):
-        event = self.conn.execute("SELECT target FROM events WHERE event_id=?", (claim_id,)).fetchone()
-        repo = event[0] if event is not None else row_repo(self.conn, "queue", claim_id)
-        return "ergane" if repo == "unknown" else repo
+        return claim_repo(self.conn, claim_id)
 
     def repo_checkout(self, repo):
         if repo == "ergane":
@@ -450,20 +460,33 @@ class TurnWake:
             self.conn.execute("INSERT INTO usage_reads VALUES (?, ?)", (stamp(self.now), percent))
         return percent
 
-    def ordinary_hold(self):
-        if self.conn.execute("SELECT 1 FROM turns WHERE lane='ordinary' AND outcome IN ('starting', 'running')").fetchone():
-            return "held: an ordinary turn is running"
-        for seconds, cap, label in ((3600, CAP_HOUR, "6/h"), (86400, CAP_DAY, "60/24h")):
-            count = self.conn.execute(
-                "SELECT count(*) FROM turns WHERE lane='ordinary' AND started_at>=? "
-                "AND note NOT LIKE 'never started%'", (stamp(self.now - timedelta(seconds=seconds)),)).fetchone()[0]
-            if count >= cap:
-                return f"held: cap {label}"
+    def ordinary_hold(self, repo="ergane"):
+        """Why `repo`'s next ordinary turn waits; each repository has its own turn and counts, one usage ceiling."""
+        suffix = "" if repo == "ergane" else f" ({repo})"
+        turns = [turn for turn in self.conn.execute(
+            "SELECT claim_id, started_at, outcome, note FROM turns WHERE lane='ordinary' "
+            "AND (outcome IN ('starting', 'running') OR started_at>=?)",
+            (stamp(self.now - timedelta(seconds=86400)),)) if self.claim_repo(turn["claim_id"]) == repo]
+        if sum(turn["outcome"] in ("starting", "running") for turn in turns) >= ORDINARY_SLOTS:
+            return f"held: an ordinary turn is running{suffix}"
+        for seconds, cap, label in ((3600, CAP_HOUR, f"{CAP_HOUR}/h"), (86400, CAP_DAY, f"{CAP_DAY}/24h")):
+            since = stamp(self.now - timedelta(seconds=seconds))
+            if sum(turn["started_at"] >= since and not turn["note"].lower().startswith("never started")
+                   for turn in turns) >= cap:
+                return f"held: cap {label}{suffix}"
         percent = self.usage()
         if percent is None:
-            return "held: usage unreadable"
+            return f"held: usage unreadable{suffix}"
         if percent >= USAGE_CEILING:
-            return f"held: usage {percent}%"
+            return f"held: usage {percent}%{suffix}"
+        return None
+
+    def deadline_hold(self, repo="ergane"):
+        """Why `repo`'s next deadline turn waits: a deadline reads no usage and counts no hour or day."""
+        running = sum(self.claim_repo(turn["claim_id"]) == repo for turn in self.conn.execute(
+            "SELECT claim_id FROM turns WHERE lane='deadline' AND outcome IN ('starting', 'running')"))
+        if running >= DEADLINE_SLOTS:
+            return "held: deadline turns running" + ("" if repo == "ergane" else f" ({repo})")
         return None
 
     def start_turn(self, lane, event):
@@ -569,7 +592,8 @@ def act_on(db_path, now, lanes, *, runner=run, ops=OPS, tree=TREE, checkout=CHEC
             for event in candidates:
                 if event["class"] != class_:
                     continue
-                reason = turn_wake.ordinary_hold() if lane == "ordinary" else None
+                repo = claim_repo(conn, event["event_id"])
+                reason = turn_wake.ordinary_hold(repo) if lane == "ordinary" else turn_wake.deadline_hold(repo)
                 if reason:
                     turn_wake.hold(event["event_id"], reason)
                 else:
@@ -577,7 +601,7 @@ def act_on(db_path, now, lanes, *, runner=run, ops=OPS, tree=TREE, checkout=CHEC
         if "queue" in lanes:
             turn_wake.queue_maintenance()
             for row in turn_wake.queue_candidates():
-                reason = turn_wake.ordinary_hold()
+                reason = turn_wake.ordinary_hold(claim_repo(conn, row["queue_id"]))
                 if reason:
                     turn_wake.hold(row["queue_id"], reason)
                 else:
