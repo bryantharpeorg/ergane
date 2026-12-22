@@ -185,7 +185,7 @@ def resolve_spec_rollup(
         usage_history=ordered,
         known_totals={source: dict(values) for source, values in sorted(totals.items())},
         unknown_usage_contributors=unknown_contributors,
-        totals_complete=ordered and all(item.metrics_complete for item in ordered),
+        totals_complete=bool(ordered) and all(item.metrics_complete for item in ordered),
         coverage={story.node_id: "selected" for story in selected},
         selections=dict(selections or {}),
     )

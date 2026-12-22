@@ -21,6 +21,7 @@ from typing import Any, AsyncIterator, Callable
 
 import pytest
 from temporalio import activity
+from temporalio.converter import DataConverter
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
@@ -303,6 +304,26 @@ def test_a_rollup_with_every_packet_and_metric_is_complete(tmp_path: Path) -> No
     assert {status["status"] for status in manifest["completeness"].values()} == {"included"}
     assert result.rollup.totals_complete is True
     assert result.rollup.unknown_usage_contributors == 0
+
+
+async def test_a_rollup_without_usage_reaches_the_workflow_as_a_bool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every packet is there and no usage is. The result must decode, or the roadmap run jams."""
+    from factory.activities import roadmap_activities
+
+    world = _target(tmp_path, (1, 2), PACKETS_ON)
+    for node in ("us1", "us2"):
+        _launch(world, "run-a", node)
+        _packet(world, node)
+    monkeypatch.setattr(roadmap_activities, "journal_path", lambda: world.journal)
+    result = await roll_up_landed_spec(SpecRollupInput(world.target, SPEC))
+    assert result.status == "written", result.reason
+    manifest = verify_spec_rollup(Path(result.archive))
+    assert {status["status"] for status in manifest["completeness"].values()} == {"included"}
+
+    payloads = await DataConverter.default.encode([result])
+    [decoded] = await DataConverter.default.decode(payloads, [SpecRollupResult])
+    assert decoded.complete is False
+    assert decoded == result
 
 
 # --- US4-S5: other-revision executions are excluded, not refused ------------
