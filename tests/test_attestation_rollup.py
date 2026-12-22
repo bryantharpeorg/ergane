@@ -222,6 +222,42 @@ def test_amended_story_retains_old_spend_and_attested_baseline_invents_nothing()
     assert rollup.totals_complete is False
 
 
+def test_no_usage_history_is_a_false_flag_not_an_empty_tuple(tmp_path: Path) -> None:
+    """`is False`, not falsy: an empty tuple crosses Temporal as a list and jams the roadmap."""
+    packet = _packet_bytes("US1", "landed-1")
+    story = dataclasses.replace(
+        _story("US1", "landed-1", "a" * 64, provenance="observed", execution="epic-1"),
+        packet_status="included",
+        packet_bytes=packet,
+        packet_digest=hashlib.sha256(packet).hexdigest(),
+        packet_revision="landed-1",
+    )
+    rollup = resolve_spec_rollup(
+        target=TARGET_A,
+        spec_name=SPEC_NAME,
+        spec_revision=SPEC_REVISION,
+        spec_fingerprint=SPEC_FINGERPRINT,
+        executions=({
+            "execution_id": "epic-1",
+            "target": TARGET_A,
+            "spec_name": SPEC_NAME,
+            "spec_revision": SPEC_REVISION,
+            "spec_fingerprint": SPEC_FINGERPRINT,
+            "stories": (story,),
+            "usage": (),
+        },),
+    )
+    assert rollup.usage_history == ()
+    assert rollup.totals_complete is False
+
+    result = export_spec_rollup(rollup, output=tmp_path / "rollup.zip")
+    manifest = verify_spec_rollup(result.archive)
+    assert {item["status"] for item in manifest["completeness"].values()} == {"included"}
+    assert result.complete is False
+    with zipfile.ZipFile(result.archive) as archive:
+        assert json.loads(archive.read("report.md"))["totals_complete"] is False
+
+
 def test_cross_target_same_spec_name_is_excluded_and_ambiguous_selection_refused() -> None:
     target_a = {
         "execution_id": "epic-a",
