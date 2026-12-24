@@ -105,13 +105,17 @@ async def env() -> AsyncIterator[WorkflowEnvironment]:
 
 
 @pytest.fixture
-async def dev_server(env: WorkflowEnvironment) -> AsyncIterator[WorkflowEnvironment]:
+async def dev_server(
+    env: WorkflowEnvironment, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[WorkflowEnvironment]:
     """A real dev server, for the one ending the time-skipping server never reports.
 
     That server closes a terminated child without telling its parent, so a
     roadmap waiting on one waits forever there. `env` is requested only for the
     script reset it carries.
     """
+    # This server exits at once with no USER, and a story's gate has none.
+    monkeypatch.setenv("USER", "ergane")
     environment = await WorkflowEnvironment.start_local(
         ip="127.0.0.1", port=None, ui=False, dev_server_download_version="v1.8.2"
     )
