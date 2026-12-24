@@ -487,3 +487,117 @@ def test_full_graph_compatible_and_unexplained_remainder_refuses(
     _patch_preflight_callers(monkeypatch, tmp_path)
     direct = asyncio.run(build_module._run_preflight(remainder))
     assert [finding.check for finding in direct] == ["refinement-record"]
+
+
+# --- a shared write with a story that has already landed (bug bash 2026-12-23) --
+#
+# A delta graph holds only the stories still to build, and names the landed ones
+# in `satisfied_stories`. Coverage counted those; the shared-write check did not,
+# so a record that was right for the whole spec refused every partial relaunch.
+
+
+def _shared(path: str, other: str, disposition: str) -> dict[str, str]:
+    return {
+        "path": path, "other_spec": "223-remainder", "other_story": other,
+        "disposition": disposition, "reason": "both stories touch this file",
+    }
+
+
+def _shared_write_reports(root: Path, *, on: str, entry: dict[str, str], us2: str):
+    """The record's verdict on the whole graph, then on the graph without US1."""
+    record = _record(["US1", "US2"])
+    record["stories"][on]["shared_writes"] = [entry]
+    target, specs_root, spec_dir = _fixture(root, record)
+    spec_path = spec_dir / "spec.md"
+    spec_text = spec_path.read_text(encoding="utf-8")
+    if us2 == "concurrent":
+        spec_text = spec_text.replace(
+            "US1:\n  depends_on: []\n", "US1:\n  depends_on: []\n  concurrent_with: [US2]\n"
+        ).replace(
+            "US2:\n  depends_on: []\n", "US2:\n  depends_on: []\n  concurrent_with: [US1]\n"
+        )
+    elif us2 == "after US1":
+        spec_text = spec_text.replace(
+            "US2:\n  depends_on: []\n", "US2:\n  depends_on: []\n  depends_on_merged: [US1]\n"
+        )
+    spec_path.write_text(spec_text, encoding="utf-8")
+
+    full = _full(spec_dir, target, specs_root)
+    delta = _delta(spec_dir, target, specs_root)
+    assert list(delta.satisfied_stories) == ["US1"]
+    assert [node.id for node in delta.nodes] == ["us2"]
+    return (
+        _record_findings(full, spec_dir, target, specs_root).refusals,
+        _record_findings(delta, spec_dir, target, specs_root).refusals,
+    )
+
+
+@pytest.mark.parametrize("on,entry,us2", [
+    ("US1", _shared("factory/one.py", "US2", "merge_order"), "after US1"),
+    ("US1", _shared("factory/one.py", "US2", "integration_owner"), "independent"),
+    ("US2", _shared("factory/two.py", "US1", "integration_owner"), "independent"),
+    ("US2", _shared("factory/two.py", "US1", "concurrent"), "concurrent"),
+], ids=["landed-merge-order", "landed-owner", "unbuilt-owner", "unbuilt-concurrent"])
+def test_a_shared_write_settled_by_a_landing_does_not_refuse_the_remainder(
+    tmp_path: Path, on: str, entry: dict[str, str], us2: str
+) -> None:
+    """Whichever side carries the entry: one of the pair is in git already."""
+    whole, remainder = _shared_write_reports(tmp_path, on=on, entry=entry, us2=us2)
+    assert whole == ()
+    assert remainder == ()
+
+
+def test_an_unbuilt_storys_merge_order_with_a_landed_one_is_settled(tmp_path: Path) -> None:
+    """Refused on the whole graph, where nothing orders the pair; moot once US1 lands."""
+    whole, remainder = _shared_write_reports(
+        tmp_path, on="US2", entry=_shared("factory/two.py", "US1", "merge_order"),
+        us2="independent",
+    )
+    assert any("no corresponding merge edge" in refusal for refusal in whole)
+    assert remainder == ()
+
+
+@pytest.mark.parametrize("on,path", [("US1", "factory/one.py"), ("US2", "factory/two.py")])
+def test_a_shared_write_with_an_undeclared_story_is_still_refused(
+    tmp_path: Path, on: str, path: str
+) -> None:
+    """A landing settles a pair of stories; it does not invent one of them."""
+    for refusals in _shared_write_reports(
+        tmp_path, on=on, entry=_shared(path, "US9", "merge_order"), us2="independent"
+    ):
+        assert any("US9 is not declared in this spec" in refusal for refusal in refusals)
+
+
+def test_a_landed_storys_unowned_shared_write_is_still_refused(tmp_path: Path) -> None:
+    whole, remainder = _shared_write_reports(
+        tmp_path, on="US1", entry=_shared("factory/two.py", "US2", "merge_order"),
+        us2="after US1",
+    )
+    for refusals in (whole, remainder):
+        assert any("not declared in US1.writes" in refusal for refusal in refusals)
+
+
+def test_two_unbuilt_stories_still_need_their_merge_edge(tmp_path: Path) -> None:
+    """The control: a landed bystander settles nothing between the other two."""
+    record = _record(["US1", "US2", "US3"])
+    record["stories"]["US2"]["shared_writes"] = [_shared("factory/two.py", "US3", "merge_order")]
+    target, specs_root, spec_dir = _fixture(tmp_path, record)
+    spec_path = spec_dir / "spec.md"
+    spec_path.write_text(
+        spec_path.read_text(encoding="utf-8")
+        .replace("\n\n\n### User Story 1", "\n- **FR-003**: US3 MUST land its bounded work.\n\n### User Story 1")
+        .replace(
+            "\n## Work Graph\n",
+            "\n### User Story 3 - Story 3 works (Priority: P1)\n\nAs the operator, I want story 3.\n\n"
+            "**Acceptance Scenarios**:\n\n"
+            "1. **Given** story 3, **When** it runs, **Then** it succeeds.\n\n## Work Graph\n",
+        )
+        .replace("implements: [FR-002]\n", "implements: [FR-002]\nUS3:\n  depends_on: []\n  implements: [FR-003]\n"),
+        encoding="utf-8",
+    )
+    _write(spec_dir / "tasks.md", _tasks() + "\n## Phase 3: User Story 3\n\n- [ ] T003 [US3-S1] edit `factory/three.py`\n")
+
+    delta = _delta(spec_dir, target, specs_root)
+    assert [node.id for node in delta.nodes] == ["us2", "us3"]
+    refusals = _record_findings(delta, spec_dir, target, specs_root).refusals
+    assert any("no corresponding merge edge" in refusal for refusal in refusals), refusals

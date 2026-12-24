@@ -104,6 +104,7 @@ from factory.verify.factory_yaml import (
     load_factory_config,
     resolve_manifest_path,
 )
+from factory.workgraph.contention import LANDED_STORY_CAUTION
 from factory.workgraph.credential_status import (
     CredentialRunner,
     credential_status,
@@ -585,6 +586,91 @@ def slice_coverage_findings(
                     "reach no node: " + ", ".join(orphans) + " — expected in a "
                     "setup or verification phase the operator works by hand, a "
                     "defect anywhere else"
+                ),
+            )
+        )
+    return findings
+
+
+#: A requirement as task prose cites it, with the corpus's two shorthands:
+#: `FR-005/006`, and a range (`FR-001 to FR-004`, `FR-001-004`).
+_REQUIREMENT_RE = re.compile(r"\bFR-(\d+)((?:/(?:FR-)?\d+)*)")
+_REQUIREMENT_RANGE_RE = re.compile(
+    r"\bFR-(\d+)(?:\s*(?:to|through|[-–—]|\.{2,3})\s*FR-|[-–])(\d+)\b"
+)
+
+
+def _cited_requirements(text: str) -> set[str]:
+    """Every requirement key `text` names, shorthand and ranges spelled out."""
+    cited: set[str] = set()
+    for first, rest in _REQUIREMENT_RE.findall(text):
+        cited |= {f"FR-{number}" for number in [first, *re.findall(r"\d+", rest)]}
+    for first, last in _REQUIREMENT_RANGE_RE.findall(text):
+        cited |= {
+            f"FR-{number:0{len(first)}d}" for number in range(int(first), int(last) + 1)
+        }
+    return cited
+
+
+def requirement_partition_findings(
+    graph: WorkGraph, *, tasks_text: str
+) -> list[CoverageFinding]:
+    """Requirements assigned to one story whose only tasks are another's.
+
+    The judge is shown one story's diff and that story's requirements. Assign a
+    requirement to a story that does not build it and the story cannot pass,
+    while the story that does build it is never scored against it.
+
+    Pure, and advice: the tasks are the author's prose, and a story can satisfy a
+    requirement its tasks never cite. So this speaks only when the citations
+    point somewhere else — some slice cites the requirement, and no slice of a
+    story implementing it does. A requirement no task cites is not news here, nor
+    is one whose implementing story has no slice to read, which
+    `check_prompt_assembly` already refuses by name.
+    """
+    lines = tasks_text.splitlines()
+    entries = _task_entries(lines, mask_fences(lines))
+    #: story key → requirement → the tasks in that story's slice citing it.
+    cited: dict[str, dict[str, list[str]]] = {}
+    implementers: dict[str, list[str]] = {}
+    for node in graph.nodes:
+        for key in node.requirement_keys:
+            if key != node.story_key:
+                implementers.setdefault(key, []).append(node.story_key)
+        try:
+            start, end = task_slice_bounds(node, tasks_text)
+        except PromptAssemblyError:
+            continue
+        slice_citations = cited.setdefault(node.story_key, {})
+        for entry in entries:
+            if start <= entry.line < end:
+                for key in _cited_requirements(entry.text):
+                    slice_citations.setdefault(key, []).append(entry.task_id)
+
+    findings: list[CoverageFinding] = []
+    for key, owners in implementers.items():
+        elsewhere = {
+            story: citations[key] for story, citations in cited.items() if key in citations
+        }
+        if not elsewhere or not all(owner in cited for owner in owners):
+            continue
+        if any(owner in elsewhere for owner in owners):
+            continue
+        assigned = " and ".join(owners)
+        work = " and ".join(
+            f"{story}'s slice ({', '.join(tasks)})" for story, tasks in elsewhere.items()
+        )
+        findings.append(
+            CoverageFinding(
+                task_ids=tuple(task for tasks in elsewhere.values() for task in tasks),
+                story_key=owners[0],
+                slice_keys=tuple(elsewhere),
+                detail=(
+                    f"{key} is assigned to {assigned}, but the only tasks citing it are "
+                    f"in {work}. The judge scores a story only on its own diff, so "
+                    f"{assigned} cannot show {key} met there. Put {key} in the "
+                    "`implements` of the story whose diff will contain its code, or cite "
+                    f"it in the task of {assigned} that builds it. {LANDED_STORY_CAUTION}"
                 ),
             )
         )

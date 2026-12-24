@@ -116,16 +116,18 @@ template):
 | token | meaning |
 |---|---|
 | `### User Story <n> - <title> (Priority: P<m>)` | story requirement (level-3); key = `US<n>`; title and priority captured |
-| `**Acceptance Scenarios**:` | introduces the story's numbered scenario list |
-| `<k>. **Given** … **When** … **Then** …` | one acceptance criterion; scenario id `US<n>-S<k>`; the bold **Given/When/Then/And** segments are the steps, captured verbatim in order |
-| `- **FR-###**: <body>` | functional requirement (bullets under `### Functional Requirements`); key = `FR-###`; body must contain `MUST` or `SHALL` |
+| `**Acceptance Scenarios**:` | introduces the story's numbered scenario list; the list ends at the first line at the left margin that is not an item |
+| `<k>. **Given** … **When** … **Then** …` | one acceptance criterion; scenario id `US<n>-S<k>`; the bold **Given/When/Then/And** segments are the steps, captured verbatim in order. Everything indented under the item belongs to it: bullets, further paragraphs, a fence |
+| `- **FR-###**: <body>` | functional requirement (bullets under `### Functional Requirements`); key = `FR-###`; body must contain `MUST` or `SHALL`, and holds everything indented under the bullet |
 
 Headers match `/^(#{1,6})\s+(.+)$/` with code fences masked. Validation errors name the
 exact offender: a user story with zero acceptance scenarios, an FR without MUST/SHALL, a
 scenario item with no bold keyword steps, duplicate requirement keys, or a requested
-requirement key absent from the spec. Spec Kit has no CLI/JSON emitter — the markdown
-parser is the sole mechanical path — and Ergane's own `specs/` corpus doubles as
-real-world fixture material (D-024).
+requirement key absent from the spec. `ergane spec validate` also refuses what the
+parser would drop or merge without a word: a scenario or a step written after its list has
+ended, and a numbered scenario indented into the one above it. Spec Kit has no CLI/JSON
+emitter — the markdown parser is the sole mechanical path — and Ergane's own `specs/`
+corpus doubles as real-world fixture material (D-024).
 
 ## 3. Orchestration: the WorkGraph interpreter (spec: `specs/005-workgraph-interpreter/`)
 
@@ -236,16 +238,27 @@ activities; it parses nothing itself.
 
 `workgraph.json` is never hand-authored. The epic's spec carries an additive
 `## Work Graph` section — a fenced YAML block declaring, per user story,
-`depends_on`, `implements`, and an optional `timeout`:
+`depends_on`, `implements`, and an optional `timeout`, `depends_on_merged` and
+`consumes`:
 
 ```yaml
 US1:
   depends_on: []
   implements: [FR-001, FR-002, FR-003, FR-004, FR-009]
+  consumes: {}
 US2:
-  depends_on: [US1]
+  depends_on: []
+  depends_on_merged: [US1]
   implements: [FR-005, FR-006, FR-007, FR-008]
+  consumes:
+    US1: ["app/store.py::open_store"]
 ```
+
+The two edges carry different things. A merge-edge (`depends_on_merged`) opens
+when the parent has *merged*, so the waiter's worktree holds the parent's code. A
+pass-edge (`depends_on`) opens when the parent is *verified*, and the waiter's
+worktree is cut from the landing branch as it stands then, without that code. Use
+the merge-edge for any story that imports or extends what its parent writes.
 
 The file `ergane spec derive` writes is a local build output. This repository
 ignores `specs/*/workgraph.json` (D-126), because a copy goes stale when the spec
@@ -260,17 +273,26 @@ cycle, or a malformed block each fail by name and emit nothing. The Spec Kit
 templates under `.specify/templates/` are **not** forked — the convention is
 enforced by validation, which keeps the operator on the upstream upgrade path.
 
+An FR belongs to the story whose diff will contain its code, because the judge
+scores a story on its own diff and nothing else. `ergane spec validate` advises,
+under `slice_coverage`, on an FR one story implements when only another story's
+tasks cite it. To correct one, edit only stories that have not landed: a story's
+entry is part of its fingerprint, so changing a landed one reopens it under
+`--delta`. A landed spec gets no advice that would need such an edit.
+
 A spec opts in to named consumed artifacts by declaring `consumes` on any story
-(or declaring `kind`); it then declares `consumes` on every story, using `{}` for
-none. Every edge must then be a merge-edge (`depends_on_merged`) naming the file,
-optionally with a `::` symbol, that the dependent consumes from its parent. A
-pass-edge is refused because it puts none of the parent's code in the dependent's
-base. `kind: contract` marks a story whose interfaces, types and stubs others
-build against; it must have consumers, and they consume only by symbol. A contract
-story's files are frozen for every story that waits on its merge; a change to one
-is asked under `## OPERATOR QUESTION`. D-086 records this rule. Opt in only specs
-none of whose stories have landed: adding these declaration keys changes a story's
-fingerprint and reopens its landed stories under `--delta`.
+(or declaring `kind`); it then declares `consumes` on every story, using `{}`
+for none. Every edge must then be a merge-edge (`depends_on_merged`) naming the
+file, optionally with a `::` symbol, that the dependent consumes from its
+parent. A pass-edge is refused because it puts none of the parent's code in the
+dependent's base. In a spec that does not opt in a pass-edge still compiles, and
+`ergane spec validate` advises on each one whose parent may not have merged.
+`kind: contract` marks a story whose interfaces, types and stubs others build
+against; it must have consumers, and they consume only by symbol. A contract
+story's files are frozen for every story that waits on its merge; a change to
+one is asked under `## OPERATOR QUESTION`. D-086 records this rule. Opt in only
+specs none of whose stories have landed: adding these declaration keys changes a
+story's fingerprint and reopens its landed stories under `--delta`.
 
 Derivation reads a second authored document when one is there: `tasks.md`
 (069-US2). Two stories the spec declares independent whose *task slices* name a
@@ -283,7 +305,10 @@ deliberately quiet: a directory, the trio every node is handed, a pair already
 landed in merge order, and a pair the author declared anything about (including
 a `concurrent_with` waiver) are left alone. Each inferred edge carries its
 provenance in `inferred_edges` and is reported by `ergane spec validate` under
-`slice_contention`.
+`slice_contention`. Validation also advises, under the same name, on a story whose
+tasks name no production file while another story may run beside it: the inference
+has nothing to compare, and that silence is not a clean answer. Naming the file in
+a task settles it, and so does declaring the write in the Refinement Record.
 
 ### 3.2 Operator surface: `ergane spec` and `ergane build`
 
@@ -975,7 +1000,9 @@ in a CHECK-pinned enum, so a sibling `questions` table holds it.
   dispatch while one of its nodes is parked. An answered question costs **no ladder
   slot**: the QUESTION attempt `continue`s before appending to `record.history`, so
   `_attempts_spent` naturally excludes it — the next attempt is the same attempt number,
-  now carrying the answer.
+  now carrying the answer. A retry is pointed here when the judge's feedback reports a
+  criterion no diff can satisfy: the prompt quotes the judge and says to ask instead of
+  building again, if the builder agrees.
 - **The answer path (US2).** The `CallbackBridge.handle_reply` turn threads a free-text
   reply back to the question by the Telegram `reply_to_message_id` (FR-008) — routing by
   id, never by recency — and signals `question_answered(question_id, answer_text)` to the

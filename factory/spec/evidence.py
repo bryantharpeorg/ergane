@@ -148,6 +148,142 @@ def _approximate_figures(clause: str) -> list[str]:
     return [match.group(0).rstrip(".") for match in _APPROXIMATE_FIGURE_RE.finditer(clause)]
 
 
+#: Build and test tools whose outcome a clause can quote. Closed for the same
+#: reason `_RUNTIME_MARKERS` is: `git status` in backticks is prose about a
+#: repository, and guessing at every backticked phrase would teach authors to
+#: ignore the warning.
+_BUILD_TOOLS = (
+    "bun", "cargo", "dotnet", "eslint", "go", "gradle", "make", "mvn", "mypy",
+    "npm", "npx", "pnpm", "pytest", "python", "python3", "ruff", "tox", "tsc",
+    "uv", "yarn",
+)
+
+#: The ones that do a single job, whatever their arguments: a gate that runs
+#: `pytest` runs the module a clause names to it.
+_ONE_JOB = frozenset({"eslint", "mypy", "pytest", "tox", "tsc"})
+
+#: What starts a command without being the job, once its flags are gone: the job
+#: in `uv run python -m pytest` is `pytest`.
+_RUNNER_RE = re.compile(
+    r"^(?:(?:uv(?: tool)? run|npx|python|(?:npm|pnpm|yarn|bun) exec) )+"
+)
+
+#: `npm run test` and `npm test` are one script.
+_SCRIPT_RUN_RE = re.compile(r"^(npm|pnpm|yarn|bun) run(?:-script)? ")
+
+_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
+
+#: `NAME=value` settings, then a tool, then at least one argument. A tool named
+#: alone (`cargo`) is a noun, not something a clause says was run.
+_COMMAND_RE = re.compile(
+    r"""(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)\s+)*"""
+    rf"(?P<command>(?:{'|'.join(_BUILD_TOOLS)})\s+\S.*)"
+)
+
+
+#: How a clause says a command has to turn out. The same command is as often text
+#: the diff will show (`the hook runs …`, `the message names …`), and that needs no
+#: gate. Read over the clause with its code spans taken out, each quoted command
+#: leaving `_COMMAND_MARK`: what a command prints is an outcome only when it is the
+#: command that prints it. Closed, like `_RUNTIME_MARKERS`, and for its reason.
+_COMMAND_MARK = "\0"
+_OUTCOME_RE = re.compile(
+    r"\b(?:pass(?:es|ed|ing)?|succeed(?:s|ed)?|fail(?:s|ed)?|exit(?:s|ed)?"
+    r"|complet(?:es|ed)|finish(?:es|ed)|builds|compiles|works|cleanly|green|silent)\b"
+    r"|\b(?:docs|must|shall|should|still|will) (?:build|compile|complete|finish|work)\b"
+    r"|\b(?:is|are|be|stays?|remains?|runs?|comes? back) clean\b"
+    r"|\b(?:no|without|zero|0)(?: an?| any)?(?: \w+)? "
+    r"(?:warning|error|failure|finding|issue|problem|violation|complaint)s?\b"
+    rf"|{_COMMAND_MARK} (?:(?:must|shall|should|still|now) )?"
+    r"(?:prints?|reports?|finds?|lists?|shows?|outputs?|returns?)\b",
+    re.IGNORECASE,
+)
+
+
+def _plain_words(command: str) -> list[str]:
+    """The words of one command that say what it runs.
+
+    Without its quotes and settings, its flags and the numbers they take (`-j 4`,
+    `--python 3.12`), a toolchain (`+nightly`), or the directory and version a
+    tool is spelled with.
+    """
+    words: list[str] = []
+    for word in re.split(r"[\s\"'()]+", command):
+        if not word or re.match(r"[-+\d]|\w+=", word):
+            continue
+        tool = re.sub(r"^python[\d.]+$", "python", word.rpartition("/")[2])
+        words.append(tool if tool in _BUILD_TOOLS else word)
+    return words
+
+
+def _job(command: str) -> tuple[str, ...]:
+    """The words a gate has to run, in order, to answer for `command`."""
+    text = _RUNNER_RE.sub("", " ".join(_plain_words(command)))
+    words = _SCRIPT_RUN_RE.sub(r"\1 ", text).split()
+    for word in words:
+        if word in _ONE_JOB:
+            return (word,)
+    # A build tool says little without its first argument. Anything else a runner
+    # started is a program of its own.
+    return tuple(words[:2] if words[0] in _BUILD_TOOLS else words[:1])
+
+
+def _quoted_commands(text: str) -> dict[str, tuple[str, ...]]:
+    """Each build or test command `text` quotes → the job a gate must run.
+
+    A gate running `cargo doc --workspace` answers for `cargo doc -p x`, and one
+    running `uv run pytest` for `python -m pytest tests/x.py`.
+    """
+    commands: dict[str, tuple[str, ...]] = {}
+    for span in _CODE_SPAN_RE.finditer(" ".join(text.split())):
+        quoted = span.group(2).strip()
+        match = _COMMAND_RE.fullmatch(quoted)
+        if match is not None:
+            commands[quoted] = _job(match["command"])
+    return commands
+
+
+def _states_an_outcome(clause: str) -> bool:
+    """True when `clause` says how a command it quotes has to turn out."""
+    prose = _CODE_SPAN_RE.sub(
+        lambda span: _COMMAND_MARK if _quoted_commands(span.group(0)) else "",
+        " ".join(clause.split()),
+    )
+    return _OUTCOME_RE.search(prose) is not None
+
+
+def _unrun_commands(clause: str, gate_commands: Sequence[str]) -> list[str]:
+    """The commands `clause` quotes that no declared gate's own command names."""
+    declared = [
+        _plain_words(part)
+        for command in gate_commands
+        for part in re.split(r"&&|[|;\n]", command)
+    ]
+
+    def runs(words: list[str], job: tuple[str, ...]) -> bool:
+        remaining = iter(words)
+        return all(word in remaining for word in job)
+
+    return [
+        quoted
+        for quoted, job in _quoted_commands(clause).items()
+        if not any(runs(words, job) for words in declared)
+    ]
+
+
+def _carries_evidence_beyond_its_commands(scenario: Scenario) -> bool:
+    """True when the scenario points at diff evidence in its own words.
+
+    The quoted commands are taken out first: the `test` in `cargo test --doc`
+    names the thing that has to be shown, not something that shows it.
+    """
+    text = _CODE_SPAN_RE.sub(
+        lambda span: " " if _quoted_commands(span.group(0)) else span.group(0),
+        " ".join(scenario.raw_text.split()),
+    )
+    return _DIFF_EVIDENCE_RE.search(text) is not None
+
+
 def _names_a_declared_gate(clause: str, gates: frozenset[str]) -> bool:
     """True when the clause names a gate this repository actually declares."""
     return any(
@@ -192,6 +328,8 @@ class _Declarations:
     refusal_bytes: int | None
     #: Why the gates are unknown; empty exactly when `gates` is not None.
     reason: str
+    #: What each declared gate runs. Empty when there is none, or none readable.
+    commands: tuple[str, ...] = ()
 
 
 def _declared_gates(target_repo: str) -> _Declarations:
@@ -219,7 +357,11 @@ def _declared_gates(target_repo: str) -> _Declarations:
             f"cannot read the gates {target_repo} declares: {error}",
         )
     return _Declarations(
-        frozenset(config.gates), str(path), config.diff_refusal_bytes, ""
+        frozenset(config.gates),
+        str(path),
+        config.diff_refusal_bytes,
+        "",
+        tuple(config.gates.values()),
     )
 
 
@@ -418,6 +560,21 @@ def _approximate_warning(scenario_id: str, clause: str, figures: list[str]) -> s
     )
 
 
+def _quoted_command_warning(
+    scenario_id: str, clause: str, command: str, gates: frozenset[str], manifest: str
+) -> str:
+    """Name a command the clause rests on whose result will not reach the judge."""
+    declared = ", ".join(sorted(gates)) or "none"
+    return (
+        f'{scenario_id}: "{clause}" rests on `{command}`, and no gate {manifest} '
+        f"declares ({declared}) names that command. The judge is shown the diff and "
+        "those gates' results, so unless one of them runs it indirectly, nothing will "
+        "show it this one's outcome. Add the command to a gate in the manifest, or "
+        "restate the clause as something the diff carries — e.g. "
+        f"{_PROVABLE_EXAMPLE}"
+    )
+
+
 def _story_criteria(requirements: Sequence[Requirement]) -> list[_StoryCriteria]:
     """The scenarios each story's node will be judged against."""
     return [
@@ -494,6 +651,28 @@ def _check_evidence(
                                 scenario.scenario_id, clause, figures
                             ),
                         )
+                    )
+                unrun = _unrun_commands(clause, declared.commands)
+                if (
+                    unrun
+                    and _states_an_outcome(clause)
+                    and not _carries_evidence_beyond_its_commands(scenario)
+                ):
+                    borderline += 1
+                    warnings.extend(
+                        _BorderlineClause(
+                            scenario_id=scenario.scenario_id,
+                            clause=clause,
+                            phrases=[command],
+                            message=_quoted_command_warning(
+                                scenario.scenario_id,
+                                clause,
+                                command,
+                                gates,
+                                declared.manifest,
+                            ),
+                        )
+                        for command in unrun
                     )
                 markers = _runtime_markers(clause)
                 if not markers:

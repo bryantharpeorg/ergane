@@ -12,6 +12,7 @@ from typing import Any, Mapping
 import yaml
 
 from factory.verify.criteria import parse_spec
+from factory.workgraph.contention import DeclaredWrites
 from factory.workgraph.models import WorkGraph
 # The fence scan and the heading moved to a leaf module the prompt can import
 # (D-084); `refinement.SECTION_HEADING` still resolves through this import.
@@ -484,9 +485,15 @@ def _check_disposition(
 
     if other_spec == graph.epic_id:
         node_ids = {node.id for node in graph.nodes}
+        landed_ids = {key.lower() for key in graph.satisfied_stories}
         other_id = other_story.lower()
-        if other_story not in graph.nodes and other_id not in node_ids:
+        if other_id not in node_ids | landed_ids:
             _fail(refusals, f"{where}.other_story", f"{other_story} is not declared in this spec")
+            return
+        if landed_ids & {story_key.lower(), other_id}:
+            # A delta graph holds neither a landed story nor its edges, so no
+            # disposition could be matched against it. Nor does one need to be:
+            # one of the pair is in git, and the other is built on top of it.
             return
         if disposition == "merge_order":
             other_node = next((node for node in graph.nodes if node.id == other_id), None)
@@ -545,6 +552,41 @@ def _check_disposition(
         )
     elif other_spec not in dependencies:
         _fail(refusals, where, f"{graph.epic_id} does not declare {other_spec} in depends_on_landed")
+
+
+def declared_writes(spec_dir: Path) -> dict[str, DeclaredWrites]:
+    """node id → what its record entry says it writes, for the slice check.
+
+    Empty when there is no record to read. An entry of the wrong shape says
+    nothing here; `check_refinement_record` is where it is refused.
+    """
+    try:
+        record = _parse_record((Path(spec_dir) / "plan.md").read_text(encoding="utf-8"))
+    except (OSError, LookupError, ValueError):
+        return {}
+    stories = record.get("stories")
+    epic_id = Path(spec_dir).resolve().name
+    declared: dict[str, DeclaredWrites] = {}
+    for key, story in stories.items() if isinstance(stories, dict) else ():
+        if not isinstance(story, dict):
+            continue
+        writes, shared = story.get("writes"), story.get("shared_writes")
+        reason = story.get("no_write_reason")
+        declared[key.lower()] = DeclaredWrites(
+            writes=frozenset(
+                path for path in writes if isinstance(path, str)
+            ) if isinstance(writes, list) else frozenset(),
+            writes_nothing=isinstance(reason, str) and bool(reason.strip()),
+            shared=frozenset(
+                (entry["path"], entry["other_story"].lower())
+                for entry in shared
+                if isinstance(entry, dict)
+                and entry.get("other_spec") == epic_id
+                and isinstance(entry.get("path"), str)
+                and isinstance(entry.get("other_story"), str)
+            ) if isinstance(shared, list) else frozenset(),
+        )
+    return declared
 
 
 def _concurrent_declarations(spec_text: str) -> dict[str, set[str]]:

@@ -54,7 +54,7 @@ from typing import Callable, Mapping, Sequence
 
 from factory.mergequeue.models import CheckFailure, ObservedOutcome, QueueOutcome
 from factory.usage.models import Termination
-from factory.verify.criteria import HEADER_RE, mask_fences, section_end
+from factory.verify.criteria import HEADER_RE, item_end, mask_fences, section_end
 from factory.verify.models import (
     DiffSizeRefusal,
     GateResult,
@@ -520,6 +520,18 @@ _GATE_WROTE_INTO_THE_WORKTREE = (
     "gate command, not the code it measured. Every path it wrote:"
 )
 
+#: Said under the judge's quoted feedback when it reports a criterion no diff can
+#: meet. The quote alone left the builder to spend its remaining attempts on a
+#: decision only the operator can make, while a question costs none. Conditional
+#: twice over: the report is recognised by its wording, which an ordinary failure
+#: can share, and the judge can be wrong about what is possible.
+_CRITERION_MAY_BE_UNSATISFIABLE = (
+    "The judge reported a criterion it believes cannot be satisfied as written. "
+    "If you agree that no change you could make would satisfy it, do not build "
+    "another attempt against it: ask under `## OPERATOR QUESTION`, naming the "
+    "criterion. If you can satisfy it, do so."
+)
+
 # --- section headings ---------------------------------------------------------
 
 _STORY_HEADING = "## Story"
@@ -843,7 +855,7 @@ def _first_section(
 
 
 def _bullet(lines: Sequence[str], in_code: Sequence[bool], key: str) -> str | None:
-    """One `- **FR-###**: ...` bullet with its continuation lines, verbatim.
+    """One `- **FR-###**: ...` bullet with everything indented under it, verbatim.
 
     Verbatim rather than the criteria parser's normalized body: this text is
     quoted to the agent, and re-wrapping a requirement is the smallest possible
@@ -853,15 +865,7 @@ def _bullet(lines: Sequence[str], in_code: Sequence[bool], key: str) -> str | No
     for index, line in enumerate(lines):
         if in_code[index] or not opener.match(line):
             continue
-        end = index + 1
-        while (
-            end < len(lines)
-            and not in_code[end]
-            and lines[end].strip()
-            and lines[end][:1].isspace()
-        ):
-            end += 1
-        return "\n".join(lines[index:end]).rstrip()
+        return "\n".join(lines[index : item_end(lines, index, len(lines))]).rstrip()
     return None
 
 
@@ -1038,8 +1042,10 @@ def _attempt_block(position: int, evidence: AttemptEvidence) -> str:
         # remediation an agent is told to follow is a remediation an agent will
         # follow, and the criteria are the one thing it may not touch. The
         # withheld text is on the verdict still, for the operator's surfaces.
-        carried = screen_feedback(judge.feedback).carried
-        parts.append(f"Judge — {judge.outcome.value}:\n\n{_quote(carried)}")
+        screened = screen_feedback(judge.feedback)
+        parts.append(f"Judge — {judge.outcome.value}:\n\n{_quote(screened.carried)}")
+        if screened.unsatisfiable_reports:
+            parts.append(_CRITERION_MAY_BE_UNSATISFIABLE)
 
     if len(parts) == 1:
         parts.append(_NOTHING_FAILED_LOUDLY)

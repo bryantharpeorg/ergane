@@ -88,12 +88,15 @@ US1:
   depends_on: []
   implements: [FR-001]
 US2:
-  depends_on: [US1]
+  depends_on: []
+  depends_on_merged: [US1]
   implements: [FR-002]
 US3:
-  depends_on: [US1]
+  depends_on: []
+  depends_on_merged: [US1]
   implements: [FR-003]
 US4:
-  depends_on: [US3]
+  depends_on: []
+  depends_on_merged: [US3]
   implements: [FR-004]
 ```

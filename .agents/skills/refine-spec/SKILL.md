@@ -37,6 +37,15 @@ Recall available cross-session memory. Write every applicable lesson into the
 plan as a named plan trap, with its mechanism and the check that prevents a
 repeat. Do not turn a lesson into approval, implementation, or dispatch.
 
+## Check the criteria against each other
+
+No validator does this. A story whose criteria conflict cannot pass, however it
+is built, and the conflict shows only after an attempt has been spent. Compare
+every pair of scenarios that share a Given state: one implementation must be able
+to produce both outcomes. Then read each requirement and success criterion
+against the others, across stories as well as within one. Put any conflict in
+`open_questions`, naming both keys, instead of choosing a side.
+
 ## Write tests and preserved behavior
 
 For every story, list concrete test files and assertions. An existing test
@@ -115,6 +124,11 @@ actual derived graph. Inferred edges exist only where the target declares
 `slice_contention: order`. Under the default, advice, order a shared write with a
 declared `depends_on_merged`, or declare the matching ownership; do not remove a
 path from tasks to hide contention.
+
+Assign each requirement to the story whose diff will contain its code. The judge
+scores a story only on its own diff, so a requirement that a dependency builds
+can never pass where it is assigned. Leave the Work Graph entry of a landed story
+as it is: changing it reopens the story under `--delta`.
 
 Do not add an edge for caution. Two stories that only share a file stay
 parallel; order them only when one consumes what the other lands.

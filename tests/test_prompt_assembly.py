@@ -98,8 +98,9 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "prompt_assembly"
 
 #: This repository, whose committed manifest declares the gates 102-US1's
 #: `evidence` layer reads. Tests that assert on the *whole* `checked` or
-#: `skipped` list name it, so that list is decided by a declaration rather than
-#: by whether the host happens to carry validate's default target repo.
+#: `skipped` list name a copy of it (`_plain_target`), so that list is decided by
+#: a declaration rather than by whether the host happens to carry validate's
+#: default target repo.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 HEADING_DEFECT = FIXTURES / "901-heading-defect"
@@ -154,6 +155,26 @@ def run(capsys: pytest.CaptureFixture[str]) -> Callable[..., Run]:
         return Run(code, captured.out, captured.err)
 
     return invoke
+
+
+#: What the landing layer says of a target that is a plain directory.
+NO_LANDING_REF = {
+    "layer": "landing_reachability",
+    "reason": "the target repository is not the root of a git repository",
+}
+
+
+def _plain_target(tmp_path: Path) -> Path:
+    """This repository's manifest in a directory that is not a repository.
+
+    The gates come from the committed declaration. Nothing else is taken from
+    this checkout: whether it holds a remote-tracking ref for its landing branch
+    is a fact about the host, and a list read whole must not depend on it.
+    """
+    target = tmp_path / "target"
+    target.mkdir()
+    shutil.copy(REPO_ROOT / "ergane.yaml", target / "ergane.yaml")
+    return target
 
 
 def _copy_trio(source: Path, destination: Path) -> Path:
@@ -249,9 +270,12 @@ def test_a_node_whose_story_the_spec_does_not_declare_is_named_with_spec_md() ->
 
 
 def test_a_well_formed_trio_reports_prompt_assembly_checked_and_no_finding(
-    run: Callable[..., Run],
+    run: Callable[..., Run], tmp_path: Path
 ) -> None:
-    result = run("spec", "validate", "--json", "--target-repo", str(REPO_ROOT), str(WELL_FORMED))
+    result = run(
+        "spec", "validate", "--json",
+        "--target-repo", str(_plain_target(tmp_path)), str(WELL_FORMED),
+    )
 
     assert result.code == 0
     document = result.json
@@ -269,9 +293,10 @@ def test_a_well_formed_trio_reports_prompt_assembly_checked_and_no_finding(
     # 072-US1 adds a tenth, `anchor_resolution`, that opens every `path:NN`
     # citation against the target repository, and 072-US2 an eleventh,
     # `symbol_anchors`, that resolves Python symbol spans against its AST.
-    # The legacy refinement record is absent, and `landed_drift` compares a
-    # spec with its landings under `specs/`, where this fixture is not. Both
-    # belong in `skipped`, not `checked`.
+    # The legacy refinement record is absent, so it belongs in `skipped`, not
+    # `checked`. So do `landing_reachability`, which compares the target's checkout
+    # with its landing branch when the target is a repository, and `landed_drift`,
+    # which compares a spec with its landings under `specs/`. Neither is so here.
     assert document["checked"] == [
         *EXISTING_LAYERS,
         "prompt_assembly",
@@ -287,6 +312,7 @@ def test_a_well_formed_trio_reports_prompt_assembly_checked_and_no_finding(
             "layer": "refinement_record",
             "reason": "legacy absence: refinement record not checked",
         },
+        NO_LANDING_REF,
         {
             "layer": "landed_drift",
             "reason": (
@@ -310,11 +336,14 @@ def test_prompt_assembly_is_reported_skipped_when_there_is_no_graph_to_check(
     spec_dir = _copy_trio(WELL_FORMED, tmp_path / "904-broken-graph")
     spec_text = (spec_dir / "spec.md").read_text(encoding="utf-8")
     (spec_dir / "spec.md").write_text(
-        spec_text.replace("US2:\n  depends_on: [US1]", "US2:\n  depends_on: [US9]"),
+        spec_text.replace("depends_on_merged: [US1]", "depends_on_merged: [US9]"),
         encoding="utf-8",
     )
 
-    result = run("spec", "validate", "--json", "--target-repo", str(REPO_ROOT), str(spec_dir))
+    result = run(
+        "spec", "validate", "--json",
+        "--target-repo", str(_plain_target(tmp_path)), str(spec_dir),
+    )
 
     assert result.code == 1
     document = result.json
@@ -327,6 +356,7 @@ def test_prompt_assembly_is_reported_skipped_when_there_is_no_graph_to_check(
         "slice_coverage",
         "slice_contention",
         "refinement_record",
+        "landing_reachability",
         "landed_drift",
     ]
     assert "US9" in result.messages

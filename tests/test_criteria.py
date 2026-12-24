@@ -226,6 +226,35 @@ def test_wrapped_functional_requirement_body_collapses_to_one_line() -> None:
     )
 
 
+def test_a_requirement_keeps_the_paragraphs_indented_under_it() -> None:
+    """Ending the bullet at a blank line hid the rest of the obligation (bug bash
+    2026-12-23): the judge is shown this body and nothing else of the requirement."""
+    first, second = parse_spec(
+        "- **FR-001**: The port SHALL be one module.\n"
+        "\n"
+        "  Every mount SHALL be reached through it:\n"
+        "\n"
+        "  - the simulator;\n"
+        "\n"
+        "- **FR-002**: The list MUST be sorted.\n"
+        "\n"
+        "Prose at the margin MUST stay out.\n"
+    )
+
+    assert first.body == (
+        "The port SHALL be one module. Every mount SHALL be reached through it: "
+        "- the simulator;"
+    )
+    assert second.body == "The list MUST be sorted."
+
+
+def test_an_obligation_only_quoted_in_a_fence_is_not_stated() -> None:
+    with pytest.raises(CriteriaParseError) as excinfo:
+        parse_spec("- **FR-001**: The port is one module.\n\n  ```text\n  It MUST.\n  ```\n")
+
+    assert excinfo.value.offender == "FR-001"
+
+
 def test_bold_bullets_that_are_not_requirements_are_ignored() -> None:
     """`- **Loan**:` (Key Entities) and `- **SC-001**:` (Success Criteria) are not
     requirement keys — only `FR-###` bullets are."""
@@ -263,6 +292,80 @@ def test_a_fence_inside_a_story_does_not_hijack_its_scenario_list() -> None:
     assert "US8" not in keys(parse(FULL_GRAMMAR))
     assert "FR-900" not in keys(parse(FULL_GRAMMAR))
     assert "FR-901" not in keys(parse(FULL_GRAMMAR))
+
+
+# One item, several blocks -----------------------------------------------------
+#
+# Markdown lets a list item hold bullets, further paragraphs and a fence, all
+# indented under it. The parser ended the item at the first blank line and the
+# list at the first line after it, so a story of four scenarios was judged on
+# one, and passed (bug bash 2026-12-23).
+
+
+def scenarios_of(*list_lines: str) -> list[Scenario]:
+    """The scenarios of one story whose list is exactly `list_lines`."""
+    text = "\n".join([
+        "### User Story 9 - Track the target (Priority: P1)", "",
+        "As an observer, I want it.", "",
+        "**Acceptance Scenarios**:", "",
+        *list_lines, "",
+        "### Edge Cases", "", "1. Not a scenario.", "",
+    ])
+    (story,) = parse_spec(text)
+    return story.scenarios
+
+
+SECOND = "2. **Given** b, **When** b, **Then** b."
+THIRD = "3. **Given** c, **When** c, **Then** c."
+
+
+@pytest.mark.parametrize("gap", [[], [""]], ids=["tight", "spaced"])
+def test_an_indented_paragraph_after_a_blank_line_stays_in_its_item(gap: list[str]) -> None:
+    first = [
+        "1. **Given** a run, **When** it ends, **Then** it reports:",
+        "   - the target;",
+        "   - the drift.",
+        "",
+        "   It runs in the `test` gate's own browser.",
+    ]
+    found = scenarios_of(*first, *gap, SECOND, *gap, THIRD)
+
+    assert [item.scenario_id for item in found] == ["US9-S1", "US9-S2", "US9-S3"]
+    # The whole item and nothing past it: what the judge is shown is the source.
+    assert found[0].raw_text == "\n".join(first)
+    assert found[0].steps[-1].endswith("the drift. It runs in the `test` gate's own browser.")
+    assert found[1].raw_text == SECOND
+
+
+def test_an_indented_fence_belongs_to_its_item_and_states_no_steps() -> None:
+    first = [
+        "1. **Given** a run, **When** it ends, **Then** it prints:",
+        "",
+        "   ```text",
+        "   1. **Then** a quoted step",
+        "",
+        "   done",
+        "   ```",
+    ]
+    found = scenarios_of(*first, "", SECOND)
+
+    assert [item.scenario_id for item in found] == ["US9-S1", "US9-S2"]
+    assert found[0].raw_text == "\n".join(first)
+    # Text inside a fence is text about a step, here as everywhere in this file.
+    assert [step.split("**")[1] for step in found[0].steps] == ["Given", "When", "Then"]
+
+
+@pytest.mark.parametrize(
+    "ends_it",
+    ["---", "**Notes**:", "Prose at the margin.", "```text\n2. quoted\n```"],
+    ids=["rule", "label", "prose", "fence"],
+)
+def test_a_line_at_the_margin_still_ends_the_list(ends_it: str) -> None:
+    """The control: only indentation continues an item."""
+    first = "1. **Given** a, **When** a, **Then** a."
+    found = scenarios_of(first, "", ends_it, "", SECOND)
+
+    assert [item.raw_text for item in found] == [first]
 
 
 # Validation ------------------------------------------------------------------

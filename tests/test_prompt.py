@@ -59,6 +59,7 @@ from typing import Any
 import pytest
 
 from factory.usage.models import Termination
+from factory.verify.criteria import parse_spec
 from factory.verify.models import (
     GateResult,
     GateStatus,
@@ -375,6 +376,27 @@ def test_story_sections_are_verbatim_and_scoped_to_this_node() -> None:
     assert STORY_TWO.strip() not in prompt
     assert STORY_THREE.strip() not in prompt
     assert FR_THREE not in prompt
+
+
+def test_a_requirement_is_shown_whole_to_the_builder_and_to_the_judge() -> None:
+    """The judge scores the paragraphs indented under a requirement, so the builder
+    has to be shown them too: both read a bullet's end from one rule."""
+    whole = (
+        "- **FR-001**: The catalogue MUST record every loan.\n"
+        "\n"
+        "  A renewal SHALL be recorded as a loan of its own:\n"
+        "\n"
+        "  ```text\n"
+        "  loan 7 renews loan 3\n"
+        "  ```"
+    )
+    spec_text = SPEC_TEXT.replace(FR_ONE, whole)
+
+    prompt = build(spec_text=spec_text)
+
+    assert f"{whole}\n\n{FR_TWO}" in prompt
+    (body,) = [item.body for item in parse_spec(spec_text) if item.key == "FR-001"]
+    assert body == " ".join(whole.partition(": ")[2].split())
 
 
 def test_plan_is_carried_whole() -> None:
