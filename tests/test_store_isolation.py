@@ -33,6 +33,7 @@ from factory.activities.verify_activities import (
     VERIFICATION_DB_PATH_ENV,
     _store_path as verify_store_path,
 )
+from factory.usage.litellm_client import MASTER_KEY_ENV, PROXY_URL_ENV
 from factory.verify import store
 from factory.verify.models import EscalationChoice
 
@@ -51,6 +52,10 @@ FAILURE_TEXT = "max_concurrent_nodes must be a positive integer, got -1"
 #: Distinctive fake credentials that must never reach a real network.
 FAKE_BOT_TOKEN = "1234567890:poisoned-token-do-not-page"
 FAKE_CHAT_ID = "-100poisonedchat"
+
+#: A gateway nothing answers at, and a key for it.
+FAKE_GATEWAY_URL = "http://127.0.0.1:1"
+FAKE_MASTER_KEY = "sk-poisoned-do-not-send"
 
 
 @pytest.fixture
@@ -153,6 +158,8 @@ def test_invariant_session_fixture_redirects_state_env(
 
     assert TELEGRAM_BOT_TOKEN_ENV not in os.environ
     assert TELEGRAM_CHAT_ID_ENV not in os.environ
+    assert PROXY_URL_ENV not in os.environ
+    assert MASTER_KEY_ENV not in os.environ
 
     assert _is_under(verify_store_path(), base)
     assert _is_under(notify_activities._store_path(), base)
@@ -162,8 +169,8 @@ def test_invariant_session_fixture_redirects_state_env(
 
 
 # Subprocess proof: a child pytest run that inherited poisoned shell exports for
-# the three path variables and the two Telegram credentials still resolves
-# everything under pytest's session tmp base and has no credential in env.
+# the three path variables, the two Telegram credentials and the LLM gateway still
+# resolves everything under pytest's session tmp base and has no credential in env.
 
 
 def test_poisoned_shell_isolation(
@@ -180,6 +187,8 @@ def test_poisoned_shell_isolation(
     env[LEDGER_PATH_ENV] = str(poison_ledger)
     env[TELEGRAM_BOT_TOKEN_ENV] = FAKE_BOT_TOKEN
     env[TELEGRAM_CHAT_ID_ENV] = FAKE_CHAT_ID
+    env[PROXY_URL_ENV] = FAKE_GATEWAY_URL
+    env[MASTER_KEY_ENV] = FAKE_MASTER_KEY
 
     repo_root = Path(__file__).resolve().parent.parent
     result = subprocess.run(
@@ -197,6 +206,65 @@ def test_poisoned_shell_isolation(
     assert not poison_db.parent.exists(), (
         "poison directory should not have been created"
     )
+
+
+def test_only_a_live_tier_sees_the_operators_llm_gateway(tmp_path: Path) -> None:
+    """The exports that turn a live tier on reach that tier and no other module.
+
+    Read from a module-scoped fixture, because that is where the live tiers read
+    them. The scratch session borrows the one conftest fixture under test and
+    contacts nothing.
+    """
+    body = """\
+import os
+
+import pytest
+
+{mark}
+
+@pytest.fixture(scope="module")
+def gateway():
+    return os.environ.get("{url}"), os.environ.get("{key}")
+
+
+def test_gateway(gateway):
+    assert gateway == {expected!r}
+"""
+    names = {"url": PROXY_URL_ENV, "key": MASTER_KEY_ENV}
+    (tmp_path / "conftest.py").write_text(
+        "from tests.conftest import _no_ambient_llm_gateway  # noqa: F401\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "test_offline.py").write_text(
+        body.format(mark="", expected=(None, None), **names), encoding="utf-8"
+    )
+    (tmp_path / "test_live.py").write_text(
+        body.format(
+            mark="pytestmark = pytest.mark.live_proxy",
+            expected=(FAKE_GATEWAY_URL, FAKE_MASTER_KEY),
+            **names,
+        ),
+        encoding="utf-8",
+    )
+
+    repo_root = Path(__file__).resolve().parent.parent
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+            "-c", str(repo_root / "pyproject.toml"), str(tmp_path),
+        ],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PYTHONPATH": str(repo_root),
+            PROXY_URL_ENV: FAKE_GATEWAY_URL,
+            MASTER_KEY_ENV: FAKE_MASTER_KEY,
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "2 passed" in result.stdout, result.stdout
 
 
 # Leaking-writer containment: exercise the real activities the roadmap harnesses

@@ -68,6 +68,7 @@ from factory.env import (
     FACTORY_CONFIG_PATH_ENV,
     FACTORY_STATE_HOME_ENV,
 )
+from factory.usage.litellm_client import MASTER_KEY_ENV, PROXY_URL_ENV
 from tests.target_repo import add_worktree, build_target_repo
 
 #: How many times a time-skipping test server start is tried before its failure
@@ -613,6 +614,31 @@ def _isolated_test_store(
         yield
     finally:
         patch.undo()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _no_ambient_llm_gateway(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Hide the operator's LLM gateway from every module that is not a live tier.
+
+    The environment outranks the config file wherever a gateway is resolved, so
+    with these two exported, which is how an operator's shell is set up, a test
+    that declares its own dead endpoint reached the real gateway instead: it
+    failed, and it spent model tokens doing it. A test that wants a gateway sets
+    both itself.
+
+    A module marked with a live tier keeps them, because having them exported is
+    what its registration says turns it on. Module scope is what lets those
+    modules' own fixtures read them.
+    """
+    if any(
+        mark.name.startswith(LIVE_MARKER_PREFIX) for mark in request.node.iter_markers()
+    ):
+        yield
+        return
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delenv(PROXY_URL_ENV, raising=False)
+        patch.delenv(MASTER_KEY_ENV, raising=False)
+        yield
 
 
 @pytest.fixture(autouse=True)
