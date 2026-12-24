@@ -63,6 +63,22 @@ def test_repository_can_host_merge_queue_predicate(
     ) is expected
 
 
+@pytest.mark.parametrize(
+    ("plan", "expected"), [("enterprise", True), ("team", False), (None, False)]
+)
+def test_the_plan_decides_only_for_a_private_organization_repository(
+    plan: str | None, expected: bool
+) -> None:
+    """The vendor sentence's second half: private, in an organization, under
+    Enterprise Cloud. No plan admits a user-owned repository."""
+    for in_organization in (True, False):
+        assert wiring.repository_can_host_merge_queue(
+            is_in_organization=in_organization,
+            visibility="PRIVATE",
+            organization_plan=plan,
+        ) is (expected and in_organization)
+
+
 def test_predicate_inverts_detectably() -> None:
     """SC-004: a predicate that refuses every cell, or accepts every cell, fails
     at least one parametrized assertion above. This explicit assertion locks the

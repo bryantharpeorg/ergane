@@ -124,6 +124,12 @@ class FakeGitHub:
     owner_repo: str = "acme/app"
     visibility: str = "PUBLIC"
     is_in_organization: bool = True
+    #: What `orgs/<owner>` says the plan is; `None` is a token GitHub shows no
+    #: plan to, and `refuse_plan` one it refuses the whole read.
+    organization_plan: str | None = "team"
+    refuse_plan: bool = False
+    #: GitHub's own answer where the plan has no merge queue.
+    refuse_queue: bool = False
     default_branch: str = "main"
     squash_merge_commit_title: str = "COMMIT_OR_PR_TITLE"
     allow_auto_merge: bool = False
@@ -218,6 +224,15 @@ class FakeGitHub:
                 returncode=1,
             )
 
+        if endpoint == f"orgs/{self.owner_repo.split('/')[0]}":
+            if self.refuse_plan:
+                return _Result(
+                    stderr="gh: Resource not accessible by integration (HTTP 403)",
+                    returncode=1,
+                )
+            plan = {"plan": {"name": self.organization_plan}} if self.organization_plan else {}
+            return self._json({"login": self.owner_repo.split("/")[0], **plan})
+
         prefix = f"repos/{self.owner_repo}"
         if endpoint == prefix:
             if method == "PATCH" and "squash_merge_commit_title" in fields:
@@ -234,6 +249,10 @@ class FakeGitHub:
 
         if endpoint == f"{prefix}/rulesets":
             if method == "POST":
+                if self.refuse_queue:
+                    return _Result(
+                        stderr="gh: Invalid rule 'merge_queue': (HTTP 422)", returncode=1
+                    )
                 return self._json(self._create_ruleset(body))
             return self._json(
                 [

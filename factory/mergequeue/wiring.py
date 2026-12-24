@@ -27,7 +27,7 @@ matrix over (owner type, visibility):
 
     owner type    | visibility | eligible?
     Organization  | public     | yes
-    Organization  | private    | no  (Enterprise Cloud only, per GitHub)
+    Organization  | private    | only when its plan is Enterprise Cloud
     Organization  | internal   | yes (internal exists only under an enterprise account)
     User          | public     | no  (organization ownership required)
     User          | private    | no  (both properties missing)
@@ -35,10 +35,14 @@ matrix over (owner type, visibility):
 
 `INTERNAL` is GitHub's third visibility, offered only to organizations owned by
 an enterprise account, whose repositories can host the queue. The visibility
-itself is therefore the plan fact, so no plan is read (D-082).
+itself is therefore the plan fact, so no plan is read (D-082). For a private
+repository in an organization the plan is read, and GitHub shows it only to the
+organization's owners. A token that is shown none has learned nothing, so the
+wiring goes on, says so, and leaves the answer to GitHub.
 
 The implementation uses a single predicate, `repository_can_host_merge_queue`,
-so the documented matrix and the code decision share one source. A change to
+so the documented matrix and the code decision share one source, and readiness
+(`github_forge.py`) asks it too, so the two doors cannot disagree. A change to
 either that breaks this table is caught by the four-cell parametrized test in
 `tests/test_wiring_us3.py` and the internal cells in
 `tests/test_270_us1_internal_repository_is_eligible.py`.
@@ -86,6 +90,8 @@ from factory.mergequeue.forge import (
     WiringStep,
 )
 from factory.mergequeue.gh import (
+    GH_NOT_FOUND,
+    GH_REFUSED,
     GH_UNAVAILABLE,
     GhError,
     install_remedy,
@@ -456,6 +462,7 @@ def wire_repo(
     _require_gh(client, landing_branch=landing_branch, gates=gate_names)
 
     owner_repo = ""
+    plan_unread = False
     try:
         view = client.repo_view()
         owner_repo = str(view.get("nameWithOwner") or "")
@@ -488,20 +495,31 @@ def wire_repo(
             if isinstance(reference, Mapping)
             else str(reference)
         )
-        # A `WiringRefused` from here is the operator's answer, not gh's, and
-        # passes straight through the handler below.
-        _require_eligible(
-            is_in_organization=is_in_organization,
-            visibility=visibility,
-            owner_repo=owner_repo,
-            landing_branch=landing_branch,
-            gates=gate_names,
-        )
-        steps = [
-            _squash_title_step(client, owner_repo),
-            _auto_merge_step(client, owner_repo),
-            _queue_step(client, owner_repo, landing_branch, gate_names),
-        ]
+        plan = None
+        if is_in_organization and _is_private(visibility):
+            plan = visible_organization_plan(client, owner_repo)
+            plan_unread = plan is None
+        if not plan_unread:
+            # A `WiringRefused` from here is the operator's answer, not gh's, and
+            # passes straight through the handler below.
+            _require_eligible(
+                is_in_organization=is_in_organization,
+                visibility=visibility,
+                organization_plan=plan,
+                owner_repo=owner_repo,
+                landing_branch=landing_branch,
+                gates=gate_names,
+            )
+        steps = []
+        if plan_unread:
+            # The queue goes first here, because GitHub may still refuse it, and a
+            # repository it refuses has no use for the two settings.
+            steps.append(_unread_plan_step(owner_repo))
+            steps.append(_queue_step(client, owner_repo, landing_branch, gate_names))
+        steps.append(_squash_title_step(client, owner_repo))
+        steps.append(_auto_merge_step(client, owner_repo))
+        if not plan_unread:
+            steps.append(_queue_step(client, owner_repo, landing_branch, gate_names))
     except GhError as error:
         # No `origin` on GitHub, a repo the token cannot see, a token without
         # admin rights, an API outage: every one is a refusal with a remedy,
@@ -515,6 +533,15 @@ def wire_repo(
                 "check the token has admin rights on it — without them it cannot "
                 "change repo settings or rulesets. `gh auth login` with the `repo` "
                 "scope, or ask an admin to run the steps below",
+                *(
+                    (
+                        "check the organization's plan, which was not returned to your "
+                        "token: a private repository can host a merge queue on GitHub "
+                        "Enterprise Cloud only",
+                    )
+                    if plan_unread
+                    else ()
+                ),
             ),
             manual=manual_steps(
                 landing_branch=landing_branch,
@@ -558,6 +585,7 @@ def repository_can_host_merge_queue(
     *,
     is_in_organization: bool,
     visibility: str,
+    organization_plan: str | None = None,
 ) -> bool:
     """US3: the single named predicate that decides merge-queue eligibility.
 
@@ -566,20 +594,56 @@ def repository_can_host_merge_queue(
         any public repository owned by an organization, or in private
         repositories owned by organizations using GitHub Enterprise Cloud.
 
-    An organization-owned public or internal repository is eligible. Private
-    repositories, and user-owned repositories of any visibility, are refused.
-    The matrix is documented in the module docstring and exercised cell-by-cell
-    in `tests/test_wiring_us3.py` and
+    An organization-owned public or internal repository is eligible, and a
+    private one is when `organization_plan` says `enterprise`. User-owned
+    repositories of any visibility are refused. A plan nobody read is `None` and
+    makes nothing eligible here: whoever asks decides what not knowing means. The
+    matrix is documented in the module docstring and exercised cell-by-cell in
+    `tests/test_wiring_us3.py` and
     `tests/test_270_us1_internal_repository_is_eligible.py`.
     """
-    vis = visibility.strip().lower()
-    return is_in_organization and vis in ("public", "internal")
+    if not is_in_organization:
+        return False
+    if _is_private(visibility):
+        return organization_plan == "enterprise"
+    return visibility.strip().lower() in ("public", "internal")
+
+
+def _is_private(visibility: str) -> bool:
+    return visibility.strip().lower() == "private"
+
+
+def visible_organization_plan(client: Any, owner_repo: str) -> str | None:
+    """The plan GitHub shows this token for the owning organization, or `None`.
+
+    Refused to this token is the same fact as not returned to it: the plan is
+    unread. No answer, no credential or no `gh` is a failed read, as it is
+    everywhere else, and is raised.
+    """
+    try:
+        return client.organization_plan(owner_repo)
+    except GhError as error:
+        if error.unanswered or error.kind not in (GH_REFUSED, GH_NOT_FOUND):
+            raise
+        return None
+
+
+def _unread_plan_step(owner_repo: str) -> WiringStep:
+    return WiringStep(
+        "organization plan",
+        ATTENTION,
+        f"{owner_repo} is private, and its organization's plan was not returned to "
+        f"your token; GitHub shows it only to the organization's owners. A private "
+        f"repository needs GitHub Enterprise Cloud to host a merge queue, so whether "
+        f"this one can is GitHub's answer to the ruleset",
+    )
 
 
 def _require_eligible(
     *,
     is_in_organization: bool,
     visibility: str,
+    organization_plan: str | None,
     owner_repo: str,
     landing_branch: str,
     gates: Sequence[str],
@@ -594,6 +658,7 @@ def _require_eligible(
     if repository_can_host_merge_queue(
         is_in_organization=is_in_organization,
         visibility=visibility,
+        organization_plan=organization_plan,
     ):
         return
 
