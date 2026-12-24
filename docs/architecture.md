@@ -749,7 +749,10 @@ kill) withdraws the pull request first, before salvage pushes the branch or tear
 it. An armed request is disarmed; a queued one is taken out with GitHub's
 `dequeuePullRequest` mutation, because `--disable-auto` exits 0 on a queued pull request and
 leaves it queued. A withdrawal that fails does not stop the ending: the node's housekeeping
-report says the pull request may still merge.
+report says the pull request may still merge. An epic kill stops every ride first and then
+withdraws the open landings one at a time, including one whose ride was stopped in the middle
+of a call. One ending withdraws nothing: a poll that breaks (078-US3) ends its node KILLED and
+leaves the pull request as it stands.
 
 **A merge nobody was watching.** A ride stops when its pull request is rejected, but GitHub can
 still merge it: someone merges it by hand, or the red check was not a required one. So the pull

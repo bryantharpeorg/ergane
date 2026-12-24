@@ -24,15 +24,18 @@ from temporalio.exceptions import ApplicationError
 from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
 from factory.activities.agent_activities import SalvageWorktreeInput
+from factory.activities.attestation_activities import (
+    CollectPacketEvidenceInput, FinalizeAttemptPacketInput,
+)
 from factory.activities.merge_activities import LANDING_REF_CONFLICT, OpenLandingPrInput
 from factory.mergequeue.models import LandingConfig, LandingState, PrSnapshot, QueueOutcome
-from factory.verify.models import EscalationChoice
+from factory.verify.models import EscalationChoice, PacketPolicy
 from factory.workgraph import workflow as wm
 from factory.workgraph.models import EpicState, NodeState
 from tests.test_interpreter import (
     KILL_SIGNAL, RESUME_SIGNAL, OpenLandingPr, checks_failed_snapshot, env,  # noqa: F401
     failing, make_graph, make_node, merged_snapshot, one_node, passing, start_epic,
-    run_epic, wait_for_status,
+    run_epic, signal_parked, wait_for_status,
 )
 from tests.test_landing_poller_failure_is_visible import (
     PollingWorld, _Refuse, _activity_name, bounded,
@@ -55,6 +58,8 @@ class MergesOnCue(PollingWorld):
         self.cue, self.nth = cue, nth
         self.push_conflicts, self.salvage_fails = push_conflicts, salvage_fails
         self.seen = 0
+        self.packets: list[str] = []
+        self.seen_while_publishing: list[str] = []
 
     def _log(self, name: str, node_id: str | None = None) -> None:
         super()._log(name, node_id)
@@ -88,9 +93,21 @@ class MergesOnCue(PollingWorld):
                 raise ApplicationError("disk full (scripted)", non_retryable=True)
             return await inherited["salvage_worktree"](request)
 
+        @activity.defn(name="collect_packet_evidence")
+        async def collect(request: CollectPacketEvidenceInput) -> None:
+            pass
+
+        @activity.defn(name="finalize_attempt_packet")
+        async def finalize(request: FinalizeAttemptPacketInput) -> None:
+            if request.node_id == "us1":
+                world.packets.append(request.outcome)
+                # What the scheduler could already see while the packet was published.
+                status = await world.handle.query("epic_status")
+                world.seen_while_publishing.append(status["nodes"]["us1"]["state"])
+
         replaced = {"open_landing_pr", "salvage_worktree"}
         return [fn for name, fn in inherited.items() if name not in replaced] + [
-            open_landing_pr, salvage_worktree]
+            open_landing_pr, salvage_worktree, collect, finalize]
 
 
 def world(env: Any, cue: str | None, *, press: str | None = None, answers: Any = (RED,),
@@ -147,8 +164,7 @@ async def test_pause_pressed_after_the_merge_pauses_the_epic_and_not_the_node(en
             what="the epic to pause behind a merged node",
         )
         assert status.nodes["us2"].state == NodeState.PENDING
-        await handle.signal(RESUME_SIGNAL)
-        status = await bounded(result)
+        status = await signal_parked(handle, result, RESUME_SIGNAL)
     assert_merged(script, status)
     assert status.nodes["us2"].state == NodeState.MERGED
 
@@ -225,6 +241,22 @@ async def test_a_merge_under_a_page_the_ride_raised_counts_too(env, press):
         landing_config=LandingConfig(poll_interval_s=1, forge_unavailable_after_s=5)))
     assert_merged(script, status)
     assert status.nodes["us2"].state == NodeState.MERGED
+
+
+@pytest.mark.parametrize("packets", [False, True])
+async def test_kill_epic_on_a_ride_page_releases_nothing_behind_the_merge(env, packets):
+    """Publishing the packet yields, so MERGED must not show before the stop does."""
+    script = world(env, "send_escalation", press="KILL_EPIC", answers=[_Refuse("down (scripted)")])
+    status = await bounded(run_epic(
+        env, script, graph=pair(),
+        packet_policy=PacketPolicy(enabled=packets, max_evidence_bytes=4096),
+        landing_config=LandingConfig(poll_interval_s=1, forge_unavailable_after_s=5)))
+    assert_merged(script, status)
+    assert status.epic_state == EpicState.KILLED
+    assert script.dispatched == ["us1"]
+    assert "prepare_worktree" not in script.sequence("us2")
+    assert script.packets[-1:] == (["merged"] if packets else [])
+    assert "MERGED" not in script.seen_while_publishing
 
 
 # --- what does not count ----------------------------------------------------------

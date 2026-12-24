@@ -2560,15 +2560,34 @@ class EpicWorkflow:
                 continue
             if landing.state in _LANDING_TERMINAL:
                 continue
-            await self._withdraw_landing(graph, record)
+            try:
+                await self._withdraw_landing(graph, record)
+            except ActivityError as exc:
+                # The epic itself was cancelled mid-kill. The landings after this
+                # one are still open, so the kill goes on to them (FR-008).
+                _report_unwithdrawn(record, _failure_detail(exc))
+            if self._settled_under_the_kill(record):
+                continue
             await self._collect_node_packet(graph, record.node_id, record, outcome="passed-without-landing")
             await self._finalize_node_packet(graph, record.node_id, record, outcome="passed-without-landing")
+            if self._settled_under_the_kill(record):
+                continue
             record.landing = replace(landing, state=LandingState.KILLED)
             self._observe(
                 "landing", "queue_exited", node_id=record.node_id,
                 attempt=record.attempt, phase="queue", state="KILLED",
                 detail="epic killed",
             )
+
+    def _settled_under_the_kill(self, record: NodeRecord) -> bool:
+        """Whether a ride that had read its merge recorded it while the kill waited.
+
+        The marker is consulted only for that shape. A merge that stands has its
+        landed evidence collected at the end, which older histories did not do.
+        """
+        return record.landing.state == LandingState.MERGED and workflow.patched(
+            "a-merge-outlives-an-epic-kill-v1"
+        )
 
     async def _ask_to_withdraw(
         self, graph: WorkGraph, record: NodeRecord, *, unless_queued: bool = False
@@ -5000,15 +5019,16 @@ class EpicWorkflow:
         says about the epic is still the operator's decision, so an ending
         choice that was offered is handed back; a `RETRY` has nothing left to
         retry and reads as no answer.
+
+        From here on a failed activity stops nothing, a cancelled one included:
+        the merge is a fact by now, and an epic kill does not undo it.
         """
         try:
             closed = await workflow.execute_activity(
                 expire_escalation, ExpireEscalationInput(escalation_id=escalation_id), **_FAST
             )
             recorded = closed.final_state
-        except ActivityError as exc:
-            if is_cancelled_exception(exc):
-                raise
+        except ActivityError:
             recorded = None
         answered = (
             recorded in {str(choice) for choice in request.choices}
@@ -5516,10 +5536,23 @@ class EpicWorkflow:
         `BaseException`, so the kill path's `task.cancel()` passes straight
         through and a cancelled poller is never recorded as a stopped one
         (US3-S4).
+
+        That holds only while the ride is waiting on a timer or a page. Inside an
+        activity the same cancel comes back as that activity's `ActivityError`,
+        which is an `Exception`. Recording it as a crash marked the landing
+        KILLED, and `_kill_landings`, still busy with an earlier landing, then
+        passed over a pull request nobody had withdrawn. So a cancelled activity
+        under a kill leaves the landing open for the kill to end.
         """
         try:
             await self._poll_landing(graph, record, config)
         except Exception as exc:
+            if (
+                self._kill_requested
+                and is_cancelled_exception(exc)
+                and workflow.patched("a-cancelled-ride-is-not-a-stopped-one-v1")
+            ):
+                return
             workflow.logger.exception(
                 "landing poll for node %s stopped; nothing is watching its "
                 "pull request",
@@ -5949,12 +5982,17 @@ class EpicWorkflow:
 
     async def _settle_merged(
         self, graph: WorkGraph, record: NodeRecord, snapshot: PrSnapshot,
-        *, keep_tree: str | None = None,
+        *, keep_tree: str | None = None, packet_first: bool = False,
     ) -> None:
         """Record a landing the forge reports merged, whoever read it.
 
         `keep_tree` says why the worktree must stay: it may hold work that is on
         no branch, and a merge does not make that work disposable.
+
+        `packet_first` publishes the packet before the merge shows. A caller
+        settling an answered page needs it: MERGED releases the stories behind
+        this one, and the answer may be about to stop the epic. A ride that read
+        the merge itself has no answer to apply, and keeps its recorded order.
         """
         node_id = record.node_id
         # The removal attempt precedes the terminal state, so the main
@@ -5971,6 +6009,8 @@ class EpicWorkflow:
                 cleanup_detail = _failure_detail(exc)
         else:
             await self._collect_node_packet(graph, node_id, record, outcome="merged")
+        if packet_first:
+            await self._finalize_node_packet(graph, node_id, record, outcome="merged")
         record.landing = replace(
             record.landing,
             state=LandingState.MERGED,
@@ -5986,7 +6026,8 @@ class EpicWorkflow:
             "landing", "merged", node_id=node_id,
             attempt=record.attempt, phase="landing", state="MERGED",
         )
-        await self._finalize_node_packet(graph, node_id, record, outcome="merged")
+        if not packet_first:
+            await self._finalize_node_packet(graph, node_id, record, outcome="merged")
         if cleanup_detail is not None:
             _report_housekeeping(
                 record, f"worktree cleanup after merge failed: {cleanup_detail}"
@@ -6046,8 +6087,6 @@ class EpicWorkflow:
                     f"left it; later work is on branch {record.branch}",
                 )
             except ActivityError as exc:
-                if is_cancelled_exception(exc):
-                    raise
                 keep_tree = f"later work could not be committed: {_failure_detail(exc)}"
         record.forge_unavailable_since = None
         record.forge_unavailable_reason = None
@@ -6060,7 +6099,9 @@ class EpicWorkflow:
                 at=_now(), outcome=QueueOutcome.MERGED, base_sha=snapshot.base_sha,
             ),),
         )
-        await self._settle_merged(graph, record, snapshot, keep_tree=keep_tree)
+        await self._settle_merged(
+            graph, record, snapshot, keep_tree=keep_tree, packet_first=True
+        )
 
     async def _merged_meanwhile(
         self, graph: WorkGraph, record: NodeRecord,
