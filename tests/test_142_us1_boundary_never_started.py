@@ -3,8 +3,9 @@
 The boundary's refusal is a field on the outcome, never an exit code: a command
 that ran can exit 127 too. Every assertion here reads the field, the status or
 the verdict a run produced. The refusal arms are driven through
-`BwrapGateExecutor` constructed directly, because `resolve_gate_executor` hands
-back a `SubprocessGateExecutor` when the binary is absent.
+`BwrapGateExecutor` constructed directly, which is also what
+`resolve_gate_executor` hands a gate whatever the host has installed;
+`tests/test_us5_gates.py` holds the resolver to that.
 """
 
 from __future__ import annotations

@@ -38,18 +38,21 @@ judge never sees is not a path the gate can have moved. The worktree stays bound
 writable throughout — this observes, and preventing it would break every gate
 that legitimately needs a scratch file.
 
-Execution sits behind the narrow `GateExecutor` seam (R3) so `ContainerExecutor`
-can replace `SubprocessGateExecutor` later without touching verdict logic — and
-so tests can assert the timeout the runner *resolved* without waiting out a
-ten-minute default to prove it is ten minutes.
+Execution sits behind the narrow `GateExecutor` seam (R3), so the backend can
+change without touching verdict logic — and so tests can assert the timeout the
+runner *resolved* without waiting out a ten-minute default to prove it is ten
+minutes. A dispatched gate gets `BwrapGateExecutor` or it is refused; the host
+executor runs only for a caller that hands it over.
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import hashlib
 import os
+import shlex
 import signal
 import stat
 import subprocess
@@ -57,10 +60,12 @@ import threading
 import time
 import dataclasses
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Callable, Mapping, Protocol, Sequence
 
+from factory.registry import resolve_state_home
 from factory.sandbox_scratch import ScratchError, ScratchLease, finish_scratch, inspection_source
 
 from factory.verify.evidence_bounds import first_named
@@ -72,6 +77,7 @@ from factory.verify.factory_yaml import (
     FactoryConfigError,
     config_error_result,
     load_factory_config,
+    resolve_manifest_path,
 )
 from factory.verify.gate_annotation import annotate_install_advice
 from factory.verify.artifact_capture import (
@@ -122,10 +128,15 @@ DEFAULT_GATE_TIMEOUT_S: int = VerificationConfig().gate_timeout_s
 #: agent runs in parallel while its gates take a turn, and a gate's wall-clock
 #: measures its own work, never the queue it waited in. The default of one is
 #: the strongest form — gates serialize across the host — and is below any
-#: `max_concurrent_nodes` above one. It is a process-level bound because gates
-#: already run through the worker's thread path (`asyncio.to_thread`), so a
-#: semaphore here is the one limiter all of them cross.
+#: `max_concurrent_nodes` above one. Two things hold it. A semaphore covers the
+#: threads of one process, where every gate already runs (`asyncio.to_thread`).
+#: File locks cover the host, because a rolling deploy keeps a draining worker
+#: beside the current one (082): see `share_gate_slots_across_workers`.
 DEFAULT_GATE_CONCURRENCY: int = 1
+
+#: Seconds between tries at a slot another process holds. `flock` has no timed
+#: wait, and a blocking one could be neither cancelled nor given a deadline.
+_HOST_SLOT_RETRY_S = 1.0
 
 #: How much of a gate's combined output is kept as evidence (R3).
 OUTPUT_TAIL_LIMIT = 32 * 1024
@@ -163,9 +174,11 @@ DEFAULT_KILL_GRACE_S = 10.0
 
 logger = logging.getLogger(__name__)
 
-#: Absolute path the bwrap backend is pinned to. Ubuntu 24.04's AppArmor profile
-#: permits unprivileged user namespaces only for the system binary at this path
-#: (trap 6); a copied or vendored binary has no profile and fails with EPERM.
+#: Absolute path the bwrap backend is pinned to. The pin is required because
+#: AppArmor attaches a profile by executable path on exec, so a copied or vendored
+#: binary does not carry the host's grant and fails with EPERM. The grant comes
+#: from the profile this repository ships at container/ergane-bwrap.apparmor,
+#: which no OS package installs; loading it is the operator's deliberate act.
 BWRAP_BACKEND_BINARY = Path("/usr/bin/bwrap")
 
 
@@ -496,12 +509,16 @@ _DRAIN_JOIN_S = 5.0
 
 @dataclass(frozen=True)
 class CandidateOutcome:
-    """Raw result from a candidate parser subprocess."""
+    """Raw result from a candidate parser subprocess.
 
-    exit_code: int
+    `refusal` says why none was started, and is empty when one was.
+    """
+
+    exit_code: int | None
     stdout: str
     stderr: str
     timed_out: bool = False
+    refusal: str = ""
 
 
 @dataclass(frozen=True)
@@ -651,8 +668,22 @@ def _gate_slot_wait(
     return dataclasses.replace(wait, start_by=start_by)
 
 
+def _try_lock(path: Path) -> int | None:
+    """An open handle holding `path`'s lock, or None when somebody else holds it."""
+    handle = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(handle)
+        return None
+    except BaseException:
+        os.close(handle)
+        raise
+    return handle
+
+
 class GateConcurrencyLimiter:
-    """A process-level bound on how many gates run at once (007 FR-005).
+    """A bound on how many gates run at once (007 FR-005).
 
     `run_gates` calls live in worker threads (`asyncio.to_thread` in the
     activity), so a `threading.Semaphore` is the one limiter every gate crosses
@@ -666,6 +697,17 @@ class GateConcurrencyLimiter:
     its slot — the contention marker recorded on the `GateResult`, so a slow
     verdict is auditable afterwards. Zero means the gate had the budget to
     itself.
+
+    That much is one process's. After `use_host_slots`, a gate also holds one of
+    `bound` lock files in a directory every worker on the host shares, so the
+    bound is theirs together. The locks are `flock`s: the kernel drops one when
+    its holder exits, however it exits, so no stale file ever has to be removed.
+
+    Workers take turns through one more file, `gate-next.lock`. Whoever holds it
+    is next, and nobody takes a slot without holding it first. Without it, a
+    worker with a queue would hand its slot from one of its own gates to the next
+    in microseconds, and another worker, which can only look once a second, would
+    get in when that queue was empty and not before.
     """
 
     def __init__(self, bound: int = DEFAULT_GATE_CONCURRENCY) -> None:
@@ -678,15 +720,67 @@ class GateConcurrencyLimiter:
         self._in_flight = 0
         self._lock = threading.Lock()
         self._waiters: list[object] = []
+        self._host_slots: Path | None = None
+        self._host_locks: list[int] = []
 
     @property
     def bound(self) -> int:
         return self._bound
 
+    def use_host_slots(self, directory: Path) -> None:
+        """Share this bound with every process that names the same directory."""
+        self._host_slots = directory
+
+    @contextmanager
+    def _host_turn(self) -> Iterator[Callable[[], bool]]:
+        """Yield a try at one of the host's slots; False means wait and try again.
+
+        The place next in line is kept between tries and given up on the way out,
+        whether the slot was won or the wait was abandoned.
+        """
+        directory = self._host_slots
+        place: int | None = None
+
+        def take() -> bool:
+            nonlocal place
+            if directory is None:
+                return True
+            directory.mkdir(parents=True, exist_ok=True)
+            if place is None:
+                place = _try_lock(directory / "gate-next.lock")
+                if place is None:
+                    return False
+            for number in range(self._bound):
+                handle = _try_lock(directory / f"gate-slot-{number}.lock")
+                if handle is not None:
+                    with self._lock:
+                        self._host_locks.append(handle)
+                    return True
+            return False
+
+        try:
+            yield take
+        finally:
+            if place is not None:
+                os.close(place)
+
+    def _drop_host_slot(self) -> None:
+        with self._lock:
+            handle = self._host_locks.pop() if self._host_locks else None
+        if handle is not None:
+            os.close(handle)
+
     def acquire(self, gate: str = "", *, wait: SlotWait | None = None) -> int:
         """Take a slot; return the count of *other* gates now in flight."""
         if wait is None:
             self._slots.acquire()
+            try:
+                with self._host_turn() as take:
+                    while not take():
+                        time.sleep(_HOST_SLOT_RETRY_S)
+            except BaseException:
+                self._slots.release()
+                raise
             with self._lock:
                 peers = self._in_flight
                 self._in_flight += 1
@@ -694,12 +788,16 @@ class GateConcurrencyLimiter:
 
         started = time.monotonic()
         waiter = object()
+        #: Gates known to be ahead in another process. One is all a refused lock
+        #: shows: its holder has a gate running or next, and its queue is its own.
+        elsewhere = 0
         with self._lock:
             self._waiters.append(waiter)
 
         def ahead() -> int:
             with self._lock:
-                return self._in_flight + self._waiters.index(waiter)
+                here = self._in_flight + self._waiters.index(waiter)
+            return here + elsewhere
 
         def check() -> None:
             if wait.cancelled.is_set():
@@ -717,6 +815,15 @@ class GateConcurrencyLimiter:
                     try:
                         # Cancellation/deadline may coincide with winning the slot.
                         check()
+                        beat = time.monotonic() + wait.poll_s
+                        with self._host_turn() as take:
+                            while not take():
+                                elsewhere = 1
+                                wait.cancelled.wait(min(_HOST_SLOT_RETRY_S, wait.poll_s))
+                                check()
+                                if time.monotonic() >= beat:
+                                    wait.on_wait(gate, time.monotonic() - started, ahead())
+                                    beat = time.monotonic() + wait.poll_s
                     except BaseException:
                         self._slots.release()
                         raise
@@ -733,6 +840,7 @@ class GateConcurrencyLimiter:
     def release(self) -> None:
         with self._lock:
             self._in_flight = max(0, self._in_flight - 1)
+        self._drop_host_slot()
         self._slots.release()
 
 
@@ -740,6 +848,16 @@ class GateConcurrencyLimiter:
 #: so two `run_gates` calls in two worker threads — the shape fan-out produces
 #: — share the same bound rather than each racing unbounded.
 _default_limiter = GateConcurrencyLimiter(DEFAULT_GATE_CONCURRENCY)
+
+
+def share_gate_slots_across_workers() -> None:
+    """Hold this process's gates to one bound with every other worker's.
+
+    A worker calls this as it starts, and nothing else does. In particular it is
+    not done at import: a gate that runs this repository's own tests would then
+    wait for the slot of the very gate it is part of.
+    """
+    _default_limiter.use_host_slots(resolve_state_home() / "ergane" / "gate-slots")
 
 
 # Environment ----------------------------------------------------------------
@@ -829,10 +947,9 @@ class SubprocessGateExecutor:
 
     `bash -c` rather than an argv split because repo gate commands legitimately
     use shell features (`&&`, globs, variables) and `factory.yaml` is
-    operator-committed config at the same trust level as CI config (R3). The
-    container-isolated executor belongs to the component that owns node
-    sandboxing; this one deliberately relies on the node's worktree already
-    being sandboxed.
+    operator-committed config at the same trust level as CI config (R3). It
+    contains nothing: the command runs with the caller's own access to the host.
+    `_resolve_gate_executor` never picks it.
     """
 
     def __init__(self, *, grace_s: float = DEFAULT_KILL_GRACE_S) -> None:
@@ -972,11 +1089,20 @@ class BwrapGateExecutor:
         #: a governing value, and it comes from the declaration that owns it.
         self.caches = tuple(caches)
 
-    def run(self, invocation: GateInvocation) -> ExecutionOutcome:
+    def run(
+        self, invocation: GateInvocation, *, stderr: _TailBuffer | None = None
+    ) -> ExecutionOutcome:
+        """Run one command in the boundary; `stderr` keeps that stream apart.
+
+        A gate's two streams are one piece of evidence and are merged. The
+        manifest parser's are a protocol (D-042), so its caller passes a buffer
+        for the second and reads only the parser's own stdout in `output`.
+        """
         started = time.monotonic()
         if not BWRAP_BACKEND_BINARY.is_file():
             return ExecutionOutcome(127, f"sandbox backend 'bwrap' not available: {BWRAP_BACKEND_BINARY} missing on this host", 0.0, False, never_started=True)
-        lease = process = drain = None
+        lease = process = None
+        drains: list[threading.Thread] = []
         buffer = _TailBuffer()
         timed_out = False
         exit_code = 127
@@ -989,13 +1115,17 @@ class BwrapGateExecutor:
             process = subprocess.Popen(
                 argv, cwd=str(invocation.cwd), env=dict(invocation.env),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT, start_new_session=True,
-                pass_fds=lease.pass_fds,
+                stderr=subprocess.STDOUT if stderr is None else subprocess.PIPE,
+                start_new_session=True, pass_fds=lease.pass_fds,
             )
             lease.launched = True
-            drain = threading.Thread(target=_drain, args=(process.stdout, buffer),
-                name=f"gate-{invocation.name}-output", daemon=True)
-            drain.start()
+            streams = [(process.stdout, buffer)]
+            if stderr is not None:
+                streams.append((process.stderr, stderr))
+            for stream, sink in streams:
+                drains.append(threading.Thread(target=_drain, args=(stream, sink),
+                    name=f"gate-{invocation.name}-output", daemon=True))
+                drains[-1].start()
             try:
                 process.wait(timeout=invocation.timeout_s)
             except subprocess.TimeoutExpired:
@@ -1015,7 +1145,7 @@ class BwrapGateExecutor:
                     dead = self._group_dead(process.pid)
                 except OSError as error:
                     report += f' process reaping unproven (errno={error.errno})'
-                if drain is not None:
+                for drain in drains:
                     drain.join(timeout=_DRAIN_JOIN_S)
                     dead = dead and not drain.is_alive()
             lifecycle = finish_scratch(lease, process_dead=dead)
@@ -1031,8 +1161,9 @@ class BwrapGateExecutor:
         if report:
             logger.info('%s', report)
         # Preserve the exact native output stream and its tail. Infrastructure
-        # uncertainty is additionally visible in the existing error surface.
-        if process is None or lease.status.startswith('retained'):
+        # uncertainty is additionally visible in the existing error surface, but
+        # never inside a stdout its caller asked to have by itself.
+        if process is None or (stderr is None and lease.status.startswith('retained')):
             if report:
                 output += ('\n' if output else '') + report
         # `process is None` is exactly "the fork never happened": the three
@@ -1138,6 +1269,13 @@ class BwrapGateExecutor:
 
         # A factory-owned home for the gate, writable but not the operator's.
         argv.extend(["--tmpfs", str(home)])
+        # Everything above is mounted, so seal the root they are mounted on. It
+        # is a tmpfs the gate could otherwise write to at any absolute path, and
+        # CI runs the same suite unprivileged: a test that creates /srv/factory
+        # passed here and was refused there. This must follow the last mount,
+        # because bwrap creates each mountpoint on the root as it goes, and it
+        # is not recursive, so every writable bind and tmpfs stays writable.
+        argv.extend(["--remount-ro", "/"])
         argv.extend(["--setenv", "HOME", str(home)])
         # Each cache's own variable, beside its own bind and pointing at its own
         # destination — the same `--setenv` path `HOME` above takes. This loop
@@ -1431,7 +1569,11 @@ class BwrapGateExecutor:
 
 
 def _interpret_candidate(
-    exit_code: int, stdout: str, stderr: str, timed_out: bool
+    exit_code: int | None,
+    stdout: str,
+    stderr: str,
+    timed_out: bool,
+    refusal: str = "",
 ) -> _CandidateResult:
     """Map a candidate parser subprocess result to accepted/rejected/cannot-run.
 
@@ -1442,6 +1584,9 @@ def _interpret_candidate(
     documented rejection code is cannot-run, including exit 2 from `uv run`
     over a worktree whose `pyproject.toml` an agent broke (plan trap 9).
     """
+    if refusal:
+        return _CannotRun(reason=refusal)
+
     if timed_out:
         return _CannotRun(reason="candidate parse timed out")
 
@@ -1523,16 +1668,20 @@ def _interpret_candidate(
 class SubprocessCandidateRunner:
     """Runs the worktree's candidate parser as `uv run -q python -m ...`.
 
-    The protocol needs **separated** stdout/stderr streams, so this runner has
-    its own small subprocess plumbing rather than reusing `SubprocessGateExecutor`,
-    which merges stderr into stdout. stdout is parsed as protocol JSON; stderr is
-    kept for rejection and cannot-run messages.
+    That parser is a file the agent could write, and `uv run` reads a
+    `pyproject.toml` it could write too, so both run inside the gate boundary
+    and nowhere else (D-133). Where the boundary cannot be had, no process is
+    started and the worker's own imported parser decides; the worktree's Python
+    is never run on the host instead.
+
+    The protocol needs **separated** stdout/stderr streams (D-042). stdout is
+    parsed as protocol JSON; stderr is kept for rejection and cannot-run messages.
 
     The same environment discipline and group-kill timeout discipline as gate
-    commands apply here (FR-007): the subprocess gets `scrubbed_env()`, its own
-    session, a TERM-then-KILL reclaim on timeout, and the same default deadline.
-    The concurrency limiter is acquired around the whole run because a cold
-    `uv run` may build a venv (plan trap 5).
+    commands apply here (FR-007), because it is the same executor: the subprocess
+    gets `scrubbed_env()`, its own session, a TERM-then-KILL reclaim on timeout,
+    and the same default deadline. The concurrency limiter is acquired around the
+    whole run because a cold `uv run` may build a venv (plan trap 5).
     """
 
     def __init__(
@@ -1576,68 +1725,40 @@ class SubprocessCandidateRunner:
                 timed_out=False,
             )
 
-        started = time.monotonic()
-        process = subprocess.Popen(
-            [
-                "uv",
-                "run",
-                "-q",
-                "python",
-                "-m",
-                "factory.verify.factory_yaml",
-                str(manifest),
-            ],
-            cwd=str(worktree),
-            env=scrubbed_env(),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
+        if not manifest.resolve().is_relative_to(worktree.resolve()):
+            return CandidateOutcome(
+                None, "", "", refusal=f"{manifest} is outside the worktree's sandbox"
+            )
+
+        # The gate boundary's `HOME` is an empty tmpfs. The parser is told the
+        # real path, which exists in there as a name with nothing readable in it
+        # beyond the package caches, because it refuses a declared cache that is
+        # not under the operator's home (101 FR-007). On a host that has never run
+        # uv there is no cache to bind, and uv would try to make one under that
+        # unwritable name and exit, so it is given the sandbox's own /tmp.
+        errors = _TailBuffer()
+        outcome = BwrapGateExecutor(grace_s=self.grace_s).run(
+            GateInvocation(
+                name="candidate-parser",
+                command=(
+                    'UV_CACHE_DIR="${UV_CACHE_DIR:-/tmp/uv-cache}" '
+                    f"HOME={shlex.quote(str(Path.home()))} uv run -q python -m "
+                    f"factory.verify.factory_yaml {shlex.quote(str(manifest))}"
+                ),
+                cwd=worktree,
+                timeout_s=self.timeout_s,
+                env=scrubbed_env(),
+            ),
+            stderr=errors,
         )
-
-        stdout_buffer = _TailBuffer()
-        stderr_buffer = _TailBuffer()
-        stdout_drain = threading.Thread(
-            target=_drain,
-            args=(process.stdout, stdout_buffer),
-            name="candidate-parser-stdout",
-            daemon=True,
-        )
-        stderr_drain = threading.Thread(
-            target=_drain,
-            args=(process.stderr, stderr_buffer),
-            name="candidate-parser-stderr",
-            daemon=True,
-        )
-        stdout_drain.start()
-        stderr_drain.start()
-
-        timed_out = False
-        try:
-            process.wait(timeout=self.timeout_s)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            self._reclaim(process)
-
-        stdout_drain.join(timeout=_DRAIN_JOIN_S)
-        stderr_drain.join(timeout=_DRAIN_JOIN_S)
-
+        if outcome.never_started:
+            return CandidateOutcome(None, "", "", refusal=outcome.output)
         return CandidateOutcome(
-            exit_code=None if timed_out else process.returncode,
-            stdout=stdout_buffer.text(),
-            stderr=stderr_buffer.text(),
-            timed_out=timed_out,
+            exit_code=outcome.exit_code,
+            stdout=outcome.output,
+            stderr=errors.text(),
+            timed_out=outcome.timed_out,
         )
-
-    def _reclaim(self, process: subprocess.Popen[bytes]) -> None:
-        """SIGTERM the candidate's process group, then SIGKILL what survives."""
-        _signal_group(process, signal.SIGTERM)
-        try:
-            process.wait(timeout=self.grace_s)
-        except subprocess.TimeoutExpired:
-            pass
-        _signal_group(process, signal.SIGKILL)
-        process.wait()
 
 
 _default_candidate_runner = SubprocessCandidateRunner()
@@ -1667,7 +1788,7 @@ def run_gates(
     gates after it, because the contract promises the caller a complete picture
     (contracts/activities.md) and a half-run suite understates what is broken.
 
-    `manifest_path` defaults to `<worktree>/factory.yaml` but is separately
+    `manifest_path` defaults to the manifest the worktree commits but is separately
     settable: the activity receives both paths, and conflating them would make
     the manifest unreadable from anywhere but the worktree. An unusable manifest
     — absent, unparseable, or schema-invalid — returns exactly one
@@ -1677,8 +1798,8 @@ def run_gates(
     (007 FR-005): a gate acquires its slot before its process starts, so its
     wall-clock bound measures the gate's own work and never the queue it waited
     in — which is what keeps a neighbour's load from moving this node's verdict.
-    Defaults to the process-level limiter, so two `run_gates` calls in two
-    worker threads (the shape fan-out produces) share one bound.
+    Defaults to the module's one limiter, so two `run_gates` calls in two worker
+    threads (the shape fan-out produces) share one bound, and so do two workers.
 
     `slot_wait` lets an activity heartbeat and cancel a queued invocation.
     When `activity_deadline` is known, each acquire refuses to start later than
@@ -1692,15 +1813,13 @@ def run_gates(
     records them anyway. A snapshot git refuses is never read as a clean tree.
 
     `candidate_runner` resolves the manifest: when the worktree carries a
-    candidate parser it is consulted first, via a subprocess inside the
-    worktree, with the worker's imported parser as fallback. A candidate
+    candidate parser it is consulted first, via a sandboxed subprocess inside
+    the worktree, with the worker's imported parser as fallback. A candidate
     rejection is one `CONFIG_ERROR` carrying the candidate's message; a
     candidate that cannot run falls back to today's in-process behaviour.
     """
     worktree = Path(worktree)
-    manifest = (
-        worktree / MANIFEST_NAME if manifest_path is None else Path(manifest_path)
-    )
+    manifest = _gate_manifest(worktree, manifest_path)
 
     # Resolve the backend early so a broken manifest still produces a CONFIG_ERROR
     # from the same code path, and so an explicit executor wins over runtime.
@@ -1721,7 +1840,11 @@ def run_gates(
         else:
             candidate = candidate_runner(worktree, manifest)
         interpreted = _interpret_candidate(
-            candidate.exit_code, candidate.stdout, candidate.stderr, candidate.timed_out
+            candidate.exit_code,
+            candidate.stdout,
+            candidate.stderr,
+            candidate.timed_out,
+            candidate.refusal,
         )
     else:
         interpreted = _CannotRun(reason="no candidate parser in worktree")
@@ -1797,52 +1920,61 @@ def run_gates(
     )
 
 
+def _gate_manifest(worktree: Path, manifest_path: Path | str | None) -> Path:
+    """The manifest a gate run reads: the caller's, else the worktree's own.
+
+    Resolved by the helper every other reader uses (040 FR-001), so a repository
+    still on the legacy name has the gates that onboarding accepted it with.
+    """
+    if manifest_path is not None:
+        return Path(manifest_path)
+    return resolve_manifest_path(worktree)[0]
+
+
 def _resolve_gate_executor(
     executor: GateExecutor | None, boundary: "_BoundaryDeclarations"
 ) -> GateExecutor:
-    """Choose the gate backend from the manifest's `runtime:` when not overridden.
+    """The sandbox, unless the caller handed over an executor of its own.
 
-    An explicit `executor` is used verbatim -- tests and callers that want a
-    specific backend keep control. When the manifest declares `runtime: bwrap`
-    and the system binary is present, the gate runs inside the same boundary as
-    the agent (US5, FR-009). Otherwise the host subprocess executor is used,
-    which keeps the suite green on hosts where bwrap is not installed (trap 5).
+    There is one supported `runtime:` and this never picks anything else: a gate
+    runs inside the boundary the agent had, or it does not run (011 FR-008,
+    FR-009). Two conditions used to select the host executor in silence — no
+    bubblewrap on the host, and a manifest this process could not parse — and in
+    both the repo's commands ran with the operator's own access while the
+    manifest still said `bwrap`. `BwrapGateExecutor.run` already refuses a
+    missing binary by name, as a gate that never started (142), which costs the
+    story nothing. The suite's own need to run on a host without bubblewrap is
+    met by a fixture (`tests/conftest.py`), not here.
 
     The declared caches ride with the choice rather than beside it (101 FR-004),
-    because they are only meaningful to the backend that has a mount set: the
-    subprocess executor runs on the host, where the operator's caches are already
-    where the tools expect them, and there is no boundary for anything to cross.
+    because they are only meaningful to the backend that has a mount set.
     """
     if executor is not None:
         return executor
-    if boundary.runtime == "bwrap" and BWRAP_BACKEND_BINARY.is_file():
-        return BwrapGateExecutor(caches=boundary.caches)
-    return SubprocessGateExecutor()
+    return BwrapGateExecutor(caches=boundary.caches)
 
 
 @dataclass(frozen=True)
 class _BoundaryDeclarations:
     """The manifest facts the gate boundary is assembled from."""
 
-    runtime: str | None = None
     caches: tuple[CacheDeclaration, ...] = ()
 
 
 def _read_boundary_from_manifest(manifest: Path) -> _BoundaryDeclarations:
-    """Read `runtime:` and `caches:` — which boundary, and what it carries.
+    """Read `caches:` — what the boundary carries beside its fixed mounts.
 
-    One parse for both, because they are two halves of one decision and two
-    reads could disagree about a manifest edited between them. An unusable
-    manifest yields no declarations at all rather than invented ones: the caller
-    is about to turn the very same `FactoryConfigError` into the `CONFIG_ERROR`
-    result that fails the node, so nothing here is deciding more than which
-    backend gets to print it.
+    `runtime:` is not read: it can only name the one supported backend, and a
+    manifest that says anything else is refused before a gate runs. A manifest
+    this process cannot parse declares nothing here, so its gates get the
+    boundary without the declared caches. That is reachable: the worktree's own
+    parser may accept what this one refuses, and its word is what decides.
     """
     try:
         config = load_factory_config(manifest)
     except FactoryConfigError:
         return _BoundaryDeclarations()
-    return _BoundaryDeclarations(runtime=config.runtime, caches=config.caches)
+    return _BoundaryDeclarations(caches=config.caches)
 
 
 def resolve_gate_executor(
@@ -1851,7 +1983,7 @@ def resolve_gate_executor(
     manifest_path: Path | str | None = None,
     executor: GateExecutor | None = None,
 ) -> GateExecutor:
-    """Public helper for callers that need the runtime-selected backend.
+    """Public helper for callers that need the backend a gate will run in.
 
     The verify activity uses this so its heartbeating wrapper wraps the same
     backend `run_gates` would have chosen (US5) — which now includes the caches
@@ -1859,9 +1991,7 @@ def resolve_gate_executor(
     cannot mount different things.
     """
     worktree = Path(worktree)
-    manifest = (
-        worktree / MANIFEST_NAME if manifest_path is None else Path(manifest_path)
-    )
+    manifest = _gate_manifest(worktree, manifest_path)
     return _resolve_gate_executor(
         executor, _read_boundary_from_manifest(manifest)
     )

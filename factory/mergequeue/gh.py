@@ -2,8 +2,9 @@
 
 The merge-queue component talks to GitHub through this client and only through
 it. `gh` runs against the target clone — `cwd` is the clone, never a worktree
-(FR-001) — with the same scrubbed environment the worktree operations use, so
-no factory credential reaches the subprocess (constitution V).
+(FR-001) — with the scrubbed environment a gate gets and, unlike a gate, the
+forge's own token when the worker holds one (`forge_env`). No other credential of
+the factory reaches the subprocess (constitution V).
 
 The command surface is exactly the plan's table:
 
@@ -203,12 +204,33 @@ _NO_ANSWER_RE = re.compile(
 _NOT_FOUND_RE = re.compile(r"\bHTTP 404\b|not found", re.IGNORECASE)
 _UNAUTHORIZED_RE = re.compile(r"\bHTTP 401\b", re.IGNORECASE)
 
+#: `gh help exit-codes`: the command requires authentication. Its words cannot
+#: tell: it also says `gh auth login` for a remote on a host it does not know.
+_GH_EXIT_NEEDS_LOGIN = 4
+
 #: What `gh` prints when the refusal it reports is GitHub's own. Like the pattern
 #: above it decides one thing only, and text it does not recognise changes nothing.
 _FROM_GITHUB_RE = re.compile(r"\bHTTP \d{3}\b|\bGraphQL: ")
 
 #: How much of a refused command's stderr is kept for the escalation to quote.
 _STDERR_TAIL_LIMIT = 2048
+
+#: The names `gh` reads a github.com token from. `GH_HOST` and `GH_REPO` are not
+#: here: they carry no credential, and they would point the call somewhere else.
+_FORGE_TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
+
+
+def forge_env() -> dict[str, str]:
+    """The environment for the factory's own forge calls: a gate's, plus its login.
+
+    `scrubbed_env` keeps every credential from a command the target repository
+    wrote. These calls are the factory's, and without a token `gh` has only the
+    login stored on the machine, which a container does not have. A name exported
+    empty is left out, as `scrubbed_env` does, so it cannot hide a stored login.
+    """
+    tokens = {name: os.environ[name] for name in _FORGE_TOKENS if os.environ.get(name)}
+    return scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"} | tokens
+
 
 #: US2: how much of one failing check's log tail is quoted in the recovery prompt.
 #: pytest and most CI tools print the failure summary last, so the tail is the
@@ -966,7 +988,11 @@ class GhClient:
         lower = stderr.lower()
         unanswered = _NO_ANSWER_RE.search(stderr) is not None
 
-        if "not authenticated" in lower or "auth" in lower and _UNAUTHORIZED_RE.search(stderr):
+        if (
+            "not authenticated" in lower
+            or result.returncode == _GH_EXIT_NEEDS_LOGIN
+            or "auth" in lower and _UNAUTHORIZED_RE.search(stderr)
+        ):
             raise GhError(GH_AUTH, f"gh {args}: not authenticated", tail)
         # A request that got no answer has not been told that anything is missing.
         if not unanswered and _NOT_FOUND_RE.search(stderr):
@@ -976,13 +1002,13 @@ class GhClient:
         )
 
     def _subprocess_runner(self, argv: Sequence[str], cwd: str) -> _Completed:
-        """The real runner: spawn `gh` in the target clone with a scrubbed env.
+        """The real runner: spawn `gh` in the target clone, in `forge_env`.
 
         A command that outlives its limit is killed and raises
         `subprocess.TimeoutExpired`, which `_run` reports as `GH_UNAVAILABLE`:
         the forge did not answer, and nothing is known about the repository.
         """
-        env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"}
+        env = forge_env()
         downloading = tuple(argv[:2]) == ("run", "download")
         completed = subprocess.run(
             ["gh", *argv],
@@ -1218,9 +1244,10 @@ def inspect_forge_capability() -> ForgeCapability:
 def _run_capability_question(binary: str, args: Sequence[str]) -> _Completed | None:
     """Ask `binary` one offline question, or `None` if it could not be asked.
 
-    Run outside any repository, with the scrubbed environment the real runner
-    uses and no terminal prompt, so the answer is a property of the binary and
-    not of where it was invoked or what credential happened to be lying around.
+    Run outside any repository, with a gate's scrubbed environment and no
+    terminal prompt, and without the token the real runner adds: the question is
+    offline and needs none. So the answer is a property of the binary and not of
+    where it was invoked or what credential happened to be lying around.
     """
     env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"}
     try:

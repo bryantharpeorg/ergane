@@ -96,7 +96,8 @@ include = [
 # `security_opt`'s relative `./seccomp-ergane.json` resolves there rather than
 # against a checkout the host may not have. Drop a key and a wheel install emits
 # a project with no confinement contract. The `Dockerfile` cannot join them: it
-# is `COPY . /opt/ergane`, so its context is the repo.
+# is `COPY . /opt/ergane`, so its context is the repo. The third profile is the
+# host's: a refused sandbox tells the operator to load it, by its path.
 #
 # The stack packs (057/US2) are deliberately *absent* from this table, and that
 # is not an oversight: they live at `factory/stack_packs/*.yaml`, already inside
@@ -116,6 +117,7 @@ include = [
 "personas.example.yaml" = "factory/personas.yaml"
 "container/seccomp-ergane.json" = "factory/container/seccomp-ergane.json"
 "container/ergane-engine.profile" = "factory/container/ergane-engine.profile"
+"container/ergane-bwrap.apparmor" = "factory/container/ergane-bwrap.apparmor"
 "default_floor.md" = "factory/default_floor.md"
 # The operator's session scripts travel as data, not as an importable package:
 # `ergane operator run` reads their source and runs it as `-I -c`. The folder

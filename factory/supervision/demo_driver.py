@@ -256,10 +256,13 @@ def run_sandbox_probe(argv: Sequence[str]) -> ProbeOutcome:
 def _commit_demo_project(repo_root: Path) -> str:
     """Stage everything and commit it under the repo's own declared identity.
 
-    The identity is written into the repository's config and used from there:
-    the container user has no global one, and every later git operation on this
-    repository — the worktrees a dispatch creates, the salvage commit a
-    terminated node makes — needs one too.
+    The identity is written into the repository's config: the container user has
+    no global one, and every later git operation on this repository — the
+    worktrees a dispatch creates, the salvage commit a terminated node makes —
+    needs one too. This commit also carries it in its environment, because git's
+    identity variables outrank that config: under a gate, which exports all four,
+    or a shell that does, the commit was written under somebody else's name while
+    the line returned below still said it was the demo's.
     """
     subprocess.run(
         ["git", "-C", str(repo_root), "config", "user.name", DEMO_GIT_NAME],
@@ -288,6 +291,13 @@ def _commit_demo_project(repo_root: Path) -> str:
             "The demonstration project, prepared on first boot",
         ],
         check=True,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": DEMO_GIT_NAME,
+            "GIT_AUTHOR_EMAIL": DEMO_GIT_EMAIL,
+            "GIT_COMMITTER_NAME": DEMO_GIT_NAME,
+            "GIT_COMMITTER_EMAIL": DEMO_GIT_EMAIL,
+        },
     )
     return f"committed the demonstration project as {DEMO_GIT_NAME} <{DEMO_GIT_EMAIL}>"
 

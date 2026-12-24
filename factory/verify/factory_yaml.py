@@ -1513,12 +1513,12 @@ def load_loop_config(
     The ladder's `gate_timeout_s` is pinned here too, derived from the manifest
     rather than carried as `_read_ladder` leaves it. Per-gate, `timeouts:` and
     the default stay the only governing sources (163 FR-003) — the runner reads
-    them at gate time exactly as before — but the *verification activity's*
-    watchdog has to outlast the slowest window the manifest declared, and the
-    field that sizes it was pinned at the default however long the manifest
-    said. The declared deadlines reach the same pin the ladder and the order
-    ride, once, at the same dispatch-time read (163 FR-001); `_child_config`'s
-    one-field overlay then preserves it into every child a roadmap starts.
+    them at gate time exactly as before — but the epic's own field was pinned at
+    the default however long the manifest said. The declared deadlines reach the
+    same pin the ladder and the order ride, once, at the same dispatch-time read
+    (163 FR-001); `_child_config`'s one-field overlay then preserves it into every
+    child a roadmap starts. No activity timeout is sized from it: the gates'
+    activity beats while a gate runs, however long that gate was given.
     """
     config, _ = load_factory_config_with_name(repo_root)
     ladder = config.ladder

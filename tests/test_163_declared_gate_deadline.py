@@ -3,17 +3,20 @@
 The incident this file exists to hold shut: the manifest reaches the gate
 *subprocess* (`_resolve_timeout` reads `timeouts:` per gate), but dispatch pins
 the default `VerificationConfig.gate_timeout_s=600` into `EpicInput`, and
-`EpicWorkflow._verify` sizes the `run_gates` activity's `heartbeat_timeout`
+`EpicWorkflow._verify` sized the `run_gates` activity's `heartbeat_timeout`
 from that pinned field — 660s against a gate the operator declared for 900s.
-The activity heartbeats before each gate, not periodically during one, so a
-valid 900-second gate loses its activity before its declared time expires.
+The activity heartbeat before each gate, not periodically during one, so a
+valid 900-second gate lost its activity before its declared time expired.
 
 Every test here walks the connection the incident exposed, in order:
 
     manifest timeouts → load_loop_config → EpicInput.config.gate_timeout_s
-    → _verify's scheduled `run_gates` heartbeat_timeout (+60s grace)
 
-and asserts at the *seam*, not at a source string: the `EpicInput` is read off
+The last step used to be `_verify`'s scheduled heartbeat timeout: that basis plus
+60s. The activity now beats all through a gate, so that timeout is one constant,
+and the tests of it here hold it to that.
+
+Each test asserts at the *seam*, not at a source string: the `EpicInput` is read off
 the client the CLI actually started the epic with, and the heartbeat bound is
 read off the run history's `ActivityTaskScheduled` event, which is what the
 workflow actually asked Temporal for. Nothing here sleeps out a deadline —
@@ -559,18 +562,18 @@ async def _run_gates_heartbeat(
     return attrs.heartbeat_timeout.ToTimedelta()
 
 
-async def test_verification_is_scheduled_for_the_declared_basis_plus_grace(
+async def test_a_dead_worker_is_noticed_on_the_same_clock_whatever_a_gate_declares(
     env: WorkflowEnvironment,
 ) -> None:
-    """US1-S1, FR-004: the activity gets the basis plus its existing 60s grace.
+    """The declared deadline ends the gate; it does not say how long to be silent.
 
     Read off the run history: `heartbeat_timeout` is the bound the workflow
-    actually asked Temporal for, not an option the test takes on faith. 900
-    pinned → 960 scheduled; the same epic at the default pins 600 → 660, which
-    is today's behaviour and must not move.
+    actually asked Temporal for, not an option the test takes on faith. This
+    story made it the declared deadline plus a minute, because the activity beat
+    only as each gate began. It now beats all through one, so an hour-long gate
+    no longer hides a dead worker for an hour, and the incident above still
+    cannot recur: the bound no longer knows what any gate declared.
     """
-    from factory.workgraph.workflow import _GATE_HEARTBEAT_GRACE_S
-
     raised = await _run_gates_heartbeat(
         env, DECLARED_S, workflow_id="epic-163-gate-deadline-900"
     )
@@ -578,21 +581,20 @@ async def test_verification_is_scheduled_for_the_declared_basis_plus_grace(
         env, BASIS_DEFAULT_S, workflow_id="epic-163-gate-deadline-600"
     )
 
-    assert raised == timedelta(seconds=DECLARED_S + _GATE_HEARTBEAT_GRACE_S), raised
-    assert default == timedelta(
-        seconds=BASIS_DEFAULT_S + _GATE_HEARTBEAT_GRACE_S
-    ), default
+    assert raised == default == timedelta(seconds=300)
 
 
-def test_the_grace_constant_is_the_existing_sixty_seconds() -> None:
-    """FR-004: the grace is unchanged — the story adds a basis, not a margin.
+def test_a_running_gate_beats_many_times_inside_that_clock() -> None:
+    """The two halves live in two modules and ship in one worker build.
 
-    Named as the literal so a diff that widens the grace moves this test
-    instead of passing it; the bound itself is asserted from history above.
+    Several beats may be lost to a stalled loop before the activity is taken for
+    dead, because the retry that follows starts a second suite in the worktree.
     """
-    from factory.workgraph.workflow import _GATE_HEARTBEAT_GRACE_S
+    from factory.activities.verify_activities import _GATE_BEAT_S, _GATE_SLOT_POLL_S
+    from factory.workgraph.workflow import _GATE_HEARTBEAT_TIMEOUT
 
-    assert _GATE_HEARTBEAT_GRACE_S == 60
+    slowest = max(_GATE_BEAT_S, _GATE_SLOT_POLL_S)
+    assert _GATE_HEARTBEAT_TIMEOUT >= timedelta(seconds=5 * slowest)
 
 
 # --- US1-S2 / T002: the roadmap path pins the same basis -----------------------
@@ -1086,18 +1088,16 @@ def test_the_derivation_reads_the_manifest_by_its_resolved_name(
 # --- the roadmap child scheduling seam ------------------------------------------
 
 
-async def test_the_child_epic_schedules_verification_for_the_derived_basis(
+async def test_the_child_epic_schedules_verification_on_the_same_clock(
     env: WorkflowEnvironment,
 ) -> None:
-    """US1-S2's scheduling half: the child's `run_gates` carries basis + grace.
+    """US1-S2's scheduling half: a roadmap's child is scheduled as any epic is.
 
     The child input the roadmap built in the test above is exactly the shape
-    this asserts the workflow schedules from: the pinned basis plus the
-    existing 60-second grace, read off history the same way US1-S1's is.
+    this asserts the workflow schedules from, read off history the same way
+    US1-S1's is.
     """
-    from factory.workgraph.workflow import _GATE_HEARTBEAT_GRACE_S
-
     raised = await _run_gates_heartbeat(
         env, DECLARED_S, workflow_id="epic-163-child-basis"
     )
-    assert raised == timedelta(seconds=DECLARED_S + _GATE_HEARTBEAT_GRACE_S), raised
+    assert raised == timedelta(seconds=300), raised

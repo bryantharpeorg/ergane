@@ -32,6 +32,9 @@ module lands, every test here fails at import.
 
 from __future__ import annotations
 
+import subprocess
+from typing import Any
+
 import pytest
 
 from factory.mergequeue.gh import (
@@ -46,6 +49,7 @@ from factory.mergequeue.gh import (
     _parse_run_id,
 )
 from factory.mergequeue.models import CheckFailure
+from factory.verify.gates import scrubbed_env
 from tests.fake_gh import FakeGh, FakeGhResult
 
 TARGET_CLONE = "/srv/target"
@@ -126,6 +130,51 @@ def test_create_pr_uses_base_head_title_and_body_file_never_draft() -> None:
     assert "--draft" not in [a for c in gh.calls for a in c.args]
 
 
+# --- the credential the forge's own CLI gets ----------------------------------
+
+
+@pytest.fixture
+def spawned(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
+    """The environment of every process the client starts; none really runs."""
+    seen: list[dict[str, str]] = []
+
+    def run(argv: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(dict(kwargs["env"]))
+        return subprocess.CompletedProcess(argv, 0, stdout="[]", stderr="")
+
+    monkeypatch.setattr("factory.mergequeue.gh.subprocess.run", run)
+    return seen
+
+
+@pytest.mark.parametrize("name", ["GH_TOKEN", "GITHUB_TOKEN"])
+def test_a_token_in_the_workers_environment_reaches_gh_and_nothing_else_does(
+    name: str, spawned: list[dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A container has no keyring, so without this no landing can log in there."""
+    for other in ("GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.delenv(other, raising=False)
+    plain = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"}
+    for var in (name, "LITELLM_MASTER_KEY", "TELEGRAM_BOT_TOKEN", "GH_REPO", "GH_HOST"):
+        monkeypatch.setenv(var, f"{var}-value")
+
+    GhClient(repo=TARGET_CLONE).find_existing_pr("factory/e/us1")
+
+    assert spawned == [plain | {name: f"{name}-value"}]
+    assert name not in scrubbed_env(), "a gate is the repository's own command"
+
+
+def test_an_empty_token_is_not_handed_on(
+    spawned: list[dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The demonstration compose file passes `GH_TOKEN` empty when it is unset."""
+    monkeypatch.setenv("GH_TOKEN", "")
+    monkeypatch.setenv("GITHUB_TOKEN", "")
+
+    GhClient(repo=TARGET_CLONE).find_existing_pr("factory/e/us1")
+
+    assert spawned == [scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"}]
+
+
 # --- the failure taxonomy -----------------------------------------------------
 
 
@@ -133,10 +182,13 @@ def test_create_pr_uses_base_head_title_and_body_file_never_draft() -> None:
     ("exit_code", "stderr", "expected_kind"),
     [
         (4, "gh: not authenticated", GH_AUTH),
+        (4, "To get started with GitHub CLI, please run:  gh auth login", GH_AUTH),
+        # The same words, for a remote it cannot resolve: nobody is logged out.
+        (1, "To tell gh about a new GitHub host, please use `gh auth login`", GH_REFUSED),
         (1, "HTTP 404: Not Found (pr not found)", GH_NOT_FOUND),
         (1, "gh: error: merge queue is disabled for this repository", GH_REFUSED),
     ],
-    ids=["auth", "not-found", "refused"],
+    ids=["auth", "logged-out", "unknown-remote", "not-found", "refused"],
 )
 def test_nonzero_exit_is_classified_not_crashed(
     exit_code: int, stderr: str, expected_kind: str

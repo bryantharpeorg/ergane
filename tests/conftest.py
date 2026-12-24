@@ -82,6 +82,7 @@ from factory.env import (
     FACTORY_STATE_HOME_ENV,
 )
 from factory.usage.litellm_client import MASTER_KEY_ENV, PROXY_URL_ENV
+from factory.verify import gates as gates_module
 from tests.target_repo import add_worktree, build_target_repo
 
 #: How many times a Temporal test server start is tried before its failure is
@@ -863,6 +864,40 @@ def host_launch(monkeypatch: pytest.MonkeyPatch) -> None:
         return adapter
 
     monkeypatch.setattr(agent_activities, "adapter_for", _host_adapter)
+
+
+#: The resolver production uses, taken before the fixture below can replace it.
+_REAL_GATE_RESOLVER = gates_module._resolve_gate_executor
+
+
+@pytest.fixture(autouse=True)
+def host_gates_without_bwrap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run a gate on the host where this machine has no bubblewrap to run it in.
+
+    Production refuses there: a declared boundary is provided or it is refused
+    (011 FR-009). The suite must still run green on such a host (011 FR-010), and
+    this seam is where that belongs, for the reason `host_launch` above gives for
+    the agent half.
+
+    The binary is read at call time and off the module, because a test may plant
+    one or take it away. A test of the refusal itself asks for
+    `production_gate_resolver`, or this would hide what it is testing.
+    """
+
+    def resolve(executor: Any, boundary: Any) -> Any:
+        if executor is None and not gates_module.BWRAP_BACKEND_BINARY.is_file():
+            return gates_module.SubprocessGateExecutor()
+        return _REAL_GATE_RESOLVER(executor, boundary)
+
+    monkeypatch.setattr(gates_module, "_resolve_gate_executor", resolve)
+
+
+@pytest.fixture
+def production_gate_resolver(
+    host_gates_without_bwrap: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Undo `host_gates_without_bwrap`: the resolver a worker really runs."""
+    monkeypatch.setattr(gates_module, "_resolve_gate_executor", _REAL_GATE_RESOLVER)
 
 
 @pytest.fixture(autouse=True)

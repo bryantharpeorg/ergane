@@ -9,8 +9,8 @@ component never sequences merges itself, only asks for them and reads what
 happened (D-011: polling-only reconciliation).
 
 The `gh` CLI is the one subprocess boundary: it runs against the target clone
-with the same scrubbed environment the worktree operations use (constitution V),
-and its failures come back as data — `GH_AUTH`, `GH_NOT_FOUND`, `GH_REFUSED`,
+with a gate's scrubbed environment (constitution V) plus the forge's own token,
+when the worker holds one, and its failures come back as data — `GH_AUTH`, `GH_NOT_FOUND`, `GH_REFUSED`,
 `GH_UNAVAILABLE` — never as crashes an interpreter has to read prose from.
 
 Determinism core (constitution IV): classification is a pure function of a

@@ -93,15 +93,15 @@ def test_the_active_manifest_declares_release_headroom() -> None:
     assert loop_config.gate_timeout_s == 3900
 
 
-async def test_the_loaded_pin_schedules_the_existing_grace() -> None:
-    """The real pin reaches the actual workflow's Temporal scheduling request.
+async def test_the_loaded_pin_does_not_hide_a_dead_worker() -> None:
+    """Room for a slow suite is not room for a worker to be dead in.
 
     A stub gate completes immediately, so the test reads the scheduled
     heartbeat timeout from run history instead of waiting out a real deadline.
-    The existing 60-second grace is the only addition to the manifest pin.
+    It was the pin plus a minute: 66 minutes for this repository's own gate.
     """
     bound = await _run_gates_heartbeat("epic-184-release-headroom")
-    assert bound == timedelta(seconds=3960)
+    assert bound == timedelta(seconds=300)
 
 
 def test_a_pinned_900_second_input_stays_immutable(tmp_path: Path) -> None:

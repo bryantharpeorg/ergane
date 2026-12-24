@@ -8,10 +8,12 @@ from __future__ import annotations
 from pathlib import Path
 
 from factory.controlplane.verify import _BWRAP_PINNED_PATH
+from factory.verify.gates import BWRAP_BACKEND_BINARY as GATES_BWRAP_BINARY
 from factory.workgraph.adapter import BWRAP_BACKEND_BINARY
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ADAPTER_PATH = REPO_ROOT / "factory" / "workgraph" / "adapter.py"
+GATES_PATH = REPO_ROOT / "factory" / "verify" / "gates.py"
 VERIFY_PATH = REPO_ROOT / "factory" / "controlplane" / "verify.py"
 PROFILE_PATH = REPO_ROOT / "container" / "ergane-bwrap.apparmor"
 
@@ -79,6 +81,16 @@ def test_verify_comment_points_at_shipped_profile() -> None:
     )
 
 
+def test_gates_comment_says_the_same_as_the_other_two() -> None:
+    comment = _comment_block(GATES_PATH)
+    assert str(PROFILE_PATH.relative_to(REPO_ROOT)) in comment
+    for phrase in _DIST_ATTRIBUTION_PHRASES:
+        assert phrase.lower() not in comment.lower(), (
+            f"gates comment must not attribute the grant to a distribution: {phrase!r}"
+        )
+
+
 def test_pins_remain_at_system_bwrap() -> None:
+    assert str(GATES_BWRAP_BINARY) == "/usr/bin/bwrap"
     assert str(BWRAP_BACKEND_BINARY) == "/usr/bin/bwrap"
     assert str(_BWRAP_PINNED_PATH) == "/usr/bin/bwrap"

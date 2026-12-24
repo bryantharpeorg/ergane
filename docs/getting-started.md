@@ -124,7 +124,27 @@ sudo apparmor_parser -r /etc/apparmor.d/bwrap
 ```
 
 The profile is at `container/ergane-bwrap.apparmor` and is not installed by any
-package; running the two commands above is the operator's deliberate act.
+package; running the two commands above is the operator's deliberate act. An
+installed `ergane` carries a copy, and `ergane install --verify` prints its path
+when a sandbox is refused.
+
+### If a sandbox starts but not inside another one
+
+Some hosts already load a profile for `bwrap`, from
+`/etc/apparmor.d/bwrap-userns-restrict`. It lets a sandbox start and refuses a
+second one inside it with `No permissions to create a new namespace`, or, before
+bubblewrap 0.11.1, `No permissions to creating new namespace`. Only a repository
+whose own gates start a sandbox is affected, as this one's do, and
+`ergane install --verify` reports it as a notice without failing. Replace that
+profile in this order. Both files define a profile named `bwrap`, so unloading
+the first one last would unload Ergane's:
+
+```bash
+sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+# now write /etc/apparmor.d/bwrap as shown above, if it is not there yet
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
 
 ## Installing Ergane
 

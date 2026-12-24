@@ -47,6 +47,7 @@ from factory.discovery.llm_scanner import EndpointClassification
 from factory.mergequeue.gh import (
     FORGE_CAPABLE,
     ForgeCapability,
+    forge_env,
     inspect_forge_capability,
 )
 from factory.mergequeue.models import Finding, Severity
@@ -398,14 +399,27 @@ def _inspect_host() -> dict[str, Any]:
     bwrap_present = bwrap_path is not None
     bwrap_usable = False
     bwrap_stderr = ""
+    bwrap_nested_stderr = ""
     if _BWRAP_PINNED_PATH.is_file():
+        argv = _bwrap_probe_argv()
         try:
-            bwrap_result = _run_bwrap_probe(_bwrap_probe_argv())
+            bwrap_result = _run_bwrap_probe(argv)
             bwrap_usable = bwrap_result.returncode == 0
             bwrap_stderr = (bwrap_result.stderr or "").strip()
         except (subprocess.TimeoutExpired, OSError):
             bwrap_usable = False
             bwrap_stderr = ""
+    if bwrap_usable:
+        # The same launch again, inside the first. A host can allow the one and
+        # refuse the other, and a probe that did not finish has refused nothing.
+        try:
+            nested = _run_bwrap_probe(argv[:-1] + argv)
+            if nested.returncode != 0:
+                bwrap_nested_stderr = (
+                    (nested.stderr or "").strip() or f"exit status {nested.returncode}"
+                )
+        except (subprocess.TimeoutExpired, OSError):
+            pass
 
     github_cli_authenticated = False
     if github_cli_path:
@@ -416,6 +430,9 @@ def _inspect_host() -> dict[str, Any]:
                 text=True,
                 check=False,
                 timeout=5,
+                # What a landing will run with. Handed this process's whole
+                # environment, the check could pass where every landing fails.
+                env=forge_env(),
             )
             github_cli_authenticated = result.returncode == 0
         except (subprocess.TimeoutExpired, OSError):
@@ -429,6 +446,13 @@ def _inspect_host() -> dict[str, Any]:
             "remedy": "install bubblewrap (bwrap)",
             "unauthenticated_remedy": _build_bwrap_remedy(bwrap_stderr),
             "stderr": bwrap_stderr,
+            # Not a prerequisite of its own, so it never changes `usable`: only
+            # a repository whose gates start a sandbox needs one inside another.
+            "notice": bwrap_nested_stderr and (
+                "a sandbox starts here, but not inside another one, so a repository "
+                "whose own gates start one fails them; "
+                + sandbox_remedy(bwrap_nested_stderr)
+            ),
         },
         "git": {
             "present": git_path is not None,
@@ -1342,6 +1366,9 @@ class HostProbe:
                     f"{item.name} is {state} — needed for {item.purpose}; remedy: {item.detail}"
                 )
             detail = "; ".join(lines)
+        notice = (report.get("bwrap") or {}).get("notice")
+        if notice:
+            detail += f"; notice: {notice}"
 
         return HostSnapshot(items=tuple(items), detail=detail)
 

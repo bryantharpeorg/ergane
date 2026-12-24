@@ -33,7 +33,7 @@ cost of one small node instead of a feature's worth of model time.
 spec that asks for the module which makes it pass:
 
     check_greet.py   `greet("Ergane") == "Hello, Ergane!"` — red until the node works
-    factory.yaml     one gate, `unittest check_greet`; `standards: STANDARDS.md`
+    ergane.yaml      one gate, `unittest check_greet`; `standards: STANDARDS.md`
     <specs>/<epic>/  spec.md (US1 → FR-001, `## Work Graph`), plan.md, tasks.md
 
 Nothing about it is stubbed: the node's worktree is a real `git worktree`, the
@@ -97,10 +97,8 @@ import asyncio
 import concurrent.futures
 import json
 import os
-import shlex
 import shutil
 import sqlite3
-import sys
 import threading
 import time
 import uuid
@@ -129,7 +127,7 @@ from factory.notify.service import (
 )
 from factory.usage.litellm_client import MASTER_KEY_ENV, PROXY_URL_ENV
 from factory.usage.models import Termination
-from factory.verify.factory_yaml import SUPPORTED_BACKENDS
+from factory.verify.factory_yaml import MANIFEST_NAME, SUPPORTED_BACKENDS
 from factory.verify.models import VerificationConfig
 from factory.cli.main import main as ergane_main
 from factory.workgraph import cli
@@ -195,7 +193,7 @@ GATE_NAME = "test"
 
 # --- the scratch repository ---------------------------------------------------
 
-CHECK_SOURCE = f'''"""The gate this epic's node has to turn green (see factory.yaml)."""
+CHECK_SOURCE = f'''"""The gate this epic's node has to turn green (see {MANIFEST_NAME})."""
 
 import unittest
 
@@ -292,12 +290,12 @@ TASKS_SOURCE = f"""# Tasks: Greeting
 - [ ] T001 Create `{WORK_FILE}` at the repository root with a `greet(name)`
   function returning the string `Hello, ` followed by the name and `!`.
 - [ ] T002 Run the repository's `{GATE_NAME}` gate (the command its
-  `factory.yaml` declares) and leave it green. Do not edit `{CHECK_MODULE}.py`.
+  `{MANIFEST_NAME}` declares) and leave it green. Do not edit `{CHECK_MODULE}.py`.
 """
 
 
 def manifest_source(gate_command: str) -> str:
-    """The scratch repo's `factory.yaml`, declaring its gate and its standards.
+    """The scratch repo's manifest, declaring its gate and its standards.
 
     The backend is read out of `SUPPORTED_BACKENDS` rather than written here as
     a literal. `runtime:` used to name a container image, `011-agent-sandbox`
@@ -527,10 +525,10 @@ def build_scratch_repo(path: Path) -> Path:
     # stay out of the diff the judge scores. Without this the gate run's
     # `__pycache__` reached the judge as if it were the attempt's work.
     (path / ".gitignore").write_text("__pycache__/\n*.pyc\n", encoding="utf-8")
-    # `sys.executable` rather than `python3`: the gate must fail because the node
-    # failed, never because the worker host spells its interpreter differently.
-    (path / "factory.yaml").write_text(
-        manifest_source(f"{shlex.quote(sys.executable)} -m unittest {CHECK_MODULE}"),
+    # `python3` rather than `sys.executable`: a gate runs in the sandbox, which has
+    # the system's interpreter and not the virtualenv these tests run from.
+    (path / MANIFEST_NAME).write_text(
+        manifest_source(f"python3 -m unittest {CHECK_MODULE}"),
         encoding="utf-8",
     )
 
@@ -850,7 +848,7 @@ def test_the_attempt_has_its_verification_row(live_epic: LiveEpic) -> None:
 def test_the_gate_the_repository_declared_is_the_gate_that_ran(
     live_epic: LiveEpic,
 ) -> None:
-    """D-009: what "green" means came from the target repo's `factory.yaml`.
+    """D-009: what "green" means came from the target repo's manifest.
 
     A real subprocess, in the node's worktree, running the command the scratch
     repo committed — red before the node existed, green because of what it wrote.

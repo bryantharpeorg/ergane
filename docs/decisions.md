@@ -3488,6 +3488,38 @@ would not have refused any recent story.
 
 **Number**: D-131 was reserved for this fix during the bug bash.
 
+## D-133 · The worktree's manifest parser runs in the gate sandbox or not at all (decided)
+
+**Date**: 2026-12-23
+
+**Source**: The 2026-12-23 bug bash, under the operator's general instruction to
+fix the open bugs. The operator has not ruled on this entry individually.
+
+**Decision**: This extends D-042, which has the gates ask a worktree's own
+manifest parser, as a subprocess, before the worker's. That subprocess now runs
+inside the same bubblewrap boundary as the gates. When the boundary cannot be
+had, because bubblewrap is missing or the sandbox refuses, no process is started:
+the worker's installed parser decides, and the reason is part of any
+`CONFIG_ERROR` that follows. The worktree's Python is never run on the host
+instead.
+
+The rest of D-042 stands: a subprocess and never an import, the file-existence
+probe first, and two separate streams, because stdout carries the protocol.
+
+**Why**: The parser is a file in the directory an agent may write for its whole
+attempt, and `uv run` also reads a `pyproject.toml` the agent may write. Run on
+the host, either one gave the agent's code the operator's own access at the next
+verification: ssh keys, git and `gh` credentials, everything under the home
+directory. Every story in this repository took that path, because this
+repository is the one that has such a file.
+
+**What it gives up**: On a host with no working sandbox, a story that teaches the
+parser a new key and uses it is judged by the worker's parser and refused. Its
+gates could not have run there either.
+
+**Number**: Each lane of the bug bash was given its own number so that none
+collide, and this one was given D-133.
+
 ## D-135 · A `days:<n>` packet retention is a note, and Ergane never acts on it (decided)
 
 **Date**: 2026-12-23

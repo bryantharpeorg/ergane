@@ -105,8 +105,10 @@ TMPFS_HOME_ANNOTATION = (
     "boundary, so running that install again will not change this gate. Install "
     "under the worktree instead, git-ignored, and name that path in front of "
     "the gate command too, because the tool re-reads the variable on every "
-    f'invocation — the prompt\'s "{GATE_BOUNDARY_SECTION}" section has the '
-    "worked form, and says when to ask the operator for that edit instead.]"
+    "invocation. If the image already ships the tool under `/usr`, install "
+    "nothing and name that path there. "
+    f'The prompt\'s "{GATE_BOUNDARY_SECTION}" section has the worked form, and says '
+    "when to ask the operator for that edit instead.]"
 )
 
 

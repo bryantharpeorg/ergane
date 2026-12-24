@@ -73,12 +73,36 @@ git remote set-url origin https://github.com/<owner>/<repo>.git
 `ergane init --check`, `ergane repo onboard` and every epic start refuse such a
 remote on the `repo_read` line and print this command.
 
-The generated project does not deliver a GitHub credential. `~/.config/gh` is not
-mounted, and the factory passes only a fixed list of variables to `gh` and git,
-which does not include `GH_TOKEN` or `GITHUB_TOKEN`: exporting a token into the
-engine does not authenticate its landings. `ergane install --verify` runs
-`gh auth status` with the whole environment, so it can pass where the factory's
-own `gh` is not logged in.
+The generated project does not deliver a GitHub credential, and `~/.config/gh` is
+not mounted. It does not pass `GH_TOKEN` or `GITHUB_TOKEN` into the engine
+either, so exporting one before you start it logs nothing in. A landing needs a
+credential twice, for `gh`, which opens and queues the pull request, and for
+`git push`. Store one login in the container's own `HOME` and both use it.
+
+That takes three commands. Docker creates the engine's `HOME` and its `.config`
+as root while the engine runs as you, so nothing can be stored there until the
+first command opens both. With the engine running and the token in a file, run
+them on the host, in the generated project's own directory,
+`<state root>/supervision/container`:
+
+```bash
+docker compose exec -u root ergane sh -c 'mkdir -p "$HOME/.config" && chmod 1777 "$HOME" "$HOME/.config"'
+docker compose exec -T ergane env -u GH_TOKEN -u GITHUB_TOKEN gh auth login --hostname github.com --with-token < token.txt
+docker compose exec -T ergane gh auth setup-git
+```
+
+All of it lasts through a restart, but only as long as this container does.
+Upgrading the engine replaces the container, and so does joining another
+repository with `ergane init`. Run all three again after either.
+
+A project that does put `GH_TOKEN` or `GITHUB_TOKEN` in the engine's environment,
+as `container/compose.demo.yaml` does with the first, logs in `gh` and nothing
+else. `ergane install --verify` checks the login with the same environment the
+factory's own `gh` calls get, so it passes, but `git push` never sees either
+variable and still needs the login and `gh auth setup-git`. Running only
+`gh auth setup-git` while `GH_TOKEN` is set looks enough and is not: git then
+asks `gh` for a login, and that `gh` cannot see the variable. No gate and no
+builder is given any of these: the token goes only to the factory's own `gh`.
 
 ## Confinement artifacts
 
@@ -128,8 +152,18 @@ can extend the image with:
 
 ```dockerfile
 FROM ghcr.io/bryantharpeorg/ergane:X.Y.Z
+USER root
 RUN apt-get update && apt-get install -y libpq-dev
+RUN PLAYWRIGHT_BROWSERS_PATH=/usr/local/ms-playwright \
+    npx --yes playwright install --with-deps chromium
+USER 1000:1000
 ```
+
+**An add-on has to live under `/usr`.** The sandbox shows a gate or a builder the
+image's `/usr`, read-only, the worktree, the command-line tools the factory
+resolves by name, and the `caches:` the target declares. Nothing under `/opt` is
+there, although many SDKs install to it: in this image `/opt` holds the factory
+itself, which a builder is not given.
 
 **Nothing installed under `HOME` reaches a gate.** Each gate runs with its own
 new, empty `HOME` (a tmpfs), which is gone when the gate ends. So a browser, an
@@ -138,12 +172,11 @@ there is missing when the gate runs, however often it is installed again. This
 is the same on a native worker. Put it in one of three places instead. A browser
 that Playwright downloads is the example here.
 
-1. **In the image, under `/usr`.** The sandbox shows a gate the image's `/usr`,
-   read-only. Install to `/usr/local/ms-playwright`, and name that path in the
-   gate command too:
+1. **In the image, under `/usr`,** as the example above does. Name that path in
+   the gate command too:
    `PLAYWRIGHT_BROWSERS_PATH=/usr/local/ms-playwright npx playwright test`.
-   An `ENV` line in the Dockerfile is not enough, because a gate is passed only a
-   short, fixed list of the worker's variables.
+   An `ENV` line in the Dockerfile is not enough, because a gate or a builder is
+   passed only a short, fixed list of the worker's variables.
 2. **In the worktree, git-ignored.** The worktree does reach the gate. Name the
    path in the gate command here as well. The download is repeated for every new
    worktree.
