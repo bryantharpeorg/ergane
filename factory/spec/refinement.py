@@ -484,9 +484,15 @@ def _check_disposition(
 
     if other_spec == graph.epic_id:
         node_ids = {node.id for node in graph.nodes}
+        landed_ids = {key.lower() for key in graph.satisfied_stories}
         other_id = other_story.lower()
-        if other_story not in graph.nodes and other_id not in node_ids:
+        if other_id not in node_ids | landed_ids:
             _fail(refusals, f"{where}.other_story", f"{other_story} is not declared in this spec")
+            return
+        if landed_ids & {story_key.lower(), other_id}:
+            # A delta graph holds neither a landed story nor its edges, so no
+            # disposition could be matched against it. Nor does one need to be:
+            # one of the pair is in git, and the other is built on top of it.
             return
         if disposition == "merge_order":
             other_node = next((node for node in graph.nodes if node.id == other_id), None)
