@@ -41,7 +41,12 @@ from factory.config import (
 )
 from factory.doctor.store import connect_readonly, get_finding
 from factory.doctor.triage import _declaration
-from factory.roadmap.models import RoadmapError, _split_frontmatter, read_roadmap
+from factory.roadmap.models import (
+    _KNOWN_KEYS,
+    RoadmapError,
+    _split_frontmatter,
+    read_roadmap,
+)
 from factory.verify.criteria import hidden_scenarios, parse_spec
 from factory.verify.models import RequirementKind
 from factory.workgraph.cli import SPEC_NAME
@@ -58,6 +63,9 @@ from factory.spec import SpecFinding as _ValidateFinding
 
 #: The id grammar the criteria parser mints for acceptance scenarios.
 _SCENARIO_ID_RE = re.compile(r"US\d+-S\d+")
+
+#: A line of a spec's frontmatter: a key the roadmap reads.
+_FRONTMATTER_KEY_RE = re.compile(rf"^(?:{'|'.join(_KNOWN_KEYS)})\s*:", re.MULTILINE)
 
 #: A registry that answers for every persona the graph names, so
 # `validate_workgraph` checks only structural rules, not persona resolution.
@@ -142,17 +150,31 @@ def _check_frontmatter(spec_dir: Path, epic_id: str, findings: list[_ValidateFin
         spec_text = (spec_dir / SPEC_NAME).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return
-    first_line = spec_text.partition("\n")[0].strip()
-    if first_line == "---" and _split_frontmatter(spec_text)[0] is None:
-        findings.append(
-            _ValidateFinding(
-                "frontmatter",
-                f"{SPEC_NAME}:1 opens a frontmatter fence that never closes, so the "
-                "roadmap reads this spec as `draft` and ignores every key in it, "
-                "`state`, `depends_on_landed` and `fixes` among them; add the "
-                "closing `---`",
-            )
+    if _split_frontmatter(spec_text)[0] is not None:
+        return
+    opened = spec_text.lstrip("\ufeff \t\r\n")
+    if opened.partition("\n")[0].strip() != "---":
+        return
+    before = spec_text[: len(spec_text) - len(opened)]
+    line = before.count("\n") + 1
+    if not before.strip(" \t"):
+        problem, remedy = "opens a frontmatter fence that never closes", "add the closing `---`"
+    elif _FRONTMATTER_KEY_RE.search(
+        _split_frontmatter(opened)[0] or re.split(r"\n\s*\n", opened, maxsplit=1)[0]
+    ):
+        problem = "opens a frontmatter fence that is not at the very start of line 1"
+        remedy = "delete the blank lines or the byte-order mark before it"
+    else:
+        # A rule under a blank line. Nothing between it and the next is a key.
+        return
+    findings.append(
+        _ValidateFinding(
+            "frontmatter",
+            f"{SPEC_NAME}:{line} {problem}, so the roadmap reads this spec as `draft` "
+            "and ignores every key in it, `state`, `depends_on_landed` and `fixes` "
+            f"among them; {remedy}",
         )
+    )
 
 
 def _check_fixes(

@@ -663,10 +663,43 @@ def test_an_unclosed_frontmatter_fence_is_a_refusal(
     assert entry.state is SpecState.DRAFT
 
 
-def test_a_spec_that_opens_no_fence_has_nothing_to_close(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "before,line",
+    [("\n", 2), ("\n  \n", 3), ("\ufeff", 1), ("\ufeff\n", 2)],
+    ids=["blank", "blanks", "byte-order-mark", "both"],
+)
+def test_frontmatter_that_starts_below_the_first_line_is_a_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: str, line: int
+) -> None:
+    """The same silent `draft` by another route: the roadmap reads a fence on line 1 only."""
+    from factory.roadmap.models import SpecState, read_roadmap
+
+    _own_store_pins(monkeypatch, tmp_path)
+    spec_dir = _write_trio(tmp_path / "specs" / "001-trio", frontmatter="state: ready\n")
+    spec_path = spec_dir / "spec.md"
+    sound = spec_path.read_text(encoding="utf-8")
+
+    for text in (sound, sound.replace("state: ready\n---\n", "state: ready\n")):
+        spec_path.write_text(before + text, encoding="utf-8")
+        report = _validate(spec_dir)
+
+        assert report.verdict == "fail"
+        (refusal,) = report.refusals
+        assert refusal.layer == "frontmatter"
+        assert refusal.message.startswith(f"spec.md:{line} ")
+        assert "`draft`" in refusal.message and "line 1" in refusal.message
+        (entry,) = read_roadmap(spec_dir.parent).entries
+        assert entry.state is SpecState.DRAFT
+
+
+@pytest.mark.parametrize(
+    "opening", ["# A title\n\n---\n", "\n---\n", "\n---\n\nNote: the state: ready line.\n\n---\n"],
+    ids=["rule-under-a-title", "rule-first", "prose-between-rules"],
+)
+def test_a_spec_that_opens_no_fence_has_nothing_to_close(tmp_path: Path, opening: str) -> None:
     """The control: frontmatter is optional, and prose may hold a `---` rule."""
     spec_dir = _write_trio(tmp_path / "specs" / "001-trio", frontmatter="state: draft\n")
-    (spec_dir / "spec.md").write_text(f"# A title\n\n---\n{_SOUND_BODY}", encoding="utf-8")
+    (spec_dir / "spec.md").write_text(f"{opening}{_SOUND_BODY}", encoding="utf-8")
 
     report = _validate(spec_dir)
 
