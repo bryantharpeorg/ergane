@@ -6,10 +6,10 @@
 ergane questions list [--json]
 ```
 
-Every question an agent is parked on, across every epic, soonest deadline first.
+Every question an agent is waiting on, across every epic, soonest deadline first.
 `list` is the only verb and it takes no question id, so a permission rule can
-allow `ergane questions` and with it the read alone. The verbs that answer are
-[`ergane answer`](answer.md) and [`ergane build answer`](build.md).
+allow `ergane questions` and with it the read alone. Answer one with
+[`ergane answer`](answer.md), which takes the id printed here.
 
 ```
 $ ergane questions list
@@ -23,14 +23,29 @@ is negative once the deadline has passed.
 
 ## Where the answer comes from
 
-The list starts from the workflows waiting on a question, as
-[`ergane escalations list`](escalations.md) does. A row left pending in the store
-with nothing waiting on it is not shown.
+An agent asks in one of two ways, and each is found its own way.
 
-The text and the deadline come from the [verification store](env.md). A question
-whose row is not in the store this command read is still listed, by its id alone,
-with a `note` naming the store. An agent is waiting either way: set
-`ERGANE_VERIFICATION_DB_PATH` to the store the worker writes and read it again.
+- **It ended its attempt on the question.** A workflow waits for the answer until
+  the deadline. The list starts from those workflows, as
+  [`ergane escalations list`](escalations.md) does, and takes the text and the
+  deadline from the [verification store](env.md). A question whose row is not in
+  the store this command read is still listed, by its id alone, with a `note`
+  naming the store.
+- **It asked in flight and is still working.** No workflow waits; the store's row
+  is the only record. It is listed while its epic is running and its node is on
+  the attempt that asked, with a `note` saying so. The agent sets its own limit,
+  usually a few minutes, so do not plan by the printed deadline. An epic that
+  cannot be asked where its node is keeps its questions on the list.
+
+A row left pending with nothing waiting on it is not shown.
+
+Without a store that can be read, a question asked in flight cannot be seen. The
+command then prints whatever the workflows are waiting on and fails: exit 1 when
+there is no store at the path, exit 3 when there is one it cannot read. It does
+not print `no open questions`, and with nothing to list `--json` prints nothing.
+Set `ERGANE_VERIFICATION_DB_PATH` to the store the worker writes and read it
+again. An empty answer names the store it was read from; with `--json` that goes
+to stderr, and only when the store was not declared.
 
 ## See also
 

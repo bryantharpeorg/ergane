@@ -103,7 +103,7 @@ so an unattested finished epic silently blocks whatever depended on it.
 
 ```bash
 uv run ergane questions list             # what agents have asked; only reads
-uv run ergane build answer <epic> <question-id> "<text>"
+uv run ergane answer <question-id> "<text>"
 uv run ergane escalations list           # what is waiting on a human
 ```
 

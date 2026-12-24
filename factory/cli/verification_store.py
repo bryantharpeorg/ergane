@@ -36,9 +36,14 @@ def _declared_by() -> str | None:
     return next((name for name in _DECLARATIONS if name in os.environ), None)
 
 
+def store_is_declared() -> bool:
+    """Whether somebody named the store, or it is only this directory's default."""
+    return _declared_by() is not None
+
+
 def store_reading(path: Path) -> str:
     """`read <path>`, with the caveat a store nobody declared has to carry."""
-    if _declared_by() is not None:
+    if store_is_declared():
         return f"read {path}"
     return (
         f"read {path}, this directory's default because {' and '.join(_DECLARATIONS)} "

@@ -77,7 +77,7 @@ teardown at the end.
 | Validate, derive, review, then dispatch | `ergane build ship <spec-dir>` |
 | What is waiting on me? | `ergane escalations list` |
 | What have agents asked? | `ergane questions list` |
-| Answer a question an agent asked | `ergane build answer <epic-id>` |
+| Answer a question an agent asked | `ergane answer <question-id> "<text>"` |
 | What defects are open? | `ergane findings list` |
 | What did an epic cost? | `ergane usage --by epic` |
 | Is my environment wired correctly? | `ergane env --sources`, `ergane install --verify` |

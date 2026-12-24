@@ -19,9 +19,12 @@ runs in workflow scope and one of them cannot (`secrets` is not deterministic).
   still waiting, and fourteen rows sat pending on 2026-08-14 with nothing behind
   them at all.
 
-- **`open_questions`** is the same answer for `QuestionWorkflow`, which has no
-  query: the running workflows say what is waiting, and the store row each one
-  wrote supplies the words.
+- **`open_questions`** is the same answer for questions, which take two shapes.
+  One that ended its attempt has a `QuestionWorkflow`: that has no query, so the
+  running workflows say what is waiting and the store row each one wrote supplies
+  the words. One an agent asked while it kept working (the ferry, 008-US3) has no
+  workflow at all, only a row naming its epic. Such a row is open while that epic
+  is running and its node has not moved past the attempt that asked.
 
 The escalation listing is two reads on purpose. Temporal's visibility index says which
 escalations are running; each workflow's own query says what it is asking and
@@ -35,6 +38,7 @@ from __future__ import annotations
 import logging
 import secrets
 import sqlite3
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,6 +59,7 @@ from factory.escalation.workflow import (
 )
 from factory.verify.models import QuestionRecord
 from factory.verify.store import connect_readonly, get_question_by_workflow_id
+from factory.workgraph.models import NodeState
 
 logger = logging.getLogger(__name__)
 
@@ -75,14 +80,27 @@ RUNNING_QUESTIONS_QUERY = (
     'WorkflowType = "QuestionWorkflow" AND ExecutionStatus = "Running"'
 )
 
+#: The epics that can still have an agent waiting on a question it asked in flight.
+RUNNING_EPICS_QUERY = (
+    'WorkflowType = "EpicWorkflow" AND ExecutionStatus = "Running"'
+)
+
+#: Where a node is while the agent that asked in flight runs, and where the park
+#: leaves it if that agent then ends on the question. The hand-over from the one
+#: to the other is not instant, and a question must not vanish in between.
+_ASKING_STATES = frozenset(
+    {NodeState.KEY_ISSUED, NodeState.RUNNING, NodeState.WAITING_OPERATOR}
+)
+
 
 @dataclass(frozen=True)
 class OpenQuestion:
-    """One running question, in the words of its row if a row could be read.
+    """One open question, in the words of its row if a row could be read.
 
     Everything but the id is `None` without one, and `note` then says where the
     text was looked for. A question that lost its row is still a node parked on
-    a human, so it is reported rather than dropped.
+    a human, so it is reported rather than dropped. `note` also marks a question
+    asked in flight, whose agent does not wait for the deadline.
     """
 
     question_id: str
@@ -211,17 +229,76 @@ def _as_open_escalation(document: Any) -> OpenEscalation:
     )
 
 
-async def open_questions(client: Any, store_path: Path) -> tuple[OpenQuestion, ...]:
-    """Every question a running workflow is waiting on, soonest deadline first.
+async def open_questions(
+    client: Any, store_path: Path, unanswered: Sequence[QuestionRecord]
+) -> tuple[OpenQuestion, ...]:
+    """Every question an agent is waiting on, soonest deadline first.
 
-    Reads the store and never creates it. One with no known deadline sorts
+    `unanswered` is the store's pending rows, read *before* this call. A question
+    asked in flight is adopted by a workflow when its agent gives up, and rows
+    read after the workflows were listed could belong to one that had not started
+    yet, so the question would be in neither reading.
+
+    Reads the store and never creates it. A question with no known deadline sorts
     first: it may be the one about to close.
     """
     running = await _running_ids(client, RUNNING_QUESTIONS_QUERY)
     found = [_as_open_question(store_path, workflow_id) for workflow_id in running]
+    found += await _asked_in_flight(
+        client, unanswered, listed={item.question_id for item in found}
+    )
     return tuple(
         sorted(found, key=lambda item: (item.expires_at or "", item.question_id))
     )
+
+
+async def _asked_in_flight(
+    client: Any, unanswered: Sequence[QuestionRecord], *, listed: Collection[str]
+) -> list[OpenQuestion]:
+    """The pending rows no workflow waits on, whose agent may still be running.
+
+    A row that names anything but a running epic is a leftover: whatever asked it
+    is gone. So is one whose epic says the node has left the attempt that asked.
+    An epic that does not answer proves neither, so its rows are kept.
+    """
+    rows = [row for row in unanswered if row.question_id not in listed]
+    if not rows:
+        return []
+    running = set(await _running_ids(client, RUNNING_EPICS_QUERY))
+    rows = [row for row in rows if row.workflow_id in running]
+    nodes = {
+        epic: await _epic_nodes(client, epic)
+        for epic in sorted({row.workflow_id for row in rows})
+    }
+
+    found: list[OpenQuestion] = []
+    for row in rows:
+        node = nodes[row.workflow_id].get(row.node_id)
+        if node is None:
+            note = "asked in flight; its epic did not say whether the agent is still running"
+        elif node.get("attempt") == row.attempt and node.get("state") in _ASKING_STATES:
+            note = (
+                "asked in flight; the agent may go on without an answer before the "
+                "deadline, so answer soon, with `ergane answer`"
+            )
+        else:
+            continue
+        found.append(_from_row(row, note=note))
+    return found
+
+
+async def _epic_nodes(client: Any, workflow_id: str) -> Mapping[str, Any]:
+    """The nodes one epic reports, or none of them when it cannot be asked."""
+    try:
+        document = await client.get_workflow_handle(workflow_id).query("epic_status")
+    except (RPCError, WorkflowQueryFailedError, WorkflowQueryRejectedError) as exc:
+        logger.debug(
+            "epic %s did not answer its status query (%s)",
+            workflow_id,
+            type(exc).__name__,
+        )
+        return {}
+    return document.get("nodes") or {}
 
 
 def _as_open_question(store_path: Path, workflow_id: str) -> OpenQuestion:
@@ -240,6 +317,17 @@ def _as_open_question(store_path: Path, workflow_id: str) -> OpenQuestion:
             note = f"text not on record (cannot read {store_path}: {error})"
     if record is None:
         return OpenQuestion(question_id=workflow_id, note=note)
+    return _from_row(
+        record,
+        note=(
+            None
+            if record.resolution is None
+            else f"already recorded as {record.resolution}; its workflow is still running"
+        ),
+    )
+
+
+def _from_row(record: QuestionRecord, *, note: str | None) -> OpenQuestion:
     return OpenQuestion(
         question_id=record.question_id,
         epic_id=record.epic_id,
@@ -248,9 +336,5 @@ def _as_open_question(store_path: Path, workflow_id: str) -> OpenQuestion:
         question=record.question_text,
         sent_at=record.sent_at,
         expires_at=record.expires_at,
-        note=(
-            None
-            if record.resolution is None
-            else f"already recorded as {record.resolution}; its workflow is still running"
-        ),
+        note=note,
     )
