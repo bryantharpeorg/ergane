@@ -29,7 +29,11 @@ packet:
 other supported categories — `uat`, `security`, `code_quality`, `sbom`, and
 `coverage` — when your delivery process needs them. `require_complete` makes
 `attestation export` strict and refuses when a selected category has no
-accepted attachment. `max_attachment_bytes`
+accepted attachment. When the policy also declares [intake](#intake-after-landing)
+rules and lists `integration`, both relationships that intake promises must be
+covered: `branch` evidence alone does not stand in for the merge queue's
+`merge_group` run, so an export made before the story lands is refused.
+`max_attachment_bytes`
 and `max_total_attachment_bytes` are finite bounds. `retention: preserve` is
 the default; `days:<positive-integer>` records a retention intent instead of
 performing a blanket cleanup. Recovery reads retained evidence; it does not

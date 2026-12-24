@@ -32,7 +32,7 @@ from factory.attestation.archive import (
 )
 from factory.supervision.readiness_receipt import render_receipt_text
 from factory.attestation.attachments import attach_attachment
-from factory.attestation.intake import IntakeUnfinished, collect_landed_evidence
+from factory.attestation.intake import IntakeUnfinished, collect_landed_evidence, promised_evidence
 from factory.cli.errors import EXIT_OK, OperatorError
 from factory.cli.nouns import Noun
 from factory.mergequeue.forge import ForgeError, resolve_forge_for_repo
@@ -314,6 +314,7 @@ def _export_command(args: argparse.Namespace) -> int:
             output=args.output,
             selectors=selectors,
             required_categories=policy.categories if policy and policy.require_complete else (),
+            required_relationships=promised_evidence(policy) if policy and policy.require_complete else (),
             strict=args.strict or bool(policy and policy.require_complete),
         )
     except (OSError, PacketError, ValueError) as error:
