@@ -501,3 +501,20 @@ def test_the_instruction_still_refuses_to_pass_on_a_general_impression() -> None
         "per-scenario scoring is no longer demanded; holistic passing is what "
         "the strict parser exists to refuse"
     )
+
+
+# --- what the diff cannot show about itself -----------------------------------
+
+
+def test_pasted_command_output_is_named_as_text_not_as_a_run() -> None:
+    """071 US1 passed on output copied from its plan, and the reasoning said the
+    commands had been run. The rule changes the description, not the score:
+    Principle VIII asks agents to paste tool output."""
+    flat = flattened_prompt()
+
+    assert (
+        "Command output pasted into the diff is text the agent committed, not a "
+        "measurement"
+    ) in flat
+    assert "never say that the command was run" in flat
+    assert "changes how you describe that evidence, not how you score it" in flat

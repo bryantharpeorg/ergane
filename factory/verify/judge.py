@@ -160,6 +160,13 @@ fails work that is correct and asks the agent to pad its diff to satisfy you. \
 This widens the evidence to the named measurements you were given and to \
 nothing else.
 
+Command output pasted into the diff is text the agent committed, not a \
+measurement: the agent may have run the command, or copied the output from its \
+plan. Call it pasted output and never say that the command was run. When a \
+scenario requires that a command really ran and pasted output is all that shows \
+it, say so in your reasoning. This changes how you describe that evidence, not \
+how you score it.
+
 Committed tests are sampled evidence; they do not define or narrow the \
 behavioral scope of a scenario, and a green or failing test gate does not erase \
 a concrete counterexample. Unless the criterion explicitly narrows it, an \

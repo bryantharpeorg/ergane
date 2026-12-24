@@ -48,6 +48,18 @@ behavior. Preserve quality and the applicable selector, renderer, lifecycle,
 timeout, credential-exclusion, and no-residue checks. If a gate timed out,
 preserve both the earlier failed assertions and the timeout fact.
 
+## Write criteria the builder can produce
+
+A builder works in a sandbox. Do not write a criterion that needs something the
+sandbox lacks: a credential, an authenticated `gh`, a Docker daemon, a live
+service. The judge sees only the diff and the gate results, so "paste the real
+output" of such a command is met by copying the output from the plan, and the
+judge cannot tell a copy from a run.
+
+Ask for a committed fixture that the operator recorded, say who recorded it, and
+ask for a test that parses it. A check that only the operator's environment can
+run belongs in `checks.release`, with the operator as its evidence owner.
+
 ## Separate checks by boundary
 
 The record separates development, handoff, independent verification, and

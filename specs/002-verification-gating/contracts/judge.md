@@ -39,6 +39,10 @@ Universal safety claims — for example "sanitized", "never", "every" and
 visible in the evidence, including a path that bypasses a nested helper. A single
 violating field or branch fails the closest dispatched scenario.
 
+Command output pasted into the diff is described as pasted output, never as a run:
+it is text the agent committed, not a measurement this factory made. That changes
+the reasoning, not the score.
+
 A defect that does not contradict any dispatched criterion or scenario remains
 advisory feedback; it must not fail a scenario or invent a new acceptance
 criterion.
