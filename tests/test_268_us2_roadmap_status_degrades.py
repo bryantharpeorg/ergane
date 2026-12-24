@@ -182,8 +182,19 @@ def test_closed_refused_json_has_no_document(
 @pytest.mark.parametrize("as_json", [False, True])
 @pytest.mark.parametrize(
     "describe_error",
-    [None, RuntimeError("describe failed"), RPCError("offline", RPCStatusCode.UNAVAILABLE, b"")],
-    ids=["status-is-None", "describe-runtime-error", "describe-rpc-error"],
+    [
+        None,
+        RuntimeError("describe failed"),
+        RPCError("offline", RPCStatusCode.UNAVAILABLE, b""),
+        # What the client raises for a run in a state it has no name for.
+        ValueError("describe failed: 8 is not a valid WorkflowExecutionStatus"),
+    ],
+    ids=[
+        "status-is-None",
+        "describe-runtime-error",
+        "describe-rpc-error",
+        "describe-names-an-unknown-status",
+    ],
 )
 def test_unreadable_close_status_is_unknown(
     fake_temporal: Callable[..., FakeTemporalClient],

@@ -147,6 +147,28 @@ def test_running_epic_ids_default_factory_raises_transport_not_nameerror(
     assert "127.0.0.1:1" in str(error)
 
 
+def test_running_epic_ids_names_an_address_the_client_cannot_parse(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mistyped address is a transport refusal naming it, not a crash.
+
+    The client raises `ValueError` for one before it opens a connection.
+    """
+    import factory.cli.repo as repo_module
+    from factory.cli.errors import EXIT_TRANSPORT, OperatorError
+    from factory.notify.service import TEMPORAL_ADDRESS_ENV
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(TEMPORAL_ADDRESS_ENV, "127.0.0.1:not-a-port")
+
+    with pytest.raises(OperatorError) as excinfo:
+        asyncio.run(repo_module._running_epic_ids())
+
+    assert excinfo.value.code == EXIT_TRANSPORT
+    assert "127.0.0.1:not-a-port" in str(excinfo.value)
+
+
 # --- T009/T012: migration -----------------------------------------------------
 
 

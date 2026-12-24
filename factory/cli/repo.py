@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from temporalio.client import Client
+from temporalio.service import RPCError
 from temporalio.testing import ActivityEnvironment
 
 from factory import registry
@@ -83,7 +84,9 @@ async def _open_client() -> Client:
     address, namespace = target.address, target.namespace
     try:
         return await Client.connect(address, namespace=namespace)
-    except Exception as error:
+    # `ValueError` is an address the client cannot parse. Not `Exception`: a
+    # defect here must not be reported as an unreachable server.
+    except (RPCError, RuntimeError, OSError, ValueError) as error:
         raise OperatorError(
             f"cannot reach Temporal at {address} (namespace '{namespace}'): {error}",
             EXIT_TRANSPORT,

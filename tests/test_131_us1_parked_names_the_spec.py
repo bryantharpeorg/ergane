@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from temporalio.client import WorkflowExecutionStatus
 
 from factory.cli import status as status_cli
 from factory.roadmap.discovery import (
@@ -61,10 +62,13 @@ class _StubClient:
         self._document = document
 
     def get_workflow_handle(self, _workflow_id: str) -> Any:
-        return SimpleNamespace(query=self._query)
+        return SimpleNamespace(query=self._query, describe=self._describe)
 
     async def _query(self, _name: str) -> Any:
         return self._document
+
+    async def _describe(self) -> Any:
+        return SimpleNamespace(status=WorkflowExecutionStatus.RUNNING)
 
 
 def _disposition(monkeypatch: pytest.MonkeyPatch) -> status_cli.RoadmapDisposition:

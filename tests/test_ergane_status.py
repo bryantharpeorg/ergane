@@ -193,7 +193,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, AsyncIterator, Callable, Iterable, NamedTuple
+from typing import Any, AsyncIterator, Callable, Iterable, Mapping, NamedTuple
 
 import pytest
 import temporalio
@@ -406,6 +406,14 @@ class _FakeWorkflowHandle:
 
     async def signal(self, name: str, *args: Any, **kwargs: Any) -> None:  # pragma: no cover
         raise AssertionError("status must never signal anything (FR-002)")
+
+
+class _HandleWhoseDescribeRaises:
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    async def describe(self) -> Any:
+        raise self._error
 
 
 class _AsyncIter:
@@ -817,6 +825,33 @@ def test_the_roadmap_section_says_when_the_run_it_quotes_is_dead(
     else:
         assert lines[lines.index("dispatch: running") - 1] == expected
         assert document["roadmap"]["last_run_closed"] == status_name
+
+
+@pytest.mark.parametrize(
+    "unreadable",
+    [
+        RPCError("offline", RPCStatusCode.UNAVAILABLE, b""),
+        RuntimeError("the client is closed"),
+        TimeoutError(),
+        ValueError("8 is not a valid WorkflowExecutionStatus"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+async def test_a_run_whose_description_cannot_be_read_costs_only_its_line(
+    unreadable: Exception,
+) -> None:
+    """The last is a run in a state newer than this client, such as a paused one."""
+    handle = _HandleWhoseDescribeRaises(unreadable)
+
+    assert await status_module.closed_run_status(handle) is None
+
+
+async def test_a_defect_behind_a_run_description_is_not_read_as_a_live_run() -> None:
+    """FR-004: `None` here prints nothing, which an operator reads as alive."""
+    handle = _HandleWhoseDescribeRaises(TypeError("a real defect"))
+
+    with pytest.raises(TypeError, match="a real defect"):
+        await status_module.closed_run_status(handle)
 
 
 def test_the_roadmap_section_names_the_epics_holding_every_slot(
@@ -2000,8 +2035,9 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         "collect_floor": {("OperatorError",), ("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
         "_disposition": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
         # Asked only once the run has answered its query; one line of the report
-        # depends on it, so whatever it raises costs that line and nothing else.
-        "closed_run_status": {("Exception",)},
+        # depends on it, so a description nobody can read costs that line and
+        # nothing else. `ValueError` is a run status this client has no name for.
+        "closed_run_status": {("RPCError", "RuntimeError", "OSError", "ValueError")},
         "_running_epics": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
     },
     "factory/cli/nouns/__init__.py": {
@@ -2040,7 +2076,8 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         "_start_epic": {("ConfigError",), ("WorkflowAlreadyStartedError",)},
     },
     "factory/cli/repo.py": {
-        "_open_client": {("Exception",)},
+        # `ValueError` is what the client raises for an address it cannot parse.
+        "_open_client": {("RPCError", "RuntimeError", "OSError", "ValueError")},
         "_running_epic_ids": set(),
     },
     "factory/cli/roadmap.py": {
@@ -2055,7 +2092,11 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         # A signal to a closed run is answered with NOT_FOUND, which on a
         # scheduled roadmap is the ordinary state between two ticks.
         "roadmap_rescan_command": {("RPCError",)},
-        "roadmap_status_command": {("RPCError",), ("QUERY_REFUSED",), ("Exception",)},
+        "roadmap_status_command": {
+            ("RPCError",),
+            ("QUERY_REFUSED",),
+            ("RPCError", "RuntimeError", "OSError", "ValueError"),
+        },
     },
     # 083-US3: `ergane uninstall` resolves what owns dispatch before it pauses
     # anything, so it reaches Temporal through `factory.roadmap.discovery`. The
@@ -2359,12 +2400,14 @@ def test_no_temporal_call_site_catches_the_transport_failure_alone(
         # 156-US1: the advertisement read queries `epic_status`, so it names the
         # refusal alongside the transport failure.
         ("factory/cli/nouns/build.py", "_worker_advertisement"),
+        ("factory/cli/repo.py", "_open_client"),
         ("factory/cli/roadmap.py", "_connect"),
         ("factory/cli/roadmap.py", "_locate"),
         ("factory/cli/roadmap.py", "roadmap_rescan_command"),
         ("factory/cli/roadmap.py", "roadmap_status_command"),
         ("factory/cli/status.py", "_disposition"),
         ("factory/cli/status.py", "_running_epics"),
+        ("factory/cli/status.py", "closed_run_status"),
         ("factory/cli/status.py", "collect_floor"),
         # 083-US3: teardown's dispatch read. Neither is a query — the ladder
         # describes, lists and signals nothing — so neither is required to name
@@ -2411,19 +2454,43 @@ def test_no_guard_names_a_class_temporalio_cannot_raise(specs_root: Path) -> Non
 BLANKET_GUARDS = frozenset({"Exception", "BaseException", "<bare except>"})
 
 
+#: Sites the sweep reports that do not guard a Temporal call, each with the
+#: reason it stands. Compared whole, so an entry whose site is gone fails too.
+BLANKET_GUARDS_ALLOWED: dict[tuple[str, str, tuple[str, ...]], str] = {
+    ("factory/cli/nouns/build.py", "_live_spend", ("Exception",)): (
+        "guards decoding a heartbeat payload already in hand; the describe that "
+        "fetched it names TRANSPORT_FAILED and QUERY_REFUSED, which "
+        "EXPECTED_GUARDS pins"
+    ),
+}
+
+
+def _blanket_offenders(
+    discovered: Mapping[str, Mapping[str, set[tuple[str, ...]]]],
+) -> set[tuple[str, str, tuple[str, ...]]]:
+    """Every `except` clause that names a blanket class, by module and function.
+
+    A clause is a tuple of class *names*, and it is the names that are compared:
+    this once compared the characters of each name, which match nothing.
+    """
+    return {
+        (module_id, name, clause)
+        for module_id, functions in discovered.items()
+        for name, clauses in functions.items()
+        for clause in clauses
+        if BLANKET_GUARDS & set(clause)
+    }
+
+
 def test_no_temporal_call_site_is_guarded_by_a_blanket_except(
     specs_root: Path,
 ) -> None:
     """FR-004: not `Exception`, not `BaseException`, not a bare `except`.
 
-    Preventive, and green on both sides of the repair by design — the point of
-    a test written before an implementation is that the implementation cannot
-    introduce the thing it forbids. Its ability to fail is proved by mutation,
-    not by having been red once: swapping either guard for `Exception` turns it
-    red, and that mutant is recorded in this story's battery.
-
     The anti-vacuity assertion is the same derived call-site list the sweep
-    above uses, so this cannot pass by finding nothing to check.
+    above uses, so this cannot pass by finding nothing to check, and
+    `test_the_blanket_guard_check_reports_each_blanket_class` shows the
+    comparison itself can report something.
     """
     discovered = _discovered_guard_modules()
     assert {
@@ -2433,15 +2500,25 @@ def test_no_temporal_call_site_is_guarded_by_a_blanket_except(
         f"discovered set missing required modules: {sorted(discovered)}"
     )
 
-    offenders: list[tuple[str, str, tuple[str, ...]]] = []
-    for module_id, functions in discovered.items():
-        for name, groups in functions.items():
-            for group in groups:
-                for clause in group:
-                    if BLANKET_GUARDS & set(clause):
-                        offenders.append((module_id, name, clause))
+    assert _blanket_offenders(discovered) == set(BLANKET_GUARDS_ALLOWED)
 
-    assert offenders == []
+
+@pytest.mark.parametrize(
+    "clause",
+    [
+        ("Exception",),
+        ("BaseException",),
+        ("<bare except>",),
+        ("RPCError", "BaseException"),
+    ],
+)
+def test_the_blanket_guard_check_reports_each_blanket_class(
+    clause: tuple[str, ...],
+) -> None:
+    """The control: a blanket class is reported, alone or beside a named one."""
+    discovered = {"module.py": {"reads": {clause, ("RPCError",), ("QUERY_REFUSED",)}}}
+
+    assert _blanket_offenders(discovered) == {("module.py", "reads", clause)}
 
 
 def test_a_query_failure_that_is_neither_transport_nor_refusal_still_escapes(
