@@ -117,13 +117,19 @@ async def test_native_workflow_scores_without_a_gateway_key(
     assert not any("open_landing_pr" in call for call in world.calls)
 
 
-async def _scorer_reaping_elapsed(pid, started):
+#: How long a killed scorer may take to go. A busy hosted runner has needed 1.4 s.
+#: It stays below everything else that could end the scorer: its own 30 s of sleep,
+#: the 15 s heartbeat timeout and the 60 s scoring timeout.
+REAPING_LIMIT_S = 5
+
+
+async def _scorer_reaping_elapsed(pid, started, limit_s=REAPING_LIMIT_S):
     """Observe the real child, independently of workflow result delivery."""
     loop = asyncio.get_running_loop()
     while True:
         stopped = process_is_gone(pid)
         elapsed = loop.time() - started
-        assert elapsed < 1.25, f"subscription scorer survived epic kill for {elapsed:.3f}s"
+        assert elapsed < limit_s, f"subscription scorer survived epic kill for {elapsed:.3f}s"
         if stopped:
             return elapsed
         await asyncio.sleep(0.005)
@@ -138,7 +144,7 @@ async def test_scorer_reaping_deadline_rejects_a_still_running_process():
         async with asyncio.timeout(2):
             with pytest.raises(AssertionError, match="scorer survived epic kill"):
                 await _scorer_reaping_elapsed(
-                    process.pid, asyncio.get_running_loop().time(),
+                    process.pid, asyncio.get_running_loop().time(), limit_s=0.5,
                 )
         assert process.returncode is None
     finally:
@@ -146,7 +152,9 @@ async def test_scorer_reaping_deadline_rejects_a_still_running_process():
         await process.wait()
 
 
-@pytest.mark.parametrize("result_delivery_delay_s", (0, 1.35), ids=("immediate", "delayed-result"))
+@pytest.mark.parametrize(
+    "result_delivery_delay_s", (0, REAPING_LIMIT_S + 0.1), ids=("immediate", "delayed-result")
+)
 async def test_epic_kill_reaches_and_reaps_an_in_flight_subscription_scorer(
     env, tmp_path, monkeypatch, result_delivery_delay_s,
 ):
@@ -156,7 +164,7 @@ async def test_epic_kill_reaches_and_reaps_an_in_flight_subscription_scorer(
         monkeypatch,
         extra_script=(
             f"Path({str(scorer_pid)!r}).write_text(str(os.getpid()))\n"
-            "import time\ntime.sleep(2)\n"
+            "import time\ntime.sleep(30)\n"
         ),
     )
     registry = tmp_path / "personas.yaml"
@@ -185,13 +193,19 @@ async def test_epic_kill_reaches_and_reaps_an_in_flight_subscription_scorer(
         pid = await recorded_pid(scorer_pid)
         started = asyncio.get_running_loop().time()
         reaping = asyncio.create_task(_scorer_reaping_elapsed(pid, started))
-        try:
-            await handle.signal(EpicWorkflow.kill_epic)
+
+        async def delivered_status():
             status = await handle.result()
             # Client delivery is allowed to lag after the actual workflow result.
             # It must not be mistaken for time the scorer process remained alive.
             await asyncio.sleep(result_delivery_delay_s)
-            elapsed = await reaping
+            return status
+
+        try:
+            await handle.signal(EpicWorkflow.kill_epic)
+            # Together, so a scorer that is never stopped fails here at its limit
+            # and not after a result that may never come.
+            status, elapsed = await asyncio.gather(delivered_status(), reaping)
             history = await handle.fetch_history()
         finally:
             reaping.cancel()
@@ -202,7 +216,7 @@ async def test_epic_kill_reaches_and_reaps_an_in_flight_subscription_scorer(
 
     assert status.epic_state == EpicState.KILLED
     assert status.nodes["us1"].state == NodeState.KILLED
-    assert elapsed < 1.25, f"subscription scorer survived epic kill for {elapsed:.3f}s"
+    assert elapsed < REAPING_LIMIT_S, f"subscription scorer survived epic kill for {elapsed:.3f}s"
     scheduled = [
         event.activity_task_scheduled_event_attributes
         for event in history.events
