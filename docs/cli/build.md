@@ -241,6 +241,12 @@ result and the provenance string is recorded in the verification store.
 `--provenance` is required and should say who and how —
 `operator:manual-2026-08-17`.
 
+The signal is read only by a node whose ladder is running out. When the node is
+past that, for example because its landing was killed, open the pull request
+yourself: the command also prints the title and the `Rescue:` trailer such a
+pull request needs for `ergane spec landed` to see it. `ergane build why` and
+`ergane build status` print the same lines under a landing that ended KILLED.
+
 ### `ergane build external-completion-count [--json]`
 
 The durable count of accepted external completions: the total and the per-spec

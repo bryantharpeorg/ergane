@@ -187,6 +187,12 @@ _NO_ANSWER_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 
+#: What `gh` prints when GitHub says that a thing is not there, and that a
+#: credential is no good. The status is read with its `HTTP`, because the digits
+#: alone also turn up in a port, a pull request's number and a commit's hash.
+_NOT_FOUND_RE = re.compile(r"\bHTTP 404\b|not found", re.IGNORECASE)
+_UNAUTHORIZED_RE = re.compile(r"\bHTTP 401\b", re.IGNORECASE)
+
 #: What `gh` prints when the refusal it reports is GitHub's own. Like the pattern
 #: above it decides one thing only, and text it does not recognise changes nothing.
 _FROM_GITHUB_RE = re.compile(r"\bHTTP \d{3}\b|\bGraphQL: ")
@@ -916,14 +922,15 @@ class GhClient:
         stderr = result.stderr or result.stdout or ""
         tail = _tail(stderr)
         lower = stderr.lower()
+        unanswered = _NO_ANSWER_RE.search(stderr) is not None
 
-        if "not authenticated" in lower or "auth" in lower and "401" in lower:
+        if "not authenticated" in lower or "auth" in lower and _UNAUTHORIZED_RE.search(stderr):
             raise GhError(GH_AUTH, f"gh {args}: not authenticated", tail)
-        if "404" in lower or "not found" in lower:
+        # A request that got no answer has not been told that anything is missing.
+        if not unanswered and _NOT_FOUND_RE.search(stderr):
             raise GhError(GH_NOT_FOUND, f"gh {args}: not found", tail)
         raise GhError(
-            GH_REFUSED, f"gh {args} refused: {tail}", tail,
-            unanswered=_NO_ANSWER_RE.search(stderr) is not None,
+            GH_REFUSED, f"gh {args} refused: {tail}", tail, unanswered=unanswered
         )
 
     def _subprocess_runner(self, argv: Sequence[str], cwd: str) -> _Completed:

@@ -497,6 +497,11 @@ def escalation_message(record: EscalationRecord) -> str:
     )
 
 
+#: How much of one failing line a page quotes. The evidence is the end of the body
+#: and the clip takes the front, so one endless line would push out the history.
+_FAILING_LINE_SHOWN = 400
+
+
 def _render_check_evidence(evidence: tuple[CheckFailure, ...]) -> str:
     """US2: one line per failing check, with URL and failing test line when known."""
     lines: list[str] = []
@@ -506,6 +511,8 @@ def _render_check_evidence(evidence: tuple[CheckFailure, ...]) -> str:
             # Quote the last line that names a failing test identifier, when present;
             # otherwise quote the last non-empty line of the tail.
             failing_line = _last_failing_test_line(check.log_tail)
+            if len(failing_line) > _FAILING_LINE_SHOWN:
+                failing_line = failing_line[:_FAILING_LINE_SHOWN] + " …"
             lines.append(f"  failing line: {failing_line}")
         if check.note:
             lines.append(f"  {check.note}")

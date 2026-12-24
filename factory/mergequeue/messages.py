@@ -44,7 +44,8 @@ def pr_title(*, epic_id: str, node_id: str, story_title: str) -> str:
 
     This is the render end of the landing-attribution contract; the parse end is
     `factory.workgraph.landed._LANDING_RE`. A change to either side must change
-    both (016-delta-derivation FR-001/FR-002, D-034).
+    both (016-delta-derivation FR-001/FR-002, D-034). That module also reads
+    titles people type (`_HAND_TYPED_LANDING_RE`), which this never renders.
     """
     return f"{epic_id}/{node_id}: {story_title}"
 

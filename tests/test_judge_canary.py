@@ -22,9 +22,13 @@ Suite output after implementation:
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
+import httpx
 import pytest
+
+from factory.cli import install as install_module
 
 from factory.controlplane.canary import probe as canary_probe
 from factory.controlplane.canary.diff import (
@@ -166,6 +170,9 @@ class _KeyDisciplineRecordingClient:
         self._chat_response_content = chat_response_content
 
     async def chat_completion(self, request: dict[str, Any]) -> dict[str, Any]:
+        # The real client refuses this too. Until it was asserted here, a wrapper
+        # that closed the client before the canary ran passed every test below.
+        assert not self.aclose_calls, "chat_completion called on a closed client"
         self.chat_completion_calls.append(request)
         if isinstance(self._chat_response_content, dict):
             return self._chat_response_content
@@ -320,3 +327,172 @@ async def test_judge_canary_does_not_reissue_keys_itself() -> None:
 
     assert len(client.calls) == 1
     assert client.calls[0].get("model") == "judge-alias"
+
+
+# ---------------------------------------------------------------------------
+# The real client, over a mock transport: what the fakes above cannot show
+# ---------------------------------------------------------------------------
+
+
+class _Gateway:
+    """Answers the endpoints the canary touches, and records the paths in order."""
+
+    def __init__(
+        self,
+        *,
+        completion: httpx.Response | None = None,
+        failing_path: str | None = None,
+    ) -> None:
+        self.paths: list[str] = []
+        self._failing_path = failing_path
+        verdict = json.dumps({"verdict": "FAIL", "reason": "beat() returns a boolean"})
+        self._completion = completion or httpx.Response(
+            200, json={"choices": [{"message": {"content": verdict}}]}
+        )
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        self.paths.append(path)
+        if path == self._failing_path:
+            return httpx.Response(500, json={"error": {"message": "no database"}})
+        if path == "/chat/completions":
+            return self._completion
+        return httpx.Response(
+            200,
+            json={
+                "/key/generate": {"key": "sk-canary-minted"},
+                "/key/info": {"info": {"models": ["judge-alias"]}},
+                "/spend/logs/v2": {"data": [], "total_pages": 1},
+                "/key/delete": {"deleted_keys": ["sk-canary-minted"]},
+            }[path],
+        )
+
+
+class _CountingClient(LiteLLMClient):
+    """The real client, counting how often it was closed."""
+
+    closed = 0
+
+    async def aclose(self) -> None:
+        self.closed += 1
+        await super().aclose()
+
+
+def _real_client(gateway: _Gateway) -> _CountingClient:
+    return _CountingClient(
+        base_url="http://gateway.test",
+        master_key="sk-master",
+        transport=httpx.MockTransport(gateway),
+    )
+
+
+async def _run_canary(gateway: _Gateway) -> tuple[CanaryResult, _CountingClient]:
+    client = _real_client(gateway)
+
+    async def _factory() -> LiteLLMClient:
+        return client
+
+    return await probe_judge_canary("judge-alias", client_factory=_factory), client
+
+
+def _connect_error_with_a_cause_only() -> httpx.ConnectError:
+    error = httpx.ConnectError("")
+    error.__cause__ = OSError("connection reset by peer")
+    return error
+
+
+@pytest.mark.asyncio
+async def test_canary_completes_on_the_real_client_before_it_is_closed() -> None:
+    gateway = _Gateway()
+
+    result, client = await _run_canary(gateway)
+
+    assert result.passed is True, result.detail
+    assert gateway.paths == [
+        "/key/generate", "/key/info", "/spend/logs/v2", "/chat/completions", "/key/delete",
+    ]
+    assert client.closed == 1
+
+
+@pytest.mark.asyncio
+async def test_a_completion_the_gateway_refuses_is_a_failed_canary_not_a_crash() -> None:
+    gateway = _Gateway(
+        completion=httpx.Response(500, json={"error": {"message": "upstream was killed"}})
+    )
+
+    result, client = await _run_canary(gateway)
+
+    assert result.passed is False
+    assert "500" in result.detail and "upstream was killed" in result.detail
+    assert gateway.paths[-1] == "/key/delete"
+    assert client.closed == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (httpx.ReadTimeout(""), "/chat/completions timed out after 7s"),
+        (_connect_error_with_a_cause_only(), "connection reset by peer"),
+    ],
+    ids=["timeout", "empty-with-a-cause"],
+)
+async def test_a_completion_that_fails_without_a_message_still_names_a_cause(
+    error: httpx.HTTPError, said: str
+) -> None:
+    """httpx leaves both of these empty, and the interview printed them as blanks."""
+    answer = _Gateway()
+
+    def _transport(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/chat/completions":
+            raise error
+        return answer(request)
+
+    async def _factory() -> LiteLLMClient:
+        return LiteLLMClient(
+            base_url="http://gateway.test",
+            master_key="sk-master",
+            transport=httpx.MockTransport(_transport),
+            timeout=7.0,
+        )
+
+    result = await probe_judge_canary("judge-alias", client_factory=_factory)
+
+    assert result.passed is False
+    assert said in result.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing_path", ["/key/generate", "/key/info", "/spend/logs/v2"])
+async def test_a_failed_key_check_asks_for_no_completion_and_cleans_up_once(
+    failing_path: str,
+) -> None:
+    gateway = _Gateway(failing_path=failing_path)
+
+    result, client = await _run_canary(gateway)
+
+    assert result.passed is False
+    assert "/chat/completions" not in gateway.paths
+    minted = failing_path != "/key/generate"
+    assert gateway.paths.count("/key/delete") == (1 if minted else 0)
+    assert client.closed == 1
+
+
+def test_the_install_interview_reaches_the_canary_verdict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interview's own seam, whose client factory was not awaitable."""
+    gateway = _Gateway()
+
+    def _build(**kwargs: Any) -> LiteLLMClient:
+        return LiteLLMClient(transport=httpx.MockTransport(gateway), **kwargs)
+
+    monkeypatch.setattr(install_module, "LiteLLMClient", _build)
+    monkeypatch.setenv("ERGANE_TEST_MASTER_KEY", "sk-master")
+
+    result = install_module._sync_probe_judge_canary(
+        "judge-alias", "http://gateway.test", "ERGANE_TEST_MASTER_KEY"
+    )
+
+    assert result.passed is True, result.detail
+    assert "/chat/completions" in gateway.paths

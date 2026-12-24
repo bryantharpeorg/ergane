@@ -40,7 +40,9 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from temporalio.testing import WorkflowEnvironment
+from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
 from factory.activities.notify_activities import SendEscalationInput, _pending_record
 from factory.mergequeue.models import LandingConfig
@@ -50,6 +52,7 @@ from factory.verify.models import (
     EscalationChoice,
     EscalationRecord,
 )
+from factory.workgraph import workflow as workflow_module
 from factory.workgraph.models import NodeState
 
 from tests.test_interpreter import (
@@ -62,6 +65,7 @@ from tests.test_interpreter import (
     one_node,
     passing,
     run_epic,
+    start_epic,
     states,
 )
 
@@ -211,6 +215,12 @@ async def test_a_landing_escalation_with_its_cycles_spent_names_max_recovery_cyc
 
     message = operator_message(escalation)
 
+    # The operator who decides to land the branch themselves is told, here and
+    # before they do it, what makes that landing visible to `spec landed`.
+    subject = f"{escalation.epic_id}/{NODE}: {NODE.upper()}"
+    assert f"title:   {subject}\n" in message
+    assert f"trailer: Rescue: {subject}\n" in message
+
     # The dial is named literally — `exhausted_bound` the function can only ever
     # name one of the four verification dials and answers `None` on this path,
     # so a sentence that survives this assertion was built for the landing dial.
@@ -237,6 +247,28 @@ async def test_a_landing_escalation_with_its_cycles_spent_names_max_recovery_cyc
         )
 
     report("US4-S1  recovery cycles spent — the bound is named", *message.splitlines())
+
+
+async def test_a_page_sent_before_the_recipe_existed_still_replays(
+    env: WorkflowEnvironment, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recipe is text inside the page's input: it adds and moves no command,
+    so an epic that paged on the older code carries on under this one."""
+    monkeypatch.setattr(workflow_module, "hand_landing_lines", lambda **_: ())
+    script = a_landing_rejected_twice_with_its_recovery_passing(
+        env.client, EscalationChoice.KILL.value, SPENT
+    )
+    async with start_epic(env, script, graph=one_node(), landing_config=SPENT) as handle:
+        await handle.result()
+        history = await handle.fetch_history()
+    [escalation] = script.escalation_requests
+    assert "trailer:" not in escalation.history_summary
+    monkeypatch.undo()
+
+    await Replayer(
+        workflows=[workflow_module.EpicWorkflow],
+        workflow_runner=UnsandboxedWorkflowRunner(),
+    ).replay_workflow(history)
 
 
 async def test_the_failed_recovery_exhaustion_names_the_bound_too(

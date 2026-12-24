@@ -109,6 +109,7 @@ from factory.workgraph.landed import (
     _resolve_default_head as _landing_head,
     LandedFact,
     fingerprint,
+    incomplete_history,
     landed_facts,
 )
 from factory.workgraph.workflow import _TERMINAL_STATES
@@ -454,12 +455,21 @@ def _readiness_basis(
         )
     try:
         head = _landing_head(repo, branch, fetch=False)
+        incomplete = incomplete_history(repo)
     except Exception as error:  # WorktreeError, or a repo with no commits yet
         return (
             ReadinessBasis(
                 observed=False,
                 detail=f"attestation only — cannot read branch {branch}: {error}",
             ),
+            None,
+            None,
+        )
+    if incomplete is not None:
+        # `landed_facts` would refuse this clone, and both resolvers read a
+        # refusal as "nothing landed" — so the header must not say it looked.
+        return (
+            ReadinessBasis(observed=False, detail=f"attestation only — {incomplete}"),
             None,
             None,
         )
