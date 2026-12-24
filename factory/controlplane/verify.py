@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
@@ -50,6 +51,9 @@ from factory.verify.toolchain import SystemTreeError, system_tree_argv
 #: and the operator has to see which of the two was tested. The Temporal finding
 #: reports the address alone.
 _DECLARED_SOURCE = "the control-plane config"
+
+#: How long the key the LLM probe mints would outlive a failed revocation.
+_VERIFY_KEY_TTL = "5m"
 
 
 class ServiceNotAnswering(Exception):
@@ -185,6 +189,7 @@ def _llm_client_factory(config: ControlPlaneConfig.LLM) -> LiteLLMClient:
     return LiteLLMClient(
         base_url=resolution.base_url,
         master_key=resolution.credential.read(),
+        completion_timeout=config.timeout_s,
     )
 
 
@@ -462,10 +467,9 @@ class LLMProbe:
         # the key-management calls and the completions.
         gateway = llm_gateway_for(config.llm.gateway, source=_DECLARED_SOURCE)
         where = f"{gateway.base_url} (from {gateway.base_url_source})"
-        timeout = config.llm.timeout_s
 
         try:
-            api_key = gateway.credential.read()
+            gateway.credential.read()
         except ControlPlaneResolutionError:
             return LLMSnapshot(
                 aliases=(),
@@ -501,133 +505,58 @@ class LLMProbe:
 
         # --- key-management capability probe (US1) ----------------------------
         # Before burning alias completions, prove the gateway can actually
-        # dispatch: mint a short-TTL key, assert it is model-constrained, check
-        # that spend logs are readable, and revoke it.  The classification
-        # vocabulary is the scanner's own so the two do not drift.  Revocation
-        # runs in a `finally` so a key is never leaked on the failure path
-        # (FR-002).
-        key_probe_detail: str | None = None
-        key_probe_passed = False
-        minted_key: str | None = None
+        # dispatch: mint a short-TTL key, assert it is model-constrained and
+        # check that spend logs are readable. One client serves the key checks
+        # and the completions, and the one `finally` covers every use of it, so
+        # a key is never leaked on a failure path (FR-002) and nothing is asked
+        # of a client that is already closed.
+        minted: list[str] = []
+        results: list[LLMAliasResult] = []
         client = _llm_client_factory(config.llm)
         try:
-            try:
-                minted_key = await client.issue_key(
-                    key_alias="ergane-install-verify-probe",
-                    models=list(alias_to_personas.keys()),
-                    ttl="5m",
-                )
-            except Exception as exc:
-                key_probe_detail = self._classify_key_failure(exc, where)
-            else:
-                try:
-                    info = await client.get_key_info(minted_key)
-                except Exception as exc:
-                    key_probe_detail = (
-                        f"gateway minted a key but /key/info could not confirm its "
-                        f"properties at {where}: {type(exc).__name__}: {exc}"
-                    )
-                else:
-                    constrained = self._key_is_model_constrained(
-                        info, set(alias_to_personas)
-                    )
-                    if not constrained:
-                        key_probe_detail = (
-                            f"gateway minted a key for the probe but it is not "
-                            f"model-constrained; the factory relies on per-attempt "
-                            f"model constraints to bind personas to models"
+            refusal = await self._key_management_refusal(
+                client, set(alias_to_personas), where, minted
+            )
+            if refusal is None:
+                for alias in sorted(alias_to_personas):
+                    results.append(
+                        await self._probe_one_alias(
+                            client,
+                            alias,
+                            alias_to_personas[alias],
+                            where=where,
+                            timeout=config.llm.timeout_s,
                         )
-                    else:
-                        # Spend-log reads are part of attribution; a gateway that
-                        # cannot report usage cannot support the factory's spend
-                        # tracking (constitution V).
-                        try:
-                            from datetime import datetime, timezone
-
-                            await client.fetch_spend_log_rows(
-                                minted_key,
-                                issued_at=datetime.now(timezone.utc).isoformat(),
-                            )
-                        except Exception as exc:
-                            key_probe_detail = (
-                                f"gateway minted a model-constrained key but "
-                                f"/spend/logs/v2 did not answer at {where}: "
-                                f"{type(exc).__name__}: {exc}"
-                            )
-                        else:
-                            key_probe_detail = (
-                                f"gateway {where} minted, constrained and "
-                                f"revoked a short-TTL verify key; spend logs answered"
-                            )
-                            key_probe_passed = True
+                    )
         finally:
-            if minted_key is not None:
+            revoked = True
+            for key in minted:
                 try:
-                    await client.revoke_key_by_tokens([minted_key])
+                    await client.revoke_key_by_tokens([key])
                 except Exception:
-                    pass
+                    revoked = False
             try:
                 await client.aclose()
             except Exception:
                 pass
 
-        if not key_probe_passed:
+        if refusal is not None:
             return LLMSnapshot(
                 aliases=tuple(sorted(alias_to_personas)),
                 persona_by_alias={a: tuple(sorted(p)) for a, p in alias_to_personas.items()},
                 results=(),
-                detail=key_probe_detail or f"LLM gateway key-management probe failed at {where}",
+                detail=refusal,
             )
 
-        # --- per-alias completion probe (054/US3) -----------------------------
-        async def _probe_one_alias(alias: str, persona_names: set[str]) -> LLMAliasResult:
-            """POST a 1-token completion for one alias and return the result."""
-            request = {
-                "model": alias,
-                "messages": [{"role": "user", "content": "ping"}],
-                "max_tokens": 1,
-            }
-            try:
-                if hasattr(client, "chat_completion"):
-                    response_data = await client.chat_completion(request)
-                    completed = bool(response_data.get("choices"))
-                else:
-                    async with httpx.AsyncClient(
-                        base_url=gateway.base_url.rstrip("/"),
-                        headers={"Authorization": f"Bearer {api_key}"},
-                        timeout=timeout,
-                    ) as http_client:
-                        response = await http_client.post("/chat/completions", json=request)
-                        response.raise_for_status()
-                        data = response.json()
-                        completed = bool(data.get("choices"))
-                detail = (
-                    f"completed a 1-token completion for alias `{alias}`"
-                    f" (personas: {', '.join(sorted(persona_names))})"
-                )
-            except httpx.TimeoutException:
-                completed = False
-                detail = (
-                    f"timed out after {timeout}s waiting for LLM completion "
-                    f"for alias `{alias}` at {where}"
-                )
-            except Exception as exc:
-                completed = False
-                detail = (
-                    f"LLM completion failed for alias `{alias}` at {where}: "
-                    f"{type(exc).__name__}: {exc}"
-                )
-            return LLMAliasResult(
-                alias=alias,
-                model=alias,
-                completed=completed,
-                persona_names=tuple(sorted(persona_names)),
-                detail=detail,
-            )
-
-        results: list[LLMAliasResult] = []
-        for alias in sorted(alias_to_personas):
-            results.append(await _probe_one_alias(alias, alias_to_personas[alias]))
+        # Written after the revocation it describes.
+        key_probe_detail = (
+            f"gateway {where} minted, constrained and revoked a short-TTL verify "
+            f"key; spend logs answered"
+            if revoked
+            else f"gateway {where} minted and constrained a short-TTL verify key but "
+            f"did not revoke it, so it lasts until its {_VERIFY_KEY_TTL} expiry; "
+            f"spend logs answered"
+        )
 
         passed_aliases = {r.alias for r in results if r.completed}
         failed_results = [r for r in results if not r.completed]
@@ -653,7 +582,106 @@ class LLMProbe:
             aliases=tuple(r.alias for r in results),
             persona_by_alias={r.alias: r.persona_names for r in results},
             results=tuple(results),
-            detail=f"{key_probe_detail}; {detail}" if key_probe_detail else detail,
+            detail=f"{key_probe_detail}; {detail}",
+        )
+
+    async def _key_management_refusal(
+        self,
+        client: LiteLLMClient,
+        aliases: set[str],
+        where: str,
+        minted: list[str],
+    ) -> str | None:
+        """Why the gateway cannot dispatch, or `None` when it can.
+
+        The key goes into `minted` the moment it exists, so the caller revokes it
+        whichever of the later checks refuses.
+        """
+        try:
+            key = await client.issue_key(
+                key_alias="ergane-install-verify-probe",
+                models=list(aliases),
+                ttl=_VERIFY_KEY_TTL,
+            )
+        except Exception as exc:
+            return self._classify_key_failure(exc, where)
+        minted.append(key)
+
+        try:
+            info = await client.get_key_info(key)
+        except Exception as exc:
+            return (
+                f"gateway minted a key but /key/info could not confirm its "
+                f"properties at {where}: {type(exc).__name__}: {exc}"
+            )
+        if not self._key_is_model_constrained(info, aliases):
+            return (
+                "gateway minted a key for the probe but it is not "
+                "model-constrained; the factory relies on per-attempt "
+                "model constraints to bind personas to models"
+            )
+
+        # Spend-log reads are part of attribution; a gateway that cannot report
+        # usage cannot support the factory's spend tracking (constitution V).
+        try:
+            await client.fetch_spend_log_rows(
+                key, issued_at=datetime.now(timezone.utc).isoformat()
+            )
+        except Exception as exc:
+            return (
+                f"gateway minted a model-constrained key but /spend/logs/v2 did "
+                f"not answer at {where}: {type(exc).__name__}: {exc}"
+            )
+        return None
+
+    @staticmethod
+    async def _probe_one_alias(
+        client: LiteLLMClient,
+        alias: str,
+        persona_names: set[str],
+        *,
+        where: str,
+        timeout: int,
+    ) -> LLMAliasResult:
+        """Complete one token on one alias and say how that went (054/US3)."""
+        completed = False
+        try:
+            response = await client.chat_completion(
+                {
+                    "model": alias,
+                    "messages": [{"role": "user", "content": "ping"}],
+                    "max_tokens": 1,
+                }
+            )
+            completed = bool(response.get("choices"))
+            detail = (
+                f"completed a 1-token completion for alias `{alias}`"
+                f" (personas: {', '.join(sorted(persona_names))})"
+                if completed
+                else f"alias `{alias}` answered at {where} but returned no choices"
+            )
+        except Exception as exc:
+            # The client raises `LiteLLMError` for every failure and keeps
+            # httpx's own exception behind it, so a timeout is recognised there.
+            # A refusal already carries the gateway's own message.
+            if isinstance(exc, httpx.TimeoutException) or isinstance(
+                exc.__cause__, httpx.TimeoutException
+            ):
+                detail = (
+                    f"timed out after {timeout}s waiting for LLM completion "
+                    f"for alias `{alias}` at {where}"
+                )
+            else:
+                detail = (
+                    f"LLM completion failed for alias `{alias}` at {where}: "
+                    f"{type(exc).__name__}: {exc}"
+                )
+        return LLMAliasResult(
+            alias=alias,
+            model=alias,
+            completed=completed,
+            persona_names=tuple(sorted(persona_names)),
+            detail=detail,
         )
 
     @staticmethod

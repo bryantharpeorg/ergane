@@ -114,9 +114,14 @@ import factory.controlplane.verify as verify_module
 from factory.cli.main import main as ergane_main
 from factory.config import Persona, WriteScope
 from factory.controlplane.config import ControlPlaneConfig as Cfg
-from factory.controlplane.config import KNOWN_ESC_ADAPTERS, load_controlplane_config
+from factory.controlplane.config import (
+    KNOWN_ESC_ADAPTERS,
+    load_controlplane_config,
+    parse_controlplane_config,
+)
 from factory.mergequeue.gh import FORGE_CAPABLE, ForgeCapability
 from factory.mergequeue.models import Finding
+from factory.usage.litellm_client import LiteLLMClient
 
 
 @pytest.fixture(autouse=True)
@@ -1177,10 +1182,8 @@ async def test_verify_llm_gather_against_live_double(
 ) -> None:
     """SC-006/T018: the LLM probe's real gather runs against a loopback HTTP double.
 
-    The probe first builds a LiteLLMClient from env, so we set the env variables
-    it expects to dummy values; the client has no chat_completion path, so the
-    gather falls back to httpx against the configured base_url — that is the code
-    path being exercised here.
+    Nothing is faked between the probe and the socket: the real `LiteLLMClient`
+    mints, completes and revokes against the double.
     """
     async with _loopback_llm_listener() as llm_endpoint:
         config_path = tmp_path / "config.toml"
@@ -1284,6 +1287,137 @@ async def test_llm_probe_uses_one_gateway_for_the_key_and_the_completion(
     assert (environment if override else declared) in finding.detail
     assert ("LITELLM_PROXY_URL" in finding.detail) is override
     assert "sk-" not in finding.detail
+
+
+async def _llm_finding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    responses: dict[str, tuple[int, bytes]],
+) -> Finding:
+    """The llm finding for a one-alias registry against a loopback gateway."""
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: _one_gateway_persona()
+    )
+    monkeypatch.delenv("LITELLM_PROXY_URL", raising=False)
+    monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-declared")
+    async with _loopback_llm_listener(
+        responses={"/key/info": _KEY_INFO_FOR_ONE_ALIAS, **responses}
+    ) as endpoint:
+        config_path = tmp_path / "config.toml"
+        config_path.write_text(_full_config_toml(llm_base_url=endpoint), encoding="utf-8")
+        probe = verify_module.LLMProbe()
+        return probe.evaluate(
+            await probe.gather(load_controlplane_config(str(config_path)))
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_failing_alias_reports_what_the_gateway_said(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The report carried the status line and dropped the body that named the cause."""
+    finding = await _llm_finding(
+        tmp_path,
+        monkeypatch,
+        {
+            "/chat/completions": (
+                500,
+                b'{"error":{"message":"llama-server process has terminated: signal: killed"}}',
+            )
+        },
+    )
+
+    assert finding.passed is False
+    assert "500" in finding.detail
+    assert "llama-server process has terminated: signal: killed" in finding.detail
+    assert "`gateway-alias`" in finding.detail and "implementer" in finding.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"error":{"message":"rejected the key sk-declared"}}',
+        b'{"detail":"rejected the key sk-declared"}',
+        b"<html>\n  <body>sk-declared</body>\n" + b"<p>filler</p>\n" * 5_000 + b"</html>",
+    ],
+    ids=["error-message", "detail", "large-html"],
+)
+async def test_a_gateway_error_body_is_scrubbed_and_bounded(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    body: bytes,
+) -> None:
+    finding = await _llm_finding(tmp_path, monkeypatch, {"/chat/completions": (502, body)})
+
+    assert finding.passed is False
+    assert "502" in finding.detail
+    assert "sk-declared" not in finding.detail
+    assert "\n" not in finding.detail
+    assert len(finding.detail) < 1_500
+
+
+@pytest.mark.asyncio
+async def test_a_completion_with_no_choices_is_not_reported_as_completed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    finding = await _llm_finding(
+        tmp_path, monkeypatch, {"/chat/completions": (200, b'{"choices":[]}')}
+    )
+
+    assert finding.passed is False
+    assert "returned no choices" in finding.detail
+    assert "completed a 1-token completion" not in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_a_completion_timeout_still_reads_as_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The client wraps httpx's timeout, so the probe has to look behind the wrapper."""
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: _one_gateway_persona()
+    )
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-declared")
+    paths: list[str] = []
+
+    def _answer(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/chat/completions":
+            raise httpx.ReadTimeout("")
+        return httpx.Response(
+            200,
+            json={
+                "key": "sk-loopback-verify",
+                "info": {"models": ["gateway-alias"]},
+                "data": [],
+                "total_pages": 1,
+            },
+        )
+
+    monkeypatch.setattr(
+        verify_module,
+        "_llm_client_factory",
+        lambda config: LiteLLMClient(
+            base_url="http://gateway.test",
+            master_key="sk-declared",
+            transport=httpx.MockTransport(_answer),
+        ),
+    )
+    config = parse_controlplane_config(
+        _full_config_toml(llm_base_url="http://gateway.test")
+    )
+
+    probe = verify_module.LLMProbe()
+    finding = probe.evaluate(await probe.gather(config))
+
+    assert finding.passed is False
+    assert f"timed out after {config.llm.timeout_s}s" in finding.detail
+    # The key is revoked after the completions, not before them.
+    assert paths.index("/chat/completions") < paths.index("/key/delete")
 
 
 @pytest.mark.asyncio

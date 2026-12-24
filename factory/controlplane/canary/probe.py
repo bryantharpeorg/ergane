@@ -6,7 +6,7 @@ schema-violating object, or the wrong verdict on a known-bad diff fails the
 canary with a distinct reason.
 
 The canary runs under the same minted-key discipline as the existing alias
-probes (`factory/controlplane/verify.py:420-460`).  It is deliberately not wired
+probes (`factory/controlplane/verify.py` — `LLMProbe`).  It is deliberately not wired
 into `LLMProbe.gather`; the install interview calls it for the operator's
 chosen judge alias and reuses `LLMProbe`'s client seam.
 """
@@ -139,18 +139,19 @@ async def probe_judge_canary(
 ) -> CanaryResult:
     """Run the judge canary under the same key discipline as ``LLMProbe``.
 
-    Mirrors the existing alias probe in ``factory/controlplane/verify.py:420-460``:
+    Mirrors the existing alias probe in ``factory/controlplane/verify.py``:
     mint a short-TTL key constrained to ``alias``, confirm the model constraint,
     check spend logs are readable, run ``judge_canary``, and revoke the key in a
     ``finally`` block.  The canary entry point is still ``judge_canary(alias,
-    client)``; this wrapper owns the key-management proof.
+    client)``; this wrapper owns the key-management proof, and the client: the
+    ``finally`` that closes it covers every use of it, the canary's included.
     """
     from datetime import datetime, timezone
 
     client: LiteLLMClient | None = None
     minted_key: str | None = None
     key_probe_detail: str | None = None
-    key_probe_passed = False
+    canary_result: CanaryResult | None = None
 
     if client_factory is None:
         client = LiteLLMClient.from_env()
@@ -194,10 +195,18 @@ async def probe_judge_canary(
                         )
                     else:
                         key_probe_detail = (
-                            f"gateway minted, constrained and revoked a "
-                            f"short-TTL canary key; spend logs answered"
+                            "gateway minted and constrained a short-TTL canary "
+                            "key; spend logs answered"
                         )
-                        key_probe_passed = True
+                        try:
+                            canary_result = await judge_canary(alias, client)
+                        except Exception as exc:
+                            # A gateway that would not answer is a failed probe,
+                            # not a crash in the middle of the interview.
+                            key_probe_detail = (
+                                f"judge canary completion failed: "
+                                f"{type(exc).__name__}: {exc}"
+                            )
     finally:
         if minted_key is not None:
             try:
@@ -209,15 +218,13 @@ async def probe_judge_canary(
         except Exception:
             pass
 
-    if not key_probe_passed:
+    if canary_result is None:
         return CanaryResult(
             alias=alias,
             passed=False,
             detail=key_probe_detail or "judge canary key-management probe failed",
             request=None,
         )
-
-    canary_result = await judge_canary(alias, client)
 
     if canary_result.passed:
         return CanaryResult(

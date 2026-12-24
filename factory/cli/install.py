@@ -317,14 +317,15 @@ async def _default_probe_judge_canary(
     alias: str, base_url: str, master_key_env: str
 ) -> Any:
     """Run the judge canary pointed at the confirmed gateway."""
-    return await probe_judge_canary(
-        alias,
-        client_factory=lambda: LiteLLMClient(
+
+    async def _client() -> LiteLLMClient:
+        return LiteLLMClient(
             base_url=base_url,
             master_key=os.environ.get(master_key_env, ""),
             timeout=30.0,
-        ),
-    )
+        )
+
+    return await probe_judge_canary(alias, client_factory=_client)
 
 
 def _sync_probe_judge_canary(alias: str, base_url: str, master_key_env: str) -> Any:

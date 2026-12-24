@@ -106,7 +106,7 @@ class LiteLLMError(Exception):
 
 
 class LiteLLMClient:
-    """Async admin client for the four endpoints this component touches.
+    """Async client for the proxy endpoints this component touches.
 
     Construct with an explicit `base_url`/`master_key` in tests, or with
     `from_env` in activities, where the credential must come from the worker
@@ -122,9 +122,14 @@ class LiteLLMClient:
         master_key: str,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        completion_timeout: float | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._master_key = master_key
+        #: How long `chat_completion` waits; `None` means `timeout`. Apart from
+        #: it because a local model can take minutes to load for its first
+        #: token, and an admin call that takes minutes is a dead gateway.
+        self._completion_timeout = completion_timeout
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {master_key}"},
@@ -404,6 +409,23 @@ class LiteLLMClient:
             page += 1
 
 
+    # --- readiness probes ---------------------------------------------------
+
+    async def chat_completion(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        """One `/chat/completions` call, answered with the proxy's raw body.
+
+        For the probes that prove an alias answers before anything is dispatched
+        on it; no attempt completes through this client. A refusal raises
+        `LiteLLMError` with the proxy's own message, like every call here, and a
+        timeout keeps httpx's exception as its `__cause__`.
+        """
+        return await self._call(
+            "POST",
+            "/chat/completions",
+            payload=request,
+            timeout=self._completion_timeout,
+        )
+
     # --- plumbing -----------------------------------------------------------
 
     async def _call(
@@ -413,10 +435,17 @@ class LiteLLMClient:
         *,
         params: Mapping[str, Any] | None = None,
         payload: Mapping[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> dict[str, Any]:
-        """One admin request. Any failure becomes a credential-free error."""
+        """One request. Any failure becomes a credential-free error."""
         try:
-            response = await self._client.request(method, path, params=params, json=payload)
+            response = await self._client.request(
+                method,
+                path,
+                params=params,
+                json=payload,
+                timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+            )
         except httpx.HTTPError as exc:
             raise LiteLLMError(
                 f"{method} {path} failed: {self._scrub(str(exc))}"
@@ -458,7 +487,9 @@ class LiteLLMClient:
         if detail is None:
             detail = response.text
 
-        return self._scrub(str(detail))[:500]
+        # One line: an HTML error page is mostly line breaks, and the reports
+        # this lands in are one line per finding.
+        return " ".join(self._scrub(str(detail)).split())[:500]
 
     def _scrub(self, text: str) -> str:
         """Remove the master key from text that is about to become an error.
