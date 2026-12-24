@@ -636,25 +636,34 @@ def test_a_failed_gate_is_the_builders_to_fix_even_when_it_passes_here() -> None
     assert prompt.index(ELSEWHERE) > prompt.index(ATTEMPT_ONE_TAIL)
     told = " ".join(prompt[prompt.index(ELSEWHERE) :].split())
     assert "`HOME` is empty" in told
-    assert "change the code or the test so that it passes in both" in told
-    assert "Do not decide by yourself to return the tree unchanged" in told
+    own = told[told.index("If this story added or changed the failing test") :]
+    assert "or changed anything that test runs" in own
+    assert "change the code or the test so that it passes in both" in own
+    assert "Do not return the tree unchanged" in own
     assert "`## OPERATOR QUESTION`" in told
     # 276: the factory runs the complete gates, so this asks for one test.
     assert "not the whole gate" in told
 
 
-def test_a_failure_that_may_come_and_go_elsewhere_is_the_operators_call() -> None:
-    """D-044: a person decides that a red check was a flake, not the builder.
+def test_a_test_the_story_has_nothing_to_do_with_is_left_to_the_next_gate_run() -> None:
+    """One flaky test elsewhere must cost neither an edit nor a question.
 
-    Without this a retry was told to change a test its story never touched.
+    A question stops every other story until it is answered or expires, and one
+    that expires brings the same prompt back, so a builder told to ask would ask
+    again for as long as nobody answers. Stopping is enough: the gates run again,
+    and the ladder escalates a test that keeps failing.
     """
     prompt = build(prior_attempts=[_attempt([make_gate()])])
     told = " ".join(prompt[prompt.index(ELSEWHERE) :].split())
 
-    outside = told.index("not part of this story")
-    assert "passes with the line above" in told[outside:]
-    assert "do not edit it" in told[outside:]
-    assert "`## OPERATOR QUESTION`" in told[outside:]
+    outside = told[told.index("If this story did neither") :]
+    assert "the test passes with the line above" in outside
+    assert "do not edit the test and do not ask about it" in outside
+    assert "OPERATOR QUESTION" not in outside
+    assert "name the test and what you ran in your final message, and stop" in outside
+    assert "The factory runs the gates again" in outside
+    # Not a way out for a failure the change did cause.
+    assert "more than one attempt above, first look again" in outside
 
 
 def test_the_line_shown_really_sets_what_the_gate_sets(tmp_path: Path) -> None:

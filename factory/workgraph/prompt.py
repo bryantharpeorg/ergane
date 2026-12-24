@@ -486,8 +486,11 @@ _NOTHING_FAILED_LOUDLY = (
 #: only the manifest knows its name. `tests/test_prompt.py` runs the line and
 #: compares it with the gate.
 #:
-#: A failure in a test the story does not own may be one that comes and goes, and
-#: D-044 leaves that call to a person, so there the text says to ask.
+#: A test the story has nothing to do with may be one that comes and goes. There the
+#: text says to leave it and stop, because the next gate run settles it, and a test
+#: that keeps failing reaches the operator when the ladder runs out
+#: (`ladder.next_action`). It says not to ask: a question stops the whole epic until
+#: it is answered or expires, and an expired one brings the same prompt back.
 #:
 #: Only for `FAIL`. After a gate that never started, a manifest that would not
 #: parse or a gate that wrote into the worktree, this would be the wrong advice.
@@ -508,15 +511,20 @@ env -i PATH="$PATH" ${LANG:+LANG="$LANG"} ${UV_CACHE_DIR:+UV_CACHE_DIR="$UV_CACH
 The gate also sets each variable the manifest already names under `caches:`. If
 there is one, add it to the line as `NAME="$NAME"`.
 
-If a test passes here and failed there, look for what differs between the two.
-That is this node's to fix, not a fault of the host to set aside: change the code
-or the test so that it passes in both. Do not decide by yourself to return the
-tree unchanged: the same gate runs on the same code again, and that spends this
-attempt. If it cannot be made to pass in both, ask under `## OPERATOR QUESTION`.
+If this story added or changed the failing test, or changed anything that test
+runs, a failure that does not happen here is still this node's to fix, not a fault
+of the host to set aside. Look for what differs between the two, and change the
+code or the test so that it passes in both. Do not return the tree unchanged: the
+same gate runs on the same code again, and that spends this attempt. If it cannot
+be made to pass in both, ask under `## OPERATOR QUESTION`.
 
-If the failing test is not part of this story and passes with the line above, do
-not edit it. It may fail only some of the time, and that is the operator's call:
-ask under `## OPERATOR QUESTION`."""
+If this story did neither, and the test passes with the line above, it may be a
+test that fails only some of the time. When it failed in more than one attempt
+above, first look again for a way your change could cause it. If there is none, do
+not edit the test and do not ask about it. Finish what is left of the story, name
+the test and what you ran in your final message, and stop. The factory runs the
+gates again, and a test that keeps failing reaches the operator without your
+asking."""
 
 #: 045-US3: why an output-check failure comes with neither a failing gate nor
 #: judge feedback beside it. `judge_required` skips the judge the moment this

@@ -49,9 +49,11 @@ already in workflow state.
    last. When a gate of the latest verified attempt ran and failed, a closing block
    says what the gate's environment sets, gives a line that runs one test in the
    same environment, and says a failure that does not happen in the builder's
-   sandbox is still the node's to fix. A test outside the story that passes with
-   that line is a question for the operator (D-044). An attempt whose agent never
-   launched does not count as the latest: nobody has answered the failure yet.
+   sandbox is still the node's to fix. A test the story neither changed nor affects,
+   and that passes with that line, is left alone and named in the final message, not
+   asked about: the gates run again, and the ladder takes a test that keeps failing
+   to the operator. An attempt whose agent never launched does not count as the
+   latest: nobody has answered the failure yet.
 
 ## Rules
 
