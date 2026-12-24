@@ -1,9 +1,8 @@
 # LEGACY MANIFEST. `ergane.yaml` is the active one, and it wins wherever both exist.
 # To change this repository's gates, edit `ergane.yaml`, not this file.
 #
-# This file stays because `scripts/gate-commit` reads its gate command from here,
-# and tests use it as a real example of the retired name, which Ergane still
-# accepts in a target repository. Everything below is as it was written.
+# This file stays because tests use it as a real example of the retired name, which
+# Ergane still accepts in a target repository. Everything below is as it was written.
 #
 # What "green" means for Ergane itself.
 #
