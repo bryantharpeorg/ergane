@@ -145,6 +145,10 @@ async def test_derivation_answers_from_either_shape(
 ) -> None:
     text = _spec(stories=["US1", "US2"], changed_us2=True)
     (landed_spec / "specs" / EPIC_ID / "spec.md").write_text(text, encoding="utf-8")
+    # On the branch as well: an amendment nobody landed is refused, not derived from.
+    git_env = _git_env(Path(os.environ.get("HOME", "/nonexistent")))
+    _git(landed_spec, "add", "-A", env=git_env)
+    _commit(landed_spec, "amend the second story", env=git_env)
 
     graph = await ra.derive_spec(
         ra.DeriveInput(

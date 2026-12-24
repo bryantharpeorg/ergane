@@ -303,13 +303,17 @@ def test_an_unpushed_edit_to_an_unlanded_story_is_not_refused(
     assert artifact.exists()
 
 
+@pytest.mark.parametrize("carried", [EDIT_US1, ""], ids=["sent", "read-from-disk"])
 async def test_the_roadmap_parks_an_unpushed_edit_to_a_landed_story(
-    repos: Repositories, waits: list[float]
+    repos: Repositories, waits: list[float], carried: str
 ) -> None:
+    """The roadmap names the spec; a run started before that still sends its text."""
     landing = _us1_has_landed(repos)
+    if not carried:
+        repos.write(repos.clone, EDIT_US1)
 
     with pytest.raises(ApplicationError) as refused:
-        await derive_spec(repos.request(EDIT_US1))
+        await derive_spec(repos.request(carried))
 
     assert f"US1 (landed at {landing[:12]})" in refused.value.message
     assert BRANCH in refused.value.message
