@@ -285,7 +285,7 @@ command too, because the tool re-reads the variable on every invocation:
 echo '/.cache/' >> .gitignore
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" npx playwright install chromium
 
-# 2. the same variable in front of the gate command, in ergane.yaml:
+# 2. the same variable in front of the gate command, in factory.yaml:
 #    smoke: "PLAYWRIGHT_BROWSERS_PATH=$PWD/.cache/ms-playwright npx playwright test"
 ```
 
