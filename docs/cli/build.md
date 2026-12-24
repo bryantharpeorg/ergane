@@ -128,7 +128,8 @@ and the terminal reason. Without a node id it answers for every node of the epic
 
 It does not wait for the node to end. A node on its second attempt prints
 `now: RUNNING attempt 2` and then what failed the first. Attempt numbers restart
-with each dispatch, so rows an earlier one left are headed `earlier dispatch`.
+with each dispatch, so rows an earlier one left are headed `earlier dispatch`:
+the stored attempts are compared with the run the epic is on now.
 `no failure to explain` means the node passed or merged, or is still going with
 no failed attempt behind it.
 

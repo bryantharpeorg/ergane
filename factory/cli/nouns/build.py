@@ -1980,9 +1980,10 @@ def why_command(args: argparse.Namespace) -> int:
         conn.close()
 
     document: Mapping[str, Any] | None = None
+    run_id: str | None = None
     ending_note: str | None = None
     try:
-        document = _query_why_document(args.epic_id)
+        document, run_id = _query_why_document(args.epic_id)
     except _ExecutionAgedOut:
         # NOT_FOUND on the query — the same status a never-started epic
         # produces, so the store rows read above are the only fact that
@@ -2010,14 +2011,15 @@ def why_command(args: argparse.Namespace) -> int:
             history,
             document,
             path,
+            run_id=run_id,
             ending_note=ending_note,
         )
     )
     return EXIT_OK
 
 
-def _query_why_document(epic_id: str) -> Mapping[str, Any] | None:
-    """The `epic_status` answer, or None when the query is refused.
+def _query_why_document(epic_id: str) -> tuple[Mapping[str, Any] | None, str]:
+    """The `epic_status` answer, or None when the query is refused, and the run asked.
 
     A query the workflow will not answer is a degraded reading, not a failed
     command: the store half of the chain is still real, and the ending is
@@ -2042,16 +2044,22 @@ class _ExecutionAgedOut(Exception):
     """
 
 
-async def _query_why(epic_id: str) -> Mapping[str, Any] | None:
-    """The async half of `why_command`'s query read."""
+async def _query_why(epic_id: str) -> tuple[Mapping[str, Any] | None, str]:
+    """The async half of `why_command`'s query read.
+
+    The run id comes along because the store stamps it on every row as its
+    `dispatch`: it is what tells this dispatch's attempts from an earlier one's.
+    """
     client = await _connect()
     handle = client.get_workflow_handle(workflow_id(epic_id))
     try:
-        return await handle.query("epic_status")
-    except QUERY_REFUSED:
-        # The epic exists but will not describe itself. The store half of the
-        # chain is still real; the ending is what is unavailable.
-        return None
+        try:
+            document = await handle.query("epic_status")
+        except QUERY_REFUSED:
+            # The epic exists but will not describe itself. The store half of
+            # the chain is still real; the ending is what is unavailable.
+            document = None
+        return document, (await handle.describe()).run_id
     except TRANSPORT_FAILED as error:
         if error.status is RPCStatusCode.NOT_FOUND:
             raise _ExecutionAgedOut from error
@@ -2145,6 +2153,7 @@ def render_why(
     document: Mapping[str, Any] | None,
     store_path: Path,
     *,
+    run_id: str | None = None,
     ending_note: str | None = None,
 ) -> str:
     """The human view of the chain: per node, latest attempt first.
@@ -2162,6 +2171,10 @@ def render_why(
     be told it has no failure to explain rather than be shown an empty chain. A
     node the query knows nothing about (no rows yet, a store half only) falls
     back to its verification record alone.
+
+    `run_id` is the dispatch the epic is on now, or `None` once the execution is
+    gone. Rows of any other dispatch are headed as an earlier one's, and with no
+    run to compare against that is every group but the newest.
     """
     factory_root = resolve_env_path(
         ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, DEFAULT_FACTORY_ROOT_PATH
@@ -2210,12 +2223,11 @@ def render_why(
             lines.append(
                 f"  now: {node_status.get('state')} attempt {node_status.get('attempt')}"
             )
-        groups = dispatch_groups(results)
-        # Attempt numbers restart with each dispatch. A node with an empty
-        # history has recorded nothing in this one, so every row is older.
-        recorded_here = node_status is None or node_status.get("history") != []
-        for number, group in enumerate(reversed(groups)):
-            if number > 0 or not recorded_here:
+        # Attempt numbers restart with each dispatch, and the newest rows need not
+        # be this one's: an attempt that ended on a question records none.
+        for number, group in enumerate(reversed(dispatch_groups(results))):
+            earlier = number > 0 if run_id is None else group.dispatch != run_id
+            if earlier:
                 lines.append(f"  earlier dispatch {group.dispatch}")
             for result in reversed(group.results):
                 lines += _why_attempt_lines(result)

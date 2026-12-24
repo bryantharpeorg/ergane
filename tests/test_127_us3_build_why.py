@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 import pytest
+from temporalio.client import WorkflowQueryFailedError
 from temporalio.service import RPCError, RPCStatusCode
 
 import factory.cli.nouns as nouns
@@ -46,6 +47,7 @@ from factory.env import (
 )
 from factory.notify.messages import EVIDENCE_TAIL_LINES
 from factory.verify.models import (
+    UNCHARGED_ANSWERED_QUESTION,
     GateResult,
     GateStatus,
     JudgeOutcome,
@@ -105,6 +107,7 @@ class _FakeWorkflowHandle:
             raise RPCError("workflow not found", RPCStatusCode.NOT_FOUND, b"")
         return SimpleNamespace(
             id=self.id,
+            run_id=self._client.run_id,
             status=SimpleNamespace(name="RUNNING"),
             raw_description=SimpleNamespace(pending_activities=[]),
         )
@@ -120,8 +123,13 @@ class _FakeWorkflowHandle:
 
 
 class _FakeWhyClient:
-    def __init__(self, *, workflows: dict[str, Any] | None = None) -> None:
+    """`run_id` is the dispatch the epic is on: `store_result`'s own by default."""
+
+    def __init__(
+        self, *, workflows: dict[str, Any] | None = None, run_id: str = "run-abc"
+    ) -> None:
         self.workflows = dict(workflows or {})
+        self.run_id = run_id
 
     def get_workflow_handle(self, workflow_id: str, **kwargs: Any) -> Any:
         return _FakeWorkflowHandle(self, workflow_id)
@@ -642,8 +650,6 @@ def test_a_refused_query_degrades_to_the_store_half(
     """A query the workflow will not answer is a degraded reading, not a
     failed command: the store half of the chain is still real, and the ending
     is said to be unavailable rather than silently missing."""
-    from temporalio.client import WorkflowQueryFailedError
-
     patch_client(
         monkeypatch,
         _FakeWhyClient(
@@ -690,9 +696,10 @@ def why_live(
     seeded_store: Path,
     monkeypatch: pytest.MonkeyPatch,
     *rows: Any,
+    run_id: str = "run-abc",
     **node: Any,
 ) -> list[str]:
-    """`build why` on one node that `epic_status` reports as `node` does."""
+    """`build why` on one node that `epic_status` reports as `node` does, in `run_id`."""
     conn = sqlite3.connect(seeded_store)
     for row in rows:
         upsert_result(conn, row)
@@ -701,7 +708,10 @@ def why_live(
         terminal_reason=None,
         nodes={DEAD_NODE: {"landing_state": None, "landing_history": [], **node}},
     )
-    patch_client(monkeypatch, _FakeWhyClient(workflows={f"epic-{EPIC_ID}": document}))
+    patch_client(
+        monkeypatch,
+        _FakeWhyClient(workflows={f"epic-{EPIC_ID}": document}, run_id=run_id),
+    )
     run = invoke("build", "why", EPIC_ID, DEAD_NODE)
     assert run.code == 0, run.stderr
     return run.stdout.splitlines()
@@ -773,6 +783,7 @@ def test_an_earlier_dispatchs_failures_are_not_the_running_ones(
         monkeypatch,
         replace(judged_failure(), finished_at="2026-09-01T10:03:00Z"),
         replace(current, finished_at="2026-09-09T10:03:00Z"),
+        run_id="run-new",
         state="RUNNING",
         attempt=2,
     )
@@ -783,17 +794,53 @@ def test_an_earlier_dispatchs_failures_are_not_the_running_ones(
     assert next(n for n, line in enumerate(lines) if FEEDBACK in line) > earlier
 
 
-def test_a_first_attempt_is_not_shown_the_last_dispatchs_failure_as_its_own(
-    seeded_store: Path, factory_root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """This execution has recorded nothing yet, so every row is another one's.
+#: What `epic_status` records for an attempt that ended on a question and never
+#: reached a gate: answered, and expired. The second reads exactly as a failed
+#: verification does, so the record cannot say which dispatch the rows are from.
+ANSWERED_QUESTION = {
+    "attempt": 1, "verdict": "FAIL", "uncharged_reason": UNCHARGED_ANSWERED_QUESTION
+}
+EXPIRED_QUESTION = {"attempt": 1, "verdict": "FAIL", "uncharged_reason": None}
 
-    The node's own `history` is what says so: the rows alone are one dispatch,
-    and "now: RUNNING attempt 1" above "attempt 1: FAIL" would read as one build.
-    """
+
+@pytest.mark.parametrize(
+    ("attempt", "history"),
+    [(1, []), (2, [ANSWERED_QUESTION]), (2, [EXPIRED_QUESTION])],
+    ids=["first-attempt", "after-an-answer", "after-an-expiry"],
+)
+def test_a_dispatch_with_no_rows_yet_is_not_shown_the_last_ones_failure_as_its_own(
+    attempt: int,
+    history: list[dict[str, Any]],
+    seeded_store: Path,
+    factory_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rows alone are one dispatch, and "now: RUNNING attempt 2" above
+    "attempt 1: FAIL" would read as one build whose first attempt the judge failed."""
     lines = why_live(
-        seeded_store, monkeypatch, judged_failure(), state="RUNNING", attempt=1, history=[]
+        seeded_store,
+        monkeypatch,
+        judged_failure(),
+        run_id="run-new",
+        state="RUNNING",
+        attempt=attempt,
+        history=history,
     )
 
-    assert lines[2:4] == ["  now: RUNNING attempt 1", "  earlier dispatch run-abc"]
+    assert lines[2:4] == [
+        f"  now: RUNNING attempt {attempt}",
+        "  earlier dispatch run-abc",
+    ]
     assert any(FEEDBACK in line for line in lines)
+
+
+def test_an_epic_that_refuses_the_query_still_says_which_dispatch_failed(
+    seeded_store: Path, factory_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refused = {f"epic-{EPIC_ID}": WorkflowQueryFailedError("refused")}
+    patch_client(monkeypatch, _FakeWhyClient(workflows=refused, run_id="run-new"))
+
+    run = invoke("build", "why", EPIC_ID, DEAD_NODE)
+
+    assert run.code == 0, run.stderr
+    assert "  earlier dispatch run-abc" in run.stdout.splitlines()
