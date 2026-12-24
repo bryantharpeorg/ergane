@@ -135,6 +135,25 @@ def _check_frontmatter(spec_dir: Path, epic_id: str, findings: list[_ValidateFin
     except OSError as error:
         findings.append(_ValidateFinding("frontmatter", f"cannot read specs root {specs_root}: {error}"))
 
+    # The roadmap reads an unclosed fence as no frontmatter at all, on purpose
+    # (FR-002): `draft` is the safe answer for a dispatcher. It is not an answer
+    # an author can see, and a `state: ready` nobody reads never dispatches.
+    try:
+        spec_text = (spec_dir / SPEC_NAME).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return
+    first_line = spec_text.partition("\n")[0].strip()
+    if first_line == "---" and _split_frontmatter(spec_text)[0] is None:
+        findings.append(
+            _ValidateFinding(
+                "frontmatter",
+                f"{SPEC_NAME}:1 opens a frontmatter fence that never closes, so the "
+                "roadmap reads this spec as `draft` and ignores every key in it, "
+                "`state`, `depends_on_landed` and `fixes` among them; add the "
+                "closing `---`",
+            )
+        )
+
 
 def _check_fixes(
     spec_dir: Path,
