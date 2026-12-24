@@ -154,9 +154,26 @@ def resolve_llm_gateway(
         consult_config,
         needed=(PROXY_URL_ENV, MASTER_KEY_ENV),
     )
+    return llm_gateway_for(declared, source=label, environ=env)
 
-    endpoint = _resolve_endpoint(env, declared, label)
-    credential = _resolve_credential(env, declared, label)
+
+def llm_gateway_for(
+    declared: ControlPlaneConfig.LLMGateway | None,
+    *,
+    source: str,
+    environ: Mapping[str, str] | None = None,
+) -> GatewayResolution:
+    """Apply the precedence to a declaration the caller already parsed.
+
+    The gateway's `temporal_target_for`, for the same caller:
+    `factory/controlplane/verify.py` was handed one parsed file, and a resolver
+    that re-read `resolve_config_path()` would verify a different one.
+    `resolve_llm_gateway` is written in terms of this, so the gateway the probe
+    tests and the gateway an attempt uses are decided by one function.
+    """
+    env = os.environ if environ is None else environ
+    endpoint = _resolve_endpoint(env, declared, source)
+    credential = _resolve_credential(env, declared, source)
     return GatewayResolution(
         base_url=endpoint.url,
         base_url_source=endpoint.source,

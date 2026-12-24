@@ -112,6 +112,7 @@ from temporalio.testing import WorkflowEnvironment
 
 import factory.controlplane.verify as verify_module
 from factory.cli.main import main as ergane_main
+from factory.config import Persona, WriteScope
 from factory.controlplane.config import ControlPlaneConfig as Cfg
 from factory.controlplane.config import KNOWN_ESC_ADAPTERS, load_controlplane_config
 from factory.mergequeue.gh import FORGE_CAPABLE, ForgeCapability
@@ -316,13 +317,26 @@ async def _loopback_memory_listener() -> AsyncIterator[str]:
             await server.wait_closed()
 
 
+@dataclass(frozen=True)
+class _SeenRequest:
+    """One request a loopback double received, and the credential it carried."""
+
+    path: str
+    authorization: str | None
+
+
 @asynccontextmanager
-async def _loopback_llm_listener() -> AsyncIterator[str]:
+async def _loopback_llm_listener(
+    *,
+    seen: list[_SeenRequest] | None = None,
+    responses: dict[str, tuple[int, bytes]] | None = None,
+) -> AsyncIterator[str]:
     """A tiny HTTP server that answers the LLM probe's chat and admin endpoints.
 
     US1 extended the probe to mint a key, assert its model constraint, and
     revoke it, so the double now answers /key/generate, /key/info,
-    /spend/logs/v2 and /key/delete as well as /chat/completions.
+    /spend/logs/v2 and /key/delete as well as /chat/completions. `seen` records
+    what arrived; `responses` replaces the answer for a path, by status and body.
     """
     server: asyncio.Server | None = None
 
@@ -352,7 +366,14 @@ async def _loopback_llm_listener() -> AsyncIterator[str]:
                         content_length = int(h.split(b":", 1)[1].strip())
                 if content_length:
                     await reader.readexactly(content_length)
+                if seen is not None:
+                    authorization = None
+                    for h in headers.split(b"\r\n"):
+                        if h.lower().startswith(b"authorization:"):
+                            authorization = h.split(b":", 1)[1].strip().decode("latin-1")
+                    seen.append(_SeenRequest(path=path, authorization=authorization))
 
+                override = (responses or {}).get(path)
                 if path == "/chat/completions":
                     body = b'{"choices":[{"message":{"content":"pong"}}]}'
                 elif path == "/key/generate":
@@ -392,6 +413,9 @@ async def _loopback_llm_listener() -> AsyncIterator[str]:
                     "/spend/logs/v2",
                     "/key/delete",
                 ) else b"404 Not Found"
+                if override is not None:
+                    status = f"{override[0]} Double".encode()
+                    body = override[1]
                 writer.write(
                     b"HTTP/1.1 " + status + b"\r\nContent-Type: application/json\r\nContent-Length: "
                     + str(len(body)).encode()
@@ -1184,6 +1208,113 @@ async def test_verify_llm_gather_against_live_double(
     assert finding.passed is True
     assert "1-token" in finding.detail
     assert "distinct alias" in finding.detail
+
+
+def _one_gateway_persona(model: str = "gateway-alias") -> dict[str, Persona]:
+    """A registry that needs exactly one gateway alias, so a double can serve it."""
+    return {
+        "implementer": Persona(
+            name="implementer",
+            agent="claude-code",
+            model=model,
+            fallback=None,
+            skills=(),
+            write_scope=WriteScope.WORKTREE,
+            needs_worktree=True,
+        )
+    }
+
+
+#: `/key/info` for a key constrained to the one alias `_one_gateway_persona` needs.
+_KEY_INFO_FOR_ONE_ALIAS = (
+    200,
+    b'{"key":"sk-loopback-verify","info":{"models":["gateway-alias"]}}',
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("override", [True, False], ids=["environment-wins", "declared"])
+async def test_llm_probe_uses_one_gateway_for_the_key_and_the_completion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    override: bool,
+) -> None:
+    """The probe minted against `LITELLM_PROXY_URL` and completed against the
+    config's `base_url`, so where they differed the verdict on key management
+    described a gateway the report never named.
+    """
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: _one_gateway_persona()
+    )
+    seen_declared: list[_SeenRequest] = []
+    seen_environment: list[_SeenRequest] = []
+    answers = {"/key/info": _KEY_INFO_FOR_ONE_ALIAS}
+    async with (
+        _loopback_llm_listener(seen=seen_declared, responses=answers) as declared,
+        _loopback_llm_listener(seen=seen_environment, responses=answers) as environment,
+    ):
+        config_path = tmp_path / "config.toml"
+        config_path.write_text(_full_config_toml(llm_base_url=declared), encoding="utf-8")
+        monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-declared")
+        # The default config path names a file that does not exist: the probe was
+        # handed one parsed config and may not go and read another.
+        monkeypatch.setenv("ERGANE_CONFIG_PATH", str(tmp_path / "elsewhere.toml"))
+        if override:
+            monkeypatch.setenv("LITELLM_PROXY_URL", environment)
+            monkeypatch.setenv("LITELLM_MASTER_KEY", "sk-environment")
+        else:
+            monkeypatch.delenv("LITELLM_PROXY_URL", raising=False)
+            monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+
+        probe = verify_module.LLMProbe()
+        finding = probe.evaluate(
+            await probe.gather(load_controlplane_config(str(config_path)))
+        )
+
+    used, unused = (
+        (seen_environment, seen_declared) if override else (seen_declared, seen_environment)
+    )
+    assert finding.passed is True, finding.detail
+    assert {"/key/generate", "/key/delete", "/chat/completions"} <= {r.path for r in used}
+    assert unused == []
+    assert {r.authorization for r in used} == {
+        "Bearer sk-environment" if override else "Bearer sk-declared"
+    }
+    # The report names the gateway that answered, and who chose it.
+    assert (environment if override else declared) in finding.detail
+    assert ("LITELLM_PROXY_URL" in finding.detail) is override
+    assert "sk-" not in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_llm_probe_names_the_credential_variable_that_applies(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The environment's key satisfies the probe without the declared variable,
+    and with neither set the finding names the variable the config declares."""
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: _one_gateway_persona()
+    )
+    monkeypatch.delenv("ERGANE_LLM_MASTER_KEY", raising=False)
+    monkeypatch.delenv("LITELLM_PROXY_URL", raising=False)
+    async with _loopback_llm_listener(
+        responses={"/key/info": _KEY_INFO_FOR_ONE_ALIAS}
+    ) as endpoint:
+        config_path = tmp_path / "config.toml"
+        config_path.write_text(_full_config_toml(llm_base_url=endpoint), encoding="utf-8")
+        config = load_controlplane_config(str(config_path))
+        probe = verify_module.LLMProbe()
+
+        monkeypatch.delenv("LITELLM_MASTER_KEY", raising=False)
+        absent = probe.evaluate(await probe.gather(config))
+
+        monkeypatch.setenv("LITELLM_MASTER_KEY", "sk-environment")
+        present = probe.evaluate(await probe.gather(config))
+
+    assert absent.passed is False
+    assert absent.detail.startswith("ERGANE_LLM_MASTER_KEY is not set")
+    assert present.passed is True, present.detail
 
 
 @pytest.mark.asyncio

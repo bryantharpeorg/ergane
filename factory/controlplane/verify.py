@@ -29,7 +29,11 @@ from typing import Any, Callable, Protocol
 import httpx
 from factory.config import EXAMPLE_ALIAS_PREFIXES, is_example_alias
 from factory.controlplane.config import ControlPlaneConfig
-from factory.controlplane.resolve import temporal_target_for
+from factory.controlplane.resolve import (
+    ControlPlaneResolutionError,
+    llm_gateway_for,
+    temporal_target_for,
+)
 from factory.discovery.llm_scanner import EndpointClassification
 from factory.mergequeue.gh import (
     FORGE_CAPABLE,
@@ -41,8 +45,10 @@ from factory.usage.litellm_client import LiteLLMClient
 from factory.verify.sandbox_remedy import sandbox_remedy
 from factory.verify.toolchain import SystemTreeError, system_tree_argv
 
-#: What a Temporal value's source is called here. Nothing renders it: findings
-#: report the address, never where it came from.
+#: What a declared value's source is called here. The LLM finding renders it
+#: beside the gateway's address, because an exported variable outranks the file
+#: and the operator has to see which of the two was tested. The Temporal finding
+#: reports the address alone.
 _DECLARED_SOURCE = "the control-plane config"
 
 
@@ -166,13 +172,20 @@ def _resolve_registry_path_for_probe() -> Path:
 
 
 def _llm_client_factory(config: ControlPlaneConfig.LLM) -> LiteLLMClient:
-    """Build the real LiteLLM admin client from the environment.
+    """Build the real LiteLLM admin client, under the one precedence (D-047).
+
+    From the block the probe was handed, not `LiteLLMClient.from_env`: that
+    resolves the environment and then the *default* config path, so a probe
+    pointed at another file minted against a gateway that file never named.
 
     Only `gateway` mode reaches here: `LLMProbe.gather` answers `direct`, which
     has no gateway to administer, before it asks for a client.
     """
-    assert config.gateway is not None
-    return LiteLLMClient.from_env()
+    resolution = llm_gateway_for(config.gateway, source=_DECLARED_SOURCE)
+    return LiteLLMClient(
+        base_url=resolution.base_url,
+        master_key=resolution.credential.read(),
+    )
 
 
 async def _temporal_client_factory(config: ControlPlaneConfig.Temporal) -> Any:
@@ -444,19 +457,24 @@ class LLMProbe:
                 ),
             )
 
-        gateway = config.llm.gateway
-        assert gateway is not None
-        base_url = gateway.base_url
-        api_key_env = gateway.master_key_env
-        api_key = os.environ.get(api_key_env)
+        # Resolved once, and the same resolution `_llm_client_factory` builds
+        # from, so the gateway this finding names is the one that answered both
+        # the key-management calls and the completions.
+        gateway = llm_gateway_for(config.llm.gateway, source=_DECLARED_SOURCE)
+        where = f"{gateway.base_url} (from {gateway.base_url_source})"
         timeout = config.llm.timeout_s
 
-        if not api_key:
+        try:
+            api_key = gateway.credential.read()
+        except ControlPlaneResolutionError:
             return LLMSnapshot(
                 aliases=(),
                 persona_by_alias={},
                 results=(),
-                detail=f"{api_key_env} is not set; no credential to complete a round trip",
+                detail=(
+                    f"{gateway.master_key_env} is not set; "
+                    f"no credential to complete a round trip"
+                ),
             )
 
         alias_to_personas = gather_gateway_aliases(_load_personas_for_probe())
@@ -500,14 +518,14 @@ class LLMProbe:
                     ttl="5m",
                 )
             except Exception as exc:
-                key_probe_detail = self._classify_key_failure(exc, base_url)
+                key_probe_detail = self._classify_key_failure(exc, where)
             else:
                 try:
                     info = await client.get_key_info(minted_key)
                 except Exception as exc:
                     key_probe_detail = (
                         f"gateway minted a key but /key/info could not confirm its "
-                        f"properties at {base_url}: {type(exc).__name__}: {exc}"
+                        f"properties at {where}: {type(exc).__name__}: {exc}"
                     )
                 else:
                     constrained = self._key_is_model_constrained(
@@ -533,13 +551,13 @@ class LLMProbe:
                         except Exception as exc:
                             key_probe_detail = (
                                 f"gateway minted a model-constrained key but "
-                                f"/spend/logs/v2 did not answer at {base_url}: "
+                                f"/spend/logs/v2 did not answer at {where}: "
                                 f"{type(exc).__name__}: {exc}"
                             )
                         else:
                             key_probe_detail = (
-                                f"gateway minted, constrained and revoked a "
-                                f"short-TTL verify key; spend logs answered"
+                                f"gateway {where} minted, constrained and "
+                                f"revoked a short-TTL verify key; spend logs answered"
                             )
                             key_probe_passed = True
         finally:
@@ -558,7 +576,7 @@ class LLMProbe:
                 aliases=tuple(sorted(alias_to_personas)),
                 persona_by_alias={a: tuple(sorted(p)) for a, p in alias_to_personas.items()},
                 results=(),
-                detail=key_probe_detail or f"LLM gateway key-management probe failed at {base_url}",
+                detail=key_probe_detail or f"LLM gateway key-management probe failed at {where}",
             )
 
         # --- per-alias completion probe (054/US3) -----------------------------
@@ -575,7 +593,7 @@ class LLMProbe:
                     completed = bool(response_data.get("choices"))
                 else:
                     async with httpx.AsyncClient(
-                        base_url=base_url.rstrip("/"),
+                        base_url=gateway.base_url.rstrip("/"),
                         headers={"Authorization": f"Bearer {api_key}"},
                         timeout=timeout,
                     ) as http_client:
@@ -591,12 +609,12 @@ class LLMProbe:
                 completed = False
                 detail = (
                     f"timed out after {timeout}s waiting for LLM completion "
-                    f"for alias `{alias}` at {base_url}"
+                    f"for alias `{alias}` at {where}"
                 )
             except Exception as exc:
                 completed = False
                 detail = (
-                    f"LLM completion failed for alias `{alias}` at {base_url}: "
+                    f"LLM completion failed for alias `{alias}` at {where}: "
                     f"{type(exc).__name__}: {exc}"
                 )
             return LLMAliasResult(
@@ -639,7 +657,7 @@ class LLMProbe:
         )
 
     @staticmethod
-    def _classify_key_failure(exc: Exception, base_url: str) -> str:
+    def _classify_key_failure(exc: Exception, where: str) -> str:
         """Map a key-management failure to the same vocabulary the scanner uses.
 
         A config-only LiteLLM proxy (no `DATABASE_URL`) answers completions and
@@ -651,11 +669,11 @@ class LLMProbe:
             classification = EndpointClassification.INFERENCE_ONLY
             return (
                 f"LLM gateway is {classification.value}: key-management API "
-                f"(/key/generate) does not answer at {base_url}; "
+                f"(/key/generate) does not answer at {where}; "
                 f"the usual cause is a LiteLLM proxy started without DATABASE_URL"
             )
         return (
-            f"LLM gateway key-management API failed at {base_url}: "
+            f"LLM gateway key-management API failed at {where}: "
             f"{type(exc).__name__}: {exc}"
         )
 
