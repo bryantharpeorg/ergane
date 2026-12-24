@@ -10,6 +10,12 @@ network or a real repository. This is the same discipline as `FakeLiteLLM` in
   replay that either matches a scripted expectation or raises immediately. An
   unexpected command is a test failure, not a silent pass — the whole point is
   that the client only issues the commands the plan's table lists.
+- **An expectation is spent by the calls it answers.** Each one answers a single
+  call unless its test says otherwise with `times=`, so a command scripted twice
+  answers in order and a command issued more often than scripted is a failure.
+  `times=None` is the explicit standing answer, for a fact any number of reads
+  may ask for; it is never the default, because "we only merge once" cannot be
+  tested against an answer that never runs out.
 - **Every invocation is recorded in order, with its `cwd`.** Tests assert *what*
   was issued, in *which order*, from *which directory* — the `cwd` = target
   clone invariant is checked here because it is structural (FR-001: `gh` must
@@ -30,7 +36,7 @@ real `gh` refusing, which is how the failure-taxonomy tests (T007) get their
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, Sequence
+from typing import Any, Sequence
 
 
 @dataclass(frozen=True)
@@ -42,12 +48,21 @@ class FakeGhResult:
     returncode: int = 0
 
 
-@dataclass(frozen=True)
+@dataclass
 class ScriptedCall:
-    """One expected invocation: the argv prefix that must match, and its result."""
+    """One expected invocation: the argv prefix that must match, and its result.
+
+    `times` is how many calls it answers, `None` for any number of them.
+    """
 
     args: tuple[str, ...]
     result: FakeGhResult
+    times: int | None = 1
+    used: int = 0
+
+    @property
+    def spent(self) -> bool:
+        return self.times is not None and self.used >= self.times
 
 
 @dataclass
@@ -71,26 +86,34 @@ class FakeGh:
     _expectations: list[ScriptedCall] = field(default_factory=list)
     calls: list[RecordedInvocation] = field(default_factory=list)
 
-    #: A callable invoked for each new expectation index, if set — tests use it
-    #: to replay a sequence of poll payloads.
-    _on_match: Callable[[int], None] | None = None
-
     def __call__(self, argv: Sequence[str], cwd: str) -> FakeGhResult:
         """The runner entrypoint the client is handed.
 
-        Matches against the next unconsumed expectation whose `args` is a prefix
-        of `argv`; records the invocation (argv and cwd) regardless. Raises when
-        no expectation matches — an unplanned command is a failed test.
+        Answers from the first expectation that is not yet spent and whose
+        `args` is a prefix of `argv`, and spends one of its uses; records the
+        invocation (argv and cwd) regardless. Raises when no expectation matches
+        — an unplanned command is a failed test — and when every one that
+        matches is spent, which is a command issued more often than planned.
         """
         args = tuple(argv)
         self.calls.append(RecordedInvocation(args=args, cwd=cwd))
 
-        for index, expectation in enumerate(self._expectations):
-            if args[: len(expectation.args)] == expectation.args:
-                if self._on_match is not None:
-                    self._on_match(index)
+        matching = [
+            expectation
+            for expectation in self._expectations
+            if args[: len(expectation.args)] == expectation.args
+        ]
+        for expectation in matching:
+            if not expectation.spent:
+                expectation.used += 1
                 return expectation.result
 
+        if matching:
+            answered = sum(expectation.used for expectation in matching)
+            raise AssertionError(
+                f"gh invocation issued more often than scripted: {args} (cwd={cwd})\n"
+                f"scripted {answered} time(s), called {answered + 1}"
+            )
         raise AssertionError(
             f"unexpected gh invocation: {args} (cwd={cwd})\n"
             f"scripted expectations: {[e.args for e in self._expectations]}"
@@ -105,19 +128,29 @@ class FakeGh:
         stdout: str = "",
         stderr: str = "",
         returncode: int = 0,
+        times: int | None = 1,
     ) -> None:
-        """Script one invocation whose argv begins with `args`."""
+        """Script `times` invocations whose argv begins with `args`.
+
+        `None` is a standing answer: every such call, however many there are.
+        """
         if result is None:
             result = FakeGhResult(stdout=stdout, stderr=stderr, returncode=returncode)
-        self._expectations.append(ScriptedCall(args=args, result=result))
+        self._expectations.append(ScriptedCall(args=args, result=result, times=times))
 
-    def expect_json(self, *args: str, payload: Any) -> None:
+    def expect_json(self, *args: str, payload: Any, times: int | None = 1) -> None:
         """Script an invocation that prints `payload` as JSON on stdout."""
-        self.expect(*args, stdout=__import__("json").dumps(payload))
+        self.expect(*args, stdout=__import__("json").dumps(payload), times=times)
 
-    def expect_error(self, *args: str, returncode: int = 1, stderr: str = "gh: refused") -> None:
+    def expect_error(
+        self,
+        *args: str,
+        returncode: int = 1,
+        stderr: str = "gh: refused",
+        times: int | None = 1,
+    ) -> None:
         """Script an invocation that fails — the refusal path (T007)."""
-        self.expect(*args, stderr=stderr, returncode=returncode)
+        self.expect(*args, stderr=stderr, returncode=returncode, times=times)
 
     # --- helpers: canned `gh pr view --json` states -------------------------
 

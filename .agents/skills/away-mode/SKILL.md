@@ -102,7 +102,8 @@ so an unattested finished epic silently blocks whatever depended on it.
 ### 3. Answer what the agents ask
 
 ```bash
-uv run ergane build answer <epic>        # pending questions, or answer one
+uv run ergane questions list             # what agents have asked; only reads
+uv run ergane answer <question-id> "<text>"
 uv run ergane escalations list           # what is waiting on a human
 ```
 
