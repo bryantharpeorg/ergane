@@ -1,4 +1,4 @@
-"""No committed file names a machine on a private network.
+"""No file git tracks, or would add next, names a machine on a private network.
 
 Constitution Principle VIII asks for evidence as pasted tool output, and test
 fixtures are asked to look real. Both have carried the operator's own network
@@ -31,10 +31,11 @@ PRIVATE_RANGES = tuple(
 _DOTTED_QUAD = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)")
 
 REMEDY = (
-    "A committed file names an address on a private network. In an example or a "
-    "fixture, use a documentation address (RFC 5737): 192.0.2.x, 198.51.100.x or "
-    "203.0.113.x. In pasted evidence, replace it with a placeholder, and do the "
-    "same for host names, user names and home paths."
+    "A file in this repository names an address on a private network. In an example "
+    "or a fixture, use a documentation address (RFC 5737): 192.0.2.x, 198.51.100.x "
+    "or 203.0.113.x. In pasted evidence, replace it with a placeholder, and do the "
+    "same for host names, user names and home paths. A note that is not meant to be "
+    "committed belongs outside the checkout or in an ignored path."
 )
 
 
@@ -59,9 +60,15 @@ def private_addresses(text: str) -> list[tuple[int, str]]:
 
 
 def tracked_private_addresses(root: Path) -> tuple[int, list[str]]:
-    """How many tracked text files were read, and every `file:line` that offends."""
+    """How many text files were read, and every `file:line` that offends.
+
+    Files git does not track yet count unless they are ignored. A node's gate runs
+    before the factory commits what the builder left uncommitted, so a tracked-only
+    scan would pass there and first fail on the pull request.
+    """
     listed = subprocess.run(
-        ["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        cwd=root, check=True, capture_output=True,
     ).stdout.decode("utf-8")
     read, offenders = 0, []
     for name in filter(None, listed.split("\0")):
@@ -115,7 +122,7 @@ def test_other_dotted_numbers_are_left_alone() -> None:
         assert private_addresses(text) == [], text
 
 
-def test_the_scan_reads_tracked_text_and_nothing_else(tmp_path: Path) -> None:
+def test_the_scan_reads_the_text_git_would_commit_and_nothing_else(tmp_path: Path) -> None:
     (tmp_path / "evidence.md").write_text(f"# Run\n\n$ curl {LAN}\n")
     (tmp_path / "clean.md").write_text("$ curl 198.51.100.10\n")
     (tmp_path / "image.bin").write_bytes(b"\0" + LAN.encode())
@@ -123,6 +130,16 @@ def test_the_scan_reads_tracked_text_and_nothing_else(tmp_path: Path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
     (tmp_path / "gone.md").unlink()
-    (tmp_path / "untracked.md").write_text(LAN)
+    # Not added yet. A node's gate runs before the factory commits what the
+    # builder left behind, so this is the first check that can see it.
+    (tmp_path / "left-behind.md").write_text(f"proxy {OFFICE}\n")
+    (tmp_path / ".gitignore").write_text("/scratch.md\n")
+    (tmp_path / "scratch.md").write_text(LAN)
 
-    assert tracked_private_addresses(tmp_path) == (2, [f"evidence.md:3: {LAN}"])
+    read, offenders = tracked_private_addresses(tmp_path)
+
+    assert read == 4
+    assert sorted(offenders) == [
+        f"evidence.md:3: {LAN}",
+        f"left-behind.md:1: {OFFICE}",
+    ]
