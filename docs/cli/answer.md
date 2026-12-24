@@ -39,8 +39,10 @@ reformatted or interpreted on the way. Write it as an instruction to the agent
 that will read it, including whatever context the agent lacks — it can see its
 own worktree and its brief, and not your terminal.
 
-An unanswered question dead-waits its window and then pages you anyway, so
-answering is cheaper than ignoring.
+An unanswered question holds the whole epic for its window, and then the attempt
+that asked it counts as a failed one. The next attempt is told that nobody
+answered and goes on without you; once the node's attempts are spent, an
+escalation pages you. Answering is cheaper than ignoring.
 
 ## See also
 

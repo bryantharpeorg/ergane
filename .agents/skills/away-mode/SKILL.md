@@ -108,8 +108,10 @@ uv run ergane escalations list           # what is waiting on a human
 ```
 
 Questions from agents are yours to answer; that is the whole point of the
-operator channel, and an unanswered question dead-waits its window and then
-pages the operator anyway.
+operator channel. An unanswered question holds the whole epic for its window,
+and then the attempt that asked it counts as a failed one. The next attempt goes
+on without an answer, and an escalation reaches the operator only once the
+node's attempts are spent.
 
 **Escalations are not.** Never press an escalation button on the operator's
 behalf. Silence is a decision they are entitled to make, and expiry is part of

@@ -1056,8 +1056,12 @@ in a CHECK-pinned enum, so a sibling `questions` table holds it.
   the 8h `wait_condition` timeout fires, `expire_question` makes the store transition,
   and the workflow appends a FAIL `AttemptRecord` to `record.history` so the expired
   question **does** consume a slot — the unanswered question is reclassified as a burned
-  FAIL, and the ladder proceeds. The node un-parks and the epic resumes without operator
-  action (SC-003).
+  FAIL, and the ladder decides what follows it as it does for any failed attempt: another
+  attempt, the promotion or debugger rung, or an escalation once those are spent, whose
+  page quotes the questions nobody answered. The next attempt's prompt quotes the question
+  too, under a closing `## A question nobody answered`, and says to go on without asking it
+  again, whatever the evidence above it advises.
+  The node un-parks and the epic resumes without operator action (SC-003).
 - **Credentials.** The operator-answer section reproduces the agent's question and the
   operator's reply verbatim, so SC-004 extends the credential sweep to the answer-bearing
   prompt and to the stored `questions` row: no system key value (master key, bot token,

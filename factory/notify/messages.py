@@ -57,6 +57,7 @@ from factory.verify.models import (
     GateResult,
     GateStatus,
     OutputCheck,
+    OverallVerdict,
     QuestionRecord,
     VerificationResult,
 )
@@ -270,7 +271,26 @@ def escalation_keyboard(record: EscalationRecord) -> InlineKeyboardMarkup:
     return actions_keyboard(escalation_actions(record)) or InlineKeyboardMarkup([])
 
 
-def render_history(results: Sequence[VerificationResult]) -> str:
+@dataclass(frozen=True)
+class UnansweredAttempt:
+    """An attempt that ended in a question nobody answered, for `render_history`.
+
+    It was charged and has no `VerificationResult`. Both stamps are the factory's
+    own, spelled as a result's are: when the attempt began, and when its question
+    expired.
+    """
+
+    attempt: int
+    question: str
+    started_at: str
+    finished_at: str
+
+
+def render_history(
+    results: Sequence[VerificationResult],
+    *,
+    unanswered: Sequence[UnansweredAttempt] = (),
+) -> str:
     """Every attempt, oldest first, with its evidence quoted verbatim (SC-005).
 
     This is what `send_escalation` stores as `history_summary` and what the
@@ -285,20 +305,29 @@ def render_history(results: Sequence[VerificationResult]) -> str:
     to the last finish. Both come from the stored timestamps alone. The span is
     the last block on purpose: `_compose` clips the history from the front, so
     the one line that sums the whole history is the one that survives a clip.
+
+    `unanswered` is each attempt that ended in a question nobody answered. Such an
+    attempt was charged and has no result, so without it here the page counts
+    attempts its history does not show. It is timed and spanned like the others.
     """
-    if not results:
+    if not results and not unanswered:
         # Blank reads as "no failures". An escalation with an empty body is the
         # one message shape that actively misleads.
         return _NO_HISTORY
 
-    blocks = [_render_attempt(result) for result in results]
+    attempts = sorted([*results, *unanswered], key=lambda item: item.attempt)
+    blocks = [
+        _render_unanswered(item) if isinstance(item, UnansweredAttempt)
+        else _render_attempt(item)
+        for item in attempts
+    ]
     drifted = [result for result in results if result.criteria_drift]
     if drifted:
         # Once, and near the end: every attempt shares the node's one snapshot, and
         # the clip that fits this page to Telegram takes the front of it.
         blocks.append(criteria_drift_line(drifted[-1]))
-    if len(results) > 1:
-        span = _span_line(results)
+    if len(attempts) > 1:
+        span = _span_line(attempts)
         if span is not None:
             blocks.append(span)
     return "\n\n".join(blocks)
@@ -599,9 +628,7 @@ def _render_attempt(result: VerificationResult) -> str:
     can be read (FR-011). When they cannot, the clause is omitted and nothing
     else on the line changes: this renderer sits on the paging path.
     """
-    head = f"Attempt {result.attempt} — {_value(result.verdict)}"
-    elapsed = _elapsed_text(result.started_at, result.finished_at)
-    lines = [head if elapsed is None else f"{head}, elapsed {elapsed}"]
+    lines = [_attempt_head(result, _value(result.verdict))]
     blocks: list[str] = []
 
     for gate in result.gate_results:
@@ -623,17 +650,30 @@ def _render_attempt(result: VerificationResult) -> str:
     return "\n".join([*lines, *blocks])
 
 
-def _span_line(results: Sequence[VerificationResult]) -> str | None:
+def _render_unanswered(asked: UnansweredAttempt) -> str:
+    """One attempt that only asked: its timed verdict line, then the question."""
+    head = _attempt_head(asked, OverallVerdict.FAIL.value)
+    return f"{head}, asked this and nobody answered:\n{tail(asked.question)}"
+
+
+def _attempt_head(item: VerificationResult | UnansweredAttempt, verdict: str) -> str:
+    """`Attempt 2 — FAIL, elapsed 3m 07s`, or without the clause if unreadable."""
+    head = f"Attempt {item.attempt} — {verdict}"
+    elapsed = _elapsed_text(item.started_at, item.finished_at)
+    return head if elapsed is None else f"{head}, elapsed {elapsed}"
+
+
+def _span_line(attempts: Sequence[VerificationResult | UnansweredAttempt]) -> str | None:
     """The span across a history of more than one attempt, or None if unreadable.
 
     It runs from the first attempt's start to the last attempt's finish, which
     is the order `render_history` documents. Either end unreadable omits the line.
     """
-    elapsed = _elapsed_seconds(results[0].started_at, results[-1].finished_at)
+    elapsed = _elapsed_seconds(attempts[0].started_at, attempts[-1].finished_at)
     if elapsed is None:
         return None
     return (
-        f"Span across {len(results)} attempts: {_format_elapsed(elapsed)}, "
+        f"Span across {len(attempts)} attempts: {_format_elapsed(elapsed)}, "
         "from the first start to the last finish"
     )
 

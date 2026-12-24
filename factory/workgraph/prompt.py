@@ -156,11 +156,16 @@ class OperatorAnswer:
     verification-evidence section: the answer is the operator's voice, not a
     gate tail or judge feedback, and a reply that is not the operator's (a guess
     the agent might paste in) is what FR-012's hole is fenced against.
+
+    `unanswered` marks questions that expired instead. There is no answer text
+    then, and the section says that nobody answered, so a later attempt does not
+    ask the same thing again. It carries no question id: the launch resumes nothing.
     """
 
     question_text: str
     answer_text: str
     question_id: str = ""
+    unanswered: bool = False
 
 
 @dataclass(frozen=True)
@@ -473,6 +478,30 @@ _ANSWER_PREAMBLE = (
     "operator's decision and proceed on it."
 )
 
+#: The same section for questions that expired. Not "you asked": the ladder may have
+#: handed the story to another persona. The last part is there because
+#: other sections tell a builder to ask before it does certain things (edit a frozen
+#: file, for one), and "go on without an answer" must not read as leave to do them.
+_UNANSWERED_PREAMBLE = (
+    "Work on this story stopped earlier to ask the operator what is quoted below. "
+    "Nobody answered in time, so the factory counted each attempt that asked as a "
+    "failed one. Verbatim:"
+)
+
+_UNANSWERED_NEXT = (
+    "Do not ask it again: another question that nobody answers costs another "
+    "attempt. Where another part of this prompt tells you to ask under "
+    "`## OPERATOR QUESTION` about the same thing, as the prior attempt evidence "
+    "may, follow this section instead. Settle it yourself on your best reading of "
+    "the story, the plan and the standards, do the work, and state the assumption "
+    "you made in your final message.\n\n"
+    "Silence is not permission. If the question was whether you may do something "
+    "that these instructions or the standards tell you to ask about first, do not "
+    "do it. If it was about something that no change of yours could satisfy, do "
+    "not build against that. Either way, do the rest of the story without it, and "
+    "say in your final message what you left out and why."
+)
+
 _NOTHING_FAILED_LOUDLY = (
     "No failing gate output and no judge feedback were recorded for this "
     "attempt."
@@ -495,7 +524,7 @@ _NOTHING_FAILED_LOUDLY = (
 #: text says to leave it and stop, because the next gate run settles it, and a test
 #: that keeps failing reaches the operator when the ladder runs out
 #: (`ladder.next_action`). It says not to ask: a question stops the whole epic until
-#: it is answered or expires, and an expired one brings the same prompt back.
+#: it is answered or expires, and an expired one costs the node the attempt.
 #:
 #: Only for `FAIL`. After a gate that never started, a manifest that would not
 #: parse or a gate that wrote into the worktree, this would be the wrong advice.
@@ -634,6 +663,8 @@ _LANDING_HEADING = "## Landing rejection"
 #: own `## OPERATOR QUESTION` marker — the answer is neither the agent's question
 #: nor the gates' verdict, so it has its own heading.
 _ANSWER_HEADING = "## Operator answer"
+#: What it renders under when the question expired: no answer may seem to follow.
+_UNANSWERED_HEADING = "## A question nobody answered"
 
 # --- requirement keys ---------------------------------------------------------
 
@@ -720,9 +751,11 @@ def build_attempt_prompt(
     `operator_answer` is 008-US2's return path: the question the previous
     attempt asked and the operator's verbatim answer, rendered under a
     dedicated section distinct from the verification-evidence section (FR-003).
-    Absent unless the node was un-parked by an answer, so a question that
-    expired (and re-entered the ladder as a FAIL) assembles no answer section —
-    the operator never engaged, so there is nothing to carry.
+    A question that expired (and re-entered the ladder as a FAIL) renders no
+    answer section. It renders one quoting the question and saying that nobody
+    answered it, which closes the prompt, after the evidence. Absent when no
+    question led to this attempt, and after an expiry in a history recorded before
+    the workflow carried one.
 
     `output_check_command` is the dispatch-pinned invocation of the same output
     check the factory will apply. It is absent from offline prompt validation,
@@ -829,10 +862,14 @@ def build_attempt_prompt(
         )
     if landing_evidence is not None:
         parts.append(_landing_section(landing_evidence))
-    if operator_answer is not None:
+    if operator_answer is not None and not operator_answer.unanswered:
         parts.append(_answer_section(operator_answer))
     if prior_attempts:
         parts.append(_evidence_section(prior_attempts))
+    # After the evidence, which can tell a builder to ask the operator: that advice
+    # may be what led to the question nobody answered, and must not be the last word.
+    if operator_answer is not None and operator_answer.unanswered:
+        parts.append(_unanswered_section(operator_answer))
 
     return "\n\n".join(parts) + "\n"
 
@@ -1066,6 +1103,18 @@ def _answer_section(answer: OperatorAnswer) -> str:
             _ANSWER_PREAMBLE,
             f"Question:\n\n{_quote(answer.question_text)}",
             f"Answer:\n\n{_quote(answer.answer_text)}",
+        ]
+    )
+
+
+def _unanswered_section(answer: OperatorAnswer) -> str:
+    """What the attempt after an expired question is told: no answer, and go on."""
+    return "\n\n".join(
+        [
+            _UNANSWERED_HEADING,
+            _UNANSWERED_PREAMBLE,
+            _quote(answer.question_text),
+            _UNANSWERED_NEXT,
         ]
     )
 

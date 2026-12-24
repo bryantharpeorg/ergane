@@ -225,8 +225,8 @@ With no question id, list the epic's pending questions. With one, answer it; the
 text is carried into the next attempt verbatim.
 
 Questions from agents are yours to answer — that is the whole point of the
-operator channel, and an unanswered question dead-waits its window and then
-pages you anyway.
+operator channel. An unanswered question holds the epic for its window and then
+costs the node the attempt that asked it.
 
 For a question that arrived over some other transport and quoted a correlation
 id, use [`ergane answer`](answer.md) instead.

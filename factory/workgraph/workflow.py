@@ -249,7 +249,11 @@ with workflow.unsafe.imports_passed_through():
         TargetRepoProfile,
     )
     from factory.mergequeue.rejection import rejection_cause
-    from factory.notify.messages import render_history, render_landing_history
+    from factory.notify.messages import (
+        UnansweredAttempt,
+        render_history,
+        render_landing_history,
+    )
     from factory.usage.models import KeyLease, Termination, UsageSnapshot
     from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
     from factory.verify.ladder import (
@@ -2741,6 +2745,13 @@ class EpicWorkflow:
 
         results: list[VerificationResult] = []
         evidence: list[AttemptEvidence] = []
+        #: Attempts that ended in a question nobody answered. They have no
+        #: `VerificationResult`, and an operator's page names them.
+        unanswered: list[UnansweredAttempt] = []
+        #: What those attempts asked, until an operator does answer. Every later
+        #: prompt says that nobody did, because the evidence it carries may be what
+        #: told a builder to ask.
+        open_questions: list[str] = []
         persona = node.persona
         #: Which rung selected `persona`, in the words an operator would want to
         #: read if it cannot be resolved (FR-005). It moves with the persona and
@@ -2829,6 +2840,7 @@ class EpicWorkflow:
 
             record.attempt += 1
             record.launch_ordinal += 1
+            attempt_started_at = _now()
             selected = RungSelection(
                 persona=persona,
                 runner=agent or "<unresolved>",
@@ -2894,7 +2906,12 @@ class EpicWorkflow:
                 standards=sources.standards,
                 standards_resolution=standards_resolution,
                 prior_attempts=evidence,
-                operator_answer=record.operator_answer,
+                operator_answer=record.operator_answer or (
+                    OperatorAnswer(
+                        question_text="\n\n".join(open_questions), answer_text="", unanswered=True
+                    )
+                    if open_questions else None
+                ),
                 frozen_files=frozen_contract_files(request.graph, node.id),
                 output_ceiling=output_ceiling,
                 output_check_command=output_check_command,
@@ -3040,6 +3057,7 @@ class EpicWorkflow:
                 # the gates and the judge are consulted: a QUESTION attempt has
                 # nothing to grade, and consulting them would let the marker
                 # influence the verdict path (FR-010).
+                expired = False
                 if adapter_result is not None:
                     marker = await workflow.execute_activity(
                         detect_operator_question_activity,
@@ -3182,80 +3200,103 @@ class EpicWorkflow:
                                 answer_text=answered.answer_text,
                                 question_id=question.id,
                             )
+                            open_questions.clear()
                         # An answer or an expiry un-parks the node: an answer
                         # re-dispatches with the exchange in the prompt, an expiry
                         # re-enters the ladder as a FAIL. Clear the pause the park set
-                        # (the scheduler is parked on `not self._paused`) and `continue`
-                        # the `while True` loop, which increments `record.attempt` and
-                        # builds a fresh prompt — so the answer attempt gets the next
-                        # number naturally and the expiry's FAIL is already in history
-                        # for the ladder to count. (The kill path above `break`s, leaving
-                        # the pause set so the scheduler stays parked too.)
+                        # (the scheduler is parked on `not self._paused`). An answer
+                        # then `continue`s the `while True` loop, which increments
+                        # `record.attempt` and builds a fresh prompt. (The kill path
+                        # above `break`s, leaving the pause set so the scheduler stays
+                        # parked too.)
                         record.pending_question_id = None
                         self._paused = False
-                        continue
+                        # An expiry's FAIL is in history, and only the ladder can say
+                        # what follows it. Histories recorded before this marker went
+                        # straight back to dispatch, so a builder that asked again ran
+                        # past the node's attempt limit until somebody answered.
+                        expired = not answered.answered and workflow.patched(
+                            "expired-question-asks-the-ladder-v1"
+                        )
+                        if not expired:
+                            continue
+                        unanswered.append(
+                            UnansweredAttempt(
+                                attempt=record.attempt,
+                                question=marker.text,
+                                started_at=attempt_started_at,
+                                finished_at=_now(),
+                            )
+                        )
+                        if marker.text not in open_questions:
+                            open_questions.append(marker.text)
 
+                    # For an expired question too: the node is parked no longer, and
+                    # it can end here, where a parked node is never closed out.
                     record.state = NodeState.VERIFYING
-                result, verdict = await self._verify(
-                    request,
-                    resolved,
-                    criteria,
-                    prepared,
-                    record.attempt,
-                    judge,
-                    prior_feedback,
-                    # The same object the key was minted from and the adapter
-                    # ran under, so the row cannot name a third resolution
-                    # (117 US2, FR-005).
-                    routing=routing,
-                    hold=True,
-                    spec_revision=record.spec_revision
-                    if workflow.patched("judge-scoring-boundary")
-                    else None,
-                )
-                if verdict is not None and verdict.feedback:
-                    prior_feedback = verdict.feedback
-                results.append(result)
-                evidence.append(
-                    AttemptEvidence(termination=termination, result=result)
-                )
-                # 142-US2 (FR-005, FR-013): a boundary that refused every gate spent
-                # no rung. Derived from the gate results, once, here and at the two
-                # other sites that append a verification-derived record.
-                uncharged = uncharged_reason_for(result.gate_results)
-                record.history.append(
-                    AttemptRecord(
-                        attempt=record.attempt,
-                        persona=persona,
-                        verdict=result.verdict,
-                        judge_outcome=None if result.judge is None else result.judge.outcome,
-                        # From the entry this attempt was routed by, not from a
-                        # second lookup: the record has to say what ran, and the
-                        # only thing that knows is the routing that dispatched it
-                        # (075-US3 FR-011, plan trap 4).
-                        model_alias=routing.model_alias,
-                        # 095-US2 (FR-005): a pre-agent failure is not a rung, so
-                        # the ladder's accounting excludes it. The flag is the
-                        # record's own, keyed on the termination US1 classified.
-                        pre_agent=termination == Termination.PRE_AGENT_FAILURE,
-                        uncharged_reason=uncharged,
-                        # US1 (FR-005, trap 10): the adapter decided which credential
-                        # source a subscription-routed attempt used; record it so
-                        # the precedence is legible rather than inferred.
-                        credential_source=adapter_result.credential_source,
+                # An expired question already has its record and has nothing to
+                # verify. The ladder below decides for it like any failed attempt.
+                if not expired:
+                    result, verdict = await self._verify(
+                        request,
+                        resolved,
+                        criteria,
+                        prepared,
+                        record.attempt,
+                        judge,
+                        prior_feedback,
+                        # The same object the key was minted from and the adapter
+                        # ran under, so the row cannot name a third resolution
+                        # (117 US2, FR-005).
+                        routing=routing,
+                        hold=True,
+                        spec_revision=record.spec_revision
+                        if workflow.patched("judge-scoring-boundary")
+                        else None,
                     )
-                )
-                # 252-US1 / 142-US2 (FR-013, trap 15): the charged-attempt count moves
-                # only for a record the ladder charges — not a pre-agent failure, and
-                # not a refusal the boundary spent no rung on.
-                if termination != Termination.PRE_AGENT_FAILURE and not uncharged:
-                    record.ladder_ordinal += 1
+                    if verdict is not None and verdict.feedback:
+                        prior_feedback = verdict.feedback
+                    results.append(result)
+                    evidence.append(
+                        AttemptEvidence(termination=termination, result=result)
+                    )
+                    # 142-US2 (FR-005, FR-013): a boundary that refused every gate spent
+                    # no rung. Derived from the gate results, once, here and at the two
+                    # other sites that append a verification-derived record.
+                    uncharged = uncharged_reason_for(result.gate_results)
+                    record.history.append(
+                        AttemptRecord(
+                            attempt=record.attempt,
+                            persona=persona,
+                            verdict=result.verdict,
+                            judge_outcome=None if result.judge is None else result.judge.outcome,
+                            # From the entry this attempt was routed by, not from a
+                            # second lookup: the record has to say what ran, and the
+                            # only thing that knows is the routing that dispatched it
+                            # (075-US3 FR-011, plan trap 4).
+                            model_alias=routing.model_alias,
+                            # 095-US2 (FR-005): a pre-agent failure is not a rung, so
+                            # the ladder's accounting excludes it. The flag is the
+                            # record's own, keyed on the termination US1 classified.
+                            pre_agent=termination == Termination.PRE_AGENT_FAILURE,
+                            uncharged_reason=uncharged,
+                            # US1 (FR-005, trap 10): the adapter decided which credential
+                            # source a subscription-routed attempt used; record it so
+                            # the precedence is legible rather than inferred.
+                            credential_source=adapter_result.credential_source,
+                        )
+                    )
+                    # 252-US1 / 142-US2 (FR-013, trap 15): the charged-attempt count moves
+                    # only for a record the ladder charges — not a pre-agent failure, and
+                    # not a refusal the boundary spent no rung on.
+                    if termination != Termination.PRE_AGENT_FAILURE and not uncharged:
+                        record.ladder_ordinal += 1
 
-                answer, record.judge_hold_answer = record.judge_hold_answer, None
-                if answer is not None:
-                    self._apply_ending_answer(record, answer)
-                    action = NextAction.KILLED
-                    break
+                    answer, record.judge_hold_answer = record.judge_hold_answer, None
+                    if answer is not None:
+                        self._apply_ending_answer(record, answer)
+                        action = NextAction.KILLED
+                        break
 
                 ladder_history, ladder_escalations = self._ladder_view(record)
                 action = next_action(
@@ -3275,6 +3316,7 @@ class EpicWorkflow:
                             node,
                             results,
                             request.config,
+                            history_summary=render_history(results, unanswered=unanswered),
                             # 079-US1 (FR-002): asked of the ladder itself, so
                             # the offer and the decision the press gets come from
                             # one budget. True on an exhausted ladder — a press
@@ -3541,7 +3583,7 @@ class EpicWorkflow:
             await self._close_out(graph, node, record, termination, state=state)
         elif record.state == NodeState.WAITING_OPERATOR:
             # 008-US1 parked here; US2 moved the un-park *inside* the loop (the
-            # question path `continue`s on answer or expiry, and `break`s on a
+            # question path carries on after an answer or expiry, and `break`s on a
             # kill that lands while parked). So reaching this branch means a kill
             # stopped the epic mid-question: the node stays parked, the epic
             # stays paused, and nothing else dispatches. The state is the truth.
