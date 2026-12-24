@@ -130,6 +130,27 @@ def test_branch_and_merge_group_relationships_are_distinct(root: Path, tmp_path:
     assert merge["attempted_revision"] == "rev"
 
 
+def test_a_days_retention_is_recorded_and_the_bytes_are_exported(root: Path, tmp_path: Path) -> None:
+    """D-135: the value is written on each attachment, and the export carries it.
+
+    No day passes here, so this does not show what would happen after one.
+    """
+    policy = parse_factory_config(_manifest(packet={
+        "enabled": True, "categories": ["integration"], "retention": "days:1",
+    })).packet_policy
+    for delivery in ("first", "second"):
+        content = f"{delivery} report\n".encode()
+        attach_attachment(root / "attestation.db", _input(delivery, "integration", content=content),
+                          content, policy=policy)
+    export_packet(root, "org/repo:167/US3", output=tmp_path / "packet.zip")
+
+    records = read_attachment_events(root / "attestation.db", "org/repo:167/US3")
+    assert [(record.delivery_id, record.retention) for record in records] == [
+        ("first", "days:1"), ("second", "days:1")]
+    with zipfile.ZipFile(tmp_path / "packet.zip") as packet:
+        assert packet.read("attachments/integration/first") == b"first report\n"
+
+
 def test_attachment_refusals_and_idempotent_repeats(root: Path, tmp_path: Path) -> None:
     data = b"repeat\n"
     valid = _input("repeat", "integration", content=data)

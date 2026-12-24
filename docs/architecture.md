@@ -867,8 +867,9 @@ sufficient:
    its own `HOME`, virtual key, and gate run. The per-node `HOME` lives under
    `.ergane/homes/<epic>/<node>` and is written by the adapter from factory
    constants; it is not the operator's `HOME` inherited from the worker.
-   Concurrent agents never share a directory, so none can observe another's
-   half-written file.
+   Concurrent agents never share a working directory, so none can observe another's
+   half-written file. They do share the target clone's git objects, refs and logs, a
+   risk D-140 accepts until each builder has a clone of its own.
 2. **Base pinning.** Each node pins the **fetched** head of `origin/<default>` at
    first dispatch, records it in `<node>.json` beside the worktree, and reuses it
    across attempts (FR-013). `capture_base_ref` fetches before reading precisely
