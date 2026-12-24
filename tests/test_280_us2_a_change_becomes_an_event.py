@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sqlite3
 from datetime import timedelta
 from pathlib import Path
 
@@ -476,3 +477,83 @@ def test_another_repository_s_question_near_its_expiry_is_counted_not_recorded(r
     found = rig[0].classify(snapshot(), snapshot(questions=asked), {}, targets, TAKEN)
 
     assert found.events == [] and (found.noise, found.skipped_other) == (0, 2)
+
+
+class Interrupted(Recorder):
+    """A floor whose every command first does something, given the command's text."""
+
+    def __init__(self, recorder: Recorder, during):
+        super().__init__(*recorder.table)
+        self.during = during
+
+    def __call__(self, argv, *, env_script):
+        self.during(" ".join(argv))
+        return super().__call__(argv, env_script=env_script)
+
+
+def test_the_database_can_be_written_while_the_wake_reads_its_sources(stage):
+    """A wake's reads can take most of its 90 seconds, and rows.py waits 10 for the lock."""
+    db, store = stage[3], rig_store(stage)
+    play(stage, db, [floor(epics={"epic-1-a": ("run-1", answer())}, origins=ERGANE_ONLY)], store)
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE prompts (command TEXT)")
+    refused = []
+
+    def another_writer(command: str) -> None:
+        conn = sqlite3.connect(db, timeout=0, isolation_level=None)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("INSERT INTO prompts VALUES (?)", (command,))
+            conn.execute("COMMIT")
+        except sqlite3.OperationalError as error:
+            refused.append((command, error))
+        finally:
+            conn.close()
+
+    ended = floor(ended=gone("epic-1-a", "run-1", COMPLETED, answer("COMPLETED")), origins=ERGANE_ONLY, tip=OTHER_TIP)
+    play(stage, db, [Interrupted(ended, another_writer)], store)
+
+    assert refused == []
+    written = [command for (command,) in rows(db, "SELECT command FROM prompts")]
+    for read in ("workflow list", "workflow describe", "epic_status", "branches/ergane-buildout", "remote get-url"):
+        assert any(read in command for command in written), read
+    assert [outcome for outcome, _, _ in counters(db)] == ["ok", "ok"]
+    assert [kind for _, kind, *_ in recorded(db)] == ["epic_completed", "landing_tip_moved"]
+
+
+def test_a_wake_committed_during_the_comparison_is_the_base(stage):
+    """The base is read before the lock is taken, so it is checked again under it."""
+    _, _, tmp_path, db = stage
+    build_store(tmp_path / "empty.db", escalations={}, questions={})
+    store = tmp_path / "empty.db"
+
+    def now_in(state: str) -> Recorder:
+        return floor(epics={"epic-1-a": ("run-1", answer(nodes={"us1": node(state)}))}, origins=ERGANE_ONLY)
+
+    play(stage, db, [now_in("RUNNING")], store)
+    overtaken = []
+
+    def another_wake(command: str) -> None:
+        if "remote get-url" in command and not overtaken:  # read after the base was
+            overtaken.append(command)
+            play(stage, db, [now_in("VERIFYING")], store)
+
+    play(stage, db, [Interrupted(now_in("VERIFYING"), another_wake)], store)
+
+    # The change is counted by the wake that recorded it first, and not again.
+    assert rows(db, "SELECT wake_id, outcome, noise, snapshot IS NULL FROM wakes ORDER BY wake_id") == [
+        (1, "ok", 0, 0), (2, "ok", 1, 0), (3, "ok", 0, 1)]
+
+
+def test_an_event_that_cannot_be_written_leaves_no_wake(stage):
+    """FR-002, the control: the wake's row and its events are one transaction."""
+    db, store = stage[3], rig_store(stage)
+    play(stage, db, [floor()], store)
+    before = rows(db, "SELECT * FROM wakes")
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TRIGGER refuse BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'refused'); END")
+
+    with pytest.raises(sqlite3.Error):
+        play(stage, db, [floor(tip=OTHER_TIP)], store)
+
+    assert rows(db, "SELECT * FROM wakes") == before
