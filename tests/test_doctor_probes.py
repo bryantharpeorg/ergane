@@ -562,3 +562,126 @@ class TestWorkerStartTime:
         monkeypatch.setattr(probes, "_PROC", tmp_path, raising=False)
 
         assert _worker_start_time(77) == 1500
+
+
+class TestCodeStamp:
+    """The stamp a worker's age is measured against belongs to the code that is
+    running, wherever it was installed and wherever the operator stands."""
+
+    #: The order everything below happens in. Git reads a small number as a year,
+    #: so these are real epoch seconds.
+    BUILT_AT = 1_700_000_000
+    INSTALLED_AT = BUILT_AT + 5_000
+
+    @staticmethod
+    def _git(repo: Path, *args: str, at: int = 1_700_000_000) -> str:
+        when = f"{at} +0000"
+        return subprocess.run(
+            ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when},
+        ).stdout.strip()
+
+    @classmethod
+    def _checkout(cls, repo: Path, *, at: int) -> str:
+        """A repository with one commit to `factory/`; returns its sha."""
+        (repo / "factory").mkdir(parents=True)
+        (repo / "factory" / "__init__.py").write_text("")
+        cls._git(repo, "init", "-q")
+        cls._git(repo, "add", "-A")
+        cls._git(repo, "commit", "-q", "-m", "factory", at=at)
+        return cls._git(repo, "rev-parse", "HEAD")
+
+    @pytest.fixture
+    def installed(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+        """The package as a wheel leaves it, in a venv inside someone else's
+        repository: a git tree, and not ours."""
+        consumer = tmp_path / "consumer"
+        self._checkout(consumer, at=self.INSTALLED_AT + 4_000)
+        root = consumer / ".venv" / "lib" / "site-packages"
+        (root / "factory").mkdir(parents=True)
+        (root / "factory" / "__init__.py").write_text("")
+        info = root / "ergane_cli-9.9.9.dist-info"
+        info.mkdir()
+        (info / "METADATA").write_text("Metadata-Version: 2.1\nName: ergane-cli\nVersion: 9.9.9\n")
+        (info / "RECORD").write_text(
+            "factory/__init__.py,,\n"
+            "ergane_cli-9.9.9.dist-info/METADATA,,\n"
+            "ergane_cli-9.9.9.dist-info/RECORD,,\n"
+        )
+        # A wheel's METADATA keeps its build time. Only RECORD is written by the
+        # install.
+        os.utime(info / "METADATA", (self.BUILT_AT, self.BUILT_AT))
+        os.utime(info / "RECORD", (self.INSTALLED_AT, self.INSTALLED_AT))
+        self._runs_from(monkeypatch, root)
+        monkeypatch.chdir(tmp_path)
+        return root
+
+    @staticmethod
+    def _runs_from(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+        monkeypatch.setattr(probes, "_package_root", lambda: root, raising=False)
+
+    @staticmethod
+    def _worker_started(monkeypatch: pytest.MonkeyPatch, at: int) -> None:
+        monkeypatch.setattr(probes, "_discover_worker_pid", lambda: 4242)
+        monkeypatch.setattr(probes, "_worker_start_time", lambda pid: at)
+
+    def test_a_worker_older_than_the_installed_package_is_stale(
+        self, monkeypatch: pytest.MonkeyPatch, installed: Path
+    ) -> None:
+        self._worker_started(monkeypatch, self.INSTALLED_AT - 1)
+
+        [finding] = StaleWorkerProbe().evaluate(StaleWorkerProbe().gather())
+
+        assert finding.key == "ops/stale-worker"
+        assert finding.severity == Severity.CRITICAL
+        assert "ergane-cli 9.9.9" in finding.summary
+        assert str(self.INSTALLED_AT) in finding.summary
+        assert "None" not in finding.summary
+        assert not any("None" in ref for ref in finding.refs)
+
+    def test_a_worker_newer_than_the_installed_package_is_silent(
+        self, monkeypatch: pytest.MonkeyPatch, installed: Path
+    ) -> None:
+        self._worker_started(monkeypatch, self.INSTALLED_AT)
+
+        assert StaleWorkerProbe().evaluate(StaleWorkerProbe().gather()) == []
+
+    def test_a_host_with_no_git_still_has_an_installed_stamp(
+        self, monkeypatch: pytest.MonkeyPatch, installed: Path, tmp_path: Path
+    ) -> None:
+        self._worker_started(monkeypatch, self.INSTALLED_AT)
+        empty = tmp_path / "empty-bin"
+        empty.mkdir()
+        monkeypatch.setenv("PATH", str(empty))
+
+        assert (
+            StaleWorkerProbe().gather().newest_factory_commit_timestamp
+            == self.INSTALLED_AT
+        )
+
+    def test_a_checkout_is_stamped_by_its_own_history_not_the_working_directorys(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        own = self._checkout(tmp_path / "own", at=self.BUILT_AT)
+        self._checkout(tmp_path / "unrelated", at=self.BUILT_AT + 8_000)
+        self._runs_from(monkeypatch, tmp_path / "own")
+        self._worker_started(monkeypatch, self.BUILT_AT + 1_000)
+        monkeypatch.chdir(tmp_path / "unrelated")
+
+        snapshot = StaleWorkerProbe().gather()
+
+        assert snapshot.newest_factory_commit_timestamp == self.BUILT_AT
+        assert snapshot.newest_factory_commit_sha == own
+        assert StaleWorkerProbe().evaluate(snapshot) == []
+
+    def test_code_with_neither_source_is_a_skip(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._runs_from(monkeypatch, tmp_path / "nowhere")
+        monkeypatch.chdir(tmp_path)
+
+        with pytest.raises(ServiceNotAnswering):
+            StaleWorkerProbe().gather()

@@ -13,6 +13,7 @@ aliases and hashes only; key values never enter a probe's judgment or evidence.
 from __future__ import annotations
 
 import asyncio
+import importlib.metadata
 import os
 import re
 import sqlite3
@@ -93,12 +94,18 @@ class KeyListSnapshot:
 
 @dataclass(frozen=True)
 class WorkerSnapshot:
-    """The stale-worker probe's snapshot."""
+    """The stale-worker probe's snapshot.
+
+    The timestamp is when the running code last changed. In a checkout that is a
+    commit, which the sha names; in an installation it is the install, and
+    `installed_package` names the distribution instead.
+    """
 
     worker_pid: int | None
     worker_start_timestamp: int | None
     newest_factory_commit_timestamp: int | None
     newest_factory_commit_sha: str | None
+    installed_package: str | None = None
 
 
 @dataclass(frozen=True)
@@ -162,22 +169,96 @@ def _alias_epic_id(alias: str) -> str | None:
     return match.group(1) if match else None
 
 
-def _newest_factory_commit() -> tuple[int, str]:
-    """Timestamp and sha of the newest commit touching `factory/`."""
+@dataclass(frozen=True)
+class _CodeStamp:
+    """When the code this process runs last changed, and what names that version:
+    a commit in a checkout, or a distribution in an installation."""
+
+    timestamp: int
+    commit: str | None = None
+    package: str | None = None
+
+
+def _package_root() -> Path:
+    """The directory holding the `factory` package that is running: the
+    repository root in a checkout, `site-packages` in an installation."""
+    return Path(__file__).resolve().parents[2]
+
+
+def _code_stamp() -> _CodeStamp:
+    """The running code's own stamp.
+
+    Its own, whatever directory the operator is standing in. Reading the working
+    directory's history measured the worker against any repository that happened
+    to be there, and from a wheel, where there is no history, it skipped the
+    probe and with it every `ergane doctor` exit code that could have been 0.
+    """
+    root = _package_root()
+    if _is_own_checkout(root):
+        return _checkout_stamp(root)
+    installed = _installed_stamp(root)
+    if installed is None:
+        raise ServiceNotAnswering(
+            "git", reason=f"{root} is neither a git checkout nor an installed package"
+        )
+    return installed
+
+
+def _git(root: Path, *args: str) -> str | None:
+    """One read-only git question about `root`, or None when git will not answer
+    or is not here. `GIT_*` is dropped so an exported `GIT_DIR` cannot answer for
+    some other repository."""
     try:
         result = subprocess.run(
-            ["git", "log", "-1", "--format=%ct %H", "--", "factory/"],
+            ["git", "-C", str(root), *args],
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
+            env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
         )
-    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-        raise ServiceNotAnswering("git", reason=str(exc)) from exc
-    line = result.stdout.strip()
+    except OSError:
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _is_own_checkout(root: Path) -> bool:
+    """Whether `root` is itself the top of a git tree.
+
+    Merely being inside one is not enough: a virtual environment inside a
+    repository Ergane builds is in a git tree, and that history is not ours.
+    """
+    top = _git(root, "rev-parse", "--show-toplevel")
+    return bool(top) and Path(top).resolve() == root.resolve()
+
+
+def _checkout_stamp(root: Path) -> _CodeStamp:
+    """The newest commit touching `factory/`."""
+    line = _git(root, "log", "-1", "--format=%ct %H", "--", "factory/")
     if not line:
-        raise ServiceNotAnswering("git", reason="no commits touched factory/")
-    timestamp_str, sha = line.split(" ", 1)
-    return int(timestamp_str), sha
+        raise ServiceNotAnswering("git", reason=f"no commit in {root} touched factory/")
+    timestamp, commit = line.split(" ", 1)
+    return _CodeStamp(int(timestamp), commit=commit)
+
+
+def _installed_stamp(root: Path) -> _CodeStamp | None:
+    """When the distribution that put `factory` in `root` was installed.
+
+    Found by the files it installed, so an editable install, whose code is
+    elsewhere, never matches. The time is `RECORD`'s, which the installer writes;
+    every other file in there may keep the time the wheel was built.
+    """
+    for distribution in importlib.metadata.distributions(path=[str(root)]):
+        files = {file.as_posix(): file for file in distribution.files or ()}
+        record = next((file for name, file in files.items() if name.endswith("/RECORD")), None)
+        if "factory/__init__.py" not in files or record is None:
+            continue
+        try:
+            installed_at = Path(str(record.locate())).stat().st_mtime
+        except OSError:
+            continue
+        name, version = distribution.metadata["Name"], distribution.version
+        return _CodeStamp(int(installed_at), package=f"{name} {version}")
+    return None
 
 
 def _proc_start_time(pid: int) -> int | None:
@@ -344,26 +425,19 @@ class OrphanedKeyProbe:
 
 
 class StaleWorkerProbe:
-    """A worker process older than the newest `factory/` commit is stale."""
+    """A worker process older than the `factory/` code beside it is stale."""
 
     name = "stale-worker"
 
     def gather(self) -> WorkerSnapshot:
-        newest_ts, newest_sha = _newest_factory_commit()
+        code = _code_stamp()
         pid = _discover_worker_pid()
-        if pid is None:
-            return WorkerSnapshot(
-                worker_pid=None,
-                worker_start_timestamp=None,
-                newest_factory_commit_timestamp=newest_ts,
-                newest_factory_commit_sha=newest_sha,
-            )
-        start_ts = _worker_start_time(pid)
         return WorkerSnapshot(
             worker_pid=pid,
-            worker_start_timestamp=start_ts,
-            newest_factory_commit_timestamp=newest_ts,
-            newest_factory_commit_sha=newest_sha,
+            worker_start_timestamp=None if pid is None else _worker_start_time(pid),
+            newest_factory_commit_timestamp=code.timestamp,
+            newest_factory_commit_sha=code.commit,
+            installed_package=code.package,
         )
 
     def evaluate(self, snapshot: WorkerSnapshot) -> list[FindingReport]:
@@ -382,6 +456,18 @@ class StaleWorkerProbe:
         assert snapshot.newest_factory_commit_timestamp is not None
         if snapshot.worker_start_timestamp >= snapshot.newest_factory_commit_timestamp:
             return []
+        if snapshot.installed_package is not None:
+            code = f"the install of {snapshot.installed_package}"
+            code_refs = [
+                f"package/installed:{snapshot.newest_factory_commit_timestamp}",
+                f"package/version:{snapshot.installed_package}",
+            ]
+        else:
+            code = f"newest `factory/` commit {snapshot.newest_factory_commit_sha}"
+            code_refs = [
+                f"git/timestamp:{snapshot.newest_factory_commit_timestamp}",
+                f"git/commit:{snapshot.newest_factory_commit_sha}",
+            ]
         return [
             FindingReport(
                 key="ops/stale-worker",
@@ -389,15 +475,14 @@ class StaleWorkerProbe:
                 severity=Severity.CRITICAL,
                 summary=(
                     f"factory worker pid {snapshot.worker_pid} started at "
-                    f"{snapshot.worker_start_timestamp}, before newest `factory/` commit "
-                    f"{snapshot.newest_factory_commit_sha} at "
+                    f"{snapshot.worker_start_timestamp}, before {code} at "
                     f"{snapshot.newest_factory_commit_timestamp}"
                 ),
                 refs=[
                     f"process/start:{snapshot.worker_start_timestamp}",
-                    f"git/timestamp:{snapshot.newest_factory_commit_timestamp}",
+                    code_refs[0],
                     f"process/pid:{snapshot.worker_pid}",
-                    f"git/commit:{snapshot.newest_factory_commit_sha}",
+                    code_refs[1],
                 ],
                 notes=(
                     "The e5c5569 incident class: an activity-code fix dispatched by a "

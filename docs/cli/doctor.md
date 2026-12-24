@@ -31,6 +31,13 @@ against the same key rather than a new finding. That count is what later makes
 "this has happened repeatedly" a fact, so running `doctor` regularly is what
 gives the ledger its resolution.
 
+## Which code and which stores it reads
+
+**The stale-worker probe** compares the worker's start time with the code
+`ergane` itself is running: the newest commit to `factory/` in a checkout, or
+the time the package was installed. The directory you run it from does not
+matter.
+
 ## When to run it
 
 After anything unusual — a killed epic, a recovered runtime root, a host that
