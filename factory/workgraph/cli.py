@@ -32,6 +32,7 @@ from factory.config import ConfigError, Persona, WriteScope, load_personas, with
 from factory.controlplane.resolve import resolve_temporal_target
 from factory.mergequeue.forge import resolve_forge_for_repo
 from factory.mergequeue.models import LandingConfig
+from factory.supervision.engine_identity import loopback_gateway
 from factory.usage.litellm_client import LiteLLMClient
 from factory.usage.models import UsageSnapshot
 from factory.verify.criteria import parse_spec
@@ -738,7 +739,7 @@ def start_command(args: argparse.Namespace) -> int:
     )
 
     try:
-        proxy_url = resolve_proxy_url().url
+        endpoint = resolve_proxy_url()
     except ControlPlaneResolutionError as error:
         # No default is available and none would be honest: an epic started
         # against a guessed proxy mints keys the agent cannot use and burns an
@@ -747,6 +748,9 @@ def start_command(args: argparse.Namespace) -> int:
             f"{error}; the agent's virtual key is only honored at the proxy, "
             "so no epic can be started without it"
         ) from error
+    unreachable = loopback_gateway(endpoint.url, endpoint.source)
+    if unreachable is not None:
+        raise _OperatorError(f"{unreachable} Nothing was dispatched.")
 
     # 081-US1 (FR-005): this handler is the second `EpicInput` construction
     # site, and it dropped the operator's dials the same way the `build` noun
@@ -755,7 +759,7 @@ def start_command(args: argparse.Namespace) -> int:
     return asyncio.run(
         _start_epic(
             graph,
-            proxy_url,
+            endpoint.url,
             args.max_concurrent_nodes,
             landing_config=landing_config_from_args(args),
             landing_overrides=landing_overrides_from_args(args),
@@ -827,11 +831,15 @@ async def _start_epic(
 def load_workgraph(path: str | Path) -> WorkGraph:
     """Read a compiled artifact back into the graph the workflow dispatches.
 
+    The one loader: `ergane build` imports this rather than keeping its own, so a
+    guard added here is a guard on the path that dispatches.
+
     Shape only: this rebuilds the dataclasses and refuses a document that is not
-    a workgraph at all. Whether the graph *may run* is `validate_workgraph`'s
-    question, asked separately by every caller, because the two failures read
-    differently to an operator — "this is not a workgraph" versus "node 'us2'
-    depends on 'us7'".
+    a workgraph at all, or one whose `specs_root` or `target_repo` is not an
+    absolute path, which would mean something else in the worker's directory.
+    Whether the graph *may run* is `validate_workgraph`'s question, asked
+    separately by every caller, because the two failures read differently to an
+    operator — "this is not a workgraph" versus "node 'us2' depends on 'us7'".
     """
     location = Path(path)
     try:
@@ -846,6 +854,23 @@ def load_workgraph(path: str | Path) -> WorkGraph:
             f"{location} is not a compiled workgraph: expected an object with a "
             "'nodes' list (write one with `ergane spec derive`)"
         )
+
+    for field in ("specs_root", "target_repo"):
+        value = document.get(field)
+        if value is None:
+            continue
+        try:
+            resolved = Path(value).resolve()
+        except (OSError, ValueError) as error:
+            raise WorkGraphError(
+                f"{location} is not dispatchable: {field} is not a resolvable "
+                f"path: {value!r} ({error})"
+            ) from error
+        if not resolved.is_absolute() or str(resolved) != str(value):
+            raise WorkGraphError(
+                f"{location} is not dispatchable: {field} must be an absolute "
+                f"path, got {value!r} (resolved to {resolved})"
+            )
 
     try:
         graph = WorkGraph(
@@ -888,11 +913,13 @@ def _persona_registry(graph: WorkGraph) -> Mapping[str, Persona]:
     would have run — a disagreement discovered at dispatch, after keys.
 
     So the CLI answers every lookup, which makes the two registry rules vacuous
-    and leaves every structural rule — identity fields, duplicate ids, dangling
-    edges, cycles, malformed overrides — in full force. Only `timeout_s` is read
-    off these values, and only to prove a bound resolves. `skills` is reserved
-    and unused (062-US3 FR-009), so every structural persona passes an empty
-    tuple for compatibility with the dataclass.
+    here and leaves every structural rule — identity fields, duplicate ids,
+    dangling edges, cycles, malformed overrides — in full force. Whether the real
+    registry holds each persona is asked in the preflight, by
+    `unknown_persona_findings`, which says which registry it read. Only
+    `timeout_s` is read off these values, and only to prove a bound resolves.
+    `skills` is reserved and unused (062-US3 FR-009), so every structural
+    persona passes an empty tuple for compatibility with the dataclass.
     """
     return {
         node.persona: Persona(

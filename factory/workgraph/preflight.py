@@ -97,7 +97,7 @@ from factory.config import Persona
 from factory.registry import resolve_state_home
 from factory.supervision.engine_identity import cli_version, engine_skew, read_identity
 from factory.usage.litellm_client import LiteLLMClient, LiteLLMError
-from factory.verify.criteria import mask_fences
+from factory.verify.criteria import mask_fences, parse_spec
 from factory.verify.factory_yaml import (
     MANIFEST_NAME,
     FactoryConfigError,
@@ -109,6 +109,13 @@ from factory.workgraph.credential_status import (
     CredentialRunner,
     credential_status,
     render_preflight_credential_status,
+)
+from factory.workgraph.landed import (
+    SpecNotOnLandingBranch,
+    _story_keys,
+    fingerprint,
+    fingerprint_for,
+    landed_facts,
 )
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.prompt import (
@@ -708,6 +715,7 @@ def check_slice_coverage(
 WORKTREE_OWNERSHIP_CHECK = "node-worktree-ownership"
 LANDING_BRANCH_CHECK = "landing-branch-declared"
 REMOTE_BRANCH_CHECK = "node-remote-branch-collision"
+LANDED_STORIES_CHECK = "stories-not-yet-landed"
 
 
 def worktree_ownership_findings(
@@ -855,6 +863,100 @@ def engine_skew_findings() -> list[PreflightFinding]:
     return [PreflightFinding(check="engine", passed=False, detail=sentence, transport=False)]
 
 
+def landed_story_findings(graph: WorkGraph) -> list[PreflightFinding]:
+    """The graph's stories that are already on the landing branch, unchanged.
+
+    Building one again pays an agent to find its work done, and then opens a pull
+    request against a branch that holds the change. A delta leaves such a story
+    out; a full graph started by hand does not know. The comparison is the delta's
+    own: the story's fingerprint at its landing commit against the one the spec
+    has now, so a story whose text changed since is a rebuild and passes.
+
+    Landings are looked up by `graph.feature`, the spec's directory name, because
+    that is what a landing's title carries.
+
+    Only a landing that was read refuses. A history nobody could read, and a story
+    whose text at its landing cannot be, come back as `passed=True` notes: no
+    answer is not a landing.
+    """
+    unreadable = (
+        WorktreeError,
+        FactoryConfigError,
+        # `CriteriaParseError`, and a spec that is not UTF-8.
+        ValueError,
+        OSError,
+        subprocess.SubprocessError,
+    )
+    repo = Path(graph.target_repo)
+    spec_dir = Path(graph.specs_root) / graph.feature
+    try:
+        branch = landing_branch(repo)
+        facts = landed_facts(repo, graph.feature, default_branch=branch)
+        spec_text = (spec_dir / SPEC_DOCUMENT).read_text(encoding="utf-8")
+    except SpecNotOnLandingBranch:
+        # A branch without the spec holds none of its stories.
+        return []
+    except unreadable as error:
+        return [
+            PreflightFinding(
+                check=LANDED_STORIES_CHECK,
+                passed=True,
+                detail=f"cannot tell which stories have landed: {error}",
+            )
+        ]
+
+    landed: dict[str, str] = {}
+    notes: list[PreflightFinding] = []
+    for node in graph.nodes:
+        fact = facts.get(node.story_key)
+        if fact is None:
+            continue
+        where = f"{node.story_key} (landed at {fact.commit[:12]})"
+        try:
+            pinned = fingerprint(repo, fact.commit, graph.feature, node.story_key).digest
+            current = fingerprint_for(spec_text, node.story_key).digest
+            problem = None if pinned is not None else "its spec is not in that commit"
+        except unreadable as error:
+            problem = str(error)
+        if problem is not None:
+            notes.append(
+                PreflightFinding(
+                    check=LANDED_STORIES_CHECK,
+                    passed=True,
+                    detail=f"cannot tell whether {where} has changed since: {problem}",
+                )
+            )
+        elif pinned == current:
+            landed[node.story_key] = where
+    if not landed:
+        return notes
+
+    if landed.keys() >= set(_story_keys(parse_spec(spec_text))):
+        # A delta would be empty, so naming one sends the operator to a dead end.
+        remedy = "Nothing in this spec remains to build."
+    else:
+        derive_from = (
+            f"{spec_dir} --target-repo {repo} --specs-root {graph.specs_root} --delta"
+        )
+        remedy = (
+            f"Build only what remains with `ergane build ship {derive_from}`, or "
+            f"compile it first with `ergane spec derive {derive_from}`."
+        )
+    return [
+        PreflightFinding(
+            check=LANDED_STORIES_CHECK,
+            passed=False,
+            detail=(
+                f"{', '.join(landed.values())}: already on {branch} with the text "
+                "the spec has now, so this graph would build landed work again. "
+                f"{remedy} To build it again on purpose, after a revert for "
+                "example, pass --rebuild-landed. Nothing was dispatched."
+            ),
+        ),
+        *notes,
+    ]
+
+
 def remote_branch_findings(graph: WorkGraph) -> list[PreflightFinding]:
     """Every node whose remote branch would refuse the next push (126 US1).
 
@@ -982,6 +1084,38 @@ def first_attempt_aliases(graph: WorkGraph) -> set[str]:
     return aliases
 
 
+def unknown_persona_findings(
+    graph: WorkGraph, registry: Mapping[str, Persona]
+) -> list[PreflightFinding]:
+    """A finding when the graph routes to a persona the registry does not hold.
+
+    `resolve_graph` refuses such a graph, but as the first activity of an epic
+    already started. The CLI's `validate_workgraph` cannot refuse it at all: the
+    registry it is handed is built from the graph's own names. The judge is asked
+    about too, because every epic resolves one and no node names it.
+    """
+    missing = [
+        f"node '{node.id}' names persona '{node.persona}'"
+        for node in graph.nodes
+        if node.persona not in registry
+    ]
+    if JUDGE_PERSONA not in registry:
+        missing.append(f"every epic is judged by persona '{JUDGE_PERSONA}'")
+    if not missing:
+        return []
+    known = ", ".join(sorted(registry)) or "<empty registry>"
+    return [
+        PreflightFinding(
+            check="personas-in-registry",
+            passed=False,
+            detail=(
+                f"{'; '.join(missing)}, which this registry does not hold "
+                f"(known: {known}). Nothing was dispatched."
+            ),
+        )
+    ]
+
+
 def aliases_to_check(
     graph: WorkGraph, registry: Mapping[str, Persona]
 ) -> dict[str, set[str]]:
@@ -1009,6 +1143,10 @@ async def check_aliases(
 ) -> list[PreflightFinding]:
     """Run both preflight checks against a live proxy, returning every finding.
 
+    Personas the registry does not hold are reported first, before the proxy is
+    asked anything: `aliases_to_check` has no alias to look up for one, and a
+    proxy that is down must not hide a typo.
+
     The two reads are independent: a proxy that answers one endpoint but not
     the other gets a finding for the one it refused and a verdict for the one
     it answered, so the operator is told which is which rather than a single
@@ -1020,7 +1158,7 @@ async def check_aliases(
     function touches no environment and reads no files. Returns `[]` when every
     check passes.
     """
-    findings: list[PreflightFinding] = []
+    findings = unknown_persona_findings(graph, registry)
     try:
         try:
             served = await client.list_model_ids()

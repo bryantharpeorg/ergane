@@ -891,6 +891,26 @@ def _drop_if_empty(directory: Path) -> None:
         return
 
 
+async def describe_deployment(client, name: str, *, namespace: str):  # type: ignore[no-untyped-def]
+    """The server's record of one worker deployment, or `None` when it has none.
+
+    Over a client the caller already holds, so `build start` can ask which version
+    a new epic would run on without opening a second connection.
+    """
+    from temporalio.api.workflowservice.v1 import DescribeWorkerDeploymentRequest
+    from temporalio.service import RPCError, RPCStatusCode
+
+    try:
+        response = await client.service_client.workflow_service.describe_worker_deployment(
+            DescribeWorkerDeploymentRequest(namespace=namespace, deployment_name=name)
+        )
+    except RPCError as error:
+        if error.status == RPCStatusCode.NOT_FOUND:
+            return None
+        raise
+    return response.worker_deployment_info
+
+
 class TemporalDeployments:
     """The deployment directory, over the server's own worker-deployment API.
 
@@ -949,22 +969,11 @@ class TemporalDeployments:
         return asyncio.run(asked())
 
     async def _describe(self, client):  # type: ignore[no-untyped-def]
-        from temporalio.api.workflowservice.v1 import DescribeWorkerDeploymentRequest
-        from temporalio.service import RPCError, RPCStatusCode
-
-        try:
-            response = await self._service(client).describe_worker_deployment(
-                DescribeWorkerDeploymentRequest(
-                    namespace=self._namespace, deployment_name=self._name
-                )
-            )
-        except RPCError as error:
-            if error.status == RPCStatusCode.NOT_FOUND:
-                # No worker has ever registered a version. Not an error: it is
-                # the state of a floor on the day before its first deploy.
-                return DeploymentSnapshot(current=None, versions=())
-            raise
-        info = response.worker_deployment_info
+        info = await describe_deployment(client, self._name, namespace=self._namespace)
+        if info is None:
+            # No worker has ever registered a version. Not an error: it is
+            # the state of a floor on the day before its first deploy.
+            return DeploymentSnapshot(current=None, versions=())
         current = info.routing_config.current_deployment_version.build_id or None
         states = [
             VersionState(

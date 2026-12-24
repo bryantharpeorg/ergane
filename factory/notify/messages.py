@@ -134,7 +134,9 @@ _CHOICE_LABELS = {
 #: it fails.
 _CHOICE_EFFECTS = {
     EscalationChoice.RETRY: (
-        "node: one more attempt, on the tree this one left behind. "
+        "node: one more attempt, on the tree this one left behind; fixes landed "
+        "since it started do not reach it, except the standards document (only "
+        "a recovery cycle after a rejected landing merges the landing branch). "
         "epic: unchanged — it keeps dispatching."
     ),
     EscalationChoice.KILL: (
@@ -290,6 +292,11 @@ def render_history(results: Sequence[VerificationResult]) -> str:
         return _NO_HISTORY
 
     blocks = [_render_attempt(result) for result in results]
+    drifted = [result for result in results if result.criteria_drift]
+    if drifted:
+        # Once, and near the end: every attempt shares the node's one snapshot, and
+        # the clip that fits this page to Telegram takes the front of it.
+        blocks.append(criteria_drift_line(drifted[-1]))
     if len(results) > 1:
         span = _span_line(results)
         if span is not None:
@@ -605,7 +612,7 @@ def _render_attempt(result: VerificationResult) -> str:
             blocks.append(f"── {gate.name} output ──\n{tail(gate.output_tail)}")
 
     if not result.output_check.passed:
-        lines.append(_output_check_line(result.output_check))
+        lines.append(f"  {output_check_line(result.output_check)}")
 
     if result.judge is not None:
         lines.append(f"  judge: {_value(result.judge.outcome)}")
@@ -725,47 +732,84 @@ def _gate_line(gate: GateResult) -> str:
     # contended and dirty, and neither fact substitutes for the other.
     if gate.worktree_writes:
         written = gate.worktree_writes
-        line += f" [wrote {len(written)} path(s): {_writes_marker(written)}]"
+        line += f" [wrote {len(written)} path(s): {_first_few(written)}]"
     return line
 
 
-#: How many written paths the operator's gate line names before it counts the
-#: rest. A `compileall` gate over a repository writes hundreds, and this line
-#: shares `MESSAGE_LIMIT` with every attempt's evidence — the history the
-#: RETRY/KILL decision actually turns on. Three is enough to recognise the
-#: shape of what was written, which is what the operator reads the line for;
-#: the full set is in the evidence store and in the next attempt's prompt.
+#: How many paths one evidence line names before it counts the rest. A
+#: `compileall` gate over a repository writes hundreds, and the line shares
+#: `MESSAGE_LIMIT` with every attempt's evidence — the history the RETRY/KILL
+#: decision actually turns on. Three is enough to recognise the shape of what was
+#: written or refused, which is what the operator reads the line for; the full
+#: set is in the evidence store and in the next attempt's prompt.
 GATE_WRITES_NAMED = 3
 
 
-def _writes_marker(paths: Sequence[str]) -> str:
-    """The first few written paths, with the remainder counted rather than cut.
+def _first_few(items: Sequence[str]) -> str:
+    """The first few items, with the remainder counted rather than cut.
 
     Silent truncation would read as "that is all of them", which is the one
     thing a marker may not say — so the clip names itself, the way `_tail`
     names the lines it dropped.
     """
-    named = ", ".join(paths[:GATE_WRITES_NAMED])
-    remaining = len(paths) - GATE_WRITES_NAMED
+    named = ", ".join(items[:GATE_WRITES_NAMED])
+    remaining = len(items) - GATE_WRITES_NAMED
     return f"{named}, +{remaining} more" if remaining > 0 else named
 
 
-def _output_check_line(check: OutputCheck) -> str:
-    """Name an empty diff for what it is.
+def output_check_line(check: OutputCheck) -> str:
+    """Why the output check refused an attempt, on one line.
 
     FR-004's failure reads as "everything passed" in gate output alone — the node
-    produced nothing and the suite was green about it. The operator has to be
-    told, or the history looks like an inexplicable escalation.
+    produced nothing and the suite was green about it — and a diff refused for
+    its size or for a path it carries reads the same way. The operator has to be
+    told, or the history looks like an inexplicable failure. Public so `ergane
+    build why` and `ergane build attempts` say it in the page's own words.
+
+    Every recorded cause is named, because one attempt can carry several and the
+    first alone sends the operator back for the next. The numbers are the
+    record's: a refusal has to be read under the limit it was refused by.
     """
+    causes: list[str] = []
     if not check.has_diff:
-        return (
-            f"  output check: FAILED — no diff in the {check.write_scope} "
-            "write scope; the node produced nothing"
+        causes.append(
+            f"no diff in the {check.write_scope} write scope; the node produced nothing"
         )
     if check.artifacts_present is False:
         expected = ", ".join(check.expected_artifacts) or "(none declared)"
-        return f"  output check: FAILED — expected artifacts missing or empty: {expected}"
-    return "  output check: FAILED"
+        causes.append(f"expected artifacts missing or empty: {expected}")
+    if check.hygiene_violations:
+        carried = [f"{each.path} ({each.rule})" for each in check.hygiene_violations]
+        causes.append(f"the diff carries paths it may not: {_first_few(carried)}")
+    if check.size_refusal is not None:
+        size = check.size_refusal
+        cause = (
+            f"the diff is {size.total_bytes} bytes against a {size.limit_bytes}-byte "
+            f"limit ({size.total_bytes - size.limit_bytes} over)"
+        )
+        if size.largest_files:
+            largest = [f"{each.path} ({each.size_bytes} bytes)" for each in size.largest_files]
+            cause += f", largest: {_first_few(largest)}"
+        causes.append(cause)
+    if not causes:
+        return "output check: FAILED"
+    return "output check: FAILED — " + "; ".join(causes)
+
+
+def criteria_drift_line(result: VerificationResult) -> str:
+    """That a change to spec.md did not reach this node, and what would carry it.
+
+    A node is held to the criteria as they stood when it started (002 FR-010). An
+    operator who lands a fix to them has to be told so, or waits for an attempt
+    that cannot see it. The flag is about the whole file and covers the node's own
+    copy too, so the line names both and does not claim that a criterion changed.
+    """
+    return (
+        "criteria drift: spec.md changed after this node started, or the node "
+        "edited its own copy. Verification used the snapshot taken at the start "
+        f"({result.criteria_sha256[:12]}). A changed criterion reaches this story "
+        "only through a reset and a new dispatch."
+    )
 
 
 def tail(text: str) -> str:

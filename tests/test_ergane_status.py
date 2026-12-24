@@ -2027,6 +2027,9 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         # on a guess: every way it cannot answer leaves the guess standing.
         "_finished_epic_document": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
         "_resolve": {("RPCError",)},
+        # The version a new epic would run on. A server that will not say, or a
+        # client that cannot ask, falls back to the advertisement read below.
+        "_current_deployed_revision": {("TRANSPORT_FAILED",), ("AttributeError",)},
         # 156-US1: the worker-advertisement read before dispatch. One query,
         # guarded by the pair `_query_status` uses (its spelled constants,
         # `TRANSPORT_FAILED`/`QUERY_REFUSED`) plus `AttributeError` for a
@@ -2348,6 +2351,7 @@ def test_no_temporal_call_site_catches_the_transport_failure_alone(
     assert sorted(guards_transport) == [
         ("factory/cli/nouns/__init__.py", "_open_client"),
         ("factory/cli/nouns/build.py", "_answer"),
+        ("factory/cli/nouns/build.py", "_current_deployed_revision"),
         ("factory/cli/nouns/build.py", "_finished_epic_document"),
         ("factory/cli/nouns/build.py", "_live_spend"),
         ("factory/cli/nouns/build.py", "_query_status"),

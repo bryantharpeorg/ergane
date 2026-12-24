@@ -55,6 +55,7 @@ from factory.workgraph.preflight import (
 from factory.workgraph.worktree import ensure, worktree_path
 from tests.conftest import FAKE_MASTER_KEY, FakeLiteLLM
 from tests.target_repo import build_target_repo, git
+from tests.test_interpreter import PERSONAS
 
 EPIC = "107-a-landing-refuses"
 NODES = ("us1", "us2")
@@ -514,6 +515,12 @@ async def test_both_dispatch_surfaces_return_the_same_findings(
     monkeypatch.setenv("ERGANE_ROOT", str(factory_root))
 
     fake = FakeLiteLLM()
+    fake.served_models = {
+        alias
+        for persona in PERSONAS.values()
+        for alias in (persona.model, persona.fallback)
+        if alias
+    }
 
     def client(*_args: Any, **_kwargs: Any) -> LiteLLMClient:
         return LiteLLMClient(
@@ -522,9 +529,9 @@ async def test_both_dispatch_surfaces_return_the_same_findings(
             transport=fake.transport,
         )
 
-    monkeypatch.setattr(build_noun, "_preflight_registry", dict)
+    monkeypatch.setattr(build_noun, "_preflight_registry", PERSONAS.copy)
     monkeypatch.setattr(build_noun, "_open_preflight_client", client)
-    monkeypatch.setattr(roadmap_activities, "_preflight_registry", dict)
+    monkeypatch.setattr(roadmap_activities, "_preflight_registry", PERSONAS.copy)
     monkeypatch.setattr(roadmap_activities, "_preflight_client", client)
 
     from_cli = await build_noun._run_preflight(graph)
