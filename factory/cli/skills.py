@@ -1084,7 +1084,8 @@ def _state_remedy(state: str) -> str:
         "modified": "Preserve the local bytes; run install for any unmodified paths.",
         "collided": "Preserve the conflicting path; resolve it deliberately before install.",
         "broken-alias": (
-            "Run `ergane skills install` to replace the broken compatibility alias."
+            f"If the alias is not a link to `../../{CANONICAL_DESTINATION}/<skill>`, install "
+            "preserves it: move it aside yourself. Then run `ergane skills install`."
         ),
         "unavailable-version": "Install the packaged CLI to provide skill version metadata.",
         "unsupported-manifest": (

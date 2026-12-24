@@ -136,7 +136,10 @@ def status_cases(home: Path, monkeypatch: pytest.MonkeyPatch):
             "broken-alias",
             broken_alias,
             "broken-alias",
-            "Run `ergane skills install` to replace the broken compatibility alias.",
+            (
+                "If the alias is not a link to `../../.agents/skills/<skill>`, install "
+                "preserves it: move it aside yourself. Then run `ergane skills install`."
+            ),
         ),
         (
             "unavailable-version",
@@ -455,3 +458,44 @@ def test_canonical_parent_symlink_is_collided_for_both_clients(
     monkeypatch.setattr(Path, "read_bytes", guarded_read)
 
     assert client_states() == {"codex": "collided", "claude": "collided"}
+
+
+def test_broken_alias_remedy_works_when_followed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, _ = make_status_home(tmp_path, monkeypatch)
+    install()
+    alias = home / COMPATIBILITY_SKILLS_ROOT / "floor-status"
+    alias.unlink()
+    alias.symlink_to("../../elsewhere")
+
+    observed = entry(home, "claude", "floor-status")
+    assert observed.state == "broken-alias"
+    assert "to replace" not in observed.remedy
+    assert "move it aside" in observed.remedy
+
+    # Install alone preserves the path, which is why the remedy moves it first.
+    assert {(item.path, item.state) for item in install().collisions} == {
+        (".claude/skills/floor-status", "broken-alias")
+    }
+    assert os.readlink(alias) == "../../elsewhere"
+
+    alias.rename(tmp_path / "moved-aside")
+    assert install().collisions == ()
+    assert entry(home, "claude", "floor-status").state == "current-filesystem"
+
+
+def test_broken_alias_remedy_repairs_a_missing_canonical_skill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The alias itself is right, so the remedy's one unconditional step is enough."""
+    home, _ = make_status_home(tmp_path, monkeypatch)
+    install()
+    (home / CANONICAL_SKILLS_ROOT / "floor-status").rename(tmp_path / "moved-aside")
+
+    observed = entry(home, "claude", "floor-status")
+    assert observed.state == "broken-alias"
+    assert observed.remedy.endswith("Then run `ergane skills install`.")
+
+    assert install().collisions == ()
+    assert entry(home, "claude", "floor-status").state == "current-filesystem"
