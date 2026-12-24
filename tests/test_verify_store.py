@@ -46,6 +46,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from contextlib import closing
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, Iterator
@@ -432,8 +433,9 @@ def test_the_upsert_key_carries_a_unique_index(store: sqlite3.Connection) -> Non
 def test_the_schema_version_is_recorded_once(store: sqlite3.Connection) -> None:
     versions = [row[0] for row in store.execute("SELECT version FROM schema_version")]
 
-    # 13 since 126-US3 added `escalations.ref_conflict`; 12 was 117-US2 adding
-    # the three columns naming who built an attempt; 11 was 117-US1 adding
+    # 14 since the derived `verification_results.judge_status`; 13 was 126-US3
+    # adding `escalations.ref_conflict`; 12 was 117-US2 adding the three columns
+    # naming who built an attempt; 11 was 117-US1 adding
     # `verification_results.dispatch`. The literal is deliberate: a bump claims
     # every existing store has a migration path, and
     # `tests/test_escalation_record.py`,
@@ -441,7 +443,7 @@ def test_the_schema_version_is_recorded_once(store: sqlite3.Connection) -> None:
     # `tests/test_116_the_record_says_what_the_judge_saw.py`,
     # `tests/test_117_dispatch_scoped_rows.py` and
     # `tests/test_117_row_names_its_builder.py` each check that against one.
-    assert SCHEMA_VERSION == 13
+    assert SCHEMA_VERSION == 14
     assert versions == [SCHEMA_VERSION]
 
 
@@ -568,6 +570,66 @@ def test_a_judge_that_never_ran_is_storable_as_null(store: sqlite3.Connection) -
     stored = result_row(store, epic_id="epic-7", node_id="node-3", attempt=1,
                         form="PHASE")
     assert stored["judge_verdict"] is None
+
+
+#: What the judge did with each of three attempts, and the one word for it.
+JUDGE_STATUSES = {1: "NOT_REACHED", 2: "SCORED", 3: "UNAVAILABLE"}
+
+
+def record_each_judge_status(conn: sqlite3.Connection) -> None:
+    """A gate failure no judge saw, a scored attempt, and an outage."""
+    upsert_result(
+        conn, make_result(attempt=1, judge=None, verdict=OverallVerdict.FAIL)
+    )
+    upsert_result(conn, make_result(attempt=2))
+    upsert_result(
+        conn,
+        make_result(
+            attempt=3,
+            judge=make_judge(outcome=JudgeOutcome.UNAVAILABLE, findings=[]),
+            judge_unavailable=True,
+            verdict=OverallVerdict.FAIL,
+        ),
+    )
+
+
+def judge_statuses(conn: sqlite3.Connection) -> dict[int, str]:
+    return dict(conn.execute("SELECT attempt, judge_status FROM verification_results"))
+
+
+def test_one_column_says_whether_the_judge_scored_an_attempt(
+    store: sqlite3.Connection,
+) -> None:
+    """`judge_unavailable = 0` means the judge answered or was never asked, so a
+    coverage query on it counted every gate failure as a judged story."""
+    record_each_judge_status(store)
+
+    assert judge_statuses(store) == JUDGE_STATUSES
+
+
+def test_a_version_13_store_answers_the_same_after_migration(db_path: Path) -> None:
+    """The column is derived, so rows written before it are right without a
+    backfill, and a second connection has nothing left to do."""
+    with closing(connect(db_path)) as conn:
+        record_each_judge_status(conn)
+        conn.execute("ALTER TABLE verification_results DROP COLUMN judge_status")
+        conn.execute("UPDATE schema_version SET version = 13")
+        conn.commit()
+        with pytest.raises(sqlite3.OperationalError):
+            judge_statuses(conn)
+
+    for _reconnect in range(2):
+        with closing(connect(db_path)) as migrated:
+            assert judge_statuses(migrated) == JUDGE_STATUSES
+            versions = [row[0] for row in migrated.execute("SELECT version FROM schema_version")]
+            assert versions == [SCHEMA_VERSION]
+
+
+def test_the_judge_status_cannot_be_written_apart_from_its_facts(
+    store: sqlite3.Connection,
+) -> None:
+    with pytest.raises(sqlite3.OperationalError):
+        raw_insert_result(store, judge_status="SCORED")
 
 
 def test_a_duplicate_attempt_cannot_be_inserted_directly(

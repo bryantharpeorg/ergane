@@ -65,6 +65,18 @@ CREATE TABLE IF NOT EXISTS verification_results (
     persona           TEXT,
     model_alias       TEXT,
     route             TEXT,
+    -- What the judge did with this attempt, in one word. `judge_unavailable` = 0
+    -- alone means "it answered" or "it was never asked", so a query for coverage
+    -- reads this instead. NOT_REACHED: the gates or the output check failed
+    -- first, the story has no scenarios, or the loop excludes the judge, so a
+    -- PASS row can carry it. Derived from the two facts it reads, so it cannot
+    -- disagree with them and older rows need no backfill. Never written, and
+    -- hidden from `PRAGMA table_info`.
+    judge_status      TEXT GENERATED ALWAYS AS (
+        CASE WHEN judge_unavailable = 1 THEN 'UNAVAILABLE'
+             WHEN judge_verdict IS NULL THEN 'NOT_REACHED'
+             ELSE 'SCORED' END
+    ) VIRTUAL,
     UNIQUE (epic_id, node_id, attempt, form, dispatch)   -- upsert key (record_verification)
 );
 
@@ -176,6 +188,11 @@ CREATE INDEX IF NOT EXISTS idx_extcomp_counts_epic ON external_completion_counts
 --          SUM(judge_unavailable)                          AS judge_unavailable,
 --          SUM(criteria_drift)                             AS drifted
 --   FROM verification_results GROUP BY epic_id;
+
+-- Judge coverage by epic (`judge_unavailable = 0` would count every gate failure
+-- as a judged story):
+--   SELECT epic_id, judge_status, COUNT(*) AS attempts
+--   FROM verification_results GROUP BY epic_id, judge_status;
 
 -- Retry pressure by spec ref (pairs with 001's per-spec-ref cost rollup):
 --   SELECT spec_ref, MAX(attempt) AS attempts, MAX(verdict = 'FAIL') AS ever_failed

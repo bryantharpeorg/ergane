@@ -124,7 +124,6 @@ from factory.verify.models import (
     EscalationChoice,
     EscalationRecord,
     GateStatus,
-    OutputCheck,
     PacketPolicy,
     QuestionRecord,
     VerificationConfig,
@@ -1753,6 +1752,11 @@ def _no_attempts_line(epic_id: str, path: Path) -> str:
 #: never offer is silence that looks like "the judge saw it whole".
 _JUDGE_INPUT_UNRECORDED = "judge input: not recorded"
 
+#: What an attempt the judge never saw says in place of a judge reading: the
+#: gates or the output check failed first, the story has no scenarios, or the
+#: loop excludes the judge. The store's `judge_status` calls it NOT_REACHED.
+_JUDGE_NOT_REACHED = "judge: not reached"
+
 
 def render_attempts(epic_id: str, results: Sequence[VerificationResult]) -> str:
     """The human view: the epic's line, then one line per recorded attempt.
@@ -1794,7 +1798,7 @@ def render_attempts(epic_id: str, results: Sequence[VerificationResult]) -> str:
             lines.append(
                 f"{result.node_id.ljust(id_width)}  attempt {result.attempt}  "
                 f"{str(result.form.value).ljust(form_width)}  "
-                f"{result.verdict.value}  {_judge_input_token(result.output_check)}"
+                f"{result.verdict.value}  {_judge_input_token(result)}"
             )
             lines += _contradiction_lines(result)
     return "\n".join(lines)
@@ -1829,17 +1833,20 @@ def _contradiction_lines(result: VerificationResult) -> list[str]:
     ]
 
 
-def _judge_input_token(check: OutputCheck) -> str:
+def _judge_input_token(result: VerificationResult) -> str:
     """How much of this attempt's diff the judge was shown (092 FR-007).
 
-    Three readings, never two. *Abridged* carries the numbers, because "part of
-    it" is not actionable and "100206 bytes against a 65536-byte limit" is: an
-    operator deciding whether to trust the PASS is deciding whether a third of
-    a diff could have hidden the criterion. *Whole* is a
-    claim the row makes, not an inference from a missing field. And a row that
-    recorded neither says so, because reading it as "whole" would certify every
-    verdict taken before this story existed on the authority of code that could
-    not tell.
+    An attempt the judge never saw says that instead: the size decision below
+    belongs to the output check, which runs on a gate failure too, and printing
+    it there claimed the judge had read a diff nobody sent it.
+
+    Otherwise three readings, never two. *Abridged* carries the numbers, because
+    "part of it" is not actionable and "100206 bytes against a 65536-byte limit"
+    is: an operator deciding whether to trust the PASS is deciding whether a
+    third of a diff could have hidden the criterion. *Whole* is a claim the row
+    makes, not an inference from a missing field. And a row that recorded neither
+    says so, because reading it as "whole" would certify every verdict taken
+    before this story existed on the authority of code that could not tell.
 
     The numbers come out of the record, never out of this module's constants:
     an attempt judged under an attention budget that has since moved has to be
@@ -1848,7 +1855,9 @@ def _judge_input_token(check: OutputCheck) -> str:
     the reason `tests/test_final_sweep.py` enforces on this whole component —
     it may not spell enforcement vocabulary in code (D-021).
     """
-    record = check.abridgement
+    if result.judge is None:
+        return _JUDGE_NOT_REACHED
+    record = result.output_check.abridgement
     if record is None:
         return _JUDGE_INPUT_UNRECORDED
     measured = f"{record.total_bytes} bytes against a {record.limit_bytes}-byte limit"
@@ -2035,7 +2044,9 @@ def _why_attempt_lines(result: VerificationResult) -> list[str]:
         f"({result.form.value}, verified at {result.finished_at})"
     ]
     lines += [f"    {line}" for line in _why_failing_gate(result)]
-    if result.judge is not None:
+    if result.judge is None:
+        lines.append(f"    {_JUDGE_NOT_REACHED}")
+    else:
         lines.append(f"    judge: {result.judge.outcome.value}")
         if result.judge.feedback:
             lines.append("    judge feedback:")

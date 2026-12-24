@@ -530,8 +530,12 @@ the same single-designated-host topology as the 001 ledger, path overridable wit
   as JSON evidence bundles, `judge_unavailable` and `criteria_drift` flags, criteria hash,
   spec ref, timestamps, and (since 023-US4) `loop_digest` / `loop_summary` — the resolved
   loop configuration. `judge_verdict` is NULL when the judge never ran — a different fact
-  from a judge that ran and returned FAIL. Pre-023 rows read `loop_digest`/`loop_summary`
-  as NULL; they are never backfilled. Since 118-US2 the row also carries `base_ref` — the
+  from a judge that ran and returned FAIL. Read coverage from `judge_status`, never from
+  `judge_unavailable = 0`, which also holds for an attempt no judge saw: it is derived
+  from the two columns as `SCORED`, `UNAVAILABLE` or `NOT_REACHED`, and the last covers a
+  failed gate, a story with no scenarios and a loop without a judge, so a PASS row can
+  carry it. Pre-023 rows read `loop_digest`/`loop_summary` as NULL; they are never
+  backfilled. Since 118-US2 the row also carries `base_ref` — the
   base the node's worktree was pinned to, so a verdict names what it was measured against;
   it comes from `PreparedWorktree` rather than a second reading of git, and rows written
   before the column read `UNKNOWN_BASE_REF` rather than a backfilled guess.

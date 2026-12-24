@@ -98,7 +98,9 @@ an on-disk `workgraph.json` is not rewritten by the roadmap and can disagree.
 
 Read-only, and needs no Temporal server. It reports stored verifications by node,
 attempt and dispatch, including the verdict and the diff check's recorded size
-decision: abridged, whole, or not recorded.
+decision: abridged, whole, or not recorded. An attempt the judge never saw reads
+`judge: not reached` instead: a gate or the output check failed first, the story
+has no scenarios, or the loop excludes the judge.
 
 The human `judge input` token describes that diff check. Gate evidence also
 uses space in the final judge prompt, so a `whole` token alone does not prove

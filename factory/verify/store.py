@@ -175,7 +175,11 @@ from factory.verify.models import (
 #: when the escalation is for a non-fast-forward push refusal (JSON:
 #: RefConflictInfo). Additive; NULL for every row written before it, which
 #: reads as an escalation that is not about a ref conflict.
-SCHEMA_VERSION = 13
+#:
+#: 14: `verification_results.judge_status`, one word for what the judge did with
+#: the attempt. A generated column, so it is derived for every row including the
+#: ones written before it, and nothing can record it wrongly.
+SCHEMA_VERSION = 14
 
 #: R10: how long a writer waits out another writer's lock before giving up. Long
 #: enough to absorb a concurrent recorder, short enough that a genuinely wedged
@@ -260,6 +264,18 @@ CREATE TABLE IF NOT EXISTS verification_results (
     persona           TEXT,
     model_alias       TEXT,
     route             TEXT,
+    -- What the judge did with this attempt, in one word. `judge_unavailable` = 0
+    -- alone means "it answered" or "it was never asked", so a query for coverage
+    -- reads this instead. NOT_REACHED: the gates or the output check failed
+    -- first, the story has no scenarios, or the loop excludes the judge, so a
+    -- PASS row can carry it. Derived from the two facts it reads, so it cannot
+    -- disagree with them and older rows need no backfill. Never written, and
+    -- hidden from `PRAGMA table_info`.
+    judge_status      TEXT GENERATED ALWAYS AS (
+        CASE WHEN judge_unavailable = 1 THEN 'UNAVAILABLE'
+             WHEN judge_verdict IS NULL THEN 'NOT_REACHED'
+             ELSE 'SCORED' END
+    ) VIRTUAL,
     UNIQUE (epic_id, node_id, attempt, form, dispatch)   -- upsert key (record_verification)
 );
 
@@ -556,6 +572,16 @@ def _add_dispatch_to_the_upsert_key(conn: sqlite3.Connection) -> None:
     )
 
 
+#: `judge_status` as `ALTER TABLE` adds it. The contract DDL above says why it
+#: exists and what each word means.
+_JUDGE_STATUS_COLUMN = (
+    "judge_status TEXT GENERATED ALWAYS AS ("
+    "CASE WHEN judge_unavailable = 1 THEN 'UNAVAILABLE' "
+    "WHEN judge_verdict IS NULL THEN 'NOT_REACHED' "
+    "ELSE 'SCORED' END) VIRTUAL"
+)
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     """Bring a store written by an older ergane up to `SCHEMA_VERSION`.
 
@@ -654,6 +680,14 @@ def _migrate(conn: sqlite3.Connection) -> None:
             conn.execute(
                 f"ALTER TABLE verification_results ADD COLUMN {column} TEXT"
             )
+    # `table_xinfo`, because `table_info` leaves a generated column out and this
+    # would then try to add it again on every connect. Last, as in the DDL.
+    if result_columns and "judge_status" not in {
+        row[1] for row in conn.execute("PRAGMA table_xinfo(verification_results)")
+    }:
+        conn.execute(
+            f"ALTER TABLE verification_results ADD COLUMN {_JUDGE_STATUS_COLUMN}"
+        )
 
     extcomp_tables = {
         row[0] for row in conn.execute(
@@ -710,7 +744,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
 _RESULT_KEY = ("epic_id", "node_id", "attempt", "form", "dispatch")
 
 #: Everything `upsert_result` writes, in DDL order. `id` is SQLite's to assign,
-#: and a re-recorded attempt must not renumber the row it lands on.
+#: and a re-recorded attempt must not renumber the row it lands on;
+#: `judge_status` is derived by the table and refuses a write.
 _RESULT_COLUMNS = (
     "epic_id",
     "node_id",
