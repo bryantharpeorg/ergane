@@ -262,12 +262,17 @@ async def test_deterministic_push_refusals_keep_their_routes(env, kind):
 @pytest.mark.parametrize("seam", ["open", "enqueue"])
 async def test_retry_grants_a_new_window_in_place(env, seam):
     world = world_for(env, seam=seam, press="RETRY")
+    config = SMALL
     if seam == "open":
         world.answers["open"]["us1"] = [failure()] * 9 + [None]
+        # Three rounds of failures, one page. Real time spent in activities adds
+        # to the skipped clock, so the bound has to sit well clear of the rounds
+        # on both sides of the RETRY; SMALL's 5 s left them about 1 s.
+        config = replace(SMALL, poll_interval_s=60, forge_unavailable_after_s=100)
     else:
         world.answers["enqueue"]["us1"] = [CONNECTION] * 6 + [None]
         world.answers["poll"]["us1"] = [pending_snapshot()] * 7 + [merged_snapshot()]
-    status = await run(env, world)
+    status = await run(env, world, config)
     assert status.nodes["us1"].state == NodeState.MERGED
     assert status.nodes["us1"].recovery_cycles == 0
     assert len(world.escalation_requests) == 1
