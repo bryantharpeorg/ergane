@@ -235,6 +235,19 @@ def test_declared_workflow_names_complete_evidence_and_boundaries() -> None:
         assert required in guidance
 
 
+def _canonical(skill: str) -> str:
+    """One canonical SKILL.md with its line wrapping removed."""
+    path = REPO_ROOT / ".agents" / "skills" / skill / "SKILL.md"
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def test_a_plan_never_names_a_decision_number_that_does_not_exist_yet() -> None:
+    """A number written at refinement is taken by the time a builder reads it."""
+    guidance = _canonical(SKILL)
+    assert "the next free id, read from the decision log at build time" in guidance
+    assert "constitution version" in guidance
+
+
 def test_capability_evidence_keeps_declared_available_executed_distinct() -> None:
     table = (
         REPO_ROOT / ".agents" / "skills" / SKILL / "references" / "capability-evidence.md"

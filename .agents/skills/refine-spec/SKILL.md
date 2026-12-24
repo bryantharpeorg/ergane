@@ -81,6 +81,12 @@ For append-only decision logs, name one integration writer, preserve landed entr
 epics in the release DAG: an intra-epic graph says nothing about another epic's
 writers. Cross-spec concurrency is advisory only.
 
+Never write a concrete decision number or constitution version for an entry that
+does not exist yet. Other work takes it before the builder starts, and the
+builder then follows a stale plan into a collision. Write "the next free id, read
+from the decision log at build time" instead, and "the next version" for the
+constitution.
+
 ## Use capability evidence honestly
 
 Keep declared, available, and executed capabilities distinct. Declared skill
