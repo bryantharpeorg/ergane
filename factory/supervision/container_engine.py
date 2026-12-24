@@ -148,6 +148,10 @@ def _probe_temporal(address: str, timeout_s: float) -> bool:
     `_probe_address` cannot say that of a published port. Docker accepts a
     connection there as soon as the container starts, before anything inside it
     listens, and then closes it.
+
+    The declared `tls_enabled` and `api_key_env` are left out: they belong to the
+    server the config names, and this is the engine's own, in plain text on a port
+    of this host.
     """
     from temporalio.client import Client
 
