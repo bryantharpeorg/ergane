@@ -76,12 +76,28 @@ def test_a_status_line_that_contradicts_nothing_is_silent(
     assert report.advisories == []
 
 
-def test_no_spec_here_contradicts_its_own_state() -> None:
-    specs = sorted((REPO_ROOT / "specs").glob("*/spec.md"))
-    assert specs, "no spec was found; the sweep read nothing"
+#: The finished specs whose pages said Draft or Ready, corrected 2026-12-23.
+_CORRECTED = (
+    "001-usage-tracking",
+    "002-verification-gating",
+    "003-merge-queue",
+    "007-parallel-dispatch",
+    "023-composable-verification",
+    "033-ergane-install",
+    "042-supervised-services",
+)
+
+
+@pytest.mark.parametrize("spec", _CORRECTED)
+def test_a_corrected_spec_no_longer_contradicts_its_state(spec: str) -> None:
+    """Only the seven, never the whole corpus.
+
+    A pull request that changes only a spec's `state:` line runs the planning
+    checks and not pytest. A sweep here would let the flip that introduces a
+    contradiction merge, then fail the next code change over a file it never
+    touched. The validator's advisory covers every other spec.
+    """
     findings: list = []
-    for spec in specs:
-        before = len(findings)
-        _check_status_line(spec.read_text(encoding="utf-8"), findings)
-        findings[before:] = [f"{spec.parent.name}: {f.message}" for f in findings[before:]]
-    assert not findings, "\n".join(findings)
+    text = (REPO_ROOT / "specs" / spec / "spec.md").read_text(encoding="utf-8")
+    _check_status_line(text, findings)
+    assert not findings, findings[0].message
