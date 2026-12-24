@@ -118,6 +118,26 @@ def rescue_recipe(
     )
 
 
+def hand_landing_lines(*, epic_id: str, node_id: str) -> tuple[str, ...]:
+    """The recipe, said to an operator who holds a node's branch and not its spec.
+
+    `ergane spec landed` prints the recipe once a landing has been looked for and
+    missed. These lines go where the operator is *before* landing the branch: a
+    landing's escalation page, the epic's own account of a landing that died, and
+    the external-completion verb. Those know the node and not the story's title,
+    so the title is the bare subject, which is the queue's own.
+
+    Empty for a node id that is not a story's, which no landing can be read for.
+    """
+    story_key = node_id.upper()
+    if re.fullmatch(r"US\d+", story_key) is None:
+        return ()
+    return (
+        "To land this branch by hand instead, open a PR with:",
+        *(f"  {line}" for line in rescue_recipe(epic_id=epic_id, story_key=story_key)),
+    )
+
+
 #: How `git log` separates the body from its subject within one record (`%x1f`,
 #: the ASCII unit separator), and how it separates records from each other (`-z`,
 #: NUL). Widening the read from subjects to bodies is a change to how the log is

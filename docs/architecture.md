@@ -85,6 +85,17 @@ claim is that no production code here is written by a human. The number of times
 the hatch has been used is a durable, idempotent, queryable count; the target is
 zero, and the count surface says so.
 
+**Landing a story by hand.** A node past that point still has its branch, and an
+operator may land it with their own pull request. The factory finds that landing by
+what the merge commit says, so it has to name the story: a title of the form
+`<epic>/<node>: US1 - <text>`, or a line `Rescue: <epic>/<node>: US1` in a commit
+message on the branch. The trailer does not belong in the pull request's description
+alone, because a squash merge may not keep it. A landing that names nothing is code on
+the branch that `ergane spec landed` cannot see and a later delta rebuilds. The exact
+lines are printed by the landing escalation, by `ergane build why` and
+`ergane build status` for a landing that ended KILLED, by
+`ergane build complete-node-externally`, and by `ergane spec landed`.
+
 ## 2. Intent layer: Spec Kit feature specs (D-023)
 
 The system of record is the target repo's `specs/` directory of Spec Kit feature specs
