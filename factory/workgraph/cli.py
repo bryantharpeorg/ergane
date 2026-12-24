@@ -43,6 +43,8 @@ from factory.workgraph.landed import (
     LandedKind,
     fingerprint,
     landed_facts,
+    rescue_recipe,
+    rescue_title,
     rescue_trailer,
 )
 from factory.workgraph.prompt import TASKS_DOCUMENT
@@ -279,7 +281,9 @@ def landed_command(args: argparse.Namespace) -> int:
         document["unlanded"] = [
             {
                 "story_key": story_key,
-                "pr_title": _rescue_pr_title(epic_id, story_key, title),
+                "pr_title": rescue_title(
+                    epic_id=epic_id, story_key=story_key, story_title=title
+                ),
                 "trailer": rescue_trailer(
                     epic_id=epic_id,
                     node_id=story_key.lower(),
@@ -305,10 +309,10 @@ def landed_command(args: argparse.Namespace) -> int:
                 continue
             print()
             print(f"{story_key} has no landing yet. To rescue it by hand, open a PR with:")
-            print(f"  title:   {_rescue_pr_title(epic_id, story_key, title)}")
-            print(
-                f"  trailer: {rescue_trailer(epic_id=epic_id, node_id=story_key.lower(), story_key=story_key)}"
-            )
+            for line in rescue_recipe(
+                epic_id=epic_id, story_key=story_key, story_title=title
+            ):
+                print(f"  {line}")
     return EXIT_OK
 
 
@@ -327,19 +331,6 @@ def _print_unconfirmed(
     print(f"landings on {default_branch} could not be read: {reason}")
     for story_key in story_keys:
         print(f"{story_key} unconfirmed")
-
-
-def _rescue_pr_title(epic_id: str, story_key: str, story_title: str | None) -> str:
-    """The exact PR title a rescue of `story_key` must carry.
-
-    A rescue PR is opened by hand, so its title may be any prose; what makes it
-    attributable is the body trailer, not the title. The title printed is the one
-    the operator is expected to open — prose naming the story — so a rescue can
-    be read at a glance without the trailer doing the only work.
-    """
-    node_id = story_key.lower()
-    subject = story_title or story_key
-    return f"{epic_id}/{node_id}: {subject}"
 
 
 # --- derive: text in, artifact out, nothing on failure (US3-S4, SC-006) -------

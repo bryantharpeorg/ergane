@@ -15,6 +15,7 @@ the shape of the spec and the commits are the test's own evidence.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -557,9 +558,49 @@ def test_cli_prints_rescue_title_and_trailer_for_unlanded_stories(
     assert "rescued" in out
     # Every unlanded story gets the exact PR title and trailer, ready to paste.
     assert "US2 has no landing yet" in out
+    assert f"title:   {EPIC_ID}/us2: US2 - US2" in out
     assert f"Rescue: {EPIC_ID}/us2: US2" in out
     assert "US3 has no landing yet" in out
     assert f"Rescue: {EPIC_ID}/us3: US3" in out
+    # Where the trailer goes is half of the recipe: a squash of several commits
+    # keeps their messages and drops the PR description.
+    assert "commit message" in out
+
+
+def test_the_printed_title_alone_is_enough_to_be_read_as_a_landing(
+    repo_builder: Callable[..., Path],
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """The round trip that failed on a real rescue: several commits, squashed,
+    so the body is their messages and the trailer in the PR description is gone."""
+    from factory.workgraph.cli import landed_command
+
+    spec = _spec(stories=["Save a link", "Find a link (by tag)"])
+    repo = repo_builder({"spec.md": spec})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+
+    class Args:
+        spec_dir = str(repo / "specs" / EPIC_ID)
+        default_branch = DEFAULT_BRANCH
+        as_json = True
+
+    landed_command(Args())
+    titles = {
+        entry["story_key"]: entry["pr_title"]
+        for entry in json.loads(capsys.readouterr().out)["unlanded"]
+    }
+    assert set(titles) == {"US1", "US2"}
+    landings = {
+        story_key: _commit_with_body(
+            repo, f"{title} (#36{number})", "* first commit\n\n* second commit", env=env
+        )
+        for number, (story_key, title) in enumerate(titles.items())
+    }
+
+    assert landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH) == {
+        story_key: LandedFact(story_key=story_key, commit=sha, kind=LandedKind.RESCUED)
+        for story_key, sha in landings.items()
+    }
 
 
 # --- a hand-typed title that names the story and then says more ---------------

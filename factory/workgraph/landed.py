@@ -50,9 +50,10 @@ _HISTORICAL_LANDING_RE = re.compile(
 )
 
 #: The rescue trailer grammar: a line in the commit BODY naming epic, node and
-#: story. The operator writes it into a hand-opened pull request's body; the
-#: forge carries it into the squash commit body, exactly like the subject. It is
-#: the third accepted grammar (107 FR-015). The `node_id` is the story key
+#: story. It is the third accepted grammar (107 FR-015). It belongs in a commit
+#: message on the branch: what a squash merge keeps as its body is the target
+#: repository's `squash_merge_commit_message`, and under COMMIT_MESSAGES the pull
+#: request's description never reaches git. The `node_id` is the story key
 #: lowercased, matching the deriver's minting invariant; the story part is named
 #: explicitly so the grammar never has to guess.
 #:
@@ -63,7 +64,7 @@ _RESCUE_TRAILER_RE = re.compile(
 )
 
 #: A title a person typed: the landing subject, and then something more. Two
-#: shapes only: ` - <text>`, which is the title `ergane spec landed` prints, and
+#: shapes only: ` - <text>`, which is what `rescue_title` below renders, and
 #: parentheticals, which is how operators have annotated a landing by hand. Any
 #: other words after the story key ("US1 criteria fix") are a change *about* the
 #: story, not its landing, and stay unattributed (107 FR-015).
@@ -84,6 +85,38 @@ def rescue_trailer(*, epic_id: str, node_id: str, story_key: str) -> str:
     contract D-034 states for `_LANDING_RE` and `messages.pr_title`.
     """
     return f"Rescue: {epic_id}/{node_id}: {story_key}"
+
+
+def rescue_title(*, epic_id: str, story_key: str, story_title: str | None = None) -> str:
+    """The pull request title a landing made by hand must carry.
+
+    It names the story key first, so the title attributes the landing by itself:
+    the trailer rides in a commit body, and a squash merge decides what of that
+    is kept. With a story title it is parsed by `_HAND_TYPED_LANDING_RE`; without
+    one it is the queue's own subject, which `_LANDING_RE` reads.
+    """
+    subject = f"{epic_id}/{story_key.lower()}: {story_key}"
+    return f"{subject} - {story_title}" if story_title else subject
+
+
+def rescue_recipe(
+    *, epic_id: str, story_key: str, story_title: str | None = None
+) -> tuple[str, ...]:
+    """How to land one story by hand so that `landed_facts` can see it, as lines.
+
+    Either line is enough on its own. Both are given because they fail
+    differently: a title gets edited, and a commit body gets dropped.
+    """
+    trailer = rescue_trailer(
+        epic_id=epic_id, node_id=story_key.lower(), story_key=story_key
+    )
+    return (
+        f"title:   {rescue_title(epic_id=epic_id, story_key=story_key, story_title=story_title)}",
+        f"trailer: {trailer}",
+        "Put the trailer in a commit message on the branch: a squash merge can "
+        "drop the pull request's description.",
+    )
+
 
 #: How `git log` separates the body from its subject within one record (`%x1f`,
 #: the ASCII unit separator), and how it separates records from each other (`-z`,

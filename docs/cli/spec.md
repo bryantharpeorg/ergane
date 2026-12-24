@@ -146,6 +146,12 @@ rather than by anyone's claim.
 | `--no-fetch` | fetch first | read the landing branch as this clone last fetched it |
 | `--json` | | print the landed facts as JSON instead of the human view |
 
+For each story with no landing it prints the pull request title and the
+`Rescue:` trailer that a landing made by hand must carry. Either one is enough
+for the landing to be read later. The title is
+`<epic>/<node>: <STORY> - <story title>`; the trailer goes in a commit message
+on the branch, because a squash merge can drop the pull request's description.
+
 If the landing branch cannot be read (the fetch failed, the branch does not
 exist, the clone is shallow), the command says so, lists every story as
 `unconfirmed` and exits 3. Unconfirmed is not unlanded: no rescue is suggested,
