@@ -292,7 +292,10 @@ def test_an_unread_plan_does_not_admit_a_branch_with_no_queue(tmp_path: Path) ->
     )
 
     assert profile.passed is False
-    assert "gated_landing" in {f.check for f in profile.findings if f.blocking}
+    blocking = {f.check: f.detail for f in profile.findings if f.blocking}
+    assert "gated_landing" in blocking
+    # A run that never lands ignores that one. This is the one that refuses it.
+    assert "no approved account_execution declaration" in blocking["account_execution"]
 
 
 @pytest.mark.parametrize("plan", ["free", "team"])
