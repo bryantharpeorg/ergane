@@ -209,6 +209,33 @@ def _selected_receipts(journal: Path, launches: Sequence[LaunchRecord]) -> dict[
     return {"available": True, "unavailable_reason": None, "receipts": tuple(receipts)}
 
 
+def _launch_revisions(
+    journal: Path, launches: Sequence[LaunchRecord]
+) -> tuple[tuple[LaunchRecord, tuple[str, ...]], ...]:
+    """Each launch with the revisions that select it: its outcome, and what its judge tested."""
+    tested: dict[str, list[str]] = {}
+    for evaluation in _selected_evaluations(read_scoring_evaluations(journal), launches):
+        tested.setdefault(evaluation.invocation_id, []).append(evaluation.tested_revision)
+    return tuple(
+        (launch, tuple(value for value in (launch.outcome, *tested.get(launch.invocation_id, ())) if value))
+        for launch in launches
+    )
+
+
+def _ambiguity(revisions: Sequence[tuple[LaunchRecord, tuple[str, ...]]]) -> str:
+    """The refusal a multi-launch subject gets, naming every revision that would be accepted."""
+    selected: dict[str, list[LaunchRecord]] = {}
+    for launch, values in revisions:
+        for value in dict.fromkeys(values):
+            selected.setdefault(value, []).append(launch)
+    lines = [
+        f"{value} ({len(launches)} launches)" if len(launches) > 1
+        else f"{value} ({launches[0].phase} launch, {launches[0].outcome or 'no outcome yet'})"
+        for value, launches in selected.items()
+    ] or ["there is none to pass yet: no launch has an outcome or a judge's tested revision"]
+    return "\n  ".join(("ambiguous subject; pass an explicit revision", *lines))
+
+
 def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[str, object]:
     parsed = parse_subject(subject)
     if not root.is_dir():
@@ -217,27 +244,14 @@ def show_subject(root: Path, subject: str, revision: str | None = None) -> dict[
     selected_launches = _selected_launches(read_launches(journal), parsed)
     if not selected_launches:
         raise PacketError(f"no subject {subject}")
-    if revision is None and len(selected_launches) > 1:
-        raise PacketError("ambiguous subject; pass an explicit revision")
-    if revision is not None:
-        selected = []
-        records = read_scoring_evaluations(journal)
-        evaluations = _selected_evaluations(records, selected_launches)
-        evaluation_by_invocation = {}
-        for evaluation in evaluations:
-            evaluation_by_invocation.setdefault(evaluation.invocation_id, []).append(evaluation)
-        for launch in selected_launches:
-            if launch.outcome == revision or (
-                launch.invocation_id in evaluation_by_invocation
-                and any(
-                    evaluation.tested_revision == revision
-                    for evaluation in evaluation_by_invocation[launch.invocation_id]
-                )
-            ):
-                selected.append(launch)
-        if not selected:
+    matched_launches = selected_launches
+    if revision is not None or len(selected_launches) > 1:
+        revisions = _launch_revisions(journal, selected_launches)
+        if revision is None:
+            raise PacketError(_ambiguity(revisions))
+        matched_launches = tuple(launch for launch, values in revisions if revision in values)
+        if not matched_launches:
             raise PacketError(f"revision {revision} not found")
-    matched_launches = selected if revision is not None else selected_launches
     launch_dicts = [dataclasses.asdict(launch) for launch in matched_launches]
     readiness_receipts = _selected_receipts(journal, matched_launches)
     return {

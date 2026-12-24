@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import json
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from io import StringIO
 from pathlib import Path
 
@@ -173,6 +174,53 @@ def test_cli_show_filters_revisions_and_reads_the_journal_read_only(
     assert code == 1
     assert error == "ergane: revision absent-revision not found\n"
     assert journal.read_bytes() == journal_bytes
+
+
+@pytest.fixture
+def builder_and_judge(tmp_path: Path) -> Path:
+    """The usual shape of a story: a builder launch and the judge launch that scored it."""
+    root = tmp_path / "evidence"
+    root.mkdir()
+    journal = root / "attestation.db"
+    record_launch(journal, replace(_launch("builder", 1, "completed"), phase="builder"))
+    record_launch(journal, replace(_launch("judge", 2, "completed"), phase="judge"))
+    record_scoring_evaluation(journal, _evaluation("judge", 1, "tested-tree"))
+    return root
+
+
+def test_an_ambiguous_show_names_every_revision_it_would_accept(
+    builder_and_judge: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    show = ["attestation", "show", "--root", str(builder_and_judge), "--subject", SUBJECT]
+
+    assert main(show) == 1
+    first, *offered = capsys.readouterr().err.splitlines()
+    assert first == "ergane: ambiguous subject; pass an explicit revision"
+    values = [line.split()[0] for line in offered]
+    assert values == ["completed", "tested-tree"]
+
+    matched = []
+    for value in values:
+        assert main([*show, "--revision", value]) == 0
+        document = json.loads(capsys.readouterr().out)
+        matched.append([launch["invocation_id"] for launch in document["launches"]])
+    assert matched == [["builder", "judge"], ["judge"]]
+
+
+def test_an_ambiguous_show_says_when_there_is_no_revision_to_pass(tmp_path: Path) -> None:
+    journal = tmp_path / "attestation.db"
+    for ordinal in (1, 2):
+        record_launch(journal, replace(_launch(f"launch-{ordinal}", ordinal, ""), outcome=None))
+
+    with pytest.raises(PacketError, match="ambiguous subject; pass an explicit revision\\n.*no launch"):
+        show_subject(tmp_path, SUBJECT)
+
+
+def test_show_help_says_what_a_revision_is(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["attestation", "show", "--help"])
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "launch outcome" in help_text and "tested revision" in help_text
 
 
 def _refusal(root: Path, journal_bytes: bytes) -> tuple[int, str]:

@@ -191,7 +191,10 @@ exactly one is required.
 ## Story and spec rollup
 
 `attestation show` selects an explicit subject and optional revision; ambiguity
-is refused. JSON is the default rendering. Pass `--format text` on the same
+is refused, and the refusal lists every `--revision` value that would be
+accepted: a launch's outcome, or the revision a judge evaluation tested. A
+packet revision, which `attestation status` prints, is neither.
+JSON is the default rendering. Pass `--format text` on the same
 `show` verb for plain-text readback. Readiness receipts are selected through the
 same launch revision, canonical target, invocation, and delivery identity; an
 absent receipt table or launch delivery identity is reported as unavailable and

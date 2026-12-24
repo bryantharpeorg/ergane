@@ -52,7 +52,11 @@ def add_attestation_parser(subparsers: argparse._SubParsersAction) -> argparse.A
     show = verbs.add_parser("show", help="show one explicit subject")
     show.add_argument("--root", type=Path, required=True)
     show.add_argument("--subject", required=True)
-    show.add_argument("--revision")
+    show.add_argument(
+        "--revision",
+        help="a launch outcome, or the tested revision of a judge's evaluation; required when the subject has "
+        "several launches, and the refusal lists what it accepts. Not the packet revision `status` prints",
+    )
     show.add_argument("--format", choices=("json", "text"), default="json")
     show.set_defaults(run=_show_command)
 
