@@ -12,18 +12,24 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import closing
+import json
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from temporalio.service import RPCError, RPCStatusCode
 
+import factory.cli.nouns as nouns
 from factory.cli.main import main as ergane_main
 from factory.cli.nouns.build import render_attempts, render_status
 from factory.config import WriteScope
 from factory.env import (
+    ERGANE_ROOT_ENV,
     ERGANE_VERIFICATION_DB_PATH_ENV,
+    FACTORY_ROOT_ENV,
     FACTORY_VERIFICATION_DB_PATH_ENV,
 )
+from factory.usage import ledger
 from factory.verify.models import (
     EscalationChoice,
     EscalationRecord,
@@ -37,7 +43,14 @@ from factory.verify.models import (
     VerificationResult,
     compose_result,
 )
-from factory.verify.store import connect, insert_escalation, insert_question
+from factory.verify.store import (
+    connect,
+    insert_escalation,
+    insert_question,
+    upsert_result,
+)
+from tests.test_attestation_lifecycle import seed_evidence, seed_launch
+from tests.test_ledger_schema import make_record
 
 EPIC_ID = "014-goto"
 
@@ -69,6 +82,33 @@ def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, str(path))
     monkeypatch.delenv(FACTORY_VERIFICATION_DB_PATH_ENV, raising=False)
     return path
+
+
+def verified(store: Path, *results: VerificationResult) -> None:
+    with closing(connect(store)) as conn:
+        for row in results:
+            upsert_result(conn, row)
+
+
+class AbsentFromTemporal:
+    """Every workflow has aged out, so only the store can answer."""
+
+    def get_workflow_handle(self, workflow_id: str, **_kwargs: Any) -> Any:
+        class Handle:
+            async def query(self, *_args: Any, **_kwargs: Any) -> Any:
+                raise RPCError(
+                    f"{workflow_id} is gone", RPCStatusCode.NOT_FOUND, b""
+                )
+
+        return Handle()
+
+
+@pytest.fixture
+def aged_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def open_client() -> Any:
+        return AbsentFromTemporal()
+
+    monkeypatch.setattr(nouns, "_open_client", open_client)
 
 
 SENT_AT = "2026-08-05T09:30:00Z"
@@ -310,3 +350,125 @@ def test_an_empty_store_claims_no_other_epic(
     assert listed.code == 0, listed.stderr
     assert "no pending " in listed.stdout
     assert "other epics" not in listed.stdout
+
+
+@BOTH_FORMS
+def test_both_id_forms_read_the_same_attempts(
+    epic_id: str, run: Callable[..., Run], store: Path
+) -> None:
+    verified(store, result(attempt=1, gate=GateStatus.FAIL), result(attempt=2))
+
+    read = run("build", "attempts", epic_id, "--json")
+
+    assert read.code == 0, read.stderr
+    document = json.loads(read.stdout)
+    assert [row["attempt"] for row in document["attempts"]] == [1, 2]
+    assert document["epic_id"] == EPIC_ID
+
+
+@BOTH_FORMS
+def test_both_id_forms_explain_the_nodes_only_the_store_remembers(
+    epic_id: str,
+    run: Callable[..., Run],
+    store: Path,
+    aged_out: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The transcript path is composed from the stored id too: the directory is
+    named after the spec, and `transcripts/epic-014-goto` does not exist."""
+    root = tmp_path / "root"
+    monkeypatch.setenv(ERGANE_ROOT_ENV, str(root))
+    monkeypatch.delenv(FACTORY_ROOT_ENV, raising=False)
+    verified(
+        store,
+        result(node_id="us1", gate=GateStatus.FAIL),
+        result(node_id="us4", gate=GateStatus.FAIL),
+    )
+
+    whole = run("build", "why", epic_id)
+    named = run("build", "why", epic_id, "us4")
+
+    assert whole.code == 0, whole.stderr
+    assert "us1:" in whole.stdout and "us4:" in whole.stdout
+    assert named.code == 0, named.stderr
+    assert str(root / "transcripts" / EPIC_ID / "us4" / "attempt-1") in named.stdout
+
+
+def test_a_spec_literally_named_with_the_prefix_is_still_read(
+    run: Callable[..., Run], store: Path, aged_out: None
+) -> None:
+    """The control: stripping the prefix must not hide a spec that owns it."""
+    verified(store, result(epic_id="epic-foo", gate=GateStatus.FAIL))
+
+    attempts = run("build", "attempts", "epic-foo", "--json")
+    why = run("build", "why", "epic-foo")
+
+    assert len(json.loads(attempts.stdout)["attempts"]) == 1
+    assert why.code == 0, why.stderr
+    assert "us1:" in why.stdout
+
+
+def test_an_epic_with_no_attempts_names_every_id_it_looked_under(
+    run: Callable[..., Run], store: Path
+) -> None:
+    pasted = run("build", "attempts", PASTED_ID)
+
+    assert pasted.code == 0, pasted.stderr
+    assert f"'{EPIC_ID}'" in pasted.stdout
+    assert f"'{PASTED_ID}'" in pasted.stdout
+
+
+def test_both_id_forms_roll_up_the_same_usage(
+    run: Callable[..., Run], tmp_path: Path
+) -> None:
+    db = tmp_path / "ledger.db"
+    with closing(ledger.connect(db)) as conn:
+        ledger.upsert_record(conn, make_record(epic_id=EPIC_ID))
+        ledger.upsert_record(conn, make_record(epic_id="epic-foo", key_alias="foo"))
+
+    def rolled_up(epic_id: str) -> Any:
+        read = run(
+            "usage", "--by", "epic", "--epic", epic_id, "--db", str(db), "--json"
+        )
+        assert read.code == 0, read.stderr
+        return json.loads(read.stdout)
+
+    bare = rolled_up(EPIC_ID)
+    assert [group["key"] for group in bare["groups"]] == [EPIC_ID]
+    assert rolled_up(PASTED_ID) == bare
+    assert [group["key"] for group in rolled_up("epic-foo")["groups"]] == ["epic-foo"]
+
+
+@BOTH_FORMS
+def test_both_id_forms_list_the_same_attestation_packets(
+    epic_id: str, run: Callable[..., Run], tmp_path: Path
+) -> None:
+    from factory.attestation.journal import record_packet_intent
+    from factory.attestation.models import PacketRecord
+
+    journal = tmp_path / "attestation.db"
+    seed_launch(journal, "example", EPIC_ID, "us1", "inv")
+    seed_evidence(journal, "packet-one")
+    record_packet_intent(
+        journal,
+        PacketRecord(
+            "packet-one",
+            "example",
+            EPIC_ID,
+            "us1",
+            f"example:{EPIC_ID}/us1",
+            "failed",
+            "pending",
+            "packet-one",
+            "retained",
+        ),
+    )
+
+    read = run(
+        "attestation", "status",
+        "--root", str(tmp_path), "--target", "example", "--epic", epic_id,
+    )
+
+    assert read.code == 0, read.stderr
+    assert [packet["packet_id"] for packet in json.loads(read.stdout)] == ["packet-one"]

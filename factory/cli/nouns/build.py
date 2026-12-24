@@ -38,7 +38,7 @@ from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from temporalio.client import Client, WorkflowFailureError, WorkflowQueryFailedError, WorkflowQueryRejectedError
 from temporalio.api.enums.v1.workflow_pb2 import PendingActivityState
@@ -270,6 +270,26 @@ def looked_for(epic_id: str) -> str:
         f"looked for workflow id {candidates[0]}, not {candidates[1]} "
         f"(a spec directory literally named '{epic_id}' would be the latter)"
     )
+
+
+def store_epic_ids(epic_id: str) -> tuple[str, ...]:
+    """Every id this argument's stored rows could be keyed on, the likely one first.
+
+    `workflow_id` read the other way. The verification store, the usage ledger
+    and the attestation journal key a row on the spec directory's name, so a
+    pasted workflow id finds nothing until its prefix comes off. The argument
+    itself stays the second candidate, for a spec directory literally named
+    `epic-…`: stripping alone would hide its rows for good.
+    """
+    if epic_id.startswith(EPIC_ID_PREFIX):
+        return (epic_id.removeprefix(EPIC_ID_PREFIX), epic_id)
+    return (epic_id,)
+
+
+def stored_epic_id(epic_id: str, has_rows: Callable[[str], bool]) -> str:
+    """The id a store actually keys this epic on, or the likely one if it has none."""
+    candidates = store_epic_ids(epic_id)
+    return next((name for name in candidates if has_rows(name)), candidates[0])
 
 
 def _positive_int(value: str) -> int:
@@ -1741,7 +1761,8 @@ def attempts_command(args: argparse.Namespace) -> int:
             EXIT_TRANSPORT,
         ) from error
     try:
-        results = epic_history(conn, args.epic_id)
+        epic_id = stored_epic_id(args.epic_id, lambda name: bool(epic_history(conn, name)))
+        results = epic_history(conn, epic_id)
     except sqlite3.Error as error:
         raise OperatorError(
             f"cannot read verification attempts from {path}: {error}",
@@ -1754,7 +1775,7 @@ def attempts_command(args: argparse.Namespace) -> int:
         print(
             json.dumps(
                 {
-                    "epic_id": args.epic_id,
+                    "epic_id": epic_id,
                     "attempts": [
                         dataclasses.asdict(result) for result in results
                     ],
@@ -1769,13 +1790,14 @@ def attempts_command(args: argparse.Namespace) -> int:
         print(_no_attempts_line(args.epic_id, path))
         return EXIT_OK
 
-    print(render_attempts(args.epic_id, results))
+    print(render_attempts(epic_id, results))
     return EXIT_OK
 
 
 def _no_attempts_line(epic_id: str, path: Path) -> str:
     """The empty answer, naming what was read so it can be disbelieved."""
-    return f"no verification has been recorded for epic '{epic_id}' (read {path})"
+    ids = " or ".join(f"'{name}'" for name in store_epic_ids(epic_id))
+    return f"no verification has been recorded for epic {ids} (read {path})"
 
 
 #: What the judge-input token says when the row predates 092-US3, or when the
@@ -1929,10 +1951,11 @@ def why_command(args: argparse.Namespace) -> int:
             EXIT_TRANSPORT,
         ) from error
     try:
+        epic_id = stored_epic_id(args.epic_id, lambda name: bool(epic_history(conn, name)))
         if args.node_id is not None:
-            history = node_history(conn, args.epic_id, args.node_id)
+            history = node_history(conn, epic_id, args.node_id)
         else:
-            history = epic_history(conn, args.epic_id)
+            history = epic_history(conn, epic_id)
     except sqlite3.Error as error:
         raise OperatorError(
             f"cannot read verification evidence from {path}: {error}",
@@ -1950,9 +1973,10 @@ def why_command(args: argparse.Namespace) -> int:
         # produces, so the store rows read above are the only fact that
         # separates the two absences (127-US5, FR-010).
         if not history:
+            ids = " or ".join(f"'{name}'" for name in store_epic_ids(args.epic_id))
             raise OperatorError(
                 f"no epic '{args.epic_id}' is running here and the "
-                f"verification store at {path} holds no rows for it "
+                f"verification store at {path} holds no rows for {ids} "
                 f"({looked_for(args.epic_id)})"
             ) from None
         # Rows outlived their execution: the store half above is the answer,
@@ -1964,8 +1988,9 @@ def why_command(args: argparse.Namespace) -> int:
         )
 
     print(
+        # The stored id, because the transcript directory is named after it.
         render_why(
-            args.epic_id,
+            epic_id,
             args.node_id,
             history,
             document,

@@ -1781,7 +1781,9 @@ def test_the_epic_prefix_is_applied_only_at_the_seam() -> None:
     source = Path(build_module.__file__).read_text(encoding="utf-8")
     tree = ast.parse(source)
 
-    seam = {"workflow_id", "workflow_id_candidates"}
+    # `store_epic_ids` is the seam read backwards: the stores key a row on the
+    # bare name, so the prefix has to come off somewhere, and here is where.
+    seam = {"workflow_id", "workflow_id_candidates", "store_epic_ids"}
     spans = [
         (node.lineno, node.end_lineno or node.lineno)
         for node in ast.walk(tree)

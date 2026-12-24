@@ -328,7 +328,12 @@ def _verify_command(args: argparse.Namespace) -> int:
 
 
 def _status_command(args: argparse.Namespace) -> int:
-    packets = [packet for packet in read_packets(args.root / "attestation.db") if packet.target == args.target and packet.epic_id == args.epic]
+    from factory.cli.nouns.build import stored_epic_id
+
+    targeted = [packet for packet in read_packets(args.root / "attestation.db") if packet.target == args.target]
+    # Packets are keyed on the bare spec name; `build status` prints `epic-` before it.
+    epic_id = stored_epic_id(args.epic, lambda name: any(packet.epic_id == name for packet in targeted))
+    packets = [packet for packet in targeted if packet.epic_id == epic_id]
     print(json.dumps([packet.__dict__ for packet in packets], indent=2, sort_keys=True))
     return EXIT_OK
 
