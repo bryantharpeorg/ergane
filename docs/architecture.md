@@ -247,6 +247,11 @@ US2:
   implements: [FR-005, FR-006, FR-007, FR-008]
 ```
 
+The file `ergane spec derive` writes is a local build output. This repository
+ignores `specs/*/workgraph.json` (D-126), because a copy goes stale when the spec
+changes and names the target repository by a path on the machine that wrote it.
+Derive again rather than looking for one in git.
+
 Derivation is pure and cross-validated against the same criteria parser the verifier
 uses (§2): one node per story, id = lowercased story key, `requirement_keys` = the
 story key plus its `implements` FRs. A story with no declaration, a declaration for

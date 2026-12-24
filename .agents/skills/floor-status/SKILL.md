@@ -49,7 +49,12 @@ python3 .agents/skills/floor-status/floor_render.py \
   status.json attempts.json services.json
 ```
 
-The report carries recorded runner, effective route, model, dispatch identity,
-and evidence source. A historical attempt must not be rewritten from the
-current persona registry. Preserve two dispatches of one node as two groups even
-when their attempt numbers and old identity fields coincide.
+The report names every story, with its attempts grouped under the dispatch that
+ran them. Each attempt line carries the recorded verdict, the first eight
+characters of the criteria hash it was graded against, whether those criteria
+drifted while it ran, and its runner, model, effective route and evidence
+source. The epic id comes from `attempts.json`; `status.json` does not carry one.
+
+A historical attempt must not be rewritten from the current persona registry.
+Preserve two dispatches of one node as two groups even when their attempt
+numbers and old identity fields coincide.

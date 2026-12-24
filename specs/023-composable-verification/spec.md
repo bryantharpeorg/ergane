@@ -26,7 +26,7 @@ depends_on_landed: [002-verification-gating, 005-workgraph-interpreter, 020-land
 
 **Created**: 2026-08-10
 
-**Status**: Draft. The mechanism this spec composes already exists as data in
+**Status**: Landed (the frontmatter `state` is the record). The mechanism this spec composes already exists as data in
 three places that nothing connects: the ladder is a pure function over a
 `VerificationConfig` whose five caps default in code and are set by nobody; the
 gate list is already an ordered, operator-declared command map; and the 002
