@@ -391,6 +391,91 @@ def test_a_borderline_clause_is_named_as_a_warning_not_refused(
     assert refused.json["judge_evidence"]["all_provable"] is False
 
 
+# --- an approximate figure is not a threshold ----------------------------------
+
+
+#: 027 US2-S4, as it was written. 172.82 s against "toward ~2m40s" was failed as
+#: twelve seconds over a limit nobody had set.
+_APPROXIMATE = (
+    "the totals are recorded by a committed test — from the ~5m45s baseline toward "
+    "the ~2m40s target."
+)
+
+
+def test_an_approximate_figure_is_named_as_a_warning_not_refused(
+    run: Callable[..., Run], tmp_path: Path
+) -> None:
+    """No runtime phrase is involved, so the clause has to be read even when it
+    names nothing a running system shows. What it earns is advice: the clause is
+    provable, and the figure is what a judge may misread."""
+    spec_dir = _spec_dir(
+        tmp_path / "specs",
+        "001-approximate",
+        [("The suite is faster", [_APPROXIMATE, "no test takes 15 s or more — a committed test."])],
+    )
+    repo = _repo(tmp_path, "declares-smoke", _SMOKE_MANIFEST)
+
+    result = _validate(run, spec_dir, repo, "--json")
+
+    assert result.code == 0, result.stderr
+    assert _evidence_findings(result.json) == []
+    evidence = result.json["judge_evidence"]
+    assert evidence["all_provable"] is True
+    (warning,) = evidence["warnings"]
+    assert warning["scenario_id"] == "US1-S1"
+    assert warning["phrases"] == ["~5m45s", "~2m40s"]
+    assert '"~2m40s"' in warning["message"]
+    assert "Success Criteria" in warning["message"]
+    # Its own message: nothing here is about a running system.
+    assert "running system" not in warning["message"]
+
+    human = _validate(run, spec_dir, repo)
+    assert human.code == 0
+    assert "a warning, not a refusal: US1-S1" in human.stdout
+
+
+@pytest.mark.parametrize(
+    ("clause", "phrases"),
+    [
+        ("the note is about 210 characters, asserted by a test", ["about 210"]),
+        ("the run moves toward 160 s, as a committed test records", ["toward 160"]),
+        ("roughly 5 minutes are saved, as a committed test records", ["roughly 5"]),
+        # Bounds, names and git revisions are not approximations.
+        ("no test takes 15 s or more, asserted by a test", []),
+        ("at most 3 retries are asserted by a test", []),
+        ("the diff against HEAD~1 is asserted by a test", []),
+        ("the test asserts what the page says about US2", []),
+    ],
+)
+def test_only_approximate_figures_are_named(
+    run: Callable[..., Run], tmp_path: Path, clause: str, phrases: list[str]
+) -> None:
+    spec_dir = _spec_dir(tmp_path / "specs", "001-figures", [("Figures", [f"{clause}."])])
+    repo = _repo(tmp_path, "declares-smoke", _SMOKE_MANIFEST)
+
+    result = _validate(run, spec_dir, repo, "--json")
+
+    assert result.code == 0, result.stderr
+    named = [phrase for warning in result.json["judge_evidence"]["warnings"] for phrase in warning["phrases"]]
+    assert named == phrases
+
+
+def test_a_clause_can_be_both_refused_and_approximate(
+    run: Callable[..., Run], tmp_path: Path
+) -> None:
+    """The advice never stands in for a refusal the clause has also earned."""
+    clause = "the page renders correctly in about 5 seconds."
+    spec_dir = _spec_dir(tmp_path / "specs", "001-both", [("The page is drawn", [clause])])
+    repo = _repo(tmp_path, "declares-smoke", _SMOKE_MANIFEST)
+
+    result = _validate(run, spec_dir, repo, "--json")
+
+    assert result.code == 1
+    assert len(_evidence_findings(result.json)) == 1
+    assert [w["phrases"] for w in result.json["judge_evidence"]["warnings"]] == [["about 5"]]
+    assert result.json["judge_evidence"]["all_provable"] is False
+
+
 # --- US2-S1, trap 4: "any spec" includes one whose gates cannot be read --------
 
 

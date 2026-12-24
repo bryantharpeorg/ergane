@@ -58,7 +58,12 @@ judge cannot tell a copy from a run.
 
 Ask for a committed fixture that the operator recorded, say who recorded it, and
 ask for a test that parses it. A check that only the operator's environment can
-run belongs in `checks.release`, with the operator as its evidence owner.
+run belongs in `checks.release`, with the operator as its evidence owner. A test
+that skips wherever the factory runs it is such a check.
+
+State a threshold as a threshold: "at most 3 minutes", "no test at 15 s or
+more". A Then clause with an approximate figure ("toward ~2m40s", "about 5
+minutes") can be read as a limit. Keep an aim in the Success Criteria prose.
 
 ## Separate checks by boundary
 

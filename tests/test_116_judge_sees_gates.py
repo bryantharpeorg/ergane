@@ -618,3 +618,15 @@ def test_the_instruction_says_a_skipped_test_did_not_run() -> None:
     # Narrow on purpose: a story that also has ordinary tests is not failed.
     assert "If other evidence shows the scenario, score it on that." in flat
     assert "the operator must run it where its guard is open" in flat
+
+
+def test_the_instruction_says_an_approximate_figure_is_not_a_limit() -> None:
+    """027 US2 was failed at 172.82 s against "toward the ~2m40s target"."""
+    flat = flattened_prompt()
+
+    assert (
+        'A figure a criterion gives with "about", "roughly", "~" or "toward" is an '
+        "aim, not a limit"
+    ) in flat
+    assert "Only explicit wording" in flat
+    assert '"at most", "under", "no more than" or "at least"' in flat

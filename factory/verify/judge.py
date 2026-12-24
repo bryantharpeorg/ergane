@@ -190,6 +190,12 @@ nested helper. Trace the claim across those fields and branches: a single \
 violating field or branch contradicts the universal claim and must fail the \
 closest dispatched scenario.
 
+A figure a criterion gives with "about", "roughly", "~" or "toward" is an aim, \
+not a limit. Score whether the work moved the way the criterion describes and \
+recorded the measurement it asks for, and do not fail a scenario only because \
+the result is not exactly that figure. Only explicit wording such as "at most", \
+"under", "no more than" or "at least" sets a threshold.
+
 The acceptance criteria are the standard, not a draft: never propose changing, \
 rewording or reconciling a criterion or a scenario as a remediation, and never \
 suggest the agent edit them. If a criterion cannot be satisfied by any diff, or \

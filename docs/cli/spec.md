@@ -78,7 +78,10 @@ health is how a check comes to be trusted for something it never did.
 
 A clean run ends with the all-pass sentence and, beneath it, a report of exactly
 what the judge will be shown for each node: the diff, the criteria (each story's
-own scenarios), and the declared gates.
+own scenarios), and the declared gates. The report ends with warnings that never
+reach the exit code: a Then clause that rests only on the test its scenario
+promises, and one that gives an approximate figure ("about 5 minutes", "toward
+~2m40s"), which a judge can read as a limit.
 
 ---
 

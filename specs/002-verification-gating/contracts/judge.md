@@ -44,6 +44,10 @@ Universal safety claims — for example "sanitized", "never", "every" and
 visible in the evidence, including a path that bypasses a nested helper. A single
 violating field or branch fails the closest dispatched scenario.
 
+A figure given with "about", "roughly", "~" or "toward" is an aim, not a limit. Only
+explicit wording such as "at most", "under", "no more than" or "at least" sets a
+threshold.
+
 Command output pasted into the diff is described as pasted output, never as a run:
 it is text the agent committed, not a measurement this factory made. That changes
 the reasoning, not the score.
