@@ -7536,7 +7536,7 @@ class EpicWorkflow:
                     return adapter_result
                 if not self._refunds_recoveries():
                     return None
-                reason = usage_window_note(adapter_result.detail)
+                reason = record.attempt_note or ""
                 record.terminal_reason = f"the landing's recovery did not run: {reason}"
                 return _RecoveryNeverRan(reason)
             result, _verdict = await self._verify(
