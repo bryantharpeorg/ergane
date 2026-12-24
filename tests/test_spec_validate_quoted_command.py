@@ -44,8 +44,15 @@ def _report(tmp_path: Path, clause: str, gates: dict[str, str]) -> Any:
         ("`npm run build` exits 0.", {"lint": "npm run lint"}, "npm run build"),
         ("`cargo\n   doc --no-deps` is clean.", {"lint": "cargo clippy"}, "cargo doc --no-deps"),
         ("`cargo doc --no-deps` is clean.", {"lint": "cargo doctor"}, "cargo doc --no-deps"),
+        ("`npm run test:e2e` passes.", {"test": "npm test"}, "npm run test:e2e"),
+        ("`uv run mypy app` is clean.", {"test": "uv run pytest"}, "uv run mypy app"),
+        ("`python -m scripts.check` exits 0.", {"test": "python -m pytest"},
+         "python -m scripts.check"),
+        # Two commands of one gate do not add up to a third.
+        ("`cargo doc` is clean.", {"lint": "cargo clippy && make doc"}, "cargo doc"),
     ],
-    ids=["finp", "test-in-the-command", "npm-test", "npm-run", "wrapped", "longer-word"],
+    ids=["finp", "test-in-the-command", "npm-test", "npm-run", "wrapped", "longer-word",
+         "another-script", "another-tool", "another-module", "across-commands"],
 )
 def test_a_quoted_command_no_gate_runs_is_a_warning(
     tmp_path: Path, clause: str, gates: dict[str, str], command: str
@@ -63,22 +70,36 @@ def test_a_quoted_command_no_gate_runs_is_a_warning(
     for name in gates:
         assert name in warning["message"]
     assert "proven by a committed test" in warning["message"]
+    # A gate that runs a script hides what it runs, so this is not said as a fact.
+    assert "indirectly" in warning["message"]
 
 
 @pytest.mark.parametrize(
     "clause,gates",
     [
         (FINP, {"lint": "cargo clippy && cargo doc --no-deps --workspace"}),
-        # The suite's own gate runs a module of the suite, however each spells it.
+        # The suite's own gate runs a module of the suite, through whichever runner.
         ("`pytest tests/page.py -q` passes.", {"unit": "uv run pytest -n auto"}),
         ("`uv run pytest tests/page.py` passes.", {"unit": "uv run pytest -n auto"}),
+        ("`uv run pytest tests/page.py` passes.", {"unit": "uv run --frozen pytest"}),
+        ("`python -m pytest tests/page.py` passes.", {"unit": "uv run pytest -q"}),
+        ("`pytest tests/page.py` passes.", {"unit": "uv run --python 3.12 python3 -m pytest"}),
+        ("`uv run python -m scripts.check --all` exits 0.", {"unit": "python3 -m scripts.check"}),
+        ("`npx eslint src` is clean.", {"lint": "node_modules/.bin/eslint ."}),
+        # One script, two spellings, each way round.
+        ("`npm run test` passes.", {"unit": "npm test"}),
+        ("`npm test` passes.", {"unit": "npm run test"}),
+        ("`make test` passes.", {"unit": "make -j4 test"}),
+        ("`make -j4 test` passes.", {"unit": "cd app && make test"}),
+        ("`cargo doc --no-deps` is clean.", {"lint": "sh -c \"cargo +nightly doc\""}),
         ("`cargo doc --no-deps` is clean — proven by a committed test.", {"lint": "cargo clippy"}),
         ("`src/cargo/doc.rs` holds the reader.", {"lint": "cargo clippy"}),
         ("`cargo` is named and so is `make_page`.", {"lint": "cargo clippy"}),
         ("`git status` is clean.", {"lint": "cargo clippy"}),
     ],
-    ids=["gate-runs-it", "suite", "suite-through-uv", "committed-test", "path", "symbol",
-         "not-a-build-tool"],
+    ids=["gate-runs-it", "suite", "suite-through-uv", "gate-flags", "python-m", "every-runner",
+         "module", "npx", "npm-run", "npm", "make-flags", "make-flags-quoted", "in-a-shell",
+         "committed-test", "path", "symbol", "not-a-build-tool"],
 )
 def test_a_clause_the_judge_can_score_is_not_warned_about(
     tmp_path: Path, clause: str, gates: dict[str, str]

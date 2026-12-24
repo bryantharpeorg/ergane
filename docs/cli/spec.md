@@ -95,8 +95,11 @@ own scenarios), and the declared gates.
 That report also carries warnings, which never fail the run. One names a
 Then-clause that quotes a build or test command, such as `cargo doc --no-deps`,
 when no declared gate's command names it and the scenario points at nothing the
-diff would carry. The judge never sees that command's result, so add it to a
-gate in the manifest or restate the clause.
+diff would carry. Runners and flags are looked past, so a gate running
+`uv run pytest` answers for `python -m pytest tests/x.py`. A gate that runs a
+script hides what the script runs: if that includes the command, leave the clause
+as it is. Otherwise the judge never sees the command's result, so add it to a gate
+in the manifest or restate the clause.
 
 ---
 

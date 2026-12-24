@@ -148,6 +148,15 @@ _BUILD_TOOLS = (
 #: `pytest` runs the module a clause names to it.
 _ONE_JOB = frozenset({"eslint", "mypy", "pytest", "tox", "tsc"})
 
+#: What starts a command without being the job, once its flags are gone: the job
+#: in `uv run python -m pytest` is `pytest`.
+_RUNNER_RE = re.compile(
+    r"^(?:(?:uv(?: tool)? run|npx|python|(?:npm|pnpm|yarn|bun) exec) )+"
+)
+
+#: `npm run test` and `npm test` are one script.
+_SCRIPT_RUN_RE = re.compile(r"^(npm|pnpm|yarn|bun) run(?:-script)? ")
+
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 
 #: `NAME=value` settings, then a tool, then at least one argument. A tool named
@@ -158,39 +167,65 @@ _COMMAND_RE = re.compile(
 )
 
 
-def _quoted_commands(text: str) -> dict[str, str]:
-    """Each build or test command `text` quotes → the words a gate must contain.
+def _plain_words(command: str) -> list[str]:
+    """The words of one command that say what it runs.
 
-    Those words are the tool and the job it is given, without its settings or
-    flags: a gate running `cargo doc --workspace` answers for `cargo doc -p x`.
+    Without its quotes and settings, its flags and the numbers they take (`-j 4`,
+    `--python 3.12`), a toolchain (`+nightly`), or the directory and version a
+    tool is spelled with.
     """
-    commands: dict[str, str] = {}
+    words: list[str] = []
+    for word in re.split(r"[\s\"'()]+", command):
+        if not word or re.match(r"[-+\d]|\w+=", word):
+            continue
+        tool = re.sub(r"^python[\d.]+$", "python", word.rpartition("/")[2])
+        words.append(tool if tool in _BUILD_TOOLS else word)
+    return words
+
+
+def _job(command: str) -> tuple[str, ...]:
+    """The words a gate has to run, in order, to answer for `command`."""
+    text = _RUNNER_RE.sub("", " ".join(_plain_words(command)))
+    words = _SCRIPT_RUN_RE.sub(r"\1 ", text).split()
+    for word in words:
+        if word in _ONE_JOB:
+            return (word,)
+    # A build tool says little without its first argument. Anything else a runner
+    # started is a program of its own.
+    return tuple(words[:2] if words[0] in _BUILD_TOOLS else words[:1])
+
+
+def _quoted_commands(text: str) -> dict[str, tuple[str, ...]]:
+    """Each build or test command `text` quotes → the job a gate must run.
+
+    A gate running `cargo doc --workspace` answers for `cargo doc -p x`, and one
+    running `uv run pytest` for `python -m pytest tests/x.py`.
+    """
+    commands: dict[str, tuple[str, ...]] = {}
     for span in _CODE_SPAN_RE.finditer(" ".join(text.split())):
         quoted = span.group(2).strip()
         match = _COMMAND_RE.fullmatch(quoted)
-        if match is None:
-            continue
-        words = match["command"].split()
-        if words[0] in _ONE_JOB:
-            length = 1
-        elif words[1] in ("run", "exec", "-m"):
-            length = 3
-        else:
-            length = 1 if words[1].startswith("-") else 2
-        commands[quoted] = " ".join(words[:length])
+        if match is not None:
+            commands[quoted] = _job(match["command"])
     return commands
 
 
 def _unrun_commands(clause: str, gate_commands: Sequence[str]) -> list[str]:
     """The commands `clause` quotes that no declared gate's own command names."""
-    declared = [" ".join(command.split()) for command in gate_commands]
+    declared = [
+        _plain_words(part)
+        for command in gate_commands
+        for part in re.split(r"&&|[|;\n]", command)
+    ]
+
+    def runs(words: list[str], job: tuple[str, ...]) -> bool:
+        remaining = iter(words)
+        return all(word in remaining for word in job)
+
     return [
         quoted
         for quoted, job in _quoted_commands(clause).items()
-        if not any(
-            re.search(rf"(?<![\w:-]){re.escape(job)}(?![\w:-])", command)
-            for command in declared
-        )
+        if not any(runs(words, job) for words in declared)
     ]
 
 
@@ -475,9 +510,10 @@ def _quoted_command_warning(
     return (
         f'{scenario_id}: "{clause}" rests on `{command}`, and no gate {manifest} '
         f"declares ({declared}) names that command. The judge is shown the diff and "
-        "those gates' results, so nothing will show it this one's outcome. Add the "
-        "command to a gate in the manifest, or restate the clause as something the "
-        f"diff carries — e.g. {_PROVABLE_EXAMPLE}"
+        "those gates' results, so unless one of them runs it indirectly, nothing will "
+        "show it this one's outcome. Add the command to a gate in the manifest, or "
+        "restate the clause as something the diff carries — e.g. "
+        f"{_PROVABLE_EXAMPLE}"
     )
 
 
