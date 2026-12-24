@@ -141,6 +141,8 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> DemoPaths:
     monkeypatch.setenv("ERGANE_STATE_HOME", str(paths.state))
     monkeypatch.delenv("FACTORY_CONFIG_PATH", raising=False)
     monkeypatch.delenv("FACTORY_STATE_HOME", raising=False)
+    # The registry under test is the one the install seeds in that scratch home.
+    monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "absent-gitconfig"))
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(tmp_path / "absent-gitconfig-system"))
     for name in (

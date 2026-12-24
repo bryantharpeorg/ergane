@@ -92,7 +92,8 @@ raises, so without this one test held its whole partition until the worker limit
 Synchronous tests get longer because one takes about ten minutes. Before that,
 `faulthandler_timeout` in `pyproject.toml` prints every thread's stack after 900
 seconds. Both come before a hosted worker is stopped at 2,400, unless the hang
-starts late in its partition. The `live_*` tiers set their own limits. Set
+starts late in its partition. The `live_*` tiers wait on real services and get
+no limit from the suite. Set
 `ERGANE_TEST_PHASE_LIMIT_S=0` to turn the limits off while debugging.
 
 ## Planning-only required route

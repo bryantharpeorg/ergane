@@ -380,6 +380,8 @@ def walkthrough(
         # the whole evidence that verify read the file the interview wrote.
         monkeypatch.delenv("TEMPORAL_ADDRESS", raising=False)
         monkeypatch.delenv("TEMPORAL_NAMESPACE", raising=False)
+        # Every step reads the registry this install writes, not the suite's.
+        monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
         return _invoke(["install", *argv]), prompter
 
     return runner

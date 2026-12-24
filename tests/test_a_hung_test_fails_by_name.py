@@ -139,6 +139,10 @@ def test_every_hung_phase_is_a_named_failure_and_the_session_goes_on(tmp_path: P
         assert len(failures[name]) == len(phases), output
         for phase, text in zip(phases, failures[name]):
             assert f"{name}: its {phase} was still running after 2 s" in text, output
+            # Said of async tests only, as the shorter limit is given to them only.
+            # The two seconds here stand in for both limits and cannot tell.
+            about_async = "A worker whose Temporal test server has died" in text
+            assert about_async is (name != "test_a_synchronous_wait_never_ends"), output
 
 
 # --- the activation fixture's own waits ---------------------------------------

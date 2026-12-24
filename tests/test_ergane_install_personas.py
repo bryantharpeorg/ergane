@@ -187,6 +187,8 @@ def interview(
         monkeypatch.setattr(init_module, "_prompter_factory", lambda: prompter)
         monkeypatch.delenv("TEMPORAL_ADDRESS", raising=False)
         monkeypatch.delenv("TEMPORAL_NAMESPACE", raising=False)
+        # Every step reads the registry this install writes, not the suite's.
+        monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
         return _invoke(["install", *argv]), prompter
 
     return runner

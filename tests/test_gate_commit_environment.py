@@ -28,6 +28,7 @@ LIVE = {
     "FACTORY_SAMPLE_REPO": "live-value-7",
     "CLAUDE_CODE_OAUTH_TOKEN": "live-value-8",
     "ERGANE_LIVE_CAPACITY_NAMESPACE": "live-value-9",
+    "ERGANE_ONRAMP_ORG": "live-value-10",
 }
 UV = ("UV_CACHE_DIR", "UV_PYTHON", "UV_PYTHON_INSTALL_DIR")
 #: What bash itself adds to any command it runs.

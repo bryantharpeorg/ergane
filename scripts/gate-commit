@@ -90,7 +90,7 @@ else
     [ -n "${!name:-}" ] && gate_env+=("$name=${!name}")
   done
   # Names only: the values are credentials.
-  withheld="$(compgen -e | grep -E '^(LITELLM_|TEMPORAL_|TELEGRAM_)|^(FACTORY_SAMPLE_REPO|CLAUDE_CODE_OAUTH_TOKEN|ERGANE_LIVE_CAPACITY_NAMESPACE)$' | tr '\n' ' ')"
+  withheld="$(compgen -e | grep -E '^(LITELLM_|TEMPORAL_|TELEGRAM_)|^(FACTORY_SAMPLE_REPO|CLAUDE_CODE_OAUTH_TOKEN|ERGANE_LIVE_CAPACITY_NAMESPACE|ERGANE_ONRAMP_ORG)$' | tr '\n' ' ')"
   if [ -n "$withheld" ]; then
     echo "gate-commit: withheld from the gate: ${withheld% }"
     echo "gate-commit: ERGANE_GATE_LIVE_TIERS=1 passes them on, and live tests may then run."

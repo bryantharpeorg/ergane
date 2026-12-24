@@ -1086,7 +1086,7 @@ def _phase_limit(item: pytest.Item, phase: str) -> Iterator[None]:
     A synchronous test gets longer, because the slowest one takes ten minutes on
     purpose. One that hung held a hosted partition for 42 minutes on 2026-11-20.
     `faulthandler_timeout` in `pyproject.toml` prints where it is stuck first.
-    Live tiers wait on real services and set their own limits.
+    Live tiers wait on real services, so the suite puts no limit on them.
     """
     live = any(marker.name.startswith(LIVE_MARKER_PREFIX) for marker in item.iter_markers())
     on_main_thread = threading.current_thread() is threading.main_thread()
