@@ -124,7 +124,32 @@ class Fingerprint:
     digest: str | None
 
 
+class IncompleteHistoryError(WorktreeError):
+    """This clone's history stops partway, so it cannot say what has landed.
+
+    In a shallow clone the boundary commit has no visible parent, which reads
+    exactly like a repository's first commit: every attested story would be
+    credited to the boundary, and every landing behind it would be missing.
+    Either answer is a wrong baseline for whoever derives from it, so the read
+    refuses, and the message carries the remedy.
+    """
+
+
 # --- landed facts ------------------------------------------------------------
+
+
+def incomplete_history(repo: str | Path) -> str | None:
+    """Why this clone cannot answer what landed, or None when it can.
+
+    True of any shallow clone, one deep enough to hold every landing included:
+    from inside it nothing says that it is deep enough.
+    """
+    if _git(Path(repo), "rev-parse", "--is-shallow-repository").strip() != "true":
+        return None
+    return (
+        f"{repo} is a shallow clone, so its landing history is incomplete and "
+        "cannot say which stories have landed; run `git fetch --unshallow` in it"
+    )
 
 
 def landed_facts(
@@ -149,12 +174,21 @@ def landed_facts(
     passes `fetch=False` and says on its own output that the answer was read
     without fetching — the staleness is then the operator's to see rather than
     the command's to hide.
+
+    A shallow clone raises `IncompleteHistoryError` rather than answering.
     """
     repo_path = Path(repo)
     epic_id = spec_dir
 
     # Ensure we read the freshest reachable default-branch head.
     head = _resolve_default_head(repo_path, default_branch, fetch=fetch)
+
+    # Asked after the fetch and before the scan, and raised from here rather than
+    # from `_attesting_commit`, whose own `except` reads a failed parent lookup
+    # as "this is the root commit".
+    incomplete = incomplete_history(repo_path)
+    if incomplete is not None:
+        raise IncompleteHistoryError(incomplete)
 
     # One batch scan over the default branch's history, newest first.
     # Two grammars are matched in the same pass: the queue's attribution subject

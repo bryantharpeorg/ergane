@@ -26,6 +26,7 @@ import pytest
 from factory.workgraph import landed as landed_module
 from factory.workgraph.landed import (
     Fingerprint,
+    IncompleteHistoryError,
     LandedFact,
     LandedKind,
     WorktreeError,
@@ -627,6 +628,59 @@ def test_attribution_beats_attestation_for_a_story(repo_builder: Callable[..., P
         "US1": LandedFact(story_key="US1", commit=attesting, kind=LandedKind.ATTESTED),
         "US2": LandedFact(story_key="US2", commit=attributed, kind=LandedKind.OBSERVED),
     }
+
+
+# --- a shallow clone cannot say where a story landed -------------------------
+
+
+def _shallow_clone(source: Path, destination: Path, *, env: dict[str, str]) -> Path:
+    """A depth-1 clone. The `file://` matters: a plain path ignores `--depth`."""
+    _git(source, "clone", "--quiet", "--depth", "1", f"file://{source}", str(destination), env=env)
+    return destination
+
+
+@pytest.mark.parametrize("state", ["ready", "landed"])
+def test_a_shallow_clone_refuses_instead_of_naming_the_wrong_landing(
+    repo_builder: Callable[..., Path], tmp_path: Path, state: str
+) -> None:
+    """The boundary commit has no visible parent, so an attested spec used to read
+    as attested *there*, and an unattested one as never landed at all."""
+    repo = repo_builder({"spec.md": _spec(state=state, stories=["US1"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    landing = _commit(repo, f"{EPIC_ID}/us1: US1 (#1)", env=env, allow_empty=True)
+    tip = _commit(repo, "later work", env=env, allow_empty=True)
+
+    complete = tmp_path / "complete"
+    _git(repo, "clone", "--quiet", f"file://{repo}", str(complete), env=env)
+    assert landed_facts(complete, EPIC_ID, default_branch=DEFAULT_BRANCH) == {
+        "US1": LandedFact(story_key="US1", commit=landing, kind=LandedKind.OBSERVED)
+    }
+
+    shallow = _shallow_clone(repo, tmp_path / "shallow", env=env)
+    assert _git(shallow, "rev-parse", "HEAD", env=env).strip() == tip
+    for fetch in (True, False):
+        with pytest.raises(IncompleteHistoryError, match="git fetch --unshallow"):
+            landed_facts(shallow, EPIC_ID, default_branch=DEFAULT_BRANCH, fetch=fetch)
+
+
+def test_a_complete_history_costs_one_question_more(
+    repo_builder: Callable[..., Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal is asked once per read, never once per commit scanned."""
+    repo = repo_builder({"spec.md": _spec(state="landed", stories=["US1", "US2"])})
+    env = _git_env(Path(os.environ.get("HOME", "/tmp")))
+    for number in range(3):
+        _commit(repo, f"later work {number}", env=env, allow_empty=True)
+    asked: list[tuple[str, ...]] = []
+    real_git = landed_module._git
+
+    def recording(cwd: Path, *args: str, **kwargs: object) -> str:
+        asked.append(args)
+        return real_git(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(landed_module, "_git", recording)
+    assert set(landed_facts(repo, EPIC_ID, default_branch=DEFAULT_BRANCH)) == {"US1", "US2"}
+    assert asked.count(("rev-parse", "--is-shallow-repository")) == 1
 
 
 # --- T005: fingerprints --------------------------------------------------------
