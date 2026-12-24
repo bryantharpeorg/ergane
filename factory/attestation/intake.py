@@ -36,6 +36,13 @@ def _rule(policy: PacketPolicy, name: str) -> IntakeRule | None:
     return next((rule for rule in policy.intake if fnmatch.fnmatchcase(name, rule.artifact)), None)
 
 
+def promised_evidence(policy: PacketPolicy) -> tuple[tuple[str, str], ...]:
+    """The (category, relationship) pairs every successful intake attaches: one run verdict per side."""
+    if not policy.intake or "integration" not in policy.categories:
+        return ()
+    return ("integration", "branch"), ("integration", "merge_group")
+
+
 def _document(content: bytes) -> object:
     try:
         return json.loads(content)

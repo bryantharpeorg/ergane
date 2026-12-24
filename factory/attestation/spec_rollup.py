@@ -36,7 +36,7 @@ from factory.attestation.rollup import (
     UsageRecord,
     resolve_spec_rollup,
 )
-from factory.attestation.usage import METRICS
+from factory.attestation.usage import METRICS, UsageObservation
 from factory.workgraph.landed import fingerprint, landed_facts
 from factory.workgraph.worktree import landing_branch
 
@@ -121,22 +121,26 @@ def _story_packets(story: StoryRevision, folder: Path) -> list[StoryRevision]:
 
 
 def _usage_records(journal: Path, launches: tuple[LaunchRecord, ...]) -> dict[str, list[UsageRecord]]:
-    """Usage observations by epic run, each under the launch that owns its invocation."""
-    observations = {item.invocation_id: item for item in read_usage_observations(journal)}
+    """Usage observations by epic run, each under the launch that owns its invocation.
+
+    A launch owns one observation for every request it made, so all of them are
+    listed: the rollup's totals are their sum.
+    """
+    observations: dict[str, list[UsageObservation]] = {}
+    for item in read_usage_observations(journal):
+        observations.setdefault(item.invocation_id, []).append(item)
     records: dict[str, list[UsageRecord]] = {}
     for launch in launches:
-        item = observations.get(launch.invocation_id)
-        if item is None:
-            continue
-        metrics = {metric: getattr(item, metric) for metric in METRICS}
-        records.setdefault(launch.epic_run_id, []).append(UsageRecord(
-            invocation_id=launch.invocation_id,
-            source_id=item.source_id,
-            source=item.source,
-            builder_or_judge=launch.phase,
-            metrics=metrics,
-            metrics_complete=all(value is not None for value in metrics.values()),
-        ))
+        for item in observations.get(launch.invocation_id, ()):
+            metrics = {metric: getattr(item, metric) for metric in METRICS}
+            records.setdefault(launch.epic_run_id, []).append(UsageRecord(
+                invocation_id=launch.invocation_id,
+                source_id=item.source_id,
+                source=item.source,
+                builder_or_judge=launch.phase,
+                metrics=metrics,
+                metrics_complete=all(value is not None for value in metrics.values()),
+            ))
     return records
 
 

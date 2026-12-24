@@ -45,6 +45,7 @@ from factory.supervision.units import (
     InstallLayout,
     worker_instance,
 )
+from factory.workgraph.detector import _snapshot_dir
 
 #: The version serving new work, and two that are not.
 CURRENT = "b683288"
@@ -268,6 +269,163 @@ def test_a_version_with_no_unit_on_this_host_is_still_reaped(
     assert report.reaped[0].unit is None
 
 
+# --- a version's records outlive its checkout ---------------------------------
+
+
+def _records(tree: Path, **files: str) -> None:
+    """Runtime files inside a checkout: `_records(tree, **{".factory/x": "..."})`."""
+    for name, text in files.items():
+        path = tree / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
+def _drained() -> FakeDeployments:
+    return FakeDeployments(
+        current=CURRENT,
+        versions={CURRENT: "current", DRAINED: "drained"},
+        open_work={CURRENT: 0, DRAINED: 0},
+    )
+
+
+def _kept(layout: InstallLayout) -> Path:
+    return layout.generated_dir / "reaped-evidence" / DRAINED
+
+
+def test_a_reap_keeps_the_records_its_checkout_held(layout: InstallLayout) -> None:
+    """A worker with no store override writes its stores inside its own
+    deployment, and `git worktree remove --force` would take the only copy."""
+    host = FakeHost(layout, instances=(DRAINED,), trees=(DRAINED,))
+    tree = layout.deployment_tree(DRAINED)
+    _records(
+        tree,
+        **{
+            ".factory/verification.db": "verdicts",
+            ".factory/verification.db-wal": "newest verdicts",
+            ".factory/transcripts/e1/us1/attempt-1/out.log": "what the agent said",
+            ".ergane/ledger.db": "usage",
+            ".ergane/homes/e1/us1/.cache/blob": "bulk",
+        },
+    )
+    # The detector's own copy of a finding, beside each root: all there is of it
+    # when the findings store could not be written.
+    for root in (".ergane", ".factory"):
+        batch = _snapshot_dir(tree / root)
+        batch.mkdir()
+        (batch / "findings.json").write_text(f"found under {root}")
+    directory = _drained()
+
+    report = sweep(layout, deployments=directory, run=host)
+
+    kept = _kept(layout)
+    assert (kept / ".factory/verification.db").read_text() == "verdicts"
+    assert (kept / ".factory/verification.db-wal").read_text() == "newest verdicts"
+    assert (
+        kept / ".factory/transcripts/e1/us1/attempt-1/out.log"
+    ).read_text() == "what the agent said"
+    assert (kept / ".ergane/ledger.db").read_text() == "usage"
+    for root in (".ergane", ".factory"):
+        batch = _snapshot_dir(kept / root) / "findings.json"
+        assert batch.read_text() == f"found under {root}"
+    # Agent homes are gigabytes of cache, not a record of anything.
+    assert not (kept / ".ergane/homes").exists()
+    assert not tree.exists()
+    assert directory.deleted == [DRAINED]
+    assert report.reaped[0].deferred is None
+    assert str(kept) in report.reaped[0].note
+    assert str(kept) in report.render()
+
+
+def test_a_checkout_holding_a_node_worktree_is_left_where_it_is(
+    layout: InstallLayout,
+) -> None:
+    """Uncommitted work may be in there, and no store holds a copy of it."""
+    host = FakeHost(layout, instances=(DRAINED,), trees=(DRAINED,))
+    tree = layout.deployment_tree(DRAINED)
+    _records(
+        tree,
+        **{
+            ".ergane/worktrees/e1/us1/draft.py": "unsaved",
+            ".ergane/ledger.db": "usage",
+        },
+    )
+    directory = _drained()
+
+    report = sweep(layout, deployments=directory, run=host)
+
+    assert (tree / ".ergane/worktrees/e1/us1/draft.py").read_text() == "unsaved"
+    assert (tree / ".ergane/ledger.db").exists()
+    assert not any(call[0] == "git" for call in host.mutations)
+    assert directory.deleted == []
+    assert str(tree / ".ergane/worktrees/e1/us1") in report.reaped[0].note
+
+
+def test_records_that_will_not_move_keep_the_checkout_and_the_next_sweep_converges(
+    layout: InstallLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = FakeHost(layout, instances=(DRAINED,), trees=(DRAINED,))
+    tree = layout.deployment_tree(DRAINED)
+    _records(tree, **{".factory/ledger.db": "usage", ".factory/ledger.db-wal": "newest usage"})
+    directory = _drained()
+    import factory.supervision.deploy as deploy_module
+
+    real_replace = deploy_module.os.replace
+
+    def stuck(source: Path, target: Path) -> None:
+        if Path(source).name == "ledger.db":
+            raise OSError("the disk said no")
+        real_replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(deploy_module.os, "replace", stuck)
+        report = sweep(layout, deployments=directory, run=host)
+
+    assert (tree / ".factory/ledger.db").read_text() == "usage"
+    assert not any(call[0] == "git" for call in host.mutations)
+    assert directory.deleted == []
+    assert "the disk said no" in (report.reaped[0].deferred or "")
+
+    again = sweep(layout, deployments=directory, run=host)
+
+    # The store and its write-ahead log end up side by side, or the log is lost.
+    assert (_kept(layout) / ".factory/ledger.db").read_text() == "usage"
+    assert (_kept(layout) / ".factory/ledger.db-wal").read_text() == "newest usage"
+    assert again.reaped[0].deferred is None
+    assert not tree.exists()
+
+
+def test_a_version_reaped_twice_keeps_both_sets_of_records(
+    layout: InstallLayout,
+) -> None:
+    """A rollback redeploys an old build, so one id can be reaped again."""
+    for text in ("first", "second"):
+        host = FakeHost(layout, instances=(DRAINED,), trees=(DRAINED,))
+        _records(layout.deployment_tree(DRAINED), **{".factory/ledger.db": text})
+        assert sweep(layout, deployments=_drained(), run=host).reaped[0].deferred is None
+
+    kept = sorted((layout.generated_dir / "reaped-evidence").rglob("ledger.db"))
+    assert sorted(path.read_text() for path in kept) == ["first", "second"]
+    assert (_kept(layout) / ".factory/ledger.db").read_text() == "first"
+
+
+def test_a_checkout_with_only_agent_homes_is_reaped_as_before(
+    layout: InstallLayout,
+) -> None:
+    host = FakeHost(layout, instances=(DRAINED,), trees=(DRAINED,))
+    _records(
+        layout.deployment_tree(DRAINED),
+        **{".ergane/homes/e1/us1/.cache/blob": "bulk", ".ergane/worktrees/e1/us1.json": "{}"},
+    )
+    directory = _drained()
+
+    report = sweep(layout, deployments=directory, run=host)
+
+    assert not layout.deployment_tree(DRAINED).exists()
+    assert directory.deleted == [DRAINED]
+    assert not _kept(layout).exists()
+    assert report.reaped[0].note == f"reaped drained version {DRAINED}"
+
+
 # --- the sweep's own refusals -------------------------------------------------
 
 
@@ -425,7 +583,10 @@ class FakeHost:
             if not self.git_removes:
                 return CommandResult(1, f"fatal: '{tree}' contains modified files")
             for child in sorted(tree.rglob("*"), reverse=True):
-                child.unlink()
+                if child.is_dir() and not child.is_symlink():
+                    child.rmdir()
+                else:
+                    child.unlink()
             tree.rmdir()
             return CommandResult(0)
         if args == ("git", "worktree", "prune"):

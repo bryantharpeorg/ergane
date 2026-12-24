@@ -172,7 +172,7 @@ class LiveJudgement:
 
 
 @pytest.fixture(scope="module")
-def live_config() -> LiveConfig:
+def live_config(operator_persona_registry: None) -> LiveConfig:
     """The live proxy and a judge alias it will route, or a skip."""
     base_url = os.environ.get(PROXY_URL_ENV)
     master_key = os.environ.get(MASTER_KEY_ENV)

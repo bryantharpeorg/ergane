@@ -15,6 +15,9 @@
 #   scripts/gate-commit            # gate HEAD
 #   scripts/gate-commit <sha>      # gate any commit
 #
+# The gate does not see your environment, only the names the factory's own gate
+# is given. ERGANE_GATE_LIVE_TIERS=1 hands it everything, live credentials too.
+#
 # The pass is recorded per-sha in the git dir (never committed, never shared),
 # so amending or rebasing invalidates it automatically: the new commit has a new
 # sha and has not been gated.
@@ -72,7 +75,28 @@ fi
 
 echo "gate-commit: ${TARGET:0:12} — running: $GATE"
 echo "gate-commit: in $wt (a scratch worktree, not your checkout)"
-( cd "$wt" && eval "$GATE" )
+if [ "${ERGANE_GATE_LIVE_TIERS:-}" = "1" ]; then
+  echo "gate-commit: WARNING — ERGANE_GATE_LIVE_TIERS=1 hands the gate your whole environment." >&2
+  echo "gate-commit: live tests may reach the real proxy, Telegram chat and Temporal namespace." >&2
+  ( cd "$wt" && bash -c "$GATE" )
+else
+  # A shell that has eval'd scripts/ergane-env.sh holds what the live tiers look
+  # for, so handing it on turns a gate run into one against production. The gate
+  # gets what the factory's own gate gets (SCRUBBED_ENV_ALLOWLIST in
+  # factory/verify/gates.py), and where uv keeps its files.
+  gate_env=()
+  for name in PATH HOME TMPDIR LANG LC_ALL LC_CTYPE TZ TERM USER LOGNAME SHELL \
+              ERGANE_LOCAL_PROFILE UV_CACHE_DIR UV_PYTHON UV_PYTHON_INSTALL_DIR; do
+    [ -n "${!name:-}" ] && gate_env+=("$name=${!name}")
+  done
+  # Names only: the values are credentials.
+  withheld="$(compgen -e | grep -E '^(LITELLM_|TEMPORAL_|TELEGRAM_)|^(FACTORY_SAMPLE_REPO|CLAUDE_CODE_OAUTH_TOKEN|ERGANE_LIVE_CAPACITY_NAMESPACE|ERGANE_ONRAMP_ORG)$' | tr '\n' ' ')"
+  if [ -n "$withheld" ]; then
+    echo "gate-commit: withheld from the gate: ${withheld% }"
+    echo "gate-commit: ERGANE_GATE_LIVE_TIERS=1 passes them on, and live tests may then run."
+  fi
+  ( cd "$wt" && env -i "${gate_env[@]}" bash -c "$GATE" )
+fi
 rc=$?
 
 git worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"

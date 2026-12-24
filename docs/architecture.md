@@ -531,18 +531,22 @@ The pipeline, cheapest signal first:
    diff strictly per scenario against the parsed acceptance criteria, with this attempt's
    own gate results carried into the prompt between the scenarios and the diff (116-US1):
    a scenario whose Then-clause names a runtime outcome is scored against what the factory
-   measured, not against a patch that cannot contain a test run. Bounded: diff
-   truncated to 60 KiB with explicit markers (criteria never truncated), response capped at
-   2000 tokens, **max 2 judge retries**; on `retry` verdict the judge's feedback is
-   handed **verbatim** to the retry attempt (Bernstein's highest-value pattern). Skipped
+   measured, not against a patch that cannot contain a test run. The lines of a passing
+   gate's output that report skipped tests are carried too, and a scenario that rests only
+   on a skipped test does not pass. Bounded: the diff and the gate results are sent
+   complete, or scoring is refused as `INCOMPLETE_REVIEW_INPUT` when together they exceed
+   128 KiB (D-078); the response is capped at 16,000 tokens, sized for a reasoning
+   model; **max 2 judge retries**. On a `retry` verdict the judge's feedback is handed
+   **verbatim** to the retry attempt (Bernstein's highest-value pattern). Skipped
    entirely when a gate already failed — a two-second lint failure costs no completion. A
    loop that excludes `judge` mints no judge key at all (SC-005).
 6. **Composed verdict, recorded first** — any failing gate, a failed output check, or a
-   judge `retry`/`fail` makes the attempt FAIL; an unreachable judge never passes: the
-   attempt is recorded FAIL and held on an operator escalation that names the judge's
-   reason; RETRY re-scores the same diff, whether pressed or, up to three times, applied
-   on silence; after the third re-score, silence pauses the epic with the attempt still
-   held, and a resume re-scores it (D-124). One judge finding is
+   judge `retry`/`fail` makes the attempt FAIL; a judge that is unreachable, or whose
+   every reply was unreadable (D-130), never passes: the attempt is recorded FAIL and
+   held on an operator escalation that names the judge's reason; RETRY re-scores the
+   same diff, whether pressed or, up to three times, applied on silence; after the third
+   re-score, silence pauses the epic with the attempt still held, and a resume re-scores
+   it (D-124). One judge finding is
    not the node's to answer for (116-US2): one asserting that a gate would fail, about a
    gate this same attempt recorded PASS. It is neutralised where `judge_accepts` is
    derived and recorded on the row as a `GateContradiction`, so a PASS composed over a
@@ -571,8 +575,12 @@ the same single-designated-host topology as the 001 ledger, path overridable wit
   as JSON evidence bundles, `judge_unavailable` and `criteria_drift` flags, criteria hash,
   spec ref, timestamps, and (since 023-US4) `loop_digest` / `loop_summary` — the resolved
   loop configuration. `judge_verdict` is NULL when the judge never ran — a different fact
-  from a judge that ran and returned FAIL. Pre-023 rows read `loop_digest`/`loop_summary`
-  as NULL; they are never backfilled. Since 118-US2 the row also carries `base_ref` — the
+  from a judge that ran and returned FAIL. Read coverage from `judge_status`, never from
+  `judge_unavailable = 0`, which also holds for an attempt no judge saw: it is derived
+  from the two columns as `SCORED`, `UNAVAILABLE` or `NOT_REACHED`, and the last covers a
+  failed gate, a story with no scenarios and a loop without a judge, so a PASS row can
+  carry it. Pre-023 rows read `loop_digest`/`loop_summary` as NULL; they are never
+  backfilled. Since 118-US2 the row also carries `base_ref` — the
   base the node's worktree was pinned to, so a verdict names what it was measured against;
   it comes from `PreparedWorktree` rather than a second reading of git, and rows written
   before the column read `UNKNOWN_BASE_REF` rather than a backfilled guess.

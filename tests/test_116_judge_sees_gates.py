@@ -41,16 +41,20 @@ nothing else — the looks-reasonable prohibition stays (plan trap 2).
 
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from factory.verify.diffbounds import assembled
+from factory.verify.diffbounds import assembled, review_evidence_size
 from factory.verify.judge import (
     DIFF_INPUT_LIMIT,
     GATE_OUTPUT_TAIL_LIMIT,
     GATE_SECTION_HEADING,
     SYSTEM_PROMPT,
+    _gate_blocks,
     build_prompt,
 )
 from factory.verify.models import (
@@ -501,3 +505,233 @@ def test_the_instruction_still_refuses_to_pass_on_a_general_impression() -> None
         "per-scenario scoring is no longer demanded; holistic passing is what "
         "the strict parser exists to refuse"
     )
+
+
+# --- what the diff cannot show about itself -----------------------------------
+
+
+def test_pasted_command_output_is_named_as_text_not_as_a_run() -> None:
+    """071 US1 passed on output copied from its plan, and the reasoning said the
+    commands had been run. The rule changes the description, not the score:
+    Principle VIII asks agents to paste tool output."""
+    flat = flattened_prompt()
+
+    assert (
+        "Command output pasted into the diff is text the agent committed, not a "
+        "measurement"
+    ) in flat
+    assert "never say that the command was run" in flat
+    assert "changes how you describe that evidence, not how you score it" in flat
+
+
+# --- a skipped test is not a passing one --------------------------------------
+#
+# 109 US2 landed on a guarded live test that skips everywhere the factory runs:
+# the gate was green, the test was in the diff, and nothing told the judge that
+# the test had never executed.
+
+SKIP_BLOCK = "skipped tests this gate reported"
+
+
+def passing_tail(output_tail: str, diff_text: str = SMALL_DIFF) -> str:
+    """The user message for one green gate that printed `output_tail`."""
+    prompt = build_prompt(
+        CRITERIA, diff_text, gate_results=[gate("test", output_tail=output_tail)]
+    )
+    return prompt.messages[1]["content"]
+
+
+def test_a_passing_gate_shows_the_tests_pytest_skipped(tmp_path: Path) -> None:
+    """pytest is asked for its own report here rather than quoted (D-098): what
+    matters is that the wording it really prints reaches the judge."""
+    suite = tmp_path / "test_guarded.py"
+    suite.write_text(
+        "import pytest\n"
+        "def test_ordinary(): pass\n"
+        "@pytest.mark.skipif(True, reason='no daemon here')\n"
+        "def test_live(): raise AssertionError\n"
+    )
+    report = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider",
+         "--rootdir", str(tmp_path), str(suite)],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert report.returncode == 0, report.stdout + report.stderr
+
+    content = passing_tail(report.stdout)
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert suite.name in shown
+    assert "no daemon here" in shown
+
+
+def test_a_bare_skip_count_says_that_no_test_was_named() -> None:
+    content = passing_tail("11 passed, 1 skipped in 0.23s\n")
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert "11 passed, 1 skipped in 0.23s" in shown
+    assert "named none of the tests" in shown
+
+
+def test_a_changed_files_skip_count_is_shown_before_the_others() -> None:
+    """Some runners count skips a file at a time and name no test (vitest)."""
+    lines = [
+        f"✓ src/components/pkg{number}/thing.test.ts (3 tests | 1 skipped) 5ms"
+        for number in range(60)
+    ]
+    path = "src/components/pkg59/thing.test.ts"
+    diff = f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -1 +1 @@\n-old\n+new\n"
+
+    content = passing_tail("\n".join(lines), diff)
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert "more lines reporting skips not shown" in shown
+    assert "pkg59/thing.test.ts" in shown
+
+
+def test_the_judge_is_told_not_to_write_that_a_green_gate_failed() -> None:
+    """A finding that says a passing gate failed is struck out as a contradiction,
+    and the attempt could then pass on a test that never ran."""
+    assert "never that the gate failed or did not pass" in flattened_prompt()
+
+
+def test_pytest_skips_are_found_in_coloured_output(tmp_path: Path) -> None:
+    """A colour code ends in a letter that touches the word it colours, so the
+    word has to be found, and shown, without it."""
+    suite = tmp_path / "test_guarded.py"
+    suite.write_text("import pytest\n@pytest.mark.skip(reason='no daemon here')\ndef test_live(): pass\n")
+    report = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-rs", "--color=yes", "-p", "no:cacheprovider",
+         "--rootdir", str(tmp_path), str(suite)],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert "\x1b[" in report.stdout
+
+    content = passing_tail(report.stdout)
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert suite.name in shown and "no daemon here" in shown
+    assert "\x1b" not in shown
+
+
+def test_unittest_skips_are_found(tmp_path: Path) -> None:
+    (tmp_path / "test_guarded.py").write_text(
+        "import unittest\n"
+        "class Guarded(unittest.TestCase):\n"
+        "    @unittest.skip('no daemon here')\n"
+        "    def test_live(self): pass\n"
+    )
+    for flags, expected in ([], "skipped=1"), (["-v"], "no daemon here"):
+        report = subprocess.run(
+            [sys.executable, "-m", "unittest", *flags, "test_guarded"],
+            cwd=tmp_path, capture_output=True, text=True,
+        )
+        content = passing_tail(report.stdout + report.stderr)
+        assert expected in content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+
+
+@pytest.mark.parametrize("line, named", [
+    ("--- SKIP: TestLive (0.00s)", True),
+    ("test live::comes_up ... ignored", True),
+    ("ok 3 - comes up # SKIP no daemon here", True),
+    ("test result: ok. 5 passed; 0 failed; 2 ignored; 0 measured", False),
+])
+def test_other_runners_skips_are_found(line: str, named: bool) -> None:
+    content = passing_tail(f"starting\n    {line}\ndone\n")
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert line in shown
+    assert ("named none of the tests" in shown) is not named
+    assert "starting" not in shown and "done" not in shown
+
+
+@pytest.mark.parametrize("tail", [
+    "12 passed in 0.14s\n", "12 passed, 0 skipped\n", "",
+    "OK (skipped=0)\n", "test result: ok. 5 passed; 0 failed; 0 ignored\n",
+    "All checks passed, 3 files ignored\n",
+])
+def test_a_gate_with_no_skips_reads_as_it_did(tail: str) -> None:
+    assert SKIP_BLOCK not in passing_tail(tail)
+    assert passing_tail(tail) == passing_tail("")
+
+
+def test_skips_in_the_files_this_diff_changes_are_shown_first() -> None:
+    """The list is bounded, so what the bound drops must not be the one skip the
+    story is about, and a dropped line is counted rather than lost."""
+    touched = "SKIPPED tests/test_live.py::test_comes_up"
+    others = [f"SKIPPED tests/test_other_{index}.py::test_live" for index in range(400)]
+    diff = SMALL_DIFF + SMALL_DIFF.replace("factory/verify/judge.py", "tests/test_live.py")
+
+    content = passing_tail("\n".join([*others, touched, "401 skipped"]), diff)
+
+    shown = content[content.index(SKIP_BLOCK) : content.index(DIFF_HEADING)]
+    assert touched in shown and "401 skipped" in shown
+    assert shown.index(touched) < shown.index(others[0])
+    kept = sum(line in shown for line in others)
+    assert 0 < kept < len(others)
+    assert f"{len(others) - kept} more" in shown
+    assert len(shown) < GATE_OUTPUT_TAIL_LIMIT + 400
+
+
+def test_the_skipped_lines_are_charged_to_the_same_evidence_limit() -> None:
+    """The size check and the prompt have to measure one set of bytes."""
+    results = [gate("test", output_tail="SKIPPED tests/test_live.py::test_up\n1 skipped\n")]
+    blocks = _gate_blocks(results, SMALL_DIFF)
+
+    _, gate_bytes = review_evidence_size(SMALL_DIFF, blocks)
+
+    assert "\n".join(blocks) in build_prompt(
+        CRITERIA, SMALL_DIFF, gate_results=results
+    ).messages[1]["content"]
+    assert gate_bytes == sum(len(block.encode()) + 1 for block in blocks)
+    assert "tests/test_live.py::test_up" in "\n".join(blocks)
+
+
+def test_the_instruction_says_a_skipped_test_did_not_run() -> None:
+    flat = flattened_prompt()
+
+    assert "A test the gate results list as skipped did not run" in flat
+    # Narrow on purpose: a story that also has ordinary tests is not failed.
+    assert "If other evidence shows the scenario, score it on that." in flat
+    assert "the operator must run it where its guard is open" in flat
+    # The lines are found by their wording, so finding none proves nothing.
+    assert "a gate that lists none has not shown that every test ran" in flat
+
+
+def test_the_instruction_says_an_approximate_figure_is_not_a_limit() -> None:
+    """027 US2 was failed at 172.82 s against "toward the ~2m40s target"."""
+    flat = flattened_prompt()
+
+    assert (
+        'A figure a criterion gives with "about", "roughly", "~" or "toward" is an '
+        "aim, not a limit"
+    ) in flat
+    assert "Only explicit wording" in flat
+    assert '"at most", "under", "no more than" or "at least"' in flat
+
+
+def test_the_instruction_fails_work_that_says_its_own_requirement_is_unmet() -> None:
+    """A story landed whose own source said it did not do what its MUST asked.
+    The admission is a contradiction, so it has to be ruled on before the
+    paragraph that makes a non-contradicting defect advisory."""
+    flat = flattened_prompt()
+    rule = flat.index("If text the diff adds")
+    advisory = flat.index("If a defect visible in the diff does not contradict")
+
+    assert rule < advisory
+    stated = flat[rule:advisory]
+    assert "states that a dispatched requirement or scenario is not met" in stated
+    assert "deferred, stubbed or only partly done" in stated
+    assert "contradicts that criterion and is not an advisory note" in stated
+    assert "Fail the closest dispatched scenario" in stated
+    # Hiding the gap is not the way out, or the rule rewards not admitting one.
+    assert "Name the unmet requirement in your feedback" in stated
+    assert "Removing the statement is not a remedy" in stated
+
+
+def test_an_honest_note_about_other_work_is_not_a_failure() -> None:
+    assert (
+        "A note about work outside the dispatched requirements and scenarios is not "
+        "such a statement"
+    ) in flattened_prompt()

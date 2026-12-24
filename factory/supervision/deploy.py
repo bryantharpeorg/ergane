@@ -44,6 +44,7 @@ from factory.cli.errors import EXIT_TRANSPORT, OperatorError
 from factory.cli.skills import _atomic_replace_symlink
 from factory.locking import LockUnavailable, exclusive_lock
 from factory.supervision.units import CommandResult, InstallLayout, worker_instance
+from factory.workgraph.worktree import DEFAULT_RUNTIME_ROOT, LEGACY_FACTORY_ROOT
 
 #: One command, optionally somewhere else: `(argv, *, cwd=None) -> CommandResult`.
 Runner = Any
@@ -56,6 +57,23 @@ DEPLOY_LOCK_TIMEOUT_S = 5.0
 #: `uv sync` is done by now; what remains is process start and a round trip.
 REGISTRATION_WAIT_S = 120.0
 REGISTRATION_POLL_S = 2.0
+
+#: Where a reaped version's runtime records go: beside the deployments, and
+#: outside every checkout a later reap removes.
+REAPED_EVIDENCE_DIRNAME = "reaped-evidence"
+
+#: What a runtime root holds that is not a record: agent homes (gigabytes of
+#: cache), pid files, and pull request bodies written again on every landing.
+#: Named as the exceptions, so anything a later version keeps there is carried
+#: until someone says otherwise. Node worktrees are here because `_reap` refuses
+#: a checkout that still holds one before it moves anything.
+_NOT_RECORDS = frozenset({"homes", "run", "landing", "worktrees"})
+
+#: What the worktree detector adds to a runtime root's name to get the directory
+#: beside it, where it keeps the findings that must survive losing the root.
+#: Spelled here rather than imported, because the detector pulls in the Temporal
+#: client and the probe that sweeps has to start without it.
+_DETECTOR_SUFFIX = "-detector"
 
 #: The sweep's patience for that lock, and it is deliberately near none: the
 #: sweep runs every couple of minutes from the probe, so a deploy holding the
@@ -233,12 +251,20 @@ class Reaped:
     #: is set, everything up to that point still happened and a later sweep
     #: picks up from there: every act in `_reap` is a no-op once it has run.
     deferred: str | None = None
+    #: Where this sweep put the runtime records the checkout held, if it held any.
+    evidence: Path | None = None
+
+    @property
+    def kept(self) -> str:
+        """What to add to any sentence about this reap, so the operator learns
+        where the records went whether or not the reap got any further."""
+        return "" if self.evidence is None else f"; its records are in {self.evidence}"
 
     @property
     def note(self) -> str:
         if self.deferred is None:
-            return f"reaped drained version {self.build_id}"
-        return f"version {self.build_id} not fully reaped: {self.deferred}"
+            return f"reaped drained version {self.build_id}{self.kept}"
+        return f"version {self.build_id} not fully reaped: {self.deferred}{self.kept}"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -250,6 +276,10 @@ class SweepReport:
     #: the lock. Distinct from an empty `reaped`, which means the floor was
     #: read and had nothing on it to take.
     unavailable: str | None = None
+    #: The build Temporal sends new work to, when it said. The probe asks for
+    #: this one to be up: after a rollback made by hand, `deployments/current`
+    #: names another.
+    serving: str | None = None
 
     @property
     def notes(self) -> tuple[str, ...]:
@@ -272,6 +302,7 @@ class SweepReport:
                     if one.deferred is None
                     else one.deferred
                 )
+                + one.kept
                 for one in self.reaped
             ]
         )
@@ -623,7 +654,10 @@ def _sweep(layout: InstallLayout, directory: Deployments, run: Runner) -> SweepR
         units=_instances(run),
         linked=linked_build(layout),
     )
-    return SweepReport(tuple(_reap(layout, target, directory, run) for target in targets))
+    return SweepReport(
+        tuple(_reap(layout, target, directory, run) for target in targets),
+        serving=snapshot.current,
+    )
 
 
 def _instances(run: Runner) -> tuple[str, ...]:
@@ -668,6 +702,12 @@ def _reap(
     That refusal is not an error and not a retry loop: pollers age out of the
     server's task-queue history on its own clock (~5 minutes, measured), so the
     deletion lands on a later sweep and every step above it is a no-op by then.
+
+    Between the unit and the checkout, the runtime records. A worker whose
+    environment names no store path writes its ledger, verdicts and transcripts
+    inside its own deployment, and removing that checkout took the only copy. So
+    they are moved out first, and a checkout they will not leave is one that
+    stays.
     """
     checkout = layout.deployment_tree(target.build_id)
 
@@ -701,9 +741,30 @@ def _reap(
                 "checkout was left where it is",
             )
 
+    try:
+        occupied = _node_worktrees(checkout)
+        if occupied:
+            return Reaped(
+                target.build_id,
+                target.unit,
+                checkout,
+                "its checkout still holds node work that may be uncommitted "
+                f"({', '.join(str(path) for path in occupied)}), so it was left "
+                "where it is",
+            )
+        evidence = _keep_records(layout, target.build_id, checkout)
+    except OSError as error:
+        return Reaped(
+            target.build_id,
+            target.unit,
+            checkout,
+            f"its runtime records would not move out of {checkout} ({error}), so "
+            "the checkout was left where it is",
+        )
+
     refused = _remove_checkout(checkout, layout.install_root, run)
     if refused is not None:
-        return Reaped(target.build_id, target.unit, checkout, refused)
+        return Reaped(target.build_id, target.unit, checkout, refused, evidence)
 
     try:
         directory.delete(target.build_id)
@@ -713,8 +774,83 @@ def _reap(
             target.unit,
             checkout,
             f"unit and checkout are gone; the server kept the record ({error.detail})",
+            evidence,
         )
-    return Reaped(target.build_id, target.unit, checkout)
+    return Reaped(target.build_id, target.unit, checkout, evidence=evidence)
+
+
+def _runtime_roots(checkout: Path) -> tuple[Path, ...]:
+    """The runtime roots that are really inside this checkout, and the
+    detector's directory beside each.
+
+    A root that is a link keeps its records at the other end of it, where
+    removing the checkout does not reach."""
+    return tuple(
+        root
+        for name in (DEFAULT_RUNTIME_ROOT.name, LEGACY_FACTORY_ROOT.name)
+        for root in (checkout / name, checkout / f"{name}{_DETECTOR_SUFFIX}")
+        if root.is_dir() and not root.is_symlink()
+    )
+
+
+def _node_worktrees(checkout: Path) -> tuple[Path, ...]:
+    """Node worktrees left inside a checkout, `worktrees/<epic>/<node>` with
+    something in it. Teardown removes these, so one still here belongs to a node
+    whose teardown did not finish, and no store holds what it holds."""
+    return tuple(
+        node
+        for root in _runtime_roots(checkout)
+        for node in sorted(root.glob("worktrees/*/*"))
+        if node.is_dir() and any(node.iterdir())
+    )
+
+
+def _keep_records(layout: InstallLayout, build_id: str, checkout: Path) -> Path | None:
+    """Move this version's runtime records out of its checkout, and say where.
+
+    Raises `OSError` when one will not move. What did move stays moved, and the
+    next sweep puts the rest beside it.
+    """
+    pending = [
+        (root, names)
+        for root in _runtime_roots(checkout)
+        # A write-ahead log goes before its database, because `_evidence_home`
+        # finds an occupied place by the names still to move: were the database
+        # to go first and its log to fail, the next sweep could take that log to
+        # a different directory.
+        if (names := sorted(
+            (entry.name for entry in root.iterdir() if entry.name not in _NOT_RECORDS),
+            key=lambda name: (not name.endswith(("-wal", "-shm")), name),
+        ))
+    ]
+    if not pending:
+        return None
+    home = _evidence_home(layout, build_id, pending)
+    for root, names in pending:
+        kept = home / root.name
+        kept.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            os.replace(root / name, kept / name)
+    return home
+
+
+def _evidence_home(
+    layout: InstallLayout, build_id: str, pending: Sequence[tuple[Path, Sequence[str]]]
+) -> Path:
+    """A directory for this version's records that overwrites none already kept.
+
+    The build's own, or a numbered one beside it when that already holds one of
+    these names: a rollback deploys an old build again, so one build id can be
+    reaped twice with different records each time.
+    """
+    base = layout.generated_dir / REAPED_EVIDENCE_DIRNAME / build_id
+    home, number = base, 1
+    while any(
+        os.path.lexists(home / root.name / name) for root, names in pending for name in names
+    ):
+        number += 1
+        home = base.with_name(f"{build_id}.{number}")
+    return home
 
 
 def _remove_checkout(checkout: Path, source: Path, run: Runner) -> str | None:

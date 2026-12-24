@@ -21,7 +21,6 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import uuid
 from pathlib import Path
 from typing import Callable
@@ -77,10 +76,10 @@ def _context(
     )
 
 
-def _build_target_repo(tmp_path: Path) -> Path:
+def _build_target_repo(host_visible_tmp: Callable[[str], Path]) -> Path:
     from tests.target_repo import build_target_repo as _build_fixture_repo
 
-    return _build_fixture_repo(Path(tempfile.mkdtemp(prefix="target-")) / "repo", variant="passing")
+    return _build_fixture_repo(host_visible_tmp("target-") / "repo", variant="passing")
 
 
 @pytest.fixture(autouse=True)
@@ -203,6 +202,7 @@ def _kill_silently(pid: int) -> None:
 @pytest.mark.asyncio
 async def test_hanging_agent_is_killed_at_deadline_with_no_survivors(
     tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
 ) -> None:
@@ -210,7 +210,7 @@ async def test_hanging_agent_is_killed_at_deadline_with_no_survivors(
     if not _bwrap_available():
         pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
 
-    repo = _build_target_repo(tmp_path)
+    repo = _build_target_repo(host_visible_tmp)
     worktree = tmp_path / "worktrees" / EPIC / NODE
     worktree.mkdir(parents=True)
     subprocess.run(
@@ -259,6 +259,7 @@ async def test_hanging_agent_is_killed_at_deadline_with_no_survivors(
 @pytest.mark.asyncio
 async def test_attempt_inside_boundary_archives_stdout_and_transcript(
     tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
 ) -> None:
@@ -266,7 +267,7 @@ async def test_attempt_inside_boundary_archives_stdout_and_transcript(
     if not _bwrap_available():
         pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
 
-    repo = _build_target_repo(tmp_path)
+    repo = _build_target_repo(host_visible_tmp)
     worktree = tmp_path / "worktrees" / EPIC / NODE
     worktree.mkdir(parents=True)
     subprocess.run(
@@ -310,6 +311,7 @@ async def test_attempt_inside_boundary_archives_stdout_and_transcript(
 @pytest.mark.asyncio
 async def test_pkill_pattern_inside_boundary_does_not_kill_worker(
     tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
 ) -> None:
@@ -323,7 +325,7 @@ async def test_pkill_pattern_inside_boundary_does_not_kill_worker(
     if not _bwrap_available():
         pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
 
-    repo = _build_target_repo(tmp_path)
+    repo = _build_target_repo(host_visible_tmp)
     worktree = tmp_path / "worktrees" / EPIC / NODE
     worktree.mkdir(parents=True)
     subprocess.run(
@@ -358,6 +360,7 @@ async def test_pkill_pattern_inside_boundary_does_not_kill_worker(
 @pytest.mark.asyncio
 async def test_boundary_disabled_via_host_backend_reproduces_damage(
     tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
 ) -> None:
@@ -369,7 +372,7 @@ async def test_boundary_disabled_via_host_backend_reproduces_damage(
     command line contains `$MARKER` rather than the marker itself, so the pkill cannot match
     the shell and the test can observe the decoy dying.
     """
-    repo = _build_target_repo(tmp_path)
+    repo = _build_target_repo(host_visible_tmp)
     worktree = tmp_path / "worktrees" / EPIC / NODE
     worktree.mkdir(parents=True)
     subprocess.run(

@@ -32,6 +32,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
@@ -48,6 +49,9 @@ from factory.verify.diffcheck import check_output
 from factory.verify.judge import prepare_diff
 from factory.verify.models import (
     DiffAbridgement,
+    JudgeOutcome,
+    JudgeScenarioFinding,
+    JudgeVerdict,
     OutputCheck,
     OverallVerdict,
     VerificationForm,
@@ -73,8 +77,22 @@ from tests.test_diff_size import (
 EPIC_ID = "092-the-diff-ceiling-and-the-evidence-doctrine-agree"
 
 
+SCORED = JudgeVerdict(
+    outcome=JudgeOutcome.PASS,
+    findings=[JudgeScenarioFinding("US3-S1", True, "the diff shows it")],
+    feedback="",
+    judge_attempt=1,
+    truncated_input=False,
+    model_alias="judge",
+)
+
+
 def stored_result(
-    check: OutputCheck, *, node_id: str = "us3", attempt: int = 1
+    check: OutputCheck,
+    *,
+    node_id: str = "us3",
+    attempt: int = 1,
+    judge: JudgeVerdict | None = SCORED,
 ) -> VerificationResult:
     """The smallest complete evidence bundle carrying one output check."""
     return compose_result(
@@ -84,7 +102,7 @@ def stored_result(
         form=VerificationForm.PHASE,
         gate_results=green_gates(),
         output_check=check,
-        judge=None,
+        judge=judge,
         criteria_sha256="a" * 64,
         spec_ref=f"specs/{EPIC_ID}/spec.md",
         started_at="2026-08-30T10:00:00Z",
@@ -376,6 +394,23 @@ def test_the_cli_tells_an_abridged_pass_from_a_whole_one(seeded_store: Path) -> 
     # The verdict is on the line too: an abridged PASS is only legible as one
     # if the PASS is beside the abridgement.
     assert OverallVerdict.PASS.value in node_line(run.stdout, "us2")
+
+
+def test_an_attempt_no_judge_saw_does_not_claim_a_judge_input(
+    seeded_store: Path,
+) -> None:
+    """The size decision comes from the diff check, which runs whether or not the
+    judge does, so it was printed as what the judge read on a gate failure."""
+    with closing(connect(seeded_store)) as conn:
+        measured = node_history(conn, EPIC_ID, "us1")[0].output_check
+        upsert_result(conn, stored_result(measured, node_id="us4", judge=None))
+
+    run = invoke("build", "attempts", EPIC_ID)
+
+    assert run.code == 0, run.stderr
+    assert "judge not run" in node_line(run.stdout, "us4")
+    assert "judge input" not in node_line(run.stdout, "us4")
+    assert "judge input: whole" in node_line(run.stdout, "us1")
 
 
 def test_an_epic_with_nothing_recorded_says_so(

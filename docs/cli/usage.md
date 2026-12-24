@@ -67,21 +67,32 @@ charges to individual attempts. Claude input totals include reported cache-read
 and cache-write tokens; Codex input totals already include cached input. Codex
 cumulative usage does not establish request count, so `REQUESTS` stays unknown.
 
+A judge that scores on a subscription records the tokens its own scoring calls
+reported, with the scoring backend as `usage_source`, and is `partial` at best.
+A call that reported none leaves the row `unknown`. Judge rows whose
+`usage_source` is `codex_cli` predate this rule: they repeat the tokens of the
+builder whose attempt was judged, so leave them out of any total. They are not
+rewritten.
+
 The table includes a **measured token subtotal** with missing, partial, and legacy
 row counts. The original complete totals remain unknown when any included row
 has unknown counters or explicitly partial usage. Group numbers are measured
 subtotals. The additive JSON `coverage` object gives the same subtotals and
 coverage per group and overall, plus `usage_sources` and `cost_bases`.
 
-New ledger fields are `usage_source` (`gateway`, runner name, `mixed`, `unknown`),
+New ledger fields are `usage_source` (`gateway`, runner name, scoring backend, `mixed`, `unknown`),
 `usage_status` (`complete`, `partial`, `unknown`), and `cost_basis`
 (`proxy_estimate`, `unknown`). Existing rows retain `legacy` provenance/status;
 migration does not retroactively certify them. Read-only usage commands can read
 old ledgers without migrating them. The writer upgrades the schema additively.
 
-A gateway teardown reads up to three snapshots, with 1 and 2 second pauses,
-and requires stable, usable token detail and agreement between request-log and
-key cost. Matching costs alone cannot establish completeness: free models still
+A gateway teardown re-reads the request log for up to about 20 seconds, because
+the proxy writes request rows in batches some ten seconds apart, and requires
+stable, usable token detail and agreement between request-log and key cost. It
+stops as soon as a priced key's rows add up to its spend. A free model's zero
+cost agrees with any number of rows, so its usage is confirmed only by the last
+read, or, when that one fails, by the last that worked if the proxy's next batch
+was already due by then. Matching costs alone cannot establish completeness: free models still
 need token-bearing request records. Persistent inconsistencies remain partial;
 confirmed measurements survive a retry after key revocation. Live build status
 continues to report proxy cost only, explicitly labelled as an estimate.

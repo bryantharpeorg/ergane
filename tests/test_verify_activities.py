@@ -1122,9 +1122,34 @@ async def test_a_malformed_response_asks_for_another_judge_attempt(
     assert "could not be read" in verdict.feedback
 
 
-async def test_malformed_on_the_last_judge_attempt_is_a_failure(
+async def test_a_judge_unreadable_to_the_last_attempt_is_unavailable(
     env: ActivityEnvironment, judge_proxy: FakeJudgeProxy
 ) -> None:
+    judge_proxy.reply("still not JSON")
+
+    with pytest.raises(ApplicationError) as failure:
+        await ask_judge(
+            env,
+            judge_attempt=1 + DEFAULT_MAX_JUDGE_RETRIES,
+            max_judge_retries=DEFAULT_MAX_JUDGE_RETRIES,
+            unreadable_is_unavailable=True,
+        )
+
+    # The error's type is what the workflow holds the attempt on (D-124, D-130),
+    # so the story is neither failed nor passed. Not retryable, because the
+    # re-asks already happened and their bound is what keeps a model that cannot
+    # follow the schema from becoming unbounded spend (SC-003). Not an outage,
+    # which alone would start a subscription judge's gateway fallback.
+    assert failure.value.type == verify_activities.JUDGE_UNAVAILABLE
+    assert failure.value.non_retryable
+    assert verify_activities.SUBSCRIPTION_OUTAGE not in failure.value.details
+
+
+async def test_a_caller_that_cannot_hold_is_still_told_the_unreadable_judge_failed(
+    env: ActivityEnvironment, judge_proxy: FakeJudgeProxy
+) -> None:
+    """A run begun before the hold passes an unavailable judge on its gates, and
+    its payload has no `unreadable_is_unavailable`: absent has to mean FAIL."""
     judge_proxy.reply("still not JSON")
 
     verdict = await ask_judge(
@@ -1133,9 +1158,9 @@ async def test_malformed_on_the_last_judge_attempt_is_a_failure(
         max_judge_retries=DEFAULT_MAX_JUDGE_RETRIES,
     )
 
-    # The bound is what keeps a model that cannot follow the schema from
-    # becoming unbounded spend (SC-003) — and it lands on FAIL, never on a pass.
     assert verdict.outcome is JudgeOutcome.FAIL
+    assert verdict.findings == []
+    assert "could not be read" in verdict.feedback
 
 
 async def test_a_stricter_finding_overrides_a_claimed_overall_pass(

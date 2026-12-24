@@ -23,13 +23,14 @@ from factory.cli.errors import OperatorError
 from factory.cli.nouns import attestation as noun
 from factory.mergequeue.forge import DeliveryRun, ForgeError, LandedChange, RunArtifact
 from factory.verify.factory_yaml import FactoryConfigError, parse_factory_config
-from factory.verify.models import IntakeRule, PacketPolicy, VerificationConfig
+from factory.verify.models import ArtifactType, IntakeRule, PacketPolicy, VerificationConfig
 from factory.workgraph import workflow as workflow_module
 from factory.workgraph.models import EpicState, NodeState
 from tests import test_interpreter
 from tests.fake_forge import FakeForge, RepositoryModel
 from tests.target_repo import build_target_repo, git
-from tests.test_attestation_lifecycle import evidence_root, lifecycle_activities, seed_launch
+from tests.test_attestation_lifecycle import (SBOM, evidence_root, lifecycle_activities, packet_files, relocated_stores,
+    seed_artifacts, seed_evidence, seed_launch)
 from tests.test_interpreter import env, ScriptedWorld, failing, make_graph, make_node, passing, run_epic, states
 
 
@@ -184,6 +185,22 @@ def test_both_sides_revisions_first_rule_all_members_and_repeat(tmp_path, revisi
     assert read_attachment_events(tmp_path / "attestation.db", SUBJECT) == events
     assert set(tmp_path.rglob("*.zip")) == archives
     assert list((tmp_path / "attestation/intake-work").iterdir()) == []
+
+
+async def test_the_packet_made_after_landing_keeps_the_gate_artifacts_of_the_one_before(relocated_stores):
+    forge = evidence_world(relocated_stores)
+    seed_artifacts("069-x", "us1", {"sbom.json": (ArtifactType.SBOM, SBOM)})
+    seed_evidence(relocated_stores / "attestation.db", "evidence")
+    native = await ActivityEnvironment().run(activities.finalize_attempt_packet, activities.FinalizeAttemptPacketInput(
+        "native", "evidence", "org/repo", "069-x", "us1", 1, "merged"))
+
+    result = collect(relocated_stores, forge)
+
+    assert result.status == "attached", result.reason
+    successor = relocated_stores / read_packet(relocated_stores / "attestation.db", "069-x:us1:evidence:cli").archive_path
+    assert read_manifest(successor)["predecessor_revision"] == native.record.revision
+    for archive in (relocated_stores / native.record.archive_path, successor):
+        assert packet_files(archive)["sbom.json"] == SBOM
 
 
 def test_unselected_integration_skips_verdict_and_head_sha_uses_fallback(tmp_path):

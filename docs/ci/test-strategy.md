@@ -73,6 +73,29 @@ regression with `contents: read`. It retains raw inputs, verdict and hashes for
 30 days; PASS grants no release authority. PR/merge checks stay unchanged until
 221 activates routine admission; 222 consumes exact-candidate complete evidence.
 
+## Temporary files
+
+A session started without `--basetemp` makes its own `pytest-ergane-*` folder in
+the system temp directory and removes it when it ends, passed or failed. To look
+at what a failing test left behind, run it with `ERGANE_KEEP_PYTEST_TMP=1`, which
+prints the folder it kept, or name your own folder with `--basetemp`, which is
+never removed. A session that a signal stops leaves its folder behind. That
+includes the SIGTERM that `timeout 600 pytest ...` sends when the time runs out,
+as well as SIGKILL. Ctrl-C is not affected: pytest ends normally and cleans up.
+
+## Tests that hang
+
+`tests/conftest.py` fails a test by name when its setup, call or teardown is
+still running after 300 seconds for an async test, or 1,500 for a synchronous
+one, and the session goes on. A Temporal worker whose test server has died never
+raises, so without this one test held its whole partition until the worker limit.
+Synchronous tests get longer because one takes about ten minutes. Before that,
+`faulthandler_timeout` in `pyproject.toml` prints every thread's stack after 900
+seconds. Both come before a hosted worker is stopped at 2,400, unless the hang
+starts late in its partition. The `live_*` tiers wait on real services and get
+no limit from the suite. Set
+`ERGANE_TEST_PHASE_LIMIT_S=0` to turn the limits off while debugging.
+
 ## Planning-only required route
 
 An operator-approved exception lets the unchanged `test` job run

@@ -2,6 +2,7 @@
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,6 +33,44 @@ class Proxy:
         if isinstance(self.last, Exception):
             raise self.last
         return self.last
+
+
+#: The schedule production uses, kept before `no_wait` replaces it.
+FINAL_READ_DELAYS = activities.FINAL_READ_DELAYS
+
+
+class Clock:
+    """Time that passes only when the code under test waits for something."""
+    now = 0.0
+
+    def monotonic(self):
+        return self.now
+
+    async def sleep(self, seconds):
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(activities, 'FINAL_READ_DELAYS', FINAL_READ_DELAYS)
+    monkeypatch.setattr(activities, 'asyncio', SimpleNamespace(sleep=clock.sleep))
+    monkeypatch.setattr(activities, 'time', clock, raising=False)
+    return clock
+
+
+class LateProxy:
+    """A proxy whose spend writer publishes each request some seconds after teardown began."""
+
+    def __init__(self, clock, *arrivals, spend=0.0):
+        self.clock, self.arrivals, self.spend = clock, arrivals, spend
+
+    async def fetch_spend_log_rows(self, key, *, issued_at):
+        return [{'request_id': f'r{index}', 'spend': self.spend, 'prompt_tokens': 100, 'completion_tokens': 10}
+                for index, at in enumerate(self.arrivals) if at <= self.clock.now]
+
+    async def get_spend(self, key):
+        return sum(row['spend'] for row in await self.fetch_spend_log_rows(key, issued_at=''))
 
 
 @pytest.fixture(autouse=True)
@@ -75,6 +114,95 @@ async def test_failed_log_read_keeps_fresh_key_spend(lease):
     record = activities._record_for(activities.TeardownInput(lease, Termination.COMPLETED), reading)
     assert record.spend_usd == 1.0
     assert not record.final_usage_confirmed
+
+
+@pytest.mark.asyncio
+async def test_a_row_the_proxy_writes_in_its_next_batch_is_still_recorded(lease, clock):
+    reading = await activities._read_final_usage(LateProxy(clock, 11), lease)
+    assert reading.status == 'complete'
+    assert (reading.aggregate.prompt_tokens, reading.aggregate.request_count) == (100, 1)
+    assert len(reading.observations) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_free_key_is_not_confirmed_before_its_later_rows_can_arrive(lease, clock):
+    reading = await activities._read_final_usage(LateProxy(clock, 0, 10), lease)
+    assert reading.status == 'complete'
+    assert reading.aggregate.request_count == 2
+
+
+class FailingLateProxy(LateProxy):
+    """A `LateProxy` whose request log stops answering some seconds after teardown began."""
+
+    def __init__(self, clock, *arrivals, fails_from, **fields):
+        super().__init__(clock, *arrivals, **fields)
+        self.fails_from = fails_from
+
+    async def fetch_spend_log_rows(self, key, *, issued_at):
+        if self.clock.now >= self.fails_from:
+            raise LiteLLMError('no answer')
+        return await super().fetch_spend_log_rows(key, issued_at=issued_at)
+
+    async def get_spend(self, key):
+        return self.spend
+
+
+@pytest.mark.asyncio
+async def test_one_failed_read_at_the_end_does_not_undo_what_the_reads_before_it_settled(lease, clock):
+    reading = await activities._read_final_usage(FailingLateProxy(clock, 0, fails_from=sum(FINAL_READ_DELAYS)), lease)
+    assert (reading.status, reading.aggregate.request_count, len(reading.observations)) == ('complete', 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_free_key_last_read_before_the_next_batch_stays_unconfirmed(lease, clock):
+    reading = await activities._read_final_usage(FailingLateProxy(clock, 0, 10, fails_from=9), lease)
+    assert (reading.status, reading.aggregate.request_count, reading.observations) == ('partial', 1, ())
+
+
+@pytest.mark.asyncio
+async def test_a_spend_that_moved_after_the_last_good_read_is_not_confirmed(lease, clock):
+    class Priced(FailingLateProxy):
+        async def get_spend(self, key):
+            return 0.5 if self.clock.now >= self.fails_from else 0.0
+
+    reading = await activities._read_final_usage(Priced(clock, 0, fails_from=sum(FINAL_READ_DELAYS)), lease)
+    assert (reading.status, reading.spend_usd) == ('partial', 0.5)
+
+
+@pytest.mark.asyncio
+async def test_a_slow_proxy_that_runs_out_of_time_is_confirmed_by_the_reads_it_did_answer(lease, clock):
+    class Slow(LateProxy):
+        async def get_spend(self, key):
+            await clock.sleep(20)
+            return 0.0
+
+    reading = await activities._read_final_usage(Slow(clock, 0), lease)
+    assert (reading.status, reading.aggregate.request_count) == ('complete', 1)
+    assert clock.now < 90
+
+
+@pytest.mark.asyncio
+async def test_a_priced_key_whose_rows_match_its_spend_is_confirmed_at_once(lease, clock):
+    reading = await activities._read_final_usage(LateProxy(clock, 0, spend=0.5), lease)
+    assert reading.status == 'complete'
+    assert clock.now == FINAL_READ_DELAYS[0]
+
+
+@pytest.mark.asyncio
+async def test_a_proxy_that_hangs_leaves_the_teardown_time_to_write_its_row(lease, clock):
+    from factory.workgraph.workflow import _PROXY
+
+    class Hanging:
+        async def get_spend(self, key):
+            await clock.sleep(30)
+            raise LiteLLMError('timed out')
+
+        async def fetch_spend_log_rows(self, key, *, issued_at):
+            await clock.sleep(30)
+            raise LiteLLMError('timed out')
+
+    assert await activities._read_final_usage(Hanging(), lease) is None
+    assert clock.now + 60 < _PROXY['start_to_close_timeout'].total_seconds()
 
 
 def test_teardown_retry_cannot_erase_confirmed_measurement(tmp_path):

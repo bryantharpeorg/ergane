@@ -266,13 +266,15 @@ def test_attempts_prints_what_the_judge_answered() -> None:
         result(attempt=1, gate=GateStatus.FAIL),
         result(attempt=2, judge=judged(JudgeOutcome.RETRY, "say why")),
         result(attempt=3, judge=judged(JudgeOutcome.PASS)),
+        result(attempt=4, judge=judged(JudgeOutcome.UNAVAILABLE)),
     ]
 
     lines = render_attempts(EPIC_ID, rows).splitlines()[1:]
 
-    assert "FAIL  judge not run  judge input:" in lines[0]
+    assert lines[0].endswith("FAIL  judge not run")
     assert "FAIL  judge RETRY  judge input:" in lines[1]
     assert "PASS  judge PASS  judge input:" in lines[2]
+    assert lines[3].endswith("  judge UNAVAILABLE"), "an unread diff was called read"
 
 
 # --- a deadline says how much of it is left -------------------------------------

@@ -89,51 +89,53 @@ def _attach_worktree(repo: Path, worktree: Path) -> Path:
 
 
 @pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
-def test_gate_reading_outside_worktree_fails_inside_boundary() -> None:
+def test_gate_reading_outside_worktree_fails_inside_boundary(
+    host_visible_tmp: Callable[[str], Path],
+) -> None:
     """T029 [P] [US5]: a gate that escapes the worktree fails inside the boundary.
 
     The same command succeeds on the host executor and fails inside bwrap,
-    proving the boundary is what closed the escape. The outside file is placed
-    at `/tmp` but outside the worktree's parent bind so the host sees it and
-    the boundary does not.
+    proving the boundary is what closed the escape. The outside file is in a
+    folder of its own, outside the worktree's parent bind, so the host sees it
+    and the boundary does not. The folder is this run's alone, because a fixed
+    path would let one session remove the file another is still reading.
     """
-    outside_file = Path("/tmp/ergane-us5-read-secret.txt")
+    outside_file = host_visible_tmp("ergane-us5-secret-") / "read-secret.txt"
     outside_file.write_text("secret host data", encoding="utf-8")
-    try:
-        repo_dir = Path(tempfile.mkdtemp(prefix="ergane-us5-read-"))
-        repo = _build_escape_repo(repo_dir, outside_file)
-        worktree = repo_dir / "worktree"
-        _attach_worktree(repo, worktree)
+    repo_dir = host_visible_tmp("ergane-us5-read-")
+    repo = _build_escape_repo(repo_dir, outside_file)
+    worktree = repo_dir / "worktree"
+    _attach_worktree(repo, worktree)
 
-        host_results = run_gates(worktree, executor=SubprocessGateExecutor())
-        boundary_results = run_gates(worktree, executor=BwrapGateExecutor())
+    host_results = run_gates(worktree, executor=SubprocessGateExecutor())
+    boundary_results = run_gates(worktree, executor=BwrapGateExecutor())
 
-        host = _results_by_name(host_results)["test"]
-        boundary = _results_by_name(boundary_results)["test"]
+    host = _results_by_name(host_results)["test"]
+    boundary = _results_by_name(boundary_results)["test"]
 
-        assert host.status is GateStatus.PASS, (
-            f"host executor should read the file: {host.output_tail}"
-        )
-        assert boundary.status is GateStatus.FAIL, (
-            f"boundary executor should fail to read outside the worktree: {boundary.output_tail}"
-        )
-        assert (
-            "No such file or directory" in boundary.output_tail
-            or "cannot open" in boundary.output_tail.lower()
-        ), f"expected an absent-path error, got: {boundary.output_tail}"
-    finally:
-        outside_file.unlink(missing_ok=True)
+    assert host.status is GateStatus.PASS, (
+        f"host executor should read the file: {host.output_tail}"
+    )
+    assert boundary.status is GateStatus.FAIL, (
+        f"boundary executor should fail to read outside the worktree: {boundary.output_tail}"
+    )
+    assert (
+        "No such file or directory" in boundary.output_tail
+        or "cannot open" in boundary.output_tail.lower()
+    ), f"expected an absent-path error, got: {boundary.output_tail}"
 
 
 @pytest.mark.skipif(not BWRAP_PRESENT, reason="bwrap not installed")
-def test_gate_writing_outside_worktree_fails_inside_boundary() -> None:
+def test_gate_writing_outside_worktree_fails_inside_boundary(
+    host_visible_tmp: Callable[[str], Path],
+) -> None:
     """T029 also covers the write direction: a gate cannot touch the host filesystem.
 
     The target is the parent repository's working tree root, which the boundary
     binds read-only (trap 1). The host executor writes there; the boundary
     executor fails with a permission error.
     """
-    repo_dir = Path(tempfile.mkdtemp(prefix="ergane-us5-write-"))
+    repo_dir = host_visible_tmp("ergane-us5-write-")
     repo = build_target_repo(repo_dir / "repo", variant="passing")
     target_file = repo / "pwned.txt"
     target_file.unlink(missing_ok=True)

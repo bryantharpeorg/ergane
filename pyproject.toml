@@ -130,6 +130,9 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 # The declared gate adds -q; retain individual test names to identify CI stalls.
 addopts = "-vv --durations=20"
+# After this many seconds in one test, print every thread's stack and let the
+# test go on, so a hang names its frame before the CI worker is stopped.
+faulthandler_timeout = 900
 markers = [
     "extended_regression: measured deterministic proof retained for exact-candidate complete regression",
     "validator_corpus: extended validator-corpus family selected for declared validator paths",
@@ -138,6 +141,6 @@ markers = [
     "live_telegram: hits the real Telegram Bot API; auto-skips unless TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set",
     "live_epic: runs a live one-node epic; auto-skips unless Tier 1 env is set",
     "live_merge: drives real PRs through the sample repo's merge queue; auto-skips unless FACTORY_SAMPLE_REPO is set and gh is authenticated",
-    "live_capacity: hits a real Temporal namespace; auto-skips unless a server answers at TEMPORAL_ADDRESS/TEMPORAL_NAMESPACE",
+    "live_capacity: hits a real Temporal namespace; auto-skips unless ERGANE_LIVE_CAPACITY_NAMESPACE names one set aside for it and a server answers at TEMPORAL_ADDRESS",
     "live_onramp: drives install through landing against a scratch org-owned repo; auto-skips unless every prerequisite in docs/onramp-exercise.md is present",
 ]

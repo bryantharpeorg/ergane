@@ -279,6 +279,21 @@ def test_a_mutation_only_counts_when_the_named_test_ran_and_failed(skill: str) -
         assert meaning in guidance
 
 
+def test_criteria_may_not_need_what_the_builders_sandbox_lacks() -> None:
+    """A paste-the-output criterion the sandbox cannot produce is met by copying."""
+    skill = " ".join(
+        (REPO_ROOT / ".agents" / "skills" / SKILL / "SKILL.md").read_text(encoding="utf-8").split()
+    )
+    section = skill.split("## Write criteria the builder can produce", 1)[1].split(" ## ", 1)[0]
+    for required in (
+        "an authenticated `gh`",
+        "a committed fixture",
+        "say who recorded it",
+        "a test that parses it",
+    ):
+        assert required in section
+
+
 def test_capability_evidence_keeps_declared_available_executed_distinct() -> None:
     table = (
         REPO_ROOT / ".agents" / "skills" / SKILL / "references" / "capability-evidence.md"
