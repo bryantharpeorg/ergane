@@ -25,6 +25,11 @@ The activities are one landing's life, in the plan's order:
 - `disable_auto_merge` — the kill-cleanup path: best-effort, so a killed epic's
   landing stops trying to land even when the call fails.
 
+Every one of them waits for the forge on a thread (`asyncio.to_thread`), with the
+forge built inside that thread. The forge spawns a subprocess and waits for it,
+and the worker has one event loop: a slow answer taken on that loop stops every
+other activity's heartbeat, including those of agents that are working.
+
 No activity ever removes a branch (FR-008): the branch is the target's to land,
 and this module never issues a branch-removal command — the string the
 structural guard greps for must never appear in its command surface.
@@ -51,7 +56,7 @@ from typing import Callable
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from factory.mergequeue.forge import Forge, ForgeError, resolve_forge_for_repo
+from factory.mergequeue.forge import Forge, ForgeError, Proposal, resolve_forge_for_repo
 from factory.mergequeue.messages import pr_title, render_pr_body
 from factory.mergequeue.models import CheckFailure, PrSnapshot, TargetRepoProfile
 from factory.mergequeue.onboard import InitFacts, evaluate_init_facts, evaluate_repo
@@ -484,27 +489,19 @@ async def open_landing_pr(request: OpenLandingPrInput) -> OpenLandingPrResult:
             ) from exc
         raise ApplicationError(str(exc), type=PUSH_FAILED) from exc
 
-    forge = _forge(repo_path=request.target_repo)
-
-    existing = forge.find_proposal(request.branch)
-    if existing is not None:
-        return OpenLandingPrResult(
-            number=existing.number,
-            url=existing.url,
-            pushed_sha=pushed_sha,
+    def _find_or_open() -> Proposal:
+        forge = _forge(repo_path=request.target_repo)
+        return forge.find_proposal(request.branch) or forge.open_proposal(
             base=resolved.branch,
-            base_source=resolved.source,
+            head=request.branch,
+            title=request.title,
+            body_file=request.body_file,
         )
 
-    created = forge.open_proposal(
-        base=resolved.branch,
-        head=request.branch,
-        title=request.title,
-        body_file=request.body_file,
-    )
+    proposal = await asyncio.to_thread(_find_or_open)
     return OpenLandingPrResult(
-        number=created.number,
-        url=created.url,
+        number=proposal.number,
+        url=proposal.url,
         pushed_sha=pushed_sha,
         base=resolved.branch,
         base_source=resolved.source,
@@ -521,11 +518,14 @@ async def enqueue_landing(request: EnqueueLandingInput) -> EnqueueResult:
     the spec edge case — comes back as `EnqueueResult(rejected=True, reason=…)`,
     never as a raised crash, so the workflow routes it to escalation.
     """
-    forge = _forge(repo_path=request.target_repo)
-    try:
-        forge.request_landing(
+
+    def _request() -> None:
+        _forge(repo_path=request.target_repo).request_landing(
             request.pr_number, declared_method=request.merge_method
         )
+
+    try:
+        await asyncio.to_thread(_request)
     except ForgeError as exc:
         return EnqueueResult(rejected=True, reason=exc.detail or str(exc))
     return EnqueueResult(rejected=False, reason="")
@@ -534,7 +534,11 @@ async def enqueue_landing(request: EnqueueLandingInput) -> EnqueueResult:
 @activity.defn
 async def poll_landing(request: PollLandingInput) -> PrSnapshot:
     """One observation of the proposal — the classifier's input (FR-009)."""
-    return _forge(repo_path=request.target_repo).observe_proposal(request.pr_number)
+
+    def _observe() -> PrSnapshot:
+        return _forge(repo_path=request.target_repo).observe_proposal(request.pr_number)
+
+    return await asyncio.to_thread(_observe)
 
 
 @activity.defn
@@ -546,9 +550,12 @@ async def disable_auto_merge(request: DisableAutoMergeInput) -> DisableResult:
     the forge's availability, and a landing that could not be withdrawn is a fact
     the workflow surfaces, not a crash it dies on.
     """
-    forge = _forge(repo_path=request.target_repo)
+
+    def _withdraw() -> None:
+        _forge(repo_path=request.target_repo).withdraw_landing(request.pr_number)
+
     try:
-        forge.withdraw_landing(request.pr_number)
+        await asyncio.to_thread(_withdraw)
     except ForgeError as exc:
         return DisableResult(failed=True, reason=exc.detail or str(exc))
     return DisableResult(failed=False, reason="")
@@ -811,4 +818,10 @@ async def validate_target_repo(request: ValidateTargetRepoInput) -> TargetRepoPr
     offline CLI share. Tests replace the seam with one over a `FakeGh`; the CLI
     resolves a forge against the clone the operator points at.
     """
-    return onboard_target_repo(_forge(repo_path=request.target_repo), request.target_repo)
+
+    def _judge() -> TargetRepoProfile:
+        return onboard_target_repo(
+            _forge(repo_path=request.target_repo), request.target_repo
+        )
+
+    return await asyncio.to_thread(_judge)

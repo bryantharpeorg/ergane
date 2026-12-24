@@ -127,6 +127,16 @@ _QUEUE_PR_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
 #: it is the only way to make the check tolerate its absence.
 _VERSION_SENSITIVE_VIEW_FIELDS = frozenset({"baseRefOid"})
 
+#: How long one `gh` command may run. `gh` sets no limit of its own, and a call
+#: that never returns holds its caller's thread for good. Well inside the two
+#: minutes the workflow allows a landing activity, so the refusal still has
+#: somebody waiting for it.
+GH_TIMEOUT_S = 60
+
+#: The same limit for `gh run download`, the one command that moves files rather
+#: than answers a question. Its caller allows ten minutes.
+GH_DOWNLOAD_TIMEOUT_S = 300
+
 #: How much of a refused command's stderr is kept for the escalation to quote.
 _STDERR_TAIL_LIMIT = 2048
 
@@ -736,14 +746,21 @@ class GhClient:
         raise GhError(GH_REFUSED, f"gh {args} refused: {tail}", tail)
 
     def _subprocess_runner(self, argv: Sequence[str], cwd: str) -> _Completed:
-        """The real runner: spawn `gh` in the target clone with a scrubbed env."""
+        """The real runner: spawn `gh` in the target clone with a scrubbed env.
+
+        A command that outlives its limit is killed and raises
+        `subprocess.TimeoutExpired`, which `_run` reports as `GH_UNAVAILABLE`:
+        the forge did not answer, and nothing is known about the repository.
+        """
         env = scrubbed_env() | {"GIT_TERMINAL_PROMPT": "0"}
+        downloading = tuple(argv[:2]) == ("run", "download")
         completed = subprocess.run(
             ["gh", *argv],
             capture_output=True,
             text=True,
             cwd=cwd,
             env=env,
+            timeout=GH_DOWNLOAD_TIMEOUT_S if downloading else GH_TIMEOUT_S,
         )
         return _Completed(
             stdout=completed.stdout,
