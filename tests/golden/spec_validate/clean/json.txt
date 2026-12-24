@@ -20,6 +20,10 @@
     {
       "layer": "anchor_resolution",
       "reason": "none of the cited paths exist under target repository <REPO_ROOT>/tests/fixtures/spec_validate/target-repo"
+    },
+    {
+      "layer": "landing_reachability",
+      "reason": "the target repository is not the root of a git repository"
     }
   ],
   "findings": [],

@@ -43,7 +43,11 @@ from factory.workgraph.preflight import check_prompt_assembly, check_slice_cover
 
 from factory.spec.report import SpecFinding as _ValidateFinding
 from factory.spec.report import SpecValidation
-from factory.spec.anchors import _check_anchor_resolution, _check_symbol_anchors
+from factory.spec.anchors import (
+    _check_anchor_resolution,
+    _check_landing_reachability,
+    _check_symbol_anchors,
+)
 from factory.spec.evidence import _check_evidence
 from factory.spec.refinement import check_refinement_record
 from factory.spec.layers import (
@@ -291,7 +295,13 @@ def validate_spec(
     # 10. Whether cited Python symbols land inside their declared spans (072-US2).
     _check_symbol_anchors(spec_dir, spec_text, target_repo, findings, skipped, checked)
 
-    # 11. Whether each Then-clause can be evidenced at all (102-US1), and what
+    # 11. Whether each cited file is on the landing branch, and not only in the
+    #     checkout every layer above has been reading.
+    _check_landing_reachability(
+        spec_dir, spec_text, target_repo, findings, skipped, checked
+    )
+
+    # 12. Whether each Then-clause can be evidenced at all (102-US1), and what
     #     the judge will be shown for this spec (102-US2).
     #
     # The layer that would have saved fifteen attempts: the judge is shown the

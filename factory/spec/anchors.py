@@ -16,14 +16,23 @@ CLI-module name means that name moves too.
 from __future__ import annotations
 
 import ast
+import posixpath
 import re
-from pathlib import Path
+from functools import lru_cache
+from pathlib import Path, PurePosixPath
 
 import yaml
 
 from factory.roadmap.models import _split_frontmatter
 from factory.verify.criteria import mask_fences
+from factory.workgraph.contention import named_files
 from factory.workgraph.prompt import TASKS_DOCUMENT
+from factory.workgraph.worktree import (
+    WorktreeError,
+    _default_branch,
+    _git,
+    resolve_landing_base,
+)
 
 from factory.spec import SpecFinding as _ValidateFinding
 
@@ -478,3 +487,163 @@ def _check_anchor_resolution(
             )
 
     checked.append("anchor_resolution")
+
+
+# --- is the cited file on the branch the work will be built from? --------------
+#
+# Every layer above opens `target_repo / path`, which is whatever the operator has
+# checked out. A builder's worktree is cut from the landing branch. Between the
+# two, seven specs were once planned against an architecture that existed only on
+# an operator's branch, and every layer passed all seven.
+
+
+@lru_cache(maxsize=8)
+def _tree_paths(repo: str, commit: str) -> frozenset[str]:
+    """Every path one commit's tree lists. Cached: a commit's tree cannot change."""
+    listing = _git(Path(repo), "ls-tree", "-r", "-z", "--name-only", commit)
+    return frozenset(path for path in listing.split("\0") if path)
+
+
+def _landing_ref(target: Path) -> tuple[str, str] | str:
+    """`(origin/<branch>, commit)` for the declared landing branch, or why not.
+
+    The branch is the one the target's manifest declares, never the checked-out
+    one: that would compare the operator's branch with itself and certify the
+    very case this exists to catch (constitution IX). The ref is read as this
+    clone last saw it, because validating a document must not reach the network.
+    The target has to be a repository's own root: a plain directory inside
+    another checkout would be answered with that checkout's refs.
+    """
+    try:
+        top_level = _git(target, "rev-parse", "--show-toplevel").strip()
+    except WorktreeError:
+        top_level = ""
+    if not top_level or Path(top_level).resolve() != target.resolve():
+        return "the target repository is not the root of a git repository"
+
+    base = resolve_landing_base(target)
+    if not base.declared:
+        return (
+            "the target repository has no manifest that can be read, so it "
+            "declares no landing branch"
+        )
+    ref = f"origin/{base.branch}"
+    try:
+        commit = _git(
+            target, "rev-parse", "--verify", "--quiet", f"refs/remotes/{ref}^{{commit}}"
+        ).strip()
+    except WorktreeError:
+        return f"this clone holds no {ref}, so there is no landing branch to compare with"
+    return ref, commit
+
+
+def _repo_path(target: Path, cited: str) -> str | None:
+    """`cited` as git would list it, or None when it names nothing in the target."""
+    if posixpath.isabs(cited):
+        try:
+            cited = str(Path(cited).relative_to(target.resolve()))
+        except ValueError:
+            return None
+    relative = posixpath.normpath(cited)
+    return None if relative == ".." or relative.startswith("../") else relative
+
+
+def _check_landing_reachability(
+    spec_dir: Path,
+    spec_text: str,
+    target_repo: str,
+    findings: list[_ValidateFinding],
+    skipped: list[dict[str, str]],
+    checked: list[str],
+) -> None:
+    """Report files the trio relies on that the declared landing branch lacks.
+
+    A `path:NN` citation claims the file is there to be read, so one that exists
+    only in this checkout is graded as the other anchor findings are. A path that
+    `tasks.md` merely names may be the file the task is meant to create, so that
+    is an advisory. A file absent from this checkout too is either still to be
+    written or already reported by the resolution check, and is left alone.
+
+    Documents under the spec's own corpus are not asked about: a trio lands with
+    its own documents, and often with the other trios of one planning change.
+    """
+    target = Path(target_repo)
+    landing = _landing_ref(target)
+    if isinstance(landing, str):
+        skipped.append({"layer": "landing_reachability", "reason": landing})
+        return
+    ref, commit = landing
+    try:
+        landed = _tree_paths(str(target.resolve()), commit)
+    except (WorktreeError, UnicodeDecodeError) as error:
+        skipped.append(
+            {"layer": "landing_reachability", "reason": f"{ref} cannot be listed: {error}"}
+        )
+        return
+
+    corpus = _repo_path(target, str(spec_dir.resolve().parent))
+    if corpus == ".":
+        # A trio at the repository's own top level: the corpus is not a directory
+        # that can be told from the code, so only the trio itself is left out.
+        corpus = _repo_path(target, str(spec_dir.resolve()))
+
+    def only_here(cited: str) -> str | None:
+        """The path git would use, when the file is in this checkout and not on `ref`."""
+        path = _repo_path(target, cited)
+        if path is None or path in landed or not (target / path).is_file():
+            return None
+        # Git lists a symlink or a submodule as one entry and nothing beneath it.
+        parents = {str(parent) for parent in PurePosixPath(path).parents}
+        return None if parents & landed or corpus in parents else path
+
+    texts = {"spec.md": _split_frontmatter(spec_text)[1]}
+    for name in ("plan.md", TASKS_DOCUMENT):
+        try:
+            texts[name] = (spec_dir / name).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+
+    cited: dict[str, str] = {}
+    for document, text in texts.items():
+        lines = text.splitlines()
+        for line_no, (line, fenced) in enumerate(zip(lines, mask_fences(lines)), start=1):
+            if fenced:
+                continue
+            for match in _ANCHOR_RE.finditer(line):
+                path = only_here(match.group(1).rsplit(":", 1)[0])
+                if path is not None:
+                    cited.setdefault(path, f"{document}:{line_no}")
+    named = {
+        path
+        for token in named_files(texts.get(TASKS_DOCUMENT, ""))
+        if (path := only_here(token)) is not None and path not in cited
+    }
+
+    if cited or named:
+        missing = (
+            f"not on the landing branch {ref} ({commit[:8]}), which is what a story "
+            f"is built from. This checkout is on {_default_branch(target)}"
+        )
+        severity = _severity_for_state(_spec_state(spec_text))
+        for path, where in cited.items():
+            findings.append(
+                _ValidateFinding(
+                    "landing_reachability",
+                    f"{where}: `{path}` is cited and is in this checkout, but it is "
+                    f"{missing}. Land the file first, run `git fetch origin` if it "
+                    "has landed since, or re-author this against the landing branch",
+                    severity=severity,
+                )
+            )
+        if named:
+            files = ", ".join(f"`{path}`" for path in sorted(named))
+            findings.append(
+                _ValidateFinding(
+                    "landing_reachability",
+                    f"{TASKS_DOCUMENT} names {files}, in this checkout but {missing}. "
+                    "Fine for a file a task is to create; a task that expects to find "
+                    "it there will not",
+                    severity="advisory",
+                )
+            )
+    checked.append("landing_reachability")
