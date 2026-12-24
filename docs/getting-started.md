@@ -279,6 +279,7 @@ them to anything written down, including this page.
 | What defects are open | `ergane findings list` |
 | What did the work cost | `ergane usage --by epic` |
 | Is anything waiting on me | `ergane escalations list` |
+| Has an agent asked anything | `ergane questions list` |
 | Is the installation healthy | `ergane doctor` |
 | What operator skill files are present | `ergane skills status` |
 

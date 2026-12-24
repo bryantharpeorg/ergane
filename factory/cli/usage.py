@@ -44,7 +44,11 @@ def add_usage_parser(subparsers: argparse._SubParsersAction) -> argparse.Argumen
         required=True,
         help="rollup dimension",
     )
-    parser.add_argument("--epic", default=None, help="restrict to one epic")
+    parser.add_argument(
+        "--epic",
+        default=None,
+        help="restrict to one epic, by spec directory name or workflow id",
+    )
     parser.add_argument(
         "--since",
         type=_iso_day,
@@ -84,12 +88,29 @@ def usage_command(args: argparse.Namespace) -> int:
         return EXIT_TRANSPORT
 
     try:
-        document = rollup(conn, by=args.by, epic=args.epic, since=args.since)
+        document = rollup(
+            conn, by=args.by, epic=_ledger_epic(conn, args.epic), since=args.since
+        )
     finally:
         conn.close()
 
     print(json.dumps(document, indent=2) if args.as_json else render_table(document))
     return EXIT_OK
+
+
+def _ledger_epic(conn: sqlite3.Connection, epic: str | None) -> str | None:
+    """The id the ledger keys `--epic` on: the bare spec name, not the workflow id.
+
+    `build status` prints the `epic-` form, and an exact filter on it totals
+    nothing, which reads as an epic that cost nothing.
+    """
+    if epic is None:
+        return None
+    from factory.cli.nouns.build import stored_epic_id
+
+    return stored_epic_id(
+        epic, lambda name: bool(rollup(conn, by="epic", epic=name)["groups"])
+    )
 
 
 def _attribution_unavailable() -> bool:
