@@ -130,7 +130,8 @@ _PROPOSAL_PASSIVE = re.compile(
 #: sentence can match both, and when it does the operator is told both.
 _UNSATISFIABLE = re.compile(
     r"\bunsatisfiable\b|\bunprovable\b|\bnot\s+(?:provable|satisfiable)\b"
-    r"|\b(?:cannot|can\s+not|can't|could\s+not|couldn't|can\s+never|impossible\s+to)"
+    r"|\b(?:cannot|can\s+not|can't|could\s+not|couldn't|can\s+never"
+    r"|impossible(?:\s+for(?:\s+\w+){1,4}?)?\s+to)"
     r"(?:\s+\w+){0,4}?\s*\b"
     r"(?:satisf\w*|met|meet|proven|proved|prove|demonstrat\w*|eviden\w*|shown|show)\b"
     r"|\bno\s+(?:\w+\s+){0,2}?(?:diff|implementation|change|code)\b(?:\s+\w+){0,3}?"
@@ -141,11 +142,22 @@ _UNSATISFIABLE = re.compile(
 #: The same report, made about two criteria instead of one. A judge says these
 #: words of ordinary code too — flags are mutually exclusive, a docstring and its
 #: function contradict each other — so they count only in a sentence that also
-#: names a criterion. A bare "contradicts" is absent: "the diff contradicts
-#: US1-S2" is how a judge reports a plain failure.
+#: names a criterion. "The diff contradicts US1-S2" is how a judge reports a plain
+#: failure, so `_CRITERIA_CLASH` reads "contradicts" only with a criterion as the
+#: subject and another as the object.
 _CONFLICTING = re.compile(
     r"\bcontradict(?:s|ing)?\s+(?:each\s+other|one\s+another)\b"
     r"|\bmutually\s+exclusive\b",
+    re.IGNORECASE,
+)
+_CRITERION_ID = r"(?:US\d+-S\d+|FR-\d+|S\d+)"
+_CRITERIA_CLASH = re.compile(
+    rf"\b{_CRITERION_ID}\s+(?:directly\s+|also\s+)?"
+    rf"(?:contradicts|conflicts\s+with|is\s+(?:inconsistent|in\s+conflict)\s+with)"
+    rf"\s+{_CRITERION_ID}\b"
+    rf"|\b(?:{_CRITERION_ID}\s+and\s+{_CRITERION_ID}|scenarios|criteria)\s+"
+    rf"(?:directly\s+)?(?:contradict\b|conflict\b"
+    rf"|are\s+(?:in\s+conflict|inconsistent|incompatible)\b)",
     re.IGNORECASE,
 )
 _NAMES_A_CRITERION = re.compile(
@@ -203,6 +215,7 @@ def reports_unsatisfiable(text: str) -> bool:
     """Whether `text` reports that a criterion cannot be satisfied or proven."""
     return bool(
         _UNSATISFIABLE.search(text)
+        or _CRITERIA_CLASH.search(text)
         or (_CONFLICTING.search(text) and _NAMES_A_CRITERION.search(text))
     )
 

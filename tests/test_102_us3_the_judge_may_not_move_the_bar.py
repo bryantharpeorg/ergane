@@ -503,6 +503,10 @@ def test_a_report_that_two_criteria_conflict_is_recognised() -> None:
         "US1-S1 and US1-S4 contradict each other.",
         "The two scenarios contradict one another when the store is empty.",
         "FR-003 and US2-S1 are mutually exclusive.",
+        "It is impossible for any implementation to satisfy both criteria.",
+        "US1-S1 contradicts US1-S4, so whichever is built, one fails.",
+        "US1-S1 and FR-003 are inconsistent with each other.",
+        "The scenarios are in conflict: S1 wants 200 and S4 wants 404 for the same state.",
     ):
         screened = screen_feedback(text)
         assert screened.unsatisfiable_reports == (text,), (
@@ -514,6 +518,9 @@ def test_a_report_that_two_criteria_conflict_is_recognised() -> None:
 def test_an_ordinary_failure_is_not_read_as_a_conflict_in_the_spec() -> None:
     for text in (
         "The diff contradicts US1-S2.",
+        "The diff contradicts US1-S2 and FR-003.",
+        "US1-S1 fails because the handler contradicts FR-003.",
+        "The US1-S1 test conflicts with the module docstring.",
         "The docstring and the code contradict each other.",
         "`--json` and `--output` must be mutually exclusive, and the parser takes both.",
         "There is no code that satisfies US1-S2.",

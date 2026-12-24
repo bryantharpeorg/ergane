@@ -236,6 +236,25 @@ def test_a_file_git_ignores_was_never_going_to_land(clone: Path) -> None:
     assert [severity for severity, _ in _found(_validate(clone, spec_dir))] == ["refusal"]
 
 
+def test_an_ignored_file_is_known_inside_another_clone_or_behind_a_link(clone: Path) -> None:
+    """Git lists nothing inside a nested repository or beneath a symlink, so a
+    listing of ignored files leaves both of these out."""
+    _write(clone, ".gitignore", "reference/\nmodels\n")
+    _write(clone, "reference/dep/b.py", MODULE)
+    _git(clone / "reference" / "dep", "init", "-q")
+    _write(clone, "reference/weights/w.py", MODULE)
+    (clone / "models").symlink_to(clone / "reference" / "weights")
+    _commit(clone, "ignore what is only here to be read")
+    _write(clone, "pkg/unlanded.py", MODULE)
+    plan = "See `reference/dep/b.py:1`, `models/w.py:1` and `pkg/unlanded.py:1`."
+
+    report = _validate(clone, _trio(clone, plan=plan))
+
+    assert LAYER in report.checked
+    [(severity, message)] = _found(report)
+    assert severity == "refusal" and "pkg/unlanded.py" in message
+
+
 def test_a_path_that_cannot_be_looked_at_is_left_unanswered(clone: Path) -> None:
     """A container's data directory is often closed to the user who validates.
 

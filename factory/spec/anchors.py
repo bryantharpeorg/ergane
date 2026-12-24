@@ -25,6 +25,7 @@ import yaml
 
 from factory.roadmap.models import _split_frontmatter
 from factory.verify.criteria import mask_fences
+from factory.verify.diffcheck import _git as _git_answer
 from factory.workgraph.contention import named_files
 from factory.workgraph.prompt import TASKS_DOCUMENT
 from factory.workgraph.worktree import (
@@ -554,18 +555,27 @@ def _ignored_paths(target: Path, paths: set[str]) -> set[str]:
     """Those of `paths` git is told to ignore: installed or generated, never landed."""
     if not paths:
         return set()
-    listing = _git(
+    asked = {path: _through_no_link(target, path) for path in paths}
+    answer = _git_answer(
         target,
-        "--literal-pathspecs",
-        "ls-files",
+        "check-ignore",
         "-z",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "--",
-        *sorted(paths),
+        "--stdin",
+        stdin="".join(f"{name}\0" for name in sorted(set(asked.values()))),
+        allowed_codes=(0, 1),  # 1 is git's answer for "none of these"
     )
-    return set(listing.split("\0")) & paths
+    if answer is None:
+        raise WorktreeError("`git check-ignore` gave no answer")
+    ignored = set(answer.split("\0"))
+    return {path for path, name in asked.items() if name in ignored}
+
+
+def _through_no_link(target: Path, path: str) -> str:
+    """`path`, or the first symlink on the way to it: git answers for nothing beneath one."""
+    for parent in reversed(PurePosixPath(path).parents[:-1]):
+        if (target / parent).is_symlink():
+            return str(parent)
+    return path
 
 
 def _repo_path(target: Path, cited: str) -> str | None:
