@@ -629,10 +629,7 @@ async def teardown_attempt(request: TeardownInput) -> UsageRecord:
         with closing(ledger.connect(_ledger_path())) as conn:
             record = ledger.upsert_record(conn, record)
             _store_codex_corroboration(conn, codex_usage, record)
-            _store_observations(
-                request.lease,
-                reading.observations if reading is not None else (),
-            )
+            _store_subscription_observation(request.lease, reading)
             _record_launch_usage(request.lease, record.id)
             _complete_launch(request)
             return record
@@ -912,6 +909,34 @@ def _store_observations(
                 }
             ),
         )
+
+
+def _store_subscription_observation(lease: KeyLease, reading: _ConfirmedUsage | None) -> None:
+    """Journal a subscription launch's one reading, so a spec rollup can list it.
+
+    The price stays unknown (D-056), so such a rollup has a usage history and
+    still never claims complete totals.
+    """
+    if reading is None:
+        return
+    observation = UsageObservation(
+        invocation_id=lease.invocation_id,
+        source=reading.source,
+        source_id=f"{lease.invocation_id}:subscription",
+        serving_model=None,
+        model_alias=None,
+        prompt_tokens=reading.aggregate.prompt_tokens,
+        completion_tokens=reading.aggregate.completion_tokens,
+        cache_read_tokens=reading.aggregate.cache_read_tokens,
+        cache_write_tokens=reading.aggregate.cache_write_tokens,
+        request_count=reading.aggregate.request_count,
+    )
+    try:
+        _store_observations(lease, (observation,))
+    except ValueError as error:
+        # A redelivered teardown can read an archive that has grown since. An
+        # observation never changes once written, and that must not cost the node.
+        activity.logger.warning("kept the first usage observation of %s: %s", lease.invocation_id, error)
 
 
 def _is_scoring_lease(lease: KeyLease) -> bool:

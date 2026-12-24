@@ -16,6 +16,7 @@ the acceptance criteria are about the factory's actual dispatch decisions.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -29,10 +30,12 @@ from factory.activities.usage_activities import (
     issue_attempt_key,
     teardown_attempt,
 )
+from factory.attestation.journal import read_usage_observations
 from factory.config import SUBSCRIPTION_AGENT, Persona, WriteScope
 from factory.mergequeue.models import LandingConfig
 from factory.usage.litellm_client import LiteLLMClient
 from factory.usage.models import KeyLease, Termination, UsageRecord, UsageSnapshot
+from factory.workgraph.adapter import CODEX_EVENTS_NAME, transcript_dir
 from factory.workgraph.models import EpicState
 from tests.conftest import FakeLiteLLM
 from tests.test_interpreter import (
@@ -201,6 +204,52 @@ async def test_subscription_attempt_records_no_gateway_spend_data(
     assert stored["spend_usd"] is None
     assert stored["final_usage_confirmed"] == 0
     assert stored["key_alias"] == ALIAS
+
+
+# --- a subscription attempt's measured usage reaches the journal ---------------
+
+
+def _codex_archive(root: Path, prompt: int | None) -> None:
+    """The builder's archived event stream; `None` is a turn that never finished."""
+    finished = "" if prompt is None else json.dumps({"type": "turn.completed", "usage": {
+        "input_tokens": prompt, "cached_input_tokens": 5, "output_tokens": 23, "reasoning_output_tokens": 7}}) + "\n"
+    archive = transcript_dir(root, EPIC, NODE, ATTEMPT)
+    archive.mkdir(parents=True, exist_ok=True)
+    (archive / CODEX_EVENTS_NAME).write_text(
+        '{"type":"thread.started","thread_id":"thread"}\n{"type":"turn.started"}\n' + finished)
+
+
+@pytest.mark.asyncio
+async def test_a_subscription_attempt_journals_one_usage_observation(
+    env: ActivityEnvironment, ledger_path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from factory.activities.usage_activities import ERGANE_LEDGER_PATH_ENV
+
+    journal = tmp_path / "attestation.db"
+    for name, value in ((ERGANE_LEDGER_PATH_ENV, ledger_path), ("ERGANE_ATTESTATION_DB", journal),
+                        ("ERGANE_ROOT", tmp_path), ("FACTORY_ROOT", tmp_path)):
+        monkeypatch.setenv(name, str(value))
+    lease = await env.run(issue_attempt_key, IssueKeyInput(
+        node_id=NODE, epic_id=EPIC, attempt=ATTEMPT, persona=PERSONA, spec_ref=SPEC_REF, agent="codex", route="subscription",
+        target="org/repo", spec_revision="rev", spec_fingerprint="f" * 64, epic_workflow_id="wf", epic_run_id="run",
+        invocation_id="run:us4:launch:1", launch_ordinal=1,
+    ))
+    # Nothing archived, so nothing was read and nothing is claimed.
+    assert (await tear_down(env, lease)).usage_status == "unknown"
+    assert read_usage_observations(journal) == ()
+
+    _codex_archive(tmp_path, 17)
+    await tear_down(env, lease)
+    measured, = read_usage_observations(journal)
+    assert (measured.invocation_id, measured.source, measured.source_id) == (
+        "run:us4:launch:1", "codex_cli", "run:us4:launch:1:subscription")
+    assert (measured.prompt_tokens, measured.completion_tokens, measured.cache_read_tokens) == (17, 23, 5)
+    assert (measured.spend_usd, measured.request_count, measured.cache_write_tokens) == (None, None, None)
+
+    # A redelivered teardown that reads a different archive must not fail the attempt.
+    _codex_archive(tmp_path, 4000)
+    await tear_down(env, lease)
+    assert read_usage_observations(journal) == (measured,)
 
 
 # --- T027 [US4-S2] gateway control still records exactly as today --------------

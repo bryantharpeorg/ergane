@@ -249,7 +249,10 @@ Attachment bytes are treated as opaque evidence. The packet reports their
 digest and metadata; it does not interpret their contents or turn a claimed
 status into an Ergane verdict. Usage evidence carries source-specific
 completeness. Unknown token, request, cache, or spend fields stay unknown in
-the rollup; they are never treated as zero. A missing packet or story revision
+the rollup; they are never treated as zero. A gateway launch contributes one
+usage record per request; a launch on a subscription contributes one in all,
+with the tokens its runner reported and no price, so a rollup that includes one
+lists its tokens and still reports incomplete totals. A missing packet or story revision
 is a named gap, not invented evidence.
 
 Lifecycle packets are collected while ephemeral evidence is still retained and

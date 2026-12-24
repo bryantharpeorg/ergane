@@ -254,6 +254,20 @@ def test_usage_is_listed_under_its_execution_with_the_launch_phase(tmp_path: Pat
     assert listed[("run-b", "run-b:us2")].metrics["spend_usd"] is None
 
 
+def test_every_observation_of_a_launch_is_listed_and_counted(tmp_path: Path) -> None:
+    from factory.attestation.spec_rollup import roll_up_spec
+
+    world = _target(tmp_path, (1, 2))
+    _seed(world, unknown_spend=False)
+    _observe(world, "run-b:us1", "request-1b")  # one launch makes many requests
+    rollup = roll_up_spec(world.root, world.target, SPEC).rollup
+
+    assert [record.source_id for record in rollup.usage_history if record.invocation_id == "run-b:us1"] == ["request-1", "request-1b"]
+    assert len(rollup.usage_history) == 4
+    assert (rollup.known_totals["gateway"]["prompt_tokens"], rollup.known_totals["gateway"]["request_count"]) == (40, 4)
+    assert rollup.totals_complete is True
+
+
 # --- US4-S4: the archive under _spec, by digest, written once ---------------
 
 
