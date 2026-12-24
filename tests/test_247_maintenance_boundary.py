@@ -73,7 +73,8 @@ async def test_terminal_required_check_is_retained_before_stall(monkeypatch, con
     client, gh = forge(payload)
     snapshot = replace(client.poll_pr(7), observed_at=AT)
     assert payload == before
-    assert [c.cwd for c in gh.calls] == ["/owned/target", "/owned/target"]
+    # The third read is where the base branch is now, which the cause turns on.
+    assert [c.cwd for c in gh.calls] == ["/owned/target", "/owned/target", "/owned/target"]
     query_args = gh.calls[1].args
     assert "owner={owner}" in query_args and "name={repo}" in query_args
     assert "number=7" in query_args
