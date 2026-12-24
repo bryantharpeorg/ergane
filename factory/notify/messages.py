@@ -338,6 +338,33 @@ def manual_intervention_notice(record: EscalationRecord) -> str:
     )
 
 
+#: What `roadmap_spec_failure` puts in front of a failure's own text.
+_SPEC_FAILURE = re.compile(r"\A\w+\((?P<spec_dir>[^()\s]+)\) failed: ")
+
+
+def roadmap_spec_failure(activity: str, spec_dir: str, detail: str) -> str:
+    """One spec's read, failed: which read, which spec, and why.
+
+    Written here and nowhere else, because `roadmap_failure_cause` takes it apart
+    again.
+    """
+    return f"{activity}({spec_dir}) failed: {detail}"
+
+
+def roadmap_failure_cause(failure_text: str) -> str:
+    """What a failure text says once the spec it happened to is left out.
+
+    A fault under every spec's read — a fetch the clone refuses, say — arrives as
+    one text per spec. Those are one event to an operator, and this is what makes
+    them equal; the text itself is still what the operator is sent. Any other
+    failure is its own cause.
+    """
+    prefix = _SPEC_FAILURE.match(failure_text)
+    if prefix is None:
+        return failure_text
+    return failure_text[prefix.end() :].replace(prefix["spec_dir"], "<spec>")
+
+
 def roadmap_failure_notice(roadmap_id: str, failure_text: str, count: int) -> str:
     """The notify-only message when a roadmap pass fails.
 

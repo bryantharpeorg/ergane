@@ -205,6 +205,7 @@ _MISSING_CONCEPT_NAMES: dict[str, str] = {
     "endpoints": "dependent key-management endpoints",
     "config_only_warning": "config-only proxy warning",
     "aliases": "model and fallback alias requirement",
+    "temporal": "Temporal server requirement and its two modes",
     "published_install": "published-package install as primary path",
     "checkout_install": "checkout install distinguished from published install",
     "resolve_differently": "install paths resolve persona registry differently",
@@ -266,6 +267,9 @@ def missing_readme_concepts(page_text: str) -> list[str]:
 
     if not _any_subset_present(what_low, [{"model", "fallback", "personas"}]):
         missing.append(_MISSING_CONCEPT_NAMES["aliases"])
+
+    if not _any_subset_present(what_low, [{"temporal", "external", "managed"}]):
+        missing.append(_MISSING_CONCEPT_NAMES["temporal"])
 
     if not _any_subset_present(
         install_low,
@@ -342,6 +346,12 @@ def _mutations() -> list[tuple[str, str]]:
             )
             .replace("`model`", "`alias`")
             .replace("`fallback`", "`backup`"),
+        ),
+        (
+            "temporal",
+            re.sub(
+                r"### A Temporal server\n\n.*?(?=### )", "", SETUP_TEXT, flags=re.S
+            ),
         ),
         (
             "published_install",
