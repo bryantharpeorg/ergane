@@ -540,7 +540,7 @@ The pipeline, cheapest signal first:
 
 ### 6.1 Evidence store (SQLite)
 
-`.ergane/verification.db` (stdlib `sqlite3`, WAL + busy timeout, `schema_version` 8) —
+`.ergane/verification.db` (stdlib `sqlite3`, WAL + busy timeout, `schema_version` 15) —
 the same single-designated-host topology as the 001 ledger, path overridable with
 `ERGANE_VERIFICATION_DB_PATH` or the legacy `FACTORY_VERIFICATION_DB_PATH`. Two tables:
 
@@ -562,6 +562,8 @@ the same single-designated-host topology as the 001 ledger, path overridable wit
 - `escalations` — one row per operator decision, written *before* the message is sent and
   making exactly one terminal transition (a button resolution *xor* the timeout `EXPIRED`)
   under a guarded UPDATE, because the press and the workflow's timer race by design.
+  `message_id` names the page that was sent and `retired_at` says when its buttons were
+  taken away (§9); both stay NULL on rows from before schema 15.
 
 Evidence round-trips as the frozen records it was written from, because the retry prompt
 quotes gate `output_tail` and judge feedback verbatim and the escalation message carries
@@ -884,8 +886,9 @@ factory/
   environment inside the activity only — never in inputs, results, rows, or logs (001's
   master-key discipline, extended per D-022).
 - **Callback bridge** — `python -m factory.notify.service`, one long-polling process per
-  deployment (`TELEGRAM_BOT_TOKEN`, `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`,
-  `ERGANE_VERIFICATION_DB_PATH`, which must name the store the worker writes), stateless
+  deployment (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TEMPORAL_ADDRESS`,
+  `TEMPORAL_NAMESPACE`, `ERGANE_VERIFICATION_DB_PATH`, which must name the store the
+  worker writes), stateless
   across restarts because every fact it needs is in the escalation row. A press is parsed (`callback_data` = `esc:<12-hex>:<choice>`,
   within Telegram's 64-byte limit), looked up, validated against the choices that row
   actually offered, **signalled** to the waiting workflow as
@@ -894,6 +897,11 @@ factory/
   never landed strands the workflow for the full hour, whereas a pending row can simply be
   pressed again. Presses that lose the race with expiry, or arrive on an unknown or
   already-resolved id, are answered with a notice and change nothing.
+  Once a minute the bridge also takes the buttons off pages that ended without a
+  press: a settled row's page is edited to say how it settled, and an unanswered one's
+  only when Temporal says its workflow is over or unknown. An answer that proves neither
+  leaves the page alone. A refused edit is tried three times per bridge process, an
+  unreachable Telegram until it answers.
 - **Messages** — pure rendering: the full failure history across attempts plus one inline
   button per offered choice (`RETRY` / `KILL` / `PAUSE_EPIC`).
 

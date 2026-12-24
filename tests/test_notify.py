@@ -577,6 +577,14 @@ def test_the_resolution_notice_names_what_happened(
     assert record.node_id in notice
 
 
+def test_the_notice_does_not_say_how_the_answer_arrived() -> None:
+    # `ergane build resolve` settles the same row a press does, so the row cannot
+    # say which it was.
+    notice = resolution_notice(make_escalation(), EscalationChoice.KILL)
+
+    assert notice.endswith("Resolved: KILL.")
+
+
 def test_an_expired_notice_says_the_default_was_applied() -> None:
     notice = resolution_notice(make_escalation(), EXPIRED).lower()
 

@@ -81,6 +81,7 @@ from factory.verify.store import (
     get_escalation,
     insert_escalation,
     insert_question,
+    live_pages,
     node_history,
     pending_escalations,
     resolve_escalation,
@@ -167,6 +168,9 @@ EXPECTED_ESCALATION_COLUMNS: list[tuple[str, str, int, int]] = [
     # 126-US3 (schema 13): the stale ref blocking this node when the escalation
     # is for a non-fast-forward push refusal. NULL for every other escalation.
     ("ref_conflict", "TEXT", 0, 0),
+    # 15: the message that paged the operator, and when it lost its buttons.
+    ("message_id", "INTEGER", 0, 0),
+    ("retired_at", "TEXT", 0, 0),
 ]
 
 EXPECTED_INDEXES = {
@@ -433,8 +437,9 @@ def test_the_upsert_key_carries_a_unique_index(store: sqlite3.Connection) -> Non
 def test_the_schema_version_is_recorded_once(store: sqlite3.Connection) -> None:
     versions = [row[0] for row in store.execute("SELECT version FROM schema_version")]
 
-    # 14 since the derived `verification_results.judge_status`; 13 was 126-US3
-    # adding `escalations.ref_conflict`; 12 was 117-US2 adding the three columns
+    # 15 since `escalations.message_id` and `.retired_at`; 14 was the derived
+    # `verification_results.judge_status`; 13 was 126-US3 adding
+    # `escalations.ref_conflict`; 12 was 117-US2 adding the three columns
     # naming who built an attempt; 11 was 117-US1 adding
     # `verification_results.dispatch`. The literal is deliberate: a bump claims
     # every existing store has a migration path, and
@@ -443,7 +448,7 @@ def test_the_schema_version_is_recorded_once(store: sqlite3.Connection) -> None:
     # `tests/test_116_the_record_says_what_the_judge_saw.py`,
     # `tests/test_117_dispatch_scoped_rows.py` and
     # `tests/test_117_row_names_its_builder.py` each check that against one.
-    assert SCHEMA_VERSION == 14
+    assert SCHEMA_VERSION == 15
     assert versions == [SCHEMA_VERSION]
 
 
@@ -621,6 +626,28 @@ def test_a_version_13_store_answers_the_same_after_migration(db_path: Path) -> N
     for _reconnect in range(2):
         with closing(connect(db_path)) as migrated:
             assert judge_statuses(migrated) == JUDGE_STATUSES
+            versions = [row[0] for row in migrated.execute("SELECT version FROM schema_version")]
+            assert versions == [SCHEMA_VERSION]
+
+
+def test_a_version_14_store_keeps_its_escalations_after_migration(db_path: Path) -> None:
+    with closing(connect(db_path)) as conn:
+        insert_escalation(conn, make_escalation())
+        for column in ("message_id", "retired_at"):
+            conn.execute(f"ALTER TABLE escalations DROP COLUMN {column}")
+        conn.execute("UPDATE schema_version SET version = 14")
+        conn.commit()
+
+    for _reconnect in range(2):
+        with closing(connect(db_path)) as migrated:
+            columns = [
+                (row[1], row[2], row[3], row[5])
+                for row in migrated.execute("PRAGMA table_info(escalations)")
+            ]
+            assert columns == EXPECTED_ESCALATION_COLUMNS
+            assert get_escalation(migrated, "0123456789ab") == make_escalation()
+            # Nobody kept the message this page was, so it cannot be edited.
+            assert live_pages(migrated) == {}
             versions = [row[0] for row in migrated.execute("SELECT version FROM schema_version")]
             assert versions == [SCHEMA_VERSION]
 

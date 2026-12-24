@@ -52,9 +52,11 @@ from factory.cli.nouns.escalations import render
 from factory.escalation import client as escalations
 from factory.escalation.client import (
     RUNNING_ESCALATIONS_QUERY,
+    escalation_has_ended,
     open_escalations,
 )
 from factory.escalation.workflow import OpenEscalation
+from factory.notify.messages import escalation_message, render_blast_radius
 from factory.notify.service import SIGNAL_NAME
 from factory.verify import store
 from factory.verify.models import EscalationChoice
@@ -76,11 +78,16 @@ from tests.test_escalation_workflow import (
     wait_until_waiting,
 )
 from tests.test_escalation_workflow import FakeAdapter
+from tests.test_notify import make_escalation
+from temporalio.client import WorkflowFailureError
 from temporalio.testing import WorkflowEnvironment
 
 #: An id nothing has ever run under: the visibility index is eventually
 #: consistent, so a list surface has to survive being told about one.
 GHOST_ID = "ffff00001111"
+
+#: An escalation that was paged and has a row.
+PAGE_ID = "0a1b2c3d4e5f"
 
 
 class Run(NamedTuple):
@@ -232,6 +239,30 @@ async def test_open_escalations_reports_workflows_and_not_the_store(
         assert await open_escalations(env.client) == ()
 
 
+async def test_a_real_server_says_whether_an_escalation_has_ended(
+    env: WorkflowEnvironment,  # noqa: F811
+    db_path: Path,  # noqa: F811
+    adapter: FakeAdapter,  # noqa: F811
+) -> None:
+    """What the bridge asks before it takes the buttons off an unanswered page.
+
+    Cancelling is what a stopped epic does to its escalation.
+    """
+    async with escalation_worker(env):
+        handle = await escalations.start_escalation(
+            env.client, a_request(), task_queue=TASK_QUEUE
+        )
+        await wait_until_waiting(env.client, handle.id)
+        assert await escalation_has_ended(env.client, handle.id) is False
+
+        await handle.cancel()
+        with pytest.raises(WorkflowFailureError):
+            await handle.result()
+        assert await escalation_has_ended(env.client, handle.id) is True
+
+    assert await escalation_has_ended(env.client, GHOST_ID) is True
+
+
 async def test_ergane_escalations_list_prints_what_is_waiting(
     env: WorkflowEnvironment,  # noqa: F811
     db_path: Path,  # noqa: F811
@@ -282,6 +313,89 @@ async def test_ergane_escalations_list_prints_what_is_waiting(
         assert drained.code == 0, drained.stderr
         assert handle.id not in drained.stdout
         assert "no open escalations" in drained.stdout
+
+
+# ============================================================================
+# One page, read in a terminal
+# ============================================================================
+
+
+@pytest.fixture
+def paged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A store this command is told to read, holding one page nobody answered."""
+    path = tmp_path / "verification.db"
+    monkeypatch.setenv("ERGANE_VERIFICATION_DB_PATH", str(path))
+    with closing(store.connect(path)) as conn:
+        store.insert_escalation(conn, make_escalation(escalation_id=PAGE_ID))
+    return path
+
+
+async def test_show_prints_what_each_button_does(
+    paged: Path, run_async: Callable[..., Awaitable[Run]]
+) -> None:
+    shown = await run_async("escalations", "show", PAGE_ID)
+
+    assert shown.code == 0, shown.stderr
+    # The words the page itself carries, from the one renderer that writes them.
+    assert escalation_message(make_escalation(escalation_id=PAGE_ID)) in shown.stdout
+    assert render_blast_radius(make_escalation().choices) in shown.stdout
+    # The row is evidence and not the workflow, so it cannot say who is waiting.
+    assert "no answer is recorded" in shown.stdout
+    assert str(paged) in shown.stdout
+
+
+async def test_show_says_when_the_answer_is_already_in(
+    paged: Path, run_async: Callable[..., Awaitable[Run]]
+) -> None:
+    with closing(store.connect(paged)) as conn:
+        store.resolve_escalation(
+            conn, PAGE_ID, EscalationChoice.KILL, resolved_at=PRESS_AT
+        )
+
+    shown = await run_async("escalations", "show", PAGE_ID)
+
+    assert shown.code == 0, shown.stderr
+    assert "KILL" in shown.stdout.splitlines()[-1]
+    assert PRESS_AT in shown.stdout.splitlines()[-1]
+
+
+async def test_show_reads_a_store_an_older_worker_still_owns(
+    paged: Path, run_async: Callable[..., Awaitable[Run]]
+) -> None:
+    """A reader does not migrate, so a new column must not be what it asks for."""
+    with closing(store.connect(paged)) as conn:
+        for column in ("message_id", "retired_at"):
+            conn.execute(f"ALTER TABLE escalations DROP COLUMN {column}")
+        conn.commit()
+
+    shown = await run_async("escalations", "show", PAGE_ID)
+
+    assert shown.code == 0, shown.stderr
+
+
+async def test_show_refuses_an_id_that_is_not_on_record(
+    paged: Path, run_async: Callable[..., Awaitable[Run]]
+) -> None:
+    shown = await run_async("escalations", "show", GHOST_ID)
+
+    assert shown.code == 1
+    assert GHOST_ID in shown.stderr
+    assert str(paged) in shown.stderr
+
+
+async def test_show_does_not_make_the_store_it_did_not_find(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_async: Callable[..., Awaitable[Run]],
+) -> None:
+    missing = tmp_path / "nowhere" / "verification.db"
+    monkeypatch.setenv("ERGANE_VERIFICATION_DB_PATH", str(missing))
+
+    shown = await run_async("escalations", "show", PAGE_ID)
+
+    assert shown.code == 1
+    assert str(missing) in shown.stderr
+    assert not missing.parent.exists()
 
 
 # ============================================================================

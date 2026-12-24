@@ -37,6 +37,12 @@ The order of operations in `handle` is the whole design:
    callback too old to acknowledge all reach it. It is now `BRIDGE_ERROR`, whose
    notice says whether the decision got as far as the workflow.
 
+A press edits its own page. Every other ending (the hour running out, an answer
+from `ergane build resolve`, a stopped epic) reaches no code that holds the
+message, so `keep_retiring_pages` looks for those pages once a minute and takes
+their buttons away. What it needs is in the row too, so a page that outlived one
+bridge is retired by the next.
+
 The bridge deliberately does not own the clock. A row past `expires_at` but still
 pending is honored, because the workflow's timer is the authority on expiry — a
 bridge with a skewed clock second-guessing that would silently drop presses the
@@ -56,11 +62,16 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import sqlite3
+from collections import Counter
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
+
+from telegram.error import BadRequest, NetworkError, RetryAfter
 
 from factory.env import (
     ERGANE_VERIFICATION_DB_PATH_ENV,
@@ -78,6 +89,7 @@ from factory.notify.adapter import (
 )
 from factory.notify.messages import (
     actions_keyboard,
+    closed_notice,
     parse_callback_data,
     resolution_notice,
 )
@@ -94,6 +106,8 @@ from factory.verify.store import (
     get_escalation,
     get_question,
     get_question_by_message_id,
+    live_pages,
+    mark_page_retired,
     resolve_escalation,
     resolve_question,
 )
@@ -127,6 +141,15 @@ BOT_TOKEN_ENV = "TELEGRAM_BOT_TOKEN"
 #: same: an escalation addressed by the dispatch could be redirected by anything
 #: that could write one.
 CHAT_ID_ENV = "TELEGRAM_CHAT_ID"
+
+#: How often the bridge looks for pages that nobody can answer any more. Each
+#: look asks Temporal about every unanswered page, and there are rarely any.
+PAGE_LOOK_INTERVAL_S = 60.0
+
+#: How often one process asks for an edit Telegram refuses. A page its reader
+#: deleted is refused for good, but so is every page while the chat is wrong, and
+#: that is put right by a restart.
+PAGE_EDIT_TRIES = 3
 
 TEMPORAL_ADDRESS_ENV = "TEMPORAL_ADDRESS"
 TEMPORAL_NAMESPACE_ENV = "TEMPORAL_NAMESPACE"
@@ -482,6 +505,11 @@ class CallbackBridge:
             if authorized_responders is None
             else tuple(authorized_responders)
         )
+        #: The escalations whose press is still being answered, and so whose page
+        #: that press will edit.
+        self._pressing: set[str] = set()
+        #: How often Telegram has refused to edit each page.
+        self._refused: Counter[str] = Counter()
 
     async def handle(self, update: Any) -> BridgeOutcome:
         """Resolve one button press. Never raises, and never returns in silence.
@@ -535,6 +563,8 @@ class CallbackBridge:
                 )
                 + "; the row was left as it was found",
             )
+        finally:
+            self._pressing.discard(progress.escalation_id)
 
     async def _handle_press(
         self, update: Any, query: Any, progress: _PressProgress
@@ -558,6 +588,7 @@ class CallbackBridge:
         # can name it too.
         progress.escalation_id = press.correlation_id
         escalation_id = press.correlation_id
+        self._pressing.add(escalation_id)
         pressed = press.reply_text
 
         # Before the lookup, and long before the signal: an unauthorized press
@@ -623,7 +654,7 @@ class CallbackBridge:
                 query, escalation_id, _ANSWER_RESOLVED.format(choice=choice.value)
             )
             await self._edit(
-                query, escalation_id, resolution_notice(record, choice)
+                query, conn, escalation_id, resolution_notice(record, choice)
             )
             return self._record(
                 escalation_id,
@@ -926,21 +957,87 @@ class CallbackBridge:
                 text,
             )
 
-    async def _edit(self, query: Any, escalation_id: str, text: str) -> None:
+    async def _edit(
+        self, query: Any, conn: sqlite3.Connection, escalation_id: str, text: str
+    ) -> None:
         """Replace the message with its resolution and take the buttons away.
 
         Cosmetic, and never fatal: a keyboard left in place invites a second
         press, but a second press on a resolved row is already answered as
-        stale. Losing the whole press over it would not be cosmetic.
+        stale. Losing the whole press over it would not be cosmetic. A page this
+        could not edit is still live on record, so `retire_pages` finds it.
         """
         try:
             await query.edit_message_text(text, reply_markup=None)
+            mark_page_retired(conn, escalation_id, retired_at=self._now())
         except Exception as exc:
             logger.warning(
                 "escalation %s: the resolved message kept its buttons (%s)",
                 escalation_id,
                 type(exc).__name__,
             )
+
+    async def retire_pages(self, edit: Callable[[int, str], Awaitable[Any]]) -> None:
+        """Edit every page nobody can answer any more, through `edit(message, text)`.
+
+        One look. A page is edited once: what is edited is written down, and what
+        a press is answering is left to that press.
+        """
+        if not self.db_path.exists():
+            return
+        with closing(connect(self.db_path)) as conn:
+            for escalation_id in live_pages(conn):
+                if self._refused[escalation_id] >= PAGE_EDIT_TRIES:
+                    continue
+                try:
+                    text = await self._last_words(conn, escalation_id)
+                except Exception as exc:
+                    # Nothing is known about this page, so it keeps its buttons.
+                    logger.warning(
+                        "escalation %s: cannot tell whether its page is still wanted (%s)",
+                        escalation_id,
+                        type(exc).__name__,
+                    )
+                    continue
+                # Read again: a press may have come and gone while Temporal was
+                # being asked.
+                message_id = live_pages(conn).get(escalation_id)
+                if text is None or message_id is None or escalation_id in self._pressing:
+                    continue
+                try:
+                    await edit(message_id, text)
+                except Exception as exc:
+                    logger.warning(
+                        "escalation %s: its page kept its buttons (%s)",
+                        escalation_id,
+                        type(exc).__name__,
+                    )
+                    if _transport_is_down(exc):
+                        return
+                    self._refused[escalation_id] += 1
+                    continue
+                mark_page_retired(conn, escalation_id, retired_at=self._now())
+                logger.info("escalation %s: its page was retired", escalation_id)
+
+    async def _last_words(
+        self, conn: sqlite3.Connection, escalation_id: str
+    ) -> str | None:
+        """What a page should say now that it is over, or None while it is not."""
+        # Imported here because this module is also the send path, which has to
+        # work with no orchestrator installed.
+        from factory.escalation.client import escalation_has_ended
+
+        record = get_escalation(conn, escalation_id)
+        if record is not None and record.resolution is None:
+            if not await escalation_has_ended(self._client, record.workflow_id):
+                return None
+            # The workflow settles its row on the way out, after the read above.
+            record = get_escalation(conn, escalation_id)
+        if record is None:
+            return None
+        if record.resolution is None:
+            return closed_notice(record)
+        return resolution_notice(record, record.resolution)
 
     @staticmethod
     def _record(
@@ -963,6 +1060,16 @@ class CallbackBridge:
         return outcome
 
 
+def _transport_is_down(exc: Exception) -> bool:
+    """Whether Telegram was not reached, rather than reached and unwilling.
+
+    The library files its refusals under its network errors.
+    """
+    return isinstance(exc, (NetworkError, RetryAfter)) and not isinstance(
+        exc, BadRequest
+    )
+
+
 async def _no_notice(text: str) -> None:
     """Say nothing back. A relay is three terms and has nobody to toast at.
 
@@ -981,6 +1088,41 @@ def _now_iso() -> str:
 
 
 # --- the runnable service ---------------------------------------------------
+
+
+def page_editor(bot: Any, chat_id: str) -> Callable[[int, str], Awaitable[Any]]:
+    """An `edit(message, text)` for `retire_pages` that also takes the buttons away."""
+
+    async def edit(message_id: int, text: str) -> None:
+        await bot.edit_message_text(
+            text, chat_id=chat_id, message_id=message_id, reply_markup=None
+        )
+
+    return edit
+
+
+async def keep_retiring_pages(
+    bridge: CallbackBridge, bot: Any, *, interval_s: float = PAGE_LOOK_INTERVAL_S
+) -> None:
+    """Look for pages nobody can answer any more, until cancelled.
+
+    No failure ends it. The first look is at once, for the pages that were
+    settled while no bridge was running.
+    """
+    chat_id = os.environ.get(CHAT_ID_ENV)
+    if not chat_id:
+        logger.warning(
+            "%s is not set on this bridge, so only a press takes the buttons off a page",
+            CHAT_ID_ENV,
+        )
+        return
+    edit = page_editor(bot, chat_id)
+    while True:
+        try:
+            await bridge.retire_pages(edit)
+        except Exception as exc:
+            logger.warning("could not look for finished pages (%s)", type(exc).__name__)
+        await asyncio.sleep(interval_s)
 
 
 async def run_bridge(bridge: CallbackBridge, token: str) -> None:
@@ -1024,9 +1166,12 @@ async def run_bridge(bridge: CallbackBridge, token: str) -> None:
         await application.start()
         await application.updater.start_polling()
         logger.info("escalation bridge polling; store at %s", bridge.db_path)
+        retiring = asyncio.create_task(keep_retiring_pages(bridge, application.bot))
         try:
             await asyncio.Event().wait()
         finally:
+            retiring.cancel()
+            await asyncio.gather(retiring, return_exceptions=True)
             await application.updater.stop()
             await application.stop()
 

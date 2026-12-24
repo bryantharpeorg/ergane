@@ -179,7 +179,11 @@ from factory.verify.models import (
 #: 14: `verification_results.judge_status`, one word for what the judge did with
 #: the attempt. A generated column, so it is derived for every row including the
 #: ones written before it, and nothing can record it wrongly.
-SCHEMA_VERSION = 14
+#:
+#: 15: `escalations.message_id` and `.retired_at`, so that the bridge can take
+#: the buttons off a page nobody pressed. Additive; NULL for every row written
+#: before them, whose pages cannot be found again.
+SCHEMA_VERSION = 15
 
 #: R10: how long a writer waits out another writer's lock before giving up. Long
 #: enough to absorb a concurrent recorder, short enough that a genuinely wedged
@@ -311,6 +315,11 @@ CREATE TABLE IF NOT EXISTS escalations (
     -- non-fast-forward push refusal (JSON: RefConflictInfo). NULL for every
     -- other escalation, which renders exactly as it did before this field.
     ref_conflict TEXT,
+    -- The message that paged the operator, and when its buttons were taken away.
+    -- message_id is NULL until a transport that can edit its messages delivers
+    -- one; retired_at is NULL while that message may still show buttons.
+    message_id INTEGER,
+    retired_at TEXT,
     CHECK ((resolution IS NULL) = (resolved_at IS NULL))
 );
 
@@ -617,6 +626,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE escalations ADD COLUMN ref_conflict TEXT"
         )
+    for column, declared in (("message_id", "INTEGER"), ("retired_at", "TEXT")):
+        if escalation_columns and column not in escalation_columns:
+            conn.execute(f"ALTER TABLE escalations ADD COLUMN {column} {declared}")
 
     recorded = _escalations_ddl(conn)
     if recorded is not None and "KILL_EPIC" not in recorded:
@@ -1476,6 +1488,10 @@ def _contradictions_from_json(stored: str | None) -> tuple[GateContradiction, ..
 
 # --- escalations ------------------------------------------------------------
 
+#: What an `EscalationRecord` is made of. `message_id` and `retired_at` are left
+#: out: they are about the page and not the decision, and a reader that opens the
+#: store read-only does not migrate it, so asking for them would fail on a store
+#: only an older worker has written.
 _ESCALATION_COLUMNS = (
     "escalation_id",
     "workflow_id",
@@ -1544,7 +1560,9 @@ def insert_escalation(conn: sqlite3.Connection, record: EscalationRecord) -> Non
     conn.commit()
 
 
-def mark_delivered(conn: sqlite3.Connection, escalation_id: str) -> bool:
+def mark_delivered(
+    conn: sqlite3.Connection, escalation_id: str, message_id: int | None = None
+) -> bool:
     """Note that the message actually reached Telegram. True if a row was updated.
 
     Separate from the insert because the insert happens first, on purpose (R11):
@@ -1552,14 +1570,42 @@ def mark_delivered(conn: sqlite3.Connection, escalation_id: str) -> bool:
     escalation that can only be known afterwards. It is evidence for a reader —
     nothing gates on it, since a button press resolves an escalation whether or
     not the factory ever learned the message landed.
+
+    `message_id` is the transport's handle on that message, for `live_pages`.
     """
     cursor = conn.execute(
-        "UPDATE escalations SET delivered = 1 WHERE escalation_id = ?",
-        (escalation_id,),
+        "UPDATE escalations SET delivered = 1, message_id = ? WHERE escalation_id = ?",
+        (message_id, escalation_id),
     )
     conn.commit()
 
     return cursor.rowcount == 1
+
+
+def live_pages(conn: sqlite3.Connection) -> dict[str, int]:
+    """Every page that may still show its buttons: escalation id to message id.
+
+    Oldest first. Only for a connection from `connect`, which migrates. A page
+    with no message id on record cannot be edited, so it is not here.
+    """
+    return dict(
+        conn.execute(
+            "SELECT escalation_id, message_id FROM escalations "
+            "WHERE message_id IS NOT NULL AND retired_at IS NULL "
+            "ORDER BY sent_at, escalation_id"
+        )
+    )
+
+
+def mark_page_retired(
+    conn: sqlite3.Connection, escalation_id: str, *, retired_at: str
+) -> None:
+    """Note that the page's buttons are gone, so that nothing edits it again."""
+    conn.execute(
+        "UPDATE escalations SET retired_at = ? WHERE escalation_id = ?",
+        (retired_at, escalation_id),
+    )
+    conn.commit()
 
 
 def get_escalation(

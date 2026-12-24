@@ -19,6 +19,9 @@ runs in workflow scope and one of them cannot (`secrets` is not deterministic).
   still waiting, and fourteen rows sat pending on 2026-08-14 with nothing behind
   them at all.
 
+- **`escalation_has_ended`** is the same question about one escalation, for the
+  bridge: a page whose workflow is over has nobody to press it for.
+
 - **`open_questions`** is the same answer for questions, which take two shapes.
   One that ended its attempt has a `QuestionWorkflow`: that has no query, so the
   running workflows say what is waiting and the store row each one wrote supplies
@@ -45,10 +48,11 @@ from pathlib import Path
 from typing import Any
 
 from temporalio.client import (
+    WorkflowExecutionStatus,
     WorkflowQueryFailedError,
     WorkflowQueryRejectedError,
 )
-from temporalio.service import RPCError
+from temporalio.service import RPCError, RPCStatusCode
 
 from factory.escalation.workflow import (
     CORRELATION_ID_HEX,
@@ -166,6 +170,32 @@ async def open_escalations(client: Any) -> tuple[OpenEscalation, ...]:
     return tuple(
         sorted(open_now, key=lambda item: (item.expires_at, item.escalation_id))
     )
+
+
+#: The states of a workflow that will take no more signals.
+_ENDED = frozenset(
+    {
+        WorkflowExecutionStatus.COMPLETED,
+        WorkflowExecutionStatus.FAILED,
+        WorkflowExecutionStatus.CANCELED,
+        WorkflowExecutionStatus.TERMINATED,
+        WorkflowExecutionStatus.TIMED_OUT,
+    }
+)
+
+
+async def escalation_has_ended(client: Any, workflow_id: str) -> bool:
+    """Whether the workflow behind one escalation is over, or no longer known.
+
+    Raises `RPCError` when Temporal did not answer, because that proves neither.
+    """
+    try:
+        description = await client.get_workflow_handle(workflow_id).describe()
+    except RPCError as error:
+        if error.status is RPCStatusCode.NOT_FOUND:
+            return True
+        raise
+    return description.status in _ENDED
 
 
 async def _running_escalation_ids(client: Any) -> tuple[str, ...]:

@@ -109,7 +109,7 @@ JSON is the machine contract and the human view is rendered from the same data.
 Script against the JSON.
 
 **Read-only verbs say so.** `status`, `env`, `usage`, `findings list`,
-`escalations list`, `questions list`, `build salvage`, `build attempts`,
+`escalations list`, `escalations show`, `questions list`, `build salvage`, `build attempts`,
 `build why`, `repo list`, and
 `--check` on `init` and `uninstall` write nothing, signal nothing,
 and create nothing.
