@@ -70,8 +70,11 @@ lives in a data file and the sweep stays intact.
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
+import shlex
+import textwrap
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -140,8 +143,8 @@ _WORKFLOW_HEADER = """\
 # during a build has too. Without it, a gate that reads an earlier commit passes
 # there and fails here.
 #
-# TODO(operator): add whatever toolchain setup your gate commands need. `ergane
-# init` writes the gates you declared; it does not guess how to install them.
+# A gate whose command starts with uv, uvx, npm, npx or node gets the setup that
+# program needs. Every other job says that it got none.
 name: ergane gates
 
 on:
@@ -152,8 +155,10 @@ jobs:
 """
 
 
-def render_gates_workflow(gates: Mapping[str, str]) -> str:
+def render_gates_workflow(gates: Mapping[str, str], repo_root: Path) -> str:
     """The GitHub Actions workflow that produces one check per declared gate.
+
+    `repo_root` is read for one thing: which npm projects have a lockfile.
 
     Triggers on `merge_group` as well as `pull_request`: the queue runs its
     required checks against the merge group, and a workflow that fires only on
@@ -167,6 +172,10 @@ def render_gates_workflow(gates: Mapping[str, str]) -> str:
         # `name:`, not the id, is what the check run is called, so it is the gate
         # name exactly; the id only has to be one GitHub accepts.
         job_ids.append(_job_id(gate, job_ids))
+        setup = _setup_steps(command, repo_root) or [
+            f"# No setup was derived for {json.dumps(gate)}. If its command needs a\n"
+            f"# tool the runner does not have, add the step that installs it here.\n"
+        ]
         blocks.append(
             f"  {job_ids[-1]}:\n"
             f"    name: {json.dumps(gate)}\n"
@@ -175,10 +184,111 @@ def render_gates_workflow(gates: Mapping[str, str]) -> str:
             f"      - uses: actions/checkout@v4\n"
             f"        with:\n"
             f"          fetch-depth: 0\n"
+            f"{textwrap.indent(''.join(setup), ' ' * 6)}"
             f"      - name: {json.dumps(gate)}\n"
             f"        run: {json.dumps(command)}\n"
         )
     return _WORKFLOW_HEADER + "\n".join(blocks)
+
+
+#: The `NAME=value` words in front of a shell command's program.
+_ASSIGNMENTS_RE = re.compile(
+    r"""\s*(?:[A-Za-z_]\w*=(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'\\])*\s+)*"""
+)
+
+#: `npx` options whose next word is their value, not the program to run.
+_NPX_VALUE_OPTIONS = frozenset(
+    {"--prefix", "-p", "--package", "-w", "--workspace", "-c", "--call"}
+)
+
+_PLAYWRIGHT_NOTE = """\
+# This works because HOME on a runner lasts for the whole job. During a build
+# the same gate runs in a sandbox whose HOME is an empty tmpfs, so there the
+# browsers have to be under the worktree, in PLAYWRIGHT_BROWSERS_PATH.
+"""
+
+
+def _setup_steps(command: str, repo_root: Path) -> list[str]:
+    """The workflow steps that give a gate's command the program it starts with.
+
+    Read off the first word the shell would run, never found somewhere in the
+    text, so `pytest -k "uv run"` asks for nothing. An empty list is "cannot
+    tell", which the caller writes into the file instead of guessing.
+    """
+    assignments = _ASSIGNMENTS_RE.match(command).group()
+    lexer = shlex.shlex(command[len(assignments):], posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        words = list(itertools.takewhile(lambda word: word.strip("();<>|&"), lexer))
+    except ValueError:
+        return []
+
+    program = words[0] if words else ""
+    if program in ("uv", "uvx"):
+        # Not followed by `uv sync`: both install what the gate needs, with the
+        # gate's own flags, and `uv sync` fails where there is no pyproject.toml.
+        return ["- uses: astral-sh/setup-uv@v5\n"]
+    if program not in ("npm", "npx", "node"):
+        return []
+
+    # Where the options of `npm` or `npx` itself end; after that, `--prefix` is a
+    # word for the program they run.
+    options: Sequence[str] = ()
+    if program == "npm":
+        options = list(itertools.takewhile(lambda word: word != "--", words))
+    runs = _npx_program_at(words) if program == "npx" else None
+    if runs is not None:
+        options = words[:runs]
+
+    steps = ["- uses: actions/setup-node@v4\n"]
+    install = _npm_install(_option_value(options, "--prefix"), repo_root)
+    if install:
+        steps.append(f"- run: {json.dumps(install)}\n")
+    if runs is not None and words[runs].split("@")[0] == "playwright":
+        browsers = f"{shlex.join(words[: runs + 1])} install --with-deps"
+        steps.append(_PLAYWRIGHT_NOTE)
+        steps.append(f"- run: {json.dumps(assignments.lstrip() + browsers)}\n")
+    return steps
+
+
+def _npx_program_at(words: Sequence[str]) -> int | None:
+    """Where the program `npx` is asked to run stands among its words."""
+    after_option = False
+    for at, word in enumerate(words[1:], start=1):
+        if after_option:
+            after_option = False
+        elif word in _NPX_VALUE_OPTIONS:
+            after_option = True
+        elif not word.startswith("-"):
+            return at
+    return None
+
+
+def _option_value(words: Sequence[str], option: str) -> str:
+    """The value `option` has among `words`, or `""` when it is not there."""
+    for at, word in enumerate(words):
+        if word.startswith(f"{option}="):
+            return word[len(option) + 1:]
+        if word == option:
+            return "".join(words[at + 1 : at + 2])
+    return ""
+
+
+def _npm_install(directory: str, repo_root: Path) -> str:
+    """The command that installs the npm project in `directory`, if there is one.
+
+    `npm ci` is the one that installs exactly what was locked, and it refuses to
+    run without a lockfile.
+    """
+    project = repo_root / directory
+    if any((project / name).is_file() for name in ("package-lock.json", "npm-shrinkwrap.json")):
+        verb = "ci"
+    elif (project / "package.json").is_file():
+        verb = "install"
+    else:
+        return ""
+    return f"npm {verb}" + (f" --prefix {shlex.quote(directory)}" if directory else "")
 
 
 def _job_id(gate: str, taken: Sequence[str]) -> str:
@@ -260,7 +370,7 @@ def scaffold_gates_workflow(repo_root: Path, gates: Mapping[str, str]) -> Wiring
     existing file at the managed path is reported, never overwritten.
     """
     target = repo_root / WORKFLOW_PATH
-    desired = render_gates_workflow(gates)
+    desired = render_gates_workflow(gates, repo_root)
     declared = ", ".join(gates)
 
     covered = existing_gate_jobs(repo_root)
@@ -292,12 +402,17 @@ def scaffold_gates_workflow(repo_root: Path, gates: Mapping[str, str]) -> Wiring
 
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(desired, encoding="utf-8")
-    return WiringStep(
-        "gates workflow",
-        APPLIED,
+    detail = (
         f"wrote {WORKFLOW_PATH}, one job per declared gate ({declared}); commit it "
-        f"— the queue cannot require a check nothing produces",
+        f"— the queue cannot require a check nothing produces"
     )
+    bare = [gate for gate in gates if not _setup_steps(gates[gate], repo_root)]
+    if bare:
+        detail += (
+            f"\nno toolchain setup was derived for {', '.join(bare)}: if a command "
+            f"there needs a tool the runner does not have, add its step first"
+        )
+    return WiringStep("gates workflow", APPLIED, detail)
 
 
 def _what_a_kept_workflow_lacks(

@@ -49,8 +49,23 @@ Wires the GitHub side to match what the declarations say:
 - scaffolds the workflow that produces those checks
 
 Each job in that workflow checks out the whole history, because the worktree a
-gate runs in during a build has it. A workflow file you already have is never
-rewritten: the report says what it lacks.
+gate runs in during a build has it. It then installs what the first word of the
+gate's command needs:
+
+| the command starts with | the job gets |
+| --- | --- |
+| `uv`, `uvx` | `uv` |
+| `npm`, `npx`, `node` | Node, then `npm ci` in the project `--prefix` names (`npm install` when there is no lockfile, nothing when there is no `package.json`) |
+| `npx playwright` | the same, then `npx playwright install --with-deps` |
+| anything else | nothing; the job says so, and the report names the gate |
+
+Installing a browser is the one prerequisite you satisfy in two different ways. A
+step in the workflow works on a runner, whose `HOME` lasts for the whole job.
+During a build the same gate runs in a sandbox whose `HOME` is empty, so there
+the browsers have to be under the worktree, in `PLAYWRIGHT_BROWSERS_PATH`.
+
+A workflow file you already have is never rewritten: the report says what it
+lacks.
 
 The merge queue is not a preference here. The gate that decides whether work
 lands is the **merge-group build**, which tests the speculative merge; a pull

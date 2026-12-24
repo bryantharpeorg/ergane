@@ -448,7 +448,7 @@ def test_wiring_writes_a_workflow_whose_jobs_are_the_gates(
     assert (
         '  test:\n    name: "test"\n    runs-on: ubuntu-latest\n    steps:\n'
         '      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n'
-        '      - name: "test"\n'
+        '      - uses: astral-sh/setup-uv@v5\n      - name: "test"\n'
         '        run: "uv run pytest -q"\n'
     ) in text
 
@@ -456,7 +456,9 @@ def test_wiring_writes_a_workflow_whose_jobs_are_the_gates(
     assert str(wiring.WORKFLOW_PATH) in result.stdout
 
 
-def test_a_gate_name_that_is_no_job_id_still_makes_a_workflow_github_can_read() -> None:
+def test_a_gate_name_that_is_no_job_id_still_makes_a_workflow_github_can_read(
+    tmp_path: Path,
+) -> None:
     """Manifest version 2 accepts any gate name, and a job id does not.
 
     A name with a colon produced a file no YAML parser reads, and one with a
@@ -473,7 +475,7 @@ def test_a_gate_name_that_is_no_job_id_still_makes_a_workflow_github_can_read() 
         "проверка": "make check",
     }
 
-    jobs = yaml.safe_load(wiring.render_gates_workflow(gates))["jobs"]
+    jobs = yaml.safe_load(wiring.render_gates_workflow(gates, tmp_path))["jobs"]
 
     assert [job["name"] for job in jobs.values()] == list(gates)
     assert [job["steps"][-1]["run"] for job in jobs.values()] == list(gates.values())
@@ -484,12 +486,16 @@ def test_a_gate_name_that_is_no_job_id_still_makes_a_workflow_github_can_read() 
     assert len({job_id.lower() for job_id in jobs}) == len(gates)
 
 
-def test_every_generated_checkout_has_the_history_a_nodes_worktree_has() -> None:
+def test_every_generated_checkout_has_the_history_a_nodes_worktree_has(
+    tmp_path: Path,
+) -> None:
     """A story's gate runs in a worktree with the whole history. On a checkout of
     one commit, a gate that reads an earlier one passes for the node, passes the
     judge, and then fails the check the queue requires."""
     parsed = yaml.safe_load(
-        wiring.render_gates_workflow({"test": "make test", "lint": "make lint"})
+        wiring.render_gates_workflow(
+            {"test": "make test", "lint": "make lint"}, tmp_path
+        )
     )
 
     checkouts = [
