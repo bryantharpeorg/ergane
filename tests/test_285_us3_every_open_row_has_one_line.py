@@ -347,7 +347,7 @@ def test_floor_counts_every_listed_workflow_and_marks_the_listing_limit(brief, e
 @pytest.mark.parametrize("count", [0, 20, 200])
 def test_prs_count_all_open_rows_and_mark_the_listing_limit(brief, count):
     prs = [{"number": i, "title": f"PR {i}", "isDraft": False, "mergeStateStatus": "CLEAN",
-            "updatedAt": stamp(10 + i)} for i in range(count)]
+            "updatedAt": stamp(10 + i), "isCrossRepository": False} for i in range(count)]
 
     def run(argv, **kwargs):
         assert argv[:4] == ["gh", "pr", "list", "--state"]

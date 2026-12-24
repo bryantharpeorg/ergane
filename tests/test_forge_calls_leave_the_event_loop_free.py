@@ -211,7 +211,9 @@ class ArmableForge:
         self.arming = threading.Event()
         self.let_go = threading.Event()
 
-    def request_landing(self, _proposal: int, *, declared_method: str) -> None:
+    def request_landing(
+        self, _proposal: int, *, declared_method: str, head_revision: str | None
+    ) -> None:
         self.arming.set()
         assert self.let_go.wait(GIVE_UP_S)
         self.armed = True

@@ -751,13 +751,18 @@ enqueue, then poll-until-terminal:
 3. **`prepare_landing_pr`** — renders the PR body to a scratch file via the pure
    `messages.render_pr_body` (below). The renderer's secret inputs are read from the worker
    host environment *inside the activity*, so they never cross a workflow boundary (D-014).
-4. **`open_landing_pr`** — idempotent: an existing open PR for the branch is reused, never
-   duplicated (the queue holds one PR per head). Never `--draft` — a draft does not enter
-   the queue. The body is passed via `--body-file` so its quoting needs no shell care.
+4. **`open_landing_pr`** — idempotent: the factory's own open PR for the branch is reused,
+   never duplicated (the queue holds one PR per head). GitHub finds a PR by its branch's name
+   alone, and on a repository anyone can fork that includes a stranger's PR from a branch of
+   the same name, so one whose head is in another repository, or that is offered to another
+   base, is passed over. Never `--draft` — a draft does not enter the queue. The body is
+   passed via `--body-file` so its quoting needs no shell care.
 5. **`enqueue_landing`** — the factory's **only** merge invocation: `gh pr merge <n> --auto
-   --<merge_method>`, the method from `LandingConfig`. A refused enqueue (queue disabled
-   mid-flight, the spec edge case) is returned as rejection data, never raised — the
-   workflow routes it to escalation.
+   --match-head-commit <sha>`, where the commit is the one step 2 pushed. A refused enqueue
+   (queue disabled mid-flight, the spec edge case) is returned as rejection data, never raised.
+   The request is made again on each poll, and a page asks the operator once the outage window
+   has passed. A PR that holds any other commit is refused the same way, and the reason names
+   both commits.
 6. **`poll_landing`** — one `gh pr view --json …`, plus a GraphQL read when the arm is gone or
    a check has failed (below), → `PrSnapshot`, fed to the classifier. The
    poll loop runs as a workflow background task (`asyncio.ensure_future`), so two sibling
@@ -884,17 +889,17 @@ declare, and the landing's provenance line. No credential, proxy URL, or transcr
 appear (public repo — §10): the renderer takes the secrets as inputs to prove it drops them.
 
 **Landing knobs** — `LandingConfig` (an `EpicInput` field): `merge_method` (default
-`squash`, passed verbatim to `gh pr merge --auto --<method>` and must match a method the
-repo allows), `poll_interval_s` (default 60), `stall_after_s` (default 7200 — SC-002's bound),
-`forge_unavailable_after_s` (default 1800), `max_recovery_cycles` (default 1, FR-006 —
-exercised by US2) and `max_free_rebases` (default 3). Each comes from the default, then the
+`squash`, the operator's stated intent and never sent: a branch with a merge queue owns its
+method, and `gh` refuses the flag), `poll_interval_s` (default 60), `stall_after_s` (default
+7200 — SC-002's bound), `forge_unavailable_after_s` (default 1800), `max_recovery_cycles`
+(default 1, FR-006 — exercised by US2) and `max_free_rebases` (default 3). Each comes from the default, then the
 target manifest's `landing:` block, then a flag typed on `build start` or `roadmap start`. The
 manifest is read at every dispatch, so a scheduled roadmap's epics get its dials too; an epic
 keeps the ones it was dispatched with, and `ergane build status` marks each `set` or `default`.
 
 **Structural guards** — the merge surface never removes a branch (FR-008: the branch is the
 queue's to land, and the `--delete-branch` string must never appear in its command surface),
-and `gh pr merge` has exactly two forms: `--auto --<method>` (enqueue) and `--disable-auto`
+and `gh pr merge` has exactly two forms: `--auto` (enqueue) and `--disable-auto`
 (disarm) — never a direct merge (FR-002). Both are asserted against the module source
 by tests.
 

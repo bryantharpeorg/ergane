@@ -242,18 +242,21 @@ class FakeForge:
     # no call log to assert against — a test that passes because a method was
     # called would pass if the method did nothing.
 
-    def find_proposal(self, head: str) -> Proposal | None:
+    def find_proposal(self, head: str, *, base: str | None = None) -> Proposal | None:
         self._must_be_reachable()
-        found = self.model.landings.by_head(head)
+        found = self.model.landings.by_head(head, base)
         return None if found is None else Proposal(found.number, found.url)
 
     def open_proposal(
         self, *, base: str, head: str, title: str, body_file: str
     ) -> Proposal:
-        opened = self.model.landings.open(head, self.model.address)
+        opened = self.model.landings.open(head, self.model.address, base=base)
         return Proposal(opened.number, opened.url)
 
-    def request_landing(self, proposal: int, *, declared_method: str = "") -> None:
+    def request_landing(
+        self, proposal: int, *, declared_method: str = "",
+        head_revision: str | None = None,
+    ) -> None:
         state = self.model.landings.require(proposal)
         if self.model.landings.refuse_landing:
             raise ForgeError(
@@ -366,6 +369,8 @@ class ProposalState:
     #: the note is state the repository holds rather than an argument that went
     #: past.
     notes: list[str] = field(default_factory=list)
+    #: The branch it is offered to.
+    base: str = "main"
 
 
 @dataclass
@@ -382,22 +387,25 @@ class LandingModel:
     refuse_landing: str = ""
     observed_at: str = "2026-08-16T10:05:00Z"
 
-    def open(self, head: str, address: str = "acme/app") -> ProposalState:
+    def open(
+        self, head: str, address: str = "acme/app", *, base: str = "main"
+    ) -> ProposalState:
         """Offer `head`, reusing the open proposal for it — one landing per head."""
-        existing = self.by_head(head)
+        existing = self.by_head(head, base)
         if existing is not None:
             return existing
         number = self.next_number
         self.next_number += 1
         self.proposals[number] = ProposalState(
-            number, f"https://forge.invalid/{address}/proposals/{number}", head
+            number, f"https://forge.invalid/{address}/proposals/{number}", head, base=base
         )
         return self.proposals[number]
 
-    def by_head(self, head: str) -> ProposalState | None:
+    def by_head(self, head: str, base: str | None = None) -> ProposalState | None:
         """The *open* proposal for `head`, if this repository holds one."""
         for proposal in self.proposals.values():
-            if proposal.head == head and proposal.state == "OPEN":
+            if (proposal.head == head and proposal.state == "OPEN"
+                    and base in (None, proposal.base)):
                 return proposal
         return None
 

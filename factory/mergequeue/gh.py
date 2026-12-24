@@ -10,9 +10,9 @@ The command surface is exactly the plan's table:
 
 | operation | command |
 |---|---|
-| find existing PR | `gh pr list --head <branch> --state open --json number,url` |
+| find existing PR | `gh pr list --head <branch> --state open --limit <n> --json number,url,isCrossRepository,baseRefName` |
 | open PR | `gh pr create --base <default> --head <branch> --title <t> --body-file <f>` |
-| enqueue | `gh pr merge <n> --auto --<merge_method>` |
+| enqueue | `gh pr merge <n> --auto --match-head-commit <sha>` |
 | poll | `gh pr view <n> --json state,isDraft,mergedAt,mergeCommit,closedAt,mergeStateStatus,autoMergeRequest,statusCheckRollup` |
 | withdraw, armed | `gh pr merge <n> --disable-auto` |
 | withdraw, queued | `gh api graphql` with the `dequeuePullRequest` mutation |
@@ -21,7 +21,7 @@ Two structural guards hold here, and the tests assert them against the module
 source so a future edit cannot silently widen the surface:
 
 - **The only merge invocation is the queue's** (FR-002). `enqueue_pr` issues
-  `gh pr merge --auto --<method>`; `disable_auto_merge` issues `--disable-auto`,
+  `gh pr merge --auto`; `disable_auto_merge` issues `--disable-auto`,
   which takes back an armed request and does nothing to a queued one.
   There is no direct-merge form anywhere in this module.
 - **No path ever asks a landing command to take the branch with it** (FR-008).
@@ -65,6 +65,16 @@ GH_AUTH = "GH_AUTH"
 GH_NOT_FOUND = "GH_NOT_FOUND"
 GH_REFUSED = "GH_REFUSED"
 GH_UNAVAILABLE = "GH_UNAVAILABLE"
+#: The merge was refused, and the PR's head is not the commit it was asked for.
+GH_HEAD_DIFFERS = "GH_HEAD_DIFFERS"
+
+#: What tells the factory's own PR from another on a branch of the same name.
+_LOOKUP_FIELDS = "number,url,isCrossRepository,baseRefName"
+
+#: How many PRs of one head the lookup reads. They are filtered here, after `gh`
+#: has listed them newest first, and its own limit is 30: a stranger's could fill
+#: that and hide the factory's.
+_LOOKUP_LIMIT = 1000
 
 #: The `gh pr view` field set that `poll_landing` needs — exactly the classifier's
 #: inputs, nothing wider. `baseRefOid` is 069-US1's: the base commit GitHub holds
@@ -334,12 +344,22 @@ class GhClient:
 
     # --- the command surface -------------------------------------------------
 
-    def find_existing_pr(self, head: str) -> PrRef | None:
-        """The open PR for `head`, if any — idempotency: reuse before create."""
+    def find_existing_pr(self, head: str, *, base: str | None = None) -> PrRef | None:
+        """The factory's open PR for `head`, if any — idempotency: reuse before create.
+
+        `--head` matches the branch's name and nothing else, so on a repository
+        anyone can fork it also lists a stranger's PR from a branch they gave the
+        same name. The factory pushes its branches to the target itself, so a PR
+        is its own only where GitHub says outright that the head is not in another
+        repository. With `base`, one offered to a different branch is passed over
+        too: GitHub allows one open PR for each pair, so a new one can be opened.
+        """
         payload = self._run_json("pr", "list", "--head", head, "--state", "open",
-                                 "--json", "number,url")
+                                 "--limit", str(_LOOKUP_LIMIT), "--json", _LOOKUP_FIELDS)
         for entry in payload:
-            if not isinstance(entry, dict):
+            if not isinstance(entry, dict) or entry.get("isCrossRepository") is not False:
+                continue
+            if base is not None and entry.get("baseRefName") != base:
                 continue
             number = entry.get("number")
             url = entry.get("url")
@@ -380,7 +400,9 @@ class GhClient:
             )
         return CreatedPr(number=number, url=url)
 
-    def enqueue_pr(self, pr_number: int, *, merge_method: str) -> None:
+    def enqueue_pr(
+        self, pr_number: int, *, merge_method: str, head_sha: str | None = None
+    ) -> None:
         """Enqueue the PR through GitHub's merge queue (FR-002).
 
         This is the factory's *only* merge invocation — `--auto`, never a direct
@@ -390,8 +412,36 @@ class GhClient:
         merge queue", proved live 2026-08-07 by the queue canary. The
         `merge_method` from `LandingConfig` stays as the operator's declared
         intent, which must match the queue's own configuration.
+
+        `head_sha` is the commit the factory pushed. GitHub then refuses a PR that
+        holds any other, and the refusal is raised as `GH_HEAD_DIFFERS`, naming both.
         """
-        self._run("pr", "merge", str(pr_number), "--auto")
+        pinned = ("--match-head-commit", head_sha) if head_sha else ()
+        try:
+            self._run("pr", "merge", str(pr_number), "--auto", *pinned)
+        except GhError as error:
+            if head_sha and not error.unanswered:
+                self._raise_if_head_differs(pr_number, head_sha, error)
+            raise
+
+    def _raise_if_head_differs(
+        self, pr_number: int, head_sha: str, refused: GhError
+    ) -> None:
+        """Ask what the PR holds, rather than read it out of `gh`'s wording."""
+        try:
+            payload = self._run_json("pr", "view", str(pr_number), "--json", "headRefOid")
+        except GhError:
+            return
+        held = payload.get("headRefOid") if isinstance(payload, dict) else None
+        if not held or held == head_sha:
+            return
+        said = (
+            f"PR #{pr_number} holds commit {held}, not {head_sha}, the commit the "
+            "factory pushed, so the factory did not ask for its merge. If the other "
+            "commit is meant to land, ask for the merge by hand. "
+            f"gh said: {refused.stderr_tail}"
+        )
+        raise GhError(GH_HEAD_DIFFERS, said, said) from refused
 
     def poll_pr(self, pr_number: int) -> PrSnapshot:
         """Read the PR, resolving requiredness and an absent arm only as needed.

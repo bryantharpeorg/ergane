@@ -481,18 +481,25 @@ def wake_lines(conn, taken_at: str, outcome: str, now: datetime) -> list[str]:
 
 def pull_requests() -> str:
     raw = run(["gh", "pr", "list", "--state", "open", "--limit", "200", "--json",
-               "number,title,isDraft,mergeStateStatus,updatedAt"], timeout=20, **repo_cwd())
-    prs = json.loads(raw)
+               "number,title,isDraft,mergeStateStatus,updatedAt,isCrossRepository"], timeout=20, **repo_cwd())
+    every = json.loads(raw)
+    # Anyone can open a pull request from a fork and write its title, and this text goes to an agent.
+    prs = [p for p in every if p["isCrossRepository"] is False]
+    outside = sorted((p["number"] for p in every if p["isCrossRepository"] is not False), reverse=True)
     cutoff = (clock() - timedelta(days=30)).isoformat()
     recent = [p for p in prs if p["updatedAt"] >= cutoff]
     stale = sorted(p["number"] for p in prs if p["updatedAt"] < cutoff)
-    count = "200+" if len(prs) >= 200 else str(len(prs))
+    count = "200+" if len(every) >= 200 else str(len(every))
     lines = [f"{count} open; all: {all_command(ALL_PRS, repo_checkout())}. Touched in the last 30 days, newest first:"]
     for pr in sorted(recent, key=lambda p: p["updatedAt"], reverse=True)[:10]:
         draft = "draft " if pr["isDraft"] else ""
         lines.append(f"- #{pr['number']} {draft}{pr['mergeStateStatus']} {pr['updatedAt'][:10]} {pr['title'][:90]}")
     if stale:
         lines.append("- older and untouched: " + " ".join(f"#{n}" for n in stale))
+    if outside:
+        more = f" and {len(outside) - 10} more" if len(outside) > 10 else ""
+        lines.append(f"- {len(outside)} from forks, not ours, titles left out: "
+                     + " ".join(f"#{n}" for n in outside[:10]) + more)
     return "\n".join(lines)
 
 

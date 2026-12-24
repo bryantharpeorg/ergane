@@ -227,10 +227,15 @@ class Forge(Protocol):
     # is `classify`'s call. Each raises `ForgeError` when the forge will not
     # answer — data the caller returns, not a fault.
 
-    def find_proposal(self, head: str) -> "Proposal | None":
-        """The open proposal for `head`, or `None`. A forge holds one landing per
-        head, so a retried open must find what it has rather than offer a second
-        and split the target's attention."""
+    def find_proposal(self, head: str, *, base: str | None = None) -> "Proposal | None":
+        """The factory's own open proposal for `head`, or `None`. A forge holds one
+        landing per head, so a retried open must find what it has rather than offer
+        a second and split the target's attention.
+
+        `head` is a branch of the target itself, where only the factory and the
+        operator can push. A proposal from a branch of that name in anybody else's
+        copy of the repository is not the factory's and is never returned. `base`,
+        when given, is the branch it has to be offered to."""
         ...
 
     def open_proposal(
@@ -241,12 +246,18 @@ class Forge(Protocol):
         in progress never runs its gates on it."""
         ...
 
-    def request_landing(self, proposal: int, *, declared_method: str = "") -> None:
+    def request_landing(
+        self, proposal: int, *, declared_method: str = "",
+        head_revision: str | None = None,
+    ) -> None:
         """Ask the forge to land `proposal` itself, once its gates pass — D-024:
         the factory never merges, it asks. `declared_method` is the operator's
         stated intent about how the landing commit is formed, carried so a forge
         that honours it can, defaulted because a branch whose landing policy owns
-        its method ignores it."""
+        its method ignores it.
+
+        `head_revision` is the commit the factory pushed. A proposal that holds any
+        other is refused, and the error names both."""
         ...
 
     def observe_proposal(self, proposal: int) -> PrSnapshot:

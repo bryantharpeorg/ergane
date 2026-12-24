@@ -102,7 +102,8 @@ class Fixture:
             return " M target.py\n"
         if argv[:3] == ["gh", "pr", "list"]:
             return json.dumps([dict(number=12, title="target PR", isDraft=False,
-                                    mergeStateStatus="CLEAN", updatedAt=NOW.isoformat())])
+                                    mergeStateStatus="CLEAN", updatedAt=NOW.isoformat(),
+                                    isCrossRepository=False)])
         if argv[:3] == ["gh", "pr", "view"]:
             return '{"state":"MERGED"}'
         if argv[:2] == ["git", "show"] and ":specs/" in argv[2]:

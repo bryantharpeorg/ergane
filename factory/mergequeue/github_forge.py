@@ -44,6 +44,7 @@ from factory.mergequeue.forge import (
     register_forge,
 )
 from factory.mergequeue.gh import (
+    GH_HEAD_DIFFERS,
     GH_NOT_FOUND,
     GhClient,
     GhError,
@@ -84,6 +85,11 @@ EVIDENCE_WAITS_S = (5, 15, 25)
 #: No read of one evidence request starts later than this into it. A `gh` command
 #: may run for a minute, and the activity that asks is allowed two.
 EVIDENCE_LAST_READ_S = 55
+
+#: How long to wait before asking again for a landing GitHub refused because the
+#: pull request holds another commit. A re-offer pushes to a pull request that is
+#: already open, and GitHub moves its head a moment after it accepts the push.
+HEAD_SYNC_WAITS_S = (2, 5)
 
 #: The states that mean a check passed, so its run holds no failure to quote.
 _PASSED_STATES = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
@@ -300,10 +306,11 @@ class GithubForge:
     # One `GhClient` call each, plus a translation into a neutral record: this
     # class is all that stands between `gh.py` and the activities.
 
-    def find_proposal(self, head: str) -> Proposal | None:
-        """`gh pr list --head <head> --state open`, as a proposal or nothing."""
+    def find_proposal(self, head: str, *, base: str | None = None) -> Proposal | None:
+        """`gh pr list --head <head> --state open`, less any from a fork, as a
+        proposal or nothing."""
         try:
-            found = self.client.find_existing_pr(head)
+            found = self.client.find_existing_pr(head, base=base)
         except GhError as error:
             raise _refused(error) from error
         return None if found is None else Proposal(found.number, found.url)
@@ -320,17 +327,30 @@ class GithubForge:
             raise _refused(error) from error
         return Proposal(made.number, made.url)
 
-    def request_landing(self, proposal: int, *, declared_method: str = "") -> None:
+    def request_landing(
+        self, proposal: int, *, declared_method: str = "",
+        head_revision: str | None = None,
+    ) -> None:
         """`gh pr merge <n> --auto` — the factory's only merge invocation.
         `declared_method` crosses the seam and stops here, proved live
         2026-08-07: a branch governed by a merge-queue ruleset owns its merge
         method and `gh` refuses the flag outright ("The merge strategy for
         <branch> is set by the merge queue"), so the operator's declared intent
-        is something their configuration must agree with, not a flag sent."""
-        try:
-            self.client.enqueue_pr(proposal, merge_method=declared_method)
-        except GhError as error:
-            raise _refused(error) from error
+        is something their configuration must agree with, not a flag sent.
+        `head_revision` is one: `--match-head-commit`, asked again while GitHub may
+        still be catching up with the push."""
+        waits = iter(HEAD_SYNC_WAITS_S)
+        while True:
+            try:
+                self.client.enqueue_pr(
+                    proposal, merge_method=declared_method, head_sha=head_revision
+                )
+                return
+            except GhError as error:
+                wait = next(waits, None) if error.kind == GH_HEAD_DIFFERS else None
+                if wait is None:
+                    raise _refused(error) from error
+            self._sleep(wait)
 
     def observe_proposal(self, proposal: int) -> PrSnapshot:
         """One `gh pr view`. `from_gh_json` is GitHub's own payload reader and the

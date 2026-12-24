@@ -53,6 +53,13 @@ from factory.verify.gates import scrubbed_env
 from tests.fake_gh import FakeGh, FakeGhResult
 
 TARGET_CLONE = "/srv/target"
+BRANCH = "factory/003-merge-queue/us1"
+
+#: The lookup: enough to tell the factory's pull request from a stranger's.
+LOOKUP = (
+    "pr", "list", "--head", BRANCH, "--state", "open", "--limit", "1000",
+    "--json", "number,url,isCrossRepository,baseRefName",
+)
 
 
 # --- the runner seam ----------------------------------------------------------
@@ -61,32 +68,23 @@ TARGET_CLONE = "/srv/target"
 def test_gh_client_spawns_the_injected_runner_with_cwd_the_target_clone() -> None:
     """`cwd` = target clone, asserted as a recorded fact (FR-001)."""
     gh = FakeGh()
-    gh.expect_json(
-        "pr", "list", "--head", "factory/003-merge-queue/us1", "--state", "open",
-        "--json", "number,url", payload=[],
-    )
+    gh.expect_json(*LOOKUP, payload=[])
     client = GhClient(runner=gh, repo=TARGET_CLONE)
 
-    client.find_existing_pr("factory/003-merge-queue/us1")
+    client.find_existing_pr(BRANCH)
 
-    assert [(c.args, c.cwd) for c in gh.calls] == [
-        (
-            ("pr", "list", "--head", "factory/003-merge-queue/us1", "--state", "open",
-             "--json", "number,url"),
-            TARGET_CLONE,
-        )
-    ]
+    assert [(c.args, c.cwd) for c in gh.calls] == [(LOOKUP, TARGET_CLONE)]
 
 
 def test_json_output_is_parsed() -> None:
     gh = FakeGh()
-    gh.expect_json(
-        "pr", "list", "--head", "factory/003-merge-queue/us1", "--state", "open",
-        "--json", "number,url", payload=[{"number": 7, "url": "https://x/pull/7"}],
-    )
+    gh.expect_json(*LOOKUP, payload=[{
+        "number": 7, "url": "https://x/pull/7", "isCrossRepository": False,
+        "baseRefName": "main",
+    }])
     client = GhClient(runner=gh, repo=TARGET_CLONE)
 
-    found = client.find_existing_pr("factory/003-merge-queue/us1")
+    found = client.find_existing_pr(BRANCH)
 
     assert found.number == 7
     assert found.url == "https://x/pull/7"
@@ -94,13 +92,10 @@ def test_json_output_is_parsed() -> None:
 
 def test_no_existing_pr_is_none() -> None:
     gh = FakeGh()
-    gh.expect_json(
-        "pr", "list", "--head", "factory/003-merge-queue/us1", "--state", "open",
-        "--json", "number,url", payload=[],
-    )
+    gh.expect_json(*LOOKUP, payload=[])
     client = GhClient(runner=gh, repo=TARGET_CLONE)
 
-    assert client.find_existing_pr("factory/003-merge-queue/us1") is None
+    assert client.find_existing_pr(BRANCH) is None
 
 
 def test_create_pr_uses_base_head_title_and_body_file_never_draft() -> None:

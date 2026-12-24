@@ -224,11 +224,16 @@ class EnqueueLandingInput:
     `target_repo` is the target clone path — `gh` runs with `cwd` = the clone
     (FR-001), so the queue command is issued against the same repository the
     branch was pushed to.
+
+    `pushed_sha` is the commit the branch was pushed with: the forge is asked to
+    land that and nothing else. `None`, from a history that recorded no push, asks
+    for whatever the PR holds, as every request did before this field.
     """
 
     pr_number: int
     merge_method: str
     target_repo: str
+    pushed_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -483,9 +488,10 @@ async def open_landing_pr(request: OpenLandingPrInput) -> OpenLandingPrResult:
 
     Salvage has already happened; the branch holds the durable work. Pushing to
     the target clone's `origin` is what makes the PR's head exist on the remote
-    the forge operates against, so the push comes first. Idempotent: an open PR
-    for the branch is reused, so a retry after an unrecorded success does not
-    open a second PR for one head.
+    the forge operates against, so the push comes first. Idempotent: the factory's
+    own open PR for the branch and its base is reused, so a retry after an
+    unrecorded success does not open a second PR for one head. A stranger's PR from
+    a fork's branch of the same name is not it.
 
     The base is resolved *here*, from the dispatched target repository's own
     declaration, and never taken from the request (107 FR-006). Open time rather
@@ -542,7 +548,9 @@ async def open_landing_pr(request: OpenLandingPrInput) -> OpenLandingPrResult:
 
     def _find_or_open() -> Proposal:
         forge = _forge(repo_path=request.target_repo)
-        return forge.find_proposal(request.branch) or forge.open_proposal(
+        return forge.find_proposal(
+            request.branch, base=resolved.branch
+        ) or forge.open_proposal(
             base=resolved.branch,
             head=request.branch,
             title=request.title,
@@ -567,13 +575,16 @@ async def enqueue_landing(request: EnqueueLandingInput) -> EnqueueResult:
     travels as stated intent; a branch whose landing policy owns the method
     ignores it. A refusal — the target stopped accepting landings mid-flight,
     the spec edge case — comes back as `EnqueueResult(rejected=True, reason=…)`,
-    never as a raised crash, so the workflow routes it to escalation.
+    never as a raised crash, so the workflow routes it to escalation. So does a
+    proposal that no longer holds `pushed_sha`: what it holds was never verified.
     """
 
     def _request() -> None:
         with _landing_request_lock(request.target_repo, request.pr_number):
             _forge(repo_path=request.target_repo).request_landing(
-                request.pr_number, declared_method=request.merge_method
+                request.pr_number,
+                declared_method=request.merge_method,
+                head_revision=request.pushed_sha,
             )
 
     try:

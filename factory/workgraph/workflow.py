@@ -6094,6 +6094,7 @@ class EpicWorkflow:
                 pr_number=opened.number,
                 merge_method=config.merge_method,
                 target_repo=graph.target_repo,
+                pushed_sha=opened.pushed_sha,
             ),
             **_FAST,
         )
@@ -6514,6 +6515,7 @@ class EpicWorkflow:
                             pr_number=record.landing.pr_number,
                             merge_method=config.merge_method,
                             target_repo=graph.target_repo,
+                            pushed_sha=record.landing.enqueued_tip,
                         ),
                         **_FAST,
                     )
@@ -8090,6 +8092,7 @@ class EpicWorkflow:
                 pr_number=opened.number,
                 merge_method=config.merge_method,
                 target_repo=graph.target_repo,
+                pushed_sha=opened.pushed_sha,
             ),
             **_FAST,
         )
@@ -8107,6 +8110,10 @@ class EpicWorkflow:
 
         record.landing = replace(
             record.landing,
+            # The one just armed, which is a new one if the old was closed or was
+            # offered to a branch this repository no longer lands on.
+            pr_number=opened.number,
+            pr_url=opened.url,
             enqueued_at=_now(),
             stall_since=None,
             enqueue_unconfirmed=enqueued.rejected,
