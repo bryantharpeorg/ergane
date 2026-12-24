@@ -519,6 +519,9 @@ class CheckOutputInput:
     #: The story being built, whose declared writes the diff is compared with.
     #: Empty on a payload from before the field, and then nothing is compared.
     story_key: str = ""
+    #: The files whose changes no size counts, as `prepare_worktree` read them from
+    #: the landing branch (D-139). A complete-input check counts everything.
+    generated_paths: tuple[str, ...] = ()
 
 
 @activity.defn
@@ -548,6 +551,7 @@ async def check_output(request: CheckOutputInput) -> OutputCheck:
             dispatched_spec_dir=request.dispatched_spec_dir,
             frozen_files=request.frozen_files,
             story_key=request.story_key,
+            generated_paths=request.generated_paths,
         )
     except diffcheck.WorktreeMissingError as exc:
         # The path travels with the error: by the time an operator reads this

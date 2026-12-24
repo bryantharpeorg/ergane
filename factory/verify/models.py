@@ -540,6 +540,11 @@ class FactoryConfig:
     artifacts: tuple[ArtifactDeclaration, ...] = ()
     packet_policy: PacketPolicy = field(default_factory=PacketPolicy)
     slice_contention: str = "advise"
+    #: The committed files a tool writes, such as a lockfile, as path patterns
+    #: (D-139). Their changes are listed for the judge and never shown or counted.
+    #: Only the landing branch's copy of this decides anything
+    #: (`worktree.landing_generated_paths`), because a node can edit its own.
+    generated_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -654,6 +659,21 @@ class DiffFileSize:
 
     path: str
     size_bytes: int
+
+
+@dataclass(frozen=True)
+class GeneratedFiles:
+    """The changes no size counted and no judge read, by the repository's own rule.
+
+    The repository's landing branch lists its machine-written paths under
+    `generated_paths` (D-139). `files` and `total_bytes` cover all of them, so
+    `git diff` can be reconciled with the measured size. `largest_files` names the
+    first of them, biggest first, each with the bytes that were left out.
+    """
+
+    files: int
+    total_bytes: int
+    largest_files: list[DiffFileSize]
 
 
 @dataclass(frozen=True)
@@ -791,6 +811,9 @@ class OutputCheck:
     have good reason, and builders are told to add tool caches to `.gitignore`.
     It holds the first of them and `undeclared_total` counts them all. None means
     there was no record to compare with, never that the story kept inside it.
+
+    `generated` is what every size here leaves out, and what the judge's copy of
+    the diff leaves out with it. None means nothing was left out.
     """
 
     write_scope: str
@@ -806,6 +829,7 @@ class OutputCheck:
     size_warning: DiffSizeWarning | None = None
     undeclared_paths: list[str] | None = None
     undeclared_total: int = 0
+    generated: GeneratedFiles | None = None
 
 
 # Judge entities -------------------------------------------------------------

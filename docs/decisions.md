@@ -3604,76 +3604,6 @@ this settles it.
 
 **Number**: D-135 was reserved for this decision during the 2026-12-23 bug bash.
 
-## D-137 · A Codex subscription launch with no declared owner is refused (decided)
-
-**Date**: 2026-12-23
-
-**Source**: The Operator chose this on 2026-12-23, from the decisions prepared
-during that day's bug bash. It replaces the Operator's ruling of 2026-10-14,
-recorded in spec 252 under "Known gap", to keep the fallback for now.
-
-**Decision**: A Codex builder on the subscription route runs only on the
-credential its worker declares, through `ERGANE_CODEX_OWNER_PATH` and
-`ERGANE_CODEX_BOOTSTRAP_SOURCE`. With neither set, or only one, the launch is
-refused before anything starts. The refusal names both variables and says that no
-builder uses the operator's own login. No builder launch looks for a login in
-`$CODEX_HOME` or `~/.codex` any more, and that search is removed from the code.
-
-This is about builders only. A judge on a Codex subscription is not changed: it
-still runs `codex` with the worker account's own `HOME` and `CODEX_HOME`, so it
-uses the login it finds there.
-
-This narrows spec 252's FR-019, "a launch with no owner keeps today's
-behaviour": such a launch no longer exists. Everything else in 252 stands. An
-owned launch with no launch allowance is still refused on every target except
-the two that D-077 and D-080 name.
-
-**What it costs**: on any other target, a Codex subscription builder now needs
-both a declared owner and an armed launch allowance. Before this, a worker that
-declared no owner could run one there on the operator's login.
-
-**Why**: Constitution Principle XI, D-077 and D-080 already say that a builder
-never reuses the operator's login, and the code did not do what they say. A node
-that refreshes a copy of the operator's login can sign the operator out, and
-nothing takes the refreshed copy back. No deployed worker relied on the fallback:
-each one declares an owner.
-
-## D-140 · Builders keep sharing their target clone's git storage until each has a clone of its own (decided)
-
-**Date**: 2026-12-23
-
-**Source**: Bryan, 2026-12-23, answering the finding
-`hardening/a-node-can-plant-links-in-a-target-clones-shared-git-paths-that-others-git-writes-through`,
-in his words: "i'd rather risk it if we have to reduce the builders that
-drastically. i do not want longer builds."
-
-**Decision**: Every builder working on a target goes on sharing that target
-clone's git storage: its `objects`, `refs` and `logs`. As many run at once as the
-manifest and the roadmap declare. No setting and no code changes with this entry.
-- This replaces the interim rule of 2026-12-13, that one node runs at a time per
-  target clone until a follow-up spec lands (spec 291's plan, "Bryan's answers",
-  answer 1).
-- A clone of its own for each builder is a requirement of the move to containers.
-  The finding stays open until builders have one.
-
-**The risk accepted**: While a builder runs, it can put a symbolic link in one of
-those shared folders. Until Ergane removes the link, git run by anyone else in
-that clone can write through it, into any file the worker's account can write:
-another builder's salvage or sync merge, the worker's fetch, or the operator's
-own git. What gets written is git's own reflog text or objects, so a file can be
-damaged, and no way to run code was found. Ergane removes such links only when a
-sandbox starts or ends in one of the clone's worktrees. This has only been shown
-in a throwaway test, with a real sandbox and throwaway repositories, on
-2026-12-12.
-
-**Why**: The two concurrency settings multiply, so one node per clone means
-setting both `max_concurrent_epics` and `max_concurrent_nodes` to 1. Ergane
-declares 2 and 2, so its builders would go from four to one, and plate-solver
-declares more. No code held the interim rule and the declared settings
-contradicted it, so this entry makes the record say what the factory does.
-
-**Number**: D-140 was reserved for this decision during the 2026-12-23 bug bash.
-
 ## D-136 · Sandboxes are refused a connection to Temporal's two ports (decided)
 
 **Date**: 2026-12-23
@@ -3711,3 +3641,129 @@ gates cannot use a Temporal of their own on 7233 or 8233. Each launch takes abou
 milliseconds longer.
 
 **Number**: D-136 was reserved for this decision during the 2026-12-23 bug bash.
+
+## D-137 · A Codex subscription launch with no declared owner is refused (decided)
+
+**Date**: 2026-12-23
+
+**Source**: The Operator chose this on 2026-12-23, from the decisions prepared
+during that day's bug bash. It replaces the Operator's ruling of 2026-10-14,
+recorded in spec 252 under "Known gap", to keep the fallback for now.
+
+**Decision**: A Codex builder on the subscription route runs only on the
+credential its worker declares, through `ERGANE_CODEX_OWNER_PATH` and
+`ERGANE_CODEX_BOOTSTRAP_SOURCE`. With neither set, or only one, the launch is
+refused before anything starts. The refusal names both variables and says that no
+builder uses the operator's own login. No builder launch looks for a login in
+`$CODEX_HOME` or `~/.codex` any more, and that search is removed from the code.
+
+This is about builders only. A judge on a Codex subscription is not changed: it
+still runs `codex` with the worker account's own `HOME` and `CODEX_HOME`, so it
+uses the login it finds there.
+
+This narrows spec 252's FR-019, "a launch with no owner keeps today's
+behaviour": such a launch no longer exists. Everything else in 252 stands. An
+owned launch with no launch allowance is still refused on every target except
+the two that D-077 and D-080 name.
+
+**What it costs**: on any other target, a Codex subscription builder now needs
+both a declared owner and an armed launch allowance. Before this, a worker that
+declared no owner could run one there on the operator's login.
+
+**Why**: Constitution Principle XI, D-077 and D-080 already say that a builder
+never reuses the operator's login, and the code did not do what they say. A node
+that refreshes a copy of the operator's login can sign the operator out, and
+nothing takes the refreshed copy back. No deployed worker relied on the fallback:
+each one declares an owner.
+
+## D-139 · A repository may leave the changed lines of its generated files out of the review (decided)
+
+**Date**: 2026-12-24
+
+**Source**: Bryan, 2026-12-23, choosing the first of three options for the
+finding `verify/the-diff-size-refusal-counts-generated-lockfiles-and-has-no-manifest-key`,
+on one condition: the list is read from the landing branch and never from the
+builder's own copy, so a builder cannot hide its changes from the judge. He
+approved amending Principle VIII for exactly this.
+
+**Decision**: Constitution Principle VIII is amended (2.24.0). A version 2
+`ergane.yaml` may list path patterns under `generated_paths`, for files a tool
+writes, such as a lockfile. The list is empty by default, and then every file is
+counted and sent as before.
+- A matching file stays in the judge's list of changed files with its line
+  counts, and keeps git's header in the diff. Its changed lines are replaced by
+  one line that says how many there were and how many bytes.
+- They are taken out once, from the patch itself. The size check and the judge's
+  prompt therefore still weigh the same bytes.
+- What was left out is recorded with the attempt. The judge's prompt, the
+  size refusal, `ergane build why` and `ergane build attempts` all say so.
+- The worker reads the list when it prepares a node's worktree, from the manifest
+  at the commit the remote itself reports for the landing branch. It reads no
+  worktree, and not the target clone's `origin/<branch>`, which a node can move.
+  In a clone with no `origin` a node can move every branch, so nothing is left out.
+- A renamed file matches only when both of its names do. Every other check still
+  reads the file whole, among them the one for conflict markers.
+- A complete-input grant (D-066) still sends the judge everything.
+
+**What it replaces**: D-078's rule that every admitted change reaches the judge
+whole, for these lines only, and the "no exemption" clauses that carried it in
+specs 092 (FR-008) and 225 (FR-004). The three limits keep their values. Ergane
+still names no lockfile or package manager itself. Draft spec 136 proposed the
+same key, but pinned the list from the target clone's checkout.
+
+**Not chosen**: a built-in list of lockfile names, which would bring back the
+language-shaped list spec 130 removed, and keeping the rule as it was.
+
+**Why**: A story that adds one dependency to a JavaScript project can rewrite
+161 KB of lockfile. Every file counted, so the story was refused at 98,304 bytes
+on every attempt, and nothing the builder could do would shrink it. Raising
+`diff_refusal_bytes` does not help, because the judge's own limit is 131,072.
+
+**What it gives up**: The judge cannot see what is inside a listed file, so a
+builder could put something there and only the size of the change would show. List
+only files that a tool writes, and let a gate check that the tool would write
+them again.
+
+The landed manifest is read from the target clone's stored objects, and git does
+not check one against its name when it reads it. A node that overwrites that
+object could plant a list for the stories prepared after it. This is the gap
+`factory/git_safety.py` already names, and a node that uses it can hide a change
+directly, so the list opens no new way.
+
+**Number**: D-139 was reserved for this decision during the 2026-12-23 bug bash.
+
+## D-140 · Builders keep sharing their target clone's git storage until each has a clone of its own (decided)
+
+**Date**: 2026-12-23
+
+**Source**: Bryan, 2026-12-23, answering the finding
+`hardening/a-node-can-plant-links-in-a-target-clones-shared-git-paths-that-others-git-writes-through`,
+in his words: "i'd rather risk it if we have to reduce the builders that
+drastically. i do not want longer builds."
+
+**Decision**: Every builder working on a target goes on sharing that target
+clone's git storage: its `objects`, `refs` and `logs`. As many run at once as the
+manifest and the roadmap declare. No setting and no code changes with this entry.
+- This replaces the interim rule of 2026-12-13, that one node runs at a time per
+  target clone until a follow-up spec lands (spec 291's plan, "Bryan's answers",
+  answer 1).
+- A clone of its own for each builder is a requirement of the move to containers.
+  The finding stays open until builders have one.
+
+**The risk accepted**: While a builder runs, it can put a symbolic link in one of
+those shared folders. Until Ergane removes the link, git run by anyone else in
+that clone can write through it, into any file the worker's account can write:
+another builder's salvage or sync merge, the worker's fetch, or the operator's
+own git. What gets written is git's own reflog text or objects, so a file can be
+damaged, and no way to run code was found. Ergane removes such links only when a
+sandbox starts or ends in one of the clone's worktrees. This has only been shown
+in a throwaway test, with a real sandbox and throwaway repositories, on
+2026-12-12.
+
+**Why**: The two concurrency settings multiply, so one node per clone means
+setting both `max_concurrent_epics` and `max_concurrent_nodes` to 1. Ergane
+declares 2 and 2, so its builders would go from four to one, and plate-solver
+declares more. No code held the interim rule and the declared settings
+contradicted it, so this entry makes the record say what the factory does.
+
+**Number**: D-140 was reserved for this decision during the 2026-12-23 bug bash.

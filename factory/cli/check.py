@@ -41,7 +41,9 @@ def add_check_parser(subparsers: argparse._SubParsersAction) -> argparse.Argumen
         help="measure output size, hygiene, and proof of work",
         description=(
             "Run the same output check as verification. Base ref, write scope, "
-            "and refusal limit are required so no input is inferred differently."
+            "and refusal limit are required so no input is inferred differently. "
+            "One difference: this counts every file whole, also those the landing "
+            "branch lists under `generated_paths`."
         ),
     )
     output.add_argument(

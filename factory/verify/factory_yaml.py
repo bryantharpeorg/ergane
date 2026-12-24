@@ -162,6 +162,7 @@ _V2_TOP_LEVEL_KEYS = _TOP_LEVEL_KEYS + (
     "readiness",
     "supervision",
     "slice_contention",
+    "generated_paths",
 )
 
 _READINESS_KEYS = ("required_tools", "static_cache_ttl_s")
@@ -290,6 +291,7 @@ def parse_factory_config(text: str, *, source: str = MANIFEST_NAME) -> FactoryCo
         readiness=readiness,
         supervision=supervision,
         slice_contention=_read_slice_contention(document, source),
+        generated_paths=_read_generated_paths(document, source),
     )
 
 
@@ -739,6 +741,49 @@ def _read_slice_contention(document: Mapping[Any, Any], source: str) -> str:
             source=source,
         )
     return value
+
+
+def _read_generated_paths(document: Mapping[Any, Any], source: str) -> tuple[str, ...]:
+    """The committed files a tool writes, whose changes the judge is not sent (D-139).
+
+    A pattern that could never match is refused, because it would leave the
+    lockfile it was meant for in the way and say nothing. So is one that names no
+    file at all: it would leave the whole change out, and a repository may not
+    turn the review off.
+    """
+    if "generated_paths" not in document:
+        return ()
+    declared = document["generated_paths"]
+    if not isinstance(declared, list):
+        raise FactoryConfigError(
+            "generated_paths",
+            f"declares `generated_paths: {declared!r}`; it must be a list of path "
+            "patterns, e.g. `generated_paths: [package-lock.json]`",
+            source=source,
+        )
+    for entry in declared:
+        if not isinstance(entry, str) or entry.split() != [entry]:
+            problem = "every entry is a path pattern, with no space in it"
+        elif set(entry.split("/")) & {"", ".", ".."}:
+            problem = (
+                "a pattern is a path from the repository's root, written the way git "
+                "lists it, e.g. `package-lock.json` or `dist/**`"
+            )
+        elif not entry.strip("*?./"):
+            problem = "it names no file, so it would hide the whole change from the judge"
+        elif any("**" in part and part != "**" for part in entry.split("/")):
+            problem = (
+                "`**` crosses directories only where it stands alone between slashes, "
+                "so write `dist/**/*.js` for `dist/**.js`"
+            )
+        else:
+            continue
+        raise FactoryConfigError(
+            "generated_paths",
+            f"lists {entry!r} under `generated_paths`; {problem}",
+            source=source,
+        )
+    return tuple(declared)
 
 
 def _read_landing_branch(document: Mapping[Any, Any], source: str) -> str:

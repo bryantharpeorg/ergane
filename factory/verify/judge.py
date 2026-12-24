@@ -240,7 +240,11 @@ Rules:
   your feedback would let the next attempt finish it; "fail" when the diff is not
   on the way to satisfying the requirement.
 - The diff is sent to you complete and is never abridged, and so is each gate's
-  result. Of a gate's recorded output you are sent only a part: the lines of a
+  result. One exception: a file marked "generated" in the list of changed files
+  comes without its changed lines. This repository's operator chose that for files
+  a tool writes, so the node did not leave them out. Do not guess at those lines:
+  a scenario that only they could show does not pass.
+- Of a gate's recorded output you are sent only a part: the lines of a
   passing gate that report skipped tests, or the last part of a failing gate's
   output. A "[... N earlier characters elided ...]" marker shows where that was
   cut, and it is this factory's cut, not the command's.

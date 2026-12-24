@@ -559,7 +559,9 @@ The pipeline, cheapest signal first:
    pinned base through the canonical scratch-index assembler before any expensive
    gate. It applies proof-of-work, hygiene (paths a node may not change, unresolved
    conflict markers) and the repository's hard size refusal over the same bytes later
-   verification uses. A refusal starts zero gates and zero judge calls. The attempt
+   verification uses. Those bytes leave out the changed lines of the files the landing
+   branch's manifest lists under `generated_paths`, and the attempt's record says how much
+   that was (D-139). A refusal starts zero gates and zero judge calls. The attempt
    prompt states the base, scope and ceiling the factory will measure against, and the
    factory's native check is the only measurement (D-081).
 4. **Deterministic gates and final output** — the declared gate commands run in the node's worktree in
@@ -578,10 +580,11 @@ The pipeline, cheapest signal first:
    measured, not against a patch that cannot contain a test run. The lines of a passing
    gate's output that report skipped tests are carried too, and a scenario that rests only
    on a skipped test does not pass. Bounded: the diff and the gate results are sent
-   complete, or scoring is refused as `INCOMPLETE_REVIEW_INPUT` when together they exceed
-   128 KiB (D-078); the response is capped at 16,000 tokens, sized for a reasoning
-   model; **max 2 judge retries**. On a `retry` verdict the judge's feedback is handed
-   **verbatim** to the retry attempt (Bernstein's highest-value pattern). Skipped
+   complete, apart from generated files (D-139), or scoring is refused as
+   `INCOMPLETE_REVIEW_INPUT` when together they exceed 128 KiB (D-078); the response is
+   capped at 16,000 tokens, sized for a reasoning model; **max 2 judge retries**. On a
+   `retry` verdict the judge's feedback is handed **verbatim** to the retry attempt
+   (Bernstein's highest-value pattern). Skipped
    entirely when a gate already failed — a two-second lint failure costs no completion. A
    loop that excludes `judge` mints no judge key at all (SC-005).
 6. **Composed verdict, recorded first** — any failing gate, a failed output check, or a

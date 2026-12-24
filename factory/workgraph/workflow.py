@@ -1161,6 +1161,14 @@ def _attempt_output_limit(request: EpicInput) -> int:
     return request.diff_refusal_bytes
 
 
+def _generated_paths(request: EpicInput, prepared: PreparedWorktree) -> tuple[str, ...]:
+    """The files whose changes are not counted or shown (D-139).
+
+    A complete-input grant buys a review of the whole change, so there it is none.
+    """
+    return () if request.complete_input is not None else prepared.generated_paths
+
+
 # 082-US1: an epic finishes on the code it started with. PINNED means every
 # workflow task and activity of this run is served by the worker version that
 # started it, however many newer versions become current while it builds — the
@@ -3113,6 +3121,7 @@ class EpicWorkflow:
                     base_ref=prepared.base_ref,
                     write_scope=self._attempt_scope(resolved, routing),
                     limit_bytes=_attempt_output_limit(request),
+                    generated_paths=_generated_paths(request, prepared),
                 )
             elif workflow.patched("attempt-output-preflight-v1"):
                 output_check_command = _output_preflight_command(
@@ -4452,6 +4461,7 @@ class EpicWorkflow:
             expected_artifacts=[],
             # 092 FR-004: the target repo's own ceiling, pinned at dispatch.
             diff_size_limit=request.diff_refusal_bytes,
+            generated_paths=_generated_paths(request, prepared),
             **({'complete_input': request.complete_input, 'review_binding': review_binding,
                 'criteria': criteria} if request.complete_input is not None else {}),
         )
@@ -4566,6 +4576,7 @@ class EpicWorkflow:
                     read_worktree_diff,
                     ReadWorktreeDiffInput(
                         worktree_path=prepared.path, base_ref=prepared.base_ref,
+                        generated_paths=_generated_paths(request, prepared),
                         **({'complete_input': request.complete_input, 'review_binding': review_binding,
                             'complete_evidence': output.complete_input}
                            if request.complete_input is not None else {})
@@ -7413,6 +7424,7 @@ class EpicWorkflow:
                     resolved, self._personas.get(persona)
                 ),
                 limit_bytes=_attempt_output_limit(request),
+                generated_paths=_generated_paths(request, prepared),
             )
         elif workflow.patched("attempt-output-preflight-v1"):
             output_check_command = _output_preflight_command(

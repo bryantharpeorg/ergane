@@ -504,6 +504,12 @@ async def prepare_worktree(request: PrepareWorktreeInput) -> PreparedWorktree:
             request.node_id,
             factory_root=factory_root(),
         )
+        prepared = replace(
+            prepared,
+            generated_paths=await asyncio.to_thread(
+                worktrees.landing_generated_paths, request.target_repo
+            ),
+        )
     except WorktreeOwnershipError as exc:
         # Before the ordinary handler, because it is a `WorktreeError` too: the
         # discrimination is the type, so this clause has to see it first.
@@ -1150,6 +1156,9 @@ class ReadWorktreeDiffInput:
     complete_input: FrozenCompleteInput | None = None
     review_binding: ReviewBinding | None = None
     complete_evidence: CompleteInputEvidence | None = None
+    #: The files whose changes are left out, as `prepare_worktree` read them from
+    #: the landing branch (D-139). A complete-input read is whole and ignores them.
+    generated_paths: tuple[str, ...] = ()
 
 
 @activity.defn
@@ -1193,7 +1202,8 @@ async def read_worktree_diff(request: ReadWorktreeDiffInput) -> str:
             raise ApplicationError(str(exc), type=exc.kind, non_retryable=True) from exc
     try:
         return await asyncio.to_thread(
-            worktrees.diff, request.worktree_path, base_ref=request.base_ref
+            worktrees.diff, request.worktree_path, base_ref=request.base_ref,
+            generated_paths=request.generated_paths,
         )
     except WorktreeError as exc:
         raise ApplicationError(str(exc), type=WORKTREE_FAILED) from exc

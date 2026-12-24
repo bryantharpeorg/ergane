@@ -297,6 +297,11 @@ A later tag carries more. Commits after 0.9.0 already add these:
 - The stack probe watches the worker version that gets new work, so a host with
   only versioned workers reads as healthy when they are. It asks about a Temporal
   unit only where the host has one.
+- A version 2 `ergane.yaml` may list its generated files, such as a lockfile, under
+  `generated_paths`, so that they no longer count against the size limit (D-139).
+  Deploy the worker and let every epic you started before that deploy finish, and
+  only then land the key: those epics keep the older worker, which refuses it and
+  then runs no gate. See [files a tool writes](getting-started.md#files-a-tool-writes).
 - `ergane build start` and `ergane build ship` refuse a graph that holds a story
   already on the landing branch, unless its spec text has changed. They print the
   `--delta` command to use instead, and `--rebuild-landed` starts the graph

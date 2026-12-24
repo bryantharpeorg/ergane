@@ -118,6 +118,7 @@ from factory.notify.service import (
 from factory.notify.messages import (
     EVIDENCE_TAIL_LINES,
     criteria_drift_line,
+    generated_files_line,
     output_check_line,
     paths_marker,
     tail,
@@ -2193,6 +2194,8 @@ def _judge_input_token(output_check: OutputCheck) -> str:
     if record is None:
         return _JUDGE_INPUT_UNRECORDED
     measured = f"{record.total_bytes} bytes against a {record.limit_bytes}-byte limit"
+    if output_check.generated is not None:
+        measured += f", without {generated_files_line(output_check.generated)}"
     if not record.abridged:
         return f"judge input: whole, {measured}"
     return (
@@ -2390,6 +2393,9 @@ def _why_attempt_lines(result: VerificationResult) -> list[str]:
     if not result.output_check.passed:
         # First, so the advice below it is not read as the reason.
         lines.append(f"    {output_check_line(result.output_check)}")
+    elif result.output_check.generated is not None:
+        left_out = generated_files_line(result.output_check.generated)
+        lines.append(f"    not shown to the judge: {left_out}")
     undeclared = result.output_check.undeclared_paths
     if undeclared:
         total = result.output_check.undeclared_total

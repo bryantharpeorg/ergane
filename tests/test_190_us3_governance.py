@@ -63,7 +63,7 @@ def test_d057_appends_after_d056_and_keeps_the_private_cell_closed() -> None:
 
     # D-061 is the explicit bounded successor; D-057's private PaperPelican
     # no-landing controls below remain unchanged.
-    assert "**Version**: 2.23.0 |" in constitution
+    assert "**Version**: 2.24.0 |" in constitution
     assert "### XI. Runner and route are separate; account execution is explicitly scoped" in constitution
     assert "unknown, not zero" in constitution
     assert "independent gateway judge" in constitution
@@ -160,7 +160,7 @@ def test_d078_appends_to_the_assignment_base_and_declares_independent_limits() -
         assert "Landing is not activation" in document
     original_constitution = subprocess.check_output(["git", "show", f"{base}:.specify/memory/constitution.md"], cwd=DECISIONS.parents[1]).decode()
     old = re.search(r"\*\*Version\*\*: (\d+)\.(\d+)\.0", original_constitution)
-    # D-078's bump is now a history note: D-100 (2.23.0) is the current version.
+    # D-078's bump is now a history note: D-139 (2.24.0) is the current version.
     assert f"{old[1]}.{int(old[2]) + 1}.0 — D-078:" in constitution
     # Historical amendment text is retained verbatim after the new version note.
     assert original_constitution.split("(2.17.0 —\n", 1)[1] in CONSTITUTION.read_text()
@@ -185,7 +185,7 @@ def test_d080_extends_the_subscription_route_to_plate_solver_and_nothing_else() 
         assert required in constitution
     # D-077's own text stays as it was: plate-solver is an extension, not a rewrite.
     assert "for the exact organization-owned private `bryantharpeorg/ergane`" in constitution
-    # D-080's bump is now a history note: D-100 (2.23.0) is the current version.
+    # D-080's bump is now a history note: D-139 (2.24.0) is the current version.
     assert "2.19.0 — D-080:" in constitution
 
 
@@ -209,7 +209,7 @@ def test_d081_moves_the_early_measurement_to_the_factory_and_gives_builders_no_c
         assert required in constitution
     # The implementer no longer runs the check itself.
     assert "The implementer runs the factory's exact output-size" not in constitution
-    # D-081's bump is now a history note: D-100 (2.23.0) is the current version.
+    # D-081's bump is now a history note: D-139 (2.24.0) is the current version.
     assert "2.20.0 — D-081:" in constitution
 
 
@@ -230,7 +230,7 @@ def test_d082_admits_internal_repositories_and_widens_nothing_else() -> None:
     # The stale public-only constraint is gone; Principle XI's own text is not touched.
     assert "target repos are public" not in constitution
     assert "`bryantharpeorg/ergane` still requires observed private visibility. No other target, public or private" in constitution
-    # D-082's bump is now a history note: D-100 (2.23.0) is the current version.
+    # D-082's bump is now a history note: D-139 (2.24.0) is the current version.
     assert "2.21.0 — D-082:" in constitution
 
 
@@ -260,7 +260,7 @@ def test_d098_a_test_never_spells_out_a_third_party_tools_message() -> None:
     # D-054's paragraph is not rewritten by the amendment that follows it.
     assert ("A test that cannot pass on a host doing unrelated work is not measuring the code."
             in principle_ii)
-    # D-098's bump is now a history note: D-100 (2.23.0) is the current version.
+    # D-098's bump is now a history note: D-139 (2.24.0) is the current version.
     assert "2.22.0 — D-098:" in constitution
 
 
@@ -301,7 +301,34 @@ def test_d100_lets_a_claude_code_scorer_judge_any_target_and_fall_back_loudly() 
     assert "explicitly select a Codex/subscription **scorer** for an observed private target" in principle_xi
     assert "`bryantharpeorg/ergane` still requires observed private visibility. No other target, public or private" \
         in principle_xi
-    assert "**Version**: 2.23.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-12 (2.23.0 — D-100:" \
+    # D-100's bump is now a history note: D-139 (2.24.0) is the current version.
+    assert "2.23.0 — D-100:" in constitution
+
+
+def test_d139_leaves_generated_files_out_of_the_review_and_nothing_else() -> None:
+    decisions = DECISIONS.read_text(encoding="utf-8")
+    constitution = " ".join(CONSTITUTION.read_text(encoding="utf-8").split())
+    successor = " ".join(decisions.split("## D-139 ·", 1)[1].split("\n## ", 1)[0].split())
+    for required in ("**Source**: Bryan, 2026-12-23", "Principle VIII", "2.24.0", "`generated_paths`",
+                     "read from the landing branch and never from the builder's own copy",
+                     "The list is empty by default", "with its line counts",
+                     "still weigh the same bytes", "which a node can move",
+                     "only when both of its names do", "A complete-input grant (D-066)",
+                     "D-078's rule", "The three limits keep their values",
+                     "names no lockfile or package manager itself",
+                     "The judge cannot see what is inside a listed file"):
+        assert required in successor
+    principle_viii = constitution.split("### VIII. Acceptance Criteria", 1)[1].split("### IX.", 1)[0]
+    for required in ("One exception to sending a change whole (D-139):",
+                     "landing branch lists under `generated_paths`", "neither counted nor sent",
+                     "told of each such file and how much was left out", "names the largest",
+                     "read from the landing branch on the remote, never from the builder's copy"):
+        assert required in principle_viii
+    # The rule it is an exception to, and D-078's limits, stay as they were.
+    for kept in ("Every admitted diff and every formatted gate block must reach the judge whole",
+                 "**65,536 bytes**", "**98,304 bytes**", "**131,072 bytes**"):
+        assert kept in principle_viii
+    assert "**Version**: 2.24.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-24 (2.24.0 — D-139:" \
         in constitution
 
 

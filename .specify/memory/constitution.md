@@ -118,6 +118,11 @@ a separate declared-window fit check; unknown or insufficient windows refuse.
 This supersedes D-060's coupling, while leaving D-062 and the separately admitted
 D-066 grant path and D-066–D-068 unchanged. Landing is not activation: the Operator
 owns the real current-model canary and an empty-floor exact-revision worker refresh.
+One exception to sending a change whole (D-139): the changed lines of a file that the
+repository's landing branch lists under `generated_paths` are neither counted nor sent.
+The judge is told of each such file and how much was left out, and a refusal by
+`diff_refusal_bytes` counts them and names the largest. The list is read from the
+landing branch on the remote, never from the builder's copy.
 
 **The active 96 KiB refusal is an emergency safeguard, not a story budget.** The
 deterministic check refuses an assembled story diff exceeding the repository's
@@ -363,7 +368,10 @@ conflicts with a principle must either conform or carry an explicit, approved
 amendment. Complexity beyond what a principle allows must be justified in writing in
 the relevant spec's Assumptions section.
 
-**Version**: 2.23.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-12 (2.23.0 —
+**Version**: 2.24.0 | **Ratified**: 2026-07-24 | **Last Amended**: 2026-12-24 (2.24.0 —
+D-139: Principle VIII lets a repository's landing branch list its generated files, whose
+changed lines are neither counted nor sent to the judge, and are always accounted for.
+The three limits and every other rule are unchanged. 2.23.0 —
 D-100: Principle XI widens the scoring-only exception to a Claude Code/subscription
 scorer and to any target, lets either scorer be the independent judge, and lets it
 declare a loud gateway fallback for an outage, never for an isolation refusal; builder

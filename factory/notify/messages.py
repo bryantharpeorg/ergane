@@ -56,6 +56,7 @@ from factory.verify.models import (
     EscalationRecord,
     GateResult,
     GateStatus,
+    GeneratedFiles,
     OutputCheck,
     OverallVerdict,
     QuestionRecord,
@@ -812,6 +813,15 @@ def _refused_for(rule: str) -> str:
     return rule if len(rule) <= REFUSAL_RULE_SHOWN else rule[:REFUSAL_RULE_SHOWN] + " …"
 
 
+def generated_files_line(left_out: GeneratedFiles) -> str:
+    """The changes a record's sizes leave out and the judge did not read (D-139)."""
+    names = [each.path for each in left_out.largest_files]
+    return (
+        f"{left_out.files} generated file(s), {left_out.total_bytes} bytes: "
+        f"{paths_marker(names, left_out.files)}"
+    )
+
+
 def output_check_line(check: OutputCheck) -> str:
     """Why the output check refused an attempt, on one line.
 
@@ -854,6 +864,8 @@ def output_check_line(check: OutputCheck) -> str:
         if size.largest_files:
             largest = [f"{each.path} ({each.size_bytes} bytes)" for each in size.largest_files]
             cause += f", largest: {paths_marker(largest, len(largest))}"
+        if check.generated is not None:
+            cause += f", not counting {generated_files_line(check.generated)}"
         causes.append(cause)
     if not causes:
         return "output check: FAILED"

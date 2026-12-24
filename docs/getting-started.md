@@ -416,6 +416,34 @@ Ergane keeps at most 64 KiB of an artifact and records a larger one without its
 bytes, so save a small image. An `opaque` artifact joins an audit packet only
 when you name it: see [gate artifacts](attestation-packets.md#gate-artifacts).
 
+## Files a tool writes
+
+Ergane refuses a story whose diff is over 98,304 bytes, or over your own
+`diff_refusal_bytes`, because the judge has to read all of it. A lockfile can pass
+that on its own when a story adds one dependency. List such files, and their
+changed lines are neither counted nor sent to the judge:
+
+```yaml
+version: 2
+generated_paths:
+  - "**/package-lock.json"
+  - "dist/**"
+```
+
+A pattern is a path from the repository's root. `*` stays inside one directory and
+`**` crosses any number of them, so the first line above matches that file wherever
+it is. `**` has to stand alone between slashes, or the manifest is refused. A file
+whose path has a space in it, or a character git has to escape, is always counted.
+
+- **Ergane reads the list from the landing branch on `origin`**, each time it
+  prepares a story's worktree. A builder's edit to it changes nothing for that
+  builder. A clone with no `origin` counts every file.
+- **The judge is still told that the file changed**, and by how many lines. It
+  cannot see what is in it, and no acceptance criterion can rest on it. List only
+  what a tool writes, and have a gate fail when the tool would write something
+  else, such as an install that refuses to change the lockfile.
+- **`ergane build attempts <epic-id>` says what was left out** of each attempt.
+
 ## Dispatching your first epic
 
 For the first supervised trial, validate and dispatch a prepared spec trio:
