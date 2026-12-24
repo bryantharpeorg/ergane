@@ -67,6 +67,14 @@ has no commit to freeze. Use an operator checkout or the container engine.
 
 Once the version is current, the deploy points `deployments/current` at it, a link the reaper never removes, and the build it names is never reaped, so `deployments/current/tree/.venv/bin/ergane` runs the last build a deploy made current.
 
+**A reaped version's records are kept.** A worker whose environment names no
+store path writes its usage ledger, verdicts and transcripts inside its own
+deployment. Before the reaper removes that checkout, it moves them to
+`reaped-evidence/<build-id>/` beside the deployments and says so in its report.
+It leaves the checkout alone if they will not move, or if a node worktree with
+files in it is still inside. Agent homes are not kept. Nothing reads or prunes
+that directory: it is yours to copy from and to delete.
+
 ### Why the worker version matters
 
 The worker imports factory code **live** from its checkout. A fix that has

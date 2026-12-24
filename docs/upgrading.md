@@ -284,6 +284,9 @@ A later tag carries more. Commits after 0.9.0 already add these:
   reads them. 0.9.0 still opens and writes that store.
 - The stack probe watches the worker version a deploy made current, so a host
   with only versioned workers reads as healthy when they are.
+- A reaped worker version's usage ledger, verdicts and transcripts are moved to
+  `reaped-evidence/` under the supervision home before its checkout is removed.
+  See [`ergane worker`](cli/worker.md).
 
 ## Known gaps
 
