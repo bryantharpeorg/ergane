@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import IO, Callable, Mapping, Protocol, Sequence
 
 from factory.registry import resolve_state_home
+from factory.sandbox_ports import without_temporal
 from factory.sandbox_scratch import ScratchError, ScratchLease, finish_scratch, inspection_source
 
 from factory.verify.evidence_bounds import first_named
@@ -1109,7 +1110,8 @@ class BwrapGateExecutor:
     The mount set is deliberately minimal: a read-only system tree, private disk
     for the gate's scratch state, the node worktree writable, the parent repo's
     git stores writable beneath a temporary git overlay, and read-only toolchain leaves. Network
-    is intentionally not unshared — egress is out of scope — and the gate runs
+    is intentionally not unshared, so a gate can install packages; only Temporal's
+    ports are refused (`factory.sandbox_ports`, D-136). The gate runs
     in its own PID namespace with `--die-with-parent` so the existing group-kill
     path reaches the whole tree.
 
@@ -1162,7 +1164,7 @@ class BwrapGateExecutor:
             argv = self._build_argv(invocation, scratch=lease)
             lease.validate()
             process = subprocess.Popen(
-                argv, cwd=str(invocation.cwd), env=dict(invocation.env),
+                without_temporal(argv), cwd=str(invocation.cwd), env=dict(invocation.env),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT if stderr is None else subprocess.PIPE,
                 start_new_session=True, pass_fds=lease.pass_fds,

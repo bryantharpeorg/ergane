@@ -14,8 +14,10 @@ diff alone satisfies the judge (constitution VIII).
 from __future__ import annotations
 
 import asyncio
+import errno
 import os
 import shutil
+import socket
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,6 +45,7 @@ from tests.stub_agent import (
     write_control,
 )
 from tests.target_repo import git
+from tests.test_sandboxes_cannot_reach_temporal import DIAL, TEMPORAL, _kernel_can_refuse_a_port
 
 EPIC = "011-agent-sandbox"
 NODE = "us3"
@@ -799,3 +802,41 @@ echo forged > "$ATTEMPT_ARCHIVE/stdout.log" || echo evidence-refused
     assert asked == ["Which key?\n"], log
     assert "answered: the wide one" in log, log
     assert "forged" not in log, log
+
+
+@pytest.mark.asyncio
+async def test_neither_the_agent_nor_a_gate_can_connect_to_temporal(
+    tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
+    factory_root: Path,
+    per_node_home: Path,
+) -> None:
+    """The port block (D-136) is applied before bwrap starts, and has to survive it."""
+    if not _bwrap_available():
+        pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
+
+    repo = _build_target_repo(host_visible_tmp)
+    worktree = tmp_path / "worktrees" / EPIC / NODE
+    worktree.mkdir(parents=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "--quiet", "-b", "factory/us3", str(worktree)],
+        check=True,
+    )
+    (worktree / "dial.py").write_text(DIAL, encoding="utf-8")
+
+    with socket.create_server(("127.0.0.2", 0)) as gateway:
+        open_port = gateway.getsockname()[1]
+        command = f"/usr/bin/python3 dial.py {TEMPORAL[0]} {open_port}"
+        write_control(per_node_home, commands=command, exit_code=0)
+        result = await ClaudeCodeAdapter(executable=str(STUB_AGENT_PATH)).run_attempt(
+            _context(str(worktree), str(per_node_home), str(repo)), factory_root=factory_root
+        )
+        gate = BwrapGateExecutor().run(
+            GateInvocation(name="test", command=command, cwd=worktree, timeout_s=30, env={})
+        )
+
+    assert result.termination == "completed"
+    for output in (_stdout_log(factory_root), gate.output):
+        assert f"{open_port} 0\n" in output, output
+        refused = f"{TEMPORAL[0]} {errno.EACCES}\n" in output
+        assert refused is _kernel_can_refuse_a_port(), output

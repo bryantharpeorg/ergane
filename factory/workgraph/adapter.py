@@ -81,6 +81,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Iterable, Iterator, Mapping, Protocol, Sequence
 
+from factory.sandbox_ports import without_temporal
 from factory.sandbox_scratch import (
     ScratchError, ScratchLease, ScratchSlot, blank_file, ensure_blank_file,
     finish_scratch, inspection_source,
@@ -611,7 +612,8 @@ class BwrapBackend(AgentBackendBase):
     The process gets its own PID namespace (`--unshare-pid`) and bwrap dies with
     its parent (`--die-with-parent`) so the existing process-group kill reaches
     the whole namespaced tree (trap 2). Network is intentionally not unshared so
-    the agent can reach the proxy.
+    the agent can reach the proxy; only Temporal's ports are refused
+    (`factory.sandbox_ports`, D-136).
     """
 
     name = "bwrap"
@@ -997,9 +999,9 @@ class BwrapBackend(AgentBackendBase):
         try:
             command, options_fd = _options_off_the_command_line(argv)
             return await asyncio.create_subprocess_exec(
-                *command, stdin=asyncio.subprocess.PIPE, stdout=invocation.log,
-                stderr=stderr, cwd=str(invocation.worktree), start_new_session=True,
-                pass_fds=(*lease.pass_fds, options_fd),
+                *without_temporal(command), stdin=asyncio.subprocess.PIPE,
+                stdout=invocation.log, stderr=stderr, cwd=str(invocation.worktree),
+                start_new_session=True, pass_fds=(*lease.pass_fds, options_fd),
             )
         except OSError as error:
             report = finish_scratch(lease, process_dead=True)

@@ -48,6 +48,9 @@ one to run after changing anything upstream of Ergane.
   `skipped by declaration` and names them. That says nothing about the
   subscriptions' own sign-ins, and starting a build still reads the gateway's
   model and key lists.
+- The `host` check starts a sandbox the way a build does. On a kernel that cannot
+  refuse a port it passes with a notice that sandboxes can reach Temporal:
+  [what that means](../getting-started.md#if-a-sandbox-can-reach-temporal).
 - The `memory` check reads the backend's data API with the key that
   `memory.api_key_env` names. A backend that is up but refuses that key fails.
 - The `escalation` check asks Telegram which bot the token belongs to and

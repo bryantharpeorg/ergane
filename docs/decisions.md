@@ -3673,3 +3673,41 @@ declares more. No code held the interim rule and the declared settings
 contradicted it, so this entry makes the record say what the factory does.
 
 **Number**: D-140 was reserved for this decision during the 2026-12-23 bug bash.
+
+## D-136 · Sandboxes are refused a connection to Temporal's two ports (decided)
+
+**Date**: 2026-12-23
+
+**Source**: The Operator chose this on 2026-12-23, from the options in the decisions
+document prepared for that day's bug bash, answering the finding
+`hardening/sandboxes-share-the-host-network-so-an-agent-can-drive-the-unauthenticated-temporal-frontend`.
+
+**Decision**: The agent's sandbox and the gates' sandbox may not open a TCP
+connection to port 7233, Temporal's API, or port 8233, its web page. This changes
+spec 011's rule that a sandbox's network is out of scope, for those two ports only.
+- A small launcher in this repository asks the kernel for the refusal, through
+  Landlock, and then becomes `bwrap`. Everything the sandbox starts inherits it.
+- All other network access stays as it was: the model gateway, model providers and
+  package indexes.
+- On a kernel without Landlock's port rules, which came with Linux 6.7, sandboxes
+  start anyway. The readiness check reports it as a notice and the worker logs
+  `SANDBOX_PORTS_OPEN` at every launch.
+- No dependency is added. Temporal still asks for no login. That is later work, and
+  this entry does not start it.
+
+**Why**: Temporal asks no caller who it is, and every sandbox shares the host's
+network. A builder, or a test it wrote, could signal, terminate or reset any factory
+workflow with the Temporal client that Ergane's own dependencies install. Giving a
+sandbox a network of its own would cut it off from its model and its packages.
+
+**What it does not stop**: A process that sets out to get round it. This refuses the
+connection that Temporal's own clients make. Only a login on Temporal keeps out code
+that means harm.
+- A Temporal declared on another port is not covered.
+- Neither is an agent on the host runtime, which has no sandbox.
+
+**What it costs**: The refusal is by port number at every address, so a repository's
+gates cannot use a Temporal of their own on 7233 or 8233. Each launch takes about 50
+milliseconds longer.
+
+**Number**: D-136 was reserved for this decision during the 2026-12-23 bug bash.

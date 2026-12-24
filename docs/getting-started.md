@@ -147,6 +147,19 @@ sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
 sudo apparmor_parser -r /etc/apparmor.d/bwrap
 ```
 
+### If a sandbox can reach Temporal
+
+Temporal asks for no login, so Ergane refuses every sandbox a TCP connection to its
+ports, 7233 and 8233. The kernel does the refusing, through Landlock, which has rules
+for ports since Linux 6.7. On an older kernel, or one with Landlock turned off,
+sandboxes still start and can reach Temporal, so a builder or a test it wrote could
+signal or stop any factory workflow. `ergane install --verify` then reports a notice
+without failing, and the worker's log carries `SANDBOX_PORTS_OPEN` at every launch. A
+newer kernel is the remedy.
+
+The refusal is by port number and at every address. A repository whose gates run a
+Temporal of their own, or connect to one elsewhere, needs it on another port.
+
 ## Installing Ergane
 
 There are two install paths and they are not interchangeable. Pick by what you

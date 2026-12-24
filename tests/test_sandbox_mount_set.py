@@ -880,7 +880,7 @@ def test_a_launch_that_cannot_start_leaves_no_copy_of_the_credential_open(
     tmp_path: Path, planted: PlantedHost, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     binary = _plant_bwrap(planted, monkeypatch)
-    binary.write_text("#!/nonexistent/interpreter\n", encoding="utf-8")
+    binary.chmod(0o644)
 
     with pytest.raises(AdapterError):
         _launch_with_key(planted, tmp_path / "agent.log")

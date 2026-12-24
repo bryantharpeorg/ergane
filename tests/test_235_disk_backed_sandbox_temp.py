@@ -295,7 +295,7 @@ def test_exact_profile_detects_independent_scratch_mount_substitution(disk_state
 @pytest.mark.parametrize(('command', 'timeout', 'code', 'timed_out'), [
     ('printf real-data > /tmp/fixture; echo before-exit; exit 0', 2, 0, False),
     ('printf real-data > /tmp/fixture; echo before-exit; exit 7', 2, 7, False),
-    ('printf real-data > /tmp/fixture; echo before-exit; sleep 30', .05, None, True),
+    ('printf real-data > /tmp/fixture; echo before-exit; sleep 30', 2, None, True),
 ])
 def test_gate_terminal_outcome_releases_owned_data_retains_diagnostics(
     disk_state, tmp_path, command, timeout, code, timed_out,

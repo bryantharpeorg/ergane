@@ -1011,6 +1011,14 @@ visible to that attempt from then on. bwrap reads its options from memory, so th
 attempt's key is on no command line. The host runtime has no such boundary: an agent
 there can read anything the worker user can.
 
+Both sandboxes share the host's network, because an agent needs its model and a gate
+its packages. Temporal asks no caller for a login, so its two ports, 7233 and 8233, are
+the exception: `factory/sandbox_ports.py` has the kernel refuse a TCP connection to
+either one, at any address, before it starts bwrap. That stops Temporal's clients and
+not a process that sets out to get round it (D-136). It needs Linux 6.7 or later with
+Landlock. On a kernel without it, sandboxes start with the ports open, and the worker's
+log and `ergane install --verify` say so.
+
 ## 9. Escalation: Telegram notifier
 
 No public webhook — the notifier ships (with component 2) as a **pair**: an activity that

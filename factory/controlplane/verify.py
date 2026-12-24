@@ -56,6 +56,7 @@ from factory.usage.litellm_client import (
     ModelDeployment,
     redact_credential,
 )
+from factory.sandbox_ports import port_block_notice, without_temporal
 from factory.verify.sandbox_remedy import sandbox_remedy
 from factory.verify.toolchain import SystemTreeError, system_tree_argv
 
@@ -380,6 +381,10 @@ def _run_bwrap_probe(argv: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
     This is the injectable execution seam for US1 tests; production callers
     use the default, while tests monkeypatch it to exercise both branches.
     """
+    if not port_block_notice():
+        # As production starts one. Where there is no port block the caller says so
+        # itself, once, and the log has nothing to add.
+        argv = tuple(without_temporal(argv))
     return subprocess.run(
         argv,
         capture_output=True,
@@ -429,6 +434,18 @@ def _inspect_host() -> dict[str, Any]:
         except (subprocess.TimeoutExpired, OSError):
             pass
 
+    # Neither is a prerequisite of its own, so neither changes `usable`. Only a
+    # repository whose gates start a sandbox needs one inside another, and a sandbox
+    # that can reach Temporal still starts (D-136).
+    notices = [
+        bwrap_nested_stderr and (
+            "a sandbox starts here, but not inside another one, so a repository "
+            "whose own gates start one fails them; "
+            + sandbox_remedy(bwrap_nested_stderr)
+        ),
+        bwrap_usable and port_block_notice(),
+    ]
+
     github_cli_authenticated = False
     if github_cli_path:
         try:
@@ -454,13 +471,7 @@ def _inspect_host() -> dict[str, Any]:
             "remedy": "install bubblewrap (bwrap)",
             "unauthenticated_remedy": _build_bwrap_remedy(bwrap_stderr),
             "stderr": bwrap_stderr,
-            # Not a prerequisite of its own, so it never changes `usable`: only
-            # a repository whose gates start a sandbox needs one inside another.
-            "notice": bwrap_nested_stderr and (
-                "a sandbox starts here, but not inside another one, so a repository "
-                "whose own gates start one fails them; "
-                + sandbox_remedy(bwrap_nested_stderr)
-            ),
+            "notice": "; notice: ".join(notice for notice in notices if notice),
         },
         "git": {
             "present": git_path is not None,
