@@ -59,7 +59,7 @@ from factory.mergequeue.reset import (
 )
 from factory.workgraph.worktree import branch_name, ensure, push_branch, WorktreeError
 from tests.fake_forge import FakeForge, RepositoryModel
-from tests.target_repo import git, git_env
+from tests.target_repo import git, git_env, ref_exists
 
 EPIC_ID = "069-reset-clears-the-forge"
 NODE_ID = "us1"
@@ -173,16 +173,6 @@ def _model_with_a_dispatched_node(
     state = model.landings.open(head, model.address)
     model.push_head(head, tip)
     return model, Proposal(state.number, state.url)
-
-
-def _ref_exists(repo: Path, ref: str) -> bool:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
 
 
 # --- T021 / US3-S1: the open pull request is closed, and says why --------------
@@ -323,7 +313,7 @@ async def test_a_rebuilt_node_is_rejected_when_the_head_survives_the_reset(
 
     # The forge half skipped, and the local half declining the removal.
     await build_module._reset_epic(graph, forge=_NoForge())
-    assert _ref_exists(
+    assert ref_exists(
         Path(git(repo, "remote", "get-url", "origin").strip()),
         f"refs/heads/{_node_head()}",
     ), "the head this control needs was removed; there is nothing left to prove"
@@ -376,17 +366,17 @@ async def test_a_rebuilt_node_pushes_after_a_reset(
     origin = Path(git(repo, "remote", "get-url", "origin").strip())
     _push_a_dead_attempt(repo, factory_root)
     head = _node_head()
-    assert _ref_exists(origin, f"refs/heads/{head}")
+    assert ref_exists(origin, f"refs/heads/{head}")
     dead_tip = git(origin, "rev-parse", f"refs/heads/{head}").strip()
 
     await build_module._reset_epic(graph, forge=_OriginForge(origin))
 
-    assert not _ref_exists(origin, f"refs/heads/{head}")
-    assert _ref_exists(origin, f"refs/heads/{archive_prefix(head)}/{dead_tip[:12]}")
+    assert not ref_exists(origin, f"refs/heads/{head}")
+    assert ref_exists(origin, f"refs/heads/{archive_prefix(head)}/{dead_tip[:12]}")
 
     _rebuild_and_push(repo, factory_root)
 
-    assert _ref_exists(origin, f"refs/heads/{head}")
+    assert ref_exists(origin, f"refs/heads/{head}")
     assert git(origin, "rev-parse", f"refs/heads/{head}").strip() != dead_tip
 
 
@@ -468,7 +458,7 @@ async def test_an_unreachable_forge_leaves_the_local_reset_complete(
     # The local half is complete: worktree gone, sidecar gone, branch archived.
     assert not worktree.exists()
     assert not (factory_root / "worktrees" / EPIC_ID / f"{NODE_ID}.json").exists()
-    assert not _ref_exists(repo, f"refs/heads/{_node_head()}")
+    assert not ref_exists(repo, f"refs/heads/{_node_head()}")
     assert git(repo, "for-each-ref", "--format=%(refname:short)",
                f"refs/heads/archive/factory/{EPIC_ID}/").strip()
     # The forge half is reported undone, in terms an operator can act on.

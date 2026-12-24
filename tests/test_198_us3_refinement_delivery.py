@@ -353,7 +353,8 @@ def test_source_wheels_sdist_rebuild_and_installer_preserve_refine_spec(tmp_path
     collision.write_text("operator-owned review procedure\n", encoding="utf-8")
 
     venv = install_root / "venv"
-    subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True, capture_output=True)
+    subprocess.run([UV, "venv", "--python", sys.executable, "--no-python-downloads", str(venv)],
+                   check=True, capture_output=True)
     venv_bin = venv / "bin"
     subprocess.run([UV, "pip", "install", "--python", str(venv / "bin" / "python"), str(wheel)],
                    check=True, capture_output=True, text=True)
