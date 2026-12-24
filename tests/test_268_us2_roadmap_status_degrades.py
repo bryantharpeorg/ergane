@@ -39,7 +39,11 @@ DISPOSITION = (
     "next tick: 2026-08-15T16:00:00+00:00\n"
 )
 # Captured from the unchanged base, including whitespace and field order.
-HEALTHY_HUMAN = DISPOSITION + (
+#: The run answers and is open, so it is what holds this schedule back.
+HEALTHY_HUMAN = DISPOSITION.replace(
+    "(starved: no tick has ever started, 0 ticks skipped)",
+    "(held: by a run working on 011-agent-sandbox; ticks are skipped until it ends)",
+) + (
     "dispatch: running\n"
     "concurrency: 1 epic(s), 1 node(s)\n"
     "running: 011-agent-sandbox\n"
@@ -275,7 +279,8 @@ def test_healthy_output_is_byte_identical(
     """What a healthy run prints has not moved.
 
     The human view describes the run it quotes, once, to learn whether it is
-    still alive; for a healthy one the answer adds nothing to the page.
+    still alive, and each epic that run calls running, to learn whether it moves;
+    for healthy ones the answers add nothing to the page.
     """
     client = scheduled_floor(fake_temporal)
 
@@ -285,7 +290,10 @@ def test_healthy_output_is_byte_identical(
     assert result.stdout == (HEALTHY_JSON if as_json else HEALTHY_HUMAN)
     assert result.stderr == ""
     assert client.queried == [(NEWEST_RUN, "roadmap_status")]
-    assert client.described == ([BARE_ID] if as_json else [BARE_ID, NEWEST_RUN])
+    assert client.described == [
+        BARE_ID,
+        *([] if as_json else [NEWEST_RUN, "epic-011-agent-sandbox"]),
+    ]
 
 
 @pytest.mark.parametrize("as_json", [False, True])

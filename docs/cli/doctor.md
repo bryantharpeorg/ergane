@@ -38,6 +38,12 @@ gives the ledger its resolution.
 the time the package was installed. The directory you run it from does not
 matter.
 
+**The two wedge probes** ask the roadmap and every running epic a question that a
+healthy workflow can always answer. One whose workflow task keeps failing cannot:
+Temporal retries the task without end and goes on listing the workflow as running.
+They file `ops/roadmap-wedged/<run>` and `ops/epic-wedged/<workflow>`, both
+critical. The usual cause is a worker running other code than the workflow needs.
+
 **The store-integrity probe** checks the findings, usage, verification and
 attestation stores. It takes each path from `ERGANE_LEDGER_PATH`,
 `ERGANE_VERIFICATION_DB_PATH` and `ERGANE_ATTESTATION_DB` in your shell, then

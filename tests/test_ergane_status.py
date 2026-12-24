@@ -3,7 +3,7 @@ r"""046 US1: `ergane status` answers the morning question in one screen.
 Five sections, one invocation, nothing written: the roadmap's disposition (US2's
 discovery ladder, reused rather than re-derived), every running epic with its
 per-story table, the ready queue with each blocked spec's blockers, the drafts
-awaiting a flip, and each running epic's measured attempt wall-times.
+awaiting a flip, and each running epic's measured verification times.
 
 Three things this file is deliberately built to catch, because a status command
 is the shape of command a test can accidentally make unable to fail:
@@ -189,7 +189,7 @@ import re
 import sqlite3
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -216,6 +216,7 @@ from factory.env import (
     FACTORY_ROOT_ENV,
     FACTORY_VERIFICATION_DB_PATH_ENV,
 )
+from factory.mergequeue.models import LandingConfig
 from factory.notify.service import TEMPORAL_ADDRESS_ENV
 from factory.verify.models import (
     GateResult,
@@ -224,6 +225,7 @@ from factory.verify.models import (
     OverallVerdict,
     VerificationForm,
     VerificationResult,
+    VerificationConfig,
 )
 from factory.verify.store import connect as verify_connect, upsert_result
 from tests.fake_schedules import SCHEDULE_CREATED_AT, action_results
@@ -662,7 +664,7 @@ def test_the_five_sections_render_in_order(
             us2  attempt 1  FAIL  verified in 45s
             us2  attempt 2  PASS  verified in 2h10m30s
             1 of 3 stories remaining
-          measured wall-times of finished attempts only
+          verification time only (gates and judge); the builder's own run time is not recorded here
     """
     bare_floor(fake_temporal)
 
@@ -733,6 +735,45 @@ def test_the_epic_table_is_the_queried_document(
     assert (f"epic-{RUNNING_SPEC}", "epic_status") in client.queried
 
 
+def test_the_epic_section_prints_the_dials_the_epic_answered_with(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    evidence_store: Path,
+) -> None:
+    """`build status` printed these for the same epic, and this called them unavailable."""
+    repo = _repo_with_corpus(tmp_path, land=True)
+    head = _git(repo, "rev-parse", "HEAD").strip()
+    client = bare_floor(fake_temporal)
+    document = client.workflows[f"epic-{RUNNING_SPEC}"].document
+    document["nodes"]["us3"]["base_ref"] = "a" * 40
+    document |= {
+        "landing_config": asdict(LandingConfig(poll_interval_s=77)),
+        "landing_overrides": ["poll_interval_s"],
+        "ladder_config": asdict(VerificationConfig(max_attempts=6)),
+        "target_repo": str(repo),
+    }
+
+    epics = section(invoke("status", str(repo / "specs")).stdout, "epics")
+
+    assert re.search(r"--landing-poll-interval-s\s+77\s+set", epics)
+    assert re.search(r"max_attempts\s+6$", epics, re.M)
+    assert re.search(rf"us3 .*landing head \S+ {head[:12]}", epics)
+    assert "dials  unavailable" not in epics
+
+
+def test_control_an_older_workers_epic_still_says_what_it_cannot_read(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+) -> None:
+    bare_floor(fake_temporal)
+
+    epics = section(invoke("status", str(specs_root)).stdout, "epics")
+
+    assert "landing dials  unavailable" in epics
+    assert "ladder dials  unavailable" in epics
+
+
 # ============================================================================
 # T010 / US1-S2 — the disposition of a schedule-driven roadmap
 # ============================================================================
@@ -796,8 +837,9 @@ def test_a_schedule_driven_floor_names_the_schedule_its_state_and_its_run(
     [
         ("FAILED", "last run: closed FAILED"),
         ("TERMINATED", "last run: closed TERMINATED"),
+        # Started by hand, so no tick starts another.
+        ("COMPLETED", "last run: closed COMPLETED"),
         ("RUNNING", None),
-        ("COMPLETED", None),
     ],
 )
 def test_the_roadmap_section_says_when_the_run_it_quotes_is_dead(
@@ -837,13 +879,13 @@ def test_the_roadmap_section_says_when_the_run_it_quotes_is_dead(
     ],
     ids=lambda error: type(error).__name__,
 )
-async def test_a_run_whose_description_cannot_be_read_costs_only_its_line(
+async def test_a_run_whose_description_cannot_be_read_costs_only_its_lines(
     unreadable: Exception,
 ) -> None:
     """The last is a run in a state newer than this client has a name for."""
     handle = _HandleWhoseDescribeRaises(unreadable)
 
-    assert await status_module.closed_run_status(handle) is None
+    assert await status_module.run_status_name(handle) is None
 
 
 async def test_a_defect_behind_a_run_description_is_not_read_as_a_live_run() -> None:
@@ -851,7 +893,30 @@ async def test_a_defect_behind_a_run_description_is_not_read_as_a_live_run() -> 
     handle = _HandleWhoseDescribeRaises(TypeError("a real defect"))
 
     with pytest.raises(TypeError, match="a real defect"):
-        await status_module.closed_run_status(handle)
+        await status_module.run_status_name(handle)
+
+
+def test_a_scheduled_run_that_finished_is_not_called_dead(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+) -> None:
+    """Finished is how a scheduled run ends at almost every tick."""
+    fake_temporal(
+        workflows={
+            "roadmap-specs-2026-08-15T15:00:00Z": FakeWorkflow(
+                roadmap_document(), status_name="COMPLETED"
+            )
+        },
+        schedules=[FakeSchedule(id=SCHEDULE_ID, action_workflow_id="roadmap-specs")],
+    )
+
+    result = invoke("status", str(specs_root))
+    document = json.loads(invoke("status", str(specs_root), "--json").stdout)
+
+    assert "dispatch: running" in result.stdout
+    assert "last run" not in result.stdout
+    assert document["roadmap"]["last_run_closed"] is None
 
 
 def test_the_roadmap_section_names_the_epics_holding_every_slot(
@@ -881,6 +946,114 @@ def test_the_roadmap_section_says_nothing_of_slots_when_none_is_wanted(
 
     assert result.code == 0, result.stderr
     assert "no free slot" not in result.stdout
+
+
+def test_the_roadmap_section_says_when_the_run_has_other_dials_than_the_manifest(
+    fake_temporal: Callable[..., FakeTemporalClient], specs_root: Path
+) -> None:
+    """`ergane roadmap status` prints the same sentence; its tests hold the rules."""
+    manifest = specs_root.parent / "ergane.yaml"
+    manifest.write_text(
+        "version: 1\nruntime: bwrap\ngates:\n  test: pytest -q\n"
+        "roadmap:\n  max_concurrent_epics: 2\n"
+    )
+    document = {**roadmap_document(), "specs": [_spec_row(RUNNING_SPEC)]}
+    fake_temporal(
+        workflows={
+            "roadmap-specs-2026-08-15T15:00:00Z": FakeWorkflow(
+                document, start_time=datetime(2026, 8, 15, 15, tzinfo=timezone.utc)
+            )
+        },
+        schedules=[FakeSchedule(id=SCHEDULE_ID, action_workflow_id="roadmap-specs")],
+    )
+
+    roadmap = section(invoke("status", str(specs_root)).stdout, "roadmap")
+
+    assert "ergane.yaml declares 2 epic(s), 1 node(s)" in roadmap
+    assert "this run has 1 epic(s), 1 node(s)" in roadmap
+    assert f"arguments of schedule {SCHEDULE_ID}" in roadmap
+
+
+def _wedged() -> RPCError:
+    return RPCError(
+        "Unable to query workflow due to Workflow Task in failed state.",
+        RPCStatusCode.INVALID_ARGUMENT,
+        b"",
+    )
+
+
+def test_an_epic_whose_workflow_task_keeps_failing_stays_on_the_report(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+) -> None:
+    """The query fails as it would for an epic that has just closed, so it vanished."""
+    bare_floor(fake_temporal).workflows[f"epic-{RUNNING_SPEC}"].document = _wedged()
+
+    result = invoke("status", str(specs_root))
+    epics = section(result.stdout, "epics")
+
+    assert result.code == 0, result.stderr
+    assert re.search(rf"{RUNNING_SPEC}\s+unavailable \(WEDGED: ", epics)
+
+
+def test_a_roadmap_whose_workflow_task_keeps_failing_says_so(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+) -> None:
+    fake_temporal(workflows={"roadmap-specs": FakeWorkflow(_wedged())})
+
+    roadmap = section(invoke("status", str(specs_root)).stdout, "roadmap")
+
+    assert "dispatch: unavailable (WEDGED: " in roadmap
+
+
+def _spec_row(spec_dir: str, **dials: Any) -> dict[str, Any]:
+    """One spec as `roadmap_status` answers it, decoded without a result type."""
+    return {
+        "spec_dir": spec_dir, "state": "ready", "dispatchable": True, "blockers": [],
+        "landed": False, "landed_kind": None, **dials,
+    }
+
+
+@pytest.mark.parametrize(
+    ("status_name", "ended_line"),
+    [
+        ("RUNNING", "epic ended without landing"),
+        # The next run starts without that memory and dispatches the spec again.
+        ("COMPLETED", "dispatchable"),
+    ],
+)
+def test_the_queue_does_not_call_a_spec_dispatchable_that_the_roadmap_passes_over(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    specs_root: Path,
+    evidence_store: Path,
+    status_name: str,
+    ended_line: str,
+) -> None:
+    for spec_dir in ("040-parked", "041-ended", "042-plain"):
+        plant(specs_root, spec_dir, spec_text(spec_dir, state="ready"))
+    document = {
+        **roadmap_document(),
+        "specs": [
+            _spec_row("040-parked"),
+            _spec_row("041-ended", landed_kind="observed"),
+            _spec_row("042-plain"),
+        ],
+        "parked": [{"spec_dir": "040-parked", "check": "derive", "detail": "empty"}],
+    }
+    fake_temporal(
+        workflows={"roadmap-specs": FakeWorkflow(document, status_name=status_name)}
+    )
+
+    result = invoke("status", str(specs_root))
+    queue = section(result.stdout, "queue")
+
+    assert result.code == 0, result.stderr
+    assert re.search(r"040-parked\s+ready\s+parked by the roadmap$", queue, re.M)
+    assert re.search(rf"041-ended\s+ready\s+{ended_line}$", queue, re.M)
+    assert re.search(r"042-plain\s+ready\s+dispatchable$", queue, re.M)
 
 
 def test_an_empty_floor_says_what_it_looked_for(
@@ -940,7 +1113,12 @@ def test_pace_carries_no_projected_completion_time(
 
     for forbidden in (r"\beta\b", r"estimat", r"project", r"forecast", r"\bwill\b"):
         assert not re.search(forbidden, result.stdout, re.IGNORECASE), forbidden
-    assert "measured wall-times of finished attempts only" in section(result.stdout, "pace")
+    # An attempt whose agent ran for minutes reads `verified in 4s`, and the line
+    # under it called that the attempt's wall-time.
+    pace = section(result.stdout, "pace")
+    assert "verification time only (gates and judge)" in pace
+    assert "the builder's own run time is not recorded here" in pace
+    assert "wall-time" not in pace
 
 
 def test_pace_counts_the_stories_that_remain(
@@ -948,7 +1126,7 @@ def test_pace_counts_the_stories_that_remain(
     specs_root: Path,
     evidence_store: Path,
 ) -> None:
-    """US1-S3: the remaining-story count beside the wall-times.
+    """US1-S3: the remaining-story count beside the measured times.
 
     Two of the epic's three nodes are terminal (`MERGED`); the third is
     `RUNNING`. A count that ignored node state would say 3 or 0.
@@ -1129,7 +1307,9 @@ def test_json_and_the_human_view_agree_on_the_numbers(
     assert pace["epic_id"] == RUNNING_SPEC
     assert pace["stories_remaining"] == 1
     assert pace["stories_total"] == 3
-    assert [attempt["seconds"] for attempt in pace["attempts"]] == [750, 45, 7830]
+    # `seconds` is the name existing readers have; the other says what it measures.
+    for name in ("seconds", "verification_seconds"):
+        assert [attempt[name] for attempt in pace["attempts"]] == [750, 45, 7830]
     assert "1 of 3 stories remaining" in section(human.stdout, "pace")
     assert "verified in 12m30s" in section(human.stdout, "pace")
 
@@ -2034,10 +2214,10 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
     "factory/cli/status.py": {
         "collect_floor": {("OperatorError",), ("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
         "_disposition": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
-        # Asked only once the run has answered its query; one line of the report
-        # depends on it, so a description nobody can read costs that line and
-        # nothing else. `ValueError` is a run status this client has no name for.
-        "closed_run_status": {("RPCError", "RuntimeError", "OSError", "ValueError")},
+        # Asked only once the run has answered its query; two lines of the report
+        # depend on it, so a description nobody can read costs those and nothing
+        # else. `ValueError` is a run status this client has no name for.
+        "run_status_name": {("RPCError", "RuntimeError", "OSError", "ValueError")},
         "_running_epics": {("TRANSPORT_FAILED",), ("QUERY_REFUSED",)},
     },
     "factory/cli/nouns/__init__.py": {
@@ -2087,19 +2267,21 @@ EXPECTED_GUARDS: dict[str, dict[str, set[tuple[str, ...]]]] = {
         "_connect": {("RPCError", "RuntimeError", "OSError")},
         "roadmap_start_command": {("WorkflowAlreadyStartedError",)},
         "_locate": {("RPCError",)},
-        "_get_handle": set(),
+        # A signal to a closed run is answered with NOT_FOUND, which on a
+        # scheduled roadmap is the ordinary state between two ticks.
+        "_signal_run": {("RPCError",)},
         "roadmap_pause_command": set(),
         "roadmap_resume_command": set(),
         "roadmap_promote_command": set(),
         "roadmap_unpark_command": set(),
-        # A signal to a closed run is answered with NOT_FOUND, which on a
-        # scheduled roadmap is the ordinary state between two ticks.
-        "roadmap_rescan_command": {("RPCError",)},
+        "roadmap_rescan_command": set(),
         "roadmap_status_command": {
             ("RPCError",),
             ("QUERY_REFUSED",),
             ("RPCError", "RuntimeError", "OSError", "ValueError"),
         },
+        # A describe, which only decorates a name the run already gave.
+        "_wedged_epics": {("RPCError", "RuntimeError", "OSError", "ValueError")},
     },
     # 083-US3: `ergane uninstall` resolves what owns dispatch before it pauses
     # anything, so it reaches Temporal through `factory.roadmap.discovery`. The
@@ -2414,12 +2596,13 @@ def test_no_temporal_call_site_catches_the_transport_failure_alone(
         ("factory/cli/repo.py", "_open_client"),
         ("factory/cli/roadmap.py", "_connect"),
         ("factory/cli/roadmap.py", "_locate"),
-        ("factory/cli/roadmap.py", "roadmap_rescan_command"),
+        ("factory/cli/roadmap.py", "_signal_run"),
+        ("factory/cli/roadmap.py", "_wedged_epics"),
         ("factory/cli/roadmap.py", "roadmap_status_command"),
         ("factory/cli/status.py", "_disposition"),
         ("factory/cli/status.py", "_running_epics"),
-        ("factory/cli/status.py", "closed_run_status"),
         ("factory/cli/status.py", "collect_floor"),
+        ("factory/cli/status.py", "run_status_name"),
         # 083-US3: teardown's dispatch read. Neither is a query — the ladder
         # describes, lists and signals nothing — so neither is required to name
         # QUERY_REFUSED, and `transport_alone` below is unchanged by them.

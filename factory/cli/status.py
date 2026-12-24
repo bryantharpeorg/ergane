@@ -7,7 +7,7 @@ the id of, `spec list` for the corpus, `roadmap status` for the scheduler,
 `verification_results` for the clock — so this is a join, not a mechanism. It
 re-queries nothing in its own way: the disposition is `factory.roadmap.
 discovery`'s ladder, the per-epic table is `build status`'s renderer, readiness
-is `compute_readiness`, and the wall-times are the evidence store's own columns.
+is `compute_readiness`, and the times are the evidence store's own columns.
 
 Three properties are load-bearing:
 
@@ -24,9 +24,9 @@ Three properties are load-bearing:
   — the section says why, exit 0). One name for both is what let a refused
   roadmap query kill the whole command.
 - **Pace is measurement.** `started_at`/`finished_at` bracket one verification,
-  not one story: dispatch-to-verification and merge-queue time are not in the
-  store at all. The output therefore carries attempt wall-times and a remaining
-  count, and no arrival time anywhere (FR-003).
+  not one story: the builder's own run, the wait before it and merge-queue time
+  are not in the store at all. The output therefore carries verification times,
+  labelled as that, and a remaining count, and no arrival time anywhere (FR-003).
 
 ### Which basis "blocked by" is a fact about
 
@@ -83,11 +83,15 @@ from factory.cli.verification_store import (
 from factory.registry import resolve_state_home
 from factory.supervision.engine_identity import cli_version, engine_skew, read_identity
 from factory.roadmap.discovery import (
+    CLOSED_STATUSES,
+    WEDGED,
     RoadmapOwner,
     RoadmapScheduleState,
     render_schedule_line,
     resolve_roadmap,
+    workflow_task_is_failing,
 )
+from factory.roadmap.schedule import dials_note
 from factory.roadmap.workflow import ParkedFinding
 from factory.roadmap.models import (
     SPEC_NAME,
@@ -190,22 +194,30 @@ class RoadmapDisposition:
     #: Each refused spec, in the order the roadmap reported it. The fields are
     #: the roadmap's own; the count is a rendering concern, not the payload.
     parked: list[ParkedFinding] | None = None
+    #: The specs whose epic ended without landing. An open run does not dispatch
+    #: one again; empty when the run has ended, because the next starts without
+    #: that memory.
+    ended_unlanded: list[str] = field(default_factory=list)
     #: Why the bottom half is missing, when the run refused to answer. `None`
     #: whenever it answered *or* whenever there was no run to ask — an absent
     #: reading and a refused one look the same in the fields above, and only one
     #: of them is worth an operator's attention.
     dispatch_unavailable: str | None = None
+    #: That the run's concurrency is not the manifest's, in one sentence; `None`
+    #: when they agree or cannot be compared.
+    dials_note: str | None = None
     #: How the run that answered ended — `FAILED`, `TERMINATED`, `TIMED_OUT` or
-    #: `CANCELED` — or `None` while it is open or simply finished. A closed run
-    #: still answers its query, with the last thing it knew, so without this the
-    #: fields above describe a dead scheduler as a healthy one.
+    #: `CANCELED`, and `COMPLETED` only where no schedule starts another — or
+    #: `None`. A closed run still answers its query, with the last thing it knew,
+    #: so without this the fields above describe a dead scheduler as a healthy one.
     last_run_closed: str | None = None
-    #: What the schedule is actually *doing* — `paused`, `running`, `starved` or
-    #: `unknown` — decided on the location and copied here whole. The renderer
-    #: below is handed a finished verdict rather than the `schedule_paused`
-    #: boolean above and a clock, because a renderer that decides is a renderer
-    #: the other verb can disagree with (FR-009). Carried as its plain word, as
-    #: `owner` is, so `--json` says exactly what the human rendering says.
+    #: What the schedule is actually *doing* — `paused`, `running`, `held`,
+    #: `starved` or `unknown` — decided on the location and copied here whole. The
+    #: renderer below is handed a finished verdict rather than the
+    #: `schedule_paused` boolean above and a clock, because a renderer that
+    #: decides is a renderer the other verb can disagree with (FR-009). Carried as
+    #: its plain word, as `owner` is, so `--json` says exactly what the human
+    #: rendering says.
     schedule_state: str | None = None
     #: The evidence a starved line names, alongside `skipped_overlap_count`:
     #: how long since a tick *actually* started. `None` when none ever did.
@@ -231,16 +243,25 @@ class EpicView:
     #: Its spec has landed and no story in it is still being worked, so what is
     #: left of this epic is the slot it occupies (see `_only_holds_a_slot`).
     only_holds_a_slot: bool = False
+    #: The rest of the answer, as the epic gave it: its dials, its repository,
+    #: its evidence packet. Empty for a worker too old to send any.
+    document: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class AttemptPace:
-    """One verification's measured wall-time. `seconds` is None if unparseable."""
+    """How long one attempt's verification took: its gates and its judge.
+
+    Not how long the attempt took. The builder's run is over before the first of
+    the two stamps, and no store records it. None if a stamp will not parse.
+    """
 
     node_id: str
     attempt: int
     verdict: str
+    #: The same figure under the name `--json` readers already have.
     seconds: int | None
+    verification_seconds: int | None
 
 
 @dataclass(frozen=True)
@@ -708,20 +729,47 @@ def _declared_story_keys(spec_path: Path) -> tuple[str, ...]:
 _ENDED_BADLY = frozenset({"FAILED", "TERMINATED", "TIMED_OUT", "CANCELED"})
 
 
-async def closed_run_status(handle: Any) -> str | None:
-    """How a roadmap run ended, when it ended badly; `None` for any other answer.
+async def run_status_name(handle: Any) -> str | None:
+    """Whether a roadmap run is open, and how it ended if not; `None` if unreadable.
 
     Asked after the run has answered its query, so a description that cannot be
-    read costs this one line and never the reading beside it. That includes a
-    run in a state this client has no name for, which it reports as a
-    `ValueError`. Any other exception is a defect and escapes: the missing line
-    is read as "the run is alive".
+    read costs the two lines that depend on it and never the reading beside them.
+    That includes a run in a state this client has no name for, which it reports
+    as a `ValueError`. Any other exception is a defect and escapes: the missing
+    line is read as "the run is alive".
     """
     try:
-        name = getattr((await handle.describe()).status, "name", None)
+        return getattr((await handle.describe()).status, "name", None)
     except (RPCError, RuntimeError, OSError, ValueError):
         return None
-    return name if name in _ENDED_BADLY else None
+
+
+def ended_badly(run_status: str | None) -> str | None:
+    """How the run ended, when it ended badly; `None` for any other status."""
+    return run_status if run_status in _ENDED_BADLY else None
+
+
+def work_in_hand(run_status: str | None, running: Sequence[str]) -> list[str]:
+    """What an open run is working on; nothing unless the run is known to be open.
+
+    A closed run answers its query too, with whatever it had in flight when it
+    died, and the epics it started go on without it.
+    """
+    return list(running) if run_status == "RUNNING" else []
+
+
+def _ended_unlanded(
+    document: Mapping[str, Any] | None, run_status: str | None
+) -> list[str]:
+    """What the run has given up on: observed, and observed not to have landed."""
+    if document is None or run_status in CLOSED_STATUSES:
+        return []
+    return [
+        str(spec.get("spec_dir", ""))
+        for spec in document.get("specs") or []
+        if spec.get("landed_kind") == LandedKind.OBSERVED.value
+        and not spec.get("landed")
+    ]
 
 
 async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
@@ -734,15 +782,16 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
     location = await resolve_roadmap(client, str(specs_root))
     document: Mapping[str, Any] | None = None
     refusal: str | None = None
-    last_run_closed: str | None = None
+    run_status: str | None = None
     if location.workflow_id is not None:
         handle = client.get_workflow_handle(location.workflow_id)
         try:
             document = await handle.query("roadmap_status")
-        except TRANSPORT_FAILED:
+        except TRANSPORT_FAILED as error:
             # The run exists but will not answer: the disposition is still real,
             # and it is more useful than nothing.
             document = None
+            refusal = WEDGED if workflow_task_is_failing(error) else None
         except QUERY_REFUSED as error:
             # Same outcome for the document, deliberately different for the
             # report. The run reached the server and refused this reading, which
@@ -755,11 +804,12 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
             document = None
             refusal = str(error) or type(error).__name__
         if document is not None:
-            last_run_closed = await closed_run_status(handle)
+            run_status = await run_status_name(handle)
 
     # One clock for the verdict and for the evidence it names, so the two halves
     # of a starved sentence cannot be measured a moment apart.
     now = datetime.now(timezone.utc)
+    running = [] if document is None else list(document.get("running") or [])
     return RoadmapDisposition(
         owner=str(location.owner.value),
         workflow_id=location.workflow_id,
@@ -768,7 +818,7 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
         next_action_at=location.next_action_at,
         looked_for=list(location.looked_for),
         dispatch_paused=None if document is None else bool(document.get("paused")),
-        running=[] if document is None else list(document.get("running") or []),
+        running=running,
         held_by=[] if document is None else list(document.get("held_by") or []),
         parked=None
         if document is None
@@ -780,9 +830,23 @@ async def _disposition(client: Any, specs_root: Path) -> RoadmapDisposition:
             )
             for entry in document.get("parked") or []
         ],
+        ended_unlanded=_ended_unlanded(document, run_status),
+        dials_note=None
+        if document is None
+        else dials_note(
+            specs_root,
+            location,
+            epics=document.get("max_concurrent_epics"),
+            nodes=document.get("max_concurrent_nodes"),
+            read=[str(spec.get("spec_dir", "")) for spec in document.get("specs") or []],
+        ),
         dispatch_unavailable=refusal,
-        last_run_closed=last_run_closed,
-        schedule_state=str(location.schedule_state_at(now)),
+        last_run_closed=ended_badly(run_status) or location.closed_as,
+        schedule_state=str(
+            location.schedule_state_at(
+                now, working_on=work_in_hand(run_status, running)
+            )
+        ),
         seconds_since_last_start=location.seconds_since_last_start(now),
         skipped_overlap_count=location.skipped_overlap_count,
     )
@@ -807,29 +871,23 @@ async def _running_epics(client: Any) -> list[EpicView]:
 
     views: list[EpicView] = []
     for workflow_id, execution_status in sorted(listed):
+        document: Mapping[str, Any] = {}
+        refusal: str | None = None
         try:
             document = await client.get_workflow_handle(workflow_id).query("epic_status")
-        except TRANSPORT_FAILED:
-            # An epic that closed between the listing and the query is not an
-            # error; it is simply no longer part of the answer.
-            continue
+        except TRANSPORT_FAILED as error:
+            if not workflow_task_is_failing(error):
+                # An epic that closed between the listing and the query is not an
+                # error; it is simply no longer part of the answer.
+                continue
+            refusal = WEDGED
         except QUERY_REFUSED as error:
             # Not that event. The server reached this epic and it is still open
             # — it came back from a filter that asks for running executions —
             # so dropping it would under-report the floor by exactly the epic
             # something is wrong with. It is listed without a table instead,
             # carrying the reason it has none.
-            views.append(
-                EpicView(
-                    workflow_id=workflow_id,
-                    epic_id=workflow_id[len(EPIC_ID_PREFIX) :],
-                    epic_state="",
-                    execution_status=execution_status,
-                    nodes={},
-                    refusal=str(error) or type(error).__name__,
-                )
-            )
-            continue
+            refusal = str(error) or type(error).__name__
         views.append(
             EpicView(
                 workflow_id=workflow_id,
@@ -837,6 +895,12 @@ async def _running_epics(client: Any) -> list[EpicView]:
                 epic_state=str(document.get("epic_state", "")),
                 execution_status=execution_status,
                 nodes=dict(document.get("nodes") or {}),
+                refusal=refusal,
+                document={
+                    key: value
+                    for key, value in document.items()
+                    if key not in ("epic_state", "nodes")
+                },
             )
         )
     return views
@@ -853,7 +917,7 @@ def _execution_status(execution: Any) -> str:
 
 
 def _pace(epics: Sequence[EpicView]) -> list[EpicPace]:
-    """Measured attempt wall-times per running epic, plus what is still open.
+    """Measured verification times per running epic, plus what is still open.
 
     An epic that refused its query is skipped rather than counted: its story
     totals would both be zero, and "0 of 0 stories remaining" is a measurement
@@ -872,6 +936,7 @@ def _pace(epics: Sequence[EpicView]) -> list[EpicPace]:
 
 def _epic_pace(conn: sqlite3.Connection | None, epic: EpicView) -> EpicPace:
     timings = [] if conn is None else attempt_timings(conn, epic.epic_id)
+    measured = [_seconds_between(t.started_at, t.finished_at) for t in timings]
     return EpicPace(
         epic_id=epic.epic_id,
         attempts=[
@@ -879,9 +944,10 @@ def _epic_pace(conn: sqlite3.Connection | None, epic: EpicView) -> EpicPace:
                 node_id=timing.node_id,
                 attempt=timing.attempt,
                 verdict=timing.verdict,
-                seconds=_seconds_between(timing.started_at, timing.finished_at),
+                seconds=seconds,
+                verification_seconds=seconds,
             )
-            for timing in timings
+            for timing, seconds in zip(timings, measured)
         ],
         stories_total=len(epic.nodes),
         stories_remaining=sum(
@@ -996,6 +1062,7 @@ def _roadmap_lines(floor: FloorStatus) -> list[str]:
                 disposition.schedule_state or RoadmapScheduleState.UNKNOWN.value,
                 seconds_since_last_start=disposition.seconds_since_last_start,
                 skipped_overlap_count=disposition.skipped_overlap_count,
+                working_on=disposition.running,
             )
         )
     if disposition.owner == RoadmapOwner.RUN.value:
@@ -1008,6 +1075,8 @@ def _roadmap_lines(floor: FloorStatus) -> list[str]:
         if disposition.last_run_closed is not None:
             lines.append(f"last run: closed {disposition.last_run_closed}")
         lines.append(f"dispatch: {'paused' if disposition.dispatch_paused else 'running'}")
+        if disposition.dials_note is not None:
+            lines.append(disposition.dials_note)
         lines.append(f"running: {', '.join(disposition.running) or '-'}")
         lines.extend(held_slots_lines(disposition.held_by))
         lines.append(f"parked: {len(disposition.parked or [])}")
@@ -1029,6 +1098,7 @@ def _epic_lines(floor: FloorStatus) -> list[str]:
 
     # The per-epic table is `build status`'s renderer, reused rather than
     # re-formatted, so the two verbs cannot drift into two shapes.
+    from factory.cli.nouns.build import _landing_head as current_landing_head
     from factory.cli.nouns.build import render_status
 
     lines: list[str] = []
@@ -1036,9 +1106,18 @@ def _epic_lines(floor: FloorStatus) -> list[str]:
         if epic.refusal is not None:
             lines.append(f"{epic.epic_id}  unavailable ({epic.refusal})")
             continue
-        document = {"epic_state": epic.epic_state, "nodes": epic.nodes}
+        document = {
+            **epic.document,
+            "epic_state": epic.epic_state,
+            "nodes": epic.nodes,
+        }
         lines.extend(
-            render_status(epic.epic_id, document, epic.execution_status).splitlines()
+            render_status(
+                epic.epic_id,
+                document,
+                epic.execution_status,
+                landing_head=current_landing_head(document),
+            ).splitlines()
         )
         if epic.only_holds_a_slot:
             lines.append(
@@ -1055,6 +1134,10 @@ def _queue_lines(floor: FloorStatus) -> list[str]:
     width = max(len(entry.spec_dir) for entry in floor.queue)
     state_width = max(len(entry.state) for entry in floor.queue)
     label = "" if floor.readiness_basis.observed else " [attestation only]"
+    # The corpus says what is ready; only the run knows what it has set aside.
+    roadmap = floor.roadmap
+    parked = {finding.spec_dir for finding in (roadmap and roadmap.parked) or []}
+    ended = set(roadmap.ended_unlanded) if roadmap else set()
     lines: list[str] = []
     for entry in floor.queue:
         base = f"{entry.spec_dir.ljust(width)}  {entry.state.ljust(state_width)}"
@@ -1062,6 +1145,10 @@ def _queue_lines(floor: FloorStatus) -> list[str]:
             lines.append(f"{base}  blocked by: {', '.join(entry.blockers)}{label}")
         elif not entry.dispatchable:
             lines.append(f"{base}  awaiting attestation")
+        elif entry.spec_dir in parked:
+            lines.append(f"{base}  parked by the roadmap")
+        elif entry.spec_dir in ended:
+            lines.append(f"{base}  epic ended without landing")
         else:
             lines.append(f"{base}  dispatchable")
     return lines
@@ -1100,7 +1187,10 @@ def _pace_lines(floor: FloorStatus) -> list[str]:
         lines.append(
             f"  {epic.stories_remaining} of {epic.stories_total} stories remaining"
         )
-    lines.append("measured wall-times of finished attempts only")
+    lines.append(
+        "verification time only (gates and judge); the builder's own run time is "
+        "not recorded here"
+    )
     return lines
 
 
@@ -1114,7 +1204,7 @@ def add_status_parser(subparsers: Any) -> None:
         description=(
             "The morning question in one screen: the roadmap's disposition, "
             "every running epic with its stories, the ready queue with its "
-            "blockers, the drafts, and each epic's measured attempt wall-times. "
+            "blockers, the drafts, and each epic's measured verification times. "
             "Reads only; writes, signals and creates nothing."
         ),
     )

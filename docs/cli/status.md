@@ -42,18 +42,22 @@ pace
 **roadmap** — the scheduler's disposition: whether it is running, which run is
 current, when the next tick fires, whether dispatch is paused, and how many
 specs are parked. Two lines appear only when there is something to say:
-`last run: closed FAILED` when the run being quoted is dead, and
-`no free slot: held by …` when a spec was ready to go and open epics had taken
+`last run: closed FAILED` when the run being quoted is dead (`COMPLETED` when it
+was started by hand and ran out of work), and `no free slot: held by …` when a spec was ready to go and open epics had taken
 every slot. The second names epics the roadmap did not start, which `running`
 does not.
 
 **epics** — every running epic with its stories and their states. An epic whose
 spec has landed, and in which no story is still being worked, says so and names
 the command that ends it. Such an epic does nothing but occupy a slot; it is
-usually one that was paused while its last story landed some other way.
+usually one that was paused while its last story landed some other way. An epic
+whose workflow task keeps failing is listed as `WEDGED`, with no table. Each
+epic's block is the one [`ergane build status`](build.md) prints, with its landing
+and ladder dials.
 
 **queue** — the ready specs and, for each, whether it is dispatchable or what
-blocks it. Read the parenthetical: it names the branch and the exact commit
+blocks it. A ready spec the roadmap has set aside says so instead: `parked by the
+roadmap`, or `epic ended without landing`. Read the parenthetical: it names the branch and the exact commit
 readiness was computed against, and it says **read without fetching**. If you
 have not fetched, the queue is answering about the tree you have. When the
 checkout is behind that commit, it adds `this checkout is N commit(s) behind it`:
@@ -61,9 +65,11 @@ the landings are current and the states beside them are not, until you pull.
 
 **drafts** — everything at `draft`, which is the refinement backlog.
 
-**pace** — each epic's measured attempt wall-times. This is the only place the
-factory tells you how long things are actually taking, rather than how long they
-usually take. When the verification store cannot be read, a note names its path
+**pace** — how long each finished attempt took to verify: its gates and its judge.
+It is not how long the attempt took, because the builder's own run is not recorded
+here, so an attempt whose agent ran for minutes can read `verified in 4s`. The
+figure is measured, never an estimate; `--json` gives it as `verification_seconds`,
+and as `seconds`, the older name for the same number. When the verification store cannot be read, a note names its path
 and the section says `attempts not read`; `--json` then carries
 `"attempts_read": false` beside the empty list.
 

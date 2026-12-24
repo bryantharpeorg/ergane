@@ -25,6 +25,7 @@ deployed tree.
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import importlib.util
 import json
@@ -95,6 +96,8 @@ SHA = re.compile(r"[0-9a-f]{40,64}")
 WOULD = {"deadline": "start a deadline turn", "needs_judgment": "start an ordinary turn",
          "milestone": "re-evaluate queued actions"}
 NEAR_EXPIRY_S = 3600
+#: What the server says of an epic whose workflow task keeps failing. It retries the task forever and answers nothing.
+TASK_FAILING = "Workflow Task in failed state"
 EXECUTION_STATUS = "WORKFLOW_EXECUTION_STATUS_"
 
 
@@ -277,6 +280,11 @@ class CliSources:
 def take_snapshot(sources) -> dict:
     """The floor as one mapping. Any failed source raises SourceUnavailable.
 
+    One answer is not a failure: an epic whose workflow task keeps failing cannot
+    answer until somebody acts, so it is recorded as `wedged` with nothing else
+    known, and the rest of the floor is still watched. `keep_last_known` then
+    fills in what an earlier wake knew.
+
     A waiting workflow is joined to its store row by id. A workflow with no
     unresolved row is still recorded, with nothing known but its id. A row with
     no running workflow is not waiting, and is left out.
@@ -286,7 +294,14 @@ def take_snapshot(sources) -> dict:
     for item in running:
         if item["type"] != "EpicWorkflow":
             continue
-        status = sources.epic_status(item["workflow_id"], item["run_id"])
+        try:
+            status = sources.epic_status(item["workflow_id"], item["run_id"])
+        except SourceUnavailable as error:
+            if TASK_FAILING not in error.message:
+                raise
+            snapshot["epics"][item["workflow_id"]] = {
+                "run_id": item["run_id"], **dict.fromkeys(EPIC_KEYS), "nodes": {}, "wedged": True}
+            continue
         nodes = status.get("nodes")
         if not isinstance(nodes, dict) or not isinstance(status.get("epic_state"), str):
             raise SourceUnavailable("epic_status", f"{item['workflow_id']} has no epic_state or nodes")
@@ -309,6 +324,24 @@ def take_snapshot(sources) -> dict:
                 snapshot[table][item["workflow_id"]] = dict(UNJOINED)
     snapshot["landing_tip"] = sources.landing_tip()
     return snapshot
+
+
+def keep_last_known(base, snapshot: dict) -> None:
+    """Give each wedged epic in `snapshot` what `base`, the last `ok` wake's floor, knew of it.
+
+    This floor is the next wake's base. An epic stored without its nodes would
+    have its old changes recorded again once it recovers, and one stored without
+    its repository would end as nobody's. Another run of the same epic has other
+    nodes, and keeps the repository only.
+    """
+    for workflow_id, epic in snapshot["epics"].items():
+        was = (base or {}).get("epics", {}).get(workflow_id)
+        if was is None or not epic.get("wedged"):
+            continue
+        if was["run_id"] == epic["run_id"]:
+            epic.update(was, wedged=True)
+        else:
+            epic["target_repo"] = was["target_repo"]
 
 
 def canonical(snapshot: dict) -> str:
@@ -440,6 +473,13 @@ def classify(base, current, ended, targets, now: datetime) -> Classified:
                                       epic=waiting.get("epic"), node=waiting.get("node"),
                                       expires_at=waiting.get("expires_at")))
             keep(target, found)
+    for workflow_id, epic in current["epics"].items():
+        was = (base or {}).get("epics", {}).get(workflow_id, {})
+        if epic.get("wedged") and not (was.get("wedged") and was["run_id"] == epic["run_id"]):
+            # Keyed by the wake, as a pause is, so a second wedge of the same run is a new event.
+            target = targets.get(workflow_id, "unknown")
+            keep(target, [event("needs_judgment", "epic_wedged", f"{workflow_id}/{epic['run_id']}/{stamp(now)}",
+                                target, epic=workflow_id, run=epic["run_id"])])
     if not base:
         return Classified(events, noise, skipped)  # the first wake: only what waits on the operator
 
@@ -472,6 +512,8 @@ def classify(base, current, ended, targets, now: datetime) -> Classified:
             keep(target, [event("milestone", "epic_started", f"{workflow_id}/{epic['run_id']}", target,
                                 epic=workflow_id, run=epic["run_id"])])
             continue
+        if epic.get("wedged"):
+            continue  # what it holds is the base's own, so there is nothing to compare
         found, loud = _node_events(workflow_id, epic["run_id"], before["nodes"], epic["nodes"], target)
         if epic.get("epic_state") == "PAUSED" and before.get("epic_state") != "PAUSED":
             if workflow_id in questions_pending:
@@ -630,14 +672,17 @@ def wake(sources, db_path, now: datetime) -> int:
             message = error.message.strip().splitlines()[-1:] or [""]
             outcome = f"unavailable: {error.source}: {message[0][:200]}"
         else:
-            outcome, floor = "ok", canonical(snapshot)
-            fingerprint = digest(floor)
+            outcome = "ok"
         while True:
             found, last = Classified([]), last_floor(conn)
             if snapshot is not None:
                 base = json.loads(last[2]) if last else None
-                found = classify(base, snapshot, ended_runs(sources, base, snapshot),
-                                 resolve_targets(sources, base, snapshot, repos=repos), now)
+                seen = copy.deepcopy(snapshot)  # each floor it is compared with fills in its own epics
+                keep_last_known(base, seen)
+                floor = canonical(seen)
+                fingerprint = digest(floor)
+                found = classify(base, seen, ended_runs(sources, base, seen),
+                                 resolve_targets(sources, base, seen, repos=repos), now)
             conn.execute("BEGIN IMMEDIATE")
             if last_floor(conn) == last:
                 break

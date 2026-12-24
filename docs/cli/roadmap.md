@@ -61,11 +61,47 @@ roadmap run for the corpus regardless of whether that run failed, so one failed
 run can break the answer until it ages out of the retention window. When it
 reports something implausible, check Temporal's Web UI before believing it.
 
+**`schedule: … (held: 1h 1m by a run working on 042-…)`** is a healthy busy
+roadmap. A schedule starts nothing while its last run is still working, and an
+epic usually outlasts several ticks. `starved` is the word for the other case: no
+tick has started for more than two intervals, and no open run says it is working.
+A run whose workflow task keeps failing cannot answer, so it reads as `starved`.
+
 **`last run: closed FAILED`** (or `TERMINATED`, `TIMED_OUT`, `CANCELED`) above
 the `dispatch:` line means the run being quoted is dead. A closed run still
 answers, with the last thing it knew, so everything below that line is history.
 A schedule starts a fresh run at its next tick; a roadmap started by hand has to
-be started again.
+be started again. One started by hand that ran out of work reads `closed
+COMPLETED`. A scheduled run that did so gets no line, because that is how it ends
+at almost every tick.
+
+**Each spec's mark** says whether this roadmap would take it. `[*]`: it would, or
+it already has. `[ ]`: it would not, because the spec is a draft, blocked, parked
+or done. `[!]`: its epic ended without landing every story, and a roadmap does not
+dispatch it again until a new run starts. If you do not want to wait for one,
+`ergane spec derive --delta` and [`ergane build start`](build.md) carry on with
+what is left.
+
+**`the file says ready, this run read draft`** means the spec's file under
+`<specs-root>` has changed since this run last read it. A run reads the specs tree
+once a pass, and a pass lasts as long as its epics. The edit is not lost, and the
+line under the board says when the run reads again. A paused run does so only once
+it is resumed or one of its epics ends. A run reads its own checkout, so an edit
+made in another one has to land first. `--json` is the run's own answer and does
+not compare.
+
+**`dials: ergane.yaml declares 2 epic(s) …, but this run has 1 …`** means the
+manifest's `roadmap:` block changed after the schedule was made. A run started by a
+schedule takes its concurrency from the schedule, and only
+[`ergane init`](init.md) copies the block onto it, from the checkout it is run in.
+`ergane init --check` also compares the cadence. A roadmap started by hand has the
+dials you typed, and is not compared.
+
+**`running: 042-… (WEDGED: workflow task retry 11, …)`** is an epic that Temporal
+lists as open and that is doing nothing: the task that drives it fails and is
+retried without end. No agent starts, so the retries cost nothing. The usual cause
+is a worker running other code than this checkout, and the epic goes on by itself
+once the [worker](worker.md) is on the right code.
 
 **`no free slot: held by epic-042-…`** means a spec was ready to dispatch and
 open epics had taken every slot. They may be epics this roadmap did not start,
@@ -96,7 +132,14 @@ decision someone made.
 
 ## `ergane roadmap promote <specs-root> --spec DIR`
 
-Move one spec to the front of what the roadmap will take next.
+Have the open run treat one `draft` as if it said `ready`. It does not change the
+file and does not move the spec up the queue.
+
+The promotion belongs to the run. A roadmap started by hand keeps it until it
+exits. A schedule's runs finish within a tick, so the verb says that the
+promotion ends with this one. Most of the time no run is open at all; the verb
+then exits 1 and names the edit that lasts: set `state: ready` in the spec's
+`spec.md`, in the specs tree the roadmap reads.
 
 ---
 
@@ -108,6 +151,10 @@ A **park** is the roadmap declining to dispatch something it otherwise could,
 and it always has a reason — the commonest is that the spec is not visible in
 the tree the roadmap derives its delta from. `ergane status specs` reports the
 parked count; `roadmap status` names them.
+
+A park ends with the run that made it. Between two ticks of a schedule there is
+nothing to release: the next run checks the spec again by itself, and the verb
+says so and exits 0.
 
 ---
 

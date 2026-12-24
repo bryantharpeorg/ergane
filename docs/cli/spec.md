@@ -97,6 +97,10 @@ to read carefully — it means a layer had no input, not that it passed. A
 document nobody opened has no findings, and treating that as a clean bill of
 health is how a check comes to be trusted for something it never did.
 
+When `--target-repo` is a checkout that lacks commits its landing branch has, a
+note says how many. Anchors were then checked against older code, so pull and run
+it again. It reads the branch as last fetched, and `--json` does not carry it.
+
 A `**Status**:` line in the body that opens with a state word other than the
 frontmatter's `state` is an advisory on the `frontmatter` layer. The roadmap
 reads only the frontmatter, so delete the line or make it agree.

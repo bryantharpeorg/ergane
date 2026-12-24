@@ -36,6 +36,7 @@ from factory.roadmap.models import RoadmapError, SpecState, _split_frontmatter, 
 from factory.spec import SpecReadError
 from factory.spec.composition import SpecValidation, validate_spec
 from factory.spec.layers import _scan_sentinels_in_trio
+from factory.workgraph import worktree
 from factory.workgraph.cli import (
     DEFAULT_SPECS_ROOT,
     SPEC_NAME,
@@ -439,8 +440,37 @@ def _validate_command(args: argparse.Namespace) -> int:
         )
     except SpecReadError as error:
         raise OperatorError(str(error)) from error
-    return _render_validation(
+    code = _render_validation(
         report, spec_dir, as_json=args.as_json, evidence=report.judge_evidence
+    )
+    if not args.as_json and (note := _behind_note(Path(args.target_repo))):
+        print(f"ergane spec validate — noted, not a refusal: {note}", file=sys.stderr)
+    return code
+
+
+def _behind_note(target_repo: Path) -> str | None:
+    """That the files just checked are older than the branch the factory lands on.
+
+    Only a roadmap run moves the target checkout, before it reads the specs or when
+    it dispatches one, so while the roadmap is paused an anchor can pass here
+    against code a landing has already changed.
+    Read without fetching. A folder inside a checkout says nothing: the distance
+    would be the enclosing repository's.
+    """
+    repo = target_repo.resolve()
+    try:
+        top = worktree._git(repo, "rev-parse", "--show-toplevel").strip()
+        if Path(top).resolve() != repo:
+            return None
+        landing = f"origin/{worktree.landing_branch(repo)}"
+        behind = worktree._commits_behind(repo, "HEAD", f"refs/remotes/{landing}")
+    except (worktree.WorktreeError, OSError, subprocess.SubprocessError):
+        return None
+    if not behind:
+        return None
+    return (
+        f"{repo} is {behind} commit(s) behind {landing}, read without fetching, "
+        "so anchors were checked against older code"
     )
 
 

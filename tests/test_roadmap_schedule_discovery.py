@@ -73,11 +73,14 @@ in place:
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
+import os
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, AsyncIterator, Callable, Iterable, NamedTuple
 
@@ -92,7 +95,10 @@ from temporalio.client import (
 from temporalio.service import RPCError, RPCStatusCode
 
 from factory.cli import main as main_module
+from factory.cli.errors import EXIT_TRANSPORT
+from factory.registry import register
 from factory.roadmap import discovery
+from factory.roadmap.schedule import schedule_id_for
 from factory.roadmap.workflow import RoadmapSpecStatus, RoadmapStatus
 from factory.roadmap.models import SpecState
 from tests.fake_schedules import SCHEDULE_CREATED_AT, action_results
@@ -210,6 +216,7 @@ class _FakeWorkflowHandle:
             id=self.id,
             workflow_type="RoadmapWorkflow",
             status=self._client.workflows[self.id].close_status,
+            start_time=self._client.workflows[self.id].start_time,
         )
 
     async def query(self, name: str, *args: Any, **kwargs: Any) -> Any:
@@ -301,7 +308,9 @@ class FakeTemporalClient:
             )
         prefix = _prefix_from(query)
         return _AsyncIter(
-            SimpleNamespace(id=wf_id, start_time=wf.start_time)
+            SimpleNamespace(
+                id=wf_id, start_time=wf.start_time, status=wf.close_status
+            )
             for wf_id, wf in sorted(self.workflows.items())
             if prefix is None or wf_id.startswith(prefix)
         )
@@ -627,6 +636,25 @@ def test_bare_workflow_status_output_is_unchanged(
     assert client.workflow_list_queries == []
 
 
+def test_a_bare_run_in_a_state_this_client_cannot_name_is_still_found(
+    fake_temporal: Callable[..., FakeTemporalClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A newer server can pause a run, and the client then fails to describe it.
+    The run is open all the same, and it answers its query."""
+    client = bare_floor(fake_temporal)
+
+    async def describe(self: _FakeWorkflowHandle) -> Any:
+        raise ValueError("8 is not a valid WorkflowExecutionStatus")
+
+    monkeypatch.setattr(_FakeWorkflowHandle, "describe", describe)
+
+    result = invoke("roadmap", "status", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    assert "running: 011-agent-sandbox" in result.stdout
+    assert client.queried == [(BARE_ID, "roadmap_status")]
+
+
 def test_bare_workflow_status_json_is_the_query_result_verbatim(
     fake_temporal: Callable[..., FakeTemporalClient],
 ) -> None:
@@ -667,6 +695,300 @@ def test_bare_workflow_promote_signals_the_workflow(
 
     assert (result.code, result.stdout, result.stderr) == (0, "", "")
     assert client.signals == [(BARE_ID, "promote_spec")]
+
+
+# ============================================================================
+# The board is what the run read, and the files may have moved since
+# ============================================================================
+
+
+def _corpus(tmp_path: Path, **states: str) -> str:
+    root = tmp_path / "specs"
+    for spec_dir, state in states.items():
+        directory = root / spec_dir
+        directory.mkdir(parents=True)
+        (directory / "spec.md").write_text(f"---\nstate: {state}\n---\n\n# A spec\n")
+    return str(root)
+
+
+def _read_as(spec_dir: str, state: SpecState, **dials: Any) -> RoadmapSpecStatus:
+    return RoadmapSpecStatus(
+        spec_dir=spec_dir,
+        state=state,
+        dispatchable=state is SpecState.READY,
+        blockers=[],
+        landed=False,
+        unlanded=[],
+        **dials,
+    )
+
+
+def _status_after(
+    setup: Callable[..., FakeTemporalClient],
+    specs_root: str,
+    specs: list[RoadmapSpecStatus],
+    *,
+    floor: Callable[..., FakeTemporalClient] = scheduled_floor,
+    run_id: str = NEWEST_RUN,
+    close_status: WorkflowExecutionStatus = WorkflowExecutionStatus.RUNNING,
+) -> list[str]:
+    client = floor(setup)
+    client.workflows[run_id].status = replace(_status_document(), specs=specs)
+    client.workflows[run_id].close_status = close_status
+    result = invoke("roadmap", "status", specs_root)
+    assert result.code == 0, result.stderr
+    lines = result.stdout.splitlines()
+    return lines[lines.index("specs:") + 1 :]
+
+
+def test_status_says_when_the_file_has_changed_since_the_run_read_it(
+    fake_temporal: Callable[..., FakeTemporalClient], tmp_path: Path
+) -> None:
+    """133 was flipped to ready and landed, and the board went on saying draft.
+
+    The operator took the edit for a failed one. The run was right about what it
+    would do and gave the wrong reason.
+    """
+    root = _corpus(tmp_path, **{"132-same": "ready", "133-flipped": "ready"})
+
+    lines = _status_after(
+        fake_temporal,
+        root,
+        [_read_as("132-same", SpecState.READY), _read_as("133-flipped", SpecState.DRAFT)],
+    )
+
+    assert lines[:2] == [
+        "  [*] 132-same: ready (landed=False, promoted=False)",
+        "  [ ] 133-flipped: draft (landed=False, promoted=False)"
+        " — the file says ready, this run read draft",
+    ]
+    assert len(lines) == 3
+    assert "when one of its epics ends" in lines[2]
+    assert "ergane roadmap rescan" in lines[2]
+
+
+@pytest.mark.parametrize(
+    ("floor", "run_id", "named"),
+    [(scheduled_floor, NEWEST_RUN, SCHEDULE_ID), (bare_floor, BARE_ID, "roadmap start")],
+)
+def test_a_run_that_has_ended_is_not_said_to_read_again(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    floor: Callable[..., FakeTemporalClient],
+    run_id: str,
+    named: str,
+) -> None:
+    lines = _status_after(
+        fake_temporal,
+        _corpus(tmp_path, **{"133-flipped": "ready"}),
+        [_read_as("133-flipped", SpecState.DRAFT)],
+        floor=floor,
+        run_id=run_id,
+        close_status=WorkflowExecutionStatus.COMPLETED,
+    )
+
+    assert named in lines[-1]
+    assert "rescan" not in lines[-1]
+
+
+@pytest.mark.parametrize(
+    ("floor", "run_id", "running", "named"),
+    [
+        (bare_floor, BARE_ID, [], "only after `ergane roadmap resume`"),
+        (bare_floor, BARE_ID, ["011-x"], "when one of its epics ends, or after `ergane"),
+        # Under a schedule the verb releases the schedule, and not this run.
+        (scheduled_floor, NEWEST_RUN, [], "only after it is resumed"),
+    ],
+    ids=["idle", "an epic running", "scheduled"],
+)
+def test_a_paused_run_is_not_said_to_read_again_on_a_rescan(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    floor: Callable[..., FakeTemporalClient],
+    run_id: str,
+    running: list[str],
+    named: str,
+) -> None:
+    """A rescan does not wake one, so the operator would see nothing change."""
+    root = _corpus(tmp_path, **{"133-flipped": "ready"})
+    floor(fake_temporal).workflows[run_id].status = replace(
+        _status_document(),
+        specs=[_read_as("133-flipped", SpecState.DRAFT)],
+        running=running,
+        paused=True,
+    )
+
+    last = invoke("roadmap", "status", root).stdout.splitlines()[-1]
+
+    assert named in last
+    assert "rescan" not in last
+
+
+def test_status_names_the_ready_specs_the_run_has_not_read(
+    fake_temporal: Callable[..., FakeTemporalClient], tmp_path: Path
+) -> None:
+    root = _corpus(
+        tmp_path,
+        **{"132-same": "ready", "140-new": "ready", "141-idea": "draft", "142-old": "landed"},
+    )
+
+    lines = _status_after(
+        fake_temporal, root, [_read_as("132-same", SpecState.READY)]
+    )
+
+    assert lines[1] == "not yet read by this run: 140-new, and 2 that are not ready"
+
+
+@pytest.mark.parametrize(
+    ("files", "spec"),
+    [
+        ({"133-x": "ready"}, _read_as("133-x", SpecState.READY)),
+        # A promotion is held by the run, and the file is meant to say draft.
+        ({"133-x": "draft"}, _read_as("133-x", SpecState.READY, promoted=True)),
+        ({}, _read_as("133-x", SpecState.READY)),
+    ],
+    ids=["same", "promoted", "no tree"],
+)
+def test_status_adds_nothing_when_the_tree_has_nothing_to_say(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    files: dict[str, str],
+    spec: RoadmapSpecStatus,
+) -> None:
+    lines = _status_after(fake_temporal, _corpus(tmp_path, **files), [spec])
+
+    assert lines == [f"  [*] 133-x: ready (landed=False, promoted={spec.promoted})"]
+
+
+def test_another_repositorys_corpus_gets_one_line_and_no_comparison(
+    fake_temporal: Callable[..., FakeTemporalClient], tmp_path: Path
+) -> None:
+    """Every `specs/` folder has the same roadmap id, whichever repository it is in."""
+    root = _corpus(tmp_path, **{"001-theirs": "ready", "002-theirs": "draft"})
+
+    lines = _status_after(fake_temporal, root, [_read_as("133-ours", SpecState.READY)])
+
+    assert lines[1:] == [f"this run reads another specs tree than {root}"]
+
+
+def test_a_corpus_that_will_not_parse_costs_the_comparison_only(
+    fake_temporal: Callable[..., FakeTemporalClient], tmp_path: Path
+) -> None:
+    root = _corpus(tmp_path, **{"133-x": "no-such-state"})
+
+    lines = _status_after(fake_temporal, root, [_read_as("133-x", SpecState.READY)])
+
+    assert lines[0] == "  [*] 133-x: ready (landed=False, promoted=False)"
+    assert len(lines) == 2 and root in lines[1]
+
+
+# ============================================================================
+# The dials in the manifest are not the dials a schedule passes to its runs
+# ============================================================================
+
+
+def _repo(tmp_path: Path, manifest_tail: str, *, spec: str = "011-agent-sandbox") -> Path:
+    repo = Path(_corpus(tmp_path, **{spec: "ready"})).parent
+    (repo / "ergane.yaml").write_text(
+        "version: 1\nruntime: bwrap\ngates:\n  test: pytest -q\n" + manifest_tail
+    )
+    return repo
+
+
+def _dial_lines(repo: Path) -> list[str]:
+    result = invoke("roadmap", "status", str(repo / "specs"))
+    assert "dispatch: running" in result.stdout, result.stderr
+    return [line for line in result.stdout.splitlines() if "ergane.yaml" in line]
+
+
+TWO_BY_THREE = "roadmap:\n  max_concurrent_epics: 2\n  max_concurrent_nodes: 3\n"
+ONE_BY_ONE = "roadmap:\n  max_concurrent_epics: 1\n  max_concurrent_nodes: 1\n"
+
+
+def test_status_says_when_the_run_and_the_manifest_hold_different_dials(
+    fake_temporal: Callable[..., FakeTemporalClient], tmp_path: Path
+) -> None:
+    """The edit was made, committed and read back, and the roadmap kept building
+    one epic at a time, because only `ergane init` moves it onto the schedule."""
+    repo = _repo(tmp_path, TWO_BY_THREE)
+    register("ours", repo)
+    client = scheduled_floor(fake_temporal)
+    client.schedules[0].id = schedule_id_for("ours")
+
+    [line] = _dial_lines(repo)
+
+    assert "2 epic(s), 3 node(s)" in line
+    assert "1 epic(s), 1 node(s)" in line
+    # The run that is open keeps its dials after `init` too, so the line stands.
+    assert f"`ergane init` in {repo}, unless that is done already, and the next run" in line
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file permission bits")
+def test_a_specs_folder_nobody_can_read_costs_the_dials_line_only(
+    fake_temporal: Callable[..., FakeTemporalClient], tmp_path: Path
+) -> None:
+    repo = _repo(tmp_path, TWO_BY_THREE)
+    scheduled_floor(fake_temporal)
+    (repo / "specs").chmod(0)
+    try:
+        assert _dial_lines(repo) == []
+    finally:
+        (repo / "specs").chmod(0o755)
+
+
+def test_init_in_another_checkout_is_said_to_need_the_edit_first(
+    fake_temporal: Callable[..., FakeTemporalClient], tmp_path: Path
+) -> None:
+    """`init` there copies that checkout's manifest, which may still say the old dials."""
+    typed = _repo(tmp_path / "typed", TWO_BY_THREE)
+    managed = _repo(tmp_path / "managed", ONE_BY_ONE)
+    register("ours", managed)
+    client = scheduled_floor(fake_temporal)
+    client.schedules[0].id = schedule_id_for("ours")
+
+    [line] = _dial_lines(typed)
+
+    assert f"`ergane init` in {managed} once its ergane.yaml says the same" in line
+
+
+def test_a_schedule_ergane_did_not_make_is_not_sent_to_init(
+    fake_temporal: Callable[..., FakeTemporalClient], tmp_path: Path
+) -> None:
+    """`init` would create a second schedule beside a hand-named one."""
+    repo = _repo(tmp_path, TWO_BY_THREE)
+    register("ours", repo)
+    scheduled_floor(fake_temporal)
+
+    [line] = _dial_lines(repo)
+
+    assert "ergane init" not in line
+    assert f"arguments of schedule {SCHEDULE_ID}" in line
+
+
+@pytest.mark.parametrize(
+    ("floor", "manifest", "spec"),
+    [
+        # `roadmap start --max-concurrent-epics` differs on purpose.
+        (bare_floor, TWO_BY_THREE, "011-agent-sandbox"),
+        (scheduled_floor, ONE_BY_ONE, "011-agent-sandbox"),
+        (scheduled_floor, "", "011-agent-sandbox"),
+        (scheduled_floor, "roadmap: 7\n", "011-agent-sandbox"),
+        # The run reads another repository's specs, so these are not its dials.
+        (scheduled_floor, TWO_BY_THREE, "001-another-repository"),
+    ],
+    ids=["started by hand", "same", "undeclared", "unreadable", "another tree"],
+)
+def test_nothing_is_said_of_dials_that_have_not_drifted(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    tmp_path: Path,
+    floor: Callable[..., FakeTemporalClient],
+    manifest: str,
+    spec: str,
+) -> None:
+    repo = _repo(tmp_path, manifest, spec=spec)
+    floor(fake_temporal)
+
+    assert _dial_lines(repo) == []
 
 
 # ============================================================================
@@ -736,6 +1058,152 @@ def test_rescan_of_a_finished_bare_roadmap_names_the_verb_that_starts_one(
     assert "unexpected error" not in result.stderr
 
 
+NEXT_TICK = "2026-08-15T16:00:00+00:00"
+
+
+def between_ticks(setup: Callable[..., FakeTemporalClient]) -> FakeTemporalClient:
+    """A scheduled roadmap as it is most of the time: its last run has finished."""
+    client = scheduled_floor(setup)
+    client.workflows[NEWEST_RUN].close_status = WorkflowExecutionStatus.COMPLETED
+    return client
+
+
+def test_promote_between_two_ticks_names_the_edit_that_does_the_same_thing(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    """A run holds a promotion, and between ticks there is none to hold it."""
+    client = between_ticks(fake_temporal)
+
+    result = invoke("roadmap", "promote", SPECS_ROOT, "--spec", "011-agent-sandbox")
+
+    assert result.code == 1
+    assert "unexpected error" not in result.stderr
+    assert NEWEST_RUN in result.stderr
+    assert "`state: ready` in 011-agent-sandbox/spec.md" in result.stderr
+    assert SCHEDULE_ID in result.stderr and NEXT_TICK in result.stderr
+    assert (result.stdout, client.signals) == ("", [])
+
+
+def test_promote_before_the_first_tick_names_the_same_edit(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    fake_temporal(
+        schedules=[FakeSchedule(id=SCHEDULE_ID, action_workflow_id=BARE_ID)]
+    )
+
+    result = invoke("roadmap", "promote", SPECS_ROOT, "--spec", "011-agent-sandbox")
+
+    assert result.code == 1
+    assert "`state: ready` in 011-agent-sandbox/spec.md" in result.stderr
+
+
+def test_promote_on_a_scheduled_run_says_how_long_it_lasts(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    """The next run starts with no promotions, so a spec still blocked loses it."""
+    client = scheduled_floor(fake_temporal)
+
+    result = invoke("roadmap", "promote", SPECS_ROOT, "--spec", "011-agent-sandbox")
+
+    assert result.code == 0, result.stderr
+    assert client.signals == [(NEWEST_RUN, "promote_spec")]
+    assert NEWEST_RUN in result.stdout
+    assert "`state: ready` in 011-agent-sandbox/spec.md" in result.stdout
+
+
+def test_unpark_between_two_ticks_says_the_park_is_already_gone(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    """Every scheduled run starts with no parks, so there is nothing to clear."""
+    client = between_ticks(fake_temporal)
+
+    result = invoke("roadmap", "unpark", SPECS_ROOT, "--spec", "011-agent-sandbox")
+
+    assert result.code == 0, result.stderr
+    assert result.stderr == ""
+    for named in (NEWEST_RUN, SCHEDULE_ID, NEXT_TICK, "011-agent-sandbox"):
+        assert named in result.stdout
+    assert client.signals == []
+
+
+def test_unpark_after_a_hand_started_run_ended_promises_no_tick(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    client = bare_floor(fake_temporal)
+    client.workflows[BARE_ID].close_status = WorkflowExecutionStatus.FAILED
+
+    result = invoke("roadmap", "unpark", SPECS_ROOT, "--spec", "011-agent-sandbox")
+
+    assert result.code == 0, result.stderr
+    assert BARE_ID in result.stdout
+    assert "ergane roadmap start" in result.stdout
+    assert "tick" not in result.stdout
+
+
+def test_unpark_before_the_first_tick_is_still_refused(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    """Nothing has run, so nothing can have been parked."""
+    fake_temporal(
+        schedules=[FakeSchedule(id=SCHEDULE_ID, action_workflow_id=BARE_ID)]
+    )
+
+    result = invoke("roadmap", "unpark", SPECS_ROOT, "--spec", "011-agent-sandbox")
+
+    assert result.code == 1
+    assert "has started no run yet" in result.stderr
+
+
+@pytest.mark.parametrize("verb", ["promote", "unpark"])
+def test_a_paused_schedule_is_named_as_the_thing_to_release_first(
+    fake_temporal: Callable[..., FakeTemporalClient], verb: str
+) -> None:
+    """A paused schedule has a next tick time and will not keep it."""
+    client = between_ticks(fake_temporal)
+    client.schedules[0].paused = True
+
+    result = invoke("roadmap", verb, SPECS_ROOT, "--spec", "011-agent-sandbox")
+
+    said = result.stdout + result.stderr
+    assert "ergane roadmap resume" in said
+    assert NEXT_TICK not in said
+
+
+@pytest.mark.parametrize("verb", ["pause", "resume"])
+def test_pausing_a_roadmap_that_has_ended_says_so(
+    fake_temporal: Callable[..., FakeTemporalClient], verb: str
+) -> None:
+    client = bare_floor(fake_temporal)
+    client.workflows[BARE_ID].close_status = WorkflowExecutionStatus.COMPLETED
+
+    result = invoke("roadmap", verb, SPECS_ROOT)
+
+    assert result.code == 1
+    assert "unexpected error" not in result.stderr
+    assert f"run {BARE_ID} has ended" in result.stderr
+
+
+@pytest.mark.parametrize("verb", ["promote", "unpark"])
+def test_a_signal_the_server_refuses_for_another_reason_is_a_transport_failure(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    monkeypatch: pytest.MonkeyPatch,
+    verb: str,
+) -> None:
+    scheduled_floor(fake_temporal)
+
+    async def _down(_handle: Any, _name: str, *_args: Any) -> None:
+        raise RPCError("connection lost", RPCStatusCode.UNAVAILABLE, b"")
+
+    monkeypatch.setattr(_FakeWorkflowHandle, "signal", _down)
+
+    result = invoke("roadmap", verb, SPECS_ROOT, "--spec", "011-agent-sandbox")
+
+    assert result.code == EXIT_TRANSPORT
+    assert "connection lost" in result.stderr
+    assert "state: ready" not in result.stderr
+    assert "unexpected error" not in result.stderr
+
+
 def test_nothing_found_names_the_bare_id_the_schedule_and_the_run_prefix(
     fake_temporal: Callable[..., FakeTemporalClient],
 ) -> None:
@@ -779,6 +1247,163 @@ def test_a_schedule_that_starts_another_roadmap_is_not_this_roadmap(
 
     assert result.code == 1
     assert "no roadmap 'specs' is running here" in result.stderr
+
+
+# ============================================================================
+# A bare run that has closed owns nothing
+# ============================================================================
+
+
+CLOSED = (
+    WorkflowExecutionStatus.COMPLETED,
+    WorkflowExecutionStatus.FAILED,
+    WorkflowExecutionStatus.CANCELED,
+    WorkflowExecutionStatus.TERMINATED,
+    WorkflowExecutionStatus.TIMED_OUT,
+)
+
+
+def shadowed_floor(
+    setup: Callable[..., FakeTemporalClient], close_status: Any
+) -> FakeTemporalClient:
+    """The 2026-08-21 floor: a hand-started run, and the schedule that dispatches."""
+    client = scheduled_floor(setup)
+    client.workflows[BARE_ID] = FakeWorkflow(
+        _status_document(), _at(9), close_status=close_status
+    )
+    return client
+
+
+@pytest.mark.parametrize("close_status", CLOSED)
+def test_a_closed_bare_run_does_not_shadow_the_owning_schedule(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    close_status: WorkflowExecutionStatus,
+) -> None:
+    """`resume` signalled a run that had failed the day before, and the schedule
+    stayed paused."""
+    client = shadowed_floor(fake_temporal, close_status)
+    client.schedules[0].paused = True
+
+    result = invoke("roadmap", "resume", SPECS_ROOT)
+
+    assert result.code == 0, result.stderr
+    assert client.schedules[0].paused is False
+    assert client.schedule_calls == [("unpause", SCHEDULE_ID)]
+    assert client.signals == []
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        WorkflowExecutionStatus.RUNNING,
+        None,
+        SimpleNamespace(name="A_STATUS_FROM_A_LATER_SERVER"),
+    ],
+    ids=["running", "no status", "unknown status"],
+)
+def test_only_a_run_known_to_be_closed_is_climbed_past(
+    fake_temporal: Callable[..., FakeTemporalClient], status: Any
+) -> None:
+    client = shadowed_floor(fake_temporal, status)
+
+    location = asyncio.run(discovery.resolve_roadmap(client, SPECS_ROOT))
+
+    assert location.owner is discovery.RoadmapOwner.WORKFLOW
+    assert location.workflow_id == BARE_ID
+    assert location.closed_as is None
+    assert client.schedule_lists == 0
+
+
+def test_a_describe_that_fails_for_another_reason_is_not_a_closed_run(
+    fake_temporal: Callable[..., FakeTemporalClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = shadowed_floor(fake_temporal, WorkflowExecutionStatus.FAILED)
+
+    async def _denied(_handle: Any) -> Any:
+        raise RPCError("denied", RPCStatusCode.PERMISSION_DENIED, b"")
+
+    monkeypatch.setattr(_FakeWorkflowHandle, "describe", _denied)
+
+    with pytest.raises(RPCError):
+        asyncio.run(discovery.resolve_roadmap(client, SPECS_ROOT))
+
+
+def test_a_closed_bare_run_is_still_readable_when_nothing_else_is_there(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    """A roadmap started by hand drains and exits; its last state is its report."""
+    client = bare_floor(fake_temporal)
+    client.workflows[BARE_ID].close_status = WorkflowExecutionStatus.FAILED
+
+    location = asyncio.run(discovery.resolve_roadmap(client, SPECS_ROOT))
+    result = invoke("roadmap", "status", SPECS_ROOT)
+
+    assert location.workflow_id == BARE_ID
+    assert location.closed_as == "FAILED"
+    assert location.looked_for[0] == f"workflow id {BARE_ID} (closed: FAILED)"
+    assert result.code == 0, result.stderr
+    assert result.stdout.startswith("last run: closed FAILED\n")
+
+
+@pytest.mark.parametrize(
+    ("bare_started", "expected"), [(9, NEWEST_RUN), (17, BARE_ID)]
+)
+def test_with_no_schedule_the_later_of_two_finished_runs_is_the_one_read(
+    fake_temporal: Callable[..., FakeTemporalClient], bare_started: int, expected: str
+) -> None:
+    """Runs of a schedule that is gone stay listed until the server forgets them."""
+    client = shadowed_floor(fake_temporal, WorkflowExecutionStatus.COMPLETED)
+    client.workflows[BARE_ID].start_time = _at(bare_started)
+    client.workflows[NEWEST_RUN].close_status = WorkflowExecutionStatus.COMPLETED
+    client.schedules.clear()
+
+    location = asyncio.run(discovery.resolve_roadmap(client, SPECS_ROOT))
+
+    assert location.workflow_id == expected
+    # Either way a tick started that run, and what ticks was not found.
+    assert location.unowned_run == NEWEST_RUN
+
+
+@pytest.mark.parametrize("listed", [WorkflowExecutionStatus.RUNNING, None])
+def test_a_finished_hand_started_run_does_not_hide_an_older_run_that_is_still_open(
+    fake_temporal: Callable[..., FakeTemporalClient], listed: Any
+) -> None:
+    """The schedule went while its last run was building, or could not be listed. A
+    hand start then ended at once, with every slot taken, and `pause` said there was
+    nothing to pause."""
+    client = shadowed_floor(fake_temporal, WorkflowExecutionStatus.COMPLETED)
+    client.workflows[BARE_ID].start_time = _at(17)
+    client.schedules.clear()
+    client.workflows[NEWEST_RUN].close_status = listed
+
+    location = asyncio.run(discovery.resolve_roadmap(client, SPECS_ROOT))
+
+    assert location.owner is discovery.RoadmapOwner.RUN
+    assert (location.workflow_id, location.closed_as) == (NEWEST_RUN, None)
+
+    client.workflows[NEWEST_RUN].close_status = WorkflowExecutionStatus.RUNNING
+    paused = invoke("roadmap", "pause", SPECS_ROOT)
+    unparked = invoke("roadmap", "unpark", SPECS_ROOT, "--spec", "011-agent-sandbox")
+
+    assert (paused.code, unparked.code, unparked.stdout) == (0, 0, "")
+    assert client.signals == [
+        (NEWEST_RUN, "pause_roadmap"),
+        (NEWEST_RUN, "unpark_spec"),
+    ]
+
+
+def test_a_hand_started_roadmap_that_finished_is_said_to_have_ended(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    """It went on reading `dispatch: running` with an epic under it."""
+    bare_floor(fake_temporal).workflows[
+        BARE_ID
+    ].close_status = WorkflowExecutionStatus.COMPLETED
+
+    result = invoke("roadmap", "status", SPECS_ROOT)
+
+    assert result.stdout.startswith("last run: closed COMPLETED\ndispatch: running\n")
 
 
 # ============================================================================

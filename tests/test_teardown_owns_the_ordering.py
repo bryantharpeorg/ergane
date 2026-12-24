@@ -49,6 +49,7 @@ from typing import Any, Callable, NamedTuple, Sequence
 
 import pytest
 import temporalio.client
+from temporalio.client import WorkflowExecutionStatus
 
 import factory.cli.repo as repo_module
 import factory.cli.uninstall as teardown
@@ -505,6 +506,68 @@ def test_dispatch_with_no_owner_is_a_refusal_not_a_skipped_step(
 
     # Not a skipped step: nothing was signalled, and the next step never acted.
     assert host.client.signals == []
+    assert registry.load_registry().get(SLUG) is not None
+    assert host.unit_files != []
+
+
+def test_a_hand_started_roadmap_that_has_finished_leaves_nothing_to_pause(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A closed run takes no signal, so pausing it would end the teardown here."""
+    host = _host(
+        tmp_path,
+        monkeypatch,
+        schedules=[],
+        workflows={
+            BARE_ID: FakeWorkflow(
+                None,
+                datetime(2026, 8, 15, 9, tzinfo=timezone.utc),
+                close_status=WorkflowExecutionStatus.COMPLETED,
+            )
+        },
+    )
+
+    result = drive(host.request())
+
+    assert result.code == EXIT_OK, result.stderr
+    assert "nothing to do: no roadmap is running" in result.stdout
+    assert host.unit_files == []
+
+
+@pytest.mark.parametrize(
+    "ticked", [WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.COMPLETED]
+)
+def test_a_finished_hand_started_roadmap_does_not_hide_a_run_that_nothing_owns(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    ticked: WorkflowExecutionStatus,
+) -> None:
+    """The refusal two tests up, with a later hand-started run beside the unowned one.
+
+    A schedule's runs have usually ended between two ticks, so a finished one is no
+    sign that nothing ticks: it is what a schedule that could not be listed leaves.
+    """
+    host = _host(
+        tmp_path,
+        monkeypatch,
+        schedules=[],
+        workflows={
+            UNOWNED_RUN: FakeWorkflow(
+                None, datetime(2026, 8, 15, 15, tzinfo=timezone.utc), close_status=ticked
+            ),
+            BARE_ID: FakeWorkflow(
+                None,
+                datetime(2026, 8, 15, 17, tzinfo=timezone.utc),
+                close_status=WorkflowExecutionStatus.COMPLETED,
+            ),
+        },
+    )
+
+    result = drive(host.request())
+
+    assert result.code == EXIT_USER
+    assert f"teardown stopped at step 1 of 8, {PAUSE_DISPATCH}" in result.stderr
+    assert f"is run {UNOWNED_RUN}, and no schedule" in result.stderr
     assert registry.load_registry().get(SLUG) is not None
     assert host.unit_files != []
 

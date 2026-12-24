@@ -31,7 +31,10 @@ from temporalio.client import (
     ScheduleIntervalSpec,
     ScheduleSpec,
     WorkflowExecutionStatus,
+    WorkflowQueryFailedError,
 )
+from temporalio.api.workflow.v1 import PendingWorkflowTaskInfo
+from temporalio.api.workflowservice.v1 import DescribeWorkflowExecutionResponse
 from temporalio.service import RPCError, RPCStatusCode
 
 import factory.doctor.probes as probes
@@ -136,6 +139,11 @@ class _FakeWorkflowHandle:
             id=self.id,
             workflow_type="RoadmapWorkflow",
             status=WorkflowExecutionStatus.RUNNING,
+            raw_description=DescribeWorkflowExecutionResponse(
+                pending_workflow_task=PendingWorkflowTaskInfo(
+                    attempt=self._client.workflows[self.id].task_attempt
+                )
+            ),
         )
 
     async def query(self, name: str, *args: Any, **kwargs: Any) -> Any:
@@ -150,7 +158,8 @@ class _FakeWorkflowHandle:
 class FakeWorkflow:
     status: RoadmapStatus
     start_time: datetime
-    query_error: RPCError | None = None
+    query_error: Exception | None = None
+    task_attempt: int = 0
 
 
 class _AsyncIter:
@@ -196,7 +205,7 @@ class FakeTemporalClient:
 
     def list_workflows(self, query: str | None = None, **kwargs: Any) -> _AsyncIter:
         self.workflow_list_queries.append(query)
-        prefix = _prefix_from(query)
+        prefix = None if query == 'ExecutionStatus = "Running"' else _prefix_from(query)
         return _AsyncIter(
             SimpleNamespace(id=wf_id, start_time=wf.start_time)
             for wf_id, wf in sorted(self.workflows.items())
@@ -307,6 +316,126 @@ def test_status_reports_wedged_roadmap_and_names_run_and_remedy(
     assert "wedged" in result.stderr.lower(), result.stderr
     assert NEWEST_RUN in result.stderr, result.stderr
     assert "terminate" in result.stderr.lower(), result.stderr
+
+
+# ============================================================================
+# The same failure in an epic, which `roadmap status` called running
+# ============================================================================
+
+EPIC = "epic-011-agent-sandbox"
+
+
+def _epic(**dials: Any) -> FakeWorkflow:
+    return FakeWorkflow(_status_document(), _at(15), **dials)
+
+
+def _wedged() -> RPCError:
+    return RPCError(WEDGED_ERROR, RPCStatusCode.INVALID_ARGUMENT, b"")
+
+
+def _running_line(client: FakeTemporalClient, **epics: FakeWorkflow) -> str:
+    client.workflows.update(epics)
+    result = invoke("roadmap", "status", SPECS_ROOT)
+    assert result.code == 0, result.stderr
+    [line] = [x for x in result.stdout.splitlines() if x.startswith("running: ")]
+    return line
+
+
+def test_status_says_which_running_epic_is_wedged(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    """101 was `running` for fifteen minutes and had never scheduled an activity.
+
+    The number beside it is Temporal's own retry of one workflow task. Eleven of
+    those cost nothing, and "attempt 11" reads as eleven paid agent runs.
+    """
+    client = scheduled_floor(fake_temporal)
+
+    line = _running_line(client, **{EPIC: _epic(task_attempt=11)})
+
+    assert line.startswith("running: 011-agent-sandbox (WEDGED: ")
+    assert "workflow task retry 11, not an agent attempt" in line
+
+
+@pytest.mark.parametrize("task_attempt", [0, 1, 2])
+def test_a_workflow_task_that_is_only_slow_is_not_wedged(
+    fake_temporal: Callable[..., FakeTemporalClient], task_attempt: int
+) -> None:
+    client = scheduled_floor(fake_temporal)
+
+    line = _running_line(client, **{EPIC: _epic(task_attempt=task_attempt)})
+
+    assert line == "running: 011-agent-sandbox"
+
+
+def test_an_epic_that_cannot_be_described_keeps_its_plain_name(
+    fake_temporal: Callable[..., FakeTemporalClient],
+) -> None:
+    assert _running_line(scheduled_floor(fake_temporal)) == "running: 011-agent-sandbox"
+
+
+class TestEpicWedgeProbe:
+    def test_a_wedged_epic_is_a_critical_finding_and_a_healthy_one_is_not(
+        self, fake_temporal: Callable[..., FakeTemporalClient]
+    ) -> None:
+        fake_temporal(
+            workflows={
+                EPIC: _epic(query_error=_wedged()),
+                "epic-012-healthy": _epic(),
+                NEWEST_RUN: _epic(query_error=_wedged()),
+            }
+        )
+
+        probe = probes.EpicWedgeProbe()
+        [finding] = probe.evaluate(probe.gather())
+
+        assert finding.key == f"ops/epic-wedged/{EPIC}"
+        assert finding.severity == Severity.CRITICAL
+        assert EPIC in finding.summary
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            RPCError("workflow completed", RPCStatusCode.NOT_FOUND, b""),
+            # The workflow itself answered, which a wedged one cannot do.
+            WorkflowQueryFailedError("no such query"),
+        ],
+        ids=["closed since it was listed", "refused"],
+    )
+    def test_an_epic_that_does_not_answer_for_another_reason_is_silent(
+        self, fake_temporal: Callable[..., FakeTemporalClient], error: Exception
+    ) -> None:
+        fake_temporal(workflows={EPIC: _epic(query_error=error)})
+
+        probe = probes.EpicWedgeProbe()
+
+        assert probe.evaluate(probe.gather()) == []
+
+    def test_an_unread_epic_is_a_skip_unless_another_is_known_to_be_wedged(
+        self, fake_temporal: Callable[..., FakeTemporalClient]
+    ) -> None:
+        unread = RPCError("deadline exceeded", RPCStatusCode.DEADLINE_EXCEEDED, b"")
+        client = fake_temporal(workflows={"epic-001-unread": _epic(query_error=unread)})
+        probe = probes.EpicWedgeProbe()
+
+        with pytest.raises(ServiceNotAnswering):
+            probe.gather()
+
+        client.workflows[EPIC] = _epic(query_error=_wedged())
+        assert [f.key for f in probe.evaluate(probe.gather())] == [
+            f"ops/epic-wedged/{EPIC}"
+        ]
+
+    def test_an_unreachable_server_is_a_skip(
+        self, fake_temporal: Callable[..., FakeTemporalClient]
+    ) -> None:
+        fake_temporal(connect_error=RuntimeError("connection refused"))
+
+        with pytest.raises(ServiceNotAnswering):
+            probes.EpicWedgeProbe().gather()
+
+    def test_the_doctor_runs_it(self) -> None:
+        assert "epic-wedge" in [probe.name for probe in probes.REGISTRY]
 
 
 # ============================================================================
