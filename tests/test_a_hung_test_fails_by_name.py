@@ -1,7 +1,9 @@
 """A test that hangs ends inside its own process, and says which test it was.
 
 A hang that only the CI worker's or the merge queue's limit stops costs the
-whole partition, and its output does not name the test that hung.
+whole partition, and its output does not name the test that hung. The known one
+is a Temporal worker whose test server died: it retries its polls forever and
+never raises. The child session below stands in for it with waits that never end.
 """
 
 from __future__ import annotations
@@ -9,13 +11,122 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
 from tests import test_221_activation_patch as activation_patch
+from tests.conftest import ASYNC_PHASE_LIMIT_ENV
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+# --- an async test that never ends --------------------------------------------
+
+#: One session, because each hang costs a whole limit.
+HANGING_SESSION = """\
+import asyncio
+import signal
+
+import pytest
+
+
+def _outer_handler(signum, frame):
+    raise AssertionError("no alarm belongs to this handler")
+
+
+signal.signal(signal.SIGALRM, _outer_handler)
+
+
+class StuckOnTheWayOut:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        await asyncio.Event().wait()
+
+
+@pytest.fixture
+async def stuck_fixture():
+    await asyncio.Event().wait()
+
+
+async def test_waits_forever():
+    await asyncio.Event().wait()
+
+
+async def test_after_a_hang():
+    await asyncio.sleep(0)
+
+
+async def test_cannot_even_leave():
+    async with StuckOnTheWayOut():
+        await asyncio.Event().wait()
+
+
+async def test_the_loop_drops_the_first_alarm():
+    # The first alarm goes off inside this callback, and asyncio logs and drops
+    # whatever a callback raises. Only a second alarm can end the test.
+    asyncio.get_running_loop().call_soon(signal.pause)
+    await asyncio.Event().wait()
+
+
+def test_waits_in_an_async_fixture(stuck_fixture):
+    pass
+
+
+@pytest.mark.live_epic
+async def test_a_live_tier_sets_its_own_limits():
+    assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+
+
+def test_nothing_is_left_armed():
+    assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+    assert signal.getsignal(signal.SIGALRM) is _outer_handler
+"""
+
+#: `{test: the phases that hung}`; every other test in the session passes.
+HUNG = {
+    "test_waits_forever": ["call"],
+    "test_cannot_even_leave": ["call", "teardown"],
+    "test_the_loop_drops_the_first_alarm": ["call"],
+    "test_waits_in_an_async_fixture": ["setup"],
+}
+
+
+def test_every_hung_phase_is_a_named_failure_and_the_session_goes_on(tmp_path: Path) -> None:
+    module = tmp_path / "test_child.py"
+    module.write_text(HANGING_SESSION, encoding="utf-8")
+    report = tmp_path / "report.xml"
+    done = subprocess.run(
+        [
+            sys.executable, "-m", "pytest", "-c", str(REPO_ROOT / "pyproject.toml"),
+            "-p", "tests.conftest", "-p", "no:cacheprovider",
+            f"--junitxml={report}", str(module),
+        ],
+        cwd=REPO_ROOT,
+        env={**os.environ, ASYNC_PHASE_LIMIT_ENV: "2"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    output = done.stdout + done.stderr
+    assert done.returncode == 1, output
+
+    failures: dict[str, list[str]] = {}
+    ran = set()
+    for case in ElementTree.parse(report).iter("testcase"):
+        ran.add(case.attrib["name"])
+        for problem in [*case.findall("failure"), *case.findall("error")]:
+            failures.setdefault(case.attrib["name"], []).append(problem.text or "")
+    assert ran == set(re.findall(r"def (test_\w+)", HANGING_SESSION))
+    assert failures.keys() == HUNG.keys(), output
+    for name, phases in HUNG.items():
+        assert len(failures[name]) == len(phases), output
+        for phase, text in zip(phases, failures[name]):
+            assert f"{name}: its {phase} was still running after 2 s" in text, output
 
 
 # --- the activation fixture's own waits ---------------------------------------

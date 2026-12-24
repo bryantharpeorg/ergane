@@ -81,6 +81,16 @@ at what a failing test left behind, run it with `ERGANE_KEEP_PYTEST_TMP=1`, whic
 prints the folder it kept, or name your own folder with `--basetemp`, which is
 never removed. A session killed outright leaves its folder behind.
 
+## Tests that hang
+
+`tests/conftest.py` fails an async test by name when its setup, call or teardown
+is still running after 300 seconds, and the session goes on. A Temporal worker
+whose test server has died never raises, so without this one test held its whole
+partition until the worker limit. The `live_*` tiers set their own limits.
+Synchronous tests have no such limit, because one takes about ten minutes. For
+them `faulthandler_timeout` in `pyproject.toml` prints every thread's stack after
+900 seconds, before the hosted worker is stopped at 2,400.
+
 ## Planning-only required route
 
 An operator-approved exception lets the unchanged `test` job run

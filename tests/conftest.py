@@ -34,13 +34,16 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import inspect
 import json
 import math
 import os
 import re
 import shutil
+import signal
 import sys
 import tempfile
+import threading
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -991,3 +994,93 @@ def pytest_terminal_summary(
         else:
             state = f"did not run — runs when {condition}"
         terminalreporter.write_line(f"{name:<{width}}   {state}")
+
+
+# --- a hung async test fails by name ------------------------------------------
+
+#: Seconds one phase of an async test may take: its setup, its call or its
+#: teardown. The slowest whole module of async tests takes 97 s on a hosted
+#: runner, so a phase that gets here is not slow, it is stuck.
+ASYNC_PHASE_LIMIT_S = 300.0
+
+#: Lets a child session prove the limit without waiting five minutes for it.
+ASYNC_PHASE_LIMIT_ENV = "ERGANE_TEST_ASYNC_PHASE_LIMIT_S"
+
+#: How often the alarm goes off again after the first. An alarm that lands in an
+#: event loop callback is logged and dropped by asyncio, and a phase can get
+#: stuck again on its way out, so one alarm is not enough to end it.
+ASYNC_PHASE_REPEAT_S = 10.0
+
+
+def _is_async_item(item: pytest.Item) -> bool:
+    """Whether the test, or any fixture it uses, is an async function."""
+    fixtures = getattr(getattr(item, "_fixtureinfo", None), "name2fixturedefs", {})
+    functions = [getattr(item, "function", None)]
+    functions += [definition.func for named in fixtures.values() for definition in named]
+    return any(
+        inspect.iscoroutinefunction(function) or inspect.isasyncgenfunction(function)
+        for function in functions
+    )
+
+
+@contextlib.contextmanager
+def _phase_limit(item: pytest.Item, phase: str) -> Iterator[None]:
+    """Fail `item` if this phase of it never ends.
+
+    A worker whose Temporal test server has died does not raise. It retries its
+    poll against the dead port forever, a test waiting on that worker waits with
+    it, and so does the whole CI partition: on 2026-08-26 that took a pull
+    request out of the merge queue with nothing reported as failed. Every phase
+    needs the limit. A call that is cut short leaves its coroutine behind, and
+    pytest-asyncio cancels and awaits that coroutine in the teardown, where
+    leaving an `async with` can get stuck again.
+
+    Only async tests are covered. The slowest synchronous test runs for ten
+    minutes on purpose; `faulthandler_timeout` in `pyproject.toml` names those.
+    Live tiers wait on real services and set their own limits.
+    """
+    live = any(marker.name.startswith(LIVE_MARKER_PREFIX) for marker in item.iter_markers())
+    on_main_thread = threading.current_thread() is threading.main_thread()
+    if live or not on_main_thread or not _is_async_item(item):
+        yield
+        return
+
+    limit = float(os.environ.get(ASYNC_PHASE_LIMIT_ENV) or ASYNC_PHASE_LIMIT_S)
+
+    def give_up(signum: int, frame: Any) -> None:
+        pytest.fail(
+            f"{item.nodeid}: its {phase} was still running after {limit:g} s. "
+            "A worker whose Temporal test server has died retries its polls "
+            "forever instead of failing; look for refused connections in the output."
+        )
+
+    previous = signal.signal(signal.SIGALRM, give_up)
+    timer = signal.setitimer(signal.ITIMER_REAL, limit, min(limit, ASYNC_PHASE_REPEAT_S))
+    try:
+        try:
+            yield
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, *timer)
+    finally:
+        # Again, for an alarm that arrived just as the phase ended: it raises
+        # out of the line above, and the next one must not land in pytest.
+        signal.setitimer(signal.ITIMER_REAL, *timer)
+        signal.signal(signal.SIGALRM, previous)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> Iterator[None]:
+    with _phase_limit(item, "setup"):
+        return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
+    with _phase_limit(item, "call"):
+        return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    with _phase_limit(item, "teardown"):
+        return (yield)
