@@ -80,7 +80,15 @@ import pytest
 from temporalio import workflow
 from temporalio.api.enums.v1 import EventType
 from temporalio.testing import WorkflowEnvironment
-from temporalio.worker import Replayer, UnsandboxedWorkflowRunner, Worker
+from temporalio.worker import (
+    Interceptor,
+    Replayer,
+    UnsandboxedWorkflowRunner,
+    Worker,
+    WorkflowInboundInterceptor,
+    WorkflowInterceptorClassInput,
+    WorkflowOutboundInterceptor,
+)
 
 from factory.activities.notify_activities import (
     DEFAULT_CHOICES,
@@ -175,7 +183,8 @@ class ParentUnderTest:
     class's own source and from the parent's own history rather than from the
     result. The `child_id` query exists so the test can press the *child's*
     button, which is exactly how a bridge reaches it: by correlation id, with no
-    knowledge that a parent exists.
+    knowledge that a parent exists. It stays empty until the server has recorded
+    the child's start, so an id it answers with always names a real execution.
     """
 
     def __init__(self) -> None:
@@ -187,10 +196,38 @@ class ParentUnderTest:
 
     @workflow.run
     async def run(self, request: EscalationRequest) -> Any:
-        self._child_id = child_correlation_id()
-        return await workflow.execute_child_workflow(
-            EscalationWorkflow.run, request, id=self._child_id
+        child_id = child_correlation_id()
+        child = await workflow.start_child_workflow(
+            EscalationWorkflow.run, request, id=child_id
         )
+        self._child_id = child_id
+        return await child
+
+
+#: How long `_HeldChildStart` holds a child's start, on the workflow's clock.
+HOLD_S = 60
+
+
+class _HeldChildStart(Interceptor):
+    """Holds every child start for `HOLD_S`, so a test can look before it happens.
+
+    A durable timer, because the test server's clock stands still until a test
+    moves it: the hold lasts exactly as long as the test wants, on any host.
+    """
+
+    def workflow_interceptor_class(
+        self, input: WorkflowInterceptorClassInput
+    ) -> type[WorkflowInboundInterceptor]:
+        class Outbound(WorkflowOutboundInterceptor):
+            async def start_child_workflow(self, input: Any) -> Any:
+                await workflow.sleep(HOLD_S)
+                return await self.next.start_child_workflow(input)
+
+        class Inbound(WorkflowInboundInterceptor):
+            def init(self, outbound: WorkflowOutboundInterceptor) -> None:
+                super().init(Outbound(outbound))
+
+        return Inbound
 
 
 @pytest.fixture
@@ -235,7 +272,9 @@ def silent_adapter(monkeypatch: pytest.MonkeyPatch) -> Iterator[SilentAdapter]:
 
 
 @asynccontextmanager
-async def escalation_worker(env: WorkflowEnvironment) -> AsyncIterator[None]:
+async def escalation_worker(
+    env: WorkflowEnvironment, *interceptors: Interceptor
+) -> AsyncIterator[None]:
     """The real workflow and the real activities, on a queue of this file's own."""
     async with Worker(
         env.client,
@@ -243,6 +282,7 @@ async def escalation_worker(env: WorkflowEnvironment) -> AsyncIterator[None]:
         workflows=[EscalationWorkflow, ParentUnderTest],
         activities=[send_escalation, expire_escalation, settle_escalation],
         workflow_runner=UnsandboxedWorkflowRunner(),
+        interceptors=interceptors,
     ):
         yield
 
@@ -336,12 +376,12 @@ async def wait_until_settled(client: Any, escalation_id: str) -> None:
 
 
 async def wait_for_child(parent: Any) -> str:
-    """The correlation id the parent minted for its child."""
-    for _ in range(500):
+    """The correlation id of the child the parent started, once it has started."""
+    for _ in range(1000):
         child = await parent.query("child_id")
         if child:
             return str(child)
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0.02)
     raise AssertionError("the parent never started a child")
 
 
@@ -527,6 +567,42 @@ async def test_a_test_parent_awaits_the_child_and_owns_no_lifecycle(
         f"the parent declares a signal handler ({decorators}); the child owns "
         "the answer"
     )
+
+
+async def test_a_parent_names_its_child_only_once_the_child_exists(
+    env: WorkflowEnvironment, db_path: Path, adapter: FakeAdapter
+) -> None:
+    """`wait_for_child` hands out an id to query, so the id must name something.
+
+    A parent that published the id it was *about* to use sent the test above to
+    query a workflow the server had not created yet, which is an `RPCError` on
+    any host slow enough to be caught between the two.
+    """
+    async with escalation_worker(env, _HeldChildStart()):
+        parent = await env.client.start_workflow(
+            ParentUnderTest.run,
+            a_request(),
+            id="parent-with-a-slow-child",
+            task_queue=TASK_QUEUE,
+        )
+        for _ in range(1000):
+            if "EVENT_TYPE_TIMER_STARTED" in await event_names(parent):
+                break
+            await asyncio.sleep(0.02)
+        else:
+            raise AssertionError("the child's start was never held")
+        assert await parent.query("child_id") == "", (
+            "the parent named a child that has not been started"
+        )
+
+        await env.sleep(HOLD_S)
+        child = await wait_for_child(parent)
+        await wait_until_waiting(env.client, child)
+        await env.client.get_workflow_handle(child).signal(
+            SIGNAL_NAME, args=[child, "KILL", "@bryan"]
+        )
+        await wait_until_settled(env.client, child)
+        assert (await parent.result())["resolution"] == EscalationChoice.KILL.value
 
 
 # ============================================================================
