@@ -124,6 +124,13 @@ def test_a_story_with_nothing_to_warn_about_is_silent(
     assert _advice(_trio(tmp_path, slices, graph=graph)) == []
 
 
+def test_a_scaffold_still_to_be_filled_in_is_silent_until_it_is(tmp_path: Path) -> None:
+    """An unwritten task names no file because it is unwritten; derivation says so."""
+    unwritten = "ERGANE-TODO: add the next task here."
+    assert _advice(_trio(tmp_path / "scaffold", [f"edit `{FILE}`", unwritten])) == []
+    assert len(_advice(_trio(tmp_path / "filled", [f"edit `{FILE}`", "add it"]))) == 1
+
+
 def _shared(other: str) -> dict[str, str]:
     return {"path": FILE, "other_spec": "001-silent", "other_story": other,
             "disposition": "concurrent", "reason": "both append"}

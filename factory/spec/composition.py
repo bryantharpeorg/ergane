@@ -44,6 +44,7 @@ from factory.workgraph.derive import (
 )
 from factory.workgraph.models import WorkGraph
 from factory.workgraph.shape import graph_shape
+from factory.workgraph.prompt import TASKS_DOCUMENT
 from factory.workgraph.preflight import (
     check_prompt_assembly,
     check_slice_coverage,
@@ -249,13 +250,19 @@ def validate_spec(
                     severity="refusal" if contention.mode is None else "advisory",
                 ))
         # Said after the overlaps, and always as advice: a story whose tasks name
-        # no file overlaps with nothing, which is not the same as being clear.
-        findings.extend(
-            _ValidateFinding("slice_contention", message, severity="advisory")
-            for message in silent_slice_advice(
-                spec_text, graph, tasks_text, declared_writes(spec_dir)
+        # no file overlaps with nothing, which is not the same as being clear. A
+        # `tasks.md` with blanks still to fill is silent because it is unwritten;
+        # layer 8 says so, and derivation refuses it until they are gone.
+        if not any(
+            document == TASKS_DOCUMENT
+            for document, _line, _text in _scan_sentinels_in_trio(spec_dir)
+        ):
+            findings.extend(
+                _ValidateFinding("slice_contention", message, severity="advisory")
+                for message in silent_slice_advice(
+                    spec_text, graph, tasks_text, declared_writes(spec_dir)
+                )
             )
-        )
         checked.append("slice_contention")
     else:
         skipped.append(
