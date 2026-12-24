@@ -1,4 +1,4 @@
-"""046 US1: `ergane status` answers the morning question in one screen.
+r"""046 US1: `ergane status` answers the morning question in one screen.
 
 Five sections, one invocation, nothing written: the roadmap's disposition (US2's
 discovery ladder, reused rather than re-derived), every running epic with its
