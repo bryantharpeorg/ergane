@@ -26,7 +26,7 @@ from factory.controlplane.verify import render_findings, verify_controlplane
 from factory.discovery.llm_scanner import render_scan_results, scan_endpoints
 
 
-def _verify_command(_args: argparse.Namespace) -> int:
+def _verify_command(args: argparse.Namespace) -> int:
     """Run every verify probe, print findings, and return 0 only if all pass.
 
     A config the parser refuses — most often one that is simply not there yet —
@@ -37,7 +37,9 @@ def _verify_command(_args: argparse.Namespace) -> int:
     guidance was already inside the message; only the wrapper was wrong.
     """
     try:
-        findings, exit_code = verify_controlplane()
+        findings, exit_code = verify_controlplane(
+            send_test_message=args.send_test_message
+        )
     except ControlPlaneConfigError as error:
         raise OperatorError(str(error), code=EXIT_USER) from None
     print(render_findings(findings))
@@ -155,6 +157,14 @@ def add_parser(subparsers: Any) -> None:
         help="skip the interview: probe the declared subsystems and report one finding per check",
     )
     parser.add_argument(
+        "--send-test-message",
+        action="store_true",
+        help=(
+            "with --verify: also deliver one test message through the escalation "
+            "channel; without it --verify proves the bot and the chat and sends nothing"
+        ),
+    )
+    parser.add_argument(
         "--engine",
         choices=ENGINE_BACKENDS,
         help=(
@@ -184,6 +194,12 @@ def add_parser(subparsers: Any) -> None:
 
 
 def _run(args: argparse.Namespace) -> int:
+    if args.send_test_message and not args.verify:
+        raise OperatorError(
+            "--send-test-message only means something beside --verify: run "
+            "`ergane install --verify --send-test-message`",
+            code=EXIT_USER,
+        )
     if args.scan:
         return _scan_command(args)
     if args.verify:

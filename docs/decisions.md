@@ -3238,3 +3238,40 @@ drafts already claim D-102 (spec 290) and D-102 to D-123 (the brownfield
 specs), so this entry takes D-124 and leaves those numbers to them. The
 number was re-checked against the landed log at `8953a413` when this spec
 was flipped.
+
+## D-127 · A readiness check proves the escalation channel and sends nothing unless asked (decided)
+
+**Date**: 2026-12-23
+
+**Source**: Made during the 2026-12-23 bug bash, under the operator's general
+instruction to fix the open bugs. The operator has not ruled on this decision
+individually.
+
+**Decision**: The escalation check in the control-plane battery asks Telegram
+two questions that send no message: which bot the token belongs to (`getMe`),
+and whether that bot can see the configured chat (`getChat`). It passes when
+both answer. It delivers a test message only when
+`ergane install --verify --send-test-message` asks for one, and then the check
+also fails if that message does not arrive. No other caller of the battery can
+ask: `ergane init`, its `--wire` and `--check`, the write paths of
+`ergane install`, and the engine upgrade never page anyone.
+
+This replaces spec 033's third verification scenario, "a test message is
+delivered through it and the finding names the transport and what was
+delivered", for every run without the flag. The spec's text stays as it landed.
+The deferral it records, that delivery and expiry are proven by 041's lifecycle
+and not here, is unchanged and is still printed.
+
+**What it gives up**: seeing a chat does not prove the bot may post in it. The
+finding claims only that the bot can see the chat, says no message was sent,
+and names the flag that settles the rest.
+
+**Why**: One operator repairing one install received eight messages in thirteen
+minutes from checks meant to be run again and again. That trains an operator to
+mute the only channel on which the factory asks for a decision. Draft spec 138
+proposed keeping one delivery per install, remembered in a file beside the
+config. An explicit flag removes the same harm with no record to write, key or
+lose.
+
+**Number**: The landed log ends at D-124 at `5d6ccb5a`. Each lane of the bug bash
+was given its own number so that none collide, and this one was given D-127.

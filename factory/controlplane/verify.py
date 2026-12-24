@@ -8,7 +8,7 @@ that FR-006 actually describes — never written to the findings ledger.
 The three "did not really run" cases are kept distinct:
 - skipped-by-declaration: the operator set `memory = none` or left no OTLP endpoint;
 - deferred: escalation lifecycle verification belongs to 041, so today's probe
-  reports delivery only and says so;
+  reports that the bot can see the chat, and says so;
 - not-answering: a dependency that failed within its timeout is a failed finding.
 
 All probe gathers are async coroutines so they can be driven from either sync CLI
@@ -135,11 +135,17 @@ class TelemetrySnapshot:
 
 @dataclass(frozen=True)
 class EscalationSnapshot:
-    """What the escalation probe gathered: transport and delivery result."""
+    """What the escalation probe gathered: transport, delivery and proof.
+
+    `delivered` is whether this run sent a message that arrived. `proven` is
+    whether the channel answered everything this run asked of it, which on an
+    ordinary run asks for no message at all (D-127).
+    """
 
     adapter: str
     delivered: bool
     detail: str
+    proven: bool = False
 
 
 @dataclass(frozen=True)
@@ -1047,13 +1053,23 @@ class TelemetryProbe:
 
 
 class EscalationProbe:
-    """Delivers a test message through the configured Telegram transport.
+    """Proves the bot token and the chat id, and pages nobody unless asked to.
+
+    `getMe` answers only for a good token and `getChat` only for a chat that bot
+    can see, so both facts are read without a delivery. The probe used to send a
+    message to establish them, on every run of a battery that an operator runs
+    again and again while fixing something else, over the one channel the factory
+    pages on (D-127). `send_test_message` is the explicit request; it proves the
+    one thing the reads cannot, that the bot may post there.
 
     Lifecycle verification (deliver and watch the timer expire) belongs to 041;
-    this probe reports delivery and explicitly defers lifecycle proof.
+    this probe explicitly defers it.
     """
 
     name = "escalation"
+
+    def __init__(self, *, send_test_message: bool = False) -> None:
+        self._send_test_message = send_test_message
 
     async def gather(self, config: ControlPlaneConfig) -> EscalationSnapshot:
         if config.escalation.adapter == "none":
@@ -1084,35 +1100,53 @@ class EscalationProbe:
                 detail=f"{chat_id_env if not chat_id else bot_token_env} is not set; cannot deliver a test escalation",
             )
 
+        # What the failure means if the next call raises. Each names the variable
+        # to change: a bad token and a bad chat id read alike in the transport's
+        # own words.
+        failed = f"telegram did not identify a bot from {bot_token_env}"
         try:
             bot = _telegram_bot_factory(config.escalation, timeout_s=config.escalation.timeout_s)
-            message = await bot.send_message(
-                chat_id=chat_id,
-                text="ergane install --verify test message",
-            )
-            return EscalationSnapshot(
-                adapter="telegram",
-                delivered=True,
-                detail=(
-                    f"delivered a test message through telegram (message_id={message.message_id}); "
-                    "lifecycle verification (deliver + expire) is deferred to epic 041"
-                ),
-            )
+            me = await bot.get_me()
+            failed = f"telegram bot @{me.username} cannot see the chat in {chat_id_env}"
+            await bot.get_chat(chat_id)
+            proof = f"telegram bot @{me.username} can see the configured chat"
+            if self._send_test_message:
+                failed = "could not deliver telegram test message"
+                message = await bot.send_message(
+                    chat_id=chat_id,
+                    text="ergane install --verify test message",
+                )
+                sent = f"delivered a test message (message_id={message.message_id})"
+            else:
+                sent = (
+                    "no test message was sent (`ergane install --verify "
+                    "--send-test-message` sends one)"
+                )
         except Exception as exc:
             return EscalationSnapshot(
                 adapter="telegram",
                 delivered=False,
-                detail=f"could not deliver telegram test message: {type(exc).__name__}: {exc}",
+                # The token is part of every URL the transport builds.
+                detail=f"{failed}: {type(exc).__name__}: {exc}".replace(
+                    bot_token, "<redacted>"
+                ),
             )
+        return EscalationSnapshot(
+            adapter="telegram",
+            delivered=self._send_test_message,
+            detail=(
+                f"{proof}; {sent}; lifecycle verification (deliver + expire) is "
+                f"deferred to epic 041"
+            ),
+            proven=True,
+        )
 
     def evaluate(self, snapshot: EscalationSnapshot) -> Finding:
         if snapshot.adapter == "none":
             return Finding(check="escalation", passed=True, detail=snapshot.detail)
-        passed = snapshot.delivered
-        detail = snapshot.detail
-        if passed and "deferred" not in detail.lower():
-            detail += "; lifecycle verification is deferred to epic 041"
-        return Finding(check="escalation", passed=passed, detail=detail)
+        return Finding(
+            check="escalation", passed=snapshot.proven, detail=snapshot.detail
+        )
 
 
 class HostProbe:
@@ -1325,13 +1359,22 @@ REGISTRY: list[Probe] = [
 # --- public entries -----------------------------------------------------------
 
 
-async def verify_controlplane_async(config_path: str | None = None) -> tuple[list[Finding], int]:
-    """Async entry: run every probe and return findings plus an exit code."""
+async def verify_controlplane_async(
+    config_path: str | None = None, *, send_test_message: bool = False
+) -> tuple[list[Finding], int]:
+    """Async entry: run every probe and return findings plus an exit code.
+
+    `send_test_message` makes the escalation probe deliver one real message. It
+    is off for every caller but `ergane install --verify --send-test-message`
+    (D-127).
+    """
     from factory.controlplane.config import load_controlplane_config
 
     config = load_controlplane_config(config_path)
     findings: list[Finding] = []
     for probe in REGISTRY:
+        if send_test_message and isinstance(probe, EscalationProbe):
+            probe = EscalationProbe(send_test_message=True)
         try:
             snapshot = await probe.gather(config)
         except ServiceNotAnswering as exc:
@@ -1352,9 +1395,13 @@ async def verify_controlplane_async(config_path: str | None = None) -> tuple[lis
     return findings, exit_code
 
 
-def verify_controlplane(config_path: str | None = None) -> tuple[list[Finding], int]:
+def verify_controlplane(
+    config_path: str | None = None, *, send_test_message: bool = False
+) -> tuple[list[Finding], int]:
     """Sync entry for the CLI: run every probe in a fresh event loop."""
-    return asyncio.run(verify_controlplane_async(config_path))
+    return asyncio.run(
+        verify_controlplane_async(config_path, send_test_message=send_test_message)
+    )
 
 
 def render_findings(findings: list[Finding]) -> str:

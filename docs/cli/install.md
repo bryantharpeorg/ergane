@@ -8,7 +8,7 @@ the existing file as defaults, so it is safe to run again to change one answer.
 
 ```
 ergane install [--engine WHERE] [--target-repo PATH] [--lock-timeout SECONDS]
-ergane install --verify
+ergane install --verify [--send-test-message]
 ergane install --requirements
 ergane install --scan [--address ADDR]
 ergane install --from-file FILE
@@ -18,6 +18,7 @@ ergane install --non-interactive
 | flag | default | meaning |
 | --- | --- | --- |
 | `--verify` | | skip the interview: probe the declared subsystems and report one finding per check |
+| `--send-test-message` | off | with `--verify`: also deliver one test message through the escalation channel; refused without `--verify` |
 | `--engine` | asked | where the engine runs: `container`, `systemd` or `none` |
 | `--requirements` | | print the model aliases and key-management endpoints the gateway must serve |
 | `--scan` | | read-only discovery: list reachable LLM endpoints and their capabilities |
@@ -37,6 +38,12 @@ one to run after changing anything upstream of Ergane.
 
 - The `memory` check reads the backend's data API with the key that
   `memory.api_key_env` names. A backend that is up but refuses that key fails.
+- The `escalation` check asks Telegram which bot the token belongs to and
+  whether that bot can see the configured chat. It sends nothing, so running
+  `--verify` again while you fix something does not page you. Whether the bot may
+  *post* in the chat is the one thing this does not show: add
+  `--send-test-message` once, after setting the channel up, to see a message
+  arrive.
 
 **`--requirements`** — prints what the gateway must serve: the model aliases and
 the key-management endpoints. Read this *before* configuring a gateway rather

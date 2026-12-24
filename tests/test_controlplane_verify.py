@@ -98,6 +98,7 @@ black-holed address returns inside its declared bound instead of never:
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import time
 from contextlib import asynccontextmanager
@@ -110,6 +111,7 @@ import httpx
 import pytest
 from temporalio.testing import WorkflowEnvironment
 
+import factory.controlplane.config as controlplane_config
 import factory.controlplane.verify as verify_module
 from factory.cli.main import main as ergane_main
 from factory.config import Persona, WriteScope
@@ -465,8 +467,13 @@ async def _loopback_llm_listener(
 
 
 @asynccontextmanager
-async def _loopback_telegram_listener(token: str) -> AsyncIterator[str]:
-    """A tiny HTTP server that answers Telegram's sendMessage with a stored message."""
+async def _loopback_telegram_listener(
+    token: str, *, methods: list[str] | None = None
+) -> AsyncIterator[str]:
+    """A tiny HTTP server that answers the Bot API methods the probe calls.
+
+    `methods` records each method name as it arrives.
+    """
     server: asyncio.Server | None = None
 
     async def _handler(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -483,13 +490,31 @@ async def _loopback_telegram_listener(token: str) -> AsyncIterator[str]:
                     content_length = int(h.split(b":", 1)[1].strip())
             if content_length:
                 await reader.readexactly(content_length)
-            # Telegram returns {"ok":true,"result":{"message_id":42,"chat":{...},"date":1,"text":...}}
-            body = (
-                b'{"ok":true,"result":{"message_id":42,"chat":{"id":-1,"type":"group"},'
-                b'"date":1,"text":"ergane install --verify test message"}}'
-            )
+            method = headers.split(b" ", 2)[1].decode("ascii").rsplit("/", 1)[-1]
+            if methods is not None:
+                methods.append(method)
+            result = {
+                "getMe": {
+                    "id": 1, "is_bot": True, "first_name": "Ergane", "username": "ergane_bot",
+                },
+                "getChat": {
+                    "id": -1, "type": "group", "title": "floor", "accent_color_id": 0,
+                    "max_reaction_count": 1,
+                    "accepted_gift_types": {
+                        "unlimited_gifts": True, "limited_gifts": True,
+                        "unique_gifts": True, "premium_subscription": True,
+                        "gifts_from_channels": True,
+                    },
+                },
+                "sendMessage": {
+                    "message_id": 42, "chat": {"id": -1, "type": "group"}, "date": 1,
+                    "text": "ergane install --verify test message",
+                },
+            }[method]
+            body = json.dumps({"ok": True, "result": result}).encode()
             writer.write(
-                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                b"HTTP/1.1 200 OK\r\nConnection: close\r\n"
+                b"Content-Type: application/json\r\nContent-Length: "
                 + str(len(body)).encode()
                 + b"\r\n\r\n"
                 + body
@@ -628,12 +653,34 @@ class _FakeLLMFactory:
 
 
 class _FakeTelegramBot:
-    """A stand-in for the Telegram Bot that records its send_message calls."""
+    """A stand-in for the Telegram Bot that records its send_message calls.
 
-    def __init__(self) -> None:
+    `failures` maps a method name to the exceptions its next calls raise, in
+    order; a method with none left answers.
+    """
+
+    def __init__(self, failures: dict[str, list[Exception]] | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.attempts: list[str] = []
+        self.chats: list[Any] = []
+        self._failures = failures or {}
+
+    def _attempt(self, method: str) -> None:
+        self.attempts.append(method)
+        if self._failures.get(method):
+            raise self._failures[method].pop(0)
+
+    async def get_me(self) -> Any:
+        self._attempt("get_me")
+        return SimpleNamespace(username="ergane_bot")
+
+    async def get_chat(self, chat_id: Any) -> Any:
+        self._attempt("get_chat")
+        self.chats.append(chat_id)
+        return SimpleNamespace(id=chat_id)
 
     async def send_message(self, **kwargs: Any) -> Any:
+        self._attempt("send_message")
         self.calls.append(kwargs)
         return SimpleNamespace(message_id=42)
 
@@ -832,43 +879,145 @@ async def test_absent_namespace_is_absent_on_the_live_double(
 
 
 # ---------------------------------------------------------------------------
-# T013 [US2-S3] escalation probe delivers and defers lifecycle
+# T013 [US2-S3] the escalation probe proves the channel, and delivers when asked
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_verify_escalation_probe_delivers_and_defers(
-    tmp_path: Path,
+async def _escalation_finding(
     monkeypatch: pytest.MonkeyPatch,
-    fake_subsystems: tuple[_FakeLLMFactory, _FakeTelegramFactory],
-) -> None:
-    """US2-S3: the escalation finding names the transport, delivery, and the 041 deferral."""
-    llm_factory, telegram_factory = fake_subsystems
-    config_path = tmp_path / "config.toml"
-    config_path.write_text(
-        _full_config_toml(
-            llm_base_url="http://llm.test/v1",
-            telemetry_endpoint=None,
-        ),
-        encoding="utf-8",
-    )
-    monkeypatch.setenv("ERGANE_CONFIG_PATH", str(config_path))
-    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake-master")
+    bot: _FakeTelegramBot,
+    **verify_options: Any,
+) -> tuple[Finding, int]:
+    """One run of the battery with `bot` behind Telegram, and only that probe real."""
+    monkeypatch.setattr(verify_module, "_telegram_bot_factory", _FakeTelegramFactory(bot))
+    monkeypatch.setattr(verify_module, "REGISTRY", [verify_module.EscalationProbe()])
     monkeypatch.setenv("ERGANE_TELEGRAM_BOT_TOKEN", "123456:AAAA")
     monkeypatch.setenv("ERGANE_TELEGRAM_CHAT_ID", "-1")
+    monkeypatch.setattr(
+        controlplane_config,
+        "load_controlplane_config",
+        lambda path=None: parse_controlplane_config(_full_config_toml()),
+    )
+    findings, exit_code = await verify_module.verify_controlplane_async(**verify_options)
+    (finding,) = findings
+    return finding, exit_code
 
-    # Temporal is not reachable in this test; it is fine for escalation to be the focus.
-    monkeypatch.setattr(verify_module, "_temporal_client_factory", _raising_temporal_factory)
 
-    findings, exit_code = await verify_module.verify_controlplane_async(str(config_path))
+@pytest.mark.asyncio
+async def test_repeated_checks_prove_the_channel_and_send_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Eight checks in thirteen minutes used to be eight messages on a phone."""
+    bot = _FakeTelegramBot()
 
-    escalation_finding = next(f for f in findings if f.check == "escalation")
-    assert escalation_finding.passed is True
-    assert "telegram" in escalation_finding.detail
-    assert "message_id=42" in escalation_finding.detail
-    assert "deferred to epic 041" in escalation_finding.detail
-    assert len(telegram_factory.bot.calls) == 1
-    assert telegram_factory.bot.calls[0]["text"] == "ergane install --verify test message"
+    for _ in range(2):
+        finding, exit_code = await _escalation_finding(monkeypatch, bot)
+        assert finding.passed is True, finding.detail
+        assert exit_code == 0
+
+    assert bot.calls == []
+    assert bot.chats == ["-1", "-1"]
+    assert "@ergane_bot" in finding.detail
+    assert "no test message was sent" in finding.detail
+    assert "--send-test-message" in finding.detail
+    # The 033 deferral stands: seeing the chat proves neither delivery nor expiry.
+    assert "deferred to epic 041" in finding.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "named"),
+    [("get_me", "ERGANE_TELEGRAM_BOT_TOKEN"), ("get_chat", "ERGANE_TELEGRAM_CHAT_ID")],
+)
+async def test_a_bot_or_chat_telegram_does_not_know_fails_naming_the_variable(
+    monkeypatch: pytest.MonkeyPatch, method: str, named: str
+) -> None:
+    refusal = RuntimeError("refused https://api.telegram.org/bot123456:AAAA/ for you")
+    bot = _FakeTelegramBot({method: [refusal]})
+
+    finding, exit_code = await _escalation_finding(
+        monkeypatch, bot, send_test_message=True
+    )
+
+    assert finding.passed is False
+    assert exit_code == 1
+    assert named in finding.detail
+    assert "123456:AAAA" not in finding.detail
+    # A channel that was not proven is not sent to, even when a send was asked for.
+    assert bot.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_requested_test_message_is_sent_once_and_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot = _FakeTelegramBot()
+
+    finding, exit_code = await _escalation_finding(
+        monkeypatch, bot, send_test_message=True
+    )
+
+    assert finding.passed is True, finding.detail
+    assert exit_code == 0
+    assert [call["text"] for call in bot.calls] == ["ergane install --verify test message"]
+    assert bot.calls[0]["chat_id"] == "-1"
+    assert "telegram" in finding.detail
+    assert "message_id=42" in finding.detail
+    assert "deferred to epic 041" in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_a_requested_test_message_that_does_not_arrive_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The bot can see the chat and may still not post there; only a send shows it."""
+    bot = _FakeTelegramBot({"send_message": [RuntimeError("not enough rights")]})
+
+    finding, exit_code = await _escalation_finding(
+        monkeypatch, bot, send_test_message=True
+    )
+
+    assert finding.passed is False
+    assert exit_code == 1
+    assert "not enough rights" in finding.detail
+
+
+@pytest.mark.parametrize(
+    ("argv", "sends"),
+    [
+        (["install", "--verify"], False),
+        (["install", "--verify", "--send-test-message"], True),
+    ],
+)
+def test_only_the_flag_asks_verify_for_a_message(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], sends: bool
+) -> None:
+    """The CLI passes the request on, and the probe behind it is the one that acts."""
+    bot = _FakeTelegramBot()
+    monkeypatch.setattr(verify_module, "_telegram_bot_factory", _FakeTelegramFactory(bot))
+    monkeypatch.setattr(verify_module, "REGISTRY", [verify_module.EscalationProbe()])
+    monkeypatch.setenv("ERGANE_TELEGRAM_BOT_TOKEN", "123456:AAAA")
+    monkeypatch.setenv("ERGANE_TELEGRAM_CHAT_ID", "-1")
+    monkeypatch.setattr(
+        controlplane_config,
+        "load_controlplane_config",
+        lambda path=None: parse_controlplane_config(_full_config_toml()),
+    )
+
+    assert ergane_main(argv) == 0
+    assert bool(bot.calls) is sends
+
+
+def test_send_test_message_without_verify_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Otherwise it would start the interview, which is not what was asked for."""
+    monkeypatch.setattr(
+        verify_module, "_telegram_bot_factory", _raising_telegram_factory
+    )
+
+    assert ergane_main(["install", "--send-test-message"]) == 1
+    assert "--verify" in capsys.readouterr().err
 
 
 def _raising_temporal_factory(config: Cfg.Temporal) -> Any:
@@ -1478,11 +1627,12 @@ async def test_verify_escalation_gather_against_live_double(
     """SC-006/T018: the escalation probe's real gather runs against a loopback Telegram double.
 
     We patch the bot factory to point the production Bot at the local HTTP
-    server via its base_url.  The real send_message path executes, including the
-    HTTPXRequest timeout wiring.
+    server via its base_url.  The real getMe and getChat calls execute, including
+    the HTTPXRequest timeout wiring, and sendMessage only when it is asked for.
     """
     token = "123456:AAAA"
-    async with _loopback_telegram_listener(token) as telegram_base_url:
+    methods: list[str] = []
+    async with _loopback_telegram_listener(token, methods=methods) as telegram_base_url:
         config_path = tmp_path / "config.toml"
         config_path.write_text(
             _full_config_toml(
@@ -1517,11 +1667,18 @@ async def test_verify_escalation_gather_against_live_double(
         from factory.controlplane.config import load_controlplane_config
 
         config = load_controlplane_config(str(config_path))
-        probe = verify_module.EscalationProbe()
-        snapshot = await probe.gather(config)
+        silent = verify_module.EscalationProbe()
+        silent_finding = silent.evaluate(await silent.gather(config))
+        silent_methods = list(methods)
+        sending = verify_module.EscalationProbe(send_test_message=True)
+        finding = sending.evaluate(await sending.gather(config))
 
-    finding = probe.evaluate(snapshot)
-    assert finding.passed is True
+    assert silent_finding.passed is True, silent_finding.detail
+    assert silent_methods == ["getMe", "getChat"]
+    assert "@ergane_bot" in silent_finding.detail
+
+    assert finding.passed is True, finding.detail
+    assert methods == ["getMe", "getChat", "getMe", "getChat", "sendMessage"]
     assert "telegram" in finding.detail
     assert "message_id=42" in finding.detail
     assert "deferred to epic 041" in finding.detail
