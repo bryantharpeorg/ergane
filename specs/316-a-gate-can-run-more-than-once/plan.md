@@ -144,6 +144,10 @@ doubts. A flake ledger and scheduled re-runs of the landing branch were declined
 2026-12-23 until there is a second report.
 ```
 
+4. The Refinement Record's `reviewed_revision` names a commit that was squashed away
+   when it landed. Before the flip to ready, set it to the landed commit, check the line
+   anchors again, and run the validator from a clone that never held the old one.
+
 ## Dispatch
 
 | Story | Writes |

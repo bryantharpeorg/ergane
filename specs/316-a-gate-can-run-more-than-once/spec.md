@@ -61,7 +61,7 @@ Read at `cf178004` on 2026-12-24.
   that timed out agree: neither passed. A command the sandbox would not start says
   something about the host and nothing about the gate, so it is not a disagreement.
 - **Running stops when nothing more can be learned.** That is when two runs have
-  disagreed, or when the count is reached. After a pass, a failing run ends it at
+  disagreed, when the count is reached, or when a run could not start. After a pass, a failing run ends it at
   once. After a failure, the gate runs again, because only another run can tell a
   flaky gate from a broken one. So a broken gate costs all its runs.
 - **A disagreement is a failure.** The gate's status is the failing run's. The
@@ -120,7 +120,7 @@ render the retry prompt's evidence section, the escalation history and the
 1. **Given** a gate with 2 runs and a disagreement whose status is FAIL, and one whose status is TIMEOUT, **When** the next builder's evidence section, the escalation history and the `ergane build why` lines are rendered, **Then** each contains `run 2 times, and the runs disagreed` beside that run's output, and the builder is also told that the command passed at least once on the same code, that every run has to pass, and, under the heading `If the gate failure does not happen here`, what to do.
 2. **Given** a failing gate with 3 runs that agreed, **When** the same three are rendered, **Then** the escalation history and the `ergane build why` lines contain `[run 3 times]`, and the builder's section is the same text as for a gate that ran once.
 3. **Given** a gate that ran once, **When** the same three are rendered, **Then** none of them mentions a number of runs, and the existing tests that compare those texts byte for byte pass unedited.
-4. **Given** the manifest printed in the setup guide's section "A gate that may be flaky", **When** a test runs it over a check that fails on its second run, **Then** the gate is FAIL with 2 runs and a disagreement; **and when** the check always passes, **Then** the gate is PASS with 3 runs.
+4. **Given** the manifest printed in the setup guide's section "A gate that may be flaky", **When** a test runs it over a check that fails on its second run, **Then** the gate is FAIL with 2 runs and a disagreement; **and when** the check always passes, **Then** the gate is PASS with 3 runs; and the section says that a repeated gate needs a short timeout, because a gate that cannot start in time gets the story killed, that nothing cleans the worktree between runs, that a disagreement still fails the attempt, and that CI and the merge queue run the command once.
 
 ## Functional Requirements
 
