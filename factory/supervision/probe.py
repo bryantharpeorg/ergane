@@ -82,12 +82,10 @@ STATE_FILE = "probe.json"
 class ProbeConfig:
     """The thresholds, and the units this installation supervises."""
 
-    #: 082-US4 renamed the worker unit this watches to what it now is — the
-    #: legacy one. What it does NOT do is change which units are watched: a
-    #: host that has migrated off it runs versioned instances instead, and
-    #: naming them is a resolution against the deployments directory
-    #: (`units.deployed_instances`) rather than a constant. That belongs with
-    #: whoever owns this file's sweep, not to the story that retired the name.
+    #: What a host that never deployed a version runs. A host that has runs
+    #: versioned instances instead, and which one should be up is a reading of
+    #: the deployments directory rather than a constant: `main` passes
+    #: `_watched_units()`.
     units: tuple[str, ...] = (LEGACY_WORKER_UNIT, BRIDGE_UNIT, TEMPORAL_UNIT)
     slice_unit: str = SLICE_UNIT
     dial: tuple[tuple[str, int], ...] = ()
@@ -509,9 +507,48 @@ def _default_dial() -> tuple[tuple[str, int], ...]:
         return ()
 
 
+def _watched_units() -> tuple[str, ...]:
+    """The units that should be up on this host, worker first.
+
+    The worker is the build `deployments/current` names. Only that one: an older
+    version is stopped once it drains, so its unit being down is the reaper's
+    business and not an outage. A host whose last deploy predates the link is
+    asked about every version it holds, and one with no deployments keeps the
+    unit it was installed with. Before this, a host with only versioned workers
+    read as degraded on every firing, so a real worker outage changed nothing
+    and paged nobody.
+
+    Imported here and swallowed for `_default_dial`'s reason: a probe that cannot
+    read the deployments directory still has a host to watch.
+    """
+    installed = ProbeConfig().units
+    try:
+        from factory.supervision.deploy import linked_build
+        from factory.supervision.units import (
+            deployed_instances,
+            resolve_layout,
+            worker_instance,
+        )
+
+        layout = resolve_layout()
+        current = linked_build(layout)
+        workers = (
+            deployed_instances(layout) if current is None else (worker_instance(current),)
+        )
+    except Exception:
+        return installed
+    if not workers:
+        return installed
+    return (*workers, *(unit for unit in installed if unit != LEGACY_WORKER_UNIT))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """`python3 -m factory.supervision.probe` — what the timer runs."""
-    run = run_probe(ProbeConfig(dial=_default_dial()), real_host(), supervision_home())
+    run = run_probe(
+        ProbeConfig(units=_watched_units(), dial=_default_dial()),
+        real_host(),
+        supervision_home(),
+    )
     return run.exit_code
 
 

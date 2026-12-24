@@ -28,6 +28,10 @@ secret is written into a file systemd will happily print.
 
 Uninstall removes exactly what install wrote.
 
+The probe timer watches the worker version the last deploy made current, the
+bridge and Temporal. A host that has never deployed a version is watched through
+the `ergane-worker.service` unit `install` wrote.
+
 The slice matters more than it looks: bounding memory and tasks, and taking the
 whole process tree down together, is what stops a runaway agent or an orphaned
 test server from taking the host with it.

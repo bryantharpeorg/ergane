@@ -42,6 +42,7 @@ from factory.supervision.probe import (
     ProbeConfig,
     ProbeState,
     ProcessRow,
+    main,
     orphaned_test_servers,
     parse_process_table,
     read_state,
@@ -53,6 +54,8 @@ from factory.supervision.units import (
     LEGACY_WORKER_UNIT,
     TEMPORAL_UNIT,
     CommandResult,
+    supervision_home,
+    worker_instance,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -756,3 +759,90 @@ def test_the_probe_prints_its_verdict_on_stdout(
 # `real_host()`, read the live process table and reap what it matched, on the
 # machine whose 8,131 orphaned test servers are why this module exists. Every
 # test here hands the probe a fake `Host`; the orphans are PS_OUTPUT's string.
+
+
+# ============================================================================
+# The worker a deploy put on the floor is the worker the timer watches
+# ============================================================================
+
+
+@pytest.fixture
+def machine(monkeypatch: pytest.MonkeyPatch, messenger: RecordingAdapter) -> Callable[..., None]:
+    """The timer's own entry point, on a machine with these units up."""
+
+    def install(*active: str) -> None:
+        monkeypatch.setattr(
+            "factory.supervision.probe.real_host", lambda: host(active=active)
+        )
+
+    return install
+
+
+def _deploy(*builds: str, current: str | None = None) -> None:
+    """The deployments directory, as `ergane worker deploy` leaves it."""
+    deployments = supervision_home() / "deployments"
+    for build in builds:
+        (deployments / build / "tree").mkdir(parents=True)
+    if current is not None:
+        (deployments / "current").symlink_to(current)
+
+
+def test_the_timer_watches_the_deployed_version_not_the_retired_unit(
+    machine: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _deploy("abc1234", "0ld5678", current="abc1234")
+    machine(worker_instance("abc1234"), BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 0
+    assert capsys.readouterr().out.startswith(f"{HEALTHY}:")
+
+
+def test_a_deployed_worker_that_is_down_is_degraded_and_named(
+    machine: Callable[..., None],
+    messenger: RecordingAdapter,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _deploy("abc1234", current="abc1234")
+    machine(BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 1
+    out = capsys.readouterr().out
+    assert f"{worker_instance('abc1234')} not active" in out
+    assert LEGACY_WORKER_UNIT not in out
+    assert len(messenger.sent) == 1
+
+
+def test_deployments_with_no_current_link_are_all_watched(
+    machine: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A host whose last deploy predates the link still runs versions."""
+    _deploy("abc1234", "def5678")
+    machine(worker_instance("abc1234"), BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 1
+    out = capsys.readouterr().out
+    assert f"{worker_instance('def5678')} not active" in out
+    assert worker_instance("abc1234") not in out
+
+
+def test_a_host_that_never_deployed_still_watches_the_unit_it_has(
+    machine: Callable[..., None], capsys: pytest.CaptureFixture[str]
+) -> None:
+    machine(BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 1
+    assert f"{LEGACY_WORKER_UNIT} not active" in capsys.readouterr().out
+
+
+def test_a_layout_that_will_not_resolve_does_not_stop_the_probe(
+    machine: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The timer has to work on a host where something else is broken."""
+
+    def broken() -> None:
+        raise RuntimeError("no layout here")
+
+    monkeypatch.setattr("factory.supervision.units.resolve_layout", broken)
+    machine(LEGACY_WORKER_UNIT, BRIDGE_UNIT, TEMPORAL_UNIT)
+
+    assert main() == 0
