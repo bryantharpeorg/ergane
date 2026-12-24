@@ -306,7 +306,7 @@ async def test_kill_epic_finishes_this_rides_teardown_before_cancelling_rides(en
     assert status.nodes['us1'].landing_state == LandingState.KILLED
     assert len(script.removals) == len(script.archive_requests) == 1
     assert script.dispatched == ['us1']
-    assert not script.disable_requests, "the node finished before _kill_landings"
+    assert len(script.disable_requests) == 1, "the page withdrew it; _kill_landings had nothing left"
 
 
 async def test_pause_parks_without_locking_out_merge_gated_dependents(env):

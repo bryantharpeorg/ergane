@@ -173,9 +173,26 @@ def configure_logging(level: int = logging.INFO) -> None:
     journals, and a fix applied to one leaks from the other. Redaction is
     installed *before* the handlers exist, so there is no window in which a
     record is emitted unprotected.
+
+    The bridge's polls that worked are left out too: one line per poll, for as
+    long as the process runs, was most of a container's log and hid the rest of
+    it. That is a filter and not a level, because raising the `httpx` logger
+    would also delete the `sendMessage` line, which is the one this module keeps.
     """
     install_redaction()
+    logging.getLogger("httpx").addFilter(_worth_a_line)
     logging.basicConfig(level=level)
+
+
+def _worth_a_line(record: logging.LogRecord) -> bool:
+    """False for a Telegram poll that was answered, and for nothing else.
+
+    It reads the Bot API's method name and the HTTP status out of the request
+    line. A line that carries them some other way is kept, so the worst this can
+    do after an httpx release is bring the polls back.
+    """
+    message = record.getMessage()
+    return not ("/getUpdates" in message and " 200 " in message)
 
 
 def _redacting_factory(

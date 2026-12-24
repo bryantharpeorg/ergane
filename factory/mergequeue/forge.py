@@ -250,21 +250,32 @@ class Forge(Protocol):
         from is neutral (FR-010) — that is the part that had to move."""
         ...
 
-    def withdraw_landing(self, proposal: int) -> None:
-        """Take back the landing request, leaving the proposal open — the kill
-        path. A killed epic must stop trying to land, and the proposal is not the
-        factory's to close."""
+    def withdraw_landing(self, proposal: int, *, unless_queued: bool = False) -> bool:
+        """Take back the landing request, leaving the proposal open. A landing
+        the factory has ended must stop trying to land, wherever the forge is
+        holding the request, and the proposal is not the factory's to close.
+        Raises when the forge could not be read or would not withdraw it.
+
+        `unless_queued` is for a request that is only being repeated: one the
+        forge has begun to act on is left alone. True means it was, and the
+        proposal is still in the forge's queue."""
         ...
 
     def failing_check_evidence(
-        self, proposal: int, check_names: tuple[str, ...]
+        self, proposal: int, check_names: tuple[str, ...], *,
+        head_revision: str | None = None,
     ) -> tuple[CheckFailure, ...]:
         """What each of `check_names` said when it failed, as far as it can say.
         No names means the landing was rejected by checks that ran somewhere other
         than on the proposal itself; what they said is what is asked for.
         Evidence, never a conclusion: a forge that cannot produce a log states the
         absence in the record's `note` and returns anyway, at least one record
-        per requested name, so the recovery cycle is not lost to its own evidence."""
+        per requested name, so the recovery cycle is not lost to its own evidence.
+
+        With `head_revision`, a forge that knows of runs on that commit which
+        failed without reporting any check adds one record for each. Those are
+        the failures no name in a check list can lead to, and with no names they
+        are all that is asked for."""
         ...
 
     # --- the cleanup half (069-US3, FR-010) ----------------------------------

@@ -62,6 +62,18 @@ references, declared write ownership, unresolved questions and the literal
 development/handoff/independent/release boundaries. The read-only checker does
 not execute declarations and does not approve semantics.
 
+Most layers read the files in the target checkout. `landing_reachability` asks a
+different question: is each cited file on the branch the work will be built from?
+A `path:NN` citation of a file that is in the checkout but not on the declared
+landing branch is refused in a `draft` or `ready` spec. A file that is only named,
+without a line number, is an advisory in whichever document names it, because the
+story may be there to create it. Land the file first, run `git fetch` if it has
+landed since, or re-author the plan. The layer reads `origin/<landing_branch>` as
+the clone last saw it and never fetches. It is "not checked" when the target is
+not a git repository, has no readable manifest, or holds no such ref. Documents
+under the specs root are left out, because they land with the spec, and so are
+files git ignores, because they are in no commit.
+
 An edit to a story that has already landed is named by an advisory from the
 `landed_drift` layer. Changing the story's scenarios, the requirements it
 implements or its work-graph declaration (`persona` aside) reopens it: the next
@@ -95,6 +107,17 @@ own scenarios), and the declared gates. The report ends with warnings that never
 reach the exit code: a Then clause that rests only on the test its scenario
 promises, and one that gives an approximate figure ("about 5 minutes", "toward
 ~2m40s"), which a judge can read as a limit.
+
+That report also carries warnings, which never fail the run. One names a
+Then-clause that says how a quoted build or test command has to turn out, such as
+"`cargo doc --no-deps` is clean", when no declared gate's command names it and the
+scenario points at nothing the diff would carry. A command that is only named, as
+in "the hook runs `python3 -I brief.py`", is text the diff shows and is left
+alone. Runners and flags are looked past, so a gate running `uv run pytest`
+answers for `python -m pytest tests/x.py`. A gate that runs a script hides what
+the script runs: if that includes the command, leave the clause as it is.
+Otherwise the judge never sees the command's result, so add it to a gate in the
+manifest or restate the clause.
 
 ---
 

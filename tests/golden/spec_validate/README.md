@@ -10,8 +10,8 @@ nothing" provable rather than asserted.
 | Path | Trio | Stream | What it freezes |
 | --- | --- | --- | --- |
 | `clean/stdout.txt` | `001-clean-trio` | stdout | The all-pass sentence naming every layer that ran, and the judge-evidence report. |
-| `clean/stderr.txt` | `001-clean-trio` | stderr | A line per skipped layer (`refinement_record`, `anchor_resolution`, `landed_drift`) and one information note (the sentinel), plus the trailing sentinel count. |
-| `clean/json.txt` | `001-clean-trio` | `--json` | The whole document: `checked` order, the `skipped` reason, empty `findings`, and `judge_evidence` present. |
+| `clean/stderr.txt` | `001-clean-trio` | stderr | A line per skipped layer (`refinement_record`, `anchor_resolution`, `landing_reachability`, `landed_drift`) and one information note (the sentinel), plus the trailing sentinel count. |
+| `clean/json.txt` | `001-clean-trio` | `--json` | The whole document: `checked` order, the `skipped` reasons, empty `findings`, and `judge_evidence` present. |
 | `defective/stdout.txt` | `002-defective-trio` | stdout | The judge-evidence report and **no** all-pass sentence — a run carrying a refusal never prints one. |
 | `defective/stderr.txt` | `002-defective-trio` | stderr | One `— advisory:` line (scenario_coverage), one `— refusal:` line (evidence, the string US6-S4 compares against), the skipped-layer lines and the sentinel note. |
 | `defective/json.txt` | `002-defective-trio` | `--json` | The document carrying both findings with their severities, and `all_provable: false`. |
@@ -29,9 +29,12 @@ reasons the `--target-repo` string (plan trap 11). A verbatim capture would go
 red on every other checkout, the merge-group build included.
 
 **Re-taking these**: only when a fixture trio under
-`tests/fixtures/spec_validate/` changes, in the same commit as the trio, and
-only from a tree where the validate verb still produces today's output —
-never to make a failing comparison green. The taker is
+`tests/fixtures/spec_validate/` changes, or when a change means to alter what
+the verb prints, in the same commit as that change — never to make a failing
+comparison green. The diff of these files is then the review of the change.
+`landing_reachability` was added this way: the fixture target is a directory in
+this repository and not a repository of its own, so the layer skips it on every
+host, whatever refs the checkout holds. The taker is
 `tests/_us1_outputs/take_spec_validate_goldens.py`.
 
     uv run python tests/_us1_outputs/take_spec_validate_goldens.py

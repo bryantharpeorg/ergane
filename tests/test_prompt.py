@@ -54,11 +54,16 @@ the module lands, every test here fails at import.
 
 from __future__ import annotations
 
+import os
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from factory.usage.models import Termination
+from factory.verify.criteria import parse_spec
+from factory.verify.gates import SCRUBBED_ENV_ALLOWLIST, BwrapGateExecutor
 from factory.verify.models import (
     GateResult,
     GateStatus,
@@ -377,6 +382,27 @@ def test_story_sections_are_verbatim_and_scoped_to_this_node() -> None:
     assert FR_THREE not in prompt
 
 
+def test_a_requirement_is_shown_whole_to_the_builder_and_to_the_judge() -> None:
+    """The judge scores the paragraphs indented under a requirement, so the builder
+    has to be shown them too: both read a bullet's end from one rule."""
+    whole = (
+        "- **FR-001**: The catalogue MUST record every loan.\n"
+        "\n"
+        "  A renewal SHALL be recorded as a loan of its own:\n"
+        "\n"
+        "  ```text\n"
+        "  loan 7 renews loan 3\n"
+        "  ```"
+    )
+    spec_text = SPEC_TEXT.replace(FR_ONE, whole)
+
+    prompt = build(spec_text=spec_text)
+
+    assert f"{whole}\n\n{FR_TWO}" in prompt
+    (body,) = [item.body for item in parse_spec(spec_text) if item.key == "FR-001"]
+    assert body == " ".join(whole.partition(": ")[2].split())
+
+
 def test_plan_is_carried_whole() -> None:
     """The full plan is the clarified context set — no summary, no excerpt."""
     assert PLAN_TEXT.strip() in build()
@@ -452,6 +478,27 @@ def test_outer_loop_is_stated_as_the_authoritative_verdict() -> None:
 
     assert "carries no weight" in outer
     assert "Do not weaken tests" in outer
+
+
+@pytest.mark.parametrize("landing_recovery", [False, True], ids=["first", "recovery"])
+def test_the_outer_loop_separates_what_was_run_from_what_was_not(
+    landing_recovery: bool,
+) -> None:
+    """A builder's "measured" is a claim the judge cannot check from the diff.
+
+    So the prompt asks for the difference to be visible in it: the command and
+    its output beside a claim that was run, and a plain "not run" where the
+    sandbox lacks the command, never the plan's expected output passed off as seen.
+    """
+    evidence = checks_failed_evidence() if landing_recovery else None
+    prompt = build(landing_evidence=evidence)
+    outer = " ".join(section_of(prompt, "## The outer loop (authoritative)").split())
+
+    assert "Only call something measured if you ran it in this attempt" in outer
+    assert "commit the command and the output that shows it" in outer
+    assert "does not have every command this story may mention" in outer
+    assert '"not run: <command> is not available here"' in outer
+    assert "do not copy expected output from the plan as if you had seen it" in outer
 
 
 def test_the_operator_question_contract_states_the_marker_and_the_bar() -> None:
@@ -564,6 +611,166 @@ def test_retry_evidence_is_ordered_oldest_first() -> None:
 def test_passing_gate_output_is_not_carried() -> None:
     """Failure evidence is the point; a green gate's output is noise."""
     assert PASSING_TAIL not in build(prior_attempts=prior_two_attempts())
+
+
+# --- a gate failure the builder cannot reproduce -------------------------------
+#
+# A retry read the gate's failure, could not reproduce it in its worktree, called
+# it a fault of the host and returned the tree unchanged. The same gate then
+# failed the same way and the attempt was spent.
+
+ELSEWHERE = "### If the gate failure does not happen here"
+
+
+def _attempt(gates: list[GateResult], judge: JudgeVerdict | None = None) -> AttemptEvidence:
+    return AttemptEvidence(
+        termination=Termination.COMPLETED,
+        result=make_result(attempt=1, gates=gates, judge=judge),
+    )
+
+
+def _run_like_the_gate(command: str, tmp_path: Path, **exported: str) -> str:
+    """Run `command` through the line the prompt shows, as a builder would."""
+    prompt = build(prior_attempts=[_attempt([make_gate()])])
+    block = prompt[prompt.index(ELSEWHERE) :].split("```bash\n", 1)[1].split("```", 1)[0]
+    assert "<the failing test>" in block and "'" not in command
+    return subprocess.run(
+        ["bash", "-c", block.replace("<the failing test>", command)],
+        cwd=tmp_path, check=True, capture_output=True, text=True,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": "/builder",
+            "TMPDIR": str(tmp_path),
+            **exported,
+        },
+    ).stdout
+
+
+def _environment_like_the_gate(tmp_path: Path, **exported: str) -> dict[str, str]:
+    shown = _run_like_the_gate("env", tmp_path, **exported)
+    return dict(line.split("=", 1) for line in shown.splitlines())
+
+
+def test_a_failed_gate_is_the_builders_to_fix_even_when_it_passes_here() -> None:
+    prompt = build(prior_attempts=[_attempt([make_gate(output_tail=ATTEMPT_ONE_TAIL)])])
+
+    assert prompt.count(ELSEWHERE) == 1
+    assert prompt.index(ELSEWHERE) > prompt.index(ATTEMPT_ONE_TAIL)
+    told = " ".join(prompt[prompt.index(ELSEWHERE) :].split())
+    assert "`HOME` is empty" in told
+    own = told[told.index("If this story added or changed the failing test") :]
+    assert "or changed anything that test runs" in own
+    assert "change the code or the test so that it passes in both" in own
+    assert "Do not return the tree unchanged" in own
+    assert "`## OPERATOR QUESTION`" in told
+    # 276: the factory runs the complete gates, so this asks for one test.
+    assert "not the whole gate" in told
+
+
+def test_a_test_the_story_has_nothing_to_do_with_is_left_to_the_next_gate_run() -> None:
+    """One flaky test elsewhere must cost neither an edit nor a question.
+
+    A question stops every other story until it is answered or expires, and one
+    that expires brings the same prompt back, so a builder told to ask would ask
+    again for as long as nobody answers. Stopping is enough: the gates run again,
+    and the ladder escalates a test that keeps failing.
+    """
+    prompt = build(prior_attempts=[_attempt([make_gate()])])
+    told = " ".join(prompt[prompt.index(ELSEWHERE) :].split())
+
+    outside = told[told.index("If this story did neither") :]
+    assert "the test passes with the line above" in outside
+    assert "do not edit the test and do not ask about it" in outside
+    assert "OPERATOR QUESTION" not in outside
+    assert "name the test and what you ran in your final message, and stop" in outside
+    assert "The factory runs the gates again" in outside
+    # Not a way out for a failure the change did cause.
+    assert "more than one attempt above, first look again" in outside
+
+
+def test_the_line_shown_really_sets_what_the_gate_sets(tmp_path: Path) -> None:
+    """Asked of the gate, so the two cannot drift apart unnoticed."""
+    ran = _environment_like_the_gate(tmp_path)
+
+    identity = BwrapGateExecutor()._identity_env()
+    assert identity and {name: ran.get(name) for name in identity} == identity
+    assert ran["PATH"] == os.environ["PATH"]
+    assert ran["HOME"] != "/builder"
+    assert list(Path(ran["HOME"]).iterdir()) == []
+
+
+def test_the_line_shown_drops_what_the_gate_drops(tmp_path: Path) -> None:
+    """A variable the builder exported must not make the line pass (101).
+
+    The gate would still fail without it, and the builder would call that the
+    host's fault again. The gate's own allowlist says which names may be there.
+    """
+    exported = {
+        "PLAYWRIGHT_BROWSERS_PATH": "/builder/browsers",
+        "GIT_CONFIG_GLOBAL": "/builder/.gitconfig",
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:4000",
+    }
+    assert not set(exported) & set(SCRUBBED_ENV_ALLOWLIST)
+    kept = {"LANG": "C.UTF-8", "UV_CACHE_DIR": "/builder/uv cache"}
+
+    ran = _environment_like_the_gate(tmp_path, **exported, **kept)
+
+    # `UV_CACHE_DIR` is set by the gate beside the cache it binds. The last three
+    # are bash's own.
+    assert set(ran) <= {
+        *SCRUBBED_ENV_ALLOWLIST,
+        *BwrapGateExecutor()._identity_env(),
+        "UV_CACHE_DIR",
+        "PWD", "SHLVL", "_",
+    }
+    assert {name: ran[name] for name in kept} == kept
+    # A declared cache's variable is in the gate too, and no fixed line can name it.
+    told = build(prior_attempts=[_attempt([make_gate()])]).split(ELSEWHERE, 1)[1]
+    assert "each variable the manifest already names under `caches:`" in told
+    # Unset stays unset: an empty value is not the same thing to every tool.
+    assert not set(kept) & set(_environment_like_the_gate(tmp_path))
+
+
+def test_the_line_shown_reproduces_the_failure_that_was_called_environmental(
+    tmp_path: Path,
+) -> None:
+    """A repository's own `user.name` loses to the identity the gate exports."""
+    author = _run_like_the_gate(
+        "git init -q demo && cd demo && git config user.name Demo"
+        " && git config user.email demo@example.invalid"
+        " && git commit -q --allow-empty -m demo && git log -1 --format=%an",
+        tmp_path,
+    )
+
+    assert author.strip() == BwrapGateExecutor()._identity_env()["GIT_AUTHOR_NAME"]
+
+
+@pytest.mark.parametrize(
+    "status", [s for s in GateStatus if s is not GateStatus.FAIL], ids=str
+)
+def test_a_gate_that_did_not_run_to_a_failure_gets_no_such_advice(
+    status: GateStatus,
+) -> None:
+    """The advice would be wrong: nothing ran, or the gate itself is what to fix."""
+    prompt = build(prior_attempts=[_attempt([make_gate(status=status)])])
+    assert ELSEWHERE not in prompt
+
+
+def test_the_advice_follows_the_latest_attempt_that_was_verified() -> None:
+    failed = _attempt([make_gate()])
+    passing = make_gate(status=GateStatus.PASS, exit_code=0)
+    judged = _attempt([passing], judge=make_judge(JUDGE_FEEDBACK))
+    # What the workflow records when the agent never started: no agent has read
+    # the evidence before it, and the tree is as it was.
+    not_launched = AttemptEvidence(termination=Termination.AGENT_ERROR, result=None)
+
+    assert ELSEWHERE not in build()
+    assert ELSEWHERE not in build(prior_attempts=[not_launched])
+    assert ELSEWHERE not in build(prior_attempts=[judged])
+    assert ELSEWHERE not in build(prior_attempts=[failed, judged])
+    assert ELSEWHERE not in build(prior_attempts=[failed, judged, not_launched])
+    assert ELSEWHERE in build(prior_attempts=[judged, failed])
+    assert ELSEWHERE in build(prior_attempts=[failed, not_launched])
 
 
 # --- loud failures ------------------------------------------------------------
@@ -863,13 +1070,33 @@ def test_outer_loop_and_gate_boundary_keep_their_bytes(assemble) -> None:
     prompt = assemble()
 
     # `section_of` keeps the newline that separates a section from the next.
-    assert section_of(prompt, OUTER)[:-1] == _OUTER_LOOP_AT_BASE
-    assert section_of(prompt, BOUNDARY)[:-1] == _GATE_BOUNDARY_AT_BASE
+    assert section_of(prompt, OUTER)[:-1] == _OUTER_LOOP
+    assert section_of(prompt, BOUNDARY)[:-1] == _GATE_BOUNDARY
 
-# The bytes of the two sections at base `8d7885a`, read from that revision
-# before `factory/workgraph/prompt.py` was edited. D-090 changes only who runs
-# the complete declared gates, and when: nothing after the builder stops moves.
-_OUTER_LOOP_AT_BASE = """## The outer loop (authoritative)
+
+@pytest.mark.parametrize("assemble", TRIOS.values(), ids=list(TRIOS))
+def test_pasted_output_is_stripped_of_the_hosts_details_before_it_is_committed(
+    assemble,
+) -> None:
+    """The prompt asks for pasted output, so it must also say what to take out.
+
+    Evidence carried the operator's host names and home paths into the tree
+    because nothing said not to. The rule sits beside the sentence that asks.
+    """
+    outer = _collapsed(assemble(), OUTER)
+
+    asks = outer.index("commit the command and the output that shows it")
+    assert (
+        "Before you commit pasted output, replace host names, user names, home "
+        "paths and private network addresses in it with placeholders"
+    ) in outer[asks:]
+    assert "leave the rest as it was printed" in outer[asks:]
+
+
+# The two sections, written out a second time on purpose, so an edit to either
+# is a decision and never a side effect. D-090 left both alone. The 2026-12-23
+# bug bash changed them.
+_OUTER_LOOP = """## The outer loop (authoritative)
 
 Verification runs after you stop, and it is independent of you: the
 deterministic gates are run again, the worktree diff is checked for real output,
@@ -883,9 +1110,19 @@ control, and judge evidence dependencies remain unchanged: a builder's report
 of success cannot substitute for a verdict.
 
 Do not weaken tests, skip gates, or narrow acceptance criteria to reach a green
-run. A diff that passes by deleting the check fails the outer loop."""
+run. A diff that passes by deleting the check fails the outer loop.
 
-_GATE_BOUNDARY_AT_BASE = """## What does not survive to gate time
+Only call something measured if you ran it in this attempt, and commit the
+command and the output that shows it with the claim. Your sandbox does not have
+every command this story may mention. If one is missing, write
+"not run: <command> is not available here" where the claim would go, and do not
+copy expected output from the plan as if you had seen it.
+
+Before you commit pasted output, replace host names, user names, home paths and
+private network addresses in it with placeholders such as `<host>`, and leave the
+rest as it was printed."""
+
+_GATE_BOUNDARY = """## What does not survive to gate time
 
 Your gates are run again after you stop, in a sandbox whose `HOME` is a fresh
 tmpfs — a different `HOME` from the one you are working in now, empty, and
@@ -901,9 +1138,13 @@ command too, because the tool re-reads the variable on every invocation:
 echo '/.cache/' >> .gitignore
 PLAYWRIGHT_BROWSERS_PATH="$PWD/.cache/ms-playwright" npx playwright install chromium
 
-# 2. the same variable in front of the gate command, in factory.yaml:
+# 2. the same variable in front of the gate command, in ergane.yaml:
 #    smoke: "PLAYWRIGHT_BROWSERS_PATH=$PWD/.cache/ms-playwright npx playwright test"
 ```
 
 Both steps or neither: the install alone leaves the dependency present in the
-worktree and invisible to the tool."""
+worktree and invisible to the tool. If this repository has only `factory.yaml`,
+edit that one; do not add `ergane.yaml` beside it, because then only the new file
+is read. The one you edit decides what grades your work, so if none of this story's
+`spec.md`, `plan.md` and `tasks.md` names it, ask under `## OPERATOR QUESTION`
+before you edit it."""

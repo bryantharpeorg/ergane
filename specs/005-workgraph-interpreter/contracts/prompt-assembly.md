@@ -28,7 +28,10 @@ already in workflow state.
    slice is done or blocked. Stated as *fast feedback for you*.
 3. **The outer loop (authoritative)** — verification is independent: gates, output
    check, and judge run after you stop; your own assessment of success carries no
-   weight (FR-012). Do not weaken tests to pass gates.
+   weight (FR-012). Do not weaken tests to pass gates. Call something measured
+   only if this attempt ran it, with the command and its output committed beside
+   the claim; a command the sandbox lacks is recorded as not run. Host names, user
+   names, home paths and private addresses come out of pasted output first.
 4. **What does not survive to gate time** (always, 101 FR-003) — the gate
    boundary's `HOME` is a fresh tmpfs distinct from the attempt's and only the
    worktree persists, with the runnable two-step remedy: install under the
@@ -43,7 +46,14 @@ already in workflow state.
 8. **Your task slice** — the tasks.md slice, verbatim.
 9. **Prior attempt evidence** (retries only) — per prior attempt: termination
    class, each failed gate's `output_tail`, judge feedback; all verbatim, newest
-   last.
+   last. When a gate of the latest verified attempt ran and failed, a closing block
+   says what the gate's environment sets, gives a line that runs one test in the
+   same environment, and says a failure that does not happen in the builder's
+   sandbox is still the node's to fix. A test the story neither changed nor affects,
+   and that passes with that line, is left alone and named in the final message, not
+   asked about: the gates run again, and the ladder takes a test that keeps failing
+   to the operator. An attempt whose agent never launched does not count as the
+   latest: nobody has answered the failure yet.
 
 ## Rules
 

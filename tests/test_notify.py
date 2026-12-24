@@ -263,6 +263,9 @@ class RecordedCall:
 
 
 class FakeCallbackQuery:
+    #: Telegram leaves it out for a page too old to show.
+    message: Any = None
+
     def __init__(self, data: str) -> None:
         self.data = data
         self.answers: list[RecordedCall] = []
@@ -577,6 +580,14 @@ def test_the_resolution_notice_names_what_happened(
     assert record.node_id in notice
 
 
+def test_the_notice_does_not_say_how_the_answer_arrived() -> None:
+    # `ergane build resolve` settles the same row a press does, so the row cannot
+    # say which it was.
+    notice = resolution_notice(make_escalation(), EscalationChoice.KILL)
+
+    assert notice.endswith("Resolved: KILL.")
+
+
 def test_an_expired_notice_says_the_default_was_applied() -> None:
     notice = resolution_notice(make_escalation(), EXPIRED).lower()
 
@@ -825,3 +836,68 @@ async def test_a_press_that_loses_the_race_to_expiry_cannot_overwrite_it(
     assert row["resolution"] == EXPIRED
     assert row["resolved_via"] == "TIMEOUT"
     assert update.callback_query.answers[0].text
+
+
+# --- the service: which store it answers from -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [
+        ({"ERGANE_VERIFICATION_DB_PATH": "/srv/new.db"}, "/srv/new.db"),
+        ({"FACTORY_VERIFICATION_DB_PATH": "/srv/old.db"}, "/srv/old.db"),
+        (
+            {
+                "ERGANE_VERIFICATION_DB_PATH": "/srv/new.db",
+                "FACTORY_VERIFICATION_DB_PATH": "/srv/old.db",
+            },
+            "/srv/new.db",
+        ),
+        # Exported and empty has always meant unset here.
+        (
+            {
+                "ERGANE_VERIFICATION_DB_PATH": "",
+                "FACTORY_VERIFICATION_DB_PATH": "/srv/old.db",
+            },
+            "/srv/old.db",
+        ),
+        ({}, None),
+    ],
+)
+async def test_the_bridge_answers_from_the_store_the_worker_writes(
+    declared: dict[str, str],
+    expected: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    # The worker is configured with the ERGANE_ name. A bridge that read only
+    # the legacy one opened another store, and every press and reply in it was
+    # "no longer on record".
+    from temporalio.client import Client
+
+    from factory.notify import service
+
+    async def connected(*_args: Any, **_kwargs: Any) -> object:
+        return object()
+
+    polled: list[CallbackBridge] = []
+
+    async def poll(bridge: CallbackBridge, _token: str) -> None:
+        polled.append(bridge)
+
+    for name in ("ERGANE_VERIFICATION_DB_PATH", "FACTORY_VERIFICATION_DB_PATH"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in declared.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv(service.BOT_TOKEN_ENV, "not-a-real-token")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(Client, "connect", connected)
+    monkeypatch.setattr(service, "run_bridge", poll)
+
+    await service.main()
+
+    # With neither name set it is the working directory's default, spelled
+    # absolutely, because the startup log line is where an operator reads it.
+    assert [bridge.db_path for bridge in polled] == [
+        Path(expected or tmp_path / ".factory" / "verification.db")
+    ]

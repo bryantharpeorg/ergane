@@ -589,6 +589,122 @@ def test_validate_reports_uncovered_scenario_ids(
     assert "US1-S2" in (result.stdout + result.stderr)
 
 
+def _story_with_a_list(tmp_path: Path, scenario_list: str) -> Path:
+    """A sound trio whose one story carries exactly this scenario list."""
+    spec_dir = tmp_path / "specs" / "001-hidden"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "---\nstate: draft\n---\n\n"
+        "## Requirements\n\n- **FR-001**: The system MUST work.\n\n"
+        "### User Story 1 - It works (Priority: P1)\n\nAs an operator, I want it.\n\n"
+        f"**Acceptance Scenarios**:\n\n{scenario_list}\n\n"
+        "## Work Graph\n\n```yaml\nUS1:\n  depends_on: []\n  implements: [FR-001]\n```\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "plan.md").write_text("# Plan\n\nOne store.\n", encoding="utf-8")
+    (spec_dir / "tasks.md").write_text(
+        "# Tasks\n\n## Phase 1: User Story 1\n\n- [ ] T001 [US1] cover US1-S1\n",
+        encoding="utf-8",
+    )
+    return spec_dir
+
+
+@pytest.mark.parametrize(
+    "between",
+    ["Prose at the margin.", "---", "**Then again**:", "```text\nquoted\n```"],
+    ids=["prose", "rule", "label", "fence"],
+)
+def test_validate_refuses_a_scenario_the_parser_cannot_see(
+    run: Callable[..., Run], tmp_path: Path, between: str
+) -> None:
+    """A scenario after the list has ended is one the judge would never grade."""
+    spec_dir = _story_with_a_list(
+        tmp_path,
+        "1. **Given** a, **When** a, **Then** a.\n\n"
+        f"{between}\n\n"
+        "2. **Given** b, **When** b, **Then** b.\n"
+        "3. **Given** c, **When** c, **Then** c.",
+    )
+
+    result = run("spec", "validate", "--json", str(spec_dir))
+
+    assert result.code == 1
+    (finding,) = [
+        item for item in json.loads(result.stdout)["findings"]
+        if item["layer"] == "scenario_coverage"
+    ]
+    assert finding["severity"] == "refusal"
+    line = (spec_dir / "spec.md").read_text(encoding="utf-8").splitlines().index(
+        "2. **Given** b, **When** b, **Then** b."
+    ) + 1
+    assert finding["message"].startswith(f"US1: spec.md:{line} ")
+    assert "3 scenarios" in finding["message"] and "only 1" in finding["message"]
+
+
+_STEPS = "**Given** b, **When** b, **Then** b."
+
+
+@pytest.mark.parametrize(
+    "scenario_list,opens,said",
+    [
+        (f"1. {_STEPS}\n2) {_STEPS}\n3) {_STEPS}", f"2) {_STEPS}", ["3 scenarios", "only 1"]),
+        (f"1. {_STEPS}\n\n- {_STEPS}", f"- {_STEPS}", ["2 scenarios", "only 1"]),
+        (f"1. {_STEPS}\n\n{_STEPS}", f"\n\n{_STEPS}", ["2 scenarios", "only 1"]),
+        # Nothing is lost here but the outcome the story was written for.
+        ("1. **Given** a, **When** a,\n**Then** a.", "**Then** a.", ["never shown it"]),
+        (f"1. {_STEPS}\n\n 2. {_STEPS}\n\n 3. {_STEPS}", f" 2. {_STEPS}", ["as one"]),
+        (f"1. {_STEPS}\n   2) {_STEPS}", f"   2) {_STEPS}", ["as one"]),
+    ],
+    ids=["parenthesis", "bullet", "unnumbered", "step", "one-space", "nested"],
+)
+def test_validate_refuses_scenario_text_that_is_dropped_or_merged(
+    run: Callable[..., Run], tmp_path: Path, scenario_list: str, opens: str, said: list[str]
+) -> None:
+    """Each of these parses, and hands the judge fewer criteria than were written."""
+    spec_dir = _story_with_a_list(tmp_path, scenario_list)
+
+    result = run("spec", "validate", "--json", str(spec_dir))
+
+    assert result.code == 1
+    (finding,) = [
+        item for item in json.loads(result.stdout)["findings"]
+        if item["layer"] == "scenario_coverage"
+    ]
+    assert finding["severity"] == "refusal"
+    text = (spec_dir / "spec.md").read_text(encoding="utf-8")
+    at = text.index(opens, text.index("1. ") + 1)
+    line = text.count("\n", 0, at + len(opens)) + 1
+    assert finding["message"].startswith(f"US1: spec.md:{line} ")
+    for words in said:
+        assert words in finding["message"]
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "**Notes**:\n\n1. Ship it on a Tuesday.\n2. Tell the operator.",
+        "```text\n2. **Given** a quoted template, **When** x, **Then** y.\n```",
+        "   A second paragraph.\n\n2. **Given** b, **When** b, **Then** b. Covers US1-S2.",
+        "The **Then** above is the whole of it.\n\n- **Edge**: none.",
+        "   1. first, `**Given**` is a keyword\n   2. second\n\n   ```text\n   2. **Given** x\n   ```",
+        "2. A page, as a list. Covers US1-S2.\n   - **Given** b\n   - **When** b\n   - **Then** b",
+        "2. A page, in steps. Covers US1-S2.\n   1. **Given** b\n   2. **When** b\n   3. **Then** b",
+    ],
+    ids=["another-list", "fenced", "parsed", "prose-about-a-step", "sub-list", "bulleted-steps",
+         "numbered-steps"],
+)
+def test_validate_does_not_mistake_other_numbered_lines_for_scenarios(
+    run: Callable[..., Run], tmp_path: Path, tail: str
+) -> None:
+    spec_dir = _story_with_a_list(
+        tmp_path, f"1. **Given** a, **When** a, **Then** a.\n\n{tail}"
+    )
+
+    result = run("spec", "validate", "--json", str(spec_dir))
+
+    assert result.code == 0, result.stdout
+
+
 def test_validate_scenario_coverage_passes_when_all_referenced(
     run: Callable[..., Run], tmp_path: Path
 ) -> None:

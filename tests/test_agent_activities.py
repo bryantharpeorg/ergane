@@ -1576,6 +1576,93 @@ async def test_runner_refusal_is_a_named_launch_failure_not_a_missing_transcript
     assert "already in use" in str(raised.value)
 
 
+def attempt_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """What the engine's log says about this file's one attempt."""
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == agent_activities.__name__ and record.levelname == "INFO"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("control", "ending"),
+    [
+        ({"stdout": "SAID-BY-THE-AGENT"}, Termination.COMPLETED.value),
+        ({"stdout": "SAID-BY-THE-AGENT", "exit_code": 1}, Termination.AGENT_ERROR.value),
+        (
+            {"stdout": f"SAID-BY-THE-AGENT {SESSION_ID_REFUSAL_MARKER}", "exit_code": 1},
+            AGENT_LAUNCH_FAILED,
+        ),
+    ],
+)
+async def test_the_log_names_an_attempt_when_it_starts_and_when_it_ends(
+    env: ActivityEnvironment,
+    context: Callable[..., AttemptContext],
+    factory_root: Path,
+    caplog: pytest.LogCaptureFixture,
+    control: dict[str, Any],
+    ending: str,
+) -> None:
+    """A container's operator has the log and nothing else.
+
+    It named no node, attempt, agent or model, and never said where the
+    transcript was. It says so now, and nothing the agent said, was told or was
+    given is in it.
+    """
+    caplog.set_level("INFO")
+    write_control(home_path(factory_root, EPIC, NODE), **control)
+
+    try:
+        await env.run(run_agent_attempt, context())
+    except ApplicationError as refused:
+        assert refused.type == ending
+
+    started, ended = attempt_lines(caplog)
+    for line in (started, ended):
+        assert f"{EPIC}/{NODE} attempt {ATTEMPT}" in line
+        assert str(archive_dir(factory_root)) in line
+    for fact in ("claude-code", "gateway", MODEL_ALIAS):
+        assert fact in started
+    assert ending in ended
+    for private in (PROMPT, VIRTUAL_KEY, "SAID-BY-THE-AGENT"):
+        assert private not in caplog.text
+
+
+async def test_the_log_says_a_cancelled_attempt_was_killed(
+    env: ActivityEnvironment,
+    context: Callable[..., AttemptContext],
+    worktree: Path,
+    factory_root: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    write_control(home_path(factory_root, EPIC, NODE), sleep_s=300.0)
+
+    running = asyncio.create_task(env.run(run_agent_attempt, context()))
+    await wait_until(lambda: stub_is_up(worktree), what="the agent to launch")
+    env.cancel()
+    with pytest.raises(CancelledError):
+        await running
+
+    assert Termination.KILLED.value in attempt_lines(caplog)[-1]
+
+
+async def test_the_log_ends_an_attempt_that_never_launched(
+    env: ActivityEnvironment,
+    context: Callable[..., AttemptContext],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Refused before there was an agent: nothing started, and the log says why it ended."""
+    caplog.set_level("INFO")
+
+    with pytest.raises(ApplicationError):
+        await env.run(run_agent_attempt, context(agent="no-such-agent"))
+
+    (ended,) = attempt_lines(caplog)
+    assert f"{EPIC}/{NODE} attempt {ATTEMPT}" in ended and AGENT_LAUNCH_FAILED in ended
+
+
 async def test_ordinary_nonzero_exit_without_marker_is_still_an_agent_error(
     env: ActivityEnvironment,
     context: Callable[..., AttemptContext],

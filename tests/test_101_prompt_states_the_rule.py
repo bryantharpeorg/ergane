@@ -35,9 +35,16 @@ from __future__ import annotations
 
 import inspect
 import re
+import warnings
+from pathlib import Path
 from typing import Any
 
 from factory.usage.models import Termination
+from factory.verify.factory_yaml import (
+    LEGACY_MANIFEST_NAME,
+    MANIFEST_NAME,
+    resolve_manifest_path,
+)
 from factory.verify.models import (
     GateResult,
     GateStatus,
@@ -268,9 +275,46 @@ def test_guidance_names_the_same_variable_in_front_of_the_gate_command() -> None
             f"{variable} is set once only; the guidance must also show it in "
             "front of the gate command, because the tool re-reads it there"
         )
-    assert "factory.yaml" in guidance, (
-        "the guidance does not say where the gate command lives"
-    )
+
+
+def test_guidance_sends_the_gate_command_to_the_manifest_the_factory_reads(
+    tmp_path: Path,
+) -> None:
+    """The second half is only applied if it lands in the file the gates read.
+
+    With both manifests present the retired name is ignored, so a builder sent
+    there edits a file nothing reads and the gate fails as if it had done
+    nothing. The file is asked of the resolver, not written here from memory.
+    """
+    for name in (MANIFEST_NAME, LEGACY_MANIFEST_NAME):
+        (tmp_path / name).write_text("version: 1\n", encoding="utf-8")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        read, _ = resolve_manifest_path(tmp_path)
+
+    guidance = guidance_of(build())
+    named = re.search(r"in front of the gate command, in (\S+\.yaml)", guidance)
+    assert named, "the guidance does not say where the gate command lives"
+    assert named.group(1) == read.name
+
+    # A repository that still has only the retired name must not be told to add
+    # the new one: a second manifest would replace every gate the first declares.
+    closing = " ".join(guidance.rsplit("```", 1)[1].split())
+    assert f"only `{LEGACY_MANIFEST_NAME}`" in closing
+    assert f"do not add `{MANIFEST_NAME}`" in closing
+
+
+def test_guidance_asks_before_an_undeclared_edit_to_the_manifest() -> None:
+    """The recipe ends in an edit to the file that decides what grades the node.
+
+    A builder may not make that edit on its own authority, so the recipe has to
+    say so itself. Left out, it is once more guidance that is almost right.
+    """
+    closing = " ".join(guidance_of(build()).rsplit("```", 1)[1].split())
+
+    assert "decides what grades your work" in closing
+    assert "if none of this story's `spec.md`, `plan.md` and `tasks.md` names it" in closing
+    assert "ask under `## OPERATOR QUESTION` before you edit it" in closing
 
 
 # --- T003 (spec US1-S3, FR-003) -----------------------------------------------

@@ -342,10 +342,10 @@ class GithubForge:
         except GhError as error:
             raise _refused(error) from error
 
-    def withdraw_landing(self, proposal: int) -> None:
-        """`gh pr merge <n> --disable-auto` — the kill path's half of FR-008."""
+    def withdraw_landing(self, proposal: int, *, unless_queued: bool = False) -> bool:
+        """Out of the queue if it is queued, disarmed if it is armed (FR-008)."""
         try:
-            self.client.disable_auto_merge(proposal)
+            return self.client.withdraw_pr(proposal, unless_queued=unless_queued)
         except GhError as error:
             raise _refused(error) from error
 
@@ -406,7 +406,8 @@ class GithubForge:
         )
 
     def failing_check_evidence(
-        self, proposal: int, check_names: tuple[str, ...]
+        self, proposal: int, check_names: tuple[str, ...], *,
+        head_revision: str | None = None,
     ) -> tuple[CheckFailure, ...]:
         """`gh pr view --json statusCheckRollup`, then the log of every failed job
         behind each named check. Came here whole from `merge_activities.py`, where
@@ -416,7 +417,13 @@ class GithubForge:
 
         A log GitHub has not published yet is asked for again (`_EvidenceReading`).
         No names at all is the queue's own build failing under a green head, and is
-        answered from that build."""
+        answered from that build. With `head_revision` it is instead a question about
+        that commit's runs that reported no check."""
+        unreported = (
+            () if head_revision is None else self._runs_without_a_check(head_revision)
+        )
+        if head_revision is not None and not check_names:
+            return unreported
         reading = _EvidenceReading(self._sleep, self._clock)
         if not check_names:
             return self._queue_build_evidence(proposal, reading)
@@ -429,9 +436,9 @@ class GithubForge:
                     entries[entry.name] = entry
         except GhError as error:
             note = f"log unavailable: could not list checks ({error.kind})"
-            return tuple(_absent_log(name, "", note) for name in check_names)
+            return (*unreported, *(_absent_log(name, "", note) for name in check_names))
 
-        results: list[CheckFailure] = []
+        results: list[CheckFailure] = list(unreported)
         wanted: list[_WantedLog] = []
         runs: dict[str, dict[int, PrCheckEntry]] = {}
         for name in check_names:
@@ -522,6 +529,36 @@ class GithubForge:
             )
             for job in failed
         ])
+
+    def _runs_without_a_check(self, revision: str) -> tuple[CheckFailure, ...]:
+        """Runs on `revision` that ended badly without starting a job.
+
+        GitHub reports checks per job, so a workflow file it could not start
+        leaves a failed run and no check: the rollup looks merely quiet. The
+        event is not asked about, because GitHub files such a run under `push`,
+        even on a branch the workflow's push trigger leaves out (run
+        36517034165). It also names it by its file path, having read no other
+        name. So a workflow is known here by its path, and only its latest run
+        counts.
+        """
+        try:
+            latest: dict[str, dict[str, Any]] = {}
+            for run in self.client.workflow_runs(revision):
+                _keep_latest(latest, run, by="path")
+            return tuple(
+                CheckFailure(
+                    str(run.get("name") or path), str(run.get("html_url") or ""), "",
+                    f"the workflow run ended as {_stated(run.get('conclusion'))} with "
+                    "no jobs, so no check was reported",
+                )
+                for path, run in sorted(latest.items())
+                if run.get("status") == "completed"
+                and run.get("conclusion") not in _RUN_NEEDS_NO_REPORT
+                and not self.client.run_jobs(int(run["id"]))
+            )
+        except (GhError, KeyError, TypeError, ValueError) as error:
+            note = f"could not read the workflow runs: {error}"
+            return (CheckFailure("workflow runs", "", "", note),)
 
     # --- the evidence half (274-US2, FR-008) ---------------------------------
 
@@ -709,9 +746,15 @@ def _refused(error: GhError) -> ForgeError:
     )
 
 
-def _keep_latest(latest: dict[str, dict[str, Any]], run: dict[str, Any]) -> None:
-    """Hold `run` for its workflow name unless a greater run id is held already."""
-    workflow = str(run.get("name") or "")
+#: Run conclusions that leave nothing for an operator to look at.
+_RUN_NEEDS_NO_REPORT = frozenset({"success", "neutral", "skipped"})
+
+
+def _keep_latest(
+    latest: dict[str, dict[str, Any]], run: dict[str, Any], *, by: str = "name"
+) -> None:
+    """Hold `run` for its workflow unless a greater run id is held already."""
+    workflow = str(run.get(by) or run.get("name") or "")
     if workflow not in latest or int(run["id"]) > int(latest[workflow]["id"]):
         latest[workflow] = run
 

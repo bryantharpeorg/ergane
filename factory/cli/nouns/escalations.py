@@ -10,6 +10,10 @@ The difference is not academic. A store scrape gets it wrong in both directions
 against the live store: it lists fourteen rows whose nodes finished over a week
 ago, and it hides an escalation a human is still waiting on whenever some
 channel settled its row out of band.
+
+`show` reads one row all the same, because what it prints is the page: what
+failed, and what each button does. That is written once, when the escalation is
+raised, and a workflow does not carry it.
 """
 
 from __future__ import annotations
@@ -18,14 +22,20 @@ import argparse
 import asyncio
 import dataclasses
 import json
+import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from typing import Any, Sequence
 
-from factory.cli.errors import EXIT_OK
+from factory.cli.errors import EXIT_OK, EXIT_TRANSPORT, OperatorError
 from factory.cli.expiry import expiry_phrase, seconds_left
 from factory.cli.nouns import Noun
+from factory.cli.verification_store import existing_verification_store, store_reading
 from factory.escalation import client as escalation_reader
 from factory.escalation.workflow import OpenEscalation
+from factory.notify.messages import escalation_message
+from factory.verify.models import EscalationRecord
+from factory.verify.store import connect_readonly, get_escalation
 
 
 def render(open_now: Sequence[OpenEscalation], now: datetime) -> str:
@@ -80,13 +90,44 @@ async def _list(*, as_json: bool) -> int:
     return EXIT_OK
 
 
+def show_command(args: argparse.Namespace) -> int:
+    """Print one escalation as its page words it, and whether it was answered."""
+    path = existing_verification_store()
+    try:
+        with closing(connect_readonly(path)) as conn:
+            record = get_escalation(conn, args.escalation_id)
+    except sqlite3.Error as error:
+        raise OperatorError(
+            f"cannot read escalation '{args.escalation_id}' from {path}: {error}",
+            EXIT_TRANSPORT,
+        ) from error
+    if record is None:
+        raise OperatorError(
+            f"escalation '{args.escalation_id}' is not on record ({store_reading(path)})"
+        )
+    print(f"{escalation_message(record)}\n\n{_answer_line(record)} ({store_reading(path)})")
+    return EXIT_OK
+
+
+def _answer_line(record: EscalationRecord) -> str:
+    """Last, so that a finished escalation does not end on its buttons."""
+    if record.resolution is None:
+        return (
+            "no answer is recorded; `ergane escalations list` says whether one is "
+            "still waited for"
+        )
+    settled = getattr(record.resolution, "value", record.resolution)
+    return f"already settled as {settled} at {record.resolved_at}; pressing changes nothing"
+
+
 def add_parser(subparsers: Any) -> None:
     parser = subparsers.add_parser(
         "escalations",
         help="what is waiting on you",
         description=(
             "Read the escalations a human still has to answer, sourced from "
-            "the workflows holding them open rather than from the store."
+            "the workflows holding them open rather than from the store, or one "
+            "escalation's page, from the store."
         ),
     )
     commands = parser.add_subparsers(dest="command", required=True)
@@ -101,6 +142,12 @@ def add_parser(subparsers: Any) -> None:
         help="print the escalations as JSON instead of the human view",
     )
     listing.set_defaults(run=list_command)
+
+    show = commands.add_parser(
+        "show", help="one escalation as it was paged, with what each choice does"
+    )
+    show.add_argument("escalation_id", help="the id `ergane escalations list` prints")
+    show.set_defaults(run=show_command)
 
 
 NOUN = Noun(

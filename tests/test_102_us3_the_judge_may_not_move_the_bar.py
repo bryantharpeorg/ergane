@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 from factory.notify.messages import render_history
@@ -483,6 +484,85 @@ def test_the_report_is_recognised_in_several_spellings() -> None:
         assert screen_feedback(text).unsatisfiable_reports, (
             f"not recognised as an unsatisfiability report: {text!r}"
         )
+
+
+# --- Two criteria no one diff can satisfy together (bug bash 2026-12-23) --------
+#
+# Nothing checks that a spec's scenarios agree with each other. When two did not,
+# the judge said so, the pattern missed the way it said it, and a report it did
+# recognise was only quoted: the builder was left to spend another attempt on a
+# decision the operator alone can make.
+
+
+def test_a_report_that_two_criteria_conflict_is_recognised() -> None:
+    for text in (
+        "US1-S1 and US1-S4 demand different outcomes for the same state, so no "
+        "implementation can satisfy both.",
+        "No diff can satisfy US2-S3.",
+        "No change to this file could meet US1-S2.",
+        "US1-S1 and US1-S4 contradict each other.",
+        "The two scenarios contradict one another when the store is empty.",
+        "FR-003 and US2-S1 are mutually exclusive.",
+        "It is impossible for any implementation to satisfy both criteria.",
+        "US1-S1 contradicts US1-S4, so whichever is built, one fails.",
+        "US1-S1 and FR-003 are inconsistent with each other.",
+        "The scenarios are in conflict: S1 wants 200 and S4 wants 404 for the same state.",
+    ):
+        screened = screen_feedback(text)
+        assert screened.unsatisfiable_reports == (text,), (
+            f"not recognised as an unsatisfiability report: {text!r}"
+        )
+        assert screened.carried == text
+
+
+def test_an_ordinary_failure_is_not_read_as_a_conflict_in_the_spec() -> None:
+    for text in (
+        "The diff contradicts US1-S2.",
+        "The diff contradicts US1-S2 and FR-003.",
+        "US1-S1 fails because the handler contradicts FR-003.",
+        "The US1-S1 test conflicts with the module docstring.",
+        "The docstring and the code contradict each other.",
+        "`--json` and `--output` must be mutually exclusive, and the parser takes both.",
+        "There is no code that satisfies US1-S2.",
+        "No implementation of refresh() is in the diff, so US1-S2 fails.",
+        *INNOCENT_CORPUS,
+    ):
+        assert not screen_feedback(text).unsatisfiable_reports, text
+
+
+def _judge_block(prompt: str) -> str:
+    return prompt[prompt.index("## Prior attempt evidence"):]
+
+
+def test_a_retry_after_an_unsatisfiable_report_is_told_it_may_ask() -> None:
+    """Asking costs no attempt; another build against the same bar does."""
+    feedback = f"{ACTIONABLE}\n\n{REPORT}"
+    block = _judge_block(retry_prompt(feedback))
+
+    assert feedback in block, "the judge's own words must still arrive byte for byte"
+    advice = block[block.index(feedback) + len(feedback):]
+    assert "`## OPERATOR QUESTION`" in advice
+    # Conditional, because the pattern also matches ordinary feedback.
+    assert "If you agree" in advice
+    assert "If you can satisfy it, do so" in advice
+
+
+def test_a_retry_with_no_such_report_is_told_nothing_new() -> None:
+    for feedback in (ACTIONABLE, f"{ACTIONABLE}\n\n{PROPOSAL}"):
+        assert "## OPERATOR QUESTION" not in _judge_block(retry_prompt(feedback))
+
+
+def test_refinement_compares_a_specs_criteria_with_each_other() -> None:
+    """The place to catch it for nothing: before any story is dispatched."""
+    skill = " ".join(
+        (Path(__file__).resolve().parents[1] / ".agents/skills/refine-spec/SKILL.md")
+        .read_text(encoding="utf-8").split()
+    )
+    step = skill[skill.index("## Check the criteria against each other"):]
+    step = step[: step.index(" ## ")]
+    assert "every pair of scenarios that share a Given state" in step
+    assert "each requirement and success criterion against the others" in step
+    assert "`open_questions`" in step
 
 
 # --- T019 (spec US3-S4) — the control ------------------------------------------

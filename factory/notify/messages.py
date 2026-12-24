@@ -562,9 +562,24 @@ def resolution_notice(
         footer = f"\n\nNo answer within the hour ({EXPIRED}) — applying the default: {default}."
     else:
         title = "✅ Escalation resolved"
-        footer = f"\n\nResolved by button: {value}."
+        # Not how it was answered: a press and `ergane build resolve` leave the
+        # same row.
+        footer = f"\n\nResolved: {value}."
 
     return _compose(_header(title, record), record.history_summary, footer)
+
+
+def closed_notice(record: EscalationRecord) -> str:
+    """The message text once nothing is waiting on a decision nobody made.
+
+    Stopping an epic ends its escalation and leaves the row unanswered, so there
+    is no resolution to name and no default was applied.
+    """
+    return _compose(
+        _header("⏹️ Escalation closed", record),
+        record.history_summary,
+        "\n\nClosed: no answer is needed any more.",
+    )
 
 
 # --- rendering internals ----------------------------------------------------

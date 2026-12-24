@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
@@ -64,7 +65,9 @@ from factory.verify.models import CriteriaSet, Requirement, RequirementKind, Sce
 # grammar — 005's prompt assembly cuts a story's task slice out of `tasks.md`
 # with it (R9), and the WorkGraph deriver finds `## Work Graph` with it (R7).
 # One implementation of "what is a heading, and what is quoted text about one"
-# is what keeps those readers agreeing with this one.
+# is what keeps those readers agreeing with this one. `item_end` is public for the
+# same reason: prompt assembly quotes a requirement bullet to the builder, and it
+# has to stop where the judge's copy does.
 
 #: Any ATX header, at any level; the level decides where a story section ends.
 HEADER_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
@@ -87,6 +90,11 @@ _ITEM_RE = re.compile(r"^(\d+)\.\s+(.*)$")
 
 #: The four keywords that begin a step. Bold that is not one of them is emphasis.
 _STEP_RE = re.compile(r"\*\*(?:Given|When|Then|And)\*\*")
+
+#: A line that opens with a step, behind a list marker the grammar may not read.
+_STEP_LINE_RE = re.compile(
+    r"^\s*(?:(?P<number>\d+[.)])\s+|[-*+]\s+)?\*\*(?P<keyword>Given|When|Then|And)\*\*"
+)
 
 #: A template label line (`**Why this priority**:`) — where a narrative stops.
 _LABEL_RE = re.compile(r"^\*\*[^*]+\*\*:")
@@ -152,8 +160,8 @@ def parse_spec(text: str) -> list[Requirement]:
 
         bullet = _FR_RE.match(lines[index])
         if bullet:
-            end = _bullet_end(lines, in_code, index)
-            requirement = _parse_functional(lines, index, end, bullet)
+            end = item_end(lines, index, len(lines))
+            requirement = _parse_functional(lines, in_code, index, end, bullet)
             _declare(requirements, declared_at, requirement, index + 1)
             index = end
             continue
@@ -265,8 +273,10 @@ def _parse_story(
         )
 
     scenarios = [
-        _parse_scenario(key, position, item_start, lines[item_start:item_end])
-        for position, (item_start, item_end) in enumerate(items, start=1)
+        _parse_scenario(
+            key, position, item_start, lines[item_start:item_stop], in_code[item_start:item_stop]
+        )
+        for position, (item_start, item_stop) in enumerate(items, start=1)
     ]
     return Requirement(
         key=key,
@@ -322,9 +332,9 @@ def _collect_items(
 ) -> list[tuple[int, int]]:
     """Half-open spans of the numbered items in one scenario list.
 
-    The list ends at the first non-blank line that is neither an item nor a
-    continuation of one — a `---`, the next label, a fence. Blank lines between
-    items do not end it, because specs are written both ways.
+    The list ends at the first non-blank line at the left margin that is not an
+    item — a `---`, the next label, a fence, prose. Blank lines end nothing,
+    neither between items nor inside one, because specs are written both ways.
     """
     items: list[tuple[int, int]] = []
     index = start
@@ -336,34 +346,175 @@ def _collect_items(
             continue
         if not _ITEM_RE.match(lines[index]):
             break
-        item_end = index + 1
-        while (
-            item_end < end
-            and not in_code[item_end]
-            and lines[item_end].strip()
-            and lines[item_end][:1].isspace()
-        ):
-            item_end += 1
-        items.append((index, item_end))
-        index = item_end
+        stop = item_end(lines, index, end)
+        items.append((index, stop))
+        index = stop
     return items
 
 
+def item_end(lines: Sequence[str], start: int, end: int) -> int:
+    """Where the item opened at `start` stops: past its last indented line.
+
+    An item, a scenario or a requirement bullet, holds everything indented under
+    it, as Markdown reads it: bullets, a second paragraph after a blank line, a
+    fence. Ending it at the first blank line dropped that paragraph from the
+    criterion and, because the paragraph is not an item, ended a scenario list
+    there too — so every later scenario was missing from what the judge graded,
+    and the story could pass without them.
+    """
+    stop = start + 1
+    for index in range(start + 1, end):
+        if not lines[index].strip():
+            continue
+        if not lines[index][:1].isspace():
+            break
+        stop = index + 1
+    return stop
+
+
+@dataclass(frozen=True)
+class HiddenScenarios:
+    """One place where a story's text and the scenarios read from it part company."""
+
+    story: str
+    #: 1-indexed line of the first text the judge would miss or misread.
+    line: int
+    problem: str
+
+
+def hidden_scenarios(text: str) -> list[HiddenScenarios]:
+    """Stories whose scenario text `parse_spec` drops, or reads as one scenario.
+
+    Reported here rather than raised by `parse_spec`: that is also how landed
+    specs, status and the roadmap are read, and none of those may start failing
+    on a document they have already accepted. Validation is where an author can
+    still act on it.
+    """
+    lines = text.splitlines()
+    in_code = mask_fences(lines)
+    hidden: list[HiddenScenarios] = []
+    index = 0
+    while index < len(lines):
+        header = None if in_code[index] else HEADER_RE.match(lines[index])
+        story = header and _STORY_RE.match(header.group(2))
+        if not header or not story:
+            index += 1
+            continue
+        end = section_end(lines, in_code, index, level=len(header.group(1)))
+        marker = _find_scenarios_marker(lines, in_code, index, end)
+        items = [] if marker is None else _collect_items(lines, in_code, marker + 1, end)
+        if items:
+            hidden.extend(
+                HiddenScenarios(story=f"US{story.group(1)}", line=line + 1, problem=problem)
+                for line, problem in (
+                    *_merged_scenarios(lines, in_code, items),
+                    *_text_after_the_list(lines, in_code, items, end),
+                )
+            )
+        index = end
+    return hidden
+
+
+def _merged_scenarios(
+    lines: Sequence[str], in_code: Sequence[bool], items: Sequence[tuple[int, int]]
+) -> list[tuple[int, str]]:
+    """The first numbered scenario indented into an item that already states one.
+
+    A bulleted or numbered *step* is not that: `1. **Given**` under a title opens
+    the item's only scenario, and `2. **When**` goes on with it.
+    """
+    for start, stop in items:
+        stated = False
+        for number in range(start, stop):
+            if in_code[number]:
+                continue
+            opened = _STEP_LINE_RE.match(lines[number])
+            if stated and opened and opened["number"] and opened["keyword"] == "Given":
+                return [
+                    (
+                        number,
+                        "opens a scenario indented into the one above it, so the two "
+                        "reach the judge as one. Start it at the left margin",
+                    )
+                ]
+            stated = stated or "**Given**" in lines[number]
+    return []
+
+
+def _text_after_the_list(
+    lines: Sequence[str],
+    in_code: Sequence[bool],
+    items: Sequence[tuple[int, int]],
+    end: int,
+) -> list[tuple[int, str]]:
+    """The first scenario, or step of one, written below the end of the list.
+
+    A numbered line counts when it states a step, or when it carries the list's
+    numbering on; any other line, when it opens with a step. A second list of
+    something else, under its own label and starting again at 1, is not a scenario
+    anyone lost, and neither is prose with a keyword in the middle of it.
+    """
+    last_start, number = items[-1]
+    last = _ITEM_RE.match(lines[last_start])
+    assert last is not None  # _collect_items only yields matching lines
+    carries_on: bool | None = None
+    scenarios: list[int] = []
+    steps: list[int] = []
+    while number < end:
+        item = None if in_code[number] else _ITEM_RE.match(lines[number])
+        if item:
+            stop = item_end(lines, number, end)
+            if carries_on is None:
+                carries_on = int(item.group(1)) == int(last.group(1)) + 1
+            if carries_on or _STEP_RE.search("\n".join(lines[number:stop])):
+                scenarios.append(number)
+            number = stop
+            continue
+        opened = None if in_code[number] else _STEP_LINE_RE.match(lines[number])
+        if opened:
+            (scenarios if opened["keyword"] == "Given" else steps).append(number)
+        number += 1
+    if not scenarios and not steps:
+        return []
+    problem = "is written after the scenario list has ended, so the judge is never shown it"
+    if scenarios:
+        problem += (
+            f": the story writes {len(items) + len(scenarios)} scenarios and only "
+            f"{len(items)} would reach the judge"
+        )
+    problem += (
+        ". A scenario opens with its number and a full stop at the left margin, and "
+        "everything else in it is indented under that; anything else at the margin "
+        "ends the list"
+    )
+    return [(min([*scenarios, *steps]), problem)]
+
+
 def _parse_scenario(
-    story_key: str, position: int, start: int, item_lines: Sequence[str]
+    story_key: str,
+    position: int,
+    start: int,
+    item_lines: Sequence[str],
+    in_code: Sequence[bool],
 ) -> Scenario:
     scenario_id = f"{story_key}-S{position}"
     raw_text = "\n".join(item_lines)
 
     head = _ITEM_RE.match(item_lines[0])
     assert head is not None  # _collect_items only yields matching lines
-    unwrapped = " ".join(
-        part
-        for part in [head.group(2).strip(), *(line.strip() for line in item_lines[1:])]
+    parts = [
+        (part, fenced)
+        for part, fenced in zip(
+            [head.group(2).strip(), *(line.strip() for line in item_lines[1:])], in_code
+        )
         if part
-    )
+    ]
+    unwrapped = " ".join(part for part, _fenced in parts)
 
-    boundaries = [match.start() for match in _STEP_RE.finditer(unwrapped)]
+    # A keyword quoted inside a fence is text about a step: it is read as blank
+    # here, at the same width, so the offsets still index `unwrapped`.
+    readable = " ".join(" " * len(part) if fenced else part for part, fenced in parts)
+    boundaries = [match.start() for match in _STEP_RE.finditer(readable)]
     if not boundaries:
         raise CriteriaParseError(
             scenario_id,
@@ -379,27 +530,20 @@ def _parse_scenario(
     return Scenario(scenario_id=scenario_id, steps=steps, raw_text=raw_text)
 
 
-def _bullet_end(lines: Sequence[str], in_code: Sequence[bool], start: int) -> int:
-    end = start + 1
-    while (
-        end < len(lines)
-        and not in_code[end]
-        and lines[end].strip()
-        and lines[end][:1].isspace()
-    ):
-        end += 1
-    return end
-
-
 def _parse_functional(
-    lines: Sequence[str], start: int, end: int, bullet: re.Match[str]
+    lines: Sequence[str],
+    in_code: Sequence[bool],
+    start: int,
+    end: int,
+    bullet: re.Match[str],
 ) -> Requirement:
     key = bullet.group(1)
-    continuations = (line.strip() for line in lines[start + 1 : end])
-    body = " ".join(
-        part for part in [bullet.group(2).strip(), *continuations] if part
-    )
-    if not any(keyword in body for keyword in _OBLIGATION_KEYWORDS):
+    parts = [bullet.group(2).strip(), *(line.strip() for line in lines[start + 1 : end])]
+    body = " ".join(part for part in parts if part)
+    # The judge is shown a fence with the rest. An obligation quoted in one is not
+    # this requirement stating it.
+    stated = [part for part, fenced in zip(parts, in_code[start:end]) if not fenced]
+    if not any(keyword in part for part in stated for keyword in _OBLIGATION_KEYWORDS):
         raise CriteriaParseError(
             key,
             "functional requirement states no obligation (MUST or SHALL), so it "

@@ -176,8 +176,8 @@ ORPHAN_TASKS = FIXTURES / "906-orphan-tasks"
 TARGET_REPO = "/srv/factory/targets/short-links"
 
 #: This repository, whose committed manifest declares the gates 102-US1's
-#: `evidence` layer reads. The test below asserts nothing was skipped, so it
-#: names a target repo that exists rather than letting the host decide.
+#: `evidence` layer reads. The test below asserts exactly what was skipped, so it
+#: copies that manifest to a target of its own rather than letting the host decide.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -445,11 +445,14 @@ def test_a_task_quoted_inside_a_fence_is_text_about_a_task(
 
 
 def test_a_well_formed_trio_reports_slice_coverage_checked_and_silent(
-    run: Callable[..., Run],
+    run: Callable[..., Run], tmp_path: Path
 ) -> None:
     """US3-S4: every id sits in the slice its reference names, so nothing is said."""
+    # The manifest alone, outside any repository: which refs this checkout holds
+    # is the host's business, and it decides what the landing layer can compare.
+    shutil.copy(REPO_ROOT / "ergane.yaml", tmp_path / "ergane.yaml")
     result = run(
-        "spec", "validate", "--json", "--target-repo", str(REPO_ROOT), str(WELL_FORMED)
+        "spec", "validate", "--json", "--target-repo", str(tmp_path), str(WELL_FORMED)
     )
 
     assert result.code == 0
@@ -463,6 +466,10 @@ def test_a_well_formed_trio_reports_slice_coverage_checked_and_silent(
         {
             "layer": "refinement_record",
             "reason": "legacy absence: refinement record not checked",
+        },
+        {
+            "layer": "landing_reachability",
+            "reason": "the target repository is not the root of a git repository",
         },
         {
             "layer": "landed_drift",

@@ -36,6 +36,7 @@ from factory.verify.models import (
     VerificationConfig,
 )
 from factory.workgraph.models import AdapterResult, AttemptContext, NodeState, Termination
+from factory.workgraph.prompt import _GATE_FAILURE_NOT_SEEN_HERE
 from factory.workgraph.workflow import EpicInput, EpicWorkflow
 
 # Re-use the test harness from the interpreter suite rather than re-inventing
@@ -49,6 +50,7 @@ from tests.test_interpreter import (
     Attempt,
     ScriptedWorld,
     env,  # noqa: F401  — pytest fixture, re-exported for this module
+    failing,
     gate_fail,
     gate_pass,
     make_graph,
@@ -270,3 +272,44 @@ async def test_repeated_launch_failures_are_bounded(
     assert _attempts_spent(history, VerificationConfig()) == 0, (
         "bounded launch retries leaked into the attempt budget"
     )
+
+
+# --- the relaunch still answers the last attempt that ran ----------------------
+
+
+class OneLaunchFaultWorld(ScriptedWorld):
+    """A scripted world whose second launch never reaches the agent."""
+
+    def activities(self) -> list[Any]:
+        acts = super().activities()
+        [real] = [fn for fn in acts if fn.__name__ == "run_agent_attempt"]
+        script = self
+        script.launches = []
+
+        @activity.defn(name="run_agent_attempt")
+        async def second_launch_fails(context: AttemptContext) -> AdapterResult:
+            script.launches.append(context)
+            if len(script.launches) == 2:
+                raise ApplicationError(
+                    "no agent binary found for persona",
+                    type=AGENT_LAUNCH_FAILED,
+                    non_retryable=True,
+                )
+            return await real(context)
+
+        return [fn for fn in acts if fn is not real] + [second_launch_fails]
+
+
+async def test_a_relaunch_carries_the_advice_for_the_gate_that_failed_before_it(
+    env: WorkflowEnvironment,
+) -> None:
+    """No agent has read the gate failure yet, so the relaunch is its first reader."""
+    script = OneLaunchFaultWorld({"us1": [failing(1), passing()]}, client=env.client)
+
+    status = await run_epic(env, script, graph=one_node_graph())
+
+    first, faulted, relaunched = (context.prompt for context in script.launches)
+    assert _GATE_FAILURE_NOT_SEEN_HERE not in first
+    assert _GATE_FAILURE_NOT_SEEN_HERE in faulted
+    assert _GATE_FAILURE_NOT_SEEN_HERE in relaunched
+    assert status.nodes["us1"].state is not NodeState.KILLED

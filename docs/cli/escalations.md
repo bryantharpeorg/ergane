@@ -4,6 +4,7 @@
 
 ```
 ergane escalations list [--json]
+ergane escalations show <escalation-id>
 ```
 
 Read the escalations a human still has to answer, **sourced from the workflows
@@ -23,6 +24,18 @@ has closed.
 `--json` prints them as a document instead of the human view. Each item carries
 `seconds_left`: whole seconds, negative once the deadline has passed, `null` when
 the deadline is not a readable instant.
+
+## Reading one in the terminal
+
+`show` prints one escalation in the words of the page that was sent: what failed,
+and what each offered choice does to the node, to the nodes waiting on it and to
+the epic. The page's line about which retry limit ended the node is not stored, so
+it is missing here. The last line says whether an answer is recorded, and which
+store that was read from.
+
+It reads the verification store rather than the workflow, so a row with no answer
+is not proof that something is still waiting: `list` is. It writes nothing. Exit 1
+means the id is not on record, or there is no store where it looked.
 
 ## What an escalation is
 
@@ -48,6 +61,23 @@ actor that presses a button because a deadline is approaching has substituted
 its judgement for the operator's silence, and the measured record on this
 factory is that verified work is lost in the landing path by confident automated
 actors far more often than by agents writing bad code.
+
+## The page on your phone
+
+A Telegram page loses its buttons when its escalation is over, however it ended.
+A press edits its own page at once. For the other endings (the hour ran out,
+`ergane build resolve` answered it, or its epic was stopped) the bridge looks once
+a minute and rewrites the page to say what happened.
+
+Three kinds of page keep their buttons: one sent before the store kept message
+ids (schema 15), one Telegram refuses to edit, and every page while the bridge has
+no `TELEGRAM_CHAT_ID`. The bridge's log names the last two. Pressing such a page
+changes nothing.
+
+If the bridge's log says Temporal knows no workflow for a page whose hour is still
+running, the bridge is probably connected to another namespace than the worker, and
+no press can get through. The page keeps its buttons, so a press works once the
+bridge's address and namespace are put right.
 
 ## Reading the offered choices
 
