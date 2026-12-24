@@ -66,7 +66,7 @@ import sqlite3
 from collections import Counter
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Sequence
@@ -150,6 +150,13 @@ PAGE_LOOK_INTERVAL_S = 60.0
 #: deleted is refused for good, but so is every page while the chat is wrong, and
 #: that is put right by a restart.
 PAGE_EDIT_TRIES = 3
+
+#: How long after its deadline an unanswered page is closed when Temporal knows
+#: no workflow for it. Before the deadline that answer mostly means this bridge
+#: is asking the wrong server or namespace, because a workflow that ended is
+#: still described. The margin is for the workflow's own timer, which starts once
+#: the page is sent and so ends a little after the deadline the row names.
+UNKNOWN_WORKFLOW_MARGIN = timedelta(minutes=10)
 
 TEMPORAL_ADDRESS_ENV = "TEMPORAL_ADDRESS"
 TEMPORAL_NAMESPACE_ENV = "TEMPORAL_NAMESPACE"
@@ -972,7 +979,7 @@ class CallbackBridge:
             mark_page_retired(conn, escalation_id, retired_at=self._now())
         except Exception as exc:
             logger.warning(
-                "escalation %s: the resolved message kept its buttons (%s)",
+                "escalation %s: the resolved message may still show its buttons (%s)",
                 escalation_id,
                 type(exc).__name__,
             )
@@ -1008,7 +1015,7 @@ class CallbackBridge:
                     await edit(message_id, text)
                 except Exception as exc:
                     logger.warning(
-                        "escalation %s: its page kept its buttons (%s)",
+                        "escalation %s: its page may still show its buttons (%s)",
                         escalation_id,
                         type(exc).__name__,
                     )
@@ -1029,7 +1036,19 @@ class CallbackBridge:
 
         record = get_escalation(conn, escalation_id)
         if record is not None and record.resolution is None:
-            if not await escalation_has_ended(self._client, record.workflow_id):
+            ended = await escalation_has_ended(self._client, record.workflow_id)
+            if ended is None:
+                ended = _is_past(
+                    record.expires_at, self._now(), by=UNKNOWN_WORKFLOW_MARGIN
+                )
+                if not ended:
+                    logger.warning(
+                        "escalation %s: Temporal knows no workflow for it, so its page "
+                        "keeps its buttons for now; check that this bridge uses the "
+                        "worker's Temporal address and namespace",
+                        escalation_id,
+                    )
+            if not ended:
                 return None
             # The workflow settles its row on the way out, after the read above.
             record = get_escalation(conn, escalation_id)
@@ -1070,6 +1089,14 @@ def _transport_is_down(exc: Exception) -> bool:
     )
 
 
+def _is_past(deadline: str, now: str, *, by: timedelta) -> bool:
+    """Whether `now` is more than `by` after `deadline`. No if either is unreadable."""
+    try:
+        return datetime.fromisoformat(now) - datetime.fromisoformat(deadline) > by
+    except (TypeError, ValueError):
+        return False
+
+
 async def _no_notice(text: str) -> None:
     """Say nothing back. A relay is three terms and has nobody to toast at.
 
@@ -1091,12 +1118,22 @@ def _now_iso() -> str:
 
 
 def page_editor(bot: Any, chat_id: str) -> Callable[[int, str], Awaitable[Any]]:
-    """An `edit(message, text)` for `retire_pages` that also takes the buttons away."""
+    """An `edit(message, text)` for `retire_pages` that also takes the buttons away.
+
+    Telegram refuses an edit that would change nothing. The page then already
+    reads as asked: an earlier edit landed and nothing here learned of it. The
+    library has no type for that refusal, only Telegram's sentence. If the
+    sentence changes, the page is tried again like any other refused one.
+    """
 
     async def edit(message_id: int, text: str) -> None:
-        await bot.edit_message_text(
-            text, chat_id=chat_id, message_id=message_id, reply_markup=None
-        )
+        try:
+            await bot.edit_message_text(
+                text, chat_id=chat_id, message_id=message_id, reply_markup=None
+            )
+        except BadRequest as refusal:
+            if "message is not modified" not in str(refusal).lower():
+                raise
 
     return edit
 

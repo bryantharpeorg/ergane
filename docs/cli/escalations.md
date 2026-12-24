@@ -74,6 +74,11 @@ ids (schema 15), one Telegram refuses to edit, and every page while the bridge h
 no `TELEGRAM_CHAT_ID`. The bridge's log names the last two. Pressing such a page
 changes nothing.
 
+If the bridge's log says Temporal knows no workflow for a page whose hour is still
+running, the bridge is probably connected to another namespace than the worker, and
+no press can get through. The page keeps its buttons, so a press works once the
+bridge's address and namespace are put right.
+
 ## Reading the offered choices
 
 The set of choices an escalation offers is itself information — it is the

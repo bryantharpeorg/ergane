@@ -899,9 +899,10 @@ factory/
   already-resolved id, are answered with a notice and change nothing.
   Once a minute the bridge also takes the buttons off pages that ended without a
   press: a settled row's page is edited to say how it settled, and an unanswered one's
-  only when Temporal says its workflow is over or unknown. An answer that proves neither
-  leaves the page alone. A refused edit is tried three times per bridge process, an
-  unreachable Telegram until it answers.
+  only when Temporal says its workflow is over. A bridge in the wrong namespace is told
+  that every workflow is unknown, so that answer closes a page only ten minutes after its
+  deadline; until then the bridge logs a warning and leaves the page alone. A refused edit
+  is tried three times per bridge process, an unreachable Telegram until it answers.
 - **Messages** — pure rendering: the full failure history across attempts plus one inline
   button per offered choice (`RETRY` / `KILL` / `PAUSE_EPIC`).
 

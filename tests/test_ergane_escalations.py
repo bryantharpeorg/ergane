@@ -260,7 +260,8 @@ async def test_a_real_server_says_whether_an_escalation_has_ended(
             await handle.result()
         assert await escalation_has_ended(env.client, handle.id) is True
 
-    assert await escalation_has_ended(env.client, GHOST_ID) is True
+    # Not proof of an ending: a client in the wrong namespace is told the same.
+    assert await escalation_has_ended(env.client, GHOST_ID) is None
 
 
 async def test_ergane_escalations_list_prints_what_is_waiting(

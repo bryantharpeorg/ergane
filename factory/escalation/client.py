@@ -184,16 +184,19 @@ _ENDED = frozenset(
 )
 
 
-async def escalation_has_ended(client: Any, workflow_id: str) -> bool:
-    """Whether the workflow behind one escalation is over, or no longer known.
+async def escalation_has_ended(client: Any, workflow_id: str) -> bool | None:
+    """Whether the workflow behind one escalation is over.
 
-    Raises `RPCError` when Temporal did not answer, because that proves neither.
+    `None` when Temporal knows no such workflow. That is not proof that it is
+    over: a client in the wrong namespace is told the same about one that is
+    still waiting, and so is a client in a namespace that does not exist. Raises
+    `RPCError` when Temporal did not answer.
     """
     try:
         description = await client.get_workflow_handle(workflow_id).describe()
     except RPCError as error:
         if error.status is RPCStatusCode.NOT_FOUND:
-            return True
+            return None
         raise
     return description.status in _ENDED
 

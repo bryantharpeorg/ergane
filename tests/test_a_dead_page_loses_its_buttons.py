@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Iterator
 
 import pytest
-from telegram.error import BadRequest, NetworkError
+from telegram.error import BadRequest, NetworkError, TimedOut
 from temporalio.client import WorkflowExecutionStatus
 from temporalio.service import RPCError, RPCStatusCode
 
@@ -58,12 +58,16 @@ class FakeTemporal:
 
 
 class FakeBot:
-    """Records every edit, or refuses it."""
+    """Records every edit, or refuses it.
+
+    Like Telegram, it refuses an edit that would change nothing.
+    """
 
     def __init__(self) -> None:
         self.edits: list[tuple[int, str]] = []
         self.refusals: dict[int, Exception] = {}
         self.tried: list[int] = []
+        self.loses_an_answer = False
 
     async def edit_message_text(
         self, text: str, *, chat_id: Any, message_id: int, reply_markup: Any = None
@@ -74,7 +78,16 @@ class FakeBot:
         assert chat_id == CHAT_ID
         # Leaving the keyboard out is what takes the buttons away.
         assert reply_markup is None
+        if dict(self.edits).get(message_id) == text:
+            raise BadRequest(
+                "Message is not modified: specified new message content and reply "
+                "markup are exactly the same as a current content and reply markup "
+                "of the message"
+            )
         self.edits.append((message_id, text))
+        if self.loses_an_answer:
+            self.loses_an_answer = False
+            raise TimedOut()
 
 
 def rpc_error(status: RPCStatusCode) -> RPCError:
@@ -317,6 +330,53 @@ async def test_a_page_that_may_still_be_answered_keeps_its_buttons(
     assert [message for message, _ in bot.edits] == [MESSAGE_ID + 1]
 
 
+@pytest.mark.parametrize(
+    ("deadline", "now"),
+    [
+        ("2026-08-04T12:00:00Z", "2026-08-04T11:01:00Z"),
+        # The workflow's own timer has not quite run out yet.
+        ("2026-08-04T12:00:00Z", "2026-08-04T12:00:01Z"),
+        ("not an instant", RESOLVED_AT),
+    ],
+    ids=["its hour is running", "its hour has only just ended", "its deadline is unreadable"],
+)
+async def test_a_workflow_temporal_does_not_know_may_still_be_waiting(
+    deadline: str,
+    now: str,
+    db_path: Path,
+    temporal: FakeTemporal,
+    bot: FakeBot,
+    conn: sqlite3.Connection,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A bridge in the wrong namespace is told that no workflow exists.
+
+    Closing the page would tell the operator that no answer is needed while the
+    workflow goes on to apply its default, and the buttons cannot be put back.
+    """
+    a_page(conn)
+    conn.execute("UPDATE escalations SET expires_at = ?", (deadline,))
+    conn.commit()
+
+    def bridge() -> CallbackBridge:
+        return CallbackBridge(
+            db_path=db_path, client=temporal, now=lambda: now, authorized_responders=()
+        )
+
+    temporal.answers[PAGE_ID] = rpc_error(RPCStatusCode.NOT_FOUND)
+    await look(bridge(), bot, times=2)
+
+    assert bot.tried == []
+    assert PAGE_ID in caplog.text and "namespace" in caplog.text
+
+    # Put right and restarted, the bridge still has a page that a press can answer.
+    temporal.answers[PAGE_ID] = WorkflowExecutionStatus.RUNNING
+    put_right = bridge()
+    await look(put_right, bot)
+    assert bot.tried == []
+    assert await put_right.handle(press(EscalationChoice.RETRY)) is BridgeOutcome.RESOLVED
+
+
 async def test_a_page_answered_while_its_workflow_was_ending_says_the_answer(
     bridge: CallbackBridge,
     temporal: FakeTemporal,
@@ -448,3 +508,39 @@ async def test_an_outage_uses_up_no_tries(
     await look(bridge, bot)
 
     assert [message for message, _ in bot.edits] == [MESSAGE_ID]
+
+
+async def test_an_edit_whose_answer_was_lost_is_found_to_have_landed(
+    bridge: CallbackBridge, bot: FakeBot, conn: sqlite3.Connection
+) -> None:
+    a_page(conn)
+    store.expire_escalation(conn, PAGE_ID, resolved_at=RESOLVED_AT)
+    bot.loses_an_answer = True
+
+    await look(bridge, bot, times=4)
+
+    # The edit that landed, and the one that found it had.
+    assert bot.tried == [MESSAGE_ID, MESSAGE_ID]
+    assert store.live_pages(conn) == {}
+
+
+async def test_an_edit_that_could_not_be_written_down_is_found_to_have_landed(
+    bridge: CallbackBridge,
+    bot: FakeBot,
+    conn: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a_page(conn)
+    store.expire_escalation(conn, PAGE_ID, resolved_at=RESOLVED_AT)
+
+    def locked(*_args: Any, **_kwargs: Any) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(service, "mark_page_retired", locked)
+        with pytest.raises(sqlite3.OperationalError):
+            await look(bridge, bot)
+    await look(bridge, bot, times=3)
+
+    assert bot.tried == [MESSAGE_ID, MESSAGE_ID]
+    assert store.live_pages(conn) == {}
