@@ -595,16 +595,23 @@ def wire_repo(
                 landing_branch=landing_branch,
                 gates=gate_names,
             )
-        steps = []
         if plan_unread:
             # The queue goes first here, because GitHub may still refuse it, and a
-            # repository it refuses has no use for the two settings.
-            steps.append(_unread_plan_step(owner_repo))
-            steps.append(_queue_step(client, owner_repo, landing_branch, gate_names))
-        steps.append(_squash_title_step(client, owner_repo))
-        steps.append(_auto_merge_step(client, owner_repo))
-        if not plan_unread:
-            steps.append(_queue_step(client, owner_repo, landing_branch, gate_names))
+            # repository it refuses has no use for the two settings. While the
+            # queue waits GitHub has not been asked, so they wait too.
+            queue = _queue_step(client, owner_repo, landing_branch, gate_names)
+            steps = [_unread_plan_step(owner_repo), queue]
+            if queue.status == ATTENTION:
+                steps.append(_settings_wait_step())
+            else:
+                steps.append(_squash_title_step(client, owner_repo))
+                steps.append(_auto_merge_step(client, owner_repo))
+        else:
+            steps = [
+                _squash_title_step(client, owner_repo),
+                _auto_merge_step(client, owner_repo),
+                _queue_step(client, owner_repo, landing_branch, gate_names),
+            ]
     except GhError as error:
         # No `origin` on GitHub, a repo the token cannot see, a token without
         # admin rights, an API outage: every one is a refusal with a remedy,
@@ -721,6 +728,15 @@ def _unread_plan_step(owner_repo: str) -> WiringStep:
         f"your token; GitHub shows it only to the organization's owners. A private "
         f"repository needs GitHub Enterprise Cloud to host a merge queue, so whether "
         f"this one can is GitHub's answer to the ruleset",
+    )
+
+
+def _settings_wait_step() -> WiringStep:
+    return WiringStep(
+        "squash-merge title and auto-merge",
+        ATTENTION,
+        "neither was changed: the run that enables the queue sets them, once GitHub "
+        "has accepted it",
     )
 
 

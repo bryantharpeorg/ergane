@@ -45,10 +45,13 @@ def test_a_plan_without_a_merge_queue_is_still_refused_before_any_change(
     assert not any("rulesets" in arg for call in github.calls for arg in call)
 
 
-@pytest.mark.parametrize(
+UNREAD = pytest.mark.parametrize(
     "unread", [{"organization_plan": None}, {"refuse_plan": True}],
     ids=["not-returned", "refused"],
 )
+
+
+@UNREAD
 def test_a_plan_the_token_cannot_read_leaves_the_answer_to_github(
     unread: dict[str, object],
 ) -> None:
@@ -72,6 +75,30 @@ def test_a_plan_the_token_cannot_read_leaves_the_answer_to_github(
     assert "Invalid rule 'merge_queue'" in str(refused.value)
     assert "Enterprise Cloud" in str(refused.value)
     assert refusing.snapshot() == before
+
+
+@UNREAD
+def test_nothing_is_changed_while_github_has_not_been_asked(
+    unread: dict[str, object],
+) -> None:
+    """A new repository has no workflow on its branch yet, so the first run cannot
+    ask GitHub for the queue. The two settings wait for that answer with it."""
+    github = FakeGitHub(visibility="PRIVATE", refuse_queue=True, workflows={}, **unread)
+
+    steps = wire(github)
+
+    assert github.mutations() == []
+    assert steps["merge queue"].status == wiring.ATTENTION
+    waiting = steps["squash-merge title and auto-merge"]
+    assert waiting.status == wiring.ATTENTION
+    assert "neither was changed" in waiting.detail
+
+    # The run that may ask, and is told yes, does all three.
+    github.refuse_queue = False
+    github.workflows = None
+    steps = wire(github)
+    assert steps["merge queue"].status == wiring.APPLIED
+    assert (github.squash_merge_commit_title, github.allow_auto_merge) == ("PR_TITLE", True)
 
 
 @pytest.mark.parametrize(
