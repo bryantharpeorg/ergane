@@ -46,7 +46,9 @@ already in workflow state.
 8. **Your task slice** — the tasks.md slice, verbatim.
 9. **Prior attempt evidence** (retries only) — per prior attempt: termination
    class, each failed gate's `output_tail`, judge feedback; all verbatim, newest
-   last.
+   last. When a gate of the latest attempt ran and failed, a closing block says
+   what the gate's environment sets, gives a line that sets the same, and says a
+   failure that does not happen in the builder's sandbox is still the node's to fix.
 
 ## Rules
 

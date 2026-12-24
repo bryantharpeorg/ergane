@@ -54,11 +54,15 @@ the module lands, every test here fails at import.
 
 from __future__ import annotations
 
+import os
+import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from factory.usage.models import Termination
+from factory.verify.gates import BwrapGateExecutor
 from factory.verify.models import (
     GateResult,
     GateStatus,
@@ -585,6 +589,98 @@ def test_retry_evidence_is_ordered_oldest_first() -> None:
 def test_passing_gate_output_is_not_carried() -> None:
     """Failure evidence is the point; a green gate's output is noise."""
     assert PASSING_TAIL not in build(prior_attempts=prior_two_attempts())
+
+
+# --- a gate failure the builder cannot reproduce -------------------------------
+#
+# A retry read the gate's failure, could not reproduce it in its worktree, called
+# it a fault of the host and returned the tree unchanged. The same gate then
+# failed the same way and the attempt was spent.
+
+ELSEWHERE = "### If the gate failure does not happen here"
+
+
+def _attempt(gates: list[GateResult], judge: JudgeVerdict | None = None) -> AttemptEvidence:
+    return AttemptEvidence(
+        termination=Termination.COMPLETED,
+        result=make_result(attempt=1, gates=gates, judge=judge),
+    )
+
+
+def _run_like_the_gate(command: str, tmp_path: Path) -> str:
+    """Run `command` through the line the prompt shows, as a builder would."""
+    prompt = build(prior_attempts=[_attempt([make_gate()])])
+    block = prompt[prompt.index(ELSEWHERE) :].split("```bash\n", 1)[1].split("```", 1)[0]
+    assert "<the failing test>" in block and "'" not in command
+    return subprocess.run(
+        ["bash", "-c", block.replace("<the failing test>", command)],
+        cwd=tmp_path, check=True, capture_output=True, text=True,
+        env={"PATH": os.environ["PATH"], "HOME": "/builder", "TMPDIR": str(tmp_path)},
+    ).stdout
+
+
+def test_a_failed_gate_is_the_builders_to_fix_even_when_it_passes_here() -> None:
+    prompt = build(prior_attempts=[_attempt([make_gate(output_tail=ATTEMPT_ONE_TAIL)])])
+
+    assert prompt.count(ELSEWHERE) == 1
+    assert prompt.index(ELSEWHERE) > prompt.index(ATTEMPT_ONE_TAIL)
+    told = " ".join(prompt[prompt.index(ELSEWHERE) :].split())
+    assert "`HOME` is empty" in told
+    assert "change the code or the test so that it passes in both" in told
+    assert "Returning the tree unchanged fails the same gate again" in told
+    assert "`## OPERATOR QUESTION`" in told
+    # 276: the factory runs the complete gates, so this asks for one test.
+    assert "not the whole gate" in told
+
+
+def test_the_line_shown_really_sets_what_the_gate_sets(tmp_path: Path) -> None:
+    """Asked of the gate, so the two cannot drift apart unnoticed."""
+    ran = dict(
+        line.split("=", 1) for line in _run_like_the_gate("env", tmp_path).splitlines()
+    )
+
+    identity = BwrapGateExecutor()._identity_env()
+    assert identity and {name: ran.get(name) for name in identity} == identity
+    assert ran["HOME"] != "/builder"
+    assert list(Path(ran["HOME"]).iterdir()) == []
+
+
+def test_the_line_shown_reproduces_the_failure_that_was_called_environmental(
+    tmp_path: Path,
+) -> None:
+    """A repository's own `user.name` loses to the identity the gate exports."""
+    author = _run_like_the_gate(
+        "git init -q demo && cd demo && git config user.name Demo"
+        " && git config user.email demo@example.invalid"
+        " && git commit -q --allow-empty -m demo && git log -1 --format=%an",
+        tmp_path,
+    )
+
+    assert author.strip() == BwrapGateExecutor()._identity_env()["GIT_AUTHOR_NAME"]
+
+
+@pytest.mark.parametrize(
+    "status", [s for s in GateStatus if s is not GateStatus.FAIL], ids=str
+)
+def test_a_gate_that_did_not_run_to_a_failure_gets_no_such_advice(
+    status: GateStatus,
+) -> None:
+    """The advice would be wrong: nothing ran, or the gate itself is what to fix."""
+    prompt = build(prior_attempts=[_attempt([make_gate(status=status)])])
+    assert ELSEWHERE not in prompt
+
+
+def test_the_advice_follows_the_latest_attempts_gates_only() -> None:
+    failed = _attempt([make_gate()])
+    passing = make_gate(status=GateStatus.PASS, exit_code=0)
+    judged = _attempt([passing], judge=make_judge(JUDGE_FEEDBACK))
+    unmeasured = AttemptEvidence(termination=Termination.TIMEOUT, result=None)
+
+    assert ELSEWHERE not in build()
+    assert ELSEWHERE not in build(prior_attempts=[judged])
+    assert ELSEWHERE not in build(prior_attempts=[failed, judged])
+    assert ELSEWHERE not in build(prior_attempts=[failed, unmeasured])
+    assert ELSEWHERE in build(prior_attempts=[judged, failed])
 
 
 # --- loud failures ------------------------------------------------------------

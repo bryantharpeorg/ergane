@@ -467,6 +467,34 @@ _NOTHING_FAILED_LOUDLY = (
     "attempt."
 )
 
+#: Closes the evidence when the latest attempt's gate ran and failed. A retry that
+#: could not reproduce such a failure called it a fault of the host, returned the
+#: tree unchanged, and spent its attempt on the same failure. The gate sets a git
+#: identity (`BwrapGateExecutor._identity_env`) that no builder can see from its
+#: own sandbox, so the text carries a line that sets the same things, for the
+#: reason `_GATE_BOUNDARY` does: a described mechanism is worse than silence.
+#: `tests/test_prompt.py` runs the line and compares it with what the gate sets.
+#: Only for `FAIL`. After a gate that never started, a manifest that would not
+#: parse or a gate that wrote into the worktree, this would be the wrong advice.
+_GATE_FAILURE_NOT_SEEN_HERE = """### If the gate failure does not happen here
+
+The gate ran in the factory's own sandbox, not in this one. There `HOME` is empty,
+nothing you exported exists, and the git identity variables are set, which outrank
+any `git config user.name`. Run the failing test, not the whole gate, the same way:
+
+```bash
+env HOME="$(mktemp -d)" \\
+  GIT_AUTHOR_NAME="Ergane Gate" GIT_AUTHOR_EMAIL=gate@ergane.local \\
+  GIT_COMMITTER_NAME="Ergane Gate" GIT_COMMITTER_EMAIL=gate@ergane.local \\
+  bash -c '<the failing test>'
+```
+
+A test that passes here and failed there depends on something that differs between
+the two. That is this node's to fix, not a fault of the host to set aside: change
+the code or the test so that it passes in both. Returning the tree unchanged fails
+the same gate again and spends this attempt. If it cannot be made to pass in both,
+ask under `## OPERATOR QUESTION`."""
+
 #: 045-US3: why an output-check failure comes with neither a failing gate nor
 #: judge feedback beside it. `judge_required` skips the judge the moment this
 #: check fails, by design — so an attempt shown only gates and judge feedback
@@ -1006,6 +1034,11 @@ def _evidence_section(prior_attempts: Sequence[AttemptEvidence]) -> str:
         _attempt_block(position, evidence)
         for position, evidence in enumerate(prior_attempts, start=1)
     ]
+    latest = prior_attempts[-1].result
+    if latest is not None and any(
+        gate.status is GateStatus.FAIL for gate in latest.gate_results
+    ):
+        blocks.append(_GATE_FAILURE_NOT_SEEN_HERE)
     return "\n\n".join([_EVIDENCE_HEADING, _EVIDENCE_PREAMBLE, *blocks])
 
 
