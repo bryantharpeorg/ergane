@@ -5,7 +5,7 @@ import json
 from contextlib import closing
 from pathlib import Path
 import zipfile
-from typing import Any
+from typing import Any, Sequence
 
 import pytest
 from tests import test_interpreter
@@ -28,13 +28,13 @@ from factory.activities.attestation_activities import CollectPacketEvidenceInput
 from factory.activities import verify_activities
 from factory.cli.main import main
 from factory.verify.gates import publish_artifact_capture
-from factory.verify.models import (ArtifactType, GateArtifact, GateResult, GateStatus, OutputCheck, OverallVerdict, PacketPolicy,
-    VerificationConfig, VerificationForm, VerificationResult)
+from factory.verify.models import (UNKNOWN_DISPATCH, ArtifactType, GateArtifact, GateResult, GateStatus, OutputCheck, OverallVerdict,
+    PacketPolicy, VerificationConfig, VerificationForm, VerificationResult)
 from factory.verify.store import connect as connect_verification, upsert_result
 from tests.test_interpreter import KILL_SIGNAL, ScriptedWorld, make_graph, make_node, passing, failing, run_epic, start_epic, states, wait_for_status
 from factory.workgraph.models import EpicState, NodeState
 from factory.workgraph.workflow import EpicWorkflow
-from factory.attestation.archive import read_manifest
+from factory.attestation.archive import PacketError, export_packet, read_manifest, verify_packet
 from factory.attestation.journal import journal_path, mark_packet_failed, read_packet, read_packets, record_launch, record_packet_evidence, record_packet_intent
 from factory.attestation.models import LaunchRecord, PacketEvidence, PacketRecord, RungSelection
 from temporalio import activity
@@ -64,8 +64,8 @@ def evidence_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-def seed_launch(journal: Path, target: str, epic_id: str, node_id: str, invocation: str, attempt: int = 1) -> None:
-    record_launch(journal, LaunchRecord(target, "rev", "f" * 64, epic_id, "workflow", "run", node_id, invocation,
+def seed_launch(journal: Path, target: str, epic_id: str, node_id: str, invocation: str, attempt: int = 1, run: str = "run") -> None:
+    record_launch(journal, LaunchRecord(target, "rev", "f" * 64, epic_id, "workflow", run, node_id, invocation,
         attempt, attempt, "builder", "attempt", None, None, None, "alias", None, RungSelection(), (), "test"))
 
 
@@ -84,6 +84,25 @@ def relocated_stores(evidence_root: Path, tmp_path: Path, monkeypatch: pytest.Mo
     return evidence_root
 
 
+def seed_verdict(store: Path, epic_id: str, node_id: str, artifacts: Sequence[GateArtifact] = (), *,
+                 attempt: int = 1, dispatch: str = "run") -> None:
+    """Record one attempt's passing verdict, naming the gate artifacts it declared."""
+    with closing(connect_verification(store)) as connection:
+        upsert_result(connection, VerificationResult(
+            epic_id=epic_id, node_id=node_id, attempt=attempt, form=VerificationForm.PHASE, dispatch=dispatch,
+            gate_results=(GateResult(name="test", command="true", status=GateStatus.PASS, exit_code=0, duration_s=0.1,
+                output_tail="", artifacts=tuple(artifacts)),),
+            output_check=OutputCheck(write_scope="worktree", has_diff=True, expected_artifacts=[], artifacts_present=True, passed=True),
+            judge=None, judge_unavailable=False, criteria_drift=False, verdict=OverallVerdict.PASS, criteria_sha256="c" * 64,
+            spec_ref=f"{epic_id}/{node_id}", started_at="2026-01-01T00:00:00Z", finished_at="2026-01-01T00:01:00Z"))
+
+
+def oversized(path: str) -> GateArtifact:
+    """What a gate records for a report too large for it to keep, which an ordinary one is."""
+    return GateArtifact(gate="test", path=path, type=ArtifactType.COVERAGE, present=True, size=100_000, stored_path=None,
+        status="oversized", provenance="produced", dispatch="run", capture_id="a" * 64, digest=None, reason="too large to keep")
+
+
 def seed_artifacts(epic_id: str, node_id: str, artifacts: dict[str, tuple[ArtifactType, bytes]], *,
                    attempt: int = 1, dispatch: str = "run") -> list[GateArtifact]:
     """Store one attempt's gate artifacts, and the verdict naming them, where the worker's own activities do."""
@@ -92,14 +111,7 @@ def seed_artifacts(epic_id: str, node_id: str, artifacts: dict[str, tuple[Artifa
         verify_activities._artifact_destination(request), dispatch=dispatch, gate="test", path=path, artifact_type=kind,
         capture_id=hashlib.sha256(f"{dispatch}:{attempt}:{path}".encode()).hexdigest(), payload=payload,
     ) for path, (kind, payload) in artifacts.items()]
-    with closing(connect_verification(verify_activities._store_path())) as connection:
-        upsert_result(connection, VerificationResult(
-            epic_id=epic_id, node_id=node_id, attempt=attempt, form=VerificationForm.PHASE, dispatch=dispatch,
-            gate_results=(GateResult(name="test", command="true", status=GateStatus.PASS, exit_code=0, duration_s=0.1,
-                output_tail="", artifacts=tuple(captured)),),
-            output_check=OutputCheck(write_scope="worktree", has_diff=True, expected_artifacts=[], artifacts_present=True, passed=True),
-            judge=None, judge_unavailable=False, criteria_drift=False, verdict=OverallVerdict.PASS, criteria_sha256="c" * 64,
-            spec_ref=f"{epic_id}/{node_id}", started_at="2026-01-01T00:00:00Z", finished_at="2026-01-01T00:01:00Z"))
+    seed_verdict(verify_activities._store_path(), epic_id, node_id, captured, attempt=attempt, dispatch=dispatch)
     return captured
 
 
@@ -169,6 +181,136 @@ async def test_a_gate_artifact_whose_bytes_are_gone_is_named_not_fatal(relocated
     assert packet_files(archive) == {"scan.json": b"[]"}
     completeness = read_manifest(archive)["completeness"]
     assert {key.split("|")[1]: item["status"] for key, item in completeness.items()} == {"sbom.json": "missing", "scan.json": "included"}
+
+
+@pytest.fixture
+def worker_defaults(evidence_root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A worker told where to keep its journal and nothing else, so every other store is where it is by default."""
+    work = tmp_path / "work"
+    (work / ".factory").mkdir(parents=True)
+    monkeypatch.chdir(work)
+    forget_the_stores(monkeypatch)
+    return evidence_root
+
+
+def forget_the_stores(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+    """Take the variables naming the gates' stores out of the environment, as an operator's own shell lacks them."""
+    for prefix in ("ERGANE", "FACTORY"):
+        for name in names or ("ROOT", "VERIFICATION_DB_PATH"):
+            monkeypatch.delenv(f"{prefix}_{name}", raising=False)
+
+
+async def test_a_worker_that_moved_only_its_journal_still_finds_the_gate_artifacts(worker_defaults: Path) -> None:
+    seed_artifacts("167", "US1", {"sbom.json": (ArtifactType.SBOM, SBOM)})
+    record = await finalize_story(worker_defaults)
+    assert packet_files(worker_defaults / record.archive_path) == {"sbom.json": SBOM}
+
+
+@pytest.mark.parametrize("place", ["named", "factory-root"])
+def test_an_old_store_beside_the_journal_does_not_hide_the_one_that_knows_the_run(
+        relocated_stores: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, place: str) -> None:
+    if place == "factory-root":
+        monkeypatch.setenv("ERGANE_VERIFICATION_DB_PATH", str(tmp_path / "runtime" / "verification.db"))
+    seed_artifacts("167", "US1", {"sbom.json": (ArtifactType.SBOM, SBOM)})
+    seed_launch(relocated_stores / "attestation.db", "org/repo", "167", "US1", "invocation")
+    seed_verdict(relocated_stores / "verification.db", "167", "US1", dispatch="a-build-before")
+    if place == "factory-root":
+        monkeypatch.chdir(tmp_path)
+        forget_the_stores(monkeypatch, "VERIFICATION_DB_PATH")
+
+    assert packet_files(export_packet(relocated_stores, "org/repo:167/US1").archive) == {"sbom.json": SBOM}
+
+
+async def test_a_packet_that_finds_no_verdict_says_so(worker_defaults: Path) -> None:
+    record = await finalize_story(worker_defaults)
+
+    archive = worker_defaults / record.archive_path
+    [gap] = read_manifest(archive)["completeness"].values()
+    assert (gap["status"], gap["required"]) == ("missing", False)
+    assert "no verdict" in gap["reason"] and gap["reason"] in packet_report(archive)
+    assert export_packet(worker_defaults, "org/repo:167/US1").complete is False
+
+
+@pytest.mark.parametrize("unreachable", [("ROOT", "VERIFICATION_DB_PATH"), ("ROOT",)], ids=["verdicts-and-bytes", "bytes"])
+async def test_an_export_out_of_reach_of_the_gates_stores_keeps_what_the_packet_before_held(
+        relocated_stores: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unreachable: tuple[str, ...]) -> None:
+    seed_artifacts("167", "US1", {"sbom.json": (ArtifactType.SBOM, SBOM), "blob.bin": (ArtifactType.OPAQUE, b"opaque")})
+    record = await finalize_story(relocated_stores)
+    monkeypatch.chdir(tmp_path)
+    forget_the_stores(monkeypatch, *unreachable)
+
+    result = export_packet(relocated_stores, "org/repo:167/US1", strict=True)
+
+    assert packet_files(result.archive) == {"sbom.json": SBOM}
+    # Nothing is new when only the bytes are out of reach; without the verdict there is a gap to name.
+    assert (result.revision == record.revision, result.complete) == ((True, True) if unreachable == ("ROOT",) else (False, False))
+
+
+async def test_an_export_takes_no_artifact_of_an_earlier_build_or_an_unnamed_opaque_one(relocated_stores: Path) -> None:
+    [blob] = seed_artifacts("167", "US1", {"blob.bin": (ArtifactType.OPAQUE, b"opaque")})
+    journal = relocated_stores / "attestation.db"
+    seed_launch(journal, "org/repo", "167", "US1", "first")
+    named = (blob.gate, blob.path, blob.dispatch, blob.capture_id)
+    assert packet_files(export_packet(relocated_stores, "org/repo:167/US1", selectors=(named,)).archive) == {"blob.bin": b"opaque"}
+    assert packet_files(export_packet(relocated_stores, "org/repo:167/US1").archive) == {}
+
+    seed_artifacts("167", "US1", {"sbom.json": (ArtifactType.SBOM, SBOM)}, attempt=2)
+    assert packet_files(export_packet(relocated_stores, "org/repo:167/US1").archive) == {"sbom.json": SBOM}
+    # A rebuild that has no verdict yet, and an attempt that never got one, hold nothing of the packet before.
+    assert packet_files(export_packet(relocated_stores, "org/repo:167/US1", attempt=3).archive) == {}
+    seed_launch(journal, "org/repo", "167", "US1", "second", run="rebuild")
+    assert packet_files(export_packet(relocated_stores, "org/repo:167/US1").archive) == {}
+
+
+def test_a_store_found_elsewhere_that_cannot_be_read_costs_the_export_nothing(relocated_stores: Path) -> None:
+    seed_launch(relocated_stores / "attestation.db", "org/repo", "167", "US1", "invocation")
+    store = verify_activities._store_path()
+    store.parent.mkdir()
+    store.write_bytes(b"not a database, or one of another age\n" * 100)
+    assert export_packet(relocated_stores, "org/repo:167/US1").complete is False
+
+
+def test_a_report_lists_only_the_verdicts_of_its_own_story(relocated_stores: Path) -> None:
+    seed_launch(relocated_stores / "attestation.db", "org/repo", "167", "US1", "invocation")
+    store = verify_activities._store_path()
+    # An epic and node are not a story: another target's story can carry the same two names.
+    for attempt, run in ((1, "run"), (7, "another-targets-run"), (4, UNKNOWN_DISPATCH)):
+        seed_verdict(store, "167", "US1", attempt=attempt, dispatch=run)
+
+    report = packet_report(export_packet(relocated_stores, "org/repo:167/US1").archive)
+
+    assert "attempt 1:" in report and "attempt 4:" in report  # the last was written before verdicts named a run
+    assert "attempt 7:" not in report
+
+
+def test_strict_refuses_an_oversized_artifact_only_when_it_was_asked_for(relocated_stores: Path) -> None:
+    seed_launch(relocated_stores / "attestation.db", "org/repo", "167", "US1", "invocation")
+    report = oversized("coverage.xml")
+    seed_verdict(verify_activities._store_path(), "167", "US1", [report])
+    named = (report.gate, report.path, report.dispatch, report.capture_id)
+
+    with pytest.raises(PacketError, match="incomplete.*coverage.xml.*=oversized"):
+        export_packet(relocated_stores, "org/repo:167/US1", selectors=(named,), strict=True)
+    asked = export_packet(relocated_stores, "org/repo:167/US1", selectors=(named,))
+    with pytest.raises(PacketError, match="incomplete.*coverage.xml.*=oversized"):
+        verify_packet(asked.archive, strict=True)
+
+    unasked = export_packet(relocated_stores, "org/repo:167/US1", strict=True)
+    assert unasked.complete is False
+    assert verify_packet(unasked.archive, strict=True)["completeness"]["|".join(named)]["status"] == "oversized"
+
+
+def test_a_carried_artifact_is_labelled_as_the_unredacted_bytes_it_is(relocated_stores: Path) -> None:
+    source = b"<source>/home/alice/repo</source>"
+    seed_artifacts("167", "US1", {"coverage.xml": (ArtifactType.COVERAGE, source)})
+    seed_launch(relocated_stores / "attestation.db", "org/repo", "167", "US1", "invocation")
+
+    archive = export_packet(relocated_stores, "org/repo:167/US1").archive
+
+    assert packet_files(archive) == {"coverage.xml": source}
+    entries = read_manifest(archive)["entries"]
+    assert (entries["attachments/coverage.xml"]["sensitivity"], entries["report.md"]["sensitivity"]) == ("unredacted", "text")
+    assert "not redacted" in packet_report(archive) and "Opaque" not in packet_report(archive)
 
 
 def test_an_explicit_finalize_uses_the_attempt_the_evidence_was_kept_for(relocated_stores: Path, capsys: pytest.CaptureFixture[str]) -> None:

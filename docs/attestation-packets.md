@@ -144,8 +144,8 @@ ergane attestation export \
   --policy ./ergane.yaml
 ```
 
-With `require_complete: true`, a missing selector, missing attachment, or
-oversize item is refused before publication. You can also pass `--strict`
+With `require_complete: true`, a selected artifact or a required attachment that
+is missing or oversize is refused before publication. You can also pass `--strict`
 explicitly. The resulting archive has a stable content revision; a new
 attachment creates a successor packet and leaves the previous archive bytes
 unchanged.
@@ -157,15 +157,28 @@ files the gates produced, byte for byte, under `attachments/`: the ones the
 finalized attempt's own verdict lists, or the newest verified attempt's when a
 packet is made later by intake or by `export`. An `opaque` artifact is never
 taken this way; name it with `--selector GATE:PATH:DISPATCH:CAPTURE`, which also
-replaces the automatic selection with exactly what you name. An artifact that is
-missing, oversized or unsafe stays listed under `completeness` as not included,
-which leaves a finalized packet publishable and makes a strict export refuse.
+replaces the automatic selection with exactly what you name.
+
+A gate keeps at most 64 KiB of one artifact, so a larger report is recorded as
+`oversized` and its bytes are gone. An artifact that is missing, oversized or
+unsafe stays listed under `completeness` as not included, and the export reports
+`"complete": false`. Strict completeness is about what was asked for: it refuses
+when an artifact you named with `--selector`, a category or relationship the
+policy requires, or an attached report is absent. A gap in the automatic
+selection carries `"required": false` and is refused neither by a strict export
+nor by `attestation verify --strict`, for the packet or for a rollup that nests it.
 
 The bytes are read from `artifacts/` beside the journal or under the factory
-root the gates write to, and the verdicts from `verification.db` beside the
-journal or from `ERGANE_VERIFICATION_DB_PATH`. Declare a type other than
-`opaque` only for a report you are content to publish as written: a coverage
-report can name absolute paths, and artifact bytes are not redacted.
+root the gates write to. The verdicts are read from `verification.db` beside the
+journal, from `ERGANE_VERIFICATION_DB_PATH` or the worker's own default, or from
+the factory root, whichever holds the story's newest run. When none does, the
+packet lists the missing verdict as such a gap. An export made out of reach of
+those stores keeps the artifacts that the story's newest packet already carries
+from the same run.
+
+Artifact bytes are never redacted, and the manifest labels them `unredacted`.
+Declare a type other than `opaque` only for a report you are content to publish
+as written: a coverage report can name absolute paths.
 
 Upload is your CI's own step and destination. For example, after export, a CI
 job can upload `/secure/team-artifacts/US1-packet.zip` to an existing private
@@ -271,8 +284,8 @@ appears as `library`; the commands above still take the full target. Archives
 are immutable: one written before this rule still holds the full path, and so
 does a rollup that nests it. Export the story again, and then the rollup, before
 publishing either. Text rendering escapes active
-markup and redacts obvious private paths and credentials; opaque evidence is
-labeled opaque and is not redacted, so choose attachment contents deliberately.
+markup and redacts obvious private paths and credentials in `report.md` only.
+Nothing under `attachments/` is redacted, so choose its contents deliberately.
 
 Verify an archive offline, without extracting, executing, or contacting the
 factory:

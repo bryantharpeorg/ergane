@@ -16,7 +16,7 @@ import yaml
 from factory.attestation.attachments import AttachmentInput, attach_attachment
 from factory.cli.main import main
 from tests.test_attestation_archive import SUBJECT, _write, _selector
-from tests.test_attestation_lifecycle import seed_launch
+from tests.test_attestation_lifecycle import oversized, seed_launch, seed_verdict
 
 
 def _run(*args: str) -> tuple[int, str, str]:
@@ -138,10 +138,11 @@ INTAKE_RULE = {"artifact": "attestation-*", "files": "*.json", "category": "inte
 
 @pytest.fixture
 def story(tmp_path: Path) -> Path:
-    """An evidence root holding one launched story."""
+    """An evidence root holding one launched story and its verdict."""
     root = tmp_path / "evidence"
     root.mkdir()
     seed_launch(root / "attestation.db", "org/repo", "167", "US3", "invocation")
+    seed_verdict(root / "verification.db", "167", "US3")
     return root
 
 
@@ -190,3 +191,18 @@ def test_without_a_promise_of_both_sides_branch_evidence_is_enough(
     code, output, error = _export_under_policy(story, tmp_path / "packet.zip", **packet)
     assert code == 0, error
     assert json.loads(output)["complete"] is True
+
+
+def test_a_report_too_large_for_the_gate_to_keep_does_not_block_a_complete_packet(story: Path, tmp_path: Path) -> None:
+    """A gate keeps 64 KiB, so an ordinary coverage report is always `oversized`, and nothing can change that later."""
+    seed_verdict(story / "verification.db", "167", "US3", [oversized("coverage.xml")])
+    _attach_integration(story, "branch")
+
+    code, output, error = _export_under_policy(story, tmp_path / "packet.zip", categories=["integration"])
+
+    assert code == 0, error
+    assert json.loads(output)["complete"] is False
+    code, output, error = _run("attestation", "verify", str(tmp_path / "packet.zip"), "--strict")
+    assert code == 0, error
+    [gap] = [item for name, item in json.loads(output)["completeness"].items() if "coverage.xml" in name]
+    assert gap["status"] == "oversized"

@@ -40,6 +40,7 @@ from factory.workgraph.landed import fingerprint, landed_facts
 from factory.workgraph.worktree import landing_branch
 from tests.roadmap_script import ScriptedEpicWorkflow, _SCRIPT, landed_status
 from tests.target_repo import build_target_repo, git
+from tests.test_attestation_lifecycle import oversized, seed_verdict
 from tests.test_roadmap_scheduler import (
     HARNESS_REVISION,
     TARGET_REPO,
@@ -119,12 +120,13 @@ def _target(tmp_path: Path, stories: tuple[int, ...] = (1, 2, 3), manifest: str 
 
 
 def _launch(world: Target, run: str, node: str, *, revision: str = NEW, ordinal: int = 1, epic: str = SPEC) -> str:
-    """Record one launch; the call order is the journal's row order."""
+    """Record one launch and its verdict; the call order is the journal's row order."""
     invocation = f"{run}:{node}"
     record_launch(world.journal, LaunchRecord(
         world.target, revision, REVISED.get(revision, NEW_PRINT), epic, f"wf-{run}", run, node, invocation,
         1, ordinal, "builder", "attempt", None, None, None, f"{epic}:{node}", None, RungSelection(), (), "test",
     ))
+    seed_verdict(world.root / "verification.db", epic, node, dispatch=run)
     return invocation
 
 
@@ -319,6 +321,21 @@ def test_a_rollup_with_every_packet_and_metric_is_complete(tmp_path: Path) -> No
     assert {status["status"] for status in manifest["completeness"].values()} == {"included"}
     assert result.rollup.totals_complete is True
     assert result.rollup.unknown_usage_contributors == 0
+
+
+def test_a_gap_nobody_asked_about_makes_a_rollup_partial_and_strict_still_accepts_it(tmp_path: Path) -> None:
+    from factory.attestation.spec_rollup import roll_up_spec
+
+    world = _target(tmp_path, (1, 2))
+    _seed(world, unknown_spend=False)
+    seed_verdict(world.root / "verification.db", SPEC, "us2", [oversized("coverage.xml")], dispatch="run-b")
+    _packet(world, "us2")
+
+    result = roll_up_spec(world.root, world.target, SPEC)
+
+    completeness = verify_spec_rollup(result.export.archive, strict=True)["completeness"]
+    assert {name: item["status"] for name, item in completeness.items()} == {"stories/us1.zip": "included", "stories/us2.zip": "partial"}
+    assert result.export.complete is False
 
 
 def test_neither_a_rollup_nor_the_packets_inside_it_carry_the_checkout_path(tmp_path: Path) -> None:
