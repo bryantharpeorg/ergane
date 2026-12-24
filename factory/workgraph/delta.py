@@ -22,7 +22,13 @@ from factory.workgraph.derive import (
     Rejection,
     derive_workgraph,
 )
-from factory.workgraph.landed import Fingerprint, _declaration_text, _story_parts
+from factory.workgraph.landed import (
+    Fingerprint,
+    StoryFingerprint,
+    _declaration_text,
+    changed_components,
+    fingerprint_for,
+)
 from factory.workgraph.models import WorkGraph, WorkNode
 
 
@@ -36,39 +42,6 @@ class DeltaResult:
     #  {"satisfied_edge_to": id, "by": commit}.  For reopened nodes:
     #  {"reopened": True, "what_changed": str}.
     provenance: dict[str, dict[str, Any]] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class StoryFingerprint(Fingerprint):
-    """A fingerprint with per-component digests, so delta can explain what changed."""
-
-    components: dict[str, str] = field(default_factory=dict)
-
-
-def fingerprint_for(spec_text: str, story_key: str) -> StoryFingerprint:
-    """Structural fingerprint of one story in the current spec text.
-
-    Used by tests and by callers that already have the spec text in hand and do
-    not want to shell git.  Returns per-component digests so `derive_delta` can
-    quote which part changed.
-    """
-    scenarios, fr_bodies, declaration = _story_parts(spec_text, story_key)
-    components = {
-        "scenarios": _component_digest(scenarios),
-        "fr_bodies": _component_digest(fr_bodies),
-        "declaration": _component_digest(declaration),
-    }
-    digest = _structural_digest(
-        {
-            "story_key": story_key,
-            "scenarios": scenarios,
-            "fr_bodies": fr_bodies,
-            "declaration": declaration,
-        }
-    )
-    return StoryFingerprint(
-        story_key=story_key, revision="current", digest=digest, components=components
-    )
 
 
 def derive_delta(
@@ -276,30 +249,9 @@ def derive_delta(
     )
 
 
-def _what_changed(current: StoryFingerprint, pinned: Fingerprint) -> str:
+def _what_changed(current: Fingerprint, pinned: Fingerprint) -> str:
     """Human-readable summary of which fingerprint components differ."""
-    if not isinstance(pinned, StoryFingerprint) or not pinned.components:
-        return f"fingerprint changed from {pinned.digest} to {current.digest}"
-
-    changed: list[str] = []
-    for key in ("scenarios", "fr_bodies", "declaration"):
-        if pinned.components.get(key) != current.components.get(key):
-            changed.append(key)
+    changed = changed_components(current, pinned)
     if not changed:
         return f"fingerprint changed from {pinned.digest} to {current.digest}"
     return f"changed: {', '.join(changed)}"
-
-
-def _component_digest(value: object) -> str:
-    """Hash a single component in the same canonical form as the full fingerprint."""
-    return _structural_digest({"value": value})
-
-
-def _structural_digest(payload: dict) -> str:
-    """Canonicalize a dict for hashing; mirrors landed._structural_digest."""
-    from factory.workgraph.landed import _normalize, _serialize
-
-    text = _normalize(_serialize(payload))
-    from hashlib import sha256
-
-    return sha256(text.encode("utf-8")).hexdigest()

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -544,35 +544,80 @@ def hand_landing_lines(*, epic_id: str, node_id: str) -> tuple[str, ...]:
 # --- fingerprints ------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class StoryFingerprint(Fingerprint):
+    """A fingerprint with per-component digests, so a reader can say what changed."""
+
+    components: dict[str, str] = field(default_factory=dict)
+
+
+#: Each component of a fingerprint, in the words an author would use for it.
+COMPONENT_NAMES: Mapping[str, str] = {
+    "scenarios": "title or scenarios",
+    "fr_bodies": "requirements",
+    "declaration": "work-graph declaration",
+}
+
+
 def fingerprint(
     repo: str | Path,
     rev: str,
     spec_dir: str,
     story_key: str,
-) -> Fingerprint:
+) -> StoryFingerprint:
     """Structural fingerprint of one story at an exact revision.
 
     Reads `git show <rev>:specs/<dir>/spec.md`. The result is pure against that
     revision's content; any working-tree edit is invisible. When the spec file
-    is absent at the revision, returns a sentinel ``Fingerprint`` whose
-    ``digest`` is ``None`` so the caller can treat the fact as having no
-    baseline (US1 FR-001).  Other git failures still raise `WorktreeError`.
+    is absent at the revision, returns a sentinel whose ``digest`` is ``None``
+    so the caller can treat the fact as having no baseline (US1 FR-001).  Other
+    git failures still raise `WorktreeError`.
     """
-    repo_path = Path(repo)
-    text = _spec_text_at(repo_path, rev, spec_dir)
+    text = _spec_text_at(Path(repo), rev, spec_dir)
     if text is None:
-        return Fingerprint(story_key=story_key, revision=rev, digest=None)
+        return StoryFingerprint(story_key=story_key, revision=rev, digest=None)
+    return fingerprint_for(text, story_key, revision=rev)
 
-    scenarios, fr_bodies, declaration = _story_parts(text, story_key)
-    digest = _structural_digest(
-        {
-            "story_key": story_key,
-            "scenarios": scenarios,
-            "fr_bodies": fr_bodies,
-            "declaration": declaration,
-        }
+
+def fingerprint_for(
+    spec_text: str, story_key: str, *, revision: str = "current"
+) -> StoryFingerprint:
+    """Structural fingerprint of one story in a spec text already in hand.
+
+    The one place a digest is computed, so a story read from git and the same
+    story read from disk cannot come to differ by how they were read.
+    """
+    scenarios, fr_bodies, declaration = _story_parts(spec_text, story_key)
+    parts = {
+        "scenarios": scenarios,
+        "fr_bodies": fr_bodies,
+        "declaration": declaration,
+    }
+    return StoryFingerprint(
+        story_key=story_key,
+        revision=revision,
+        digest=_structural_digest({"story_key": story_key, **parts}),
+        components={
+            name: _structural_digest({"value": part}) for name, part in parts.items()
+        },
     )
-    return Fingerprint(story_key=story_key, revision=rev, digest=digest)
+
+
+def changed_components(current: Fingerprint, pinned: Fingerprint) -> list[str]:
+    """Which parts of a story differ, as keys of `COMPONENT_NAMES`.
+
+    Empty when either side carries no components, which a caller must not read as
+    "nothing changed": the digests answer that.
+    """
+    if not isinstance(current, StoryFingerprint) or not current.components:
+        return []
+    if not isinstance(pinned, StoryFingerprint) or not pinned.components:
+        return []
+    return [
+        name
+        for name in COMPONENT_NAMES
+        if pinned.components.get(name) != current.components.get(name)
+    ]
 
 
 def _story_parts(

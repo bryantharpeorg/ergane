@@ -463,7 +463,14 @@ def test_a_well_formed_trio_reports_slice_coverage_checked_and_silent(
         {
             "layer": "refinement_record",
             "reason": "legacy absence: refinement record not checked",
-        }
+        },
+        {
+            "layer": "landed_drift",
+            "reason": (
+                "landings are read for the specs in specs/, "
+                "and this one is in prompt_assembly/"
+            ),
+        },
     ]
 
 

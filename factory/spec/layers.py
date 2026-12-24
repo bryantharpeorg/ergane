@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import subprocess
 from pathlib import Path
 
 import factory.doctor.cli as _doctor_cli
@@ -42,9 +43,18 @@ from factory.config import (
 from factory.doctor.store import connect_readonly, get_finding
 from factory.doctor.triage import _declaration
 from factory.roadmap.models import RoadmapError, _split_frontmatter, read_roadmap
-from factory.verify.criteria import parse_spec
+from factory.verify.criteria import CriteriaParseError, parse_spec
 from factory.verify.models import RequirementKind
 from factory.workgraph.cli import SPEC_NAME
+from factory.workgraph.landed import (
+    COMPONENT_NAMES,
+    SpecNotOnLandingBranch,
+    _declaration_text,
+    changed_components,
+    fingerprint,
+    fingerprint_for,
+    landed_facts,
+)
 from factory.workgraph.models import (
     WorkGraph,
     WorkGraphError,
@@ -52,9 +62,14 @@ from factory.workgraph.models import (
     validate_workgraph,
 )
 from factory.workgraph.prompt import TASKS_DOCUMENT
-from factory.workgraph.worktree import resolve_factory_root
+from factory.workgraph.worktree import (
+    WorktreeError,
+    landing_branch,
+    resolve_factory_root,
+)
 
 from factory.spec import SpecFinding as _ValidateFinding
+from factory.spec.anchors import _DISPATCHABLE_STATES, _spec_state
 
 #: The id grammar the criteria parser mints for acceptance scenarios.
 _SCENARIO_ID_RE = re.compile(r"US\d+-S\d+")
@@ -322,3 +337,86 @@ def _check_scenario_coverage(
                 severity="advisory",
             )
         )
+
+
+def _check_landed_drift(
+    spec_dir: Path,
+    spec_text: str,
+    target_repo: str,
+    findings: list[_ValidateFinding],
+    skipped: list[dict[str, str]],
+    checked: list[str],
+) -> None:
+    """Name each landed story this text would reopen, while it is still an edit.
+
+    A story whose fingerprint differs from the one at its landing commit is
+    dispatched again, on a base that already contains its work. No diff can then
+    show its requirements being met, so the attempts run out while the real work
+    sits landed. An advisory and not a refusal: reopening is sometimes meant.
+
+    Reads the clone as it stands, without fetching. A story whose landing commit
+    holds no spec has nothing to be compared with. With no landed story there was
+    nothing to check, and `checked` does not claim it.
+
+    Only for a spec that can still be dispatched. A `landed` one is not until its
+    state is changed, the roadmap shows it as `amended` meanwhile, and finding an
+    attested landing walks the whole history: seconds a spec, to say it twice.
+    """
+    if _spec_state(spec_text) not in _DISPATCHABLE_STATES:
+        return
+
+    def skip(reason: str) -> None:
+        skipped.append({"layer": "landed_drift", "reason": reason})
+
+    # The name, not the path: a checkout's spec is validated against the clone
+    # the worker builds in, and both keep it at `specs/<epic>/spec.md`.
+    folder, epic_id = spec_dir.resolve().parts[-2:]
+    if folder != "specs":
+        skip(f"landings are read for the specs in specs/, and this one is in {folder}/")
+        return
+    try:
+        facts = landed_facts(
+            target_repo,
+            epic_id,
+            default_branch=landing_branch(target_repo),
+            fetch=False,
+        )
+        pinned = {
+            story_key: fingerprint(target_repo, fact.commit, epic_id, story_key)
+            for story_key, fact in sorted(facts.items())
+        }
+        current = {story_key: fingerprint_for(spec_text, story_key) for story_key in pinned}
+    except SpecNotOnLandingBranch:
+        return
+    except (WorktreeError, OSError, subprocess.SubprocessError) as error:
+        # The first line: git's own follows it, and a report's reason is one line.
+        skip(f"what has landed could not be read: {str(error).splitlines()[0]}")
+        return
+    except CriteriaParseError as error:
+        skip(f"a landed story could not be compared: {error}")
+        return
+    if not facts:
+        return
+
+    for story_key, baseline in pinned.items():
+        if baseline.digest is None or baseline.digest == current[story_key].digest:
+            continue
+        landed = f"{story_key} landed at {facts[story_key].commit[:12]}"
+        if _declaration_text(spec_text, story_key) is None:
+            message = (
+                f"{landed} and this spec no longer declares it, so the next "
+                "dispatch is refused: landed story numbers are immutable. Restore "
+                "the landed text"
+            )
+        else:
+            changed = " and ".join(
+                COMPONENT_NAMES[name]
+                for name in changed_components(current[story_key], baseline)
+            )
+            message = (
+                f"{landed} and its {changed} changed since, so the next dispatch "
+                "reopens it on a base that already contains its work. Put new work "
+                "under a new story number, or restore the landed text"
+            )
+        findings.append(_ValidateFinding("landed_drift", message, severity="advisory"))
+    checked.append("landed_drift")

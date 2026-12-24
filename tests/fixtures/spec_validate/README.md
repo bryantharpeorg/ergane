@@ -9,7 +9,7 @@ with the goldens they feed.
 
 | Path | What it is |
 | --- | --- |
-| `clean-specs/001-clean-trio/` | Validates clean: no refusal, no advisory. One skipped layer — `anchor_resolution`, because the `path:NN` citation in its `spec.md` names a file the shared target repository does not carry — and one information note from its `tasks.md` ERGANE-TODO sentinel. Its stdout golden carries the all-pass sentence. |
+| `clean-specs/001-clean-trio/` | Validates clean: no refusal, no advisory. Three skipped layers — `refinement_record`, because it has none; `anchor_resolution`, because the `path:NN` citation in its `spec.md` names a file the shared target repository does not carry; `landed_drift`, because landings are read under `specs/` and this trio is not there — and one information note from its `tasks.md` ERGANE-TODO sentinel. Its stdout golden carries the all-pass sentence. |
 | `defective-specs/002-defective-trio/` | Deliberately defective: one evidence refusal (a Then-clause asserting "renders correctly in the browser", which no gate the shared manifest declares can produce) and one scenario-coverage advisory (US1-S1 is declared, its `tasks.md` names no scenario id). A run carrying a refusal never prints the all-pass sentence, so this trio freezes the shape the clean one cannot (plan trap 3). Its stderr golden is where US6-S4 takes the exact evidence-refusal string from. |
 | `target-repo/` | The one fixture target repository both trios share: an `ergane.yaml` (schema v2) declaring a single gate, `smoke`, and none of the files the trios cite. Without a readable manifest declaring a gate, the evidence layer would skip instead of refusing (plan trap 20). |
 

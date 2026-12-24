@@ -20,6 +20,10 @@
     {
       "layer": "anchor_resolution",
       "reason": "none of the cited paths exist under target repository <REPO_ROOT>/tests/fixtures/spec_validate/target-repo"
+    },
+    {
+      "layer": "landed_drift",
+      "reason": "landings are read for the specs in specs/, and this one is in clean-specs/"
     }
   ],
   "findings": [],

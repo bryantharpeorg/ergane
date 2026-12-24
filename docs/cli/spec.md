@@ -62,6 +62,15 @@ references, declared write ownership, unresolved questions and the literal
 development/handoff/independent/release boundaries. The read-only checker does
 not execute declarations and does not approve semantics.
 
+An edit to a story that has already landed is named by an advisory from the
+`landed_drift` layer. Changing the story's scenarios, the requirements it
+implements or its work-graph declaration (`persona` aside) reopens it: the next
+dispatch builds it again on a base that already contains its work, where no diff
+can satisfy it. The advisory gives the landing commit, which part changed and the
+two ways out: put the new work under a new story number, or restore the landed
+text. It is asked of `draft` and `ready` specs, and it reads the target
+repository as it stands, without fetching.
+
 The command speaks in three registers, and they are not interchangeable:
 
 | register | prefix | reaches the exit code |
