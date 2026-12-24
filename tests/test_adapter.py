@@ -75,9 +75,11 @@ from temporalio.converter import DataConverter
 
 from factory.usage.models import Termination, UsageSnapshot
 from factory.workgraph.adapter import (
+    _FerryState,
     STDOUT_LOG_NAME,
     AdapterError,
     AgentAdapter,
+    AgentInvocation,
     ClaudeCodeAdapter,
     CredentialStage,
     HostAgentBackend,
@@ -99,6 +101,7 @@ from tests.stub_agent import (
     ATTEMPT_ARCHIVE_ENV,
     BANNER,
     FERRY_ANSWER_FILE,
+    FERRY_DIRNAME,
     FERRY_QUESTION_FILE,
     STUB_AGENT_PATH,
     TRANSCRIPT_END,
@@ -877,6 +880,29 @@ async def test_a_run_that_outlives_its_deadline_is_terminated_and_classified_tim
     )
 
 
+async def test_a_command_that_left_the_agents_group_ends_with_the_attempt(
+    adapter: ClaudeCodeAdapter,
+    attempt: Callable[..., AttemptContext],
+    worktree: Path,
+    factory_root: Path,
+    fake_home: Path,
+    stub_home_dir: Path,
+) -> None:
+    """`timeout` moves to a group of its own, as this job does. It outlived a stop, and
+    the stop then failed because something of the attempt was still running."""
+    write_control(
+        stub_home_dir, commands="set -m\nsleep 300 & echo $! > job.pid.new\nmv job.pid.new job.pid\nwait"
+    )
+
+    result = await adapter.run_attempt(
+        attempt(timeout_s=DEADLINE_S), factory_root=factory_root
+    )
+
+    assert result.termination == Termination.TIMEOUT
+    job = int((worktree / "job.pid").read_text())
+    await wait_until(lambda: not pid_alive(job), what="the job to be killed too")
+
+
 async def test_a_deadline_leaves_the_evidence_the_run_produced(
     adapter: ClaudeCodeAdapter,
     attempt: Callable[..., AttemptContext],
@@ -1384,7 +1410,7 @@ async def _wait_for_question(factory_root: Path, timeout_s: float = PATIENCE_S) 
     archive = archive_dir(factory_root)
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        path = archive / FERRY_QUESTION_FILE
+        path = archive / FERRY_DIRNAME / FERRY_QUESTION_FILE
         if path.is_file():
             return path
         await asyncio.sleep(0.01)
@@ -1394,7 +1420,7 @@ async def _wait_for_question(factory_root: Path, timeout_s: float = PATIENCE_S) 
 def _write_answer(factory_root: Path, answer: str) -> None:
     """Drop the answer file the polling agent is waiting for, as the monitor loop would."""
     archive = archive_dir(factory_root)
-    (archive / FERRY_ANSWER_FILE).write_text(answer, encoding="utf-8")
+    (archive / FERRY_DIRNAME / FERRY_ANSWER_FILE).write_text(answer, encoding="utf-8")
 
 
 async def test_the_attempt_archive_path_is_handed_to_the_agent(
@@ -1421,6 +1447,110 @@ async def test_the_attempt_archive_path_is_handed_to_the_agent(
         "the adapter did not hand the agent its archive directory"
     )
     assert env[ATTEMPT_ARCHIVE_ENV] == str(archive_dir(factory_root))
+
+
+async def test_a_linked_runtime_root_is_named_by_its_real_path(
+    adapter: ClaudeCodeAdapter,
+    attempt: Callable[..., AttemptContext],
+    factory_root: Path,
+    stub_home_dir: Path,
+    worktree: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sandbox cannot mount through an absolute link, and shows the runtime root
+    where it really is. Both the agent and the sandbox have to be told that place."""
+    other_disk = tmp_path / "other-disk"
+    other_disk.mkdir()
+    factory_root.symlink_to(other_disk)
+    write_control(stub_home_dir)
+    launched: list[AgentInvocation] = []
+    launch = adapter._backend.launch
+
+    async def record(invocation: AgentInvocation) -> Any:
+        launched.append(invocation)
+        return await launch(invocation)
+
+    monkeypatch.setattr(adapter._backend, "launch", record)
+
+    await adapter.run_attempt(attempt(), factory_root=factory_root)
+
+    real = archive_dir(other_disk)
+    assert last_invocation(worktree).env[ATTEMPT_ARCHIVE_ENV] == str(real)
+    assert [invocation.ferry for invocation in launched] == [real / "ferry"]
+
+
+async def test_an_earlier_executions_question_is_not_asked_again(
+    adapter: ClaudeCodeAdapter,
+    attempt: Callable[..., AttemptContext],
+    factory_root: Path,
+    fake_home: Path,
+    stub_home_dir: Path,
+) -> None:
+    """The activity is run again on the same archive after a worker dies. What
+    the dead execution left would page the operator a second time, and its
+    answer would be read as the reply to a question nobody has asked yet."""
+    ferry = archive_dir(factory_root) / "ferry"
+    ferry.mkdir(parents=True)
+    (ferry / FERRY_QUESTION_FILE).write_text("the dead execution's question", encoding="utf-8")
+    (ferry / FERRY_ANSWER_FILE).symlink_to(ferry / "nowhere")
+    write_control(stub_home_dir, sleep_s=0.5)
+    beats: list[object] = []
+    shipped: list[str] = []
+
+    async def send_ferry_question(text: str) -> str:
+        shipped.append(text)
+        return "q-ferried"
+
+    await adapter.run_attempt(
+        attempt(),
+        factory_root=factory_root,
+        heartbeat=beats.append,
+        heartbeat_interval_s=0.05,
+        send_ferry_question=send_ferry_question,
+    )
+
+    assert beats, "the monitor never looked"
+    assert shipped == []
+    assert not (ferry / FERRY_QUESTION_FILE).exists()
+    assert not (ferry / FERRY_ANSWER_FILE).is_symlink()
+    [kept] = ferry.glob(f"{FERRY_QUESTION_FILE}-*")
+    assert kept.read_text(encoding="utf-8") == "the dead execution's question"
+
+
+async def test_the_host_follows_nothing_the_agent_plants_in_the_ferry(tmp_path: Path) -> None:
+    """The agent writes that directory and the host reads it with the worker's
+    own access: a link would show the agent any file the sandbox hides, or
+    overwrite one, and a pipe would stop the worker's event loop."""
+    secret = tmp_path / "a-login"
+    secret.write_text("a login", encoding="utf-8")
+    ferry = tmp_path / "ferry"
+    ferry.mkdir()
+    question = ferry / FERRY_QUESTION_FILE
+    state = _FerryState(ferry)
+
+    question.symlink_to(secret)
+    assert state.read_question() is None
+
+    question.unlink()
+    os.mkfifo(question)
+    reading = asyncio.create_task(asyncio.to_thread(state.read_question))
+    done, _ = await asyncio.wait({reading}, timeout=PATIENCE_S)
+    if not done:
+        # Let the blocked thread go before failing, or the run never ends.
+        os.close(os.open(question, os.O_WRONLY | os.O_NONBLOCK))
+    assert done and reading.result() is None
+
+    question.unlink()
+    question.write_text("w" * 100_000, encoding="utf-8")
+    assert len(state.read_question() or "") == 16 * 1024
+
+    (ferry / FERRY_ANSWER_FILE).symlink_to(secret)
+    state.write_answer("the operator's answer")
+    assert secret.read_text(encoding="utf-8") == "a login"
+    assert not (ferry / FERRY_ANSWER_FILE).is_symlink()
+    assert (ferry / FERRY_ANSWER_FILE).read_text(encoding="utf-8") == "the operator's answer"
+    assert sorted(path.name for path in ferry.iterdir()) == ["answer", "question"]
 
 
 async def test_a_ferry_question_ships_upward_once(

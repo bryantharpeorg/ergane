@@ -53,7 +53,7 @@ from __future__ import annotations
 import dataclasses
 import os
 from pathlib import Path
-from typing import Mapping
+from typing import Any, Mapping
 
 from factory.controlplane.config import (
     ControlPlaneConfig,
@@ -238,12 +238,18 @@ class TemporalTarget:
     Address and namespace resolve *independently*: taking the environment's
     whole answer the moment either variable was set would report a namespace
     nobody chose.
+
+    `tls` and `api_key` belong to the address. They are filled only when the
+    declaration supplied it, so a key declared for one server is never sent to
+    another that `TEMPORAL_ADDRESS` names.
     """
 
     address: str
     address_source: str
     namespace: str
     namespace_source: str
+    tls: bool = False
+    api_key: CredentialRef | None = None
 
 
 def resolve_temporal_target(
@@ -301,7 +307,35 @@ def temporal_target_for(
         source,
         DEFAULT_TEMPORAL_NAMESPACE,
     )
-    return TemporalTarget(address, address_source, namespace, namespace_source)
+    if declared is None or address_source != source:
+        return TemporalTarget(address, address_source, namespace, namespace_source)
+    key_env = declared.api_key_env
+    return TemporalTarget(
+        address,
+        address_source,
+        namespace,
+        namespace_source,
+        tls=declared.tls_enabled,
+        api_key=CredentialRef(key_env, source) if key_env else None,
+    )
+
+
+def connect_kwargs(
+    target: TemporalTarget, *, environ: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    """What `Client.connect` needs beyond an address and a namespace.
+
+    Every connect site expands this, or a declared `tls_enabled` or
+    `api_key_env` is a setting that does nothing: the server is dialed in plain
+    text, without the key, and nobody is told. Empty when neither is declared.
+
+    A key always goes over TLS, whatever `tls_enabled` says. The key is read
+    here, at the moment of the dial, and an unset variable is a
+    `ControlPlaneResolutionError` naming the variable and never a value.
+    """
+    if target.api_key is not None:
+        return {"tls": True, "api_key": target.api_key.read(environ=environ)}
+    return {"tls": True} if target.tls else {}
 
 
 def _one_of(

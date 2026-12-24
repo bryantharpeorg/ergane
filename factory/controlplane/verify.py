@@ -39,6 +39,8 @@ from factory.controlplane.config import ControlPlaneConfig
 from factory.controlplane.failure import describe_failure
 from factory.controlplane.resolve import (
     ControlPlaneResolutionError,
+    TemporalTarget,
+    connect_kwargs,
     llm_gateway_for,
     temporal_target_for,
 )
@@ -56,6 +58,7 @@ from factory.usage.litellm_client import (
     ModelDeployment,
     redact_credential,
 )
+from factory.sandbox_ports import port_block_notice, without_temporal
 from factory.verify.sandbox_remedy import sandbox_remedy
 from factory.verify.toolchain import SystemTreeError, system_tree_argv
 
@@ -67,6 +70,11 @@ _DECLARED_SOURCE = "the control-plane config"
 
 #: How long the key the LLM probe mints would outlive a failed revocation.
 _VERIFY_KEY_TTL = "5m"
+
+#: What a one-token probe of an alias shows, wherever one is reported.
+ONE_TOKEN_PROVES = (
+    "routes and answers (one token shows that, not that it can finish real work)"
+)
 
 
 class ServiceNotAnswering(Exception):
@@ -97,6 +105,9 @@ class LLMSnapshot:
     persona_by_alias: dict[str, tuple[str, ...]]
     results: tuple["LLMAliasResult", ...]
     detail: str
+    #: The registry declares that the gateway serves no persona, so having asked
+    #: it nothing is the right outcome rather than a missing one.
+    skipped: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,6 +140,8 @@ class TemporalSnapshot:
     namespace: str
     namespace_exists: bool
     detail: str
+    #: What the config declares that this connection did not use, or empty.
+    unused: str = ""
 
 
 @dataclass(frozen=True)
@@ -250,7 +263,9 @@ async def _temporal_client_factory(config: ControlPlaneConfig.Temporal) -> Any:
     from temporalio.client import Client
 
     target = temporal_target_for(config, source=_DECLARED_SOURCE)
-    return await Client.connect(target.address, namespace=target.namespace)
+    return await Client.connect(
+        target.address, namespace=target.namespace, **connect_kwargs(target)
+    )
 
 
 async def _describe_temporal_namespace(
@@ -372,6 +387,10 @@ def _run_bwrap_probe(argv: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
     This is the injectable execution seam for US1 tests; production callers
     use the default, while tests monkeypatch it to exercise both branches.
     """
+    if not port_block_notice():
+        # As production starts one. Where there is no port block the caller says so
+        # itself, once, and the log has nothing to add.
+        argv = tuple(without_temporal(argv))
     return subprocess.run(
         argv,
         capture_output=True,
@@ -421,6 +440,18 @@ def _inspect_host() -> dict[str, Any]:
         except (subprocess.TimeoutExpired, OSError):
             pass
 
+    # Neither is a prerequisite of its own, so neither changes `usable`. Only a
+    # repository whose gates start a sandbox needs one inside another, and a sandbox
+    # that can reach Temporal still starts (D-136).
+    notices = [
+        bwrap_nested_stderr and (
+            "a sandbox starts here, but not inside another one, so a repository "
+            "whose own gates start one fails them; "
+            + sandbox_remedy(bwrap_nested_stderr)
+        ),
+        bwrap_usable and port_block_notice(),
+    ]
+
     github_cli_authenticated = False
     if github_cli_path:
         try:
@@ -446,13 +477,7 @@ def _inspect_host() -> dict[str, Any]:
             "remedy": "install bubblewrap (bwrap)",
             "unauthenticated_remedy": _build_bwrap_remedy(bwrap_stderr),
             "stderr": bwrap_stderr,
-            # Not a prerequisite of its own, so it never changes `usable`: only
-            # a repository whose gates start a sandbox needs one inside another.
-            "notice": bwrap_nested_stderr and (
-                "a sandbox starts here, but not inside another one, so a repository "
-                "whose own gates start one fails them; "
-                + sandbox_remedy(bwrap_nested_stderr)
-            ),
+            "notice": "; notice: ".join(notice for notice in notices if notice),
         },
         "git": {
             "present": git_path is not None,
@@ -490,19 +515,40 @@ def gather_gateway_aliases(registry: Mapping[str, Any]) -> dict[str, set[str]]:
     """Return every distinct model/fallback alias the gateway must serve.
 
     Deterministic personas (`agent: none`) and subscription personas have no
-    gateway alias by construction, so they contribute nothing. This is the
-    single derivation used by both `--verify` and `--requirements` (FR-010).
+    gateway alias by construction, so they contribute nothing, with one
+    exception: a subscription judge's fallback is a gateway alias (D-100). A
+    subscription builder's is not asked for, because it holds no gateway key.
+    This is the single derivation used by both `--verify` and `--requirements`
+    (FR-010).
     """
     alias_to_personas: dict[str, set[str]] = {}
     for name, persona in registry.items():
         # US2 FR-016: subscription personas resolve models the CLI accepts,
         # not aliases the gateway serves, so they must not be counted here.
-        if not getattr(persona, "routes_through_gateway", True):
+        if getattr(persona, "routes_through_gateway", True):
+            aliases = (persona.model, persona.fallback)
+        elif name == "judge":
+            aliases = (persona.fallback,)
+        else:
             continue
-        for alias in (persona.model, persona.fallback):
+        for alias in aliases:
             if alias:
                 alias_to_personas.setdefault(alias, set()).add(name)
     return alias_to_personas
+
+
+def subscription_only_personas(registry: Mapping[str, Any]) -> tuple[str, ...]:
+    """The LLM personas of a registry that asks the gateway for nothing, else `()`.
+
+    Empty for a registry with no LLM persona at all: that one has not been filled
+    in, which is a different answer from having declared subscriptions.
+    """
+    if gather_gateway_aliases(registry):
+        return ()
+    llm = sorted(name for name, persona in registry.items() if persona.is_llm)
+    if any(registry[name].routes_through_gateway for name in llm):
+        return ()
+    return tuple(llm)
 
 
 # --- probes -------------------------------------------------------------------
@@ -540,6 +586,25 @@ class LLMProbe:
         gateway = llm_gateway_for(config.llm.gateway, source=_DECLARED_SOURCE)
         where = f"{gateway.base_url} (from {gateway.base_url_source})"
 
+        # Before the credential, because a registry that uses only subscriptions
+        # has no use for one here.
+        registry = _load_personas_for_probe()
+        subscribed = subscription_only_personas(registry)
+        if subscribed:
+            return LLMSnapshot(
+                aliases=(),
+                persona_by_alias={},
+                results=(),
+                skipped=True,
+                detail=(
+                    f"skipped by declaration: every LLM persona "
+                    f"({', '.join(subscribed)}) uses a subscription, so there is no "
+                    f"gateway alias to verify. The subscriptions' own sign-ins are "
+                    f"not checked here, and starting a build still reads the model "
+                    f"and key lists of the gateway at {where}"
+                ),
+            )
+
         try:
             gateway.credential.read()
         except ControlPlaneResolutionError:
@@ -553,7 +618,7 @@ class LLMProbe:
                 ),
             )
 
-        alias_to_personas = gather_gateway_aliases(_load_personas_for_probe())
+        alias_to_personas = gather_gateway_aliases(registry)
 
         if not alias_to_personas:
             return LLMSnapshot(
@@ -652,7 +717,7 @@ class LLMProbe:
         if all_passed:
             detail = (
                 f"completed 1-token completions for {len(results)} distinct alias"
-                f"{'es' if len(results) != 1 else ''}: "
+                f"{'es' if len(results) != 1 else ''}, so each {ONE_TOKEN_PROVES}: "
                 + ", ".join(
                     f"`{r.alias}`"
                     if r.model == UNKNOWN_MODEL
@@ -850,8 +915,11 @@ class LLMProbe:
 
     def evaluate(self, snapshot: LLMSnapshot) -> Finding:
         # An empty result set means no aliases were probed (no credential, or an
-        # unconfigured example registry).  That is a failure, not a vacuous pass.
-        passed = bool(snapshot.results) and all(r.passed for r in snapshot.results)
+        # unconfigured example registry).  That is a failure, not a vacuous pass,
+        # unless the registry declared that there is nothing to probe.
+        passed = snapshot.skipped or (
+            bool(snapshot.results) and all(r.passed for r in snapshot.results)
+        )
         return Finding(
             check="llm",
             passed=passed,
@@ -880,6 +948,33 @@ def _whose_temporal_server(mode: str) -> str:
     )
 
 
+def _unused_temporal_settings(
+    declared: ControlPlaneConfig.Temporal, target: TemporalTarget
+) -> str:
+    """Say which declared connection settings `TEMPORAL_ADDRESS` leaves unused.
+
+    They belong to the declared server, so they are not applied to another one.
+    Nothing else on such a host can report it: with both variables exported the
+    resolver never opens the config, so the worker does not know they are there.
+    """
+    settings = [
+        f"`temporal.{name}`"
+        for name, value in (
+            ("tls_enabled", declared.tls_enabled),
+            ("api_key_env", declared.api_key_env),
+        )
+        if value
+    ]
+    if not settings or target.tls or target.api_key is not None:
+        return ""
+    return (
+        f"{target.address_source} names this server, so {' and '.join(settings)} in "
+        f"{_DECLARED_SOURCE} did not apply: a command or worker that has "
+        f"{target.address_source} set connects without TLS or a key. Unset it there "
+        "to use the declared server and its settings"
+    )
+
+
 class TemporalProbe:
     """Dials Temporal and confirms the configured namespace exists.
 
@@ -903,14 +998,22 @@ class TemporalProbe:
     name = "temporal"
 
     async def gather(self, config: ControlPlaneConfig) -> TemporalSnapshot:
-        from temporalio.service import RPCError, RPCStatusCode
-
         # Resolved once, and the same resolution the connect below is built
         # from, so the address this finding names is the one it dialed (SC-006).
         # Managed mode declares neither half — the parser returns on the mode
         # alone — so both come from the resolver's defaults, which are the
         # address and namespace the generated unit starts the server on.
         target = temporal_target_for(config.temporal, source=_DECLARED_SOURCE)
+        return replace(
+            await self._ask(config, target),
+            unused=_unused_temporal_settings(config.temporal, target),
+        )
+
+    async def _ask(
+        self, config: ControlPlaneConfig, target: TemporalTarget
+    ) -> TemporalSnapshot:
+        from temporalio.service import RPCError, RPCStatusCode
+
         address, namespace = target.address, target.namespace
         timeout = config.temporal.timeout_s
         whose = _whose_temporal_server(config.temporal.mode)
@@ -949,6 +1052,14 @@ class TemporalProbe:
                 namespace_exists=False,
                 detail=f"Temporal at {address} could not confirm namespace `{namespace}`: {describe_failure(exc)}{whose}",
             )
+        except ControlPlaneResolutionError as exc:
+            # The declared key's variable is unset, so nothing was dialed.
+            return TemporalSnapshot(
+                address=address,
+                namespace=namespace,
+                namespace_exists=False,
+                detail=f"Temporal at {address} was not contacted: {exc}",
+            )
         except Exception as exc:
             return TemporalSnapshot(
                 address=address,
@@ -965,10 +1076,21 @@ class TemporalProbe:
         )
 
     def evaluate(self, snapshot: TemporalSnapshot) -> Finding:
+        if not snapshot.unused:
+            return Finding(
+                check="temporal",
+                passed=snapshot.namespace_exists,
+                detail=snapshot.detail,
+            )
+        # The environment is allowed to win, so a server that answered is a
+        # warning. One that did not is still a failure, and this may be why.
         return Finding(
             check="temporal",
-            passed=snapshot.namespace_exists,
-            detail=snapshot.detail,
+            passed=False,
+            detail=f"{snapshot.detail}. {snapshot.unused}",
+            severity=(
+                Severity.WARNING if snapshot.namespace_exists else Severity.ERROR
+            ),
         )
 
 

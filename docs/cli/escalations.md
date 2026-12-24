@@ -21,9 +21,24 @@ Each open escalation prints its deadline with the time that is left of it:
 `expires 2026-08-30T22:51:10Z (in 59m)`, or `(passed 4m ago)` once the window
 has closed.
 
+A second line says what may be pressed, that the node waits for the answer, and
+what the workflow does if nobody gives one:
+
+```
+2075b1560dcc  101-example/us2  expires 2026-08-30T22:51:10Z (in 59m)  101-example/us2: KILL / PAUSE_EPIC / KILL_EPIC?
+  choices: KILL, PAUSE_EPIC, KILL_EPIC; the node waits for the answer, and silence applies KILL
+```
+
+Read that last word: it is not the same on every page. Most apply `KILL`. A page whose
+cause is the host rather than the work, such as a dead credential or a gate that cannot
+start, applies `PAUSE_EPIC`. A page about a judge that did not answer applies `RETRY`
+first. A worker from before this line existed does not report the silence, and the line
+then leaves it out.
+
 `--json` prints them as a document instead of the human view. Each item carries
 `seconds_left`: whole seconds, negative once the deadline has passed, `null` when
-the deadline is not a readable instant.
+the deadline is not a readable instant. It also carries `choices` and
+`default_choice`, the silence of the line above.
 
 ## Reading one in the terminal
 
@@ -55,6 +70,12 @@ ergane build resolve <epic-id> <escalation-id> <choice>
 Escalations expire, and expiry is part of the contract rather than a failure of
 it. An escalation left unanswered ends the way the workflow says it ends, which
 is a decision the operator is entitled to make by doing nothing.
+
+Nothing decides for you while the page is open: the node is held for the whole window.
+Three things close a page before that, and none of them is an answer. Stopping the epic
+ends every page it holds. A pull request that merges has settled its own page. And a page
+that could not be delivered, because the notifier is down for example, applies its silence
+at once: waiting out the window for a message nobody received decides the same thing later.
 
 This matters most for anything acting on an operator's behalf: an automated
 actor that presses a button because a deadline is approaching has substituted

@@ -56,7 +56,8 @@ class Termination(StrEnum):
     QUESTION = "question"
     #: A subscription-routed attempt whose credential was seeded but rejected by
     #: the CLI (US3-S5/FR-013). The CLI prints the refusal on stdout and exits 1;
-    #: without this class the attempt would be a diffless AGENT_ERROR.
+    #: without this class the attempt would be a diffless AGENT_ERROR. It spends no
+    #: rung of the ladder, like the sibling below.
     AUTH_FAILURE = "auth_failure"
     #: An attempt in which no agent turn ever ran (095-US1/FR-001): the process
     #: exited non-zero without producing a single token, so nothing prepared the

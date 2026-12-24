@@ -19,7 +19,7 @@ ergane install --non-interactive
 | --- | --- | --- |
 | `--verify` | | skip the interview: probe the declared subsystems and report one finding per check |
 | `--send-test-message` | off | with `--verify`: also deliver one test message through the escalation channel; refused without `--verify` |
-| `--engine` | asked | where the engine runs: `container`, `systemd` or `none` |
+| `--engine` | asked | where the engine runs: `container`, `systemd` or `none`; `container` needs a Docker daemon and an install from a source checkout |
 | `--requirements` | | print the model aliases and key-management endpoints the gateway must serve |
 | `--scan` | | read-only discovery: list reachable LLM endpoints and their capabilities |
 | `--address` | loopback candidates | probe this address instead of the defaults |
@@ -43,7 +43,14 @@ one to run after changing anything upstream of Ergane.
   mapping would otherwise run the wrong model without a word. Where the two
   cannot be compared, or one name is only part of the other, the alias still
   passes, and the finding says the serving model is not confirmed and why. The
-  model server is asked without a credential.
+  model server is asked without a credential. When every persona uses a
+  subscription there is no alias to complete on, so the check passes as
+  `skipped by declaration` and names them. That says nothing about the
+  subscriptions' own sign-ins, and starting a build still reads the gateway's
+  model and key lists.
+- The `host` check starts a sandbox the way a build does. On a kernel that cannot
+  refuse a port it passes with a notice that sandboxes can reach Temporal:
+  [what that means](../getting-started.md#if-a-sandbox-can-reach-temporal).
 - The `memory` check reads the backend's data API with the key that
   `memory.api_key_env` names. A backend that is up but refuses that key fails.
 - The `escalation` check asks Telegram which bot the token belongs to and
@@ -61,7 +68,10 @@ persona's model must support, then exits non-zero naming the registry file to
 create or edit.
 
 **`--scan`** — read-only discovery. Lists reachable LLM endpoints and what they
-can do. `--address` points it somewhere other than the loopback candidates.
+can do. `--address` points it somewhere other than the loopback candidates. It
+never sends a key, so a gateway that has one set is listed as `authentication
+required`: it is up, and `ergane install` finds out the rest once you name the
+variable holding its key.
 
 ## Scripted configuration
 
@@ -71,6 +81,11 @@ and **a field with no safe default causes a refusal** rather than a guess.
 
 `--non-interactive` is the same contract with no file: every documented default,
 and a refusal where there is none.
+
+Neither asks about personas. Where a persona registry that names your own models
+is already in force, both leave it as it is. Where none is, both write the shipped
+example to `~/.config/ergane/personas.yaml`, placeholders included, and its check
+fails until you replace them.
 
 `--engine` is refused beside `--non-interactive` and `--from-file`, because both
 of those configure only and never reach an engine step.
@@ -89,6 +104,20 @@ and needs its address and an existing namespace; `managed` has
 `ergane worker install` run a local one under your systemd user session. Ergane
 does not work without one of them: see
 [a Temporal server](../getting-started.md#a-temporal-server).
+
+An external server can also have two connection settings, and every command, the
+worker and the Telegram bridge use them:
+
+- `tls_enabled = true` connects over TLS.
+- `api_key_env` names the environment variable that holds the server's API key. A
+  key is always sent over TLS. When the variable is not set, a command refuses and
+  names it, and the worker does not start.
+
+Both belong to the declared `address`. When `TEMPORAL_ADDRESS` is set it names
+the server instead, and that connection uses neither of them, so a key is never
+sent to another server. `ergane install --verify` warns when that happens. Set the
+key's variable, and leave `TEMPORAL_ADDRESS` unset, in the worker's environment as
+well as in your shell.
 
 ## Agent runner and credential route
 

@@ -3,8 +3,11 @@
 > join a git repository to Ergane
 
 Interview the operator and write the Ergane declarations into the repository:
-`ergane.yaml`, two `.gitignore` lines (`.ergane/`, and `.ergane-detector/` for
-the boundary detector's snapshots beside it), and `.ergane/`.
+`ergane.yaml`, `.gitignore` entries for both runtime-root names (`.ergane/` and
+the older `.factory/`, which some stores still use) and for `.ergane-detector/`,
+where the boundary detector keeps its snapshots, and `.ergane/`. A repository
+that already commits files under `.factory/` keeps it out of `.gitignore`: that
+is another tool's directory, and `init` says it was left alone.
 
 ```
 ergane init [<path>] [--check] [--wire] [--non-interactive]
@@ -22,7 +25,12 @@ ergane init [<path>] [--check] [--wire] [--non-interactive]
 `init` writes files into your working tree and stops. Reviewing and committing
 them is your git work — which is the point, because `ergane.yaml` is the
 repository's committed statement of how it is built, and a tool that committed
-it on your behalf would be writing that statement for you.
+it on your behalf would be writing that statement for you. The `git add` it
+prints at the end names what it wrote and nothing git would refuse.
+
+Run it again and it keeps what the repository already declares, including in a
+manifest still called `factory.yaml`. Only when your answers change something does
+it write a new `ergane.yaml`, which then takes precedence over the old file.
 
 ## `--check` first
 

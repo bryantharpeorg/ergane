@@ -75,7 +75,12 @@ from temporalio.exceptions import ApplicationError, CancelledError
 from factory.verify.models import FrozenCompleteInput, ReviewBinding, CompleteInputEvidence, CompleteInputRefused
 
 from factory.activities.usage_activities import open_client
-from factory.activities.notify_activities import ferry_read_answer, ferry_send_question
+from factory.activities.notify_activities import (
+    close_attempt_questions,
+    ferry_read_answer,
+    ferry_send_question,
+    send_attempt_notice,
+)
 from factory.config import (
     ConfigError,
     Persona,
@@ -92,6 +97,7 @@ from factory.verify.factory_yaml import (
     resolve_manifest_path,
 )
 from factory.verify.models import CriteriaSet
+from factory.verify.question import TranscriptReadError, detect_operator_question
 from factory.workgraph import worktree as worktrees
 from factory.workgraph.adapter import (
     ATTEMPT_ARCHIVE_ENV,
@@ -129,6 +135,7 @@ from factory.env import (
     FACTORY_ROOT_ENV,
     resolve_env_path,
 )
+from factory.workgraph.progress import AttemptProgress
 from factory.workgraph.worktree import (
     DEFAULT_FACTORY_ROOT,
     PreparedWorktree,
@@ -282,6 +289,30 @@ def _ferry_sender(
         )
 
     return send
+
+
+def _inert_notifier(
+    context: AttemptContext,
+) -> Callable[[AttemptProgress, int], Awaitable[None]]:
+    """Tells the operator, once, that this attempt has gone quiet.
+
+    It names what the operator can do and does none of it: a quiet agent may be
+    thinking, and ending it would lose the work it has not committed.
+    """
+
+    async def tell(progress: AttemptProgress, pid: int) -> None:
+        minutes = progress.quiet_s() // 60
+        notice = (
+            f"{context.epic_id}/{context.node_id} attempt {context.attempt} has shown no "
+            f"output, transcript or CPU activity for {minutes}m. It may be hung. Nothing "
+            "was stopped: it runs until its own time limit of "
+            f"{context.timeout_s // 60}m. To end only this attempt, end process {pid} "
+            f"where the worker runs. `ergane build kill {context.epic_id}` ends the epic."
+        )
+        logger.warning("%s", notice)
+        await send_attempt_notice(notice, f"{context.epic_id}/{context.node_id}")
+
+    return tell
 
 
 # --- resolve_graph (the registry snapshot) ------------------------------------
@@ -472,6 +503,12 @@ async def prepare_worktree(request: PrepareWorktreeInput) -> PreparedWorktree:
             request.epic_id,
             request.node_id,
             factory_root=factory_root(),
+        )
+        prepared = replace(
+            prepared,
+            generated_paths=await asyncio.to_thread(
+                worktrees.landing_generated_paths, request.target_repo
+            ),
         )
     except WorktreeOwnershipError as exc:
         # Before the ordinary handler, because it is a `WorktreeError` too: the
@@ -670,6 +707,9 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         root, context.epic_id, context.node_id, context.attempt
     ).absolute()
     ending = "unfinished"
+    ended: AdapterResult | None = None
+    # An execution whose worker died may have asked something. Its agent is gone.
+    close_attempt_questions(context.epic_id, context.node_id, context.attempt)
     try:
         # 107 FR-012: the runner-visible session id is derived once, here, from
         # the workflow-issued id and this execution's attempt number. The first
@@ -696,7 +736,10 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         if context.readiness_requirements is not None:
             info = activity.info() if activity.in_activity() else None
             try:
-                receipt = worker_readiness.check_builder_requirements(
+                # On a thread: one runner is checked by running its own CLI, and
+                # every other agent's heartbeat would wait for the answer.
+                receipt = await asyncio.to_thread(
+                    worker_readiness.check_builder_requirements,
                     context.readiness_requirements,
                     context,
                     owner_state=context.owner_admission,
@@ -766,6 +809,7 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
             # it at the end.
             send_ferry_question=_ferry_sender(context),
             read_ferry_answer=ferry_read_answer,
+            tell_inert=_inert_notifier(context),
         )
         # 107 FR-014: a launch the runner refused because the identifier was
         # already in use arrives as an ordinary AGENT_ERROR with the refusal on
@@ -785,6 +829,8 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         # The reclassification is what keeps a refused run from reading as a
         # silent diffless success — 070's lesson, second runner over.
         result = _classify_auth_failure(adapter, result)
+        # A provider that refused every request for a limit never ran the story.
+        result = _classify_provider_limit(adapter, context, result)
         # 095-US1 FR-001: an attempt the adapter classified structurally as
         # pre-agent gets the dying process's own line attached to it, for the
         # operator and for nothing else. Enrichment, strictly after
@@ -793,6 +839,7 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         # operator is told and never what the attempt *is* (plan trap 1).
         result = _attach_pre_agent_detail(result)
         usage_completed = result.termination == Termination.COMPLETED
+        ended = result
         ending = result.termination.value
         return result
     except asyncio.CancelledError:
@@ -823,6 +870,10 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         raise
     finally:
         logger.info("%s: ended %s; transcript in %s", logged_as, ending, evidence)
+        close_attempt_questions(
+            context.epic_id, context.node_id, context.attempt,
+            handed_on=lambda: _ended_on_its_question(ended),
+        )
         # Accounting must never turn a finished/cancelled agent into a retry.
         from factory.usage.runner import archive_execution_usage
         try:
@@ -830,6 +881,20 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         except (OSError, ValueError, TypeError):
             activity.logger.warning("Could not archive runner usage for %s/%s attempt %s",
                                     context.epic_id, context.node_id, context.attempt)
+
+
+def _ended_on_its_question(ended: AdapterResult | None) -> bool:
+    """Whether the workflow is about to give this attempt's question a workflow.
+
+    The same scan the workflow orders next, under the same conditions. A transcript
+    that cannot be read parks nothing, there or here.
+    """
+    if ended is None or ended.usage_window_spent or not ended.transcript_path:
+        return False
+    try:
+        return detect_operator_question(Path(ended.transcript_path)) is not None
+    except (TranscriptReadError, ValueError):
+        return False
 
 
 def _classify_auth_failure(adapter: Any, result: AdapterResult) -> AdapterResult:
@@ -862,12 +927,16 @@ def _classify_auth_failure(adapter: Any, result: AdapterResult) -> AdapterResult
         return replace(result, termination=typed)
 
     archive = Path(result.transcript_path)
-    log_paths = [archive / STDOUT_LOG_NAME]
-    # 275-US2: a CLI that keeps stderr separate names its own file; one that
-    # names none keeps the Codex file the scanner has always read.
-    separate_stderr = archive / getattr(adapter, "raw_stderr_name", CODEX_STDERR_NAME)
-    if separate_stderr.is_file():
-        log_paths.append(separate_stderr)
+    # A CLI that keeps stderr separate names its own file, and prints its refusal
+    # there. Its `stdout.log` is the agent's own last message, which may quote the
+    # words without having been refused (275 FR-008). One that names none has a
+    # combined log, beside the Codex file the scanner has always read.
+    separate_stderr = getattr(adapter, "raw_stderr_name", None)
+    log_paths = (
+        [archive / separate_stderr]
+        if separate_stderr is not None
+        else [archive / STDOUT_LOG_NAME, archive / CODEX_STDERR_NAME]
+    )
     log_text = ""
     for log_path in log_paths:
         try:
@@ -879,6 +948,45 @@ def _classify_auth_failure(adapter: Any, result: AdapterResult) -> AdapterResult
         return result
 
     return replace(result, termination=Termination.AUTH_FAILURE)
+
+
+def _classify_provider_limit(
+    adapter: Any, context: AttemptContext, result: AdapterResult
+) -> AdapterResult:
+    """An attempt whose provider answered nothing but a limit was never the story's.
+
+    The structural pre-agent test cannot see it: a CLI retries a 429 for minutes,
+    past `PRE_AGENT_WINDOW_S`, and Claude Code writes its session file whether or
+    not a model ever answered. So the adapter that ran reads its CLI's own record
+    of the ending. Only an attempt with no answer in it is reclassified, which is
+    what keeps the pre-agent note true. A limit reached after the agent had worked
+    leaves the termination alone, and an adapter that declares no such reader is
+    unchanged.
+
+    When the limit is the account's own usage window, the result also says so and
+    says when it resets, whether or not the agent had worked: the same launch
+    succeeds once it has, so the workflow waits instead of judging the attempt.
+    """
+    read_limit = getattr(adapter, "_provider_limit", None)
+    if (
+        read_limit is None
+        or result.termination
+        not in (Termination.AGENT_ERROR, Termination.PRE_AGENT_FAILURE)
+        or not result.transcript_path
+    ):
+        return result
+    limit = read_limit(context, Path(result.transcript_path))
+    if limit is None or (limit.answered and not limit.window_spent):
+        return result
+    return replace(
+        result,
+        termination=(
+            result.termination if limit.answered else Termination.PRE_AGENT_FAILURE
+        ),
+        detail=limit.line[:PRE_AGENT_DETAIL_LIMIT],
+        usage_window_spent=limit.window_spent,
+        limit_reset_time=limit.resets_at,
+    )
 
 
 def _typed_codex_auth_outcome(
@@ -984,8 +1092,13 @@ def _attach_pre_agent_detail(result: AdapterResult) -> AdapterResult:
     complaint comes last. An unreadable log is not an error: the note degrades to
     its context and its general remedy, which is still more than the diffless
     `agent_error` this replaces.
+
+    A refusal the factory made before launching anything arrives with its own
+    sentence, remedies included. No process died, so nothing is read over it.
     """
     if result.termination not in (Termination.PRE_AGENT_FAILURE, Termination.AUTH_FAILURE):
+        return result
+    if result.detail:
         return result
     if not result.transcript_path:
         return result
@@ -1046,6 +1159,9 @@ class ReadWorktreeDiffInput:
     complete_input: FrozenCompleteInput | None = None
     review_binding: ReviewBinding | None = None
     complete_evidence: CompleteInputEvidence | None = None
+    #: The files whose changes are left out, as `prepare_worktree` read them from
+    #: the landing branch (D-139). A complete-input read is whole and ignores them.
+    generated_paths: tuple[str, ...] = ()
 
 
 @activity.defn
@@ -1069,8 +1185,9 @@ async def read_worktree_diff(request: ReadWorktreeDiffInput) -> str:
         from factory.verify.git_evidence import _tree_or_commit
         import hashlib
         try:
-            check_complete_input(request.complete_input, request.review_binding,
-                worktree_path=request.worktree_path, runtime_root=factory_root())
+            await asyncio.to_thread(check_complete_input, request.complete_input,
+                request.review_binding, worktree_path=request.worktree_path,
+                runtime_root=factory_root())
             if request.review_binding.base_ref != request.base_ref or request.complete_evidence is None:
                 raise CompleteInputRefused("complete input diff read proof/base is absent or foreign")
             patch = await asyncio.to_thread(worktrees.diff, request.worktree_path,
@@ -1081,7 +1198,8 @@ async def read_worktree_diff(request: ReadWorktreeDiffInput) -> str:
                 or proof.binding != request.review_binding or proof.tested_revision != revision
                 or proof.candidate_sha256 != hashlib.sha256(patch.encode()).hexdigest()):
                 raise CompleteInputRefused("complete input candidate changed before diff read")
-            check_complete_input(request.complete_input, request.review_binding,
+            await asyncio.to_thread(check_complete_input,
+                request.complete_input, request.review_binding,
                 candidate={'tested_revision': revision, 'candidate_sha256': proof.candidate_sha256},
                 runtime_root=factory_root())
             return patch
@@ -1089,7 +1207,8 @@ async def read_worktree_diff(request: ReadWorktreeDiffInput) -> str:
             raise ApplicationError(str(exc), type=exc.kind, non_retryable=True) from exc
     try:
         return await asyncio.to_thread(
-            worktrees.diff, request.worktree_path, base_ref=request.base_ref
+            worktrees.diff, request.worktree_path, base_ref=request.base_ref,
+            generated_paths=request.generated_paths,
         )
     except WorktreeError as exc:
         raise ApplicationError(str(exc), type=WORKTREE_FAILED) from exc
@@ -1289,11 +1408,12 @@ async def archive_and_clear_remote_branch(
 ) -> list[str]:
     """Archive the node's branch and remove its live name from origin.
 
-    Runs on terminal (non-parked) paths after salvage: the local branch is
-    renamed into the archive namespace, the archive is pushed to origin, and
-    the live ref is deleted only when an archive ref already holds its tip.
-    Returns report lines: an unreachable remote or a tip no archive holds is
-    reported and left alone. What raises is a worktree git will not commit in.
+    Runs on terminal (non-parked) paths: commits what the tree still holds and
+    removes the tree, renames the local branch into the archive namespace, pushes
+    the archive, and deletes the live ref only when an archive ref holds its tip.
+    An unreachable remote, a tip no archive holds and a directory that is not this
+    clone's worktree are report lines, and each is left as it is. A tree that cannot
+    be committed raises, and is not removed.
     """
     return await asyncio.to_thread(
         worktrees.archive_and_clear_remote_branch,

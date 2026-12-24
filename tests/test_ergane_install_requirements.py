@@ -276,6 +276,32 @@ def test_requirements_with_example_registry_prints_configuration_guidance(
     assert str(example_path) in output
 
 
+def test_a_registry_that_uses_only_subscriptions_asks_the_gateway_for_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It was told its registry "has not been configured yet", which is false."""
+    path = tmp_path / "personas.yaml"
+    path.write_text(
+        "implementer:\n"
+        "  agent: claude-code\n"
+        "  route: subscription\n"
+        "  model: a-cli-model\n"
+        "  fallback: null\n"
+        "  skills: []\n"
+        "  write_scope: worktree\n"
+        "  needs_worktree: true\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ERGANE_PERSONAS_PATH", str(path))
+    monkeypatch.setenv("FACTORY_PERSONAS_PATH", str(path))
+
+    code, stdout, stderr = _invoke(["install", "--requirements"])
+
+    assert code == 0, stderr
+    assert "implementer" in stdout and "subscription" in stdout
+    assert "has not been configured" not in stdout + stderr
+
+
 # ---------------------------------------------------------------------------
 # A fresh install: the refusal names a file the operator may write, and still
 # prints what the gateway needs

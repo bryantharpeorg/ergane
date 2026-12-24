@@ -108,6 +108,11 @@ def _publish(journal: Path, request: FinalizeAttemptPacketInput | FinalizeEpicPa
 
 @activity.defn
 async def collect_packet_evidence(request: CollectPacketEvidenceInput) -> CollectPacketEvidenceOutput:
+    """List what the terminal worktree holds, on a thread like every activity here."""
+    return await asyncio.to_thread(_collect_packet_evidence, request)
+
+
+def _collect_packet_evidence(request: CollectPacketEvidenceInput) -> CollectPacketEvidenceOutput:
     journal = journal_path(); retained = []; total = 0
     reason = request.outcome_reason or "terminal worktree"
     record = _record(journal, request, "pending", reason)
@@ -132,6 +137,10 @@ async def collect_packet_evidence(request: CollectPacketEvidenceInput) -> Collec
 
 @activity.defn
 async def finalize_attempt_packet(request: FinalizeAttemptPacketInput) -> FinalizePacketOutput:
+    return await asyncio.to_thread(_finalize_attempt_packet, request)
+
+
+def _finalize_attempt_packet(request: FinalizeAttemptPacketInput) -> FinalizePacketOutput:
     root = Path(request.root) if request.root else journal_path().parent; journal = root / "attestation.db"
     with closing(connect_readonly(journal)) as connection:
         evidence = connection.execute("SELECT 1 FROM evidence_records WHERE evidence_id = ?", (request.evidence_id,)).fetchone()
@@ -147,6 +156,10 @@ async def finalize_attempt_packet(request: FinalizeAttemptPacketInput) -> Finali
 
 @activity.defn
 async def finalize_epic_packet(request: FinalizeEpicPacketInput) -> FinalizePacketOutput:
+    return await asyncio.to_thread(_finalize_epic_packet, request)
+
+
+def _finalize_epic_packet(request: FinalizeEpicPacketInput) -> FinalizePacketOutput:
     root = journal_path().parent; journal = root / "attestation.db"
     record = _record(journal, request, "pending", "epic terminal state")
     try:

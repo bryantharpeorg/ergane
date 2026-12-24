@@ -97,6 +97,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import re
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Any, Callable, Mapping
@@ -133,6 +134,9 @@ from factory.workgraph.worktree import DEFAULT_RUNTIME_ROOT, LEGACY_FACTORY_ROOT
 
 #: Runtime root created inside the target repo.
 RUNTIME_ROOT = Path(".ergane")
+
+#: Both names a repository's runtime state can be under.
+_RUNTIME_ROOT_NAMES = (str(DEFAULT_RUNTIME_ROOT), str(LEGACY_FACTORY_ROOT))
 
 #: Module-level seam so tests can inject a scripted prompter.
 _prompter_factory: Callable[[], Any] | None = None
@@ -646,7 +650,7 @@ def _load_existing_defaults(repo_root: Path) -> dict[str, Any]:
     is what refuses a broken file (FR-004), and it has already run by the time
     anything here matters.
     """
-    manifest = repo_root / MANIFEST_NAME
+    manifest, _name = resolve_manifest_path(repo_root)
     if not manifest.is_file():
         return {}
     try:
@@ -846,6 +850,15 @@ def _comment_warning(existing: _ExistingManifest) -> str | None:
     if not comments:
         return None
     lines = "line" if len(comments) == 1 else "lines"
+    if existing.path.name != MANIFEST_NAME:
+        # The rewrite goes to the new name, so this file and its prose stay.
+        return (
+            f"warning: {existing.path} carries {len(comments)} comment {lines}, and "
+            f"the {MANIFEST_NAME} this run writes from it has none — the manifest is "
+            "emitted through `yaml.safe_dump`, which writes no comment. "
+            f"{existing.path.name} is left as it is; copy across what you meant to "
+            "keep before you remove it."
+        )
     return (
         f"warning: {existing.path} carries {len(comments)} comment {lines}, and "
         "this rewrite cannot keep them — the manifest is emitted through "
@@ -1333,7 +1346,19 @@ def init_command(args: argparse.Namespace) -> int:
     print("written:")
     if kept_manifest is None:
         print(f"  {repo_root / MANIFEST_NAME}")
+        if existing is not None and existing.path.name != MANIFEST_NAME:
+            print(
+                f"    {MANIFEST_NAME} now takes precedence over {existing.path.name}, "
+                f"which nothing reads any more and can be removed"
+            )
     print(f"  {repo_root / '.gitignore'}")
+    if _commits_legacy_root(repo_root) and not _git_ignores(
+        repo_root, f"{LEGACY_FACTORY_ROOT}/"
+    ):
+        print(
+            f"    left {LEGACY_FACTORY_ROOT}/ out of it: this repository commits "
+            f"files there"
+        )
     print(f"  {repo_root / RUNTIME_ROOT}")
     print(_constitution_write_line(repo_root, standards_path, standards_found))
     print(_registration_line(registration))
@@ -1346,11 +1371,12 @@ def init_command(args: argparse.Namespace) -> int:
     for line in wiring_lines:
         print(line)
     print("next, run:")
+    here = shlex.quote(str(repo_root.resolve()))
     for step in wiring_steps:
         for line in _commit_goes_on(repo_root, step.commit_on):
             print(f"  {line}")
-    print(f"  git -C {repo_root.resolve()} add {_paths_to_commit(repo_root)}")
-    print(f"  git -C {repo_root.resolve()} commit -m \"join ergane\"")
+    print(f"  git -C {here} add {_paths_to_commit(repo_root, standards_path)}")
+    print(f"  git -C {here} commit -m \"join ergane\"")
     for step in wiring_steps:
         for line in step.follow_up:
             print(f"  {line}")
@@ -1358,8 +1384,8 @@ def init_command(args: argparse.Namespace) -> int:
     # reading what to do next: nobody working here has the skills or the session
     # context yet, and `specs/` is empty.
     print("  ergane skills install")
-    print(f"  ergane operator install {repo_root.resolve()} --by NAME")
-    print(f"  ergane spec new <slug> --target-repo {repo_root.resolve()}")
+    print(f"  ergane operator install {here} --by NAME")
+    print(f"  ergane spec new <slug> --target-repo {here}")
     print("code in the paths your gates check should arrive through a spec, not by hand")
 
     # FR-010: a full init ends by executing the check, so readiness is judged at
@@ -1381,16 +1407,23 @@ def init_command(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _paths_to_commit(repo_root: Path) -> str:
-    """The paths the operator is told to stage — the workflow only if it exists.
+def _paths_to_commit(repo_root: Path, standards_path: str) -> str:
+    """The paths the operator is told to stage, as arguments a shell accepts.
 
-    Not the runtime root: init has just told git to ignore it, and `git add` exits 1
-    over an ignored path.
+    `git add` refuses its whole argument list over one ignored path, so the
+    runtime root is not among them, and the standards document is only when git
+    would take it: untracked, not ignored, and inside this repository.
     """
-    paths = ["ergane.yaml", ".gitignore"]
+    _manifest_path, manifest_name = resolve_manifest_path(repo_root)
+    paths = [manifest_name, ".gitignore"]
+    addable = _git_read(
+        repo_root, "ls-files", "--others", "--exclude-standard", "--", standards_path
+    )
+    if addable.returncode == 0 and addable.stdout.strip():
+        paths.append(standards_path)
     if (repo_root / wiring.WORKFLOW_PATH).is_file():
         paths.append(str(wiring.WORKFLOW_PATH))
-    return " ".join(paths)
+    return " ".join(shlex.quote(path) for path in paths)
 
 
 def _commit_goes_on(repo_root: Path, branch: str) -> list[str]:
@@ -1406,7 +1439,8 @@ def _commit_goes_on(repo_root: Path, branch: str) -> list[str]:
         return []
     refs = [f"refs/heads/{branch}", f"refs/remotes/*/{branch}"]
     known = _git_read(repo_root, "for-each-ref", *refs).stdout.strip()
-    return [f"git -C {repo_root.resolve()} switch {'' if known else '-c '}{branch}"]
+    here = shlex.quote(str(repo_root.resolve()))
+    return [f"git -C {here} switch {'' if known else '-c '}{branch}"]
 
 
 def _wire(
@@ -1788,7 +1822,7 @@ def _reconcile_engine(repo_root: Path) -> str | None:
     reads the file that was just rewritten, which is why the order is not free.
     """
     from factory.supervision import container_engine, container_manifest
-    from factory.supervision.container_project import resolve_project
+    from factory.supervision.container_project import resolve_project, subscription_notices
 
     installed = container_manifest.installed_project()
     if installed is None:
@@ -1802,6 +1836,8 @@ def _reconcile_engine(repo_root: Path) -> str | None:
             load_controlplane_config(),
             confinement=_installed_confinement(compose_path),
         )
+        # `up` takes the subscription token from this shell, as an install does.
+        notes = "".join(f"; note: {notice}" for notice in subscription_notices())
         report = _project_writer(project)
         container_engine.bring_up(compose_path, run=_compose_runner)
     except Exception as error:  # noqa: BLE001 - a late step must never abort init
@@ -1821,12 +1857,12 @@ def _reconcile_engine(repo_root: Path) -> str | None:
             f"engine container: reconciled, but {compose_path.name} in "
             f"{installed.directory} was left as you edited it, so it may not "
             f"mount {repo_root.resolve()} — move it aside and re-run "
-            "`ergane install` to have it generated again"
+            f"`ergane install` to have it generated again{notes}"
         )
 
     return (
         f"engine container: regenerated {compose_path} with "
-        f"{repo_root.resolve()} mounted at its own path, and reconciled the engine"
+        f"{repo_root.resolve()} mounted at its own path, and reconciled the engine{notes}"
     )
 
 
@@ -1870,14 +1906,25 @@ def _write_scaffold(repo_root: Path, manifest_text: str | None) -> None:
         manifest_path = repo_root / MANIFEST_NAME
         manifest_path.write_text(manifest_text, encoding="utf-8")
 
-    # The second is where the boundary detector keeps its snapshots: beside the
-    # runtime root, so that they outlive it.
+    # Both names, because stores still default to the legacy one, unless that is a
+    # directory the repository commits, and the folder where the boundary detector
+    # keeps its snapshots: beside the runtime root, so that they outlive it.
+    # Appended rather than rewritten: every byte already in the file is the operator's.
+    names = [*_RUNTIME_ROOT_NAMES, f"{RUNTIME_ROOT}-detector"]
+    if _commits_legacy_root(repo_root):
+        names.remove(str(LEGACY_FACTORY_ROOT))
     gitignore = repo_root / ".gitignore"
-    for line in (f"{RUNTIME_ROOT}/", f"{RUNTIME_ROOT}-detector/"):
-        current = gitignore.read_text(encoding="utf-8") if gitignore.is_file() else ""
-        if line not in current.splitlines():
-            kept = current.rstrip("\n") + "\n" if current else ""
-            gitignore.write_text(f"{kept}{line}\n", encoding="utf-8")
+    current = (
+        gitignore.read_bytes().decode("utf-8") if gitignore.is_file() else ""
+    )
+    declared = current.splitlines()
+    missing = "".join(
+        f"{name}/\n" for name in names if f"{name}/" not in declared
+    )
+    if missing:
+        separator = "" if not current or current.endswith("\n") else "\n"
+        with gitignore.open("ab") as stream:
+            stream.write((separator + missing).encode("utf-8"))
 
     runtime_root = repo_root / RUNTIME_ROOT
     runtime_root.mkdir(exist_ok=True)
@@ -2155,6 +2202,23 @@ def _git_ignores(repo_root: Path, path: str) -> bool:
     return completed.returncode == 0
 
 
+def _commits_legacy_root(repo_root: Path) -> bool:
+    """Whether the repository has committed files under `.factory/`.
+
+    Ergane commits nothing there, so a directory with tracked files is the
+    repository's own: another agent tool keeps its shared configuration under the
+    same name. Ignoring it would drop the next file a builder adds to it from
+    the builder's diff without a word.
+    """
+    tracked = _git_read(repo_root, "ls-files", "--", str(LEGACY_FACTORY_ROOT))
+    return tracked.returncode == 0 and bool(tracked.stdout.strip())
+
+
+def _holds_runtime_state(root: Path) -> bool:
+    """Whether Ergane has written under `root`: its stores, or its worktrees."""
+    return any(root.glob("*.db")) or (root / "worktrees").is_dir()
+
+
 def _git_has_branch(repo_root: Path, branch: str) -> bool:
     """Whether `refs/heads/<branch>` exists.  Reads a ref; never creates one."""
     completed = _git_read(
@@ -2290,6 +2354,14 @@ def gather_init_facts(
         runtime_root=root_name,
         runtime_root_is_legacy=is_legacy,
         runtime_root_ignored=_git_ignores(repo_root, f"{root_name}/"),
+        unignored_runtime_roots=tuple(
+            name
+            for name in _RUNTIME_ROOT_NAMES
+            if name != root_name
+            and (repo_root / name).is_dir()
+            and not _git_ignores(repo_root, f"{name}/")
+            and (_holds_runtime_state(repo_root / name) or not _commits_legacy_root(repo_root))
+        ),
         gitignore=str(repo_root / ".gitignore"),
         registry_path=str(registry_path),
         registry_slug=slug,

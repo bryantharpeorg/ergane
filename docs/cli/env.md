@@ -35,7 +35,7 @@ empty.
 
 | variable | default | what it does |
 | --- | --- | --- |
-| `TEMPORAL_ADDRESS` | `localhost:7233` | the Temporal server the CLI and worker dial |
+| `TEMPORAL_ADDRESS` | `localhost:7233` | the Temporal server the CLI and worker dial; when it is set, the config's `tls_enabled` and `api_key_env` [do not apply](install.md#which-temporal-server) |
 | `TEMPORAL_NAMESPACE` | `ergane` | the namespace within it |
 | `LITELLM_PROXY_URL` | control-plane config | the gateway endpoint |
 | `LITELLM_MASTER_KEY` | control-plane config | the gateway's master key, used to mint per-epic virtual keys |

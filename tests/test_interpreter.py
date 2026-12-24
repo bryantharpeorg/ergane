@@ -125,6 +125,7 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, UnsandboxedWorkflowRunner, Worker
 
+from factory.activities import verify_activities
 from factory.activities.agent_activities import (
     ArchiveAndClearRemoteBranchInput,
     GRAPH_INVALID,
@@ -1803,6 +1804,10 @@ class ScriptedWorld:
             # for every send, the marker arms every detection).
             script._log("detect_operator_question_activity", script._node)
             script.detect_requests.append(request)
+            if not request.transcript_path:
+                # A dead worker archived nothing. What the detector makes of an
+                # empty path is the real activity's rule, not this script's.
+                return await verify_activities.detect_operator_question_activity(request)
             body = script.question_bodies.pop(script._node, None)
             if body is None:
                 return QuestionMarker(is_question=False, text="")
@@ -2780,8 +2785,9 @@ async def test_a_verify_raise_in_recovery_still_teardowns_and_propagates(
     script = ScriptedWorld(
         {"us1": [passing()]},
         client=env.client,
+        press="KILL",
     )
-    script.script_landing("us1", checks_failed_snapshot(), merged_snapshot())
+    script.script_landing("us1", checks_failed_snapshot())
     script.script_sync("us1", clean=True, base_ref="c0ffee")
 
     original_verify = workflow_module.EpicWorkflow._verify
@@ -2822,10 +2828,14 @@ async def test_a_verify_raise_in_recovery_still_teardowns_and_propagates(
         workflow_module.EpicWorkflow._verify = original_verify
 
     # The exception is caught by the reaper (FR-005), not swallowed by the
-    # bracket: the node ends KILLED carrying the exception text.
+    # bracket. That was the last cycle, so the operator was asked, and their KILL
+    # ended the node, which still carries the exception text.
     assert status.epic_state == EpicState.COMPLETED
+    assert len(script.escalation_requests) == 1
     assert status.nodes["us1"].state == NodeState.KILLED
-    assert status.nodes["us1"].terminal_reason == "forced recovery verify raise"
+    assert status.nodes["us1"].terminal_reason == (
+        "the landing's recovery stopped: forced recovery verify raise"
+    )
 
     # The recovery key was torn down exactly once.
     recovery_teardowns = [
@@ -3278,15 +3288,16 @@ async def test_sdk_eviction_during_attempt_emits_no_teardown_or_unraisable(
     """US1-S2: SDK eviction while an attempt is in flight emits no teardown command
     and leaves no unraisable `GeneratorExit` (FR-001, FR-002).
 
-    The eviction path is exercised by cancelling the workflow handle from the test
-    while the fake adapter sleeps: this is the real SDK cancellation path, not a
-    simulated `asyncio.CancelledError` that the runtime would convert.
+    The worker here caches no workflow, so the SDK evicts this run after every
+    activation, the ones while the fake adapter sleeps included. A cancel from the
+    server is a different event and does close the attempt: see
+    `tests/test_cancel_runs_the_kill_sequence.py`.
     """
     script = ScriptedWorld(
         {"us1": [passing()]},
         client=env.client,
         await_cancel=True,
-        agent_sleep_s=0.5,
+        agent_sleep_s=30,
     )
     async with Worker(
         env.client,
@@ -3295,6 +3306,7 @@ async def test_sdk_eviction_during_attempt_emits_no_teardown_or_unraisable(
         workflows=[EpicWorkflow, EscalationWorkflow, QuestionWorkflow],
         activities=script.activities(),
         workflow_runner=UnsandboxedWorkflowRunner(),
+        max_cached_workflows=0,
     ):
         handle = await env.client.start_workflow(
             EpicWorkflow.run,
@@ -3306,9 +3318,11 @@ async def test_sdk_eviction_during_attempt_emits_no_teardown_or_unraisable(
             lambda: "run_agent_attempt" in script.calls,
             what="the agent attempt to start",
         )
-        await handle.cancel()
+        # An activation of its own while the attempt is open, and an eviction after it.
+        await handle.signal("resume_epic")
         await asyncio.sleep(1.0)
         history = await handle.fetch_history()
+        await handle.terminate()
 
     await Replayer(
         workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner()
@@ -3491,7 +3505,9 @@ async def test_a_pause_epic_resolution_parks_the_node_and_pauses_the_epic(
     """
     script = exhausted(EscalationChoice.PAUSE_EPIC.value, env.client)
 
-    async with start_epic(env, script) as handle:
+    async with start_epic(
+        env, script, landing_config=LandingConfig(poll_interval_s=0)
+    ) as handle:
         paused = await wait_for_status(
             handle,
             paused_with("us1", NodeState.WAITING_OPERATOR),
@@ -3523,14 +3539,23 @@ async def test_a_pause_epic_resolution_parks_the_node_and_pauses_the_epic(
         assert script.dispatched == ["us1"] * 4
 
         await handle.signal(RESUME_SIGNAL)
+        # `us3` was free to run and does. `us2` is still waiting on the parked
+        # node, so the epic holds it by pausing again rather than completing.
+        held = await wait_for_status(
+            handle,
+            lambda status: status.epic_state == EpicState.PAUSED
+            and status.nodes["us3"].state == NodeState.MERGED,
+            what="us3 to merge and the epic to pause again",
+        )
+        await handle.signal(KILL_SIGNAL)
         status = await handle.result()
 
-    assert status.epic_state == EpicState.COMPLETED
-    assert states(status) == {
+    assert states(held) == {
         "us1": NodeState.WAITING_OPERATOR,
         "us2": NodeState.PENDING,
         "us3": NodeState.MERGED,
     }
+    assert status.epic_state == EpicState.KILLED
     assert script.dispatched == ["us1"] * 4 + ["us3"]
 
 

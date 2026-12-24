@@ -9,10 +9,12 @@ the recovery again at once, and the epic never ended. 255 covers the merged half
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
 from temporalio import activity
+from temporalio.client import WorkflowHistory
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
@@ -25,6 +27,7 @@ from factory.workgraph import workflow as workflow_module
 from factory.workgraph.models import EpicState, NodeState
 from factory.workgraph.workflow import EpicWorkflow
 
+from tests.held_world import patch_markers
 from tests.test_247_maintenance_boundary import AT, check, observation
 from tests.test_255_us1_merge_survives_cleanup import REFUSAL, CleanupWorld
 from tests.test_interpreter import (
@@ -175,7 +178,11 @@ async def test_a_cleanup_that_works_reports_only_the_archive(
 async def test_histories_with_a_failed_cleanup_replay(
     env: WorkflowEnvironment, monkeypatch: pytest.MonkeyPatch, ending: str, forced_off: bool,
 ) -> None:
-    """Without the marker the recovery comes round again, and this removal works."""
+    """Without the marker the recovery comes round again, and this removal works.
+
+    A history that old has no other marker for a landing whose coroutine stopped.
+    """
+    unknown = {PATCH_ID, workflow_module._STOPPED_LANDING_IS_SETTLED}
     world = failed_recovery(env, [*ONCE_EXHAUSTED, False])
     if ending == "poll":
         world.script_landing("us1", dequeued_snapshot())
@@ -185,7 +192,7 @@ async def test_histories_with_a_failed_cleanup_replay(
         patch.setattr(
             workflow_module.workflow,
             "patched",
-            lambda marker: not (forced_off and marker == PATCH_ID) and real_patched(marker),
+            lambda marker: not (forced_off and marker in unknown) and real_patched(marker),
         )
         await finish(env, world)
     came_round_again = forced_off and ending == "recovery"
@@ -202,3 +209,21 @@ async def test_histories_with_a_failed_cleanup_replay(
     )
 
     assert world.calls == before
+
+
+async def test_a_history_with_the_marker_of_a_killed_landing_still_replays() -> None:
+    """Recorded by the code that first contained this cleanup (#1075).
+
+    The marker is in such a history by name, so the name can never change. The tests
+    above cannot see a rename, because they record what they replay.
+    """
+    recorded = Path(__file__).parent / "fixtures/epic_histories/killed_landing_cleanup_failed.json"
+    history = WorkflowHistory.from_json("epic-demo-loans", recorded.read_text("utf-8"))
+    assert "killed-landing-survives-cleanup" in patch_markers(history)
+
+    await asyncio.wait_for(
+        Replayer(
+            workflows=[EpicWorkflow], workflow_runner=UnsandboxedWorkflowRunner(),
+        ).replay_workflow(history),
+        timeout=60,
+    )

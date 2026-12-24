@@ -207,7 +207,11 @@ async def _default_schedule_client() -> Any:
     # The eleventh connect site. The 048 plan listed ten and missed this one;
     # a schedule that fired against a different server than the worker polls
     # would be the same defect one process over (048-US4, FR-015).
-    from factory.controlplane.resolve import resolve_temporal_target
+    from factory.controlplane.resolve import (
+        ControlPlaneResolutionError,
+        connect_kwargs,
+        resolve_temporal_target,
+    )
 
     target = resolve_temporal_target()
     address, namespace = target.address, target.namespace
@@ -221,7 +225,11 @@ async def _default_schedule_client() -> Any:
         )
 
     try:
-        return await Client.connect(address, namespace=namespace)
+        return await Client.connect(
+            address, namespace=namespace, **connect_kwargs(target)
+        )
+    except ControlPlaneResolutionError as error:
+        raise ScheduleUnavailable(str(error)) from None
     except Exception as error:  # noqa: BLE001 - every connect failure reads alike
         raise ScheduleUnavailable(
             f"cannot reach Temporal at {address} (namespace '{namespace}'): {error}"

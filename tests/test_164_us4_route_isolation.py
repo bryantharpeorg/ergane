@@ -10,11 +10,11 @@ suite already proves:
   variable as its `env_key` without embedding its value; the key is never
   written to disk twice.
 - **Subscription** — the credential is the existing isolated per-node copy
-  of the discovered `auth.json`, with no gateway credentials and no provider
+  of the declared `auth.json`, with no gateway credentials and no provider
   configuration at all.
 
-Synthetic credentials only (plan trap 5): a planted `auth.json` under a
-test-owned operator home, a synthetic key, a fake proxy URL. No real
+Synthetic credentials only (plan trap 5): a declared `auth.json` in a
+test-owned directory, a synthetic key, a fake proxy URL. No real
 operator credential is read, printed, or copied; no inference is called.
 The absolute-home contract itself stays covered by `test_155_us1_codex_gateway.py`
 and `test_155_us3_codex_subscription.py`, unchanged.
@@ -91,15 +91,6 @@ def adapter(codex_bin: Path) -> Any:
     )
 
 
-@pytest.fixture
-def operator_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A test-owned operator home — synthetic credentials only (plan trap 5)."""
-    home = tmp_path / "operator-home"
-    home.mkdir()
-    monkeypatch.setattr("factory.workgraph.adapter._operator_home", lambda: home)
-    return home
-
-
 @pytest.fixture(autouse=True)
 def worker_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LITELLM_MASTER_KEY", "sk-master-must-never-reach-an-agent")
@@ -146,9 +137,12 @@ def build_attempt(worker_cwd: Path, tmp_path: Path) -> Callable[..., AttemptCont
     return build
 
 
-def _write_auth_json(operator_home: Path) -> Path:
-    """Plant the synthetic operator credential at the measured location."""
-    path = operator_home / ".codex" / "auth.json"
+def _declare_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Write the synthetic login and declare it as this worker's Codex credential,
+    with an owner root that has no committed generation yet."""
+    path = tmp_path / "factory-login" / "auth.json"
+    monkeypatch.setenv(CODEX_BOOTSTRAP_SOURCE_ENV, str(path))
+    monkeypatch.setenv(CODEX_OWNER_PATH_ENV, str(tmp_path / "codex-owner"))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(
@@ -230,13 +224,13 @@ async def test_the_subscription_relative_home_carries_the_isolated_credential_co
     build_attempt: Callable[..., AttemptContext],
     tmp_path: Path,
     worker_cwd: Path,
-    operator_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """FR-004, subscription half: for a relative home the seeded per-node
     CODEX_HOME still carries the copied `auth.json` — the existing isolated
     per-node copy — with no gateway credentials and no provider
     configuration at all."""
-    credential = _write_auth_json(operator_home)
+    credential = _declare_login(tmp_path, monkeypatch)
     factory_root = worker_cwd / str(DEFAULT_RUNTIME_ROOT)
     home = home_path(factory_root, EPIC, NODE)
     write_control(home)
@@ -247,14 +241,14 @@ async def test_the_subscription_relative_home_carries_the_isolated_credential_co
 
     assert result.termination == Termination.COMPLETED
     seeded = codex_home_path(home) / "auth.json"
-    assert seeded.is_file(), "the discovered credential never reached the node home"
+    assert seeded.is_file(), "the declared credential never reached the node home"
     seeded_payload = json.loads(seeded.read_text(encoding="utf-8"))
     assert seeded_payload["auth_mode"] == "chatgpt"
     assert seeded_payload["tokens"]["refresh_token"] == OPERATOR_REFRESH_TOKEN
     assert seeded.stat().st_mode & 0o777 == 0o600
     # No provider configuration on the subscription route.
     assert not (codex_home_path(home) / "config.toml").exists()
-    # The recorded source is redacted provenance, not the discovered path.
+    # The recorded source is redacted provenance, not the declared path.
     assert result.credential_source is not None
     provenance = json.loads(result.credential_source)
     assert provenance == {
@@ -278,12 +272,12 @@ async def test_the_subscription_child_never_receives_the_synthetic_operator_key(
     build_attempt: Callable[..., AttemptContext],
     tmp_path: Path,
     worker_cwd: Path,
-    operator_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """FR-004, the isolation half, checked on the child's own record: the
-    operator credential travels as the copied file, never as an environment
+    declared credential travels as the copied file, never as an environment
     variable, and never lands in the worktree's recorded env."""
-    _write_auth_json(operator_home)
+    _declare_login(tmp_path, monkeypatch)
     factory_root = worker_cwd / str(DEFAULT_RUNTIME_ROOT)
     home = home_path(factory_root, EPIC, NODE)
     write_control(home)

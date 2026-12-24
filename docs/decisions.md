@@ -3520,6 +3520,64 @@ gates could not have run there either.
 **Number**: Each lane of the bug bash was given its own number so that none
 collide, and this one was given D-133.
 
+## D-134 · A sandboxed agent asks through one writable directory of its archive (decided)
+
+**Date**: 2026-12-23
+
+**Source**: Made during the 2026-12-23 bug bash, under the Operator's general
+instruction to fix open bugs. The Operator has not ruled on it individually. It
+follows the first story of the draft spec
+`296-an-agent-can-ask-mid-attempt-and-carry-on`, which was not landed.
+
+**Decision**: The question ferry (008) moves to a directory of its own,
+`$ATTEMPT_ARCHIVE/ferry`.
+
+- The sandbox binds that directory writable and no other part of the archive.
+  The rest is the evidence the host judges the attempt by.
+- `ATTEMPT_ARCHIVE` is an absolute path, because the agent's working directory is
+  not the worker's.
+- The host follows nothing it finds there. It reads a question only from a
+  regular file, at most 16 KiB of it, and replaces whatever stands under the
+  answer's name. Before a launch it renames aside what an earlier execution of
+  the same attempt left.
+- The prompt tells an agent to ask through the ferry first and to wait up to 30
+  minutes, in a command that blocks. The `## OPERATOR QUESTION` marker stays as
+  the fallback, and still costs the attempt.
+- A ferried question that is still open when its attempt ends on the marker is
+  handed on only if the marker asks it in the same words. Anything else under the
+  marker is a new question: the operator is asked it, and the ferried one is closed.
+  An answer is never carried over from one question to another.
+- When an attempt ends in any other way, its open question is closed. An answer to
+  a closed question is refused, because no agent is left to read it.
+- `ergane build answer` hands an answer to the bridge's settling function when the
+  question's row names the epic itself, which is what a ferried question's row
+  does. It writes no row of its own, so spec 041's rule stands: one function
+  settles a question row. A question that has its own workflow is still only
+  signalled.
+
+**Why**: Under the sandbox, no ferried question had ever reached the host. All 87
+questions asked between 2026-10-29 and 2026-12-12 ended their attempt, and 75 of
+those attempts had tried the ferry first. Answers took a median of 4 minutes,
+so most of the cost was the fresh attempt that followed. The wait is long enough
+for most answers and still ends. A ferried question answered by
+`ergane build answer` was reported as sent and never reached the agent, because
+only the bridge recorded the answer where the agent's monitor reads it.
+
+**What it costs**: a builder that waits holds its place, and a Codex subscription
+builder holds the host's one Codex owner, for as long as 30 minutes.
+
+Waiting can also cost model calls. Codex's shell tool gives control back while a
+command still runs, and each return is a call that carries the whole context.
+Measured on 2026-12-14 with the pinned Codex and a wait of two minutes: 7 calls when
+the prompt said nothing about it, and 4 when it told Codex to pass a long
+`yield_time_ms`. The prompt now says that. A wait of 30 minutes was not measured, and
+on Codex it may use more input than the fresh attempt it saves.
+
+A builder that repeats its question in other words, or puts a heading in it, which
+the prompt tells it not to do, makes the operator read it twice. An answer that
+arrives after the agent last looked and before its marker is read is recorded and
+not carried over: the question is asked again.
+
 ## D-135 · A `days:<n>` packet retention is a note, and Ergane never acts on it (decided)
 
 **Date**: 2026-12-23
@@ -3545,6 +3603,134 @@ guess whether a cleanup would follow. Spec 274 had listed the question as open;
 this settles it.
 
 **Number**: D-135 was reserved for this decision during the 2026-12-23 bug bash.
+
+## D-136 · Sandboxes are refused a connection to Temporal's two ports (decided)
+
+**Date**: 2026-12-23
+
+**Source**: The Operator chose this on 2026-12-23, from the options in the decisions
+document prepared for that day's bug bash, answering the finding
+`hardening/sandboxes-share-the-host-network-so-an-agent-can-drive-the-unauthenticated-temporal-frontend`.
+
+**Decision**: The agent's sandbox and the gates' sandbox may not open a TCP
+connection to port 7233, Temporal's API, or port 8233, its web page. This changes
+spec 011's rule that a sandbox's network is out of scope, for those two ports only.
+- A small launcher in this repository asks the kernel for the refusal, through
+  Landlock, and then becomes `bwrap`. Everything the sandbox starts inherits it.
+- All other network access stays as it was: the model gateway, model providers and
+  package indexes.
+- On a kernel without Landlock's port rules, which came with Linux 6.7, sandboxes
+  start anyway. The readiness check reports it as a notice and the worker logs
+  `SANDBOX_PORTS_OPEN` at every launch.
+- No dependency is added. Temporal still asks for no login. That is later work, and
+  this entry does not start it.
+
+**Why**: Temporal asks no caller who it is, and every sandbox shares the host's
+network. A builder, or a test it wrote, could signal, terminate or reset any factory
+workflow with the Temporal client that Ergane's own dependencies install. Giving a
+sandbox a network of its own would cut it off from its model and its packages.
+
+**What it does not stop**: A process that sets out to get round it. This refuses the
+connection that Temporal's own clients make. Only a login on Temporal keeps out code
+that means harm.
+- A Temporal declared on another port is not covered.
+- Neither is an agent on the host runtime, which has no sandbox.
+
+**What it costs**: The refusal is by port number at every address, so a repository's
+gates cannot use a Temporal of their own on 7233 or 8233. Each launch takes about 50
+milliseconds longer.
+
+**Number**: D-136 was reserved for this decision during the 2026-12-23 bug bash.
+
+## D-137 · A Codex subscription launch with no declared owner is refused (decided)
+
+**Date**: 2026-12-23
+
+**Source**: The Operator chose this on 2026-12-23, from the decisions prepared
+during that day's bug bash. It replaces the Operator's ruling of 2026-10-14,
+recorded in spec 252 under "Known gap", to keep the fallback for now.
+
+**Decision**: A Codex builder on the subscription route runs only on the
+credential its worker declares, through `ERGANE_CODEX_OWNER_PATH` and
+`ERGANE_CODEX_BOOTSTRAP_SOURCE`. With neither set, or only one, the launch is
+refused before anything starts. The refusal names both variables and says that no
+builder uses the operator's own login. No builder launch looks for a login in
+`$CODEX_HOME` or `~/.codex` any more, and that search is removed from the code.
+
+This is about builders only. A judge on a Codex subscription is not changed: it
+still runs `codex` with the worker account's own `HOME` and `CODEX_HOME`, so it
+uses the login it finds there.
+
+This narrows spec 252's FR-019, "a launch with no owner keeps today's
+behaviour": such a launch no longer exists. Everything else in 252 stands. An
+owned launch with no launch allowance is still refused on every target except
+the two that D-077 and D-080 name.
+
+**What it costs**: on any other target, a Codex subscription builder now needs
+both a declared owner and an armed launch allowance. Before this, a worker that
+declared no owner could run one there on the operator's login.
+
+**Why**: Constitution Principle XI, D-077 and D-080 already say that a builder
+never reuses the operator's login, and the code did not do what they say. A node
+that refreshes a copy of the operator's login can sign the operator out, and
+nothing takes the refreshed copy back. No deployed worker relied on the fallback:
+each one declares an owner.
+
+## D-139 · A repository may leave the changed lines of its generated files out of the review (decided)
+
+**Date**: 2026-12-24
+
+**Source**: Bryan, 2026-12-23, choosing the first of three options for the
+finding `verify/the-diff-size-refusal-counts-generated-lockfiles-and-has-no-manifest-key`,
+on one condition: the list is read from the landing branch and never from the
+builder's own copy, so a builder cannot hide its changes from the judge. He
+approved amending Principle VIII for exactly this.
+
+**Decision**: Constitution Principle VIII is amended (2.24.0). A version 2
+`ergane.yaml` may list path patterns under `generated_paths`, for files a tool
+writes, such as a lockfile. The list is empty by default, and then every file is
+counted and sent as before.
+- A matching file stays in the judge's list of changed files with its line
+  counts, and keeps git's header in the diff. Its changed lines are replaced by
+  one line that says how many there were and how many bytes.
+- They are taken out once, from the patch itself. The size check and the judge's
+  prompt therefore still weigh the same bytes.
+- What was left out is recorded with the attempt. The judge's prompt, the
+  size refusal, `ergane build why` and `ergane build attempts` all say so.
+- The worker reads the list when it prepares a node's worktree, from the manifest
+  at the commit the remote itself reports for the landing branch. It reads no
+  worktree, and not the target clone's `origin/<branch>`, which a node can move.
+  In a clone with no `origin` a node can move every branch, so nothing is left out.
+- A renamed file matches only when both of its names do. Every other check still
+  reads the file whole, among them the one for conflict markers.
+- A complete-input grant (D-066) still sends the judge everything.
+
+**What it replaces**: D-078's rule that every admitted change reaches the judge
+whole, for these lines only, and the "no exemption" clauses that carried it in
+specs 092 (FR-008) and 225 (FR-004). The three limits keep their values. Ergane
+still names no lockfile or package manager itself. Draft spec 136 proposed the
+same key, but pinned the list from the target clone's checkout.
+
+**Not chosen**: a built-in list of lockfile names, which would bring back the
+language-shaped list spec 130 removed, and keeping the rule as it was.
+
+**Why**: A story that adds one dependency to a JavaScript project can rewrite
+161 KB of lockfile. Every file counted, so the story was refused at 98,304 bytes
+on every attempt, and nothing the builder could do would shrink it. Raising
+`diff_refusal_bytes` does not help, because the judge's own limit is 131,072.
+
+**What it gives up**: The judge cannot see what is inside a listed file, so a
+builder could put something there and only the size of the change would show. List
+only files that a tool writes, and let a gate check that the tool would write
+them again.
+
+The landed manifest is read from the target clone's stored objects, and git does
+not check one against its name when it reads it. A node that overwrites that
+object could plant a list for the stories prepared after it. This is the gap
+`factory/git_safety.py` already names, and a node that uses it can hide a change
+directly, so the list opens no new way.
+
+**Number**: D-139 was reserved for this decision during the 2026-12-23 bug bash.
 
 ## D-140 · Builders keep sharing their target clone's git storage until each has a clone of its own (decided)
 

@@ -342,6 +342,8 @@ class FakeLiteLLM:
             return self._models()
         if route == ("GET", "/key/list"):
             return self._key_list(dict(request.url.params))
+        if route == ("POST", "/chat/completions"):
+            return self._chat_completion(body or {})
         return self._error(404, f"unknown route {request.method} {path}")
 
     def _models(self) -> httpx.Response:
@@ -350,6 +352,19 @@ class FakeLiteLLM:
             200,
             json={
                 "data": [{"id": alias} for alias in sorted(self.served_models)]
+            },
+        )
+
+    def _chat_completion(self, body: dict[str, Any]) -> httpx.Response:
+        """`POST /chat/completions`: an advertised alias answers, and no other."""
+        if body.get("model") not in self.served_models:
+            return self._error(400, f"Invalid model name passed in model={body.get('model')}")
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": "."}, "finish_reason": "length"}
+                ]
             },
         )
 

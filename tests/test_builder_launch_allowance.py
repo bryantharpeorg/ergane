@@ -184,6 +184,73 @@ def test_resolution_refuses_declaration_drift_without_new_owner(bounded, factory
     assert allowance.read_allowance(factory_root, context.launch_allowance)["launches"] == []
 
 
+@pytest.fixture
+def fresh_host(bounded, tmp_path, factory_root, monkeypatch):
+    """An allowance on a host where no attempt has run, so its owner has no directory."""
+    from factory.activities import agent_activities
+    context, policy, _ = bounded
+    owner = tmp_path / "fresh-state" / "fresh-host" / "fresh-owner"
+    policy = {**policy, "owner_directory": str(owner), "owner_id": "fresh-owner", "host_id": "fresh-host"}
+    monkeypatch.setenv("ERGANE_CODEX_OWNER_PATH", str(owner))
+    monkeypatch.setattr(agent_activities, "factory_root", lambda: factory_root)
+
+    def request(**change):
+        token = allowance.initialize_allowance(factory_root, {**policy, **change})
+        return allowance.AllowanceOwnerRequest((token,), context.target_repo)
+    return replace(context, codex_owner=None), owner, request
+
+
+async def test_the_first_bounded_epic_on_a_fresh_host_starts(fresh_host, factory_root):
+    """Only an admission writes the manifest, and none happens before the epic starts."""
+    from factory.workgraph.codex_credential import CodexOwnerDeclaration
+    context, owner, request = fresh_host
+    asked = request()
+    resolved = await ActivityEnvironment().run(allowance.resolve_allowance_owner, asked)
+    source = os.environ["ERGANE_CODEX_BOOTSTRAP_SOURCE"]
+    assert resolved == CodexOwnerDeclaration(
+        "fresh-owner", source, "fresh-host", str(owner.parent.parent), os.getuid(), 1)
+    assert not owner.parent.parent.exists(), "resolution only reads"
+
+    # The launch check still wants the manifest, and the admission writes the one
+    # that was promised above.
+    context = replace(context, launch_allowance=asked.policy_digests[0])
+    with pytest.raises((OSError, allowance.AllowanceRefused)):
+        allowance.validate_owner_binding(factory_root, context)
+    roots = CredentialOwnerRoots(Path(resolved.operator_state_root), resolved.host_id, resolved.operator_uid)
+    lease = await roots.admit(owner, CredentialDeclaration(
+        resolved.owner_id, Path(resolved.source_path), resolved.generation))
+    context = replace(context, codex_owner=CredentialOwnerAdmissionResult(
+        lease=lease, owner_directory=str(owner), operator_uid=os.getuid()))
+    assert allowance.validate_owner_binding(factory_root, context) == resolved
+    assert await ActivityEnvironment().run(allowance.resolve_allowance_owner, asked) == resolved
+
+
+@pytest.mark.parametrize("change", [{"owner_id": "someone-else"}, {"host_id": "another-host"}])
+async def test_a_fresh_host_still_refuses_an_owner_its_directory_does_not_name(fresh_host, change):
+    """With no manifest to disagree, the directory is the only thing left to check."""
+    from temporalio.exceptions import ApplicationError
+    _, owner, request = fresh_host
+    with pytest.raises(ApplicationError, match="owner resolution refused") as refused:
+        await ActivityEnvironment().run(allowance.resolve_allowance_owner, request(**change))
+    assert refused.value.type == "GRAPH_INVALID"
+    assert not owner.parent.parent.exists()
+
+
+@pytest.mark.parametrize("fault", ["manifest", "root"])
+async def test_a_manifest_that_disagrees_refuses_at_dispatch(bounded, factory_root, monkeypatch, fault):
+    from factory.activities import agent_activities
+    from temporalio.exceptions import ApplicationError
+    context, _, owner = bounded
+    monkeypatch.setattr(agent_activities, "factory_root", lambda: factory_root)
+    path = owner / "owner-manifest.json"
+    value = json.loads(path.read_text())
+    value["owner_id" if fault == "manifest" else "root_inode"] = "changed"
+    path.write_text(json.dumps(value))
+    request = allowance.AllowanceOwnerRequest((context.launch_allowance,), context.target_repo)
+    with pytest.raises(ApplicationError, match="owner resolution refused"):
+        await ActivityEnvironment().run(allowance.resolve_allowance_owner, request)
+
+
 @pytest.mark.parametrize("missing", ["policy_digests", "target_repo", "both"])
 async def test_partial_owner_payload_decodes_but_never_authorizes(
     bounded, factory_root, monkeypatch, missing,

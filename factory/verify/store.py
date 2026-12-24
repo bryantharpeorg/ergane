@@ -67,7 +67,7 @@ import os
 import sqlite3
 import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -109,6 +109,7 @@ from factory.verify.models import (
     RefConflictInfo,
     GateResult,
     GateStatus,
+    GeneratedFiles,
     HygieneViolation,
     JudgeOutcome,
     JudgeScenarioFinding,
@@ -1277,6 +1278,7 @@ def _output_check_to_dict(check: OutputCheck) -> dict[str, Any]:
         "abridgement": _abridgement_to_dict(check.abridgement),
         "undeclared_paths": check.undeclared_paths,
         "undeclared_total": check.undeclared_total,
+        "generated": None if check.generated is None else asdict(check.generated),
     }
 
 
@@ -1408,6 +1410,18 @@ def _output_check_from_dict(data: dict[str, Any]) -> OutputCheck:
         # Absent on an older row, where nobody compared the diff with a record.
         undeclared_paths=data.get("undeclared_paths"),
         undeclared_total=data.get("undeclared_total", 0),
+        generated=_generated_from_dict(data.get("generated")),
+    )
+
+
+def _generated_from_dict(data: dict[str, Any] | None) -> GeneratedFiles | None:
+    """What the attempt's sizes left out. A row older than the field left nothing out."""
+    if data is None:
+        return None
+    return GeneratedFiles(
+        files=data["files"],
+        total_bytes=data["total_bytes"],
+        largest_files=[DiffFileSize(**entry) for entry in data["largest_files"]],
     )
 
 
@@ -2078,6 +2092,28 @@ def expire_question(conn: sqlite3.Connection, question_id: str, *, resolved_at: 
     )
     conn.commit()
     return cursor.rowcount == 1
+
+
+def expire_attempt_questions(
+    conn: sqlite3.Connection,
+    *,
+    epic_id: str,
+    node_id: str,
+    attempt: int,
+    resolved_at: str,
+) -> int:
+    """Expire every question one attempt still has open. How many there were.
+
+    Only the agent that asked in flight reads such a row. Once it is gone, a
+    pending row would take an answer that nobody reads.
+    """
+    cursor = conn.execute(
+        "UPDATE questions SET resolution = ?, resolved_at = ? "
+        "WHERE epic_id = ? AND node_id = ? AND attempt = ? AND resolution IS NULL",
+        (EXPIRED, resolved_at, epic_id, node_id, attempt),
+    )
+    conn.commit()
+    return cursor.rowcount
 
 
 def _question_from_row(row: tuple[Any, ...]) -> QuestionRecord:

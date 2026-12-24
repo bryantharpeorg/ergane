@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import IO, Callable, Mapping, Protocol, Sequence
 
 from factory.registry import resolve_state_home
+from factory.sandbox_ports import without_temporal
 from factory.sandbox_scratch import ScratchError, ScratchLease, finish_scratch, inspection_source
 
 from factory.verify.evidence_bounds import first_named
@@ -182,6 +183,10 @@ logger = logging.getLogger(__name__)
 BWRAP_BACKEND_BINARY = Path("/usr/bin/bwrap")
 
 
+#: The directory under a runtime root that holds one home per node.
+NODE_HOMES_DIRNAME = "homes"
+
+
 def ordered_binds(binds: Sequence[tuple[str, str, str]]) -> list[str]:
     """Flatten filesystem binds into argv, shallowest path first.
 
@@ -217,6 +222,82 @@ def ordered_binds(binds: Sequence[tuple[str, str, str]]) -> list[str]:
         else:
             argv.extend([flag, source, dest])
     return argv
+
+
+def node_home_masks(
+    trees: Sequence[Path], *, runtime_root: Path | None = None
+) -> list[tuple[str, str, str]]:
+    """An empty mount over each set of node homes that these exposed trees show.
+
+    A node's home can hold a copied login, and a sandbox that binds a tree for
+    another reason shows every home inside it. The runtime root is one such tree,
+    and so is a target clone that the factory once ran from. Only a directory
+    that is there is masked: bwrap cannot create a mount point in a read-only
+    tree. For the same reason a mask goes on the real directory and never on a link
+    to it: bwrap cannot reach a mount point through an absolute link. Pair this with
+    `sealed`, after every other mount.
+    """
+    from factory.workgraph.worktree import DEFAULT_RUNTIME_ROOT, LEGACY_FACTORY_ROOT
+
+    roots = [(runtime_root, runtime_root)] if runtime_root is not None else []
+    for tree in trees:
+        roots += [(tree, tree / name) for name in (DEFAULT_RUNTIME_ROOT, LEGACY_FACTORY_ROOT)]
+    masks: list[tuple[str, str, str]] = []
+    for tree, root in roots:
+        homes, shown = (root / NODE_HOMES_DIRNAME).resolve(), tree.resolve()
+        # A link out of the tree dangles in the sandbox. Nothing is shown through
+        # it, and there is no place to mount.
+        if not homes.is_dir() or not homes.is_relative_to(shown):
+            continue
+        mask = ("--tmpfs", "", str(tree / homes.relative_to(shown)))
+        if mask not in masks:
+            masks.append(mask)
+    return masks
+
+
+def sealed(masks: Sequence[tuple[str, str, str]]) -> list[str]:
+    """Make each empty directory mount read-only, once everything inside it is mounted.
+
+    Last, because bwrap creates the mount points inside a mask itself: the node's
+    own home, and an interpreter that uv installed there. Left writable, a mask
+    would accept a write and lose it, which reads to an agent as success.
+    """
+    return [
+        token
+        for flag, _, dest in masks if flag == "--tmpfs"
+        for token in ("--remount-ro", dest)
+    ]
+
+
+def _is_python_tree(root: Path, binary: Path) -> bool:
+    """Whether `binary` is the interpreter of a Python installation at `root`.
+
+    By the landmark the interpreter itself looks for: the standard library's
+    `os.py`. A virtualenv with a copied interpreter has none, and is mounted with
+    the worktree it is in.
+    """
+    return (
+        binary.parent.name == "bin"
+        and binary.name.startswith(("python", "pypy"))
+        and any(root.glob("lib*/py*/os.py"))
+    )
+
+
+def _holds_a_home(root: Path, worktree: Path) -> bool:
+    """Whether a mount of `root` would show the operator's home or a node's.
+
+    A whole one, or the operator's `~/.local`, which has the shape of an
+    installation and keeps keyrings and this factory's own state. An interpreter
+    may well be installed deeper inside a home, under the operator's version
+    manager or under the node's own `uv`.
+    """
+    operator = Path.home().resolve()
+    homes = worktree.resolve().parent.parent.parent / NODE_HOMES_DIRNAME
+    return (
+        any(kept.is_relative_to(root) for kept in (operator / ".local", homes))
+        or root.parent == homes
+        or root.parent.parent == homes
+    )
 
 
 class GitLinkError(ToolchainError):
@@ -1060,7 +1141,8 @@ class BwrapGateExecutor:
     The mount set is deliberately minimal: a read-only system tree, private disk
     for the gate's scratch state, the node worktree writable, the parent repo's
     git stores writable beneath a temporary git overlay, and read-only toolchain leaves. Network
-    is intentionally not unshared — egress is out of scope — and the gate runs
+    is intentionally not unshared, so a gate can install packages; only Temporal's
+    ports are refused (`factory.sandbox_ports`, D-136). The gate runs
     in its own PID namespace with `--die-with-parent` so the existing group-kill
     path reaches the whole tree.
 
@@ -1113,7 +1195,7 @@ class BwrapGateExecutor:
             argv = self._build_argv(invocation, scratch=lease)
             lease.validate()
             process = subprocess.Popen(
-                argv, cwd=str(invocation.cwd), env=dict(invocation.env),
+                without_temporal(argv), cwd=str(invocation.cwd), env=dict(invocation.env),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT if stderr is None else subprocess.PIPE,
                 start_new_session=True, pass_fds=lease.pass_fds,
@@ -1242,6 +1324,13 @@ class BwrapGateExecutor:
                 )
             binds.extend(git_binds)
 
+        # No gate needs a node's home, and these trees may contain some.
+        exposed = [worktree.parent]
+        if target_git_dir is not None:
+            exposed.append(target_git_dir.parent)
+        masks = node_home_masks([tree for tree in exposed if tree != Path("/")])
+        binds.extend(masks)
+
         # Read-only toolchain leaves (trap 13), collected with the rest so a
         # leaf inside the worktree could not be overlaid by it either, plus the
         # interpreter the worktree's venv points at. The toolchain is resolved
@@ -1269,6 +1358,7 @@ class BwrapGateExecutor:
 
         # A factory-owned home for the gate, writable but not the operator's.
         argv.extend(["--tmpfs", str(home)])
+        argv.extend(sealed(masks))
         # Everything above is mounted, so seal the root they are mounted on. It
         # is a tmpfs the gate could otherwise write to at any absolute path, and
         # CI runs the same suite unprivileged: a test that creates /srv/factory
@@ -1551,8 +1641,18 @@ class BwrapGateExecutor:
         # binary, so binding the executable alone yields an interpreter that
         # cannot import anything.
         root = target.parent.parent
-        if not str(root).startswith(str(store)):
-            binds.append((str(root), str(root)))
+        if root.is_relative_to(store):
+            return binds
+        # A builder can write that link, and this bind is mounted on top of the
+        # masks. So it may bring in an interpreter, and never a home: another
+        # node's holds a copied login, and the operator's holds every one.
+        if not _is_python_tree(root, target) or _holds_a_home(root, worktree):
+            logger.warning(
+                "%s names %s, which is not a Python installation this sandbox may "
+                "show; it is left out", link, target,
+            )
+            return binds
+        binds.append((str(root), str(root)))
         return binds
 
     def _container_path(self) -> str:

@@ -17,7 +17,7 @@ from tests.test_builder_launch_allowance import (
     node_home, operator_home, worktree, worker_env,
 )
 from tests.test_builder_credential_lifecycle import journal, wait_for_child
-from tests.stub_codex import write_control
+from tests.stub_codex import RECORD_DIRNAME, write_control
 
 
 @pytest.fixture
@@ -171,16 +171,22 @@ async def test_binding_refuses_before_readiness_discovery_or_child(
     assert allowance.read_allowance(factory_root, token)["launches"] == []
 
 
-async def test_no_owner_admission_keeps_existing_launch_without_journal(
-    declared, adapter, factory_root, node_home, monkeypatch,
+async def test_no_owner_declared_refuses_the_launch(
+    declared, adapter, factory_root, node_home, operator_home, worktree, monkeypatch,
 ):
+    """252 kept a launch on the operator's own login here, as a known gap. D-137
+    closed it: with no declaration there is no credential, and nothing starts."""
+    from factory.workgraph.adapter import AdapterError
     context, token, owner = declared
+    assert (operator_home / ".codex" / "auth.json").is_file()
     monkeypatch.delenv("ERGANE_CODEX_OWNER_PATH")
     monkeypatch.delenv("ERGANE_CODEX_BOOTSTRAP_SOURCE")
     write_control(node_home, refreshed_token="synthetic-unowned")
-    result = await adapter.run_attempt(replace(context, codex_owner=None, owner_admission=None),
-                                       factory_root=factory_root)
-    assert result.termination == Termination.COMPLETED and not result.owner_retained
+    with pytest.raises(AdapterError, match="ERGANE_CODEX_OWNER_PATH.*ERGANE_CODEX_BOOTSTRAP_SOURCE"):
+        await adapter.run_attempt(replace(context, codex_owner=None, owner_admission=None),
+                                  factory_root=factory_root)
+    assert not (worktree / RECORD_DIRNAME).exists()
+    assert not (node_home / ".codex" / "auth.json").exists()
     assert not (owner / "journal.jsonl").exists()
     assert not (owner / "generations").exists()
     assert allowance.read_allowance(factory_root, token)["launches"] == []

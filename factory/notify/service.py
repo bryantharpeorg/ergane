@@ -212,10 +212,13 @@ UNPARSED_ESCALATION = "<unparsed>"
 _REPLY_NOT_A_REPLY = "That message is not a reply; nothing to answer."
 _REPLY_UNKNOWN = "That reply is not to one of this factory's questions; nothing changed."
 _REPLY_ALREADY = "That question is already answered; nothing changed."
-_REPLY_EXPIRED = "The question's window ran out — the node was un-parked as a FAIL."
+_REPLY_EXPIRED = (
+    "That question is closed: its window ran out, or the attempt that asked it "
+    "ended without waiting. Nothing changed."
+)
 _REPLY_EMPTY = "An empty reply carries no answer; nothing recorded."
 _REPLY_SIGNAL_FAILED = "Could not reach the orchestrator — nothing recorded, reply again."
-_REPLY_RESOLVED = "Answer recorded; the next attempt will carry it."
+_REPLY_RESOLVED = "Answer recorded; the agent will read it."
 
 #: What an identity the configured list does not carry is told (041-US4). Named
 #: back to them: the ordinary cause is a spelling, `bryan` for `@bryan`.
@@ -1248,10 +1251,12 @@ async def main() -> None:
     # Imported here rather than at module scope: this module *defines* the two
     # constants the resolver reads, so a module-scope import would be circular
     # (048-US4).
-    from factory.controlplane.resolve import resolve_temporal_target
+    from factory.controlplane.resolve import connect_kwargs, resolve_temporal_target
 
     target = resolve_temporal_target()
-    client = await Client.connect(target.address, namespace=target.namespace)
+    client = await Client.connect(
+        target.address, namespace=target.namespace, **connect_kwargs(target)
+    )
 
     await run_bridge(CallbackBridge(db_path=_store_path(), client=client), token)
 

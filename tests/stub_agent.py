@@ -82,10 +82,11 @@ PROCESS_FILE = "process.json"
 SIGNALS_FILE = "signals.log"
 
 #: 008-US3 ferry file names — the contract the adapter's monitor loop and the
-#: agent share, lived in the attempt's archive directory (`$ATTEMPT_ARCHIVE`).
+#: agent share, in `$ATTEMPT_ARCHIVE/ferry`.
 #: The agent writes `question`, polls for `answer`; the adapter ferries the
 #: question up and the answer down (FR-009). Named here so the test helpers and
 #: the stub agree on them, the way `STDOUT_LOG_NAME` is named in the adapter.
+FERRY_DIRNAME = "ferry"
 FERRY_QUESTION_FILE = "question"
 FERRY_ANSWER_FILE = "answer"
 #: The env var the adapter sets to the attempt's archive directory, so the agent
@@ -475,7 +476,7 @@ def _run_commands(commands: str) -> None:
 def _run_ferry(control: Control, archive: str | None) -> str | None:
     """The in-flight question round trip, as the stub agent would do it (US3).
 
-    Writes the question to ``$ATTEMPT_ARCHIVE/question`` and polls for
+    Writes the question to ``$ATTEMPT_ARCHIVE/ferry/question`` and polls for
     ``answer`` once per ~50ms until ``control.ferry_window_s`` elapses. An answer
     is the resume path: the stub proceeds to "commit work" (returns ``None`` so
     the caller exits 0 with no marker). A timeout is the US1 degradation: the
@@ -490,9 +491,12 @@ def _run_ferry(control: Control, archive: str | None) -> str | None:
         # No archive path means no ferry channel: degrade to the US1 path
         # immediately, the way an agent told to ask with nowhere to write would.
         return _marker(control.ferry_question)
-    directory = Path(archive)
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / FERRY_QUESTION_FILE).write_text(control.ferry_question, encoding="utf-8")
+    # Written beside the name the host watches, then renamed onto it, as the
+    # prompt tells an agent to: the host must never read half a question.
+    directory = Path(archive) / FERRY_DIRNAME
+    partial = directory / f"{FERRY_QUESTION_FILE}.tmp"
+    partial.write_text(control.ferry_question, encoding="utf-8")
+    partial.rename(directory / FERRY_QUESTION_FILE)
 
     deadline = time.monotonic() + control.ferry_window_s
     answer_path = directory / FERRY_ANSWER_FILE

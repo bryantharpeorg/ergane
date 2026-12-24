@@ -120,6 +120,8 @@ class InitFacts:
     runtime_root: str = ".ergane"
     runtime_root_is_legacy: bool = False
     runtime_root_ignored: bool = True
+    #: The other name's directory, when it is here too and git would commit it.
+    unignored_runtime_roots: tuple[str, ...] = ()
     #: The `.gitignore` a remedy would edit, so the fix is copy-pasteable.
     gitignore: str = ""
     registry_path: str = ""
@@ -578,18 +580,28 @@ def _runtime_root_findings(findings: list[Finding], facts: "InitFacts") -> None:
     operator cannot act on while missing the directory actually holding their
     evidence, so the resolved root is judged and the legacy name earns a second
     finding naming its remedy.
+
+    The other name is judged too when it is there: several stores still default
+    to `.factory/`, so a migrated repository can hold live state in both.
     """
     root = facts.runtime_root
-    if facts.runtime_root_ignored:
+    exposed = (() if facts.runtime_root_ignored else (root,)) + (
+        facts.unignored_runtime_roots
+    )
+    if not exposed:
         findings.append(
             Finding("runtime_root_ignored", True, f"{root}/ is ignored by git")
         )
     else:
+        names = " and ".join(f"{name}/" for name in exposed)
+        lines = " and ".join(f"`{name}/`" for name in exposed)
+        one = len(exposed) == 1
         findings.append(
             Finding(
                 "runtime_root_ignored",
                 False,
-                f"{root}/ is not ignored by git; add the line `{root}/` to "
+                f"{names} {'is' if one else 'are'} not ignored by git; add the "
+                f"{'line' if one else 'lines'} {lines} to "
                 f"{facts.gitignore} — the runtime root holds worktrees, session "
                 "transcripts and verification evidence, and one that reaches git "
                 "history lands megabytes of agent output on a landing branch",

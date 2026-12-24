@@ -65,25 +65,33 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ctypes
 import json
 import logging
 import os
 import pwd
 import re
+import secrets
 import shutil
 import signal
+import stat
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Iterator, Mapping, Protocol, Sequence
+from typing import Any, Awaitable, Callable, Iterable, Iterator, Mapping, Protocol, Sequence
 
-from factory.sandbox_scratch import ScratchError, ScratchLease, ScratchSlot, finish_scratch, inspection_source
+from factory.sandbox_ports import without_temporal
+from factory.sandbox_scratch import (
+    ScratchError, ScratchLease, ScratchSlot, blank_file, ensure_blank_file,
+    finish_scratch, inspection_source,
+)
 from factory.config import (
     ANTIGRAVITY_AGENT,
     ANTIGRAVITY_EFFORTS,
     ANTIGRAVITY_EXECUTABLE,
     CLAUDE_CODE_EFFORTS,
+    CLAUDE_CODE_EXECUTABLE,
     ROUTE_SUBSCRIPTION,
     SUBSCRIPTION_AGENT,
     effective_route,
@@ -91,7 +99,8 @@ from factory.config import (
 from factory.usage.models import Termination, UsageSnapshot
 from factory.verify.factory_yaml import FactoryConfigError, MANIFEST_NAME, load_factory_config, resolve_manifest_path
 from factory.verify.gates import (
-    BwrapGateExecutor, GitLinkError, node_git_binds, ordered_binds,
+    NODE_HOMES_DIRNAME, BwrapGateExecutor, GitLinkError, node_git_binds,
+    node_home_masks, ordered_binds, sealed,
     remove_planted_git_links,
 )
 from factory.verify.toolchain import (
@@ -120,6 +129,8 @@ from factory.workgraph.codex_credential import (
 )
 from factory.workgraph.codex_events import INVALID_JSON, decode_codex_events, typed_auth_refusal
 from factory.workgraph.models import AdapterResult, AttemptContext
+from factory.workgraph.progress import INERT_NOTICE_AFTER_S, AttemptProgress, ProgressWatch
+from factory.workgraph.provider_limits import ProviderLimit, claude_limit, codex_limit
 from factory.workgraph.session_bus import SessionBusError, keyring_bus, sandbox_bus_path
 from factory.locking import LockUnavailable
 from factory.workgraph.worktree import SALVAGE_AUTHOR_EMAIL, SALVAGE_AUTHOR_NAME
@@ -154,7 +165,7 @@ PASSTHROUGH_ENV: tuple[str, ...] = ("PATH", "LANG", "TERM")
 
 #: The agent CLI, resolved from the child's `PATH` (R6). Not configurable: which
 #: binary a persona runs is the registry's `agent` field, which selects a class.
-DEFAULT_EXECUTABLE = "claude"
+DEFAULT_EXECUTABLE = CLAUDE_CODE_EXECUTABLE
 
 #: The environment variable that carries the operator's long-lived subscription
 #: bearer token. `claude setup-token` mints it and tells the operator to export it
@@ -216,9 +227,12 @@ DEFAULT_POLL_INTERVAL_S = 30
 #: throttle: it ships once); only the answer poll is cadenced.
 DEFAULT_FERRY_INTERVAL_S = 5.0
 
+#: How long a beat may wait for the one notice about an inert agent to go out.
+#: Well inside the activity's heartbeat timeout.
+_INERT_NOTICE_TIMEOUT_S = 20.0
+
 #: The env var that hands the agent its archive directory (008-US3). The ferry
-#: channel is the filesystem the agent already owns: `question` and `answer`
-#: files in the archive directory, never the worktree (where salvage would
+#: files live under it, in `ferry/`, never in the worktree (where salvage would
 #: commit them — FR-007). The agent learns the directory from the environment
 #: the adapter builds, not from a worker path in the prompt (the prompt carries
 #: no worker path).
@@ -230,16 +244,30 @@ ATTEMPT_ARCHIVE_ENV = "ATTEMPT_ARCHIVE"
 _SALVAGE_AUTHOR_NAME = SALVAGE_AUTHOR_NAME
 _SALVAGE_AUTHOR_EMAIL = SALVAGE_AUTHOR_EMAIL
 
-#: The ferry file names — the contract the adapter's monitor loop and the agent
-#: share, lived in `$ATTEMPT_ARCHIVE`. The agent writes `question`, polls for
-#: `answer`; the adapter ferries question up and answer down (FR-009).
+#: The ferry's directory and file names — the contract the adapter's monitor loop
+#: and the agent share. The agent writes `$ATTEMPT_ARCHIVE/ferry/question` and
+#: waits for `answer` beside it; the adapter ferries question up and answer down
+#: (FR-009). The directory is the one part of the archive a sandboxed agent can
+#: reach (D-134): the rest is the evidence the host reads after it.
+FERRY_DIRNAME = "ferry"
 FERRY_QUESTION_FILE = "question"
 FERRY_ANSWER_FILE = "answer"
+
+#: The most of a question the host reads. A question is prose for a person, and
+#: the agent that writes the file could write anything of any size.
+FERRY_QUESTION_LIMIT_BYTES = 16 * 1024
 
 #: The stdout marker that means a subscription-routed attempt reached the
 #: sandbox but the CLI refused the credential (US3-S5/FR-013). Measured
 #: 2026-08-19: printed on stdout, not stderr, with exit status 1.
 SUBSCRIPTION_REFUSAL_MARKER = "Not logged in · Please run /login"
+
+#: What the same CLI prints when the credential it was handed has expired.
+#: Measured 2026-08-28 on two epics: exit status 1, after it had opened a session
+#: file, so the attempt does not have the shape of one that never started. Kept to
+#: the measured words: an agent whose story is about logging in may print the
+#: first half of them.
+EXPIRED_SESSION_REFUSAL_MARKER = "Failed to authenticate: OAuth session expired"
 
 #: The stdout marker that means the runner refused the launch because the
 #: session id was already in use (107 FR-014). Measured: printed on stdout with
@@ -253,8 +281,9 @@ _NON_ALNUM = re.compile(r"[^a-zA-Z0-9]")
 
 
 async def _invoke_heartbeat(
-    heartbeat: Callable[[UsageSnapshot | None], Awaitable[None] | None],
+    heartbeat: Callable[..., Awaitable[None] | None],
     snapshot: UsageSnapshot | None,
+    progress: AttemptProgress | None = None,
 ) -> None:
     """Fire the beat, tolerating a sync or async callback.
 
@@ -262,8 +291,11 @@ async def _invoke_heartbeat(
     The snapshot is the beat's details — the only reason a callback is ever
     interesting is what it carries, so a callback that raises is a real defect
     (unlike a spend read failing) and propagates.
+
+    Progress is a second detail and never a part of the first: the workflow and
+    older readers take the snapshot from the first one and nothing else.
     """
-    result = heartbeat(snapshot)
+    result = heartbeat(snapshot) if progress is None else heartbeat(snapshot, progress)
     if result is not None:
         await result
 
@@ -275,17 +307,22 @@ class _FerryState:
     between beats: whether the question has shipped (``question_id`` is set the
     moment the send succeeds, so the question ships up exactly once), whether
     the answer has been delivered (``answer_written`` stops the answer poll the
-    beat after it lands), and the archive directory both files live in. A plain
+    beat after it lands), and the ferry directory both files live in. A plain
     object rather than a dataclass because the two booleans mutate every beat
     and a frozen dataclass would rebuild one each time for no gain.
 
     The agent, not this state, bounds the ferry window: when its own wait
     elapses it proceeds to the US1 final-message path, so the state never holds
     a timer and the adapter never decides a question is over (FR-009).
+
+    The agent can write anything into that directory, so neither method follows
+    what it finds there: a link planted as ``question`` would make the host read
+    out a file the sandbox hides, and one planted as ``answer`` would make the
+    host overwrite its target.
     """
 
-    def __init__(self, archive: Path) -> None:
-        self.archive = archive
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
         self.question_id: str | None = None
         self.answer_written: bool = False
 
@@ -295,14 +332,27 @@ class _FerryState:
         A filesystem read that fails is treated as "no question yet": a
         transient I/O error must not convert a question into a hang (FR-009),
         and the next beat will try again. An empty file is None too — a question
-        with no body parks nothing, the same rule the US1 detector applies.
+        with no body parks nothing, the same rule the US1 detector applies. So
+        are a link and a pipe: this runs on the worker's event loop, and opening
+        a pipe the ordinary way would stop every attempt on it.
         """
-        path = self.archive / FERRY_QUESTION_FILE
         try:
-            text = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
+            fd = os.open(
+                self.directory / FERRY_QUESTION_FILE,
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+            )
+        except OSError:
             return None
-        return text or None
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            with os.fdopen(os.dup(fd), "rb") as source:
+                text = source.read(FERRY_QUESTION_LIMIT_BYTES)
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+        return text.decode("utf-8", errors="replace") or None
 
     def write_answer(self, answer: str) -> None:
         """Deliver the answer down to the polling agent.
@@ -310,19 +360,41 @@ class _FerryState:
         Best-effort like the archive step: a write that fails leaves the agent
         polling, and the agent degrades to the US1 path when its window elapses.
         Marked written before the bytes are observed so a second beat does not
-        double-deliver; the file is written in one call so the agent never reads
-        a half-written answer.
+        double-deliver. The answer is written to a new file and renamed into
+        place, so the agent never reads half of one, and whatever stood under
+        that name is replaced and never written through.
         """
         if self.answer_written:
             return
-        path = self.archive / FERRY_ANSWER_FILE
         self.answer_written = True
-        try:
-            path.write_text(answer, encoding="utf-8")
-        except OSError:
-            # A failed write is not a hang: the next beat polls again and the
-            # agent degrades to the US1 path if the window elapses first.
-            pass
+        partial = self.directory / f"{FERRY_ANSWER_FILE}.{secrets.token_hex(4)}.tmp"
+        # A failed write is not a hang: the agent degrades to the US1 path when
+        # its window elapses.
+        with contextlib.suppress(OSError):
+            with partial.open("xb") as sink:
+                sink.write(answer.encode("utf-8"))
+            partial.replace(self.directory / FERRY_ANSWER_FILE)
+
+
+def _open_ferry(archive: Path, context: AttemptContext) -> Path:
+    """The attempt's ferry directory, holding no earlier execution's files.
+
+    The activity may be run again on the same archive after a worker died. A
+    question that the dead execution left would ship again on the first beat, and
+    its answer would be read as the reply to a question not yet asked, so both
+    are renamed aside. The name is new each time: a rename onto a name the agent
+    planted could fail. Below the archive's real path, as `ATTEMPT_ARCHIVE` is: the
+    runtime root may be relative, or a link that a sandbox cannot mount through.
+    """
+    directory = archive.resolve() / FERRY_DIRNAME
+    directory.mkdir(exist_ok=True)
+    for name in (FERRY_QUESTION_FILE, FERRY_ANSWER_FILE):
+        with contextlib.suppress(FileNotFoundError):
+            os.rename(
+                directory / name,
+                directory / f"{name}-{context.session_id}-{secrets.token_hex(4)}",
+            )
+    return directory
 
 
 class AdapterError(RuntimeError):
@@ -371,6 +443,9 @@ class AgentInvocation:
     session_bus: Path | None = None
     #: The epic's declared target; a linked sandbox must not infer its owner.
     target_repo: Path | None = None
+    #: Where the agent leaves a question and finds its answer, as a real path. A
+    #: sandbox binds this one directory of the attempt's archive writable.
+    ferry: Path | None = None
 
 
 class AgentBackend(Protocol):
@@ -452,6 +527,56 @@ class HostAgentBackend(AgentBackendBase):
                 f"{invocation.argv}: {error}"
             ) from error
 
+#: What the agent CLIs load from each directory above the one they start in.
+_CONTEXT_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md")
+_CONTEXT_DIRECTORY = ".claude"
+
+
+def _operator_context_masks(
+    trees: Sequence[Path], worktree: Path
+) -> list[tuple[str, str, str]]:
+    """Hide the instructions an exposed tree keeps above the worktree.
+
+    A node's worktree is often inside the target clone, under its runtime root,
+    and an agent CLI reads the instruction files of every directory above it. In
+    the clone those are the operator's live copies, uncommitted edits and local
+    rules included, which no reviewer of the story ever sees. The worktree holds
+    the committed ones, and they stay as they are.
+
+    A file is blank from the start of the attempt, which is when the CLI reads it.
+    The kernel drops a mount on one file when that file is replaced on the host, as
+    an editor or a checkout does, so a CLI that reads it again after that sees it.
+    """
+    above = [tree for tree in trees if tree != worktree and worktree.is_relative_to(tree)]
+    masks: list[tuple[str, str, str]] = []
+    for directory in worktree.parents:
+        if not any(directory.is_relative_to(tree) for tree in above if tree != Path("/")):
+            continue
+        for name in (*_CONTEXT_FILES, _CONTEXT_DIRECTORY):
+            entry = directory / name
+            shown = entry.resolve()
+            # A link that leaves the exposed trees dangles in the sandbox, where
+            # it shows nothing and cannot be mounted on. One that leads into the
+            # worktree shows the story's own copy.
+            if shown.is_relative_to(worktree) or worktree.is_relative_to(shown):
+                continue
+            if entry.is_symlink() and not any(
+                shown.is_relative_to(tree.resolve()) for tree in above
+            ):
+                continue
+            # On what a link names, not on the link: bwrap cannot reach a mount
+            # point through an absolute one. Two names may share one file.
+            if name == _CONTEXT_DIRECTORY and shown.is_dir():
+                mask = ("--tmpfs", "", str(shown))
+            elif name != _CONTEXT_DIRECTORY and shown.is_file():
+                mask = ("--ro-bind", str(blank_file()), str(shown))
+            else:
+                continue
+            if mask not in masks:
+                masks.append(mask)
+    return masks
+
+
 class BwrapBackend(AgentBackendBase):
     """Bubblewrap containment: the agent's filesystem is its worktree, not the host.
 
@@ -481,12 +606,14 @@ class BwrapBackend(AgentBackendBase):
     failed as `bwrap: Can't find source path` after the fork, reaching the
     operator as a diffless `agent_error`. See `factory.verify.toolchain`. No
     operator home directory is exposed (trap 13); the factory-owned per-node
-    home is the only writable location beyond the worktree (trap 3).
+    home is the only writable location beyond the worktree (trap 3). Every other
+    node's home is hidden, wherever a read-only tree would show it.
 
     The process gets its own PID namespace (`--unshare-pid`) and bwrap dies with
     its parent (`--die-with-parent`) so the existing process-group kill reaches
     the whole namespaced tree (trap 2). Network is intentionally not unshared so
-    the agent can reach the proxy.
+    the agent can reach the proxy; only Temporal's ports are refused
+    (`factory.sandbox_ports`, D-136).
     """
 
     name = "bwrap"
@@ -670,15 +797,19 @@ class BwrapBackend(AgentBackendBase):
         runtime_root_candidates = [home.parent, home.parent.parent, home.parent.parent.parent]
         runtime_root = next(
             (candidate for candidate in reversed(runtime_root_candidates)
-             if candidate.is_dir() and candidate.name == "homes"),
+             if candidate.is_dir() and candidate.name == NODE_HOMES_DIRNAME),
             home.parent.parent.parent,
         ).parent
         hides_root = (runtime_root / "homes").is_dir() and runtime_root not in (
             Path("/"), Path("/tmp"), worktree.parent
         )
-        if hides_root:
-            binds.append(("--tmpfs", "", str(runtime_root)))
         binds.append(("--bind", str(home), str(home)))
+        # The question ferry, and nothing else of the attempt's archive: the host
+        # reads the rest as evidence after the agent, so the agent must not be
+        # able to change it.
+        if invocation.ferry is not None:
+            binds.append(("--bind", str(invocation.ferry), str(invocation.ferry)))
+        exposed = [worktree.parent]
 
         # Git plumbing: writable stores over disposable configuration, with
         # read-only link files and packed refs. Depth ordering preserves these
@@ -688,6 +819,17 @@ class BwrapBackend(AgentBackendBase):
             if target_worktree not in (worktree.parent, home):
                 binds.append(("--ro-bind", str(target_worktree), str(target_worktree)))
             binds.extend(git_binds)
+            exposed.append(target_worktree)
+
+        # Every other node's home is under that root or in one of those read-only
+        # trees, and a home can hold a copied login. The masks are empty; this node's
+        # own home is bound back inside the one that covers it, because it is deeper.
+        masks = [("--tmpfs", "", str(runtime_root))] if hides_root else []
+        masks += node_home_masks(exposed, runtime_root=None if hides_root else runtime_root)
+        # The operator's own instructions, where the worktree is inside one of
+        # those trees and the agent CLI would load them on its way up from it.
+        masks += _operator_context_masks([runtime_root, *exposed], worktree)
+        binds.extend(masks)
 
         # Read-only toolchain leaves (trap 13), plus the three things any
         # attempt that runs the repo's own suite needs. The agent runs the gate
@@ -744,6 +886,7 @@ class BwrapBackend(AgentBackendBase):
         argv.extend(["--tmpfs", str(scratch.path.parent if scratch else inspection_source().parent)])
         if self.owner_path is not None:
             argv.extend(["--tmpfs", str(self.owner_path)])
+        argv.extend(sealed(masks))
         argv.extend(["--chdir", str(worktree)])
         argv.extend(["--setenv", "HOME", str(home)])
         for cache in cache_binds:
@@ -837,6 +980,7 @@ class BwrapBackend(AgentBackendBase):
         # a verdict, and never an attempt the ladder should spend.
         try:
             self._build_argv(invocation)
+            ensure_blank_file()
             stderr = self._stderr_sink(invocation)
             if invocation.scratch.lease is None:
                 invocation.scratch.lease = ScratchLease.allocate('agent')
@@ -851,11 +995,13 @@ class BwrapBackend(AgentBackendBase):
                 invocation.scratch.lease is not None and not invocation.scratch.lease.launched)
             raise AdapterError(str(error) + ('; ' + report if report else '')) from error
         lease.launched = True
+        options_fd = None
         try:
+            command, options_fd = _options_off_the_command_line(argv)
             return await asyncio.create_subprocess_exec(
-                *argv, stdin=asyncio.subprocess.PIPE, stdout=invocation.log,
-                stderr=stderr, cwd=str(invocation.worktree), start_new_session=True,
-                pass_fds=lease.pass_fds,
+                *without_temporal(command), stdin=asyncio.subprocess.PIPE,
+                stdout=invocation.log, stderr=stderr, cwd=str(invocation.worktree),
+                start_new_session=True, pass_fds=(*lease.pass_fds, options_fd),
             )
         except OSError as error:
             report = finish_scratch(lease, process_dead=True)
@@ -865,6 +1011,39 @@ class BwrapBackend(AgentBackendBase):
         except BaseException:
             finish_scratch(lease, process_dead=False)
             raise
+        finally:
+            if options_fd is not None:
+                os.close(options_fd)
+
+
+#: `MFD_CLOEXEC` from <linux/memfd.h>: only a launch that names this descriptor
+#: passes it on.
+_MFD_CLOEXEC = 1
+
+
+def _options_off_the_command_line(argv: Sequence[str]) -> tuple[list[str], int]:
+    """Move bwrap's own options into a file only the child can open.
+
+    They carry the attempt's credential as `--setenv NAME VALUE`, and any user of
+    the host can read a process's command line for as long as it runs. bwrap reads
+    the same options, NUL-separated, from an inherited descriptor (`--args`) and
+    closes it before it starts the agent. The caller closes this copy.
+    """
+    end = argv.index("--")
+    # Through libc: the Python that uv installs is built without
+    # `os.memfd_create`. Memory, because a file on disk would hold the credential.
+    libc = ctypes.CDLL(None, use_errno=True)
+    fd = libc.memfd_create(b"ergane-bwrap-options", ctypes.c_uint(_MFD_CLOEXEC))
+    if fd < 0:
+        raise OSError(ctypes.get_errno(), "cannot hold the sandbox options in memory")
+    try:
+        with os.fdopen(os.dup(fd), "wb") as sink:
+            sink.write(b"".join(os.fsencode(option) + b"\0" for option in argv[1:end]))
+        os.lseek(fd, 0, os.SEEK_SET)
+    except BaseException:
+        os.close(fd)
+        raise
+    return [argv[0], "--args", str(fd), *argv[end:]], fd
 
 
 _BACKENDS: dict[str, type[AgentBackend]] = {
@@ -905,6 +1084,7 @@ class AgentAdapter(Protocol):
         send_ferry_question: Callable[[str], Awaitable[str]] | None = ...,
         read_ferry_answer: Callable[[str], Awaitable[str | None]] | None = ...,
         ferry_interval_s: float = ...,
+        tell_inert: Callable[[AttemptProgress, int], Awaitable[None]] | None = ...,
     ) -> AdapterResult: ...
 
 
@@ -998,6 +1178,28 @@ def _operator_home() -> Path:
         return Path.home()
 
 
+def _subscription_credential_paths(
+    *,
+    operator_home: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> list[Path]:
+    """Every file `discover_subscription_credential` looks for, in order.
+
+    The search and the refusal that reports it read this one list, so the refusal
+    cannot name a place nobody looked.
+    """
+    if operator_home is None:
+        operator_home = _operator_home()
+    source = os.environ if environ is None else environ
+    paths: list[Path] = []
+    xdg_config = source.get("XDG_CONFIG_HOME")
+    if xdg_config:
+        paths.append(Path(xdg_config) / "claude" / ".credentials.json")
+    paths.append(operator_home / ".config" / "claude" / ".credentials.json")
+    paths.append(operator_home / ".claude" / ".credentials.json")
+    return paths
+
+
 def discover_subscription_credential(
     *,
     operator_home: Path | None = None,
@@ -1017,70 +1219,9 @@ def discover_subscription_credential(
     an optional ``operator_home`` so tests can drive discovery without touching
     the host's real home.
     """
-    if operator_home is None:
-        operator_home = _operator_home()
-    source = os.environ if environ is None else environ
-
-    candidates: list[Path] = []
-    xdg_config = source.get("XDG_CONFIG_HOME")
-    if xdg_config:
-        candidates.append(Path(xdg_config) / "claude" / ".credentials.json")
-    candidates.append(operator_home / ".config" / "claude" / ".credentials.json")
-    candidates.append(operator_home / ".claude" / ".credentials.json")
-
-    for path in candidates:
-        if path.is_file():
-            return path
-    return None
-
-
-def discover_codex_credential(
-    *,
-    operator_home: Path | None = None,
-    environ: Mapping[str, str] | None = None,
-    declaration: CredentialDeclaration | None = None,
-) -> Path | None:
-    """Find the operator's Codex subscription credential on this host.
-
-    The location is MEASURED, not assumed (155 trap 3, 2026-09-08 on
-    `codex-cli 0.153.4`): `codex login` writes `auth.json` under the CLI's
-    home — `$CODEX_HOME` when the host declares one, else `~/.codex/` — and
-    `codex doctor` reads the same file back as `auth storage mode: File`,
-    mode 0600. The search is therefore the CLI's own resolution, in order:
-
-    1. ``$CODEX_HOME/auth.json`` — relocation moves the whole tree (measured),
-       so a worker host that declares it keeps its credential there
-    2. ``~/.codex/auth.json`` — the default, the path the 2026-09-08 probe
-       found the operator's ChatGPT sign-in at
-
-    An explicit declaration disables that fallback entirely: the declared path
-    is either returned or missing, never replaced by an interactive login.
-
-    Returns ``None`` when neither exists; the caller owns the refusal, the way
-    Claude's discovery's caller does.
-
-    INHERITED HAZARD (155-US3-S3), UNMEASURED FOR CODEX: a subscription
-    credential that rotates on use would rotate the operator's own sign-in,
-    not this node's copy. The per-node copy prevents concurrent nodes from
-    invalidating each other the way Claude's copy does, but it cannot say
-    whether the first node's use refreshes — and invalidates — the operator's
-    host login. That behaviour is measured for neither CLI (Claude's
-    `discover_subscription_credential` carries the same caveat, and this route
-    inherits it rather than claiming a measurement Codex never had).
-    """
-    if operator_home is None:
-        operator_home = _operator_home()
-    source = os.environ if environ is None else environ
-
-    if declaration is not None:
-        return declaration.source_path if declaration.source_path.is_file() else None
-    candidates: list[Path] = []
-    codex_home = source.get(CODEX_HOME_ENV)
-    if codex_home:
-        candidates.append(Path(codex_home) / "auth.json")
-    candidates.append(operator_home / ".codex" / "auth.json")
-
-    for path in candidates:
+    for path in _subscription_credential_paths(
+        operator_home=operator_home, environ=environ
+    ):
         if path.is_file():
             return path
     return None
@@ -1089,20 +1230,32 @@ def discover_codex_credential(
 def _credential_expiry(path: Path) -> datetime | None:
     """The recorded expiry of a copied credential, or `None` when it cannot be read.
 
-    Reads the local file only (US2-S7 / FR-009). Returns `None` for a missing
-    file, unreadable JSON, an absent `expiresAt` key, or a value that does not
-    parse as an ISO timestamp — an unknown expiry is not evidence of a dead
-    credential (US2-S4 / FR-008, trap 7).
+    Reads the local file only (US2-S7 / FR-009). The CLI nests the credential
+    under `claudeAiOauth` and records `expiresAt` as milliseconds since the epoch
+    (the shape spec 070's plan measured); a file that keeps it at the top level, or
+    as an ISO 8601 string, is read too. The field is looked for, not the object: a
+    `claudeAiOauth` that records no expiry leaves the top level's standing. A time
+    with no offset is UTC, because callers compare it with an aware `now`.
+
+    Returns `None` for a missing file, unreadable JSON, an absent key, or a value
+    that is neither shape — an unknown expiry is not evidence of a dead credential
+    (US2-S4 / FR-008, trap 7).
     """
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        expires_at = data.get("expiresAt")
+        if not isinstance(data, Mapping):
+            return None
+        nested = data.get("claudeAiOauth")
+        holder = nested if isinstance(nested, Mapping) and "expiresAt" in nested else data
+        expires_at = holder.get("expiresAt")
+        if isinstance(expires_at, (int, float)) and not isinstance(expires_at, bool):
+            return datetime.fromtimestamp(expires_at / 1000, tz=timezone.utc)
         if not isinstance(expires_at, str):
             return None
         # Accept ISO 8601 timestamps with or without a trailing `Z`.
-        normalized = expires_at.replace("Z", "+00:00")
-        return datetime.fromisoformat(normalized)
-    except (OSError, ValueError, TypeError):
+        parsed = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+    except (OSError, OverflowError, ValueError, TypeError):
         return None
 
 
@@ -1273,6 +1426,10 @@ class CredentialStage:
     #: Antigravity's desktop keyring). Such a stage carries no `path`, and the
     #: policy does not refuse it for that.
     keyring: bool = False
+    #: True when the credential is a token the worker's environment carries and
+    #: `attempt_env` delivers. There is no file to seed, and the policy does not
+    #: refuse the stage for having no `path`.
+    token: bool = False
 
 
 class SharedAttemptPolicy:
@@ -1333,6 +1490,7 @@ class SharedAttemptPolicy:
         send_ferry_question: Callable[[str], Awaitable[str]] | None = None,
         read_ferry_answer: Callable[[str], Awaitable[str | None]] | None = None,
         ferry_interval_s: float = DEFAULT_FERRY_INTERVAL_S,
+        tell_inert: Callable[[AttemptProgress, int], Awaitable[None]] | None = None,
     ) -> AdapterResult:
         """Run one attempt to its end, whatever that end is.
 
@@ -1388,29 +1546,22 @@ class SharedAttemptPolicy:
                 await bounded_credentials.recover(self._reap, pids,
                     rejected=lambda: self._bounded_auth_rejected({ATTEMPT_ARCHIVE_ENV: str(archive)}))
             except (OSError, ValueError, LockUnavailable, CredentialFenceFailure):
-                return AdapterResult(termination=Termination.PRE_AGENT_FAILURE,
-                    transcript_path=str(archive), owner_retained=True,
-                    detail="bounded prior credential delivery cannot be finalized; owner retained")
+                return self._refused_before_launch(archive, context,
+                    "bounded prior credential delivery cannot be finalized; owner retained",
+                    owner_retained=True)
         stage = self._cli._credential(context)
         credential_path = stage.path
         if not stage.gateway:
-            if credential_path is None and not stage.keyring:
+            if credential_path is None and not (stage.keyring or stage.token):
                 raise AdapterError(stage.error or "subscription credential not found")
             if stage.expired:
-                return AdapterResult(
-                    termination=Termination.PRE_AGENT_FAILURE,
-                    transcript_path=str(archive),
-                    detail=stage.failure,
-                )
+                return self._refused_before_launch(archive, context, stage.failure or "")
         candidate_path = self._candidate_path(context, {})
         try:
             await self._reap(pids)
         except CredentialFenceFailure as error:
-            return AdapterResult(
-                termination=Termination.PRE_AGENT_FAILURE,
-                transcript_path=str(archive),
-                detail=str(error),
-                owner_retained=True,
+            return self._refused_before_launch(
+                archive, context, str(error), owner_retained=True
             )
         # 155-US1 (FR-003): the seed is per-CLI and may need the whole context —
         # Codex's generated `config.toml` is parameterised by the attempt's
@@ -1422,15 +1573,17 @@ class SharedAttemptPolicy:
         # `ATTEMPT_ARCHIVE` is the one constructed env var beyond the gateway
         # variables and the four passthroughs: the agent's ferry files live in the
         # archive directory (never the worktree, where salvage would commit them —
-        # FR-007), so the agent has to know where it is. Built here rather than in
-        # `attempt_env` because the archive path is the adapter's knowledge,
-        # derived from the same identity the transcript directory is.
+        # FR-007), so the agent has to know where it is. The real path, because the
+        # agent's working directory is not the worker's and a sandbox shows the
+        # runtime root at its own path, not at that of a link to it. Built here
+        # rather than in `attempt_env` because the archive path is the adapter's
+        # knowledge, derived from the same identity the transcript directory is.
         routes_through_gateway = (
             effective_route(context.route, context.agent) != ROUTE_SUBSCRIPTION
         )
         env = attempt_env(context, routes_through_gateway=routes_through_gateway)
         env = self._cli._provider_env(env, context)
-        env[ATTEMPT_ARCHIVE_ENV] = str(archive)
+        env[ATTEMPT_ARCHIVE_ENV] = str(archive.resolve())
 
         # US1: decide which credential source this subscription-routed attempt
         # will use, so the record can state the precedence rather than leaving it
@@ -1443,16 +1596,20 @@ class SharedAttemptPolicy:
             credential_source = stage.source
 
         # US1: capture the target repository's tracked-file state before the agent runs.
+        # On a thread, here and at the end: it is git over the whole target, and the
+        # other agents' heartbeats wait for the same loop.
         if target_repo is not None:
-            capture_start(Path(factory_root), target_repo, context)
+            await asyncio.to_thread(capture_start, Path(factory_root), target_repo, context)
 
         _preserve_previous_stdout(archive, context)
+        ferry = _open_ferry(archive, context)
 
         with self._open_invocation(
-            context, worktree, target_repo, env, archive
+            context, worktree, target_repo, env, archive, ferry
         ) as invocation:
             _scratch_state["invocation"] = invocation
-            backend = self._resolve_backend(worktree, target_repo)
+            # On a thread: a declared Codex is asked for its version, with a 30 s limit.
+            backend = await asyncio.to_thread(self._resolve_backend, worktree, target_repo)
             if context.launch_allowance is not None:
                 from factory.workgraph.builder_allowance import AllowanceRefused, reserve_launch
                 try:
@@ -1489,7 +1646,7 @@ class SharedAttemptPolicy:
                     interval_s=heartbeat_interval_s,
                     read_usage=read_usage,
                     poll_interval_s=poll_interval_s,
-                    archive=archive,
+                    ferry=ferry,
                     send_ferry_question=send_ferry_question,
                     read_ferry_answer=read_ferry_answer,
                     ferry_interval_s=ferry_interval_s,
@@ -1498,6 +1655,10 @@ class SharedAttemptPolicy:
                     agent_took_a_turn=lambda: self._cli._turn_happened(
                         context, worktree, env
                     ),
+                    progress_files=lambda: self._progress_files(
+                        context, worktree, env, archive
+                    ),
+                    tell_inert=tell_inert,
                 )
                 # 275-US2 FR-008: a CLI that exits 0 on failure has declared
                 # how to read its result, and its stream says the attempt did
@@ -1534,7 +1695,7 @@ class SharedAttemptPolicy:
                 self._archive_plain_final(env, archive)
                 self._finish_raw_files(context, archive)
                 if target_repo is not None:
-                    compare_and_report(Path(factory_root), target_repo, context)
+                    await asyncio.to_thread(compare_and_report, Path(factory_root), target_repo, context)
                 raise
             finally:
                 if feeder is not None:
@@ -1566,12 +1727,47 @@ class SharedAttemptPolicy:
         self._archive_plain_final(env, archive)
         self._finish_raw_files(context, archive)
         if target_repo is not None:
-            compare_and_report(Path(factory_root), target_repo, context)
+            await asyncio.to_thread(compare_and_report, Path(factory_root), target_repo, context)
         return AdapterResult(
             termination=termination,
             transcript_path=str(archive),
             last_snapshot=last_snapshot,
             credential_source=credential_source,
+        )
+
+    def _refused_before_launch(
+        self,
+        archive: Path,
+        context: AttemptContext,
+        detail: str,
+        *,
+        owner_retained: bool = False,
+    ) -> AdapterResult:
+        """End an attempt the factory refused before it launched anything.
+
+        The refusal is the attempt's evidence, so it is written where every later
+        reader looks for evidence (FR-007): `stdout.log`. Without that file the
+        workflow's question scan finds a named archive with nothing in it, reads
+        an infrastructure failure, and ends the node over a login the operator
+        only has to renew. An earlier execution's files are moved aside first, so
+        nothing it wrote is read as this execution's. The one exception is the raw
+        stream behind a credential the factory owns: a later recovery reads it to
+        learn whether the provider rejected that credential, so it stays in place.
+        """
+        _preserve_previous_stdout(archive, context)
+        if (
+            getattr(self._cli, "output_policy", None) is InvocationOutputPolicy.SEPARATE
+            and context.launch_allowance is None
+            and context.codex_owner is None
+        ):
+            self._rotate_raw_files(archive, context)
+        with contextlib.suppress(OSError):
+            (archive / STDOUT_LOG_NAME).write_text(f"{detail}\n", encoding="utf-8")
+        return AdapterResult(
+            termination=Termination.PRE_AGENT_FAILURE,
+            transcript_path=str(archive),
+            detail=detail,
+            owner_retained=owner_retained,
         )
 
     # -- backend resolution (011-US2), standards path, monitor, deadline,
@@ -1728,6 +1924,7 @@ class SharedAttemptPolicy:
         target_repo: Path | None,
         env: dict[str, str],
         archive: Path,
+        ferry: Path | None = None,
     ):
         """Open the sinks for one launch and close them after it is reaped.
 
@@ -1749,14 +1946,14 @@ class SharedAttemptPolicy:
                         yield self._invocation(
                             context, worktree, target_repo, env, log,
                             event_log, stderr_log, InvocationOutputPolicy.SEPARATE,
-                            session_bus,
+                            session_bus, ferry,
                         )
                 return
             with self._keyring_bus_scope(worktree, target_repo, archive) as session_bus:
                 yield self._invocation(
                     context, worktree, target_repo, env, log,
                     None, None, InvocationOutputPolicy.COMBINED,
-                    session_bus,
+                    session_bus, ferry,
                 )
 
     def _invocation(
@@ -1770,6 +1967,7 @@ class SharedAttemptPolicy:
         stderr_log: Any,
         output_policy: InvocationOutputPolicy,
         session_bus: Path | None = None,
+        ferry: Path | None = None,
     ) -> AgentInvocation:
         if output_policy is InvocationOutputPolicy.SEPARATE:
             return AgentInvocation(
@@ -1784,6 +1982,7 @@ class SharedAttemptPolicy:
                 model_alias=context.model_alias,
                 session_bus=session_bus,
                 target_repo=target_repo,
+                ferry=ferry,
             )
         return AgentInvocation(
             argv=self._cli._argv(context),
@@ -1796,6 +1995,7 @@ class SharedAttemptPolicy:
             model_alias=context.model_alias,
             session_bus=session_bus,
             target_repo=target_repo,
+            ferry=ferry,
         )
 
     def _standards_path(
@@ -1828,11 +2028,13 @@ class SharedAttemptPolicy:
         interval_s: float,
         read_usage: Callable[[], Awaitable[UsageSnapshot]] | None,
         poll_interval_s: float,
-        archive: Path,
+        ferry: Path,
         send_ferry_question: Callable[[str], Awaitable[str]] | None,
         read_ferry_answer: Callable[[str], Awaitable[str | None]] | None,
         ferry_interval_s: float,
         agent_took_a_turn: Callable[[], bool] | None = None,
+        progress_files: Callable[[], Iterable[Path]] = tuple,
+        tell_inert: Callable[[AttemptProgress, int], Awaitable[None]] | None = None,
     ) -> tuple[Termination, UsageSnapshot | None]:
         """Wait for the agent, beating as it goes, and end it at its deadline.
 
@@ -1849,7 +2051,7 @@ class SharedAttemptPolicy:
         able to kill liveness (constitution V).
 
         The ferry rides the beat too (008-US3): the monitor loop watches the
-        archive directory for a `question` file the in-flight agent writes, ships
+        ferry directory for a `question` file the in-flight agent writes, ships
         it up once through ``send_ferry_question``, and then polls
         ``read_ferry_answer`` on its own (slower) cadence, writing the answer back
         to an `answer` file the agent polls. The ferry is the same isolation the
@@ -1859,6 +2061,11 @@ class SharedAttemptPolicy:
         US1 final-message path when its own wait elapses, so the adapter's only
         ferry duty is to carry the question up and the answer down, never to
         decide when a question is over.
+
+        So does the attempt's own progress. A beat proves only that the process
+        exists, so it also carries when the agent last visibly did anything, and
+        ``tell_inert`` is called once if that is long ago. Nothing here ends an
+        agent for being quiet (spec 207 FR-005): only its deadline does.
         """
         loop = asyncio.get_running_loop()
         started = loop.time()
@@ -1871,7 +2078,8 @@ class SharedAttemptPolicy:
     # not been measured yet (constitution V: unknown, not zero).
         next_read = loop.time() + poll_interval_s
 
-        ferry = _FerryState(archive=archive)
+        watch = ProgressWatch(process.pid, progress_files)
+        ferry_state = _FerryState(ferry)
     # The first answer poll is eligible the beat a question ships: the
     # cadence starts when the question is in flight, not at attempt start,
     # so a fast answer does not wait a full interval it would never need.
@@ -1900,7 +2108,7 @@ class SharedAttemptPolicy:
                     # (FR-009). A question ships up once; an answer polls on its
                     # own cadence. Both are isolated the way the usage read is.
                     polled = await self._ferry_once(
-                        ferry,
+                        ferry_state,
                         send_ferry_question=send_ferry_question,
                         read_ferry_answer=read_ferry_answer,
                         now=now,
@@ -1908,8 +2116,22 @@ class SharedAttemptPolicy:
                     )
                     if polled:
                         next_ferry_read = now + ferry_interval_s
+                    progress = watch.latest()
                     if heartbeat is not None:
-                        await _invoke_heartbeat(heartbeat, snapshot)
+                        await _invoke_heartbeat(heartbeat, snapshot, progress)
+                    if (
+                        tell_inert is not None
+                        and progress is not None
+                        and progress.quiet_s() >= INERT_NOTICE_AFTER_S
+                    ):
+                        told, tell_inert = tell_inert, None
+                        try:
+                            await asyncio.wait_for(
+                                told(progress, process.pid), _INERT_NOTICE_TIMEOUT_S
+                            )
+                        except Exception as error:
+                            # Once, delivered or not: the status line still says it.
+                            logger.warning("inert-attempt notice failed: %s", error)
                     continue
                 return (
                     (
@@ -1927,6 +2149,25 @@ class SharedAttemptPolicy:
             raise
 
         return Termination.TIMEOUT, snapshot
+
+    def _progress_files(
+        self,
+        context: AttemptContext,
+        worktree: Path,
+        env: Mapping[str, str],
+        archive: Path,
+    ) -> list[Path]:
+        """The files a working agent keeps writing, wherever they are now.
+
+        Everything the CLI prints is in the archive. A CLI that prints only its
+        final message declares its session files (`_live_files`), which it writes
+        turn by turn.
+        """
+        declared = getattr(self._cli, "_live_files", None)
+        return [
+            *(path for path in archive.iterdir() if path.is_file()),
+            *(declared(context, worktree, env) if declared is not None else ()),
+        ]
 
     async def _ferry_once(
         self,
@@ -1992,7 +2233,7 @@ class SharedAttemptPolicy:
         _signal_group(process.pid, signal.SIGTERM)
         with contextlib.suppress(asyncio.TimeoutError, TimeoutError):
             await asyncio.wait_for(process.wait(), timeout=self._cli.grace_s)
-        _signal_group(process.pid, signal.SIGKILL)
+        _kill_session(process.pid)
         await process.wait()
 
     async def _prove_group_dead(self, pgid: int) -> bool:
@@ -2061,7 +2302,7 @@ class SharedAttemptPolicy:
         if pgid is None or not _group_alive(pgid):
             return
 
-        _signal_group(pgid, signal.SIGKILL)
+        _kill_session(pgid)
         await asyncio.sleep(0.01)
         if _group_alive(pgid):
             raise CredentialFenceFailure(
@@ -2145,6 +2386,7 @@ class ClaudeCodeAdapter:
         send_ferry_question: Callable[[str], Awaitable[str]] | None = None,
         read_ferry_answer: Callable[[str], Awaitable[str | None]] | None = None,
         ferry_interval_s: float = DEFAULT_FERRY_INTERVAL_S,
+        tell_inert: Callable[[AttemptProgress, int], Awaitable[None]] | None = None,
     ) -> AdapterResult:
         """Run one attempt to its end, whatever that end is.
 
@@ -2165,6 +2407,7 @@ class ClaudeCodeAdapter:
             send_ferry_question=send_ferry_question,
             read_ferry_answer=read_ferry_answer,
             ferry_interval_s=ferry_interval_s,
+            tell_inert=tell_inert,
         )
     # -- the per-CLI surface (FR-007) -----------------------------------------
 
@@ -2219,19 +2462,32 @@ class ClaudeCodeAdapter:
         the credential (constitution V). A subscription-routed attempt runs on
         the operator's own login, whose location is this CLI's convention: the
         search is `discover_subscription_credential`, and whether a found
-        credential is still valid is read from the CLI's own expiry format."""
+        credential is still valid is read from the CLI's own expiry format. The
+        long-lived token is a credential too, and a host that has it needs no
+        login file."""
         if effective_route(context.route, context.agent) != ROUTE_SUBSCRIPTION:
             return CredentialStage(gateway=True)
+        # An empty value is no token, here as in `attempt_env`.
+        token_configured = bool(os.environ.get(CLAUDE_CODE_OAUTH_TOKEN))
         credential_path = discover_subscription_credential()
+        if credential_path is None and token_configured:
+            # The token authenticates by itself: `attempt_env` hands it to the
+            # child, and the CLI needs no login beside it.
+            return CredentialStage(
+                gateway=False, token=True, source=CREDENTIAL_SOURCE_OAUTH_TOKEN
+            )
         if credential_path is None:
-            operator_home = _operator_home()
+            searched = ", ".join(str(path) for path in _subscription_credential_paths())
             return CredentialStage(
                 gateway=False,
                 path=None,
                 error=(
-                    "subscription credential not found: no .claude/.credentials.json "
-                    f"under {operator_home / '.claude'} or XDG_CONFIG_HOME. "
-                    "Run `claude auth login` on the worker host."
+                    "subscription credential not found: "
+                    f"{CLAUDE_CODE_OAUTH_TOKEN} is not set, and no login file exists "
+                    f"at any of {searched}. Set {CLAUDE_CODE_OAUTH_TOKEN} to a "
+                    "long-lived token from `claude setup-token`, or run `claude auth "
+                    "login` on the worker host. The engine container mounts no login "
+                    "file, so there only the token works."
                 ),
             )
         # US2 FR-007/FR-009: a copied credential whose recorded expiry has
@@ -2242,12 +2498,11 @@ class ClaudeCodeAdapter:
         expired = (
             expires_at is not None
             and expires_at <= datetime.now(timezone.utc)
-            and not os.environ.get(CLAUDE_CODE_OAUTH_TOKEN)
+            and not token_configured
         )
         # The precedence the env carries is the source the record names:
         # `attempt_env` delivers the token when the worker has one (US1
         # FR-005), else the copy this stage seeds (US3 FR-007).
-        token_configured = os.environ.get(CLAUDE_CODE_OAUTH_TOKEN) is not None
         return CredentialStage(
             gateway=False,
             path=credential_path,
@@ -2282,6 +2537,16 @@ class ClaudeCodeAdapter:
         transcript = session_transcript(context, worktree, env)
         return [transcript] if transcript is not None else []
 
+    def _live_files(
+        self, context: AttemptContext, worktree: Path, env: Mapping[str, str]
+    ) -> list[Path]:
+        """What this CLI writes while it works: its transcript and its subagents'."""
+        return [
+            path
+            for transcript in self._transcripts(context, worktree, env)
+            for path in (transcript, *transcript.with_suffix("").rglob("*.jsonl"))
+        ]
+
     def _turn_happened(self, context: AttemptContext, worktree: Path, env: Mapping[str, str]) -> bool:
         """The structural tell that a turn ran (095-US1), as this CLI writes it."""
         return _wrote_session_transcript(context, worktree, env)
@@ -2292,7 +2557,17 @@ class ClaudeCodeAdapter:
         Read by the activity layer, which owns interpreting them (FR-012): the
         adapter classifies by process outcome, and these name *why* a non-zero
         exit was a refusal. Measured strings — see each constant."""
-        return (SUBSCRIPTION_REFUSAL_MARKER, SESSION_ID_REFUSAL_MARKER)
+        return (
+            SUBSCRIPTION_REFUSAL_MARKER,
+            EXPIRED_SESSION_REFUSAL_MARKER,
+            SESSION_ID_REFUSAL_MARKER,
+        )
+
+    def _provider_limit(self, context: AttemptContext, archive: Path) -> ProviderLimit | None:
+        """The limit that ended this attempt, from its archived transcript.
+
+        Read by the activity layer, like `_refusal_markers`."""
+        return claude_limit(archive / f"{context.session_id}.jsonl")
 
 
 # The second adapter (155-US1, D-018's promise kept) ----------------------------
@@ -2331,8 +2606,8 @@ CODEX_WIRE_API = "responses"
 #: Codex prints its refusals on **stderr** with exit 1 — the inverse of Claude
 #: Code — and this substring is the stable part across the measured shapes
 #: (no credential, invalid gateway key; an unset key yields a different line
-#: the key-mint path prevents by construction). The adapter's log is
-#: stdout+stderr interleaved, so the marker matches that combined stream.
+#: the key-mint path prevents by construction). When the event stream says
+#: nothing of the failure, the marker is looked for in the CLI's stderr file.
 CODEX_REFUSAL_MARKER = "unexpected status 401 Unauthorized"
 
 #: The argv flag that disables Codex's own sandbox and approval prompts. The
@@ -2410,6 +2685,7 @@ class CodexAdapter:
         send_ferry_question: Callable[[str], Awaitable[str]] | None = None,
         read_ferry_answer: Callable[[str], Awaitable[str | None]] | None = None,
         ferry_interval_s: float = DEFAULT_FERRY_INTERVAL_S,
+        tell_inert: Callable[[AttemptProgress, int], Awaitable[None]] | None = None,
     ) -> AdapterResult:
         """Run one attempt to its end, whatever that end is.
 
@@ -2426,6 +2702,7 @@ class CodexAdapter:
             send_ferry_question=send_ferry_question,
             read_ferry_answer=read_ferry_answer,
             ferry_interval_s=ferry_interval_s,
+            tell_inert=tell_inert,
         )
 
     # -- the per-CLI surface (FR-007) -----------------------------------------
@@ -2493,48 +2770,29 @@ class CodexAdapter:
 
         Gateway personas need nothing discovered — the attempt's virtual key is
         the credential (constitution V), travelling in the env the generated
-        config names. A subscription persona runs on the operator's own ChatGPT
-        sign-in (155-US3, FR-006): `auth.json` at the location the CLI itself
-        resolves (measured, trap 3), discovered by
-        `discover_codex_credential` and missing-credential refused by name —
-        the seam Claude's discovery refuses at, never a fallback to the
-        gateway no persona asked for."""
+        config names. A subscription persona runs on the credential the worker
+        declares: the owner's newest committed generation, or the bootstrap file
+        before the first one. With no declaration the launch is refused by name.
+        The login in the operator's `~/.codex` or `$CODEX_HOME` is never looked
+        for (D-137, constitution XI): a node that refreshed a copy of it could sign
+        the operator out."""
         if effective_route(context.route, context.agent) != ROUTE_SUBSCRIPTION:
             return CredentialStage(gateway=True)
         from factory.supervision.units import (
             CODEX_BOOTSTRAP_SOURCE_ENV,
             CODEX_OWNER_PATH_ENV,
             codex_owner_credential_path,
+            undeclared_codex_owner,
         )
 
-        bootstrap_value = os.environ.get(CODEX_BOOTSTRAP_SOURCE_ENV)
-        owner_value = os.environ.get(CODEX_OWNER_PATH_ENV)
-        if bootstrap_value or owner_value:
-            if not (bootstrap_value and owner_value):
-                return CredentialStage(
-                    gateway=False,
-                    path=None,
-                    error=(
-                        "codex subscription deployment declares both a bootstrap "
-                        "source and an owner root, or neither"
-                    ),
-                )
-            credential_path = codex_owner_credential_path(Path(owner_value))
-            if credential_path is None:
-                credential_path = Path(bootstrap_value)
-        else:
-            credential_path = discover_codex_credential()
+        undeclared = undeclared_codex_owner()
+        if undeclared is not None:
+            return CredentialStage(gateway=False, path=None, error=undeclared)
+        credential_path = codex_owner_credential_path(
+            Path(os.environ[CODEX_OWNER_PATH_ENV])
+        )
         if credential_path is None:
-            operator_home = _operator_home()
-            return CredentialStage(
-                gateway=False,
-                path=None,
-                error=(
-                    "codex subscription credential not found: no auth.json under "
-                    f"{codex_home_path(operator_home)} or $CODEX_HOME. "
-                    "Run `codex login` on the worker host."
-                ),
-            )
+            credential_path = Path(os.environ[CODEX_BOOTSTRAP_SOURCE_ENV])
         validation = validate_codex_credential(
             CredentialDeclaration(
                 owner_id="codex-factory",
@@ -2686,10 +2944,29 @@ class CodexAdapter:
     def _refusal_markers(self) -> tuple[str, ...]:
         """Markers that mean this CLI refused rather than merely failed.
 
-        Measured on stderr with exit 1 (the inverse of Claude Code); the
-        adapter's log is stdout+stderr interleaved, so the marker is matched on
-        the combined stream. See `CODEX_REFUSAL_MARKER`."""
+        Measured on stderr with exit 1 (the inverse of Claude Code), which this
+        CLI's archive keeps in a file of its own, so the marker is matched there
+        and in the typed events. See `CODEX_REFUSAL_MARKER`."""
         return (CODEX_REFUSAL_MARKER,)
+
+    def _provider_limit(self, context: AttemptContext, archive: Path) -> ProviderLimit | None:
+        """The limit that ended this attempt, from its thread's own rollout.
+
+        Read in the node's `CODEX_HOME`, by the thread id Codex puts in the file
+        name: the event stream carries the refusal only as a sentence. A command
+        or an edit is an answer too, though neither is an agent message."""
+        evidence = self._current_evidence({ATTEMPT_ARCHIVE_ENV: str(archive)})
+        if not evidence.thread_id:
+            return None
+        answered = bool(
+            evidence.agent_messages or evidence.command_outputs
+            or evidence.file_changes or evidence.reasoning
+        )
+        env = {CODEX_HOME_ENV: str(resolve_codex_home(context.home_path))}
+        for rollout in _codex_rollouts(env):
+            if rollout.stem.endswith(f"-{evidence.thread_id}"):
+                return codex_limit(rollout, answered=answered)
+        return None
 
 
 def codex_home_path(home_path: Path | str) -> Path:
@@ -2827,6 +3104,7 @@ class AntigravityAdapter:
         send_ferry_question: Callable[[str], Awaitable[str]] | None = None,
         read_ferry_answer: Callable[[str], Awaitable[str | None]] | None = None,
         ferry_interval_s: float = DEFAULT_FERRY_INTERVAL_S,
+        tell_inert: Callable[[AttemptProgress, int], Awaitable[None]] | None = None,
     ) -> AdapterResult:
         """Run one attempt to its end, whatever that end is.
 
@@ -2843,6 +3121,7 @@ class AntigravityAdapter:
             send_ferry_question=send_ferry_question,
             read_ferry_answer=read_ferry_answer,
             ferry_interval_s=ferry_interval_s,
+            tell_inert=tell_inert,
         )
 
     # -- the per-CLI surface (FR-007) -----------------------------------------
@@ -3150,22 +3429,38 @@ def _read_pgid(pids: Path) -> int | None:
 
 def _group_alive(pgid: int) -> bool:
     """Whether a non-zombie member of the process group remains."""
-    if pgid <= 0:
-        return False
+    return bool(_session_groups(pgid))
+
+
+def _session_groups(leader: int) -> set[int]:
+    """The process groups of everything still running in the session `leader` began.
+
+    More than its own group: `timeout` moves itself and its command to a new one,
+    and so does a shell with job control.
+    """
+    groups: set[int] = set()
+    if leader <= 0:
+        return groups
     for process_directory in Path("/proc").glob("[0-9]*"):
         try:
             fields = (process_directory / "stat").read_text(encoding="utf-8").rsplit(")", 1)
             if len(fields) != 2:
                 continue
             numbers = fields[1].split()
-            if len(numbers) < 4 or int(numbers[3]) != pgid:
+            if len(numbers) < 4 or int(numbers[3]) != leader:
                 continue
-            state = numbers[0]
-            if state != "Z":
-                return True
+            if numbers[0] != "Z":
+                groups.add(int(numbers[2]))
         except (OSError, ValueError):
             continue
-    return False
+    return groups
+
+
+def _kill_session(leader: int) -> None:
+    """SIGKILL the group `leader` heads, then whatever left it for a group of its own."""
+    _signal_group(leader, signal.SIGKILL)
+    for group in _session_groups(leader) - {leader}:
+        _signal_group(group, signal.SIGKILL)
 
 
 def _signal_group(pgid: int, sig: int) -> None:

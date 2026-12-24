@@ -96,6 +96,11 @@ def xdg_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     # An install here reads back the registry it seeds, not the suite's default.
     monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
+    # What a wheel falls back to. This checkout's own registry is configured, and
+    # an install seeds nothing above one that is.
+    monkeypatch.setattr(
+        config_module, "_resolve_default_registry_path", lambda: EXAMPLE_REGISTRY
+    )
     return home
 
 

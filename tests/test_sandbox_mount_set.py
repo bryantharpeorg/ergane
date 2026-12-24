@@ -162,8 +162,11 @@ which is the same arithmetic with these two on the other side of the ledger.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -536,3 +539,417 @@ def test_the_stale_host_claim_is_gone_from_both_boundaries() -> None:
         assert prose not in source, (
             f"{module.__name__} still carries the stale claim in prose"
         )
+
+
+# --- no node's home but its own (a home can hold a copied login) --------------
+
+
+def _shown_at(argv: list[str], path: Path) -> tuple[str, str]:
+    """What the finished mount set shows at `path`: `(flag, source)`.
+
+    bwrap mounts in argv order, so the last mount that covers a path is the one
+    seen there. `_MASK` is the answer for a path under an empty mount.
+    """
+    shown = ("", "")
+    index = 0
+    while index < len(argv):
+        flag = argv[index]
+        if flag in ("--ro-bind", "--bind"):
+            source, dest = argv[index + 1 : index + 3]
+            index += 3
+        elif flag == "--tmpfs":
+            source, dest = "", argv[index + 1]
+            index += 2
+        else:
+            index += 1
+            continue
+        if path.is_relative_to(dest):
+            shown = (flag, source)
+    return shown
+
+
+_MASK = ("--tmpfs", "")
+
+#: Read before `planted` puts its own `git` first on `PATH`.
+_REAL_GIT = shutil.which("git") or "git"
+
+
+def _node_homes(root: Path) -> tuple[Path, Path, Path]:
+    """This node's home, a sibling's in the same epic, and one in another epic."""
+    homes = (root / "homes/e/n", root / "homes/e/sibling", root / "homes/other/n")
+    for home in homes:
+        home.mkdir(parents=True)
+    return homes
+
+
+def _node_argv(worktree: Path, home: Path, target: Path | None = None) -> list[str]:
+    return BwrapBackend()._build_argv(
+        AgentInvocation(
+            argv=["claude", "-p"],
+            prompt="implement the story",
+            worktree=worktree,
+            env={"PATH": os.environ["PATH"], "HOME": str(home)},
+            log=None,
+            standards_path=None,
+            model_alias="anthropic/CHANGEME",
+            target_repo=target,
+        )
+    )
+
+
+def _linked_worktree(tmp_path: Path, relative: str) -> tuple[Path, Path]:
+    """A target clone, and a node worktree of it at `relative` to the clone."""
+    git = [_REAL_GIT, "-c", "user.name=t", "-c", "user.email=t@example.test"]
+    target = tmp_path / "clone"
+    subprocess.run([*git, "init", "-q", "-b", "main", str(target)], check=True)
+    subprocess.run([*git, "-C", str(target), "commit", "-q", "--allow-empty", "-m", "start"],
+                   check=True)
+    worktree = (target / relative).resolve()
+    worktree.parent.mkdir(parents=True)
+    subprocess.run([*git, "-C", str(target), "worktree", "add", "-q", "-b", "node",
+                    str(worktree)], check=True)
+    return target, worktree
+
+
+def test_a_node_sees_no_home_but_its_own(tmp_path: Path, planted: PlantedHost) -> None:
+    root = tmp_path / "root" / ".ergane"
+    own, *others = _node_homes(root)
+    worktree = root / "worktrees/e/n"
+    worktree.mkdir(parents=True)
+
+    argv = _node_argv(worktree, own)
+
+    assert _shown_at(argv, own) == ("--bind", str(own))
+    assert [_shown_at(argv, home) for home in others] == [_MASK, _MASK]
+    # So is the rest of the runtime root, and nothing is mounted after the mask is
+    # sealed: bwrap could not make the mount point.
+    assert _shown_at(argv, root / "stores") == _MASK
+    sealed_at = argv.index("--remount-ro")
+    assert argv[sealed_at + 1] == str(root)
+    assert not {"--bind", "--ro-bind", "--tmpfs", "--tmp-overlay", "--symlink"} & set(
+        argv[sealed_at : argv.index("--")]
+    )
+
+
+@pytest.mark.parametrize("runtime_root", [".ergane", ".factory"])
+def test_homes_inside_the_target_clone_are_hidden_from_agents_and_gates(
+    tmp_path: Path, planted: PlantedHost, runtime_root: str
+) -> None:
+    """The clone is exposed read-only for its own sake, and a worker that once ran
+    from inside it left homes there. This attempt's home is somewhere else."""
+    target, worktree = _linked_worktree(tmp_path, "../elsewhere/worktrees/e/n")
+    left_behind = _node_homes(target / runtime_root)
+    own = tmp_path / "root/homes/e/n"
+    own.mkdir(parents=True)
+
+    agent = _node_argv(worktree, own, target)
+    gate = BwrapGateExecutor()._build_argv(
+        GateInvocation(name="test", command="true", cwd=worktree, timeout_s=30, env={})
+    )
+
+    for argv in (agent, gate):
+        assert _shown_at(argv, target / "README.md") == ("--ro-bind", str(target))
+        assert [_shown_at(argv, home) for home in left_behind] == [_MASK] * 3
+        assert str(target / runtime_root / "homes") in [
+            argv[index + 1] for index, token in enumerate(argv) if token == "--remount-ro"
+        ]
+    assert _shown_at(agent, own) == ("--bind", str(own))
+
+
+@pytest.mark.parametrize("absolute", [True, False], ids=["absolute", "relative"])
+def test_a_link_to_the_homes_is_masked_at_the_directory_it_names(
+    tmp_path: Path, planted: PlantedHost, absolute: bool
+) -> None:
+    """bwrap cannot reach a mount point through an absolute link in a read-only
+    tree, so a mask on `.factory -> .ergane` stopped every agent and every gate."""
+    target, worktree = _linked_worktree(tmp_path, "../elsewhere/worktrees/e/n")
+    left_behind = _node_homes(target / ".ergane")
+    (target / ".factory").symlink_to(target / ".ergane" if absolute else ".ergane")
+    own = tmp_path / "root/homes/e/n"
+    own.mkdir(parents=True)
+
+    agent = _node_argv(worktree, own, target)
+    gate = BwrapGateExecutor()._build_argv(
+        GateInvocation(name="test", command="true", cwd=worktree, timeout_s=30, env={})
+    )
+
+    for argv in (agent, gate):
+        assert [_shown_at(argv, home) for home in left_behind] == [_MASK] * 3
+        assert argv.count(str(target / ".ergane/homes")) == 2, "one mount, sealed once"
+        assert not [token for token in argv if token.startswith(str(target / ".factory"))]
+
+
+def test_a_clone_that_holds_no_homes_gains_no_mount(
+    tmp_path: Path, planted: PlantedHost
+) -> None:
+    """Control: bwrap cannot create a mount point in a read-only tree, so a mask
+    over a directory that is not there would stop every sandbox."""
+    target, worktree = _linked_worktree(tmp_path, "../elsewhere/worktrees/e/n")
+    (target / "homes").mkdir()  # the repository's own directory, not the factory's
+
+    argv = _node_argv(worktree, planted.home, target)
+    gate = BwrapGateExecutor()._build_argv(
+        GateInvocation(name="test", command="true", cwd=worktree, timeout_s=30, env={})
+    )
+
+    assert "--remount-ro" not in argv
+    # The gate's own root is sealed whatever the clone holds.
+    assert gate.count("--remount-ro") == 1 and gate[gate.index("--remount-ro") + 1] == "/"
+    assert _shown_at(gate, target / "homes") == ("--ro-bind", str(target))
+
+
+def _python_at(root: Path) -> Path:
+    """An installed interpreter: the binary, and the standard library beside it."""
+    for file in (root / "bin/python3.12", root / "lib/python3.12/os.py"):
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.touch()
+    return root / "bin/python3.12"
+
+
+def _argvs_with_venv(worktree: Path, home: Path, target: Path, python: Path) -> list[list[str]]:
+    """Both boundaries, for a worktree whose builder made `.venv/bin/python` this link."""
+    link = worktree / ".venv/bin/python"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(python)
+    return [
+        _node_argv(worktree, home, target),
+        BwrapGateExecutor()._build_argv(
+            GateInvocation(name="test", command="true", cwd=worktree, timeout_s=30, env={})
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        "root/homes/other/n/.claude/.credentials.json",
+        "root/homes/other/n/bin/python3.12",
+        "home/.ssh/id_ed25519",
+        "home/bin/python3.12",
+        "home/.local/bin/python3.12",
+    ],
+)
+def test_a_builders_own_venv_link_brings_no_home_into_a_sandbox(
+    tmp_path: Path, planted: PlantedHost, named: str
+) -> None:
+    """The next sandbox mounts what the link names, on top of every mask. A builder
+    writes that link, and a gate runs the code that builder wrote."""
+    target, worktree = _linked_worktree(tmp_path, "../root/worktrees/e/n")
+    own, *_ = _node_homes(tmp_path / "root")
+    secret = tmp_path / named
+    if secret.name.startswith("python"):
+        # Even where a home, or its `.local`, looks like an installation.
+        _python_at(secret.parent.parent)
+    else:
+        secret.parent.mkdir(parents=True, exist_ok=True)
+        secret.write_text("a login\n", encoding="utf-8")
+
+    for argv in _argvs_with_venv(worktree, own, target, secret):
+        _, source = _shown_at(argv, secret)
+        assert not source or not secret.is_relative_to(source), source
+
+
+@pytest.mark.parametrize(
+    "installed",
+    ["root/homes/e/n/.local/share/uv/python/cpython", "home/.pyenv/versions/3.12", "opt/python"],
+)
+def test_the_interpreter_a_venv_names_is_still_there(
+    tmp_path: Path, planted: PlantedHost, installed: str
+) -> None:
+    """Control: under the node's own uv, a version manager in the home, or neither."""
+    target, worktree = _linked_worktree(tmp_path, "../root/worktrees/e/n")
+    own, *_ = _node_homes(tmp_path / "root")
+    python = _python_at(tmp_path / installed)
+
+    for argv in _argvs_with_venv(worktree, own, target, python):
+        assert _shown_at(argv, python) == ("--ro-bind", str(tmp_path / installed))
+
+
+# --- the question ferry, and nothing else of the attempt's evidence ---------------
+
+
+def test_only_the_ferry_of_an_attempts_archive_is_writable(
+    tmp_path: Path, planted: PlantedHost
+) -> None:
+    """The host judges an attempt by what is in its archive, so an agent that
+    could write there could write its own evidence. Without the ferry it could
+    not ask anything: every question it wrote stayed in the sandbox."""
+    root = tmp_path / "root" / ".ergane"
+    own, *_ = _node_homes(root)
+    worktree = root / "worktrees/e/n"
+    archive = root / "transcripts/e/n/attempt-1"
+    for directory in (worktree, archive / "ferry"):
+        directory.mkdir(parents=True)
+    invocation = AgentInvocation(
+        argv=["claude", "-p"],
+        prompt="implement the story",
+        worktree=worktree,
+        env={"PATH": os.environ["PATH"], "HOME": str(own), "ATTEMPT_ARCHIVE": str(archive)},
+        log=None,
+        standards_path=None,
+        model_alias="anthropic/CHANGEME",
+        ferry=archive / "ferry",
+    )
+
+    argv = BwrapBackend()._build_argv(invocation)
+
+    assert _shown_at(argv, archive / "ferry/question") == ("--bind", str(archive / "ferry"))
+    assert _shown_at(argv, archive / "stdout.log") == _MASK
+
+
+# --- the operator's own instructions, above the worktree ------------------------
+
+
+def _operator_context(directory: Path) -> list[Path]:
+    """The files an agent CLI loads from a directory above the one it starts in."""
+    (directory / ".claude/rules").mkdir(parents=True)
+    files = [directory / name for name in
+             ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", ".claude/rules/mine.md")]
+    for path in files:
+        path.write_text("operator text\n", encoding="utf-8")
+    return files
+
+
+def test_an_agent_in_the_clone_does_not_load_the_operators_instructions(
+    tmp_path: Path, planted: PlantedHost
+) -> None:
+    """Self-hosting: the worktree is inside the operator's own checkout, so the
+    CLI walks up into the live copies, uncommitted edits included."""
+    target, worktree = _linked_worktree(tmp_path, ".ergane/worktrees/e/n")
+    own, *_ = _node_homes(target / ".ergane")
+    operators = _operator_context(target) + _operator_context(target / ".ergane")
+    committed = _operator_context(worktree)
+
+    argv = _node_argv(worktree, own, target)
+
+    for path in operators:
+        flag, source = _shown_at(argv, path)
+        if ".claude" in path.parts:
+            assert (flag, source) == _MASK, path
+        else:
+            assert flag == "--ro-bind" and not Path(source).is_relative_to(target), path
+    assert {_shown_at(argv, path) for path in committed} == {("--bind", str(worktree))}
+    assert _shown_at(argv, target / "README.md") == ("--ro-bind", str(target))
+
+
+@pytest.mark.parametrize("absolute", [True, False], ids=["absolute", "relative"])
+def test_a_link_among_the_operators_instructions_never_stops_a_launch(
+    tmp_path: Path, planted: PlantedHost, absolute: bool
+) -> None:
+    """bwrap cannot mount on a link whose target the sandbox does not show, nor
+    through any absolute link. The mask goes on what the link names, once."""
+    target, worktree = _linked_worktree(tmp_path, ".ergane/worktrees/e/n")
+    outside = tmp_path / "dotfiles.md"
+    outside.write_text("operator text\n", encoding="utf-8")
+    (target / "CLAUDE.md").symlink_to(outside)
+    (target / "AGENTS.md").write_text("operator text\n", encoding="utf-8")
+    (target / "GEMINI.md").symlink_to(target / "AGENTS.md" if absolute else "AGENTS.md")
+    (target / "settings").mkdir()
+    (target / ".claude").symlink_to(target / "settings" if absolute else "settings")
+    (worktree / "CLAUDE.md").write_text("the story's own copy\n", encoding="utf-8")
+    (target / "CLAUDE.local.md").symlink_to(worktree / "CLAUDE.md")
+    own, *_ = _node_homes(target / ".ergane")
+
+    argv = _node_argv(worktree, own, target)
+
+    mounted = [argv[index + 2] for index, token in enumerate(argv) if token == "--ro-bind"]
+    assert [path for path in mounted if path.endswith(".md")] == [str(target / "AGENTS.md")]
+    assert _shown_at(argv, target / "settings/rules.md") == _MASK
+    assert str(target / ".claude") not in argv
+
+
+def test_a_clone_elsewhere_changes_nothing(tmp_path: Path, planted: PlantedHost) -> None:
+    """Control: the CLI never walks through a clone the worktree is not inside."""
+    target, worktree = _linked_worktree(tmp_path, "../elsewhere/worktrees/e/n")
+    before = _node_argv(worktree, planted.home, target)
+
+    _operator_context(target)
+
+    assert _node_argv(worktree, planted.home, target) == before
+
+
+# --- the credential is not on the launcher's command line ----------------------
+
+_KEY = "sk-virtual-on-no-command-line"
+
+#: A stand-in for bwrap that says what it was given: its own command line, which
+#: any user of the host can read, and the options in the descriptor `--args` names.
+_STAND_IN_BWRAP = f"""#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+
+fd = int(sys.argv[sys.argv.index("--args") + 1])
+with os.fdopen(fd, "rb") as options:
+    read = options.read()
+assert read.endswith(b"\\0"), read
+print(json.dumps({{"argv": sys.argv[1:], "options": read[:-1].decode().split("\\0"),
+                  "cmdline": Path("/proc/self/cmdline").read_bytes().decode()}}))
+"""
+
+
+def _options_still_open() -> list[str]:
+    """This process's descriptors onto a launch's options."""
+    links = []
+    for entry in Path("/proc/self/fd").iterdir():
+        try:
+            links.append(os.readlink(entry))
+        except FileNotFoundError:
+            continue
+    return [link for link in links if "ergane-bwrap-options" in link]
+
+
+def _launch_with_key(planted: PlantedHost, log: Path) -> AgentInvocation:
+    async def launch() -> None:
+        process = await BwrapBackend().launch(invocation)
+        await process.communicate(b"")
+
+    with log.open("wb") as sink:
+        invocation = AgentInvocation(
+            argv=["claude", "-p", "--", "a literal argument"],
+            prompt="implement the story",
+            worktree=planted.worktree,
+            env={"PATH": os.environ["PATH"], "HOME": str(planted.home),
+                 "ANTHROPIC_AUTH_TOKEN": _KEY},
+            log=sink,
+            standards_path=None,
+            model_alias="anthropic/CHANGEME",
+        )
+        try:
+            asyncio.run(launch())
+        finally:
+            lease = invocation.scratch.lease
+            if lease is not None and not lease.closed:
+                lease.release(process_dead=True)
+    return invocation
+
+
+def test_a_launch_keeps_the_credential_off_the_command_line(
+    tmp_path: Path, planted: PlantedHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    binary = _plant_bwrap(planted, monkeypatch)
+    binary.write_text(_STAND_IN_BWRAP, encoding="utf-8")
+    log = tmp_path / "agent.log"
+
+    _launch_with_key(planted, log)
+
+    said = json.loads(log.read_text(encoding="utf-8"))
+    assert _KEY not in said["cmdline"]
+    assert said["argv"][0] == "--args"
+    assert said["argv"][2:] == ["--", "claude", "-p", "--", "a literal argument"]
+    # Control: bwrap still receives the variable, and everything else it needs.
+    at = said["options"].index("ANTHROPIC_AUTH_TOKEN")
+    assert said["options"][at - 1 : at + 2] == ["--setenv", "ANTHROPIC_AUTH_TOKEN", _KEY]
+    assert said["options"][0] == "--clearenv" and "--unshare-pid" in said["options"]
+    assert _options_still_open() == []
+
+
+def test_a_launch_that_cannot_start_leaves_no_copy_of_the_credential_open(
+    tmp_path: Path, planted: PlantedHost, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    binary = _plant_bwrap(planted, monkeypatch)
+    binary.chmod(0o644)
+
+    with pytest.raises(AdapterError):
+        _launch_with_key(planted, tmp_path / "agent.log")
+
+    assert _options_still_open() == []

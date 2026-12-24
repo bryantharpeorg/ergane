@@ -25,7 +25,7 @@ from tests.test_interpreter import (
     conflict_snapshot, merged_snapshot, without_collision_rerun,
 )
 from tests.test_155_us3_codex_subscription import (
-    adapter, attempt, codex_bin, factory_root, node_home, operator_home,
+    adapter, attempt, codex_bin, declared_login, factory_root, node_home,
     worktree, worker_env, _write_auth_json,
 )
 from tests.stub_codex import last_invocation, write_control
@@ -102,9 +102,8 @@ async def test_frozen_node_and_rung_snapshots_keep_their_own_effort(monkeypatch)
 
 
 async def test_actual_subscription_child_receives_exact_effort(
-    adapter, attempt, worktree, factory_root, node_home, operator_home,
+    adapter, attempt, worktree, factory_root, node_home, declared_login,
 ):
-    _write_auth_json(operator_home)
     write_control(node_home)
     context = attempt(reasoning_effort="xhigh", virtual_key="")
     converter = DataConverter.default

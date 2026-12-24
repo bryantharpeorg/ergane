@@ -56,6 +56,7 @@ import yaml
 import factory.cli.init as init_module
 from factory.cli.errors import EXIT_OK, EXIT_USER
 from factory.verify.factory_yaml import (
+    LEGACY_MANIFEST_NAME,
     MANIFEST_NAME,
     _TOP_LEVEL_KEYS,
     parse_factory_config,
@@ -323,6 +324,7 @@ def test_the_interview_gains_no_question_for_a_carried_key() -> None:
         "readiness",
         "supervision",
         "slice_contention",
+        "generated_paths",
     ]
     assert not set(carried) & set(init_module._PROMPTS)
 
@@ -475,6 +477,77 @@ def test_a_manifest_that_is_kept_warns_about_nothing(
     assert result.code == EXIT_OK, result.stderr
     assert (repo / MANIFEST_NAME).read_text(encoding="utf-8") == CONFIGURED_MANIFEST
     assert "comment" not in result.stdout.lower()
+
+
+# ---------------------------------------------------------------------------
+# The same promises for a repository still declaring the legacy file name
+# ---------------------------------------------------------------------------
+
+LEGACY_MANIFEST = """\
+# Written by hand before the file was renamed.
+version: 1
+runtime: bwrap
+gates:
+  lint: "ruff check ."
+  test: "make check"
+landing_branch: dev
+standards: docs/STANDARDS.md
+"""
+
+
+def _legacy_repo(tmp_path: Path) -> Path:
+    return make_bare_repo(
+        tmp_path,
+        {
+            "README.md": "# app\n",
+            "docs/STANDARDS.md": "# standards\n",
+            LEGACY_MANIFEST_NAME: LEGACY_MANIFEST,
+        },
+    )
+
+
+def test_accepting_every_offer_keeps_a_legacy_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The interview read only the new name, offered its own stub gates instead,
+    and wrote them to a file that outranks the one the operator had."""
+    repo = _legacy_repo(tmp_path)
+
+    result = interactively(repo, monkeypatch, ConfirmingPrompter())
+
+    assert result.code == EXIT_OK, result.stderr
+    assert not (repo / MANIFEST_NAME).exists()
+    assert (repo / LEGACY_MANIFEST_NAME).read_text(encoding="utf-8") == LEGACY_MANIFEST
+    (add,) = [
+        line for line in result.stdout.splitlines() if line.startswith("  git -C ") and " add " in line
+    ]
+    assert LEGACY_MANIFEST_NAME in add.split()
+    assert MANIFEST_NAME not in add.split()
+
+
+def test_changing_one_answer_carries_a_legacy_manifest_into_the_new_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _legacy_repo(tmp_path)
+
+    result = interactively(
+        repo, monkeypatch, ConfirmingPrompter({"landing_branch": "release"})
+    )
+
+    assert result.code == EXIT_OK, result.stderr
+    rewritten = parse_factory_config((repo / MANIFEST_NAME).read_text(encoding="utf-8"))
+    assert rewritten.gates == {"lint": "ruff check .", "test": "make check"}
+    assert rewritten.landing_branch == "release"
+    assert rewritten.standards == "docs/STANDARDS.md"
+
+    # The old file is still there, so the comments are not lost, and which of the
+    # two is read from now on is the thing to say.
+    assert (repo / LEGACY_MANIFEST_NAME).read_text(encoding="utf-8") == LEGACY_MANIFEST
+    said = " ".join(result.stdout.split())
+    assert (
+        f"{MANIFEST_NAME} now takes precedence over {LEGACY_MANIFEST_NAME}" in said
+    )
+    assert "comment" in said and "git diff" not in said
 
 
 # ---------------------------------------------------------------------------

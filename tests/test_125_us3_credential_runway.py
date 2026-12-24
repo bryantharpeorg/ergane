@@ -25,6 +25,7 @@ from factory.workgraph.adapter import (
     discover_subscription_credential,
 )
 from factory.workgraph.credential_status import (
+    CredentialCode,
     CredentialStatus,
     _credential_runway,
     credential_status,
@@ -116,6 +117,32 @@ def test_copied_credential_status_names_source_and_remaining_validity(
     rendered = render_credential_status(status)
     assert "copied" in rendered.lower() or "interactive" in rendered.lower()
     assert "remaining" in rendered.lower() or "expires" in rendered.lower() or "valid" in rendered.lower()
+
+
+def test_an_expired_login_is_not_called_eligible(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The adapter refuses every attempt on it. This is the file the CLI writes:
+    the expiry is nested, in milliseconds, and could not be read before."""
+    operator_home = _fake_operator_home(tmp_path)
+    ended = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=1)
+    path = _write_credential(
+        operator_home / ".claude" / ".credentials.json",
+        {"claudeAiOauth": {"accessToken": "sk-ant-synthetic",
+                           "expiresAt": int(ended.timestamp() * 1000)}},
+    )
+    monkeypatch.delenv(CLAUDE_CODE_OAUTH_TOKEN, raising=False)
+
+    status = credential_status(operator_home=operator_home)
+
+    assert (status.code, status.expires_at) == (CredentialCode.INVALID, ended)
+    rendered = render_credential_status(status)
+    assert f"expired at {ended.isoformat()}" in rendered
+    assert "expires in" not in rendered
+    assert "claude auth login" in rendered and CLAUDE_CODE_OAUTH_TOKEN in rendered
+    # Control: a file with no expiry in it is no evidence of a dead login.
+    path.write_text(json.dumps({"claudeAiOauth": {"accessToken": "sk-ant-synthetic"}}))
+    assert credential_status(operator_home=operator_home).code is CredentialCode.ELIGIBLE
 
 
 # --- T025 [P] [US3-S3] neither: says so and names both remedies --------------------

@@ -29,7 +29,11 @@ from factory.cli.landing import (
     landing_overrides_from_args,
 )
 from factory.config import ConfigError, Persona, WriteScope, load_personas, with_target_personas
-from factory.controlplane.resolve import resolve_temporal_target
+from factory.controlplane.resolve import (
+    ControlPlaneResolutionError,
+    connect_kwargs,
+    resolve_temporal_target,
+)
 from factory.mergequeue.forge import resolve_forge_for_repo
 from factory.mergequeue.models import LandingConfig
 from factory.supervision.engine_identity import loopback_gateway
@@ -154,6 +158,7 @@ from factory.workgraph.preflight import (
     PreflightFinding,
     check_aliases,
     engine_skew_findings,
+    refusals,
 )
 
 
@@ -181,7 +186,7 @@ def _open_preflight_client() -> LiteLLMClient:
 
 
 async def _run_preflight(graph: WorkGraph) -> list[PreflightFinding]:
-    """Check what the proxy serves before anything dispatches (US2).
+    """Check what the proxy serves and answers before anything dispatches (US2).
 
     The pure checks live in `factory/workgraph/preflight.py` so the roadmap
     workflow (US2) runs the same preflight as an activity before starting each
@@ -198,7 +203,9 @@ async def _run_preflight(graph: WorkGraph) -> list[PreflightFinding]:
         with_target_personas(_preflight_registry(), graph.target_repo),
         _open_preflight_client(),
     )
-    return findings
+    return refusals(
+        findings, lambda note: print(f"ergane build: {note}", file=sys.stderr)
+    )
 
 
 async def _preflight_exit_code(findings: list[PreflightFinding]) -> int:
@@ -1146,7 +1153,11 @@ async def _connect() -> Client:
     target = resolve_temporal_target()
     address, namespace = target.address, target.namespace
     try:
-        return await Client.connect(address, namespace=namespace)
+        security = connect_kwargs(target)
+    except ControlPlaneResolutionError as error:
+        raise _OperatorError(str(error)) from error
+    try:
+        return await Client.connect(address, namespace=namespace, **security)
     except (RPCError, RuntimeError, OSError) as error:
         # The address is in the message because the commonest cause is a dev
         # server that is not up or an operator on the wrong host, and the fix

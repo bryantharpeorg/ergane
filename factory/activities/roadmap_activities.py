@@ -72,6 +72,7 @@ from factory.workgraph.preflight import (
     check_aliases,
     landing_readiness_preflight,
     prompt_assembly_preflight,
+    refusals,
 )
 from factory.workgraph.worktree import resolve_factory_root
 from factory.workgraph.workflow import JUDGE_PERSONA
@@ -426,8 +427,10 @@ async def clone_target(request: CloneInput) -> CloneResult:
     the workflow as data rather than as a stringified exception in the error
     arm. The two arms stay distinguishable, which is the point: one means the
     operator has work here, the other means git failed.
+
+    On a thread, for the reason `_drift_from_git` gives: the refresh fetches.
     """
-    return _clone_runner(request.target_repo)
+    return await asyncio.to_thread(_clone_runner, request.target_repo)
 
 
 # --- derive: the pure deriver behind a thin activity --------------------------
@@ -941,19 +944,25 @@ async def preflight_spec(request: PreflightInput) -> list[PreflightFinding]:
     gains no field, because the runtime root is a worker-host fact the workflow
     cannot read and must not carry — and the module owns the check and the
     wording, exactly as it does for the registry and the client.
+
+    What reads the target's git and asks its remote runs on a thread; only the
+    proxy is awaited here.
     """
-    findings = prompt_assembly_preflight(
-        request.graph, Path(request.specs_root) / request.spec_dir
-    )
-    findings += landing_readiness_preflight(request.graph, _preflight_factory_root())
+    findings = await asyncio.to_thread(_preflight_from_git, request)
     findings += await check_aliases(
         request.graph,
         with_target_personas(_preflight_registry(), request.graph.target_repo),
         _preflight_client(request.proxy_url),
     )
-    # Informational findings (`passed=True`) are reported by the module but must not
-    # stop dispatch (126 US1 FR-005: an unreachable remote is not a refusal).
-    return [f for f in findings if not isinstance(f, PreflightFinding) or not f.passed]
+    return refusals(findings, lambda note: logger.warning("%s: %s", request.spec_dir, note))
+
+
+def _preflight_from_git(request: PreflightInput) -> list[PreflightFinding]:
+    """The blocking half of `preflight_spec`: the trio, then the landing checks."""
+    findings = prompt_assembly_preflight(
+        request.graph, Path(request.specs_root) / request.spec_dir
+    )
+    return findings + landing_readiness_preflight(request.graph, _preflight_factory_root())
 
 
 def _preflight_factory_root() -> Path:
@@ -1147,7 +1156,11 @@ async def read_loop_config(request: ReadLoopConfigInput) -> ReadLoopConfigResult
     runner = _read_loop_config_runner
     if runner is not None:
         return runner(request.target_repo)
+    return await asyncio.to_thread(_loop_config_from_manifest, request)
 
+
+def _loop_config_from_manifest(request: ReadLoopConfigInput) -> ReadLoopConfigResult:
+    """The blocking half of `read_loop_config`: the target's own files."""
     from factory.verify.factory_yaml import FactoryConfigError
 
     try:
@@ -1216,7 +1229,7 @@ async def tree_revision_activity(request: ReadLoopConfigInput) -> str | None:
     runner = _tree_revision_runner
     if runner is not None:
         return runner(request.target_repo)
-    return _tree_revision_from_git(request.target_repo)
+    return await asyncio.to_thread(_tree_revision_from_git, request.target_repo)
 
 
 @activity.defn

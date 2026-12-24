@@ -276,9 +276,10 @@ def test_init_writes_scaffold_and_manifest_parses(
 
     gitignore = repo / ".gitignore"
     assert gitignore.exists()
-    # The runtime root, and the detector's directory beside it.
+    # Both names a runtime root goes by, and the detector's directory beside it.
     assert gitignore.read_text(encoding="utf-8").splitlines() == [
         ".ergane/",
+        ".factory/",
         ".ergane-detector/",
     ]
 
@@ -289,6 +290,120 @@ def test_init_writes_scaffold_and_manifest_parses(
     constitution = repo / ".specify" / "memory" / "constitution.md"
     assert constitution.exists()
     assert "Default floor" in constitution.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "before",
+    [None, "", "node_modules/", "node_modules/\n\n\n", "a\r\nb\r\n", ".ergane/\n", ".factory/\n"],
+    ids=["none", "empty", "no-final-newline", "blank-tail", "crlf", "one", "the-other"],
+)
+def test_init_ignores_both_runtime_roots_and_keeps_every_byte_that_was_there(
+    before: str | None,
+    scripted: Callable[..., Run],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stores still default to `.factory/`, so ignoring `.ergane/` alone leaves a
+    ledger one `git add -A` from the landing branch."""
+    repo = make_bare_repo(tmp_path, {"README.md": "# app\n"})
+    gitignore = repo / ".gitignore"
+    if before is not None:
+        gitignore.write_bytes(before.encode())
+    monkeypatch.chdir(repo)
+
+    assert scripted("init", answers=list(DEFAULT_ANSWERS)).code == EXIT_OK
+
+    for root in (".ergane/", ".factory/"):
+        _git(repo, "check-ignore", "--no-index", root)
+    first = gitignore.read_bytes()
+    assert first.startswith((before or "").encode())
+    assert first.count(b".ergane/") == first.count(b".factory/") == 1
+
+    assert scripted("init", answers=list(DEFAULT_ANSWERS)).code == EXIT_OK
+    assert gitignore.read_bytes() == first
+
+
+def test_init_does_not_ignore_a_legacy_named_directory_the_repository_commits(
+    scripted: Callable[..., Run],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Another agent tool keeps shared files under `.factory/`. Ignored, the next
+    one a builder adds is missing from its diff and nothing says so."""
+    repo = make_bare_repo(
+        tmp_path, {"README.md": "# app\n", ".factory/droids/a.md": "shared\n"}
+    )
+    monkeypatch.chdir(repo)
+
+    run = scripted("init", answers=list(DEFAULT_ANSWERS))
+
+    assert run.code == EXIT_OK
+    assert "left .factory/ out of it" in run.stdout
+    assert "[FAIL] runtime_root_ignored" not in run.stdout
+    (repo / ".factory" / "droids" / "new.md").write_text("added\n", encoding="utf-8")
+    _git(repo, "add", ".factory/droids/new.md")
+
+
+def _printed_git_add(result: Run) -> str:
+    (line,) = [
+        line
+        for line in result.stdout.splitlines()
+        if line.startswith("  git -C ") and " add " in line
+    ]
+    return line
+
+
+def test_the_printed_git_add_runs_and_stages_all_that_init_wrote(
+    scripted: Callable[..., Run], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It named `.ergane`, which init had just ignored, so git refused the whole
+    line; and it left out the constitution every agent is told to read."""
+    parent = tmp_path / "a folder"
+    parent.mkdir()
+    repo = make_bare_repo(parent, {"README.md": "# app\n"})
+    monkeypatch.chdir(repo)
+    result = scripted("init", answers=list(DEFAULT_ANSWERS))
+    add = _printed_git_add(result)
+
+    completed = subprocess.run(
+        ["bash", "-c", add], capture_output=True, text=True, env=git_env()
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert _git(repo, "diff", "--cached", "--name-only").split() == [
+        ".gitignore",
+        ".specify/memory/constitution.md",
+        "ergane.yaml",
+    ]
+    assert _git(repo, "status", "--porcelain", "--untracked-files=all").count("??") == 0
+
+
+@pytest.mark.parametrize("where", ["ignored", "tracked", "outside"])
+def test_the_printed_git_add_leaves_out_a_standards_document_it_cannot_stage(
+    where: str, scripted: Callable[..., Run], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = {"README.md": "# app\n", ".gitignore": "private/\n", "docs/RULES.md": "# rules\n"}
+    repo = make_bare_repo(tmp_path, files)
+    shared = tmp_path / "shared.md"
+    shared.write_text("# shared\n", encoding="utf-8")
+    standards = {
+        "ignored": "private/RULES.md",
+        "tracked": "docs/RULES.md",
+        "outside": str(shared),
+    }[where]
+    monkeypatch.chdir(repo)
+    answers = list(DEFAULT_ANSWERS)
+    answers[4] = standards
+
+    result = scripted("init", answers=answers)
+
+    assert result.code == EXIT_OK, result.stderr
+    add = _printed_git_add(result)
+    assert standards not in add
+    completed = subprocess.run(
+        ["bash", "-c", add], capture_output=True, text=True, env=git_env()
+    )
+    assert completed.returncode == 0, completed.stderr
 
 
 # -----------------------------------------------------------------------------
@@ -369,7 +484,7 @@ def test_init_leaves_git_history_and_status_unchanged(
     assert (repo / ".specify" / "memory" / "constitution.md").is_file()
 
 
-def test_init_adds_only_the_ignore_line_a_joined_repository_lacks(
+def test_init_adds_only_the_ignore_lines_a_joined_repository_lacks(
     scripted: Callable[..., Run], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = make_bare_repo(
@@ -380,7 +495,7 @@ def test_init_adds_only_the_ignore_line_a_joined_repository_lacks(
     assert scripted("init", answers=list(DEFAULT_ANSWERS)).code == EXIT_OK
 
     assert (repo / ".gitignore").read_text(encoding="utf-8") == (
-        "build/\n.ergane/\n.ergane-detector/\n"
+        "build/\n.ergane/\n.factory/\n.ergane-detector/\n"
     )
 
 

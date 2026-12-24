@@ -6,6 +6,20 @@ discarded without touching the host's service state.  On Linux, the native tier
 remains the recommended default; choose the container when you want full
 encapsulation, or when the host has no usable systemd user session.
 
+It needs a source checkout. Releases publish no engine image, so
+`ergane install` builds one from the repository it was installed from. An
+install from a wheel has nothing to build: it does not ask about the container,
+and it refuses `--engine=container` before it writes anything.
+
+## The port the engine answers on
+
+The engine runs its own Temporal server and publishes it on 127.0.0.1, on the
+port your commands dial: the one in `temporal.address`, or 7233 when
+`temporal.mode` is `managed`. If something else is already listening there, such
+as the native tier's Temporal, `ergane install` refuses before it writes the
+compose project. Stop the other server, or answer `external` to the temporal
+mode question and give an address on a free port.
+
 ## Same-path mounts are the invariant
 
 Every bind mount in the generated compose project must use the **same absolute
@@ -134,6 +148,30 @@ the provider rotates a token, and throwing away a refreshed copy loses the
 state needed by the next attempt. Do not use file copying as evidence that
 concurrent subscription attempts are safe.
 
+Never bind-mount a credential into the engine as a single file. The client
+refreshes a login by writing a new file and renaming it over the old one, and a
+file mount stays on the file it started with. The engine then reads the login as
+it was when the container started, long after it has expired, and nothing in the
+container says so.
+
+A Claude subscription persona runs in the engine on the long-lived token alone.
+Export it in the shell that runs the install:
+
+```bash
+export CLAUDE_CODE_OAUTH_TOKEN="$(cat <your private token file>)"
+ergane install
+```
+
+`claude setup-token` mints the token. The generated project passes the variable
+by name, so its value is in neither `compose.yaml` nor `.env`. Only subscription
+builders and the Claude subscription judge receive it, never a gate or a gateway
+builder. Without it, `ergane install` names the personas the engine cannot run.
+`ergane engine upgrade` and `ergane init` start the engine again from the shell
+they run in, so export the token there too. Without it the engine loses the token
+it had, and both commands name the same personas.
+A Codex or Antigravity subscription persona has no login in the engine at all,
+and the install names those too.
+
 OpenAI's [managed-account automation guidance](https://learn.chatgpt.com/docs/auth/ci-cd-auth)
 requires preserving the credentials refreshed by Codex and serialized use of
 the credential stream on trusted private infrastructure. It is distinct from
@@ -158,6 +196,9 @@ RUN PLAYWRIGHT_BROWSERS_PATH=/usr/local/ms-playwright \
     npx --yes playwright install --with-deps chromium
 USER 1000:1000
 ```
+
+Releases since 0.6.0 publish no engine image. For those, start from the one
+`ergane install` built from your checkout: `FROM ergane-local:X.Y.Z`.
 
 **An add-on has to live under `/usr`.** The sandbox shows a gate or a builder the
 image's `/usr`, read-only, the worktree, the command-line tools the factory
@@ -203,11 +244,16 @@ The tag `X.Y.Z` is always equal to the CLI version; the startup handshake
 refuses to run a mismatched engine and prints both remedies — the exact
 `docker pull ghcr.io/bryantharpeorg/ergane:<cli>` command to run, and
 `ergane engine upgrade` — plus the absolute path of the stale identity record
-to remove if the engine is gone.
+to remove if the engine is gone. Both remedies need a published image, and no
+release since 0.6.0 has one. Without it, wait until no build is in flight, then
+re-run `ergane install` from a source checkout of the CLI's version. That builds
+the image locally and replaces the running engine. It does not check for a build
+first, and any attempt running in the old engine is lost.
 
 ## Verbs the container does not support
 
-Choose and manage the container tier from the host's `ergane install` flow.
+Choose and manage the container tier from the host's `ergane install` flow, or
+finish an install that saved its answers with `ergane engine install`.
 Do not use `ergane worker install` or native `worker deploy` inside the container;
 those commands require host systemd-user supervision and a native checkout.
 Container-safe configuration/verification paths are separate from installing

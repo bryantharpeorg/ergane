@@ -82,7 +82,7 @@ from factory.activities import (
 )
 from factory import versioning
 from factory.build_identity import code_identity
-from factory.controlplane.resolve import resolve_temporal_target
+from factory.controlplane.resolve import connect_kwargs, resolve_temporal_target
 from factory.env import ERGANE_ROOT_ENV
 from factory.escalation.question import QuestionWorkflow
 from factory.escalation.workflow import EscalationWorkflow
@@ -502,7 +502,9 @@ async def main() -> None:
     target = resolve_temporal_target()
     address, namespace = target.address, target.namespace
 
-    client = await Client.connect(address, namespace=namespace)
+    client = await Client.connect(
+        address, namespace=namespace, **connect_kwargs(target)
+    )
     logger.info(
         "worker polling '%s' at %s (namespace '%s') with %d activities",
         TASK_QUEUE,

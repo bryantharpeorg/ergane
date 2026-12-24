@@ -41,6 +41,7 @@ T017): until the module lands, every test here fails at import.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -52,6 +53,7 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
 from factory.activities import usage_activities
+from factory.activities.notify_activities import ferry_send_question
 from factory.activities.usage_activities import (
     ATTRIBUTION_INCOMPLETE,
     DEFAULT_LEDGER_PATH,
@@ -63,6 +65,10 @@ from factory.activities.usage_activities import (
     issue_attempt_key,
     key_alias_for,
     teardown_attempt,
+)
+from factory.activities.verify_activities import (
+    ERGANE_VERIFICATION_DB_PATH_ENV,
+    VERIFICATION_DB_PATH_ENV,
 )
 from factory.config import ERGANE_PERSONAS_PATH_ENV, SUBSCRIPTION_AGENT
 from factory.usage.litellm_client import DEFAULT_KEY_TTL, LiteLLMClient
@@ -561,6 +567,29 @@ async def test_teardown_reads_then_writes_then_deletes_last(
         "POST /key/delete",
     ]
     assert lease.key not in proxy.keys
+
+
+@pytest.mark.parametrize(
+    ("termination", "resolution"),
+    [(Termination.TIMEOUT, "EXPIRED"), (Termination.KILLED, "EXPIRED"),
+     (Termination.QUESTION, None)],
+)
+async def test_teardown_closes_a_question_no_agent_waits_for(
+    env: ActivityEnvironment, proxy: FakeLiteLLM, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, termination: Termination, resolution: str | None,
+) -> None:
+    """A worker that died could not close it. An attempt that ended on its question
+    has handed it to a workflow, and that one has to stay open."""
+    path = tmp_path / "verification.db"
+    monkeypatch.setenv(ERGANE_VERIFICATION_DB_PATH_ENV, str(path))
+    monkeypatch.delenv(VERIFICATION_DB_PATH_ENV, raising=False)
+    question_id = await ferry_send_question("epic-of-it", EPIC, NODE, ATTEMPT, "Which key?")
+
+    await tear_down(env, await issue(env), termination=termination)
+
+    with closing(sqlite3.connect(path)) as conn:
+        rows = conn.execute("SELECT question_id, resolution FROM questions").fetchall()
+    assert rows == [(question_id, resolution)]
 
 
 async def test_teardown_records_the_attempts_usage_from_proxy_data(

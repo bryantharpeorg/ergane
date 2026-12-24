@@ -186,6 +186,9 @@ ROUTE_NONE = "none"
 #: text). A Claude Code builder on the subscription route may declare one
 #: (D-085). Codex keeps its own, wider vocabulary (`codex_judge.EFFORTS`).
 CLAUDE_CODE_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
+#: The binary the Claude Code runner resolves from the child's `PATH` (R6). The
+#: `agent` value is `claude-code`; no executable has that name.
+CLAUDE_CODE_EXECUTABLE = "claude"
 
 # The third runner (275-US1, D-089) --------------------------------------------
 #

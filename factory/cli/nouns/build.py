@@ -118,6 +118,7 @@ from factory.notify.service import (
 from factory.notify.messages import (
     EVIDENCE_TAIL_LINES,
     criteria_drift_line,
+    generated_files_line,
     output_check_line,
     paths_marker,
     tail,
@@ -125,6 +126,7 @@ from factory.notify.messages import (
 from factory.usage.litellm_client import LiteLLMClient
 from factory.usage.models import UsageSnapshot
 from factory.verify.models import (
+    UNCHARGED_ANSWERED_QUESTION,
     UNKNOWN_BASE_REF,
     EscalationChoice,
     EscalationRecord,
@@ -151,7 +153,9 @@ from factory.verify.store import (
     pending_questions,
 )
 from factory.workgraph.adapter import transcript_dir
+from factory.workgraph.progress import INERT_SHOWN_AFTER_S, AttemptProgress
 from factory.workgraph.models import (
+    EpicState,
     NodeState,
     WorkGraph,
     WorkGraphError,
@@ -164,6 +168,7 @@ from factory.workgraph.preflight import (
     landed_story_findings,
     landing_readiness_preflight,
     prompt_assembly_preflight,
+    refusals,
 )
 from factory.workgraph.cli import (
     DEFAULT_SPECS_ROOT,
@@ -386,9 +391,9 @@ async def _run_preflight(graph: WorkGraph) -> list[PreflightFinding]:
         with_target_personas(_preflight_registry(), graph.target_repo),
         _open_preflight_client(),
     )
-    # Informational findings (`passed=True`) are reported by the module but must not
-    # stop dispatch (126 US1 FR-005: an unreachable remote is not a refusal).
-    return [f for f in findings if not isinstance(f, PreflightFinding) or not f.passed]
+    return refusals(
+        findings, lambda note: print(f"ergane: {note}", file=sys.stderr)
+    )
 
 
 def _preflight_factory_root() -> Path:
@@ -441,7 +446,7 @@ async def _live_spend(
     """Each running attempt's newest heartbeat snapshot, per node.
 
     A read: if the describe call fails we degrade to no live spend rather than
-    killing the status report. The two `Exception` catches below are not around
+    killing the status report. The `Exception` catches below are not around
     Temporal calls — they guard decoding a heartbeat payload and reading the
     client data converter, both of which can raise for local reasons.
 
@@ -493,12 +498,11 @@ async def _live_spend(
         live[node_id] = entry
         if converter is None or not activity_info.HasField("heartbeat_details"):
             continue
+        # Decoded one at a time, so that neither detail costs the other.
+        payloads = list(activity_info.heartbeat_details.payloads)
         try:
             decoded = await deadline.read(
-                converter.decode(
-                    list(activity_info.heartbeat_details.payloads),
-                    [UsageSnapshot | None],
-                ),
+                converter.decode(payloads[:1], [UsageSnapshot | None]),
                 "heartbeat decode", optional=True,
             )
         except Exception:
@@ -512,6 +516,21 @@ async def _live_spend(
             entry["spend_usd"] = snapshot.spend_usd
             entry["cost_basis"] = "proxy_estimate"
             entry["captured_at"] = snapshot.captured_at
+        if len(payloads) < 2:
+            # The attempt's first minute, or a worker that sends no progress.
+            continue
+        try:
+            read = await deadline.read(
+                converter.decode(payloads[1:2], [AttemptProgress]),
+                "progress decode", optional=True,
+            )
+        except Exception:
+            continue
+        if read is None:
+            converter = None
+        elif isinstance(read[0], AttemptProgress):
+            entry["last_progress_at"] = read[0].last_progress_at
+            entry["inactive_s"] = read[0].quiet_s()
     return live
 
 
@@ -555,6 +574,7 @@ def render_status(
     observability_error = document.get("observability_error")
     if observability_error:
         lines.append(f"observability error  {observability_error}")
+    lines.extend(_unfinished_lines(document))
     for node_id, node in nodes.items():
         figure = live.get(node_id)
         live_token = _live_agent_token(figure)
@@ -596,6 +616,24 @@ def _not_landed_token(document: Mapping[str, Any]) -> str:
     if not ended:
         return ""
     return f"  {len(ended)} of {len(nodes)} stories did not land: {', '.join(ended)}"
+
+
+def _unfinished_lines(document: Mapping[str, Any]) -> list[str]:
+    """The stories a COMPLETED epic left undone, said above the rows that show it.
+
+    COMPLETED means the epic stopped scheduling, not that every story ended. A
+    parked story, or one that never started, is easy to miss under that word.
+    """
+    if document["epic_state"] != "COMPLETED":
+        return []
+    left = [
+        f"{node_id} ({node['state']})"
+        for node_id, node in document["nodes"].items()
+        if node["state"] in ("PENDING", "WAITING_OPERATOR")
+    ]
+    if not left:
+        return []
+    return [f"unfinished  {', '.join(left)}: this epic ended without finishing them"]
 
 
 def _dead_landing_lines(
@@ -960,6 +998,9 @@ def _live_agent_token(figure: Mapping[str, Any] | None) -> str:
     cannot see an activity's acceptance, so `describe()` is the only reading
     that answers it. Spend stays optional; when it is present, the capture time
     travels beside it so a value retained across a retry cannot read as fresh.
+
+    A started agent only proves that a process exists, so an agent that has done
+    nothing visible for a while says so here.
     """
     if figure is None:
         return ""
@@ -968,6 +1009,12 @@ def _live_agent_token(figure: Mapping[str, Any] | None) -> str:
         token += (
             f"  spend ${figure['spend_usd']:.2f} (proxy estimate; live cost only) "
             f"captured {figure['captured_at']}"
+        )
+    inactive_s = figure.get("inactive_s", 0)
+    if inactive_s >= INERT_SHOWN_AFTER_S:
+        token += (
+            "  no output, transcript or CPU activity for "
+            f"{inactive_s // 60}m (since {figure['last_progress_at']})"
         )
     return token
 
@@ -1790,8 +1837,117 @@ def _confirm_dispatch(epic_id: str) -> int | None:
     return None
 
 
+#: Where no retry ladder is running, whether or not the node opened a landing.
+_NO_LADDER = frozenset(
+    {
+        NodeState.PENDING,
+        NodeState.PASSED,
+        NodeState.MERGED,
+        NodeState.FAILED,
+        NodeState.KILLED,
+    }
+)
+
+
+_PARKED_OR_NEXT = "parked by its page or about to start another attempt"
+
+
+def _stopped_ladder(node: Mapping[str, Any], *, running: bool) -> str | None:
+    """How a page has stopped this node's ladder, or `None` while it may still run.
+
+    Two pages leave the ladder running, an agent's question and a judge that could
+    not score, and both go out before their attempt has a verdict. The others are
+    about an attempt that has one, or an agent that never started.
+
+    A question that expired unanswered does leave a verdict, and until the next
+    attempt gets its builder's lease the node looks as one parked by its page does in
+    an epic that was resumed. The answer then names both.
+    """
+    parked = node.get("state") == NodeState.WAITING_OPERATOR
+    if not parked and not node.get("awaiting_operator"):
+        return None
+    judged = any(
+        past.get("attempt") == node.get("attempt")
+        # A question that was answered: the next attempt is on its way.
+        and past.get("uncharged_reason") != UNCHARGED_ANSWERED_QUESTION
+        for past in node.get("history") or ()
+    )
+    unlaunched = (node.get("terminal_reason") or "").startswith("launch failed")
+    if not judged and not unlaunched:
+        return None
+    if not parked:
+        return "waiting for an answer to its page"
+    return "parked by its page" if unlaunched or not running else _PARKED_OR_NEXT
+
+
+def hand_back_refusal(
+    epic_id: str, node_id: str, document: Mapping[str, Any]
+) -> str | None:
+    """Why no ladder would read a hand-back for this node, or `None` if one may.
+
+    The epic buffers the signal for any node and answers nothing, and only a
+    running retry ladder reads the buffer: not one that has yet to start, not one
+    a page has stopped, and not a landing's recovery attempt. The lines that say
+    how to land the branch by hand go with the refusal only when the factory has
+    stopped building and landing it, because two pull requests for one story is
+    worse than none.
+    """
+    nodes = document["nodes"]
+    node = nodes.get(node_id)
+    if node is None:
+        return (
+            f"epic '{epic_id}' has no node '{node_id}' (it has: "
+            f"{', '.join(nodes)}); nothing was sent"
+        )
+    state, landing = node.get("state"), node.get("landing_state")
+    running = document.get("epic_state") == EpicState.RUNNING
+    stopped = _stopped_ladder(node, running=running) if landing is None else None
+    if landing is None and stopped is None and state not in _NO_LADDER:
+        return None
+    where = f"with its landing {landing}" if landing is not None else stopped
+    refusal = (
+        f"node '{node_id}' of epic '{epic_id}' is "
+        f"{state if where is None else f'{state}, {where}'}; a hand-back is read only "
+        "while a node's retry ladder is running, so nothing was sent"
+    )
+    if stopped or state in (NodeState.KILLED, NodeState.FAILED) or landing == "KILLED":
+        lines = hand_landing_lines(epic_id=store_epic_ids(epic_id)[0], node_id=node_id)
+        if stopped == _PARKED_OR_NEXT:
+            refusal += (
+                ". Send it again if an attempt starts. Only if none does, "
+                "land the branch by hand:"
+            )
+        refusal = "\n".join([refusal, *lines])
+    return refusal
+
+
+async def _hand_back(epic_id: str, node_id: str, branch: str, provenance: str) -> int:
+    client = await _connect()
+    document = await _epic_document(client.get_workflow_handle(workflow_id(epic_id)))
+    asked = bool(document.get("nodes"))
+    refusal = hand_back_refusal(epic_id, node_id, document) if asked else None
+    if refusal is not None:
+        raise OperatorError(refusal)
+    code = await _send_signal_with_args(
+        epic_id, EXTERNAL_COMPLETION_SIGNAL, [node_id, branch, provenance]
+    )
+    print(
+        "the epic takes this branch only if the node's next verdict is a failure with "
+        "no attempt left after it, and drops the hand-back otherwise"
+    )
+    if not asked:
+        # Worth sending all the same: the server keeps a signal for a worker that
+        # is down.
+        print(
+            f"ergane: epic '{epic_id}' could not be asked where node '{node_id}' is, "
+            "so it is not known whether a ladder is still there to read this",
+            file=sys.stderr,
+        )
+    return code
+
+
 def complete_node_externally_command(args: argparse.Namespace) -> int:
-    """Send `complete_node_externally` with provenance.
+    """Send `complete_node_externally` with provenance, if a ladder may read it.
 
     The signal is read only by a node whose ladder is running out, and the
     factory lands what it accepts under its own title. An operator whose node is
@@ -1799,11 +1955,7 @@ def complete_node_externally_command(args: argparse.Namespace) -> int:
     a landing must carry to be seen.
     """
     code = asyncio.run(
-        _send_signal_with_args(
-            args.epic_id,
-            EXTERNAL_COMPLETION_SIGNAL,
-            [args.node_id, args.branch, args.provenance],
-        )
+        _hand_back(args.epic_id, args.node_id, args.branch, args.provenance)
     )
     for line in hand_landing_lines(
         epic_id=store_epic_ids(args.epic_id)[0], node_id=args.node_id
@@ -2042,6 +2194,8 @@ def _judge_input_token(output_check: OutputCheck) -> str:
     if record is None:
         return _JUDGE_INPUT_UNRECORDED
     measured = f"{record.total_bytes} bytes against a {record.limit_bytes}-byte limit"
+    if output_check.generated is not None:
+        measured += f", without {generated_files_line(output_check.generated)}"
     if not record.abridged:
         return f"judge input: whole, {measured}"
     return (
@@ -2239,6 +2393,9 @@ def _why_attempt_lines(result: VerificationResult) -> list[str]:
     if not result.output_check.passed:
         # First, so the advice below it is not read as the reason.
         lines.append(f"    {output_check_line(result.output_check)}")
+    elif result.output_check.generated is not None:
+        left_out = generated_files_line(result.output_check.generated)
+        lines.append(f"    not shown to the judge: {left_out}")
     undeclared = result.output_check.undeclared_paths
     if undeclared:
         total = result.output_check.undeclared_total
@@ -2560,64 +2717,119 @@ async def _answer(epic_id: str, question_id: str | None, text: str | None) -> in
             )
         return EXIT_OK
 
-    conn = verify_connect(store_path)
-    try:
+    with closing(verify_connect(store_path)) as conn:
         record = get_question(conn, question_id)
-        if record is None:
+    if record is None:
+        raise OperatorError(
+            f"question '{question_id}' is not on record "
+            f"({store_reading(store_path)}); nothing was signalled"
+        )
+    # Compared through the seam, not against the raw argument: `answer`
+    # checks ownership before it dials, so a pasted workflow id would be
+    # refused here and never reach the normalization at all.  This is the
+    # same function every verb resolves with, not a second one.
+    if not _names_epic(record.epic_id, epic_id):
+        raise OperatorError(
+            f"question '{question_id}' belongs to epic '{record.epic_id}', "
+            f"not '{epic_id}'; nothing was signalled"
+        )
+    if record.resolution is not None:
+        if record.resolution == EXPIRED:
             raise OperatorError(
-                f"question '{question_id}' is not on record "
-                f"({store_reading(store_path)}); nothing was signalled"
+                f"question '{question_id}' has expired: its window ran out, or the "
+                "attempt that asked it ended without waiting; nothing was signalled"
             )
-        # Compared through the seam, not against the raw argument: `answer`
-        # checks ownership before it dials, so a pasted workflow id would be
-        # refused here and never reach the normalization at all.  This is the
-        # same function every verb resolves with, not a second one.
-        if not _names_epic(record.epic_id, epic_id):
-            raise OperatorError(
-                f"question '{question_id}' belongs to epic '{record.epic_id}', "
-                f"not '{epic_id}'; nothing was signalled"
-            )
-        if record.resolution is not None:
-            if record.resolution == EXPIRED:
-                raise OperatorError(
-                    f"question '{question_id}' has expired; nothing was signalled"
-                )
-            raise OperatorError(
-                f"question '{question_id}' is already "
-                f"{record.resolution.lower()}; nothing was signalled"
-            )
-        if text is None or text == "":
-            raise OperatorError(
-                f"question '{question_id}' needs an answer text; "
-                "nothing was signalled"
-            )
+        raise OperatorError(
+            f"question '{question_id}' is already "
+            f"{record.resolution.lower()}; nothing was signalled"
+        )
+    if text is None or text == "":
+        raise OperatorError(
+            f"question '{question_id}' needs an answer text; "
+            "nothing was signalled"
+        )
 
-        client = await _connect()
-        # 041-US3: the row's `workflow_id` names whatever is waiting — a
-        # `QuestionWorkflow` since the park migrated. Read rather than derived,
-        # exactly as `CallbackBridge` has always done, so the verb cannot drift
-        # from the button.
-        handle = client.get_workflow_handle(record.workflow_id)
-        try:
-            await handle.signal(QUESTION_SIGNAL_NAME, args=[question_id, text])
-        except RPCError as error:
-            if error.status is RPCStatusCode.NOT_FOUND:
-                raise OperatorError(
-                    f"no epic '{epic_id}' is running here "
-                    f"({looked_for(epic_id)})"
-                ) from error
-            from factory.cli.errors import EXIT_TRANSPORT
+    client = await _connect()
+    # 041-US3: the row's `workflow_id` names whatever is waiting — a
+    # `QuestionWorkflow` since the park migrated. Read rather than derived,
+    # exactly as `CallbackBridge` has always done, so the verb cannot drift
+    # from the button. That workflow settles its own row.
+    handle = client.get_workflow_handle(record.workflow_id)
+    # A builder that was still running when it asked reads the row itself: the row
+    # names the epic, which listens for no answer.
+    ferried = record.workflow_id in workflow_id_candidates(record.epic_id)
+    if ferried:
+        from factory.escalation.client import asking_attempt_is_over
 
+        if await asking_attempt_is_over(handle, record):
             raise OperatorError(
-                f"cannot signal epic '{epic_id}': {error}", EXIT_TRANSPORT
+                f"question '{question_id}' was asked by attempt {record.attempt} of "
+                f"node '{record.node_id}', which is over; no agent would read the "
+                "answer, so nothing was recorded"
+            )
+    try:
+        await handle.signal(QUESTION_SIGNAL_NAME, args=[question_id, text])
+    except RPCError as error:
+        if error.status is RPCStatusCode.NOT_FOUND:
+            raise OperatorError(
+                f"no epic '{epic_id}' is running here "
+                f"({looked_for(epic_id)})"
             ) from error
+        from factory.cli.errors import EXIT_TRANSPORT
+
+        raise OperatorError(
+            f"cannot signal epic '{epic_id}': {error}", EXIT_TRANSPORT
+        ) from error
+    if ferried:
+        # The signal above only proved that the epic is running.
+        await _settle_ferried_question(store_path, client, question_id, text)
         print(
-            f"sent question_answered to {workflow_id(epic_id)} "
-            f"for question {question_id}"
+            f"answer recorded for question {question_id}, "
+            "where the attempt that asked it is looking"
         )
         return EXIT_OK
-    finally:
-        conn.close()
+    print(
+        f"sent question_answered to {workflow_id(epic_id)} "
+        f"for question {question_id}"
+    )
+    return EXIT_OK
+
+
+async def _settle_ferried_question(
+    store_path: Path, client: Any, question_id: str, text: str
+) -> None:
+    """Hand the answer to the bridge that settles every other question row.
+
+    Never a write of this verb's own (041 plan trap 10): the bridge already
+    decides who may answer, which answer wins, and what a lost race reports.
+    """
+    from factory.cli.errors import EXIT_TRANSPORT
+    from factory.notify.adapter import UNKNOWN_SENDER, InboundRelay
+    from factory.notify.service import BridgeOutcome, CallbackBridge
+
+    outcome = await CallbackBridge(db_path=store_path, client=client).handle_relay(
+        InboundRelay(
+            correlation_id=question_id, reply_text=text, sender_identity=UNKNOWN_SENDER
+        )
+    )
+    if outcome is BridgeOutcome.RESOLVED:
+        return
+    if outcome is BridgeOutcome.UNAUTHORIZED:
+        raise OperatorError(
+            f"question '{question_id}' takes an answer only from "
+            "escalation.authorized_responders; answer it with "
+            f"`ergane answer {question_id} <text> --as <identity>`"
+        )
+    if outcome is BridgeOutcome.SIGNAL_FAILED:
+        raise OperatorError(
+            f"question '{question_id}': the orchestrator could not be reached; "
+            "nothing was recorded, so the answer can be sent again",
+            EXIT_TRANSPORT,
+        )
+    raise OperatorError(
+        f"question '{question_id}' was settled while this answer was on its way "
+        f"({outcome.value}); this answer was not recorded"
+    )
 
 
 def resolve_command(args: argparse.Namespace) -> int:
@@ -2905,8 +3117,8 @@ def _forge_reset_lines(
     return lines
 
 
-async def _finished_epic_document(handle: Any) -> Mapping[str, Any]:
-    """What a closed epic still says of itself, or nothing when it cannot be asked."""
+async def _epic_document(handle: Any) -> Mapping[str, Any]:
+    """What an epic says of itself, closed or not, or nothing when it cannot be asked."""
     try:
         document = await handle.query(
             "epic_status", rpc_timeout=timedelta(seconds=STATUS_READ_TIMEOUT_S)
@@ -3054,7 +3266,7 @@ async def _reset_epic(
     if repo_is_a_guess and described is not None:
         _refuse_a_wrong_guess(
             graph,
-            await _finished_epic_document(handle) if document is None else document,
+            await _epic_document(handle) if document is None else document,
         )
 
     factory_root = select_factory_root().path
@@ -3181,10 +3393,11 @@ async def _resolve(
         now = datetime.now(timezone.utc)
         for e in escalations:
             choices = ", ".join(sorted(c.value for c in e.choices))
+            silence = (e.default_choice or EscalationChoice.KILL).value
             print(
                 f"{e.escalation_id}  {e.node_id}  "
                 f"expires {expiry_phrase(e.expires_at, now)}\n"
-                f"  choices: {choices}"
+                f"  choices: {choices}; silence applies {silence}"
             )
         return EXIT_OK
 

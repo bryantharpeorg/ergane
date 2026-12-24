@@ -45,6 +45,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -661,6 +662,25 @@ def codex_deployment_readiness(
         runner=CredentialRunner.CODEX,
         route=CredentialRoute.SUBSCRIPTION,
         codex_credential=credential,
+    )
+
+
+def undeclared_codex_owner() -> str | None:
+    """What a worker still has to declare for a Codex subscription builder (D-137).
+
+    `None` once both paths are. Said without the words that make a readiness
+    receipt withhold a reason, because an ordinary dispatch reads it there.
+    """
+    declared = [name for name in (CODEX_OWNER_PATH_ENV, CODEX_BOOTSTRAP_SOURCE_ENV)
+                if os.environ.get(name)]
+    if len(declared) == 2:
+        return None
+    return (
+        "a codex subscription builder needs the worker to declare the login it "
+        f"runs on: set both {CODEX_OWNER_PATH_ENV} and {CODEX_BOOTSTRAP_SOURCE_ENV}, "
+        "as absolute paths. This worker declares "
+        f"{'only one of them' if declared else 'neither'}. "
+        "No builder uses the operator's own Codex login."
     )
 
 

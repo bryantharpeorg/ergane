@@ -44,6 +44,13 @@ def test_engine_skew_mismatch_names_both_versions_and_remedies_and_path(
     assert "this CLI is 0.4.0" in sentence
     assert "ergane engine upgrade" in sentence
     assert "docker pull ghcr.io/bryantharpeorg/ergane:0.4.0" in sentence
+    # No release since 0.6.0 publishes that image, so the way that works without
+    # one is named beside the two that need it. It replaces a running engine and
+    # does not look for a build, which `ergane build start` may say this during.
+    assert (
+        "wait until no build is in flight, then re-run `ergane install` from a "
+        "source checkout of 0.4.0"
+    ) in sentence
     expected_path = identity_path(state_home)
     assert str(expected_path) in sentence
     assert expected_path.is_absolute()

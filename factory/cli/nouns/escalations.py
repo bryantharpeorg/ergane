@@ -39,7 +39,10 @@ from factory.verify.store import connect_readonly, get_escalation
 
 
 def render(open_now: Sequence[OpenEscalation], now: datetime) -> str:
-    """One line per escalation: what to answer, about what, and until when.
+    """Two lines per escalation: what is asked, and what not answering does.
+
+    The first says what to answer, about what, and until when. The second says
+    what may be pressed, that the node waits for it, and what silence applies.
 
     A renderer, so the clock is the caller's: `now` is what the time left is
     measured from.
@@ -52,9 +55,20 @@ def render(open_now: Sequence[OpenEscalation], now: datetime) -> str:
     return "\n".join(
         f"{item.escalation_id.ljust(id_width)}  "
         f"{f'{item.epic_id}/{item.node_id}'.ljust(where_width)}  "
-        f"expires {expiry_phrase(item.expires_at, now)}  {item.question}"
+        f"expires {expiry_phrase(item.expires_at, now)}  {item.question}\n"
+        f"  {_standing(item)}"
         for item in open_now
     )
+
+
+def _standing(item: OpenEscalation) -> str:
+    """What one page waits for. An older worker leaves out what it does not know."""
+    standing = "the node waits for the answer"
+    if item.default_choice:
+        standing += f", and silence applies {item.default_choice}"
+    if item.choices:
+        standing = f"choices: {', '.join(item.choices)}; {standing}"
+    return standing
 
 
 def list_command(args: argparse.Namespace) -> int:

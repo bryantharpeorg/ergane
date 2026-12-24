@@ -36,6 +36,7 @@ VIII / D-037).
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 from contextlib import closing
 from dataclasses import dataclass
@@ -316,6 +317,47 @@ async def test_ergane_escalations_list_prints_what_is_waiting(
         assert "no open escalations" in drained.stdout
 
 
+@pytest.mark.parametrize(
+    ("asked", "silence"),
+    [(None, "KILL"), (EscalationChoice.PAUSE_EPIC, "PAUSE_EPIC")],
+)
+async def test_the_list_says_what_silence_will_do(
+    env: WorkflowEnvironment,  # noqa: F811
+    db_path: Path,  # noqa: F811
+    adapter: FakeAdapter,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    run_async: Callable[..., Awaitable[Run]],
+    asked: EscalationChoice | None,
+    silence: str,
+) -> None:
+    """Two pages could read alike and end differently: one kills, one pauses."""
+    async with escalation_worker(env):
+        handle = await escalations.start_escalation(
+            env.client, a_request(default_choice=asked), task_queue=TASK_QUEUE
+        )
+        await wait_until_waiting(env.client, handle.id)
+
+        async def running(_client: Any) -> tuple[str, ...]:
+            return (handle.id,)
+
+        async def open_client() -> Any:
+            return env.client
+
+        monkeypatch.setattr(escalations, "_running_escalation_ids", running)
+        monkeypatch.setattr(nouns, "_open_client", open_client)
+
+        listed = await run_async("escalations", "list")
+        as_json = await run_async("escalations", "list", "--json")
+        await handle.cancel()
+
+    assert listed.code == 0, listed.stderr
+    assert (
+        f"choices: {', '.join(DEFAULT_CHOICES)}; "
+        f"the node waits for the answer, and silence applies {silence}"
+    ) in listed.stdout
+    assert as_json.json[0]["default_choice"] == silence
+
+
 # ============================================================================
 # One page, read in a terminal
 # ============================================================================
@@ -436,6 +478,20 @@ def test_the_listing_says_when_the_window_has_already_closed() -> None:
     line = render([waiting()], at("22:55:40"))
 
     assert f"expires {EXPIRES_AT} (passed 4m ago)" in line
+
+
+def test_an_older_worker_that_reports_no_default_is_not_given_one() -> None:
+    """A worker from before the field answers without it, and the list still reads."""
+    document = dataclasses.asdict(waiting())
+    document.pop("default_choice", None)
+    document["choices"] = ["RETRY", "KILL"]
+
+    item = escalations._as_open_escalation(document)
+
+    assert item.default_choice is None
+    listed = render([item], at("21:51:21"))
+    assert "choices: RETRY, KILL; the node waits for the answer" in listed
+    assert "silence" not in listed
 
 
 @pytest.mark.parametrize(

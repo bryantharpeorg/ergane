@@ -78,6 +78,7 @@ from factory.verify.models import (
 from factory.mergequeue.models import CheckFailure, ObservedOutcome, QueueOutcome
 from factory.workgraph.models import WorkNode
 from factory.workgraph.prompt import (
+    FERRY_WINDOW_MINUTES,
     AttemptEvidence,
     LandingEvidence,
     OutputCeiling,
@@ -526,7 +527,7 @@ def test_the_operator_question_contract_teaches_the_in_flight_ferry() -> None:
     """008-US3: the contract teaches the in-attempt ferry and its degradation.
 
     The ferry is the in-flight path: the agent writes its question to
-    `$ATTEMPT_ARCHIVE/question`, polls for `answer`, and keeps its process and
+    `$ATTEMPT_ARCHIVE/ferry/question`, waits for `answer`, and keeps its process and
     context alive while the answer travels (US3's whole point). The contract
     names the archive directory (never the worktree — salvage would commit a
     file left there, FR-007), the two ferry file names, and the bounded window:
@@ -540,8 +541,13 @@ def test_the_operator_question_contract_teaches_the_in_flight_ferry() -> None:
     assert "$ATTEMPT_ARCHIVE" in section, (
         "the contract must name the archive directory the ferry files live in"
     )
-    assert "$ATTEMPT_ARCHIVE/question" in section
-    assert "$ATTEMPT_ARCHIVE/answer" in section
+    assert "`$ATTEMPT_ARCHIVE/ferry/question.tmp`" in section, "a half-written question"
+    assert "`$ATTEMPT_ARCHIVE/ferry/question`" in section
+    assert '[ -s "$ATTEMPT_ARCHIVE/ferry/answer" ]' in section
+    # Nothing else in the archive reaches the host, so no other path is taught.
+    assert section.count("$ATTEMPT_ARCHIVE/") == section.count("$ATTEMPT_ARCHIVE/ferry/")
+    # The wait is one blocking command, with a stated end.
+    assert f"at most {FERRY_WINDOW_MINUTES} minutes in all" in section
     # The ferry never writes to the worktree (FR-007): salvage would commit it.
     assert "worktree" in section.lower()
     # The ferry degrades to the marker path, never a hang (FR-009).
@@ -549,6 +555,17 @@ def test_the_operator_question_contract_teaches_the_in_flight_ferry() -> None:
     assert "hang" in section.lower()
     # The marker path is still taught as the fallback.
     assert "## OPERATOR QUESTION" in section
+    # Asked again in other words it would be paged twice, and a different question
+    # closes the one that is still waiting.
+    normalized = " ".join(section.split())
+    assert "the same question, word for word" in normalized
+    assert "only when the ferry's answer has arrived" in normalized
+    # The detector ends the question at the next heading, so one inside it would
+    # lose the operator the options and page the first part as another question.
+    assert "Write it without Markdown headings" in normalized
+    # A shell tool that hands control back early costs a model call each time.
+    assert "`yield_time_ms`, pass 300000" in normalized
+    assert "wait on that same command again" in normalized
 
 
 # --- standards directive (R11) ------------------------------------------------
@@ -582,6 +599,21 @@ def test_standards_directive_names_the_declared_path_and_says_obey_it() -> None:
 def test_first_attempt_carries_no_evidence_section() -> None:
     """Nothing failed yet; an empty evidence section would be invented context."""
     assert EVIDENCE_SECTION not in build()
+
+
+def test_an_attempt_the_usage_window_stopped_is_not_called_a_failure() -> None:
+    """Its work is committed and nobody graded it. Told only that the attempt did
+    not pass, the next agent has reason to distrust good work or to do it again."""
+    stopped = AttemptEvidence(termination=Termination.AGENT_ERROR, usage_window_spent=True)
+    crashed = AttemptEvidence(termination=Termination.AGENT_ERROR)
+
+    told = section_of(build(prior_attempts=[stopped]), EVIDENCE_SECTION)
+    assert "This attempt did not fail." in told and "usage window" in told
+    assert "committed in this worktree" in told
+
+    # Control: an attempt that ended by itself is described as before.
+    told = section_of(build(prior_attempts=[crashed]), EVIDENCE_SECTION)
+    assert "usage window" not in told and "ended before verification ran" in told
 
 
 def test_retry_carries_failed_gate_tails_and_judge_feedback_verbatim() -> None:

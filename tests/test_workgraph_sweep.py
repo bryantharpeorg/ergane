@@ -1169,6 +1169,10 @@ def test_the_adapter_returns_a_classification_and_evidence_and_nothing_else() ->
         "credential_source",
         # 159-US3 (FR-012): adapter-owned fence outcome, not agent output.
         "owner_retained",
+        # The provider's refusal, as the CLI recorded it, and when it lifts. They
+        # can make the node wait, a bounded number of times, and never grade it.
+        "usage_window_spent",
+        "limit_reset_time",
     }
 
 
@@ -1301,9 +1305,10 @@ def test_the_exit_status_is_read_in_one_place_and_becomes_a_termination() -> Non
     one directly below rather than the member count: the fourth class is decided
     by whether a session transcript exists, never by what is in it or in the log,
     so `communicate`/`readline`/`readlines` stay banned here and the measured
-    "Failed to authenticate" string must not appear in this module at all. A
-    matcher on it would key the whole feature to one agent and one release of it
-    (plan trap 1).
+    "Failed to authenticate" string may appear only as a declared refusal marker,
+    which this module hands to the activity layer and never matches itself. A
+    matcher on it here would key the whole feature to one agent and one release of
+    it (plan trap 1).
     """
     tree = parse(ADAPTER_MODULE)
     owner = enclosing_functions(tree)
@@ -1338,16 +1343,45 @@ def test_the_exit_status_is_read_in_one_place_and_becomes_a_termination() -> Non
     }, f"the adapter classifies {sorted(classified)}"
 
     # Trap 1, held mechanically: the pre-agent class is a shape, not a phrase.
-    # These are the words the measured refusal was made of; the day one of them
-    # appears in this module, the classification has become a string match and
-    # will stop matching without saying so.
-    source = ADAPTER_MODULE.read_text(encoding="utf-8").lower()
-    for phrase in ("failed to authenticate", "oauth session expired"):
-        assert phrase not in source, (
-            f"factory/workgraph/adapter.py matches on {phrase!r}; the pre-agent "
-            "class is detected structurally, and a message belongs to one agent "
-            "and one release of it (095 FR-001, trap 1)"
-        )
+    # These are the words the measured refusal was made of; the day one of them is
+    # matched in this module, the classification has become a string match and
+    # will stop matching without saying so. The one place they may be written is a
+    # `*_REFUSAL_MARKER`, and the one reader of those is `_refusal_markers`: the
+    # declaration 160 made for naming *why* an attempt was refused, after its
+    # shape has already said how it ended.
+    phrases = ("failed to authenticate", "oauth session expired")
+    markers = {
+        node.targets[0].id: node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id.endswith("_REFUSAL_MARKER")
+    }
+    spelled = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and any(phrase in node.value.lower() for phrase in phrases)
+    ]
+    assert all(node in markers.values() for node in spelled), (
+        "factory/workgraph/adapter.py matches on the measured refusal at lines "
+        f"{[node.lineno for node in spelled]}; the pre-agent class is detected "
+        "structurally, and a message belongs to one agent and one release of it "
+        "(095 FR-001, trap 1)"
+    )
+    carriers = {name for name, value in markers.items() if value in spelled}
+    read_by = {
+        owner_name(owner, node)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name)
+        and node.id in carriers
+        and isinstance(node.ctx, ast.Load)
+    }
+    assert read_by <= {"_refusal_markers"}, (
+        f"a refusal marker is read in {sorted(read_by)}; the adapter declares "
+        "these words and the activity layer interprets them"
+    )
 
 
 #: The two modules allowed to read a process's exit status, and what each one is
@@ -1523,7 +1557,8 @@ def test_a_node_is_picked_in_one_place_and_an_agent_started_in_one_place() -> No
     true of one path and false of another, so the claim is first that there is
     only one path: `_ready_set` is the only thing that selects a node,
     `_run_node` is the only thing that runs one, and `run_agent_attempt` is
-    started in exactly one function.
+    started in exactly one function. `_may_dispatch` also reads the ready set, to
+    end a wait when there is something to start; it starts nothing itself.
     """
     tree = parse(WORKFLOW_MODULE)
     owner = enclosing_functions(tree)
@@ -1531,10 +1566,10 @@ def test_a_node_is_picked_in_one_place_and_an_agent_started_in_one_place() -> No
     def callers(name: str) -> set[str]:
         return {owner_name(owner, node) for node in calls_to(tree, name)}
 
-    assert callers("_ready_set") == {"run"}
+    assert callers("_ready_set") == {"_schedule", "_may_dispatch"}
     # 272 US4 (T033): _rerun runs the node on the slot it already holds,
     # so no second scheduler exists.
-    assert callers("_run_node") == {"run", "_rerun"}
+    assert callers("_run_node") == {"_schedule", "_rerun"}
     assert callers("run_agent_attempt") == set(), (
         "the activity is referenced, never called, inside workflow code"
     )
@@ -1560,7 +1595,9 @@ def test_readiness_is_every_dependency_in_the_passed_state() -> None:
     only when every such dependency has *merged*. Neither conjunct may fall back
     to a weaker "terminal-ish" test — `_UNREACHABLE` or `!=` would let a killed
     dependency's landing unlock its dependents, which is exactly the dead-edge
-    case SC-002 exists to shut.
+    case SC-002 exists to shut. The one edge a dead dependency does unlock is one
+    the deriver inferred from a shared file, and the merge conjunct has to name
+    that set to do it.
     """
     satisfied = function_named(parse(WORKFLOW_MODULE), "_edges_satisfied")
     calls = [
@@ -1584,6 +1621,7 @@ def test_readiness_is_every_dependency_in_the_passed_state() -> None:
     merged_src = next(src for src in sources if "depends_on_merged" in src)
     assert "depends_on_merged" in merged_src
     assert "NodeState.MERGED" in merged_src
+    assert "(node.id, dependency) in self._contention_edges and" in merged_src
     for source in sources:
         assert not any(
             weaker in source for weaker in ("_TERMINAL_STATES", "_UNREACHABLE", "!=", "not in")

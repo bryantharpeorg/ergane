@@ -108,6 +108,7 @@ import os
 import posixpath
 import re
 import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Mapping, Sequence
@@ -120,6 +121,7 @@ from factory.verify.diffbounds import (
     DIFF_PREFERRED_BYTES,
     DIFF_REFUSAL_THRESHOLD,
     assembled,
+    generated_files,
     largest_files,
     size_refusal,
 )
@@ -204,6 +206,7 @@ def check_output(
     dispatched_spec_dir: str | None = None,
     frozen_files: Mapping[str, str] | None = None,
     story_key: str = "",
+    generated_paths: Sequence[str] = (),
 ) -> OutputCheck:
     """Read the worktree and decide whether this node proved it did work.
 
@@ -260,6 +263,10 @@ def check_output(
     `story_key` is the story being built. With it, the changed files its plan does
     not list among that story's writes are recorded as advice (`undeclared_paths`),
     which never moves `passed`.
+
+    `generated_paths` are the machine-written files the landing branch declares
+    (D-139). Their changes are left out of every size, as they are out of the
+    judge's copy, and `generated` records which. Every other rule still reads them.
 
     Once a node has merged the landing branch, who owns what is measured from the
     landed commit it took in and no longer from its base: a landed change it only
@@ -320,19 +327,25 @@ def check_output(
         # Resolved once and read from that, so the commit a refusal names is the
         # commit it was measured from even when the ref moves in between.
         base_sha = _commit_of(worktree, base_ref)
-        patch = judge_input(worktree, base_sha, **({"strict": True} if strict else {}))
+        patch = judge_input(worktree, base_sha, strict=strict, generated_paths=generated_paths)
     refusal = None
     warning = None
     abridged = None
+    generated = None
     if patch is not None:
-        markers = conflict_marker_violations(patch)
+        total, sections = assembled(patch)
+        generated = generated_files(sections)
+        # A lockfile is where a bad merge is likeliest, so the changes that were
+        # left out are read here, however long they are.
+        limit = worktrees.DIFF_READ_LIMIT if generated is None else sys.maxsize
+        whole = patch if generated is None else judge_input(worktree, base_sha, limit=limit)
+        markers = conflict_marker_violations(whole)
         if markers:
             # One that landed is not the node's, once it has merged that commit.
             landed = worktrees.merged_landing_commit(worktree, base_ref=base_ref or "HEAD")
             if landed is not None:
-                markers = conflict_marker_violations(judge_input(worktree, landed))
+                markers = conflict_marker_violations(judge_input(worktree, landed, limit=limit))
         violations.extend(markers)
-        total, sections = assembled(patch)
         abridged = DiffAbridgement(total_bytes=total, limit_bytes=DIFF_INPUT_LIMIT)
         if diff_size_limit is not None and total > diff_size_limit:
             refusal = DiffSizeRefusal(
@@ -373,6 +386,7 @@ def check_output(
             None if undeclared is None else first_named(undeclared, str)[:UNDECLARED_NAMED]
         ),
         undeclared_total=len(undeclared or ()),
+        generated=generated,
     )
 
 
@@ -753,7 +767,8 @@ def conflict_marker_violations(patch: str) -> list[HygieneViolation]:
     that quotes one in a string passes. A closing line left alone is not matched,
     because deeply quoted mail looks the same, and nor is the row of equals signs,
     because Markdown underlines a heading with one. A path git would quote is
-    named the way git quotes it.
+    named the way git quotes it. The patch has every carriage return made a new
+    line, so in a file that holds bare ones the line number counts those too.
     """
     violations: list[HygieneViolation] = []
     path = ""
@@ -813,7 +828,10 @@ def diff_size_refusal(
     return size_refusal(judge_input(worktree, base_sha), limit=limit, base_sha=base_sha)
 
 
-def judge_input(worktree: Path | str, base_ref: str | None = None, *, strict: bool = False) -> str:
+def judge_input(
+    worktree: Path | str, base_ref: str | None = None, *, strict: bool = False,
+    generated_paths: Sequence[str] = (), limit: int = worktrees.DIFF_READ_LIMIT,
+) -> str:
     """The patch the judge would be handed, read the way `run_judge` reads it.
 
     `worktree.diff`, against the node's base, through a scratch index so the
@@ -827,8 +845,8 @@ def judge_input(worktree: Path | str, base_ref: str | None = None, *, strict: bo
     a small one.
     """
     try:
-        return worktrees.diff(worktree, base_ref=base_ref or "HEAD",
-                              **({"strict": True} if strict else {}))
+        return worktrees.diff(worktree, base_ref=base_ref or "HEAD", limit=limit,
+                              strict=strict, generated_paths=generated_paths)
     except worktrees.WorktreeError as exc:
         raise WorktreeMissingError(
             f"git could not read the diff of the node worktree: {worktree}"

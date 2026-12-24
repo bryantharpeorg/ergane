@@ -39,7 +39,8 @@ passes a casual smoke test and then fails at the first dispatch.
 That includes each `model` and non-null `fallback` in the selected
 `personas.yaml` for personas with `route: gateway`. Deterministic personas
 (`agent: none`) need no model; subscription-routed personas use a different
-credential path and do not turn their model names into gateway aliases. Run
+credential path and do not turn their model names into gateway aliases. The one
+gateway alias such a persona can name is the judge's `fallback`. Run
 `ergane install --requirements` to print the exact set for your registry, or
 `ergane install --scan` to see what a candidate endpoint actually offers before
 you commit to it.
@@ -62,7 +63,9 @@ control-plane config says whose server that is, and there are two answers:
 
 - **`external`** — you already run one. Declare its `address` and a `namespace`
   that already exists on it; both are required, and Ergane does not create the
-  namespace for you.
+  namespace for you. A server that needs TLS or an API key takes `tls_enabled` and
+  `api_key_env` too: see
+  [which Temporal server](cli/install.md#which-temporal-server).
 - **`managed`** — Ergane runs one for you, on this host. It needs a systemd user
   session. You declare the mode and nothing else: `ergane worker install` writes
   and starts `ergane-temporal.service`, a local development server on
@@ -146,6 +149,21 @@ sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
 sudo apparmor_parser -r /etc/apparmor.d/bwrap
 ```
 
+### If a sandbox can reach Temporal
+
+Temporal asks for no login, so Ergane refuses every sandbox a TCP connection to its
+ports, 7233 and 8233. The kernel does the refusing, through Landlock, which has rules
+for ports since Linux 6.7. On an older kernel, or one with Landlock turned off,
+sandboxes still start and can reach Temporal, so a builder or a test it wrote could
+signal or stop any factory workflow. `ergane install --verify` then reports a notice
+without failing, and the worker's log carries `SANDBOX_PORTS_OPEN` at every launch. A
+newer kernel is the remedy.
+
+The refusal is by port number and at every address. A repository whose gates run a
+Temporal of their own, or connect to one elsewhere, needs it on another port. It works
+the other way round too: if you point Ergane at a Temporal on any other port, sandboxes
+can reach it, and nothing reports that.
+
 ## Installing Ergane
 
 There are two install paths and they are not interchangeable. Pick by what you
@@ -184,7 +202,11 @@ configuration wins over both. Resolution order is:
    from source without packaged data.
 
 Initial registry seeding preserves an existing file; the interactive interview
-can update model choices you deliberately confirm. Replace placeholder model and fallback aliases
+can update model choices you deliberately confirm. Where another registry on
+this list already names your own models, `--from-file` and `--non-interactive`
+write none, and the interview starts from a copy of it; otherwise the shipped
+example is written. The interview edits the file an environment variable names
+when one is set. Replace placeholder model and fallback aliases
 with aliases your gateway serves. Editing a file in the current directory does
 not select it, and even an editable checkout can be overridden by an existing
 operator registry. `ergane install` reports the resolved registry path;
@@ -397,6 +419,34 @@ Two parts of it are easy to leave out:
 Ergane keeps at most 64 KiB of an artifact and records a larger one without its
 bytes, so save a small image. An `opaque` artifact joins an audit packet only
 when you name it: see [gate artifacts](attestation-packets.md#gate-artifacts).
+
+## Files a tool writes
+
+Ergane refuses a story whose diff is over 98,304 bytes, or over your own
+`diff_refusal_bytes`, because the judge has to read all of it. A lockfile can pass
+that on its own when a story adds one dependency. List such files, and their
+changed lines are neither counted nor sent to the judge:
+
+```yaml
+version: 2
+generated_paths:
+  - "**/package-lock.json"
+  - "dist/**"
+```
+
+A pattern is a path from the repository's root. `*` stays inside one directory and
+`**` crosses any number of them, so the first line above matches that file wherever
+it is. `**` has to stand alone between slashes, or the manifest is refused. A file
+whose path has a space in it, or a character git has to escape, is always counted.
+
+- **Ergane reads the list from the landing branch on `origin`**, each time it
+  prepares a story's worktree. A builder's edit to it changes nothing for that
+  builder. A clone with no `origin` counts every file.
+- **The judge is still told that the file changed**, and by how many lines. It
+  cannot see what is in it, and no acceptance criterion can rest on it. List only
+  what a tool writes, and have a gate fail when the tool would write something
+  else, such as an install that refuses to change the lockfile.
+- **`ergane build attempts <epic-id>` says what was left out** of each attempt.
 
 ## Dispatching your first epic
 

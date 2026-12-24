@@ -10,9 +10,8 @@ the engine that reads them comes up (R3), the project resolved before the sudo
 prompt (R10), the profile decided before a byte is written (104-US4), and the
 port preflighted before `compose up` (trap 6).
 
-Gateway mode (trap 2): `_interview_personas` reads
-`document["llm"]["master_key_env"]` and `_DIRECT_SEED` has no such key, so
-direct mode raises `KeyError` inside it — 103's defect, inherited.
+Gateway mode (trap 2): in `direct` mode `_interview_personas` asks nothing, so it
+would leave the persona step out of the order proven here.
 
 **Seam capture** (traps 11 and 14): the daemon predicate, the compose runner,
 the port probe and the privileged runner are all injected, so no daemon is
@@ -201,6 +200,29 @@ def test_choosing_the_container_generates_consents_writes_ups_waits_and_verifies
     assert len(consent) == 1 and consent[0].default == "y"
 
 
+def test_the_install_names_the_personas_the_engine_has_no_login_for(
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+    engine_host: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine mounts no login, so a subscription persona fails at its first
+    dispatch. The operator hears it here, before the engine is brought up."""
+    from tests.test_container_project import SUBSCRIPTION_PERSONAS
+
+    registry = engine_host.parent / "home" / ".config" / "ergane" / "personas.yaml"
+    registry.write_text(SUBSCRIPTION_PERSONAS, encoding="utf-8")
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+
+    run, _prompter = walkthrough(_answers() + [ENGINE_CONTAINER, CONSENT])
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    before_verify = run.stdout.partition(FIXTURE_VERIFY_OUTPUT)[0]
+    assert "sub-builder" in before_verify and "CLAUDE_CODE_OAUTH_TOKEN" in before_verify
+    assert "sub-reviewer" in before_verify
+
+
 def test_the_host_side_verify_never_runs_on_the_container_path(
     monkeypatch: pytest.MonkeyPatch,
     walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
@@ -282,7 +304,8 @@ def test_a_second_install_against_a_half_up_stack_converges(
 
     assert run_two.code == EXIT_OK, run_two.stdout + run_two.stderr
     # The preflight asked `ps`, recognised our own service and let `up` through.
-    assert _verbs(second) == ["ps", "up", "exec"]
+    # Asked twice: before the project is written, and again just before `up`.
+    assert _verbs(second) == ["ps", "ps", "up", "exec"]
     # Byte-identical: a converged install stops touching the directory.
     after = installed_project()
     assert after is not None
@@ -290,3 +313,52 @@ def test_a_second_install_against_a_half_up_stack_converges(
     assert {name: (after.directory / name).read_bytes() for name in after.files} == written
     assert "already current" in run_two.stdout
     assert first.events[0] == second.events[0] == "personas"
+
+
+# --- A port the engine cannot have is refused before the project is written ---
+
+
+@pytest.mark.parametrize(
+    ("overrides", "held", "said"),
+    [
+        ({"temporal_address": "temporal.internal"}, False, "publishes no port"),
+        ({}, True, "already listening on 127.0.0.1:4"),
+    ],
+    ids=["no-port", "port-held-by-something-else"],
+)
+def test_a_port_the_engine_cannot_have_leaves_no_project_behind(
+    overrides: dict[str, str],
+    held: bool,
+    said: str,
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+) -> None:
+    """Both refusals came after four files and a sudo prompt."""
+    recorder = engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT), port_answers=held)
+
+    run, prompter = walkthrough(_answers(**overrides) + [ENGINE_CONTAINER, CONSENT])
+
+    assert run.code == EXIT_USER
+    assert said in run.stderr
+    assert not project_dir().exists()
+    assert not [asked for asked in prompter.asked if "AppArmor" in asked.prompt]
+    assert "apparmor_parser" not in recorder.events
+    assert set(_verbs(recorder)) <= {"ps"}
+
+
+def test_a_managed_temporal_install_reaches_its_engine(
+    monkeypatch: pytest.MonkeyPatch,
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    engine: Callable[..., Recorder],
+) -> None:
+    monkeypatch.setattr(install_module, "_systemd_user_session_available", lambda: True)
+    recorder = engine(verify=CommandResult(0, FIXTURE_VERIFY_OUTPUT))
+    answers = _answers(temporal_mode="managed")
+    at = answers.index("managed")
+    del answers[at + 1 : at + 5]  # managed asks for no address, namespace, key or TLS
+
+    run, _prompter = walkthrough(answers + [ENGINE_CONTAINER, CONSENT])
+
+    assert run.code == EXIT_OK, run.stdout + run.stderr
+    assert "answer on 127.0.0.1:7233" in run.stdout
+    assert _verbs(recorder) == ["up", "exec"]

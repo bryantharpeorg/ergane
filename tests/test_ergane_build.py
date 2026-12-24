@@ -23,6 +23,7 @@ import asyncio
 import hashlib
 import json
 import os
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -84,6 +85,7 @@ from factory.notify.service import (
 from factory.usage.litellm_client import PROXY_URL_ENV, LiteLLMClient
 from factory.usage.models import KeyLease, Termination, UsageRecord, UsageSnapshot
 from factory.verify.models import (
+    UNCHARGED_ANSWERED_QUESTION,
     CriteriaSet,
     EscalationChoice,
     EscalationRecord,
@@ -931,35 +933,56 @@ def test_kill_without_yes_refuses_and_sends_nothing(
 
 
 class _SignalledClient:
-    """The least a signal verb needs of a client: a handle that accepts one."""
+    """The least a hand-back needs of a client: a handle that says where the
+    epic's nodes are and accepts a signal. `nodes=None` is an epic that cannot
+    be asked, such as one whose worker is down."""
 
-    def __init__(self) -> None:
+    def __init__(self, nodes: dict[str, dict[str, Any]] | None = None) -> None:
+        self.nodes = nodes
         self.sent: list[tuple[str, str, list[Any]]] = []
 
     def get_workflow_handle(self, workflow_id: str) -> Any:
+        async def query(name: str, **_kwargs: Any) -> dict[str, Any]:
+            assert name == "epic_status"
+            if self.nodes is None:
+                raise RPCError("no worker answered", RPCStatusCode.DEADLINE_EXCEEDED, b"")
+            return {"nodes": self.nodes}
+
         async def signal(name: str, *, args: list[Any]) -> None:
             self.sent.append((workflow_id, name, args))
 
-        return SimpleNamespace(signal=signal)
+        return SimpleNamespace(query=query, signal=signal)
+
+
+HAND_BACK = (
+    "build", "complete-node-externally", EPIC_ID, "us1", "fix/by-hand",
+    "--provenance", "operator:manual",
+)
+
+
+@pytest.fixture
+def dial(monkeypatch: pytest.MonkeyPatch) -> Callable[..., _SignalledClient]:
+    def install(nodes: dict[str, dict[str, Any]] | None) -> _SignalledClient:
+        client = _SignalledClient(nodes)
+
+        async def connect() -> _SignalledClient:
+            return client
+
+        monkeypatch.setattr(nouns, "_open_client", connect)
+        return client
+
+    return install
 
 
 @pytest.mark.parametrize("epic_argument", [EPIC_ID, WORKFLOW_ID])
 def test_complete_node_externally_says_how_to_land_the_branch_by_hand(
-    run: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, epic_argument: str
+    run: Callable[..., Run], dial: Callable[..., _SignalledClient], epic_argument: str
 ) -> None:
     """The signal only reaches a node whose ladder is running out. An operator who
     lands the branch themselves needs the subject the landed reader looks for."""
-    client = _SignalledClient()
+    client = dial({"us1": {"state": "VERIFYING", "landing_state": None}})
 
-    async def connect() -> _SignalledClient:
-        return client
-
-    monkeypatch.setattr(nouns, "_open_client", connect)
-
-    result = run(
-        "build", "complete-node-externally", epic_argument, "us1", "fix/by-hand",
-        "--provenance", "operator:manual",
-    )
+    result = run(*HAND_BACK[:2], epic_argument, *HAND_BACK[3:])
 
     assert result.code == 0, result.stderr
     assert client.sent == [
@@ -967,6 +990,121 @@ def test_complete_node_externally_says_how_to_land_the_branch_by_hand(
     ]
     assert f"title:   {EPIC_ID}/us1: US1\n" in result.stdout
     assert f"trailer: Rescue: {EPIC_ID}/us1: US1\n" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("node", "by_hand"),
+    [
+        ({"state": "KILLED"}, True),
+        ({"state": "KILLED", "landing_state": "KILLED"}, True),
+        ({"state": "FAILED"}, True),
+        # Parked by a PAUSE_EPIC press on its landing page.
+        ({"state": "WAITING_OPERATOR", "landing_state": "KILLED"}, True),
+        # Its ladder is spent and the page is open, then answered PAUSE_EPIC.
+        ({"state": "VERIFYING", "awaiting_operator": True, "history": [{"attempt": 1}]}, True),
+        ({"state": "WAITING_OPERATOR", "history": [{"attempt": 1}]}, True),
+        ({"state": "PENDING", "attempt": 0}, False),
+        ({"state": "PASSED"}, False),
+        ({"state": "ENQUEUED", "landing_state": "ENQUEUED"}, False),
+        # A landing's recovery attempt runs like any other and reads no hand-back.
+        ({"state": "RUNNING", "landing_state": "REJECTED"}, False),
+        ({"state": "MERGED", "landing_state": "MERGED"}, False),
+    ],
+)
+def test_a_hand_back_no_ladder_would_read_is_refused_and_not_sent(
+    run: Callable[..., Run],
+    dial: Callable[..., _SignalledClient],
+    node: dict[str, Any],
+    by_hand: bool,
+) -> None:
+    """The epic buffers the signal for any node, and answers nothing back. Sent to
+    a KILLED node it was reported as sent, and the node stayed KILLED."""
+    client = dial({"us1": {"attempt": 1, "landing_state": None, **node}})
+
+    result = run(*HAND_BACK)
+
+    assert result.code == 1
+    assert client.sent == []
+    assert result.stdout == ""
+    assert "us1" in result.stderr and node["state"] in result.stderr
+    # What is left to do, but not while the factory may still land it itself.
+    assert (f"trailer: Rescue: {EPIC_ID}/us1: US1\n" in result.stderr) is by_hand
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        {"state": "RUNNING"},
+        # Between two attempts: the last verdict is in, and no page is open.
+        {"state": "VERIFYING", "history": [{"attempt": 1}, {"attempt": 2}]},
+        # The judge could not score attempt 2, or its agent asked a question.
+        {"state": "VERIFYING", "awaiting_operator": True},
+        {"state": "WAITING_OPERATOR", "awaiting_operator": True},
+        # Answered, and still waiting for its next attempt to start.
+        {
+            "state": "WAITING_OPERATOR",
+            "awaiting_operator": True,
+            "history": [{"attempt": 2, "uncharged_reason": UNCHARGED_ANSWERED_QUESTION}],
+        },
+    ],
+)
+def test_a_hand_back_to_a_running_ladder_is_sent(
+    run: Callable[..., Run], dial: Callable[..., _SignalledClient], node: dict[str, Any]
+) -> None:
+    client = dial(
+        {"us1": {"attempt": 2, "landing_state": None, "history": [{"attempt": 1}], **node}}
+    )
+
+    result = run(*HAND_BACK)
+
+    assert result.code == 0, result.stderr
+    assert len(client.sent) == 1
+    # Sent is not taken: a ladder with an attempt left drops it.
+    assert "drops the hand-back otherwise" in result.stdout
+
+
+def test_a_hand_back_for_a_node_the_epic_does_not_have_is_refused(
+    run: Callable[..., Run], dial: Callable[..., _SignalledClient]
+) -> None:
+    client = dial({"us2": {"state": "RUNNING", "landing_state": None}})
+
+    result = run(*HAND_BACK)
+
+    assert result.code == 1
+    assert client.sent == []
+    assert "us1" in result.stderr and "us2" in result.stderr
+
+
+def test_a_hand_back_to_an_epic_that_cannot_be_asked_is_sent_and_says_so(
+    run: Callable[..., Run], dial: Callable[..., _SignalledClient]
+) -> None:
+    """The server keeps a signal for a worker that is down, so it is still worth
+    sending; what cannot be claimed is that a ladder is there to read it."""
+    client = dial(None)
+
+    result = run(*HAND_BACK)
+
+    assert result.code == 0
+    assert len(client.sent) == 1
+    assert "us1" in result.stderr
+
+
+async def test_a_real_epic_says_when_its_node_is_past_a_hand_back(
+    run_async: Callable[..., Awaitable[Run]],
+    temporal_env: WorkflowEnvironment,
+    epic_dir: Path,
+    workgraph_json: Path,
+) -> None:
+    """The same refusal off the document a real workflow answers with."""
+    script = ScriptedEpic(spec_text=(epic_dir / "spec.md").read_text(encoding="utf-8"))
+
+    async with worker_for(temporal_env, script):
+        await run_async("build", "start", str(workgraph_json))
+        await settle_epic(temporal_env)
+        result = await run_async(*HAND_BACK)
+
+    assert result.code == 1
+    assert "node 'us1' of epic" in result.stderr and "MERGED" in result.stderr
 
 
 # --- T018/T019: answer / resolve ---------------------------------------------
@@ -1141,6 +1279,29 @@ def test_resolve_lists_pending_escalations_for_the_epic(
     assert "KILL" in result.stdout
     assert "e002" not in result.stdout
     assert "e003" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("default", "silence"),
+    [(None, "KILL"), (EscalationChoice.PAUSE_EPIC, "PAUSE_EPIC")],
+)
+def test_resolve_lists_what_silence_applies(
+    run: Callable[..., Run],
+    verification_db: Path,
+    default: EscalationChoice | None,
+    silence: str,
+) -> None:
+    """The listing read just before answering, where two pages that end two ways
+    used to read alike."""
+    conn = verify_connect(verification_db)
+    page = replace(make_escalation(EPIC_ID, "us2", "e001"), default_choice=default)
+    insert_escalation(conn, page)
+    conn.close()
+
+    result = run("build", "resolve", EPIC_ID)
+
+    assert result.code == 0
+    assert f"silence applies {silence}\n" in result.stdout
 
 
 def test_resolve_refuses_a_bad_choice(

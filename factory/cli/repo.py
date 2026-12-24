@@ -56,7 +56,11 @@ from factory.env import ERGANE_ROOT_ENV, FACTORY_ROOT_ENV
 from factory.locking import LockUnavailable, lock_path_for
 from factory.mergequeue.gh import GhClient
 from factory.roadmap import schedule as roadmap_schedule
-from factory.controlplane.resolve import resolve_temporal_target
+from factory.controlplane.resolve import (
+    ControlPlaneResolutionError,
+    connect_kwargs,
+    resolve_temporal_target,
+)
 from factory.workgraph.cli import (
     EXIT_OK as EPIC_EXIT_OK,
     EXIT_USER as EPIC_EXIT_USER,
@@ -98,7 +102,11 @@ async def _open_client() -> Client:
         )
 
     try:
-        return await Client.connect(address, namespace=namespace)
+        security = connect_kwargs(target)
+    except ControlPlaneResolutionError as error:
+        raise OperatorError(str(error)) from error
+    try:
+        return await Client.connect(address, namespace=namespace, **security)
     # `ValueError` is an address the client cannot parse. Not `Exception`: a
     # defect here must not be reported as an unreachable server.
     except (RPCError, RuntimeError, OSError, ValueError) as error:

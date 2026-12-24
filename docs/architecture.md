@@ -77,7 +77,8 @@ the lifecycle only if deferred spec 004 is reactivated.)
 
 A stuck node whose ladder is exhausted has a third exit: the operator may finish
 the work by hand and signal `complete_node_externally`. The signal is accepted only
-when the ladder has run out of road, the provenance string is recorded in the
+when the ladder has run out of road (the command that sends it refuses, and sends
+nothing, when no ladder is running to read it), the provenance string is recorded in the
 verification row, and the work then proceeds through the normal gates, judge and
 merge queue. This path is deliberately awkward — an explicit operator command,
 a required provenance, no automatic invocation — because the factory's default
@@ -146,6 +147,8 @@ Layout, all under the single `factory` package (D-004):
 | `factory/workgraph/prompt.py` | pure two-loop attempt-prompt assembly (inner ralph contract advisory, outer 002 ladder authoritative) |
 | `factory/workgraph/worktree.py` | one worktree per node: ensure / salvage / remove / diff |
 | `factory/workgraph/adapter.py` | the D-018 seam — `AgentAdapter` + `ClaudeCodeAdapter` (§8) |
+| `factory/workgraph/progress.py` | whether a running attempt's output, session files or CPU time moved, read beside the heartbeat (§5.2) |
+| `factory/workgraph/provider_limits.py` | whether a CLI's own session file says its provider refused it for a limit, and when that limit resets |
 | `factory/workgraph/workflow.py` | `EpicWorkflow`: the interpreter itself, pure decisions only |
 | `factory/workgraph/cli.py` | handlers for `ergane spec derive` and `ergane build start/status` (§3.2) |
 | `factory/roadmap/models.py` | `SpecState` / `LandedKind` / `LandedStatus` / `SpecReadiness`, pure frontmatter reader (`read_roadmap`) and readiness (`compute_readiness`) with the attested/observed seam (FR-003) and US4's read-only `amended` drift signal |
@@ -177,38 +180,54 @@ computes the whole ready set — nodes whose every dependency has reported `PASS
 to the cap, in declaration order as the tiebreak. The cap defaults to `1`, so an
 epic that does not ask for fan-out runs exactly as the sequential loop did: one
 node at a time, the first ready one in declaration order, re-evaluated after each
-terminal state. The cap is supplied per epic at `ergane build start` (an
+terminal state. A merge, or a rejection the landing can recover from, is acted on as
+soon as it is read: a free slot is filled then, without waiting for a running node to
+finish. The cap is supplied per epic at `ergane build start` (an
 `EpicInput` field, not a `factory.yaml` key) because how many agents a host can
 carry is a fact about the host, not about the target repo. Parallel multi-epic
 scheduling remains out of scope; the one-epic-at-a-time `.ergane/` SQLite
 constraint still holds.
 
 Per node: `PENDING → KEY_ISSUED → RUNNING → VERIFYING → PASSED | FAILED`, with
-`WAITING_OPERATOR` and `KILLED` reachable from any non-terminal state. Every attempt
-is bracketed by component 1's key lifecycle (§5.1) and routed by component 2's
-ladder (§6) — retry, debugger, escalate — with the agent's own self-report never
-touching node state (the adapter yields process outcome and termination class only).
-The bracket is per-iteration of the attempt ladder: one mint, one teardown, even
-when the code between them raises. A question that parks the node is non-terminal,
-but the attempt that asked it is terminal: teardown runs before the long wait, and
-the next attempt after an answer or expiry mints a fresh key. When the gates and the
-output check are green and the node's criteria carry acceptance scenarios, the judge
-is consulted inside a key lifecycle of its own, minted for the `judge` persona
-(resolved once at epic start, since no node names it) and constrained to that
-persona's aliases — so scoring is spend attributed to the scorer. Worktree salvage
-runs on every termination path before cleanup (principle VI). Epic states are
-`RUNNING ⇄ PAUSED`, `→ KILLED`, `→ COMPLETED` (every node terminal — which does not
-imply every node passed; the run's result carries the per-node outcomes).
+`WAITING_OPERATOR` and `KILLED` reachable from any non-terminal state. Every
+attempt is bracketed by component 1's key lifecycle (§5.1) and routed by component
+2's ladder (§6) — retry, debugger, escalate. An attempt that could not work on the
+story at all, because its agent never started, its credential was refused or no
+gate could start, spends no rung of any kind; a run of those stops on a dial of
+its own (`max_pre_agent_failures`, `max_boundary_refusals`) and its page pauses
+the epic if nobody answers. The agent's own self-report never touches node state
+(the adapter yields process outcome and termination class only). The bracket is
+per-iteration of the attempt ladder: one mint, one teardown, even when the code
+between them raises. A question that parks the node is non-terminal, but the
+attempt that asked it is terminal: teardown runs before the long wait, and the
+next attempt after an answer or expiry mints a fresh key. When the gates and the
+output check are green and the node's criteria carry acceptance scenarios, the
+judge is consulted inside a key lifecycle of its own, minted for the `judge`
+persona (resolved once at epic start, since no node names it) and constrained to
+that persona's aliases — so scoring is spend attributed to the scorer. The
+worktree is committed on every termination path before cleanup (principle VI). An
+attempt's ending salvages it. A landing's ending may follow a recovery that failed or
+was stopped, so the removal commits what is left first, and removes nothing it could
+not commit. A cleanup step that fails is reported on the node's `housekeeping:` line
+and does not change how the node ended. Epic states are `RUNNING ⇄ PAUSED`, `→
+KILLED`, `→ COMPLETED` (every node terminal — which does not imply every node
+passed; the run's result carries the per-node outcomes).
 
 **Signals and query.** `pause_epic` stops new dispatch while the in-flight nodes
 finish their full ladders; `resume_epic` continues; `kill_epic` cancels every
-in-flight attempt, salvages each, tears down keys, and marks every non-terminal
-node `KILLED`. The notifier's `escalation_resolved` signal (§9) carries a human's
-answer back into the ladder — a `PAUSE_EPIC` resolution parks the node `FAILED`
-and pauses the epic. The `epic_status` query answers with the epic state plus
-per-node status keyed in declaration order, so reading it top to bottom reads the
-epic in the order it was
-authored to run.
+in-flight attempt, salvages each, tears down keys, archives the branch of every
+node that started and did not merge, and marks every non-terminal node `KILLED`.
+A node that passed under `--halt-after-pass` keeps its branch, which is what such a
+run is for, until `ergane build reset` clears it.
+Cancelling the workflow from Temporal does the same; only a terminate skips the
+sequence, because it runs no workflow code. The notifier's `escalation_resolved`
+signal (§9) carries a human's answer back into the ladder — a `PAUSE_EPIC`
+resolution parks the node `WAITING_OPERATOR` and pauses the epic, also when the page
+was about an agent that could not be started. A resume then runs what does not wait on
+the parked node. If a story is still waiting on it once that is done, the epic pauses
+again rather than completing above work it never tried. The `epic_status` query
+answers with the epic state plus per-node status keyed in declaration order, so
+reading it top to bottom reads the epic in the order it was authored to run.
 
 **The runtime root.** Everything below that this document writes under
 `.ergane/` — worktrees, per-node homes, transcripts, process handles, and the
@@ -318,10 +337,13 @@ deliberately quiet: a directory, the trio every node is handed, a pair already
 landed in merge order, and a pair the author declared anything about (including
 a `concurrent_with` waiver) are left alone. Each inferred edge carries its
 provenance in `inferred_edges` and is reported by `ergane spec validate` under
-`slice_contention`. Validation also advises, under the same name, on a story whose
-tasks name no production file while another story may run beside it: the inference
-has nothing to compare, and that silence is not a clean answer. Naming the file in
-a task settles it, and so does declaring the write in the Refinement Record.
+`slice_contention`. It only orders: if the earlier story ends without merging, the
+later one is released and runs, where a `depends_on_merged` edge the author wrote
+would have killed it undispatched. A parked story still holds it. Validation also
+advises, under the same name, on a story whose tasks name no production file while
+another story may run beside it: the inference has nothing to compare, and that
+silence is not a clean answer. Naming the file in a task settles it, and so does
+declaring the write in the Refinement Record.
 
 ### 3.2 Operator surface: `ergane spec` and `ergane build`
 
@@ -374,7 +396,9 @@ move only on an explicit operator act, a fresh `ergane build start` against a
 re-derived graph. Its dependents stay blocked throughout, which is the intended
 safety and the reason the skip is tolerable.
 
-`TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` are honored throughout. Temporal's Web UI
+`TEMPORAL_ADDRESS` / `TEMPORAL_NAMESPACE` are honored throughout. A `tls_enabled` or
+`api_key_env` declared beside the config's address reaches every connection to that
+address, through `connect_kwargs` in `factory/controlplane/resolve.py`. Temporal's Web UI
 remains the dashboard for anything deeper.
 
 ## 4. Personas (`personas.yaml`)
@@ -456,6 +480,14 @@ Snapshots are retained as latest-known state — the teardown fallback when the 
 read fails — and power live inspection. **No threshold triggers anything** (D-021):
 no warnings, no kills. No proxy-side config changes (D-016).
 
+A beat proves that the agent's process exists, not that it works. So about once a
+minute the activity also reads whether the attempt's output, its session files or
+the CPU time of its processes moved, and sends when they last did as a second
+heartbeat detail (`factory/workgraph/progress.py`). After 15 quiet minutes
+`ergane build status` says so beside the agent, and after 30 the operator gets one
+message for that attempt. An agent is never ended for being quiet: it runs until
+its own time limit, or until the operator ends it.
+
 ### 5.3 Ledger (SQLite)
 
 One row per attempt teardown in a SQLite database (stdlib `sqlite3`, WAL mode,
@@ -529,7 +561,9 @@ The pipeline, cheapest signal first:
    pinned base through the canonical scratch-index assembler before any expensive
    gate. It applies proof-of-work, hygiene (paths a node may not change, unresolved
    conflict markers) and the repository's hard size refusal over the same bytes later
-   verification uses. A refusal starts zero gates and zero judge calls. The attempt
+   verification uses. Those bytes leave out the changed lines of the files the landing
+   branch's manifest lists under `generated_paths`, and the attempt's record says how much
+   that was (D-139). A refusal starts zero gates and zero judge calls. The attempt
    prompt states the base, scope and ceiling the factory will measure against, and the
    factory's native check is the only measurement (D-081).
 4. **Deterministic gates and final output** — the declared gate commands run in the node's worktree in
@@ -548,10 +582,11 @@ The pipeline, cheapest signal first:
    measured, not against a patch that cannot contain a test run. The lines of a passing
    gate's output that report skipped tests are carried too, and a scenario that rests only
    on a skipped test does not pass. Bounded: the diff and the gate results are sent
-   complete, or scoring is refused as `INCOMPLETE_REVIEW_INPUT` when together they exceed
-   128 KiB (D-078); the response is capped at 16,000 tokens, sized for a reasoning
-   model; **max 2 judge retries**. On a `retry` verdict the judge's feedback is handed
-   **verbatim** to the retry attempt (Bernstein's highest-value pattern). Skipped
+   complete, apart from generated files (D-139), or scoring is refused as
+   `INCOMPLETE_REVIEW_INPUT` when together they exceed 128 KiB (D-078); the response is
+   capped at 16,000 tokens, sized for a reasoning model; **max 2 judge retries**. On a
+   `retry` verdict the judge's feedback is handed **verbatim** to the retry attempt
+   (Bernstein's highest-value pattern). Skipped
    entirely when a gate already failed — a two-second lint failure costs no completion. A
    loop that excludes `judge` mints no judge key at all (SC-005).
 6. **Composed verdict, recorded first** — any failing gate, a failed output check, or a
@@ -575,7 +610,12 @@ The pipeline, cheapest signal first:
    recorded attempts: retry-with-feedback within `max_attempts` (default 3, with the 2
    judge retries bounded *inside* that total), then the `debugger` persona once, then
    Telegram escalation (§9). Escalation `RETRY` grants exactly one further attempt;
-   `KILL`, `PAUSE_EPIC`, and the configured timeout end the node.
+   `KILL`, `PAUSE_EPIC`, and the configured timeout end the node. An attempt that a
+   spent account usage window stopped is not graded and spends no rung: its work is
+   committed, its key and lease are closed, and the same rung starts again when the
+   window resets (at most six hours per wait, one hour where the CLI recorded no
+   reset). The fourth such stop in a row escalates with `PAUSE_EPIC` as its default.
+   A landing recovery stopped this way starts its cycle again by the same rules.
 
 ### 6.1 Evidence store (SQLite)
 
@@ -765,6 +805,14 @@ given back and a page says what stopped it. `RETRY` there starts the recovery
 again, nothing retries by itself, and silence (or a page nobody received) pauses the epic
 instead of ending the node, as the ladder does for the same causes (095-US2, 142-US2). A tree
 that passes with no agent has still passed.
+
+A recovery can also stop part way, when one of its steps fails past its retries: the sync, the
+attempt's key, the check log, the salvage before the push. An agent may have run by then, so
+its cycle stays spent. While a cycle is left, the next recovery starts by itself. With none
+left, the page names the failure, `RETRY` runs the recovery once more, and silence pauses the
+epic here too. A landing whose pull request was opened but never confirmed as queued has no
+recovery to start. Its pull request is read once more, and the node ends MERGED if that shows a
+merge and KILLED if not.
 
 Once a landing is confirmed merged, the node's worktree is removed and its branch is renamed
 to `archive/factory/<epic>/<node>/<sha12>`, here and on `origin`, so no landed story leaves a
@@ -963,10 +1011,26 @@ factory owns rather than from the operator's home. The home is seeded only with 
 identity from the factory's salvage constants; the CLI writes its own `.claude.json`,
 `plugins/`, `projects/`, `sessions/` and `backups/` from fresh defaults.
 
-This boundary isolates what an agent *loads*, not what it *can reach*: there is no
-filesystem sandbox, `--dangerously-skip-permissions` is unchanged, and an agent that
-goes looking can still read anything the worker user can. Filesystem confinement remains
-the open scope of `hardening/agent-sandbox`.
+The environment decides what an agent *loads*. What it can *reach* is the sandbox's
+job, chosen by `runtime:` in the target's manifest. Under `bwrap` the agent and its
+gates write only to the worktree, the node's own home, the target's git stores and the
+declared caches. The runtime root and the target clone are bound read-only, and every
+node home inside them except the agent's own is covered by an empty mount, because a
+home can hold a copied login. Where the worktree is inside the target clone, the
+clone's own `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and `.claude/` are hidden from the
+agent too, so it loads the committed copies in its worktree and not the operator's
+live ones. One of those files that is replaced on the host while an attempt runs is
+visible to that attempt from then on. bwrap reads its options from memory, so the
+attempt's key is on no command line. The host runtime has no such boundary: an agent
+there can read anything the worker user can.
+
+Both sandboxes share the host's network, because an agent needs its model and a gate
+its packages. Temporal asks no caller for a login, so its two ports, 7233 and 8233, are
+the exception: `factory/sandbox_ports.py` has the kernel refuse a TCP connection to
+either one, at any address, before it starts bwrap. That stops Temporal's clients and
+not a process that sets out to get round it (D-136). It needs Linux 6.7 or later with
+Landlock. On a kernel without it, sandboxes start with the ports open, and the worker's
+log and `ergane install --verify` say so.
 
 ## 9. Escalation: Telegram notifier
 
@@ -1050,12 +1114,24 @@ in a CHECK-pinned enum, so a sibling `questions` table holds it.
   next attempt's prompt with a dedicated `## Operator answer` section distinct from the
   `## Prior attempt evidence` the marker rode in on, and re-dispatches — same attempt
   number, full ceiling intact.
+- **The ferry (US3, D-134).** An agent can also ask while it keeps working: it writes the
+  question into the one directory of its archive that the sandbox shows, the adapter's
+  monitor loop sends it and writes the answer beside it. The row names the epic, no
+  workflow waits on it, and only that agent reads it. If the attempt ends on the marker
+  with the same question, the question's workflow adopts the row and nobody is paged
+  twice. Another question under the marker is sent as its own, and the ferried one is
+  closed. Any other ending closes it too: the attempt itself does that, a new execution
+  of the attempt for one whose worker died, and teardown for whatever is left.
 - **Expiry as FAIL (FR-004).** A question nobody answers does not park the node forever:
   the 8h `wait_condition` timeout fires, `expire_question` makes the store transition,
   and the workflow appends a FAIL `AttemptRecord` to `record.history` so the expired
   question **does** consume a slot — the unanswered question is reclassified as a burned
-  FAIL, and the ladder proceeds. The node un-parks and the epic resumes without operator
-  action (SC-003).
+  FAIL, and the ladder decides what follows it as it does for any failed attempt: another
+  attempt, the promotion or debugger rung, or an escalation once those are spent, whose
+  page quotes the questions nobody answered. The next attempt's prompt quotes the question
+  too, under a closing `## A question nobody answered`, and says to go on without asking it
+  again, whatever the evidence above it advises.
+  The node un-parks and the epic resumes without operator action (SC-003).
 - **Credentials.** The operator-answer section reproduces the agent's question and the
   operator's reply verbatim, so SC-004 extends the credential sweep to the answer-bearing
   prompt and to the stored `questions` row: no system key value (master key, bot token,

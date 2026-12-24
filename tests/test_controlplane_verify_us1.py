@@ -481,7 +481,11 @@ def test_llm_verify_imports_classification_from_scanner() -> None:
 
     assert verify_module.EndpointClassification is EndpointClassification
     assert verify_module.EndpointClassification is llm_scanner.EndpointClassification
-    assert {e.name for e in EndpointClassification} == {"DISPATCHABLE", "INFERENCE_ONLY"}
+    assert {e.name for e in EndpointClassification} == {
+        "DISPATCHABLE",
+        "AUTH_REQUIRED",
+        "INFERENCE_ONLY",
+    }
 
 
 # ---------------------------------------------------------------------------

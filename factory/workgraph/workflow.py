@@ -71,9 +71,10 @@ Seven orderings are this module's own contribution, and each is load-bearing:
    only ever marks a `PENDING` node whose *own* dependency is unreachable, so an
    unrelated in-flight node (RUNNING, never PENDING) is never touched (FR-009).
    A `PAUSE_EPIC` press is where the two meet: the ladder can only end the node,
-   so the node parks FAILED — terminal, salvaged, swept, and distinguishable from
+   so the node parks WAITING_OPERATOR — salvaged, swept, and distinguishable from
    the node an operator abandoned — and the epic-level half of that answer,
-   stopping the scheduler, is supplied here.
+   stopping the scheduler, is supplied here. A cancel from Temporal is a `kill`
+   that arrives another way.
 
 7. **The judge is asked last, and only while it can still change the answer**
    (FR-003, 002's flow invariant 2). Repositories may put the cheap output check
@@ -110,14 +111,15 @@ import hashlib
 import json
 import sys
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime, timedelta
-from typing import Any, Sequence
+from datetime import datetime, timedelta, timezone
+from typing import Any, Awaitable, Sequence
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy, VersioningBehavior
 from temporalio.exceptions import (
     ActivityError,
     ApplicationError,
+    ChildWorkflowError,
     TimeoutError as ActivityTimeoutError,
     TimeoutType,
     is_cancelled_exception,
@@ -249,7 +251,11 @@ with workflow.unsafe.imports_passed_through():
         TargetRepoProfile,
     )
     from factory.mergequeue.rejection import rejection_cause
-    from factory.notify.messages import render_history, render_landing_history
+    from factory.notify.messages import (
+        UnansweredAttempt,
+        render_history,
+        render_landing_history,
+    )
     from factory.usage.models import KeyLease, Termination, UsageSnapshot
     from factory.verify.diffbounds import DIFF_REFUSAL_THRESHOLD
     from factory.verify.ladder import (
@@ -264,6 +270,8 @@ with workflow.unsafe.imports_passed_through():
         pre_agent_bound_spent,
         rung_personas,
         uncharged_reason_for,
+        usage_window_bound_spent,
+        usage_window_exhaustion,
     )
     from factory.versioning import workflow_versioning_behavior
     # Recorded persona validation imports the scorer's effort catalog. Keep
@@ -276,6 +284,7 @@ with workflow.unsafe.imports_passed_through():
         UNKNOWN_BASE_REF,
         UNKNOWN_BUILDER,
         UNCHARGED_ANSWERED_QUESTION,
+        UNCHARGED_USAGE_WINDOW,
         UNRESOLVED_MODEL_ALIAS,
         AttemptRecord,
         CriteriaSet,
@@ -342,6 +351,7 @@ with workflow.unsafe.imports_passed_through():
         WorkGraph,
         WorkNode,
         pre_agent_note,
+        usage_window_note,
     )
     from factory.workgraph.contract import frozen_contract_files
     from factory.workgraph.landed import hand_landing_lines
@@ -375,9 +385,33 @@ JUDGE_SCORING_BACKEND = "litellm-chat-completions"
 #: Reached only when the target's packet policy is enabled.
 PACKET_NAMES_ITS_RUN = "packet-names-its-run-v1"
 
+#: Patch marker: a kill archives every node it caught, not only the ones killed in
+#: an attempt. Reached only by a kill that finds such a node.
+_KILL_SWEEP = "kill-clears-every-prepared-node"
+
+#: Patch marker: a refused credential spends no rung, and a debugger or promoted
+#: attempt that never ran does not use its rung up. Read only for an attempt that
+#: ended either way.
+_UNRUN_RUNGS_ARE_FREE = "a-rung-that-never-ran-is-not-spent-v1"
+
 #: Patch marker: a landing that is killed ends even if its cleanup fails.
 #: Consulted only once a removal or an archive has failed.
 KILLED_LANDING_SURVIVES_CLEANUP = "killed-landing-survives-cleanup"
+
+#: Patch marker: the same for every other ending. A name of its own, because a run
+#: remembers one answer per name, and a history can hold the one above without this.
+CLEANUP_KEEPS_THE_TERMINAL = "cleanup-keeps-the-terminal"
+
+#: Patch marker: `PAUSE_EPIC` on a refused re-push ends the landing it parks.
+_REFUSED_PUSH_PARK_ENDS_ITS_LANDING = "a-refused-push-park-ends-its-landing-v1"
+
+#: Patch marker: a story and its landing end together when their coroutine stops
+#: outside every ending. Read only where the landing is still open then.
+_STOPPED_LANDING_IS_SETTLED = "a-stopped-landing-is-settled-v1"
+
+#: How the reason of a recovery that stopped, or never ran, begins. The next one
+#: takes such a reason away, and no other.
+_RECOVERY_REASON = "the landing's recovery "
 
 
 def _subscription_scoring_backend(agent: str) -> str:
@@ -489,9 +523,18 @@ _ISSUE_KEY_RETRIES = RetryPolicy(
 
 OWNER_BUSY_WAIT_MAX_S = 60.0
 
+#: Consulted only for an attempt whose result says a usage window is spent, which
+#: no result recorded before this existed can say.
+USAGE_WINDOW_WAIT_PATCH = "usage-window-wait-v1"
+
+#: The provider's clock and this host's differ by a little, so a window that reads
+#: as already reset is still given a moment. Without it a few refusals in the same
+#: second would use up the whole bound.
+USAGE_WINDOW_WAIT_MIN_S = 60.0
+
 
 def _antigravity_limit_wait_s(reset_time: str, now: datetime) -> float:
-    """Seconds to wait for a used-up Gemini limit that resets at `reset_time`.
+    """Seconds to wait for a used-up account limit that resets at `reset_time`.
 
     A reset time that does not read as a timestamp waits an hour, and then the
     limits are read again. The wait never runs past
@@ -1056,6 +1099,28 @@ class _LaunchFailed(Exception):
         self.fault = fault
 
 
+def _never_worked(termination: Termination) -> bool:
+    """Whether an attempt ended on the host's credential, not on its story.
+
+    A refused credential is the same ending as an agent that never started, from
+    the story's side (160 FR-012), and only its name differs.
+    """
+    return termination == Termination.PRE_AGENT_FAILURE or (
+        termination == Termination.AUTH_FAILURE and workflow.patched(_UNRUN_RUNGS_ARE_FREE)
+    )
+
+
+def _unrun_rungs_are_free(
+    history: Sequence[AttemptRecord], config: VerificationConfig
+) -> bool:
+    """Whether the ladder should count only the debugger and promotion cycles that ran."""
+    rungs = rung_personas(config)
+    return any(
+        record.persona in rungs and (record.pre_agent or record.uncharged_reason)
+        for record in history
+    ) and workflow.patched(_UNRUN_RUNGS_ARE_FREE)
+
+
 def _launch_outcome(termination: Termination) -> str:
     """Name a lifecycle ending without confusing it with ladder charging."""
     if termination == Termination.KILLED:
@@ -1116,6 +1181,14 @@ def _attempt_output_limit(request: EpicInput) -> int:
     return request.diff_refusal_bytes
 
 
+def _generated_paths(request: EpicInput, prepared: PreparedWorktree) -> tuple[str, ...]:
+    """The files whose changes are not counted or shown (D-139).
+
+    A complete-input grant buys a review of the whole change, so there it is none.
+    """
+    return () if request.complete_input is not None else prepared.generated_paths
+
+
 # 082-US1: an epic finishes on the code it started with. PINNED means every
 # workflow task and activity of this run is served by the worker version that
 # started it, however many newer versions become current while it builds — the
@@ -1158,6 +1231,9 @@ class EpicWorkflow:
         #: attempt closes and unregisters it; a pre-agent raise reaches the
         #: reaper while the exact lease is still open.
         self._owner_brackets: dict[str, _OwnerBracket] = {}
+        #: Nodes whose branch and tree a kill's sweep must not touch: their own
+        #: ending already archived them, or left them where they are on purpose.
+        self._put_away: set[str] = set()
         #: 109-US3: whether this epic halts at PASSED. Recorded with the other
         #: dispatch flags so a status query answers it without holding the request.
         self._halt_after_pass: bool = False
@@ -1174,14 +1250,20 @@ class EpicWorkflow:
         #: operator's shell happens to be in (constitution IX). Recorded at the
         #: top of `run`; `""` until then, and for an older worker's answer.
         self._target_repo: str = ""
+        self._graph: WorkGraph | None = None
         self._packet_policy: PacketPolicy = PacketPolicy()
         self._packet_records: dict[str, str] = {}
         self._observability_events: list[BundleEvent] = []
         self._observability_started_at: str | None = None
         self._observability_bundle: str | None = None
         self._observability_error: str | None = None
+        #: The `(node, dependency)` merge-edges the deriver added only because the
+        #: two stories touch one file. Empty for a graph that has none.
+        self._contention_edges: frozenset[tuple[str, str]] = frozenset()
         self._observability_ready: set[str] = set()
         self._observability_enabled = False
+        #: Whether a story becoming ready ends the scheduler's wait by itself.
+        self._ready_nodes_wake = False
 
         #: The epic's persona snapshot: one resolved entry per persona any
         #: attempt of this epic may be built for — every node's persona, the
@@ -1348,6 +1430,16 @@ class EpicWorkflow:
         # Preserve every recorded history that predates the new terminal
         # activity and its event markers. New runs record the patch once.
         self._observability_enabled = workflow.patched("observability-bundle-v1")
+        # Read here because the waits below use it, and a wait's condition may
+        # issue no command. A run that began without it keeps its old waits.
+        self._ready_nodes_wake = workflow.patched("ready-node-wakes-scheduler-v1")
+        if request.graph.inferred_edges and workflow.patched(
+            "contention-edge-released-by-dead-predecessor"
+        ):
+            self._contention_edges = frozenset(
+                (edge.node_id, edge.depends_on_merged)
+                for edge in request.graph.inferred_edges
+            )
         self._observability_started_at = _now()
         self._observe("epic", "started", state=EpicState.RUNNING.value)
         # 053 US3: the worker revision is part of dispatch input, captured once at
@@ -1376,6 +1468,7 @@ class EpicWorkflow:
         # resolves the landing head against the repository this epic actually
         # builds against.
         self._target_repo = request.graph.target_repo
+        self._graph = request.graph
         self._packet_policy = validate_packet_policy(request.packet_policy)
         # The concurrency cap is validated here as well as in the CLI (FR-002):
         # `EpicInput` can be constructed without the CLI, so CLI-only validation
@@ -1547,6 +1640,73 @@ class EpicWorkflow:
         #: replays identically (SC-001).
         in_flight: dict[str, asyncio.Task[None]] = {}
 
+        cancelled = False
+        while True:
+            try:
+                if not self._kill_requested:
+                    await self._schedule(request, resolved, sources, judge, in_flight)
+                if self._kill_requested:
+                    # Kill outranks the ladder: every in-flight node closes its own
+                    # bracket on the way out — its `_attempt` sees `_kill_requested` in
+                    # the `wait_condition`, cancels its adapter, and runs teardown +
+                    # salvage before returning (constitution VI). `task.cancel()` would
+                    # interrupt that bracket at whatever `await` it was parked on and
+                    # skip teardown, so the scheduler does NOT cancel: it waits for each
+                    # in-flight task to finish itself, reaping each so the lock-out a
+                    # killed node's dependents need is applied (FR-009). A kill that
+                    # salvages three of four nodes is a lost-work bug; this is the guard.
+                    await self._drain_in_flight(in_flight, resolved)
+                    # In here too, because a cancel that arrives together with one of
+                    # their own results raises out of them. They pass over what is
+                    # already put away, so the second time finishes the first.
+                    await self._kill_landings(graph)
+                    await self._archive_killed_nodes(graph)
+                break
+            except (asyncio.CancelledError, ActivityError) as exc:
+                # Temporal delivers a cancel here once, and to no node task, so the
+                # brackets are still whole: take the kill's way out rather than end
+                # where the epic stood. The worker dropping this run from its cache
+                # also raises a cancellation, with no reason recorded; nothing may be
+                # done about that one, because the run goes on from its history. The
+                # marker is for the epics a cancel has already closed, which are still
+                # replayed whenever their status is asked for.
+                if (
+                    cancelled
+                    or workflow.cancellation_reason() is None
+                    or not is_cancelled_exception(exc)
+                    or not workflow.patched("a-cancel-runs-the-kill-sequence-v1")
+                ):
+                    raise
+                cancelled = True
+                self._kill_requested = True
+
+        if self._kill_requested:
+            self._kill_remaining()
+            self._epic_state = EpicState.KILLED
+        else:
+            self._epic_state = EpicState.COMPLETED
+        self._observe(
+            "epic", "finished", state=self._epic_state.value
+        )
+        if self._observability_enabled:
+            await self._finalize_observability(graph, request, resolved)
+        await self._collect_landed_evidence(graph)
+        await self._finalize_epic_packet(graph)
+        return self.epic_status()
+
+    async def _schedule(
+        self,
+        request: EpicInput,
+        resolved: Sequence[ResolvedNode],
+        sources: PromptSources,
+        judge: ResolvedPersona,
+        in_flight: dict[str, "asyncio.Task[None]"],
+    ) -> None:
+        """Dispatch, wait and reap until the epic is finished or a kill is asked for.
+
+        `in_flight` belongs to the caller, which has to close out whatever is
+        still in it when this returns, or raises, before every node has ended.
+        """
         while True:
             if self._kill_requested:
                 break
@@ -1636,17 +1796,8 @@ class EpicWorkflow:
                         "dag", "ready", node_id=item.node.id,
                         state=self._nodes[item.node.id].state.value,
                     )
-                # US4 FR-010: a declared scheduler cap bounds how many
-                # subscription-routed nodes this epic dispatches at once. It is
-                # not credential serialization; the effective-rung owner is.
-                if self._is_subscription_node(item.node.persona):
-                    limit = request.max_concurrent_subscription_nodes
-                    if limit is not None:
-                        subscription_in_flight = self._subscription_nodes_in_flight(
-                            in_flight
-                        )
-                        if subscription_in_flight >= limit:
-                            continue
+                if not self._has_a_slot(item, in_flight, request):
+                    continue
                 landing = self._nodes[item.node.id].landing
                 self._observe(
                     "scheduler",
@@ -1671,6 +1822,17 @@ class EpicWorkflow:
                 # it (US1-S4), and a REJECTED landing wakes it into a recovery.
                 if self._all_landings_terminal():
                     self._lock_out_dependents(resolved)
+                    if self._contention_edges and self._ready_set(resolved):
+                        # A story locked out just now can no longer merge, which
+                        # releases one that only shared a file with it.
+                        continue
+                    if self._a_park_holds_work(resolved) and workflow.patched(
+                        "a-parked-node-holds-the-epic-v1"
+                    ):
+                        # A resume ran what it could. Ending here would report
+                        # COMPLETED above a story nobody ever tried.
+                        self._paused = True
+                        continue
                     break
                 self._observe(
                     "scheduler", "started", phase="idle",
@@ -1680,6 +1842,7 @@ class EpicWorkflow:
                     lambda: self._all_landings_terminal()
                     or self._next_recovery(resolved) is not None
                     or self._kill_requested
+                    or self._may_dispatch(resolved, in_flight, request)
                 )
                 self._observe(
                     "scheduler", "ended", phase="idle",
@@ -1690,12 +1853,16 @@ class EpicWorkflow:
             # Park on the first in-flight node to reach a terminal state (or a
             # kill/pause arriving). `wait_condition` re-evaluates on every
             # activation, so a completion is picked up the moment it lands and a
-            # slot frees immediately (FR-001). The predicate is a pure function
-            # of task state and the kill/pause flags, so it replays identically.
+            # slot frees immediately (FR-001). A landing is read by its own poll
+            # task, so a merge or a rejection finishes no node here: a story it
+            # made ready ends the wait too, when a slot is free for it. The
+            # predicate is a pure function of task and node state and the
+            # kill/pause flags, so it replays identically.
             await workflow.wait_condition(
                 lambda: any(task.done() for task in in_flight.values())
                 or self._kill_requested
                 or self._paused
+                or self._may_dispatch(resolved, in_flight, request)
             )
 
             # Reap every finished task, release its slot, and apply the lock-out
@@ -1706,31 +1873,6 @@ class EpicWorkflow:
                 if not task.done():
                     continue
                 await self._reap_finished(node_id, task, in_flight, resolved)
-
-        if self._kill_requested:
-            # Kill outranks the ladder: every in-flight node closes its own
-            # bracket on the way out — its `_attempt` sees `_kill_requested` in
-            # the `wait_condition`, cancels its adapter, and runs teardown +
-            # salvage before returning (constitution VI). `task.cancel()` would
-            # interrupt that bracket at whatever `await` it was parked on and
-            # skip teardown, so the scheduler does NOT cancel: it waits for each
-            # in-flight task to finish itself, reaping each so the lock-out a
-            # killed node's dependents need is applied (FR-009). A kill that
-            # salvages three of four nodes is a lost-work bug; this is the guard.
-            await self._drain_in_flight(in_flight, resolved)
-            await self._kill_landings(graph)
-            self._kill_remaining()
-            self._epic_state = EpicState.KILLED
-        else:
-            self._epic_state = EpicState.COMPLETED
-        self._observe(
-            "epic", "finished", state=self._epic_state.value
-        )
-        if self._observability_enabled:
-            await self._finalize_observability(graph, request, resolved)
-        await self._collect_landed_evidence(graph)
-        await self._finalize_epic_packet(graph)
-        return self.epic_status()
 
     def _observe(
         self,
@@ -2302,6 +2444,43 @@ class EpicWorkflow:
             if self._is_subscription_node(self._persona_by_node_id.get(node_id, ""))
         )
 
+    def _has_a_slot(
+        self,
+        item: ResolvedNode,
+        in_flight: dict[str, asyncio.Task[None]],
+        request: EpicInput,
+    ) -> bool:
+        """Whether a ready node may start beside what is already in flight.
+
+        US4 FR-010: a declared subscription limit bounds how many
+        subscription-routed nodes this epic dispatches at once. It is not
+        credential serialization; the effective-rung owner is.
+        """
+        if item.node.id in in_flight or len(in_flight) >= request.max_concurrent_nodes:
+            return False
+        limit = request.max_concurrent_subscription_nodes
+        return (
+            limit is None
+            or not self._is_subscription_node(item.node.persona)
+            or self._subscription_nodes_in_flight(in_flight) < limit
+        )
+
+    def _may_dispatch(
+        self,
+        resolved: Sequence[ResolvedNode],
+        in_flight: dict[str, asyncio.Task[None]],
+        request: EpicInput,
+    ) -> bool:
+        """Whether the scheduler would start something if it looked again now.
+
+        It asks `_has_a_slot`, as the dispatch loop does, because a wake the loop
+        then declined would come straight back without ever yielding.
+        """
+        return self._ready_nodes_wake and any(
+            self._has_a_slot(item, in_flight, request)
+            for item in self._ready_set(resolved)
+        )
+
     def _next_recovery(self, resolved: Sequence[ResolvedNode]) -> ResolvedNode | None:
         """The first node whose landing is REJECTED and pending a recovery cycle.
 
@@ -2352,7 +2531,12 @@ class EpicWorkflow:
         return ready
 
     def _edges_satisfied(self, node: WorkNode) -> bool:
-        """Whether every one of `node`'s two edge kinds is unlocked (FR-009)."""
+        """Whether every one of `node`'s two edge kinds is unlocked (FR-009).
+
+        A merge-edge that only keeps two stories off one file is also unlocked by
+        a dependency that can no longer merge: nothing of it will land, so there
+        is nothing left to collide with and no code the dependent was promised.
+        """
         if not all(
             self._nodes[dependency].verified
             for dependency in node.depends_on
@@ -2360,6 +2544,10 @@ class EpicWorkflow:
             return False
         if not all(
             self._nodes[dependency].state == NodeState.MERGED
+            or (
+                (node.id, dependency) in self._contention_edges
+                and self._can_no_longer_merge(dependency)
+            )
             for dependency in node.depends_on_merged
         ):
             return False
@@ -2377,10 +2565,11 @@ class EpicWorkflow:
         nothing to salvage and nothing to sweep — and the pass repeats until it
         settles, because a chain three deep dies all at once.
 
-        A verified-gated dependent (already dispatched once the dependency
-        verified) is never touched here: its dispatch happened on `verified`, not
-        on the landing. Only a merge-gated dependent still waiting for MERGED can
-        be locked out by a landing that will never merge.
+        A dependent whose edge is the dependency's *verdict* is never touched once
+        that verdict exists, whether it was dispatched already or is still waiting
+        for a slot: nothing that happens to the landing afterwards takes the
+        verdict back. Only a merge-gated dependent still waiting for MERGED can be
+        locked out by a landing that will never merge.
         """
         settled = False
         while not settled:
@@ -2410,32 +2599,64 @@ class EpicWorkflow:
                     settled = False
 
     def _dead_edge(self, node: WorkNode) -> bool:
-        """Whether any of `node`'s dependencies can never satisfy its edge."""
-        if any(
-            self._nodes[dependency].state in _UNREACHABLE
-            for dependency in node.depends_on
-        ):
-            return True
-        # A merge-gated dependency's edge is dead when it can no longer merge:
-        # it ended FAILED/KILLED outright, or its landing ended terminal without
-        # merging. A verified dependency still riding the queue might still merge.
-        for dependency in node.depends_on_merged:
+        """Whether any of `node`'s dependencies can never satisfy its edge.
+
+        A `depends_on` edge is dead when its dependency ended without a verdict.
+        One that verified has opened the edge for good, however its landing ended
+        and whatever state that left the node in, as `_edges_satisfied` reads it.
+        """
+        for dependency in node.depends_on:
             record = self._nodes[dependency]
-            if record.state == _PARKED:
-                # 079-US4 (FR-013): a park is not a death, and the landing half
-                # of the park would otherwise say it was. A `PAUSE_EPIC` press on
-                # the landing page ends the landing KILLED — nothing is driving
-                # the PR while the epic is stopped — and reading that as a dead
-                # edge kills the merge-gated dependents the press was supposed to
-                # leave standing. Keyed on the *node's* park rather than on the
-                # landing's state, so a node that ended KILLED with an unmerged
-                # landing is untouched: that is the control (US4-S4).
-                continue
-            if record.state in _UNREACHABLE or self._landing_unmerged_terminal(
-                dependency
+            # The marker is read only where the two readings differ, so no other
+            # history gains one.
+            if record.state in _UNREACHABLE and not (
+                record.verified
+                and workflow.patched("verified-edge-outlives-its-landing")
             ):
                 return True
-        return False
+        # A merge-gated dependency's edge is dead when it can no longer merge,
+        # unless the edge only orders two stories over a file: that one is
+        # satisfied by the same ending, in `_edges_satisfied`.
+        return any(
+            self._can_no_longer_merge(dependency)
+            and (node.id, dependency) not in self._contention_edges
+            for dependency in node.depends_on_merged
+        )
+
+    def _can_no_longer_merge(self, node_id: str) -> bool:
+        """Whether a dependency ended without its work reaching the target branch.
+
+        It ended FAILED/KILLED outright, or its landing ended terminal without
+        merging. A verified dependency still riding the queue might still merge.
+        """
+        record = self._nodes[node_id]
+        if record.state == _PARKED:
+            # 079-US4 (FR-013): a park is not a death, and the landing half
+            # of the park would otherwise say it was. A `PAUSE_EPIC` press on
+            # the landing page ends the landing KILLED — nothing is driving
+            # the PR while the epic is stopped — and reading that as a dead
+            # edge kills the merge-gated dependents the press was supposed to
+            # leave standing. Keyed on the *node's* park rather than on the
+            # landing's state, so a node that ended KILLED with an unmerged
+            # landing is untouched: that is the control (US4-S4).
+            return False
+        return record.state in _UNREACHABLE or self._landing_unmerged_terminal(node_id)
+
+    def _a_park_holds_work(self, resolved: Sequence[ResolvedNode]) -> bool:
+        """Whether a story is still PENDING because the one it waits for is parked.
+
+        Asked once nothing is ready, in flight or landing. A parked story that
+        holds nothing back does not count: it owes only its operator, and the
+        epic may complete around it (079-US4).
+        """
+        return any(
+            self._nodes[item.node.id].state == NodeState.PENDING
+            and any(
+                self._nodes[dependency].state == _PARKED
+                for dependency in (*item.node.depends_on, *item.node.depends_on_merged)
+            )
+            for item in resolved
+        )
 
     def _landing_unmerged_terminal(self, node_id: str) -> bool:
         """Whether a node's landing ended terminal without merging (FR-009)."""
@@ -2488,8 +2709,24 @@ class EpicWorkflow:
         alive by design). Such a node stays in `in_flight` across the pause and
         is reaped when its answer (or expiry) ends its `_run_node`. The pause's
         `wait_condition(not self._paused)` is what parks the scheduler while the
-        parked node waits.
+        parked node waits. A kill is different: it ends the park itself, so there
+        the drain waits for that task too, and the sweep after it finds nobody
+        still using the tree.
+
+        A pause's drain is over when the pause is. An answer or a resume can come
+        while the longest story still has hours to run, a usage-window wait
+        included, and a story that is ready has nothing to wait for by then. The
+        scheduler reaps whatever is still in flight, as it always does.
         """
+        ends_with_the_pause = self._ready_nodes_wake and not self._kill_requested
+        parked_too = (
+            self._kill_requested
+            and any(
+                self._nodes[node_id].state == NodeState.WAITING_OPERATOR and not task.done()
+                for node_id, task in in_flight.items()
+            )
+            and workflow.patched(_KILL_SWEEP)
+        )
         drainable = {
             node_id: task
             for node_id, task in in_flight.items()
@@ -2500,16 +2737,20 @@ class EpicWorkflow:
             # cannot deadlock (it is done) and skipping it leaves a dead node
             # holding its dependents PENDING through the pause.
             or task.done()
+            or parked_too
         }
         while drainable:
             await workflow.wait_condition(
                 lambda: any(task.done() for task in drainable.values())
+                or (ends_with_the_pause and not self._paused)
             )
             for node_id, task in list(drainable.items()):
                 if not task.done():
                     continue
                 await self._reap_finished(node_id, task, in_flight, resolved)
                 del drainable[node_id]
+            if ends_with_the_pause and not self._paused:
+                return
 
     async def _reap_finished(
         self,
@@ -2548,13 +2789,62 @@ class EpicWorkflow:
             bracket = self._owner_brackets.get(node_id)
             if bracket is not None:
                 await self._close_codex_owner_bracket(node_id, bracket, None)
+            await self._settle_stopped_landing(record, exc)
             workflow.logger.exception(
-                "node %s coroutine raised; ended KILLED", node_id
+                "node %s coroutine raised; left %s", node_id, record.state.value
             )
         # 109-US3: in halting mode PASSED is terminal, so a finished node at
         # PASSED must not lock out its dependents.
         if self._nodes[node_id].state not in {NodeState.PASSED, NodeState.MERGED}:
             self._lock_out_dependents(resolved)
+
+    async def _settle_stopped_landing(self, record: NodeRecord, exc: Exception) -> None:
+        """Make a story whose coroutine raised agree with its landing.
+
+        The scheduler reads the landing by itself. A REJECTED one gets another
+        recovery, so its story has not ended: called KILLED, it took the stories
+        behind it along and then merged. The tree is in recovery by then, so the
+        next cycle is a charged one, and with none left the page says what stopped
+        this one. A park that could not save its tree is still the park that was
+        asked for. Any other open landing has nobody left to drive it and would
+        hold the epic open for good, so it ends with its story, as a killed
+        landing does. A kill ends landings itself.
+        """
+        landing = record.landing
+        if (
+            landing is None
+            or landing.state in _LANDING_TERMINAL
+            or self._kill_requested
+            or not workflow.patched(_STOPPED_LANDING_IS_SETTLED)
+        ):
+            return
+        if landing.state == LandingState.REJECTED and record.ending_answer is None:
+            if not isinstance(exc, ChildWorkflowError):
+                # Only a page is a child, and one that could not be sent says
+                # nothing about the recovery before it.
+                record.recovery_stopped = record.terminal_reason
+            # What a rejected landing waiting for its recovery already reads as.
+            record.state = NodeState.ENQUEUED
+            record.terminal_reason = f"{_RECOVERY_REASON}stopped: {record.terminal_reason}"
+            return
+        graph = self._graph
+        if record.ending_answer == EscalationChoice.PAUSE_EPIC.value:
+            # The answer was read against the merge and withdrawn already. The tree
+            # stays as it is, because its work may be on no branch.
+            record.landing = replace(landing, state=LandingState.KILLED)
+            record.state = _PARKED
+            return
+        if await self._merged_meanwhile(graph, record):
+            # The request to queue it can have worked and only its answer been lost.
+            _report_housekeeping(
+                record, f"stopped before its merge was read: {record.terminal_reason}"
+            )
+            record.terminal_reason = None
+            return
+        await self._withdraw_ended_landing(graph, record)
+        await self._tidy_up(graph, record, packet_outcome="killed")
+        record.landing = replace(record.landing, state=LandingState.KILLED)
+        await self._finalize_node_packet(graph, record.node_id, record, outcome="killed")
 
     async def _kill_landings(self, graph: WorkGraph) -> None:
         """Take every open landing out of the queue and stop polling it (US1).
@@ -2562,8 +2852,8 @@ class EpicWorkflow:
         Kill's landing half: cancel each background poll task, withdraw each open
         landing's pull request best-effort (FR-008 — a killed epic must not keep
         landing, and a failure to withdraw is surfaced, not fatal), and mark each
-        open landing KILLED. Branches are never removed — the branch is the
-        queue's to land and outlives the kill (FR-008).
+        open landing KILLED. The branches are `_archive_killed_nodes`' to put away,
+        after every request to merge one has been withdrawn.
         """
         for task in list(self._landing_tasks.values()):
             task.cancel()
@@ -2648,6 +2938,34 @@ class EpicWorkflow:
             and workflow.patched("ended-landing-is-withdrawn-v1")
         ):
             await self._withdraw_landing(graph, record)
+
+    async def _archive_killed_nodes(self, graph: WorkGraph) -> None:
+        """Free the branch name of every node the kill caught outside an attempt.
+
+        A node killed in its attempt archives its own branch in `_close_out`. One
+        that was queued, parked, or whose coroutine raised did not, and its live
+        branch on origin would refuse the first push of the next dispatch, after
+        that story had been built and paid for.
+
+        The archive alone, never the removal first: these trees were not all
+        salvaged, and the archive commits what a tree holds before removing it
+        (constitution VI). A node halted at PASSED keeps its branch, which is what
+        a halted run is for. One failure is reported and the sweep goes on, a
+        cancellation included, as `_kill_landings` does.
+        """
+        for record in self._nodes.values():
+            if (
+                record.prepared is None
+                or record.node_id in self._put_away
+                or record.state == NodeState.MERGED
+                or (self._halt_after_pass and record.state == NodeState.PASSED)
+                or not workflow.patched(_KILL_SWEEP)
+            ):
+                continue
+            try:
+                await self._archive_and_clear_remote_branch(graph, record)
+            except ActivityError as exc:
+                _report_housekeeping(record, f"branch archive failed: {_failure_detail(exc)}")
 
     def _kill_remaining(self) -> None:
         """Account for every node the kill caught short (US3-S3).
@@ -2741,6 +3059,13 @@ class EpicWorkflow:
 
         results: list[VerificationResult] = []
         evidence: list[AttemptEvidence] = []
+        #: Attempts that ended in a question nobody answered. They have no
+        #: `VerificationResult`, and an operator's page names them.
+        unanswered: list[UnansweredAttempt] = []
+        #: What those attempts asked, until an operator does answer. Every later
+        #: prompt says that nobody did, because the evidence it carries may be what
+        #: told a builder to ask.
+        open_questions: list[str] = []
         persona = node.persona
         #: Which rung selected `persona`, in the words an operator would want to
         #: read if it cannot be resolved (FR-005). It moves with the persona and
@@ -2828,7 +3153,10 @@ class EpicWorkflow:
             route = routing.route
 
             record.attempt += 1
+            # The note is about the latest attempt, and this is a new one.
+            record.attempt_note = None
             record.launch_ordinal += 1
+            attempt_started_at = _now()
             selected = RungSelection(
                 persona=persona,
                 runner=agent or "<unresolved>",
@@ -2875,6 +3203,7 @@ class EpicWorkflow:
                     base_ref=prepared.base_ref,
                     write_scope=self._attempt_scope(resolved, routing),
                     limit_bytes=_attempt_output_limit(request),
+                    generated_paths=_generated_paths(request, prepared),
                 )
             elif workflow.patched("attempt-output-preflight-v1"):
                 output_check_command = _output_preflight_command(
@@ -2894,7 +3223,12 @@ class EpicWorkflow:
                 standards=sources.standards,
                 standards_resolution=standards_resolution,
                 prior_attempts=evidence,
-                operator_answer=record.operator_answer,
+                operator_answer=record.operator_answer or (
+                    OperatorAnswer(
+                        question_text="\n\n".join(open_questions), answer_text="", unanswered=True
+                    )
+                    if open_questions else None
+                ),
                 frozen_files=frozen_contract_files(request.graph, node.id),
                 output_ceiling=output_ceiling,
                 output_check_command=output_check_command,
@@ -2951,6 +3285,8 @@ class EpicWorkflow:
             record.last_snapshot = None
             teardown_done = False
             adapter_result: AdapterResult | None = None
+            window_spent = False
+            unrun_note = ""
             try:
                 try:
                     adapter_result = await self._attempt(
@@ -2991,12 +3327,15 @@ class EpicWorkflow:
                             ),
                         ),
                     )
+                    window_spent = self._usage_window_spent(adapter_result)
                     # Prompt assembly does not consume the exchange. A failed
                     # launch must carry it again, with the same question id.
                     # Only a started agent consumes it, before another question
-                    # can park this node with a new exchange.
+                    # can park this node with a new exchange. An agent the
+                    # provider stopped had it and never finished with it.
                     if (adapter_result is not None
-                        and adapter_result.termination != Termination.PRE_AGENT_FAILURE):
+                        and not _never_worked(adapter_result.termination)
+                        and not window_spent):
                         record.operator_answer = None
                 finally:
                     await self._close_codex_owner_bracket(
@@ -3013,16 +3352,16 @@ class EpicWorkflow:
                     # 095-US1 (FR-002, FR-004): an attempt in which no agent turn
                     # ran carries its reason, its remedy and the fact that
                     # whatever the gates below report was measured on a worktree
-                    # nobody prepared. Written on every attempt, so it is never
-                    # left over from an earlier one: the gates are still run and
-                    # still recorded (trap 3), and this is the sentence that
-                    # stops exit 127 on a missing binary from reading as the
-                    # story's failure.
-                    record.attempt_note = (
-                        pre_agent_note(adapter_result.detail)
-                        if termination == Termination.PRE_AGENT_FAILURE
-                        else record.attempt_note
-                    )
+                    # nobody prepared. The gates are still run and still recorded
+                    # (trap 3), and this is the sentence that stops exit 127 on a
+                    # missing binary from reading as the story's failure. Any other
+                    # ending keeps the note this attempt's own cleanup may have left.
+                    if _never_worked(termination) and not window_spent:
+                        unrun_note = pre_agent_note(
+                            adapter_result.detail,
+                            refused=termination == Termination.AUTH_FAILURE,
+                        )
+                        record.attempt_note = unrun_note
 
                 if self._kill_requested:
                     # The bracket still closes — FR-004 is about every attempt that
@@ -3032,6 +3371,44 @@ class EpicWorkflow:
                     action = NextAction.KILLED
                     break
 
+                if window_spent:
+                    # The provider stopped this attempt, so there is nothing to
+                    # grade: no gate and no judge reads an unfinished tree. Its work
+                    # is committed for the next attempt, and its key and its lease
+                    # are closed before a wait that may last hours.
+                    await workflow.execute_activity(
+                        salvage_worktree,
+                        SalvageWorktreeInput(
+                            epic_id=graph.epic_id,
+                            node_id=node.id,
+                            termination=termination,
+                            attempt=record.attempt,
+                        ),
+                        **_GIT,
+                    )
+                    await self._teardown(
+                        lease,
+                        termination,
+                        record.last_snapshot,
+                        reason=adapter_result.detail,
+                    )
+                    teardown_done = True
+                    evidence.append(
+                        AttemptEvidence(
+                            termination=termination,
+                            result=None,
+                            usage_window_spent=True,
+                        )
+                    )
+                    self._record_usage_window_stop(
+                        record, persona, routing, adapter_result
+                    )
+                    if self._usage_window_exhausted(record) is None:
+                        # The same rung again, whichever it was: the ladder is asked
+                        # only once a run of these stops has reached its bound.
+                        await self._wait_for_usage_window(record, adapter_result)
+                        continue
+
                 # 008-US1: the narrowest hole in D-018/FR-012. The marker is the one
                 # agent-authored signal that reaches node state, and its only effect
                 # is to park — never to grade. Detection is a read-only scan over the
@@ -3040,7 +3417,8 @@ class EpicWorkflow:
                 # the gates and the judge are consulted: a QUESTION attempt has
                 # nothing to grade, and consulting them would let the marker
                 # influence the verdict path (FR-010).
-                if adapter_result is not None:
+                expired = False
+                if adapter_result is not None and not window_spent:
                     marker = await workflow.execute_activity(
                         detect_operator_question_activity,
                         DetectQuestionInput(
@@ -3182,84 +3560,114 @@ class EpicWorkflow:
                                 answer_text=answered.answer_text,
                                 question_id=question.id,
                             )
+                            open_questions.clear()
                         # An answer or an expiry un-parks the node: an answer
                         # re-dispatches with the exchange in the prompt, an expiry
                         # re-enters the ladder as a FAIL. Clear the pause the park set
-                        # (the scheduler is parked on `not self._paused`) and `continue`
-                        # the `while True` loop, which increments `record.attempt` and
-                        # builds a fresh prompt — so the answer attempt gets the next
-                        # number naturally and the expiry's FAIL is already in history
-                        # for the ladder to count. (The kill path above `break`s, leaving
-                        # the pause set so the scheduler stays parked too.)
+                        # (the scheduler is parked on `not self._paused`). An answer
+                        # then `continue`s the `while True` loop, which increments
+                        # `record.attempt` and builds a fresh prompt. (The kill path
+                        # above `break`s, leaving the pause set so the scheduler stays
+                        # parked too.)
                         record.pending_question_id = None
                         self._paused = False
-                        continue
+                        # An expiry's FAIL is in history, and only the ladder can say
+                        # what follows it. Histories recorded before this marker went
+                        # straight back to dispatch, so a builder that asked again ran
+                        # past the node's attempt limit until somebody answered.
+                        expired = not answered.answered and workflow.patched(
+                            "expired-question-asks-the-ladder-v1"
+                        )
+                        if not expired:
+                            continue
+                        unanswered.append(
+                            UnansweredAttempt(
+                                attempt=record.attempt,
+                                question=marker.text,
+                                started_at=attempt_started_at,
+                                finished_at=_now(),
+                            )
+                        )
+                        if marker.text not in open_questions:
+                            open_questions.append(marker.text)
 
+                    # For an expired question too: the node is parked no longer, and
+                    # it can end here, where a parked node is never closed out.
                     record.state = NodeState.VERIFYING
-                result, verdict = await self._verify(
-                    request,
-                    resolved,
-                    criteria,
-                    prepared,
-                    record.attempt,
-                    judge,
-                    prior_feedback,
-                    # The same object the key was minted from and the adapter
-                    # ran under, so the row cannot name a third resolution
-                    # (117 US2, FR-005).
-                    routing=routing,
-                    hold=True,
-                    spec_revision=record.spec_revision
-                    if workflow.patched("judge-scoring-boundary")
-                    else None,
-                )
-                if verdict is not None and verdict.feedback:
-                    prior_feedback = verdict.feedback
-                results.append(result)
-                evidence.append(
-                    AttemptEvidence(termination=termination, result=result)
-                )
-                # 142-US2 (FR-005, FR-013): a boundary that refused every gate spent
-                # no rung. Derived from the gate results, once, here and at the two
-                # other sites that append a verification-derived record.
-                uncharged = uncharged_reason_for(result.gate_results)
-                record.history.append(
-                    AttemptRecord(
-                        attempt=record.attempt,
-                        persona=persona,
-                        verdict=result.verdict,
-                        judge_outcome=None if result.judge is None else result.judge.outcome,
-                        # From the entry this attempt was routed by, not from a
-                        # second lookup: the record has to say what ran, and the
-                        # only thing that knows is the routing that dispatched it
-                        # (075-US3 FR-011, plan trap 4).
-                        model_alias=routing.model_alias,
-                        # 095-US2 (FR-005): a pre-agent failure is not a rung, so
-                        # the ladder's accounting excludes it. The flag is the
-                        # record's own, keyed on the termination US1 classified.
-                        pre_agent=termination == Termination.PRE_AGENT_FAILURE,
-                        uncharged_reason=uncharged,
-                        # US1 (FR-005, trap 10): the adapter decided which credential
-                        # source a subscription-routed attempt used; record it so
-                        # the precedence is legible rather than inferred.
-                        credential_source=adapter_result.credential_source,
+                # An expired question already has its record and has nothing to
+                # verify. The ladder below decides for it like any failed attempt.
+                if not expired and not window_spent:
+                    result, verdict = await self._verify(
+                        request,
+                        resolved,
+                        criteria,
+                        prepared,
+                        record.attempt,
+                        judge,
+                        prior_feedback,
+                        # The same object the key was minted from and the adapter
+                        # ran under, so the row cannot name a third resolution
+                        # (117 US2, FR-005).
+                        routing=routing,
+                        hold=True,
+                        spec_revision=record.spec_revision
+                        if workflow.patched("judge-scoring-boundary")
+                        else None,
                     )
-                )
-                # 252-US1 / 142-US2 (FR-013, trap 15): the charged-attempt count moves
-                # only for a record the ladder charges — not a pre-agent failure, and
-                # not a refusal the boundary spent no rung on.
-                if termination != Termination.PRE_AGENT_FAILURE and not uncharged:
-                    record.ladder_ordinal += 1
+                    if unrun_note and result.verdict == OverallVerdict.PASS:
+                        # Whoever did or did not run, this tree was measured and
+                        # passed. What the judge added to the note still stands.
+                        added = (record.attempt_note or "").removeprefix(unrun_note)
+                        record.attempt_note = added.removeprefix("; ") or None
+                    if verdict is not None and verdict.feedback:
+                        prior_feedback = verdict.feedback
+                    results.append(result)
+                    evidence.append(
+                        AttemptEvidence(termination=termination, result=result)
+                    )
+                    # 142-US2 (FR-005, FR-013): a boundary that refused every gate spent
+                    # no rung. Derived from the gate results, once, here and at the two
+                    # other sites that append a verification-derived record.
+                    uncharged = uncharged_reason_for(result.gate_results)
+                    record.history.append(
+                        AttemptRecord(
+                            attempt=record.attempt,
+                            persona=persona,
+                            verdict=result.verdict,
+                            judge_outcome=None if result.judge is None else result.judge.outcome,
+                            # From the entry this attempt was routed by, not from a
+                            # second lookup: the record has to say what ran, and the
+                            # only thing that knows is the routing that dispatched it
+                            # (075-US3 FR-011, plan trap 4).
+                            model_alias=routing.model_alias,
+                            # 095-US2 (FR-005): a pre-agent failure is not a rung, so
+                            # the ladder's accounting excludes it. The flag is the
+                            # record's own, keyed on the termination US1 classified.
+                            pre_agent=_never_worked(termination),
+                            uncharged_reason=uncharged,
+                            # US1 (FR-005, trap 10): the adapter decided which credential
+                            # source a subscription-routed attempt used; record it so
+                            # the precedence is legible rather than inferred.
+                            credential_source=adapter_result.credential_source,
+                        )
+                    )
+                    # 252-US1 / 142-US2 (FR-013, trap 15): the charged-attempt count moves
+                    # only for a record the ladder charges — not a pre-agent failure, and
+                    # not a refusal the boundary spent no rung on.
+                    if not _never_worked(termination) and not uncharged:
+                        record.ladder_ordinal += 1
 
-                answer, record.judge_hold_answer = record.judge_hold_answer, None
-                if answer is not None:
-                    self._apply_ending_answer(record, answer)
-                    action = NextAction.KILLED
-                    break
+                    answer, record.judge_hold_answer = record.judge_hold_answer, None
+                    if answer is not None:
+                        self._apply_ending_answer(record, answer)
+                        action = NextAction.KILLED
+                        break
 
                 ladder_history, ladder_escalations = self._ladder_view(record)
+                unrun_free = _unrun_rungs_are_free(ladder_history, request.config)
                 action = next_action(
-                    ladder_history, request.config, escalations=ladder_escalations
+                    ladder_history, request.config, escalations=ladder_escalations,
+                    charged_rungs_only=unrun_free,
                 )
                 if action == NextAction.ESCALATE:
                     # 035-US1: the ladder is exhausted. Offer the operator hand-back
@@ -3270,17 +3678,31 @@ class EpicWorkflow:
                     if external_action is not None:
                         action = external_action
                     else:
+                        summary = render_history(results, unanswered=unanswered)
+                        if record.attempt_note and (
+                            pre_agent_bound_spent(
+                                ladder_history, request.config, len(ladder_escalations)
+                            )
+                            or usage_window_bound_spent(
+                                ladder_history, len(ladder_escalations)
+                            )
+                        ):
+                            # Nothing above it can say what stopped these attempts:
+                            # they left no gate result, or one no agent worked for.
+                            summary = f"{summary}\n\n{record.attempt_note}"
                         escalation = await self._escalate(
                             graph,
                             node,
                             results,
                             request.config,
+                            history_summary=summary,
                             # 079-US1 (FR-002): asked of the ladder itself, so
                             # the offer and the decision the press gets come from
                             # one budget. True on an exhausted ladder — a press
                             # raises `allowed` with it (068 FR-003).
                             retry_grants_work=grant_produces_work(
-                                ladder_history, request.config, ladder_escalations
+                                ladder_history, request.config, ladder_escalations,
+                                charged_rungs_only=unrun_free,
                             ),
                             # 095-US2 (FR-007): an escalation raised on the
                             # pre-agent bound is an authentication escalation, and
@@ -3298,6 +3720,11 @@ class EpicWorkflow:
                                 or boundary_bound_spent(
                                     ladder_history, request.config, len(ladder_escalations)
                                 )
+                                # An account with no usage left is waited for or
+                                # topped up, and neither is a reason to end a node.
+                                or usage_window_bound_spent(
+                                    ladder_history, len(ladder_escalations)
+                                )
                                 else None
                             ),
                             # 095-US3 (FR-008): which bound ended the node, asked
@@ -3312,6 +3739,7 @@ class EpicWorkflow:
                                     ladder_history,
                                     request.config,
                                     escalations=ladder_escalations,
+                                    charged_rungs_only=unrun_free,
                                 )
                             ),
                         )
@@ -3328,7 +3756,8 @@ class EpicWorkflow:
                             break
                         ladder_history, ladder_escalations = self._ladder_view(record)
                         action = next_action(
-                            ladder_history, request.config, escalations=ladder_escalations
+                            ladder_history, request.config, escalations=ladder_escalations,
+                            charged_rungs_only=unrun_free,
                         )
                         if action == NextAction.ESCALATE:
                             # 035-US1: one more hand-back chance before KILLED.
@@ -3345,6 +3774,10 @@ class EpicWorkflow:
 
                 if action in _TERMINAL_ACTIONS:
                     break
+                if window_spent:
+                    # Answered with another attempt, so the stop is no longer what
+                    # the status should say about this node.
+                    record.attempt_note = None
 
                 persona, rung = self._rung_selection(action, node, request.config)
             except _LaunchFailed as exc:
@@ -3376,15 +3809,13 @@ class EpicWorkflow:
                         [],
                         request.config,
                         # 079-US1 (FR-002): the one ladder page a press of RETRY
-                        # buys nothing on — the launch budget is spent, the node
-                        # is already ending KILLED, and the resolution below is
-                        # read for `KILL_EPIC` alone.
+                        # buys nothing on — the launch budget is spent, so every
+                        # answer left ends this node or parks it.
                         retry_grants_work=False,
                         history_summary=launch_summary,
                     )
                     # 068-US2: `None` is a stop with the page open — nothing to
-                    # record. This node is KILLED either way, so only the
-                    # epic-level half is left to apply.
+                    # record, and the node ends KILLED.
                     if escalation is not None and not self._refuse_unoffered(
                         record, escalation.resolution
                     ):
@@ -3393,6 +3824,15 @@ class EpicWorkflow:
                             record.ending_answer = escalation.resolution
                         if escalation.resolution == EscalationChoice.KILL_EPIC:
                             self._kill_requested = True
+                        if (
+                            escalation.resolution == EscalationChoice.PAUSE_EPIC
+                            and workflow.patched("launch-failure-page-honours-pause-v1")
+                        ):
+                            # The park this page's button promises, as on the
+                            # other two (079-US4). An epic that took the press
+                            # before the marker killed the node, and replays so.
+                            self._paused = True
+                            parked = True
                     break
                 action = NextAction.RETRY
                 # Continue the loop, which increments attempt and re-dispatches.
@@ -3505,15 +3945,7 @@ class EpicWorkflow:
                 await self._collect_node_packet(
                     graph, node.id, record, outcome="passed-without-landing"
                 )
-                await workflow.execute_activity(
-                    remove_worktree,
-                    RemoveWorktreeInput(
-                        epic_id=graph.epic_id,
-                        node_id=node.id,
-                        target_repo=graph.target_repo,
-                    ),
-                    **_GIT,
-                )
+                await self._tidy_up(graph, record, archive=False)
                 await self._finalize_node_packet(
                     graph, node.id, record, outcome="passed-without-landing"
                 )
@@ -3534,7 +3966,7 @@ class EpicWorkflow:
             await self._close_out(graph, node, record, termination, state=state)
         elif record.state == NodeState.WAITING_OPERATOR:
             # 008-US1 parked here; US2 moved the un-park *inside* the loop (the
-            # question path `continue`s on answer or expiry, and `break`s on a
+            # question path carries on after an answer or expiry, and `break`s on a
             # kill that lands while parked). So reaching this branch means a kill
             # stopped the epic mid-question: the node stays parked, the epic
             # stays paused, and nothing else dispatches. The state is the truth.
@@ -3542,6 +3974,70 @@ class EpicWorkflow:
         else:
             state = NodeState.KILLED
             await self._close_out(graph, node, record, termination, state=state)
+
+    def _usage_window_spent(self, result: AdapterResult | None) -> bool:
+        """Whether the account's usage window ended this attempt."""
+        return (
+            result is not None
+            and result.usage_window_spent
+            and workflow.patched(USAGE_WINDOW_WAIT_PATCH)
+        )
+
+    def _record_usage_window_stop(
+        self,
+        record: NodeRecord,
+        persona: str,
+        routing: ResolvedPersona,
+        result: AdapterResult,
+    ) -> None:
+        """Record a stop that spends no rung.
+
+        Not `pre_agent`, even where no turn ran: that flag has a bound and a remedy
+        of its own, and neither fits an account that works again in an hour.
+        """
+        record.history.append(
+            AttemptRecord(
+                attempt=record.attempt,
+                persona=persona,
+                verdict=OverallVerdict.FAIL,
+                model_alias=routing.model_alias,
+                uncharged_reason=UNCHARGED_USAGE_WINDOW,
+                credential_source=result.credential_source,
+            )
+        )
+        record.attempt_note = usage_window_note(
+            result.detail, resets_at=result.limit_reset_time
+        )
+
+    def _usage_window_exhausted(self, record: NodeRecord) -> ExhaustedBound | None:
+        """The bound on a run of those stops once it is spent, else `None`."""
+        history, escalations = self._ladder_view(record)
+        return usage_window_exhaustion(history, len(escalations))
+
+    async def _wait_for_usage_window(
+        self, record: NodeRecord, result: AdapterResult
+    ) -> None:
+        """Wait until the account can be used again, or until a kill.
+
+        The caller has closed the attempt's key and lease, so another node may use
+        them meanwhile. A window longer than one wait is found still spent by the
+        next attempt, and the bound counts it.
+        """
+        wait_s = max(
+            USAGE_WINDOW_WAIT_MIN_S,
+            _antigravity_limit_wait_s(result.limit_reset_time, workflow.now()),
+        )
+        resumes_at = workflow.now() + timedelta(seconds=wait_s)
+        record.attempt_note = usage_window_note(
+            result.detail, resumes_at.isoformat(timespec="minutes")
+        )
+        try:
+            await workflow.wait_condition(
+                lambda: self._kill_requested, timeout=timedelta(seconds=wait_s)
+            )
+        except asyncio.TimeoutError:
+            pass
+        record.attempt_note = None
 
     def _carries_codex_owner(self, routing: ResolvedPersona) -> bool:
         """Preserve allowance carriage and extend handback to owned Codex builders."""
@@ -3736,6 +4232,7 @@ class EpicWorkflow:
         if adapter_result is not None and adapter_result.owner_retained:
             bracket.retain()
             if bounded:
+                self._put_away.add(node_id)
                 bracket._record.attempt_note = "codex owner retained: bounded credential finalization unproved"
                 if bracket._record.landing is not None:
                     bracket._record.landing = replace(bracket._record.landing, state=LandingState.KILLED)
@@ -3747,6 +4244,7 @@ class EpicWorkflow:
                 await bracket.__aexit__(None, None, None)
             except Exception:
                 if bounded:
+                    self._put_away.add(node_id)
                     bracket.retain()
                     bracket._record.attempt_note = "codex owner retained: bounded credential teardown unproved"
                     if bracket._record.landing is not None:
@@ -4061,6 +4559,7 @@ class EpicWorkflow:
             expected_artifacts=[],
             # 092 FR-004: the target repo's own ceiling, pinned at dispatch.
             diff_size_limit=request.diff_refusal_bytes,
+            generated_paths=_generated_paths(request, prepared),
             **({'complete_input': request.complete_input, 'review_binding': review_binding,
                 'criteria': criteria} if request.complete_input is not None else {}),
         )
@@ -4175,6 +4674,7 @@ class EpicWorkflow:
                     read_worktree_diff,
                     ReadWorktreeDiffInput(
                         worktree_path=prepared.path, base_ref=prepared.base_ref,
+                        generated_paths=_generated_paths(request, prepared),
                         **({'complete_input': request.complete_input, 'review_binding': review_binding,
                             'complete_evidence': output.complete_input}
                            if request.complete_input is not None else {})
@@ -5143,35 +5643,13 @@ class EpicWorkflow:
             # the one edge may open on (FR-003) — stays in `_run_node` under
             # `action == NextAction.PASSED`.
             return
-        await workflow.execute_activity(
-            remove_worktree,
-            RemoveWorktreeInput(
-                epic_id=graph.epic_id,
-                node_id=node.id,
-                target_repo=graph.target_repo,
-            ),
-            **_GIT,
-        )
+        await self._tidy_up(graph, record, archive=False)
         record.state = state
         if state is not _PARKED:
             # Terminal (non-parked) path: archive the branch and clear the live
             # remote ref, so a later dispatch cannot collide with stale refs
-            # (US2 FR-007). Report lines live on the terminal record so the
-            # operator can see why a ref was kept — beside the cause, never
-            # over it (127-US1 FR-002): a report is what the factory tidied up
-            # after the ending, not why the node ended.
-            report = await workflow.execute_activity(
-                archive_and_clear_remote_branch,
-                ArchiveAndClearRemoteBranchInput(
-                    epic_id=graph.epic_id,
-                    node_id=node.id,
-                    target_repo=graph.target_repo,
-                ),
-                **_GIT,
-            )
-            if report:
-                _report_housekeeping(record, "; ".join(report))
-        if state is not _PARKED:
+            # (US2 FR-007).
+            await self._archive_ended_node(graph, record)
             await self._finalize_node_packet(graph, node.id, record, outcome=state.value.lower() if state else "terminal")
 
     def _packet_id(self, epic_id: str, node_id: str, attempt: int, outcome: str) -> str:
@@ -5413,16 +5891,20 @@ class EpicWorkflow:
             await self._close_out(
                 graph, node, record, Termination.KILLED, state=_PARKED
             )
+            # As in `_end_landing`: left REJECTED, a resume starts its recovery.
+            if record.landing is not None and workflow.patched(
+                _REFUSED_PUSH_PARK_ENDS_ITS_LANDING
+            ):
+                record.landing = replace(record.landing, state=LandingState.KILLED)
             record.state = _PARKED
             return False
 
         # KILL, KILL_EPIC, the hour of silence, and a page nobody received: all
-        # end this node. Salvage already happened — on the first landing in
-        # `_close_out`, on the requeue in `_reenqueue` — so the branch holds the
-        # work whatever the operator decides (constitution VI), and removal takes
-        # the directory and never the branch. US2 then archives the branch and
-        # clears the live remote ref.
-        await self._clean_up_killed_landing(graph, record)
+        # end this node. Both callers salvaged just before the push, the first
+        # landing in `_close_out` and the requeue in `_reenqueue`, so the branch
+        # holds the work whatever the operator decides (constitution VI). US2 then
+        # archives the branch and clears the live remote ref.
+        await self._tidy_up(graph, record, packet_outcome="killed")
         if record.landing is not None:
             record.landing = replace(record.landing, state=LandingState.KILLED)
         record.state = NodeState.KILLED
@@ -5983,7 +6465,7 @@ class EpicWorkflow:
                         for failure in snapshot.required_check_failures
                     )
                     await self._withdraw_ended_landing(graph, record)
-                    await self._clean_up_killed_landing(graph, record)
+                    await self._tidy_up(graph, record, packet_outcome="killed")
                     record.landing = replace(record.landing, state=LandingState.KILLED)
                     record.state = NodeState.KILLED
                     self._observe(
@@ -6004,7 +6486,7 @@ class EpicWorkflow:
             # terminal and asks nothing. (STALLED reaches here only in a history
             # older than its page.) Node ends killed, branch preserved. US2 archives
             # the branch and clears the live remote ref before marking it killed.
-            await self._clean_up_killed_landing(graph, record)
+            await self._tidy_up(graph, record, packet_outcome="killed")
             record.landing = replace(record.landing, state=LandingState.KILLED)
             record.state = NodeState.KILLED
             self._observe(
@@ -6194,18 +6676,88 @@ class EpicWorkflow:
             **_GIT,
         )
 
+    async def _tidy_up(
+        self,
+        graph: WorkGraph,
+        record: NodeRecord,
+        *,
+        packet_outcome: str | None = None,
+        archive: bool = True,
+    ) -> None:
+        """Clear what an ending left behind, without letting that change the ending.
+
+        `archive=False` keeps the branch under its own name. Either way the removal
+        commits what the tree holds first, which is the only commit a recovery that
+        failed or was stopped ever gets (constitution VI). The archive is asked for
+        after a failed removal too, because a directory that is not the node's
+        worktree stops the removal and not the archive.
+        """
+        # A killed landing was contained first, under a marker of its own that some
+        # histories hold. It keeps that marker, so those histories still replay.
+        patch = (
+            KILLED_LANDING_SURVIVES_CLEANUP
+            if packet_outcome == "killed"
+            else CLEANUP_KEEPS_THE_TERMINAL
+        )
+        await self._contained(
+            record,
+            "worktree removal",
+            self._remove_worktree(graph, record.node_id, packet_outcome=packet_outcome),
+            patch=patch,
+        )
+        if archive:
+            await self._archive_ended_node(graph, record, patch=patch)
+
+    async def _archive_ended_node(
+        self, graph: WorkGraph, record: NodeRecord, *, patch: str = CLEANUP_KEEPS_THE_TERMINAL
+    ) -> None:
+        """Archive the branch of a node that will not run again in this epic.
+
+        It counts as put away only once the archive has answered or been reported.
+        A kill can cancel a landing in the middle of this, and its sweep then has
+        to do the archive again.
+        """
+        await self._contained(
+            record,
+            "branch archive",
+            self._archive_and_clear_remote_branch(graph, record),
+            patch=patch,
+        )
+        self._put_away.add(record.node_id)
+
+    async def _contained(
+        self, record: NodeRecord, step: str, work: Awaitable[Any], *, patch: str
+    ) -> None:
+        """Await one cleanup step, and report its failure instead of raising it.
+
+        Only for a node whose ending is decided, and a step that cannot lose its
+        work: a removal or an archive, which delete nothing they have not
+        committed. A busy tree or an unreachable remote is news about the host, and
+        it used to replace the ending and its reason, or leave a landing REJECTED
+        behind a page already answered, which starts its recovery over. Salvage
+        itself is never contained. A cancellation is not a failure to report, so it
+        is raised: a ride that is cancelled is being ended by `_kill_landings`.
+        """
+        try:
+            await work
+        except ActivityError as exc:
+            if is_cancelled_exception(exc) or not workflow.patched(patch):
+                raise
+            _report_housekeeping(record, f"{step} failed: {_failure_detail(exc)}")
+
     async def _archive_and_clear_remote_branch(
         self, graph: WorkGraph, record: NodeRecord
     ) -> list[str]:
         """Archive the node's branch and clear its live remote ref (US2 FR-007).
 
-        Terminal (non-parked, non-merged) paths call this after removal; 272-US4
-        calls it before removal so it commits conflicted state. Report lines
-        live on the record so the operator can see
-        why a ref was kept — beside the cause in `terminal_reason`, never over
-        it (127-US1 FR-002). This site is reached by `_escalate_ref_conflict`'s
-        kill path directly, which never passes through `_close_out`, so a fix
-        applied only there would leave the push-refusal kill overwriting still.
+        Terminal (non-parked, non-merged) paths call this. It commits what is
+        still in the tree before it removes the tree, which is what 272-US4 and a
+        landing's ending call it for. Report lines live on the record so the
+        operator can see why a ref was kept — beside the cause in
+        `terminal_reason`, never over it (127-US1 FR-002): a report is what the
+        factory tidied up after the ending, not why the node ended. 272-US4 reads
+        a failure here as "the work may not be saved", so only an ending contains
+        one (`_contained`).
         """
         report = await workflow.execute_activity(
             archive_and_clear_remote_branch,
@@ -6219,37 +6771,6 @@ class EpicWorkflow:
         if report:
             _report_housekeeping(record, "; ".join(report))
         return report
-
-    async def _clean_up_killed_landing(
-        self, graph: WorkGraph, record: NodeRecord
-    ) -> None:
-        """Remove the worktree and archive the branch of a landing that is killed.
-
-        A failure of either is reported beside the cause, as a merged node's is
-        (255), and the caller still ends the landing. Raised, it would leave the
-        landing REJECTED behind a page that is already answered, and the scheduler
-        would start the same recovery again at once, without end. The archive is
-        asked for after a failed removal too, because a directory that is not the
-        node's worktree stops the removal and not the archive.
-        """
-        async def remove() -> None:
-            await self._remove_worktree(graph, record.node_id, packet_outcome="killed")
-
-        async def archive() -> None:
-            await self._archive_and_clear_remote_branch(graph, record)
-
-        for name, step in (("worktree", remove), ("branch", archive)):
-            try:
-                await step()
-            except ActivityError as exc:
-                # A ride that is cancelled is being ended by `_kill_landings`.
-                if is_cancelled_exception(exc) or not workflow.patched(
-                    KILLED_LANDING_SURVIVES_CLEANUP
-                ):
-                    raise
-                _report_housekeeping(
-                    record, f"{name} cleanup after the kill failed: {_failure_detail(exc)}"
-                )
 
     # --- the landing-recovery routing (US2, FR-005/006/007/008) ---------------
 
@@ -6386,6 +6907,10 @@ class EpicWorkflow:
           KILL_EPIC]` (FR-007). `RETRY` grants exactly one more cycle; 1h
           silence or `KILL` ends the node KILLED, branch preserved (FR-008);
           `PAUSE_EPIC` parks the node and pauses the epic; `KILL_EPIC` ends both.
+        - **A cycle that a failed step stopped** → the next cycle, or with none
+          left a page that names the failure, where silence pauses the epic.
+        - **A spent usage window** → wait, then the same cycle again. A run of
+          them pages on its own bound, and there silence pauses the epic.
 
         A recovery cycle that PASSes re-pushes + re-enqueues the same PR and
         starts a fresh poll — the landing is back on the queue (FR-005).
@@ -6455,6 +6980,15 @@ class EpicWorkflow:
             # Exhaustion gates the automatic cycle. An operator's RETRY is not an
             # automatic cycle — it is one more cycle, granted by hand.
             if not granted and landing.recovery_cycles >= config.max_recovery_cycles:
+                if record.recovery_stopped is not None:
+                    # The last cycle never reached an end, so this is not yet the
+                    # exhaustion below, whose page says the recovery ran.
+                    await self._ask_about_an_unrun_recovery(
+                        graph, request, resolved, sources, judge, record,
+                        _RecoveryNeverRan(record.recovery_stopped),
+                        granted=True, part_way=True,
+                    )
+                    return
                 await self._escalate_and_apply(
                     graph, request, resolved, sources, judge,
                     # The one page raised before anything touches the worktree.
@@ -6475,6 +7009,7 @@ class EpicWorkflow:
         # CHECKS_FAILED needs the new target head merged in, and a CONFLICT sync
         # is what surfaces the conflicted file list the debugger resolves. It is
         # also the rebase 069-US1's free path consists of.
+        self._forget_the_last_recovery(record)
         in_recovery_before = record.tree_in_recovery
         record.tree_in_recovery = True
         sync = await workflow.execute_activity(
@@ -6492,7 +7027,7 @@ class EpicWorkflow:
             record.landing = landing
             record.tree_in_recovery = in_recovery_before
             reason = f"the target branch could not be fetched: {sync.reason}"
-            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            record.terminal_reason = f"{_RECOVERY_REASON}did not run: {reason}"
             await self._ask_about_an_unrun_recovery(
                 graph, request, resolved, sources, judge, record,
                 _RecoveryNeverRan(reason), granted=granted,
@@ -6590,26 +7125,63 @@ class EpicWorkflow:
             rung = "conflicted-sync recovery"
             conflicted_files = sync.conflicted_files
 
-        try:
-            result = await self._recovery_attempt(
-                graph,
-                request,
-                resolved,
-                sources,
-                judge,
-                prepared,
-                persona,
-                conflicted_files,
-                failing_checks,
-                base_unmoved=base_unmoved,
-                rung=rung,
-            )
-        except Exception:
-            # A Codex owner that could not be settled ends the landing here, and
-            # the reaper ends the node without knowing it has a pull request.
-            if record.landing.state == LandingState.KILLED:
-                await self._withdraw_ended_landing(graph, record)
-            raise
+        while True:
+            try:
+                result = await self._recovery_attempt(
+                    graph,
+                    request,
+                    resolved,
+                    sources,
+                    judge,
+                    prepared,
+                    persona,
+                    conflicted_files,
+                    failing_checks,
+                    base_unmoved=base_unmoved,
+                    rung=rung,
+                )
+            except Exception:
+                # A Codex owner that could not be settled ends the landing here, and
+                # the reaper ends the node without knowing it has a pull request.
+                if record.landing.state == LandingState.KILLED:
+                    await self._withdraw_ended_landing(graph, record)
+                raise
+            if not isinstance(result, AdapterResult):
+                break
+            # The provider stopped the recovery, so the cycle it belongs to is not
+            # over: the same one starts again once the account can be used.
+            exhausted = self._usage_window_exhausted(record)
+            if exhausted is None:
+                await self._wait_for_usage_window(record, result)
+                if self._kill_requested:
+                    result = None
+                    break
+            else:
+                # Not the exhaustion below: no recovery ran to its end, and the queue
+                # refused nothing a second time. So RETRY is offered however many
+                # cycles are left, because it starts this one again and spends no other.
+                resolution = await self._escalate_landing(
+                    graph,
+                    request,
+                    record,
+                    retry_grants_work=True,
+                    note=(
+                        f"{record.attempt_note} RETRY starts the same "
+                        "recovery cycle again and spends no other."
+                    ),
+                    exhausted_bound=_bound_sentence(exhausted),
+                    default_choice=EscalationChoice.PAUSE_EPIC,
+                    cause="usage_window_spent",
+                )
+                if resolution != EscalationChoice.RETRY.value:
+                    await self._apply_landing_resolution(
+                        graph, request, resolved, resolution, sources, judge
+                    )
+                    return
+                record.attempt_note = None
+            # Either may have taken hours, and a merge leaves nothing to recover.
+            if await self._merged_meanwhile(graph, record):
+                return
         if result is _PRE_ATTEMPT_KILL:
             return
         # The attempt took as long as an attempt takes. Merged behind it, there
@@ -6740,6 +7312,13 @@ class EpicWorkflow:
             graph, request, resolved, resolution, sources, judge
         )
 
+    @staticmethod
+    def _forget_the_last_recovery(record: NodeRecord) -> None:
+        """Drop the reason an earlier recovery gave, now that another one starts."""
+        record.recovery_stopped = None
+        if (record.terminal_reason or "").startswith(_RECOVERY_REASON):
+            record.terminal_reason = None
+
     def _refunds_recoveries(self) -> bool:
         """Consulted only once a recovery is known not to have run."""
         return workflow.patched("recovery-refunds-an-attempt-that-never-ran-v1")
@@ -6755,6 +7334,7 @@ class EpicWorkflow:
         never_ran: _RecoveryNeverRan,
         *,
         granted: bool,
+        part_way: bool = False,
     ) -> None:
         """Ask about a recovery that never ran, rather than try it again.
 
@@ -6763,6 +7343,9 @@ class EpicWorkflow:
         same reason silence pauses the epic (095-US2): nothing here is a reason
         to end a story that passed. `granted` is whether a `RETRY` starts a
         hand-granted cycle, or the one the landing was already entitled to.
+
+        `part_way` is a recovery that a failed step stopped. It keeps its cycle,
+        because an agent may have run by then. The rest is the same question.
         """
         resolution = await self._escalate_landing(
             graph,
@@ -6770,9 +7353,14 @@ class EpicWorkflow:
             record,
             retry_grants_work=True,
             note=(
-                "The recovery for this landing did not run, so it spent no recovery "
-                "cycle, and nothing here is about the story's work.\n"
-                f"{never_ran.reason}\n"
+                (
+                    "The last recovery for this landing stopped part way on the "
+                    "failure below, which is no verdict on the story's work.\n"
+                    if part_way
+                    else "The recovery for this landing did not run, so it spent no "
+                    "recovery cycle, and nothing here is about the story's work.\n"
+                )
+                + f"{never_ran.reason}\n"
                 "On this page, whatever the button legend below says, RETRY starts "
                 "the recovery again. Fix the cause first, or it will end here again."
             ),
@@ -6819,6 +7407,7 @@ class EpicWorkflow:
         """
         if await self._merged_meanwhile(graph, record):
             return
+        self._forget_the_last_recovery(record)
         record.reoffers += 1
         record.tree_in_recovery = True
         sync = await workflow.execute_activity(
@@ -6874,16 +7463,18 @@ class EpicWorkflow:
         failing_checks: tuple[CheckFailure, ...] = (),
         base_unmoved: bool = False,
         rung: str = "recovery",
-    ) -> VerificationResult | _PreAttemptKill | _RecoveryNeverRan | None:
+    ) -> VerificationResult | _PreAttemptKill | _RecoveryNeverRan | AdapterResult | None:
         """One bounded recovery attempt: fresh key, landing evidence, then verify.
 
         The recovery attempt is an ordinary bracketed attempt (constitution V):
         a fresh key with the persona in the alias (D-026), the queue rejection
         quoted into the prompt, and the full 002 ladder authority (gates →
         output → judge). Returns the `VerificationResult` on PASS, the typed
-        pre-attempt kill on an admission cancellation, `_RecoveryNeverRan` when
-        no agent or no gate started, and `None` on a failed attempt — the caller
-        routes both of the last two to escalation, and charges only the failure.
+        pre-attempt kill on an admission cancellation, the adapter's own result
+        when a spent usage window stopped the attempt, which the caller waits out or
+        pages for, `_RecoveryNeverRan` when no agent or no gate started, and `None`
+        on a failed attempt — the caller routes both of the last two to escalation,
+        and charges only the failure.
 
         The persona is the caller's, not the node's: a conflicted re-sync hands
         this tree to the debugger and a clean one keeps the node's own builder
@@ -6905,6 +7496,8 @@ class EpicWorkflow:
                 record.terminal_reason = str(exc)
                 await self._withdraw_ended_landing(graph, record)
                 await self._close_out(graph, node, record, Termination.KILLED, state=NodeState.KILLED)
+                if workflow.patched(_STOPPED_LANDING_IS_SETTLED):
+                    record.landing = replace(record.landing, state=LandingState.KILLED)
                 return _PRE_ATTEMPT_KILL
         owner_admission = await self._acquire_codex_owner(
             request,
@@ -6947,6 +7540,7 @@ class EpicWorkflow:
         self._owner_brackets[node.id] = owner_bracket
 
         record.attempt += 1
+        record.attempt_note = None
         # 118 US3: a recovery is an attempt too, and its standards are resolved
         # the same way the ladder's are — per attempt, from the landing branch,
         # under the same patch. `record.prepared` is this node's prepared
@@ -6978,6 +7572,7 @@ class EpicWorkflow:
                     resolved, self._personas.get(persona)
                 ),
                 limit_bytes=_attempt_output_limit(request),
+                generated_paths=_generated_paths(request, prepared),
             )
         elif workflow.patched("attempt-output-preflight-v1"):
             output_check_command = _output_preflight_command(
@@ -7079,6 +7674,9 @@ class EpicWorkflow:
         # `UnboundLocalError` that leaks the lease.
         termination = Termination.KILLED
         adapter_result: AdapterResult | None = None
+        #: Why no recovery ran, for this attempt's own usage record. The node's
+        #: `terminal_reason` can be about an earlier one.
+        never_ran_because: str | None = None
         try:
             try:
                 adapter_result = await self._attempt(
@@ -7130,6 +7728,13 @@ class EpicWorkflow:
                 return None
 
             termination = adapter_result.termination
+            if self._usage_window_spent(adapter_result):
+                # Nothing is committed here, unlike on the ladder: a conflicted
+                # tree is this attempt's job, and a commit would call it resolved.
+                self._record_usage_window_stop(
+                    record, persona, routing, adapter_result
+                )
+                return adapter_result
             result, _verdict = await self._verify(
                 request,
                 resolved,
@@ -7149,7 +7754,7 @@ class EpicWorkflow:
             # rung, as on the ladder loop. This site advances no ladder ordinal
             # today, and does not start to.
             uncharged = uncharged_reason_for(result.gate_results)
-            no_agent = termination == Termination.PRE_AGENT_FAILURE
+            no_agent = _never_worked(termination)
             never_ran = bool(no_agent or uncharged) and self._refunds_recoveries()
             record.history.append(
                 AttemptRecord(
@@ -7173,12 +7778,16 @@ class EpicWorkflow:
             if not never_ran:
                 return None
             reason = (
-                pre_agent_note(adapter_result.detail)
+                pre_agent_note(
+                    adapter_result.detail, refused=termination == Termination.AUTH_FAILURE
+                )
                 if no_agent
                 else "no gate could be started: "
                 + " ".join(result.gate_results[0].output_tail.split())
             )
-            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            record.terminal_reason = never_ran_because = (
+                f"{_RECOVERY_REASON}did not run: {reason}"
+            )
             return _RecoveryNeverRan(reason)
         except _LaunchFailed as exc:
             # A task nobody accepted produced no result and no attempt, so its
@@ -7187,7 +7796,9 @@ class EpicWorkflow:
             if not self._refunds_recoveries():
                 return None
             reason = _launch_failed_reason(exc, 1)
-            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            record.terminal_reason = never_ran_because = (
+                f"{_RECOVERY_REASON}did not run: {reason}"
+            )
             return _RecoveryNeverRan(reason)
         except Exception as exc:
             await self._close_codex_owner_bracket(
@@ -7200,7 +7811,9 @@ class EpicWorkflow:
             # 195-US4 refuses before the adapter is invoked. Raised to the reaper,
             # it killed a verified node with nobody asked.
             reason = f"builder readiness refused: {exc}"
-            record.terminal_reason = f"the landing's recovery did not run: {reason}"
+            record.terminal_reason = never_ran_because = (
+                f"{_RECOVERY_REASON}did not run: {reason}"
+            )
             return _RecoveryNeverRan(reason)
         finally:
             # The recovery key is closed on every exit, raise included, exactly
@@ -7210,7 +7823,11 @@ class EpicWorkflow:
                     lease,
                     termination,
                     record.last_snapshot,
-                    reason=record.terminal_reason,
+                    reason=(
+                        adapter_result.detail
+                        if adapter_result is not None and adapter_result.detail
+                        else never_ran_because
+                    ),
                 )
 
     async def _reenqueue(
@@ -7561,9 +8178,10 @@ class EpicWorkflow:
         # nobody offered on its first arrival — that is refused above. US2 then
         # archives the branch and clears the live remote ref.
         if archive_error is None:
-            await self._clean_up_killed_landing(graph, record)
+            await self._tidy_up(graph, record, packet_outcome="killed")
         else:
             # 272-US4: the archive may have failed before committing dirty state.
+            self._put_away.add(record.node_id)
             await self._collect_node_packet(graph, record.node_id, record, outcome="killed")
             path = record.prepared.path if record.prepared is not None else "unknown"
             _report_housekeeping(

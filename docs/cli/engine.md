@@ -7,8 +7,34 @@ Commands for the container-tier engine — the alternative to the systemd units
 [`ergane install`](install.md) time via `--engine`.
 
 ```
+ergane engine install
 ergane engine upgrade [--force]
 ```
+
+---
+
+## `ergane engine install`
+
+Brings the engine container up from the answers [`ergane install`](install.md)
+saved, without asking them again. Use it when an install saved its config and
+then stopped: at the persona interview, on a port that was taken, or on an image
+that did not build.
+
+It reads the control-plane config and the persona registry, generates the compose
+project, starts it, and runs the `install --verify` battery inside it. Loading
+the AppArmor profile is the one thing it asks about, as in `ergane install`.
+
+It refuses, and writes nothing, when:
+
+- the config is missing or does not parse;
+- the persona registry is missing or still names the shipped placeholder models;
+- the persona registry is in a folder the engine does not mount, such as a source
+  checkout's own `personas.yaml`. The message says where to copy it;
+- no Docker daemon answers, or this installation has no source checkout to build
+  the image from;
+- the engine is already running. Starting a changed project would replace the
+  container under any build in flight. Once none is, run `ergane install`, which
+  replaces it and asks its questions again.
 
 ---
 

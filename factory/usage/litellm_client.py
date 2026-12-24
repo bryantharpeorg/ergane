@@ -172,6 +172,7 @@ class LiteLLMClient:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        completion_timeout: float | None = None,
     ) -> LiteLLMClient:
         """Build a client from what the host declared, environment first.
 
@@ -212,6 +213,7 @@ class LiteLLMClient:
             master_key=master_key,
             transport=transport,
             timeout=timeout,
+            completion_timeout=completion_timeout,
         )
 
     # --- lifecycle ----------------------------------------------------------

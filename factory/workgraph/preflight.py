@@ -1,11 +1,13 @@
 """The pre-dispatch preflight checks a graph cannot carry (US2 FR-004/005/006).
 
-Two read-only facts a `WorkGraph` cannot hold, read from the proxy before any
-epic dispatches: the model aliases the registry names for an epic's personas
-are *served*, and the first-attempt key aliases that epic will mint do not
-*collide* with a live key. Both are knowable before a single credential is
-issued, and finding them at dispatch costs one message instead of attempts,
-issued keys and a burned node.
+Three facts a `WorkGraph` cannot hold, asked of the proxy before any epic
+dispatches: the model aliases the registry names for an epic's personas are
+*served*, the ones it starts on *answer*, and the first-attempt key aliases that
+epic will mint do not *collide* with a live key. All are knowable before a single
+credential is issued, and finding them at dispatch costs one message instead of
+attempts, issued keys and a burned node. The second is not a read: it spends one
+token per alias, because a proxy lists every alias it was configured with
+whatever the server behind it is doing.
 
 044 adds a third fact with the same shape and no proxy at all: **every node of
 the graph can assemble its attempt prompt** from the trio the epic's spec
@@ -85,18 +87,26 @@ it so nothing that imported the CLI's name changes.
 
 from __future__ import annotations
 
+import asyncio
 import re
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
+
+import httpx
 
 from factory.activities.usage_activities import key_alias_for
 from factory.config import Persona
+from factory.controlplane.verify import gather_gateway_aliases
 from factory.registry import resolve_state_home
 from factory.supervision.engine_identity import cli_version, engine_skew, read_identity
-from factory.usage.litellm_client import LiteLLMClient, LiteLLMError
+from factory.usage.litellm_client import (
+    DEFAULT_TIMEOUT_SECONDS,
+    LiteLLMClient,
+    LiteLLMError,
+)
 from factory.verify.criteria import mask_fences, parse_spec
 from factory.verify.factory_yaml import (
     MANIFEST_NAME,
@@ -104,6 +114,7 @@ from factory.verify.factory_yaml import (
     load_factory_config,
     resolve_manifest_path,
 )
+from factory.verify.judge import RETRYABLE_STATUSES
 from factory.workgraph.contention import LANDED_STORY_CAUTION
 from factory.workgraph.credential_status import (
     CredentialRunner,
@@ -1079,6 +1090,21 @@ def landing_readiness_preflight(
     )
 
 
+def refusals(
+    findings: Sequence[PreflightFinding], note: Callable[[str], None]
+) -> list[PreflightFinding]:
+    """The findings that stop a dispatch, once `note` has been told the others.
+
+    A `passed=True` finding is a fact this module could not establish: an
+    unreachable remote (126 US1 FR-005), a model too slow to answer. It refuses
+    nothing, and an operator who waited on it is still told why.
+    """
+    for finding in findings:
+        if finding.passed:
+            note(f"preflight [{finding.check}]: {finding.detail}")
+    return [finding for finding in findings if not finding.passed]
+
+
 def first_attempt_aliases(graph: WorkGraph) -> set[str]:
     """The aliases this epic's first attempts will mint (US2 FR-006).
 
@@ -1133,25 +1159,136 @@ def aliases_to_check(
 
     A deterministic persona (`agent == "none"`) gets no key and mints nothing, so
     it contributes no alias. The judge is included even when no node names it,
-    because it is always resolved and always mints a first-attempt key.
+    because it is always resolved and always mints a first-attempt key. Which
+    aliases a persona asks of the gateway is what the install's check says, so a
+    subscription judge's gateway fallback (D-100) is confirmed served here too.
     """
-    persona_names = {node.persona for node in graph.nodes}
-    persona_names.add(JUDGE_PERSONA)
-    named_by: dict[str, set[str]] = {}
-    for name in persona_names:
-        persona = registry.get(name)
-        if persona is None or not persona.routes_through_gateway:
-            continue
-        for alias in (persona.model, persona.fallback):
-            if alias:
-                named_by.setdefault(alias, set()).add(name)
-    return named_by
+    persona_names = {node.persona for node in graph.nodes} | {JUDGE_PERSONA}
+    return gather_gateway_aliases(
+        {name: persona for name, persona in registry.items() if name in persona_names}
+    )
+
+
+#: Statuses that say nothing about whether the model works: the proxy stopped
+#: waiting, or it would not take a one-token request, which some reasoning models
+#: refuse while completing real work.
+_NOT_A_DEAD_MODEL = frozenset({400, 408, 422, 504})
+
+#: Seconds between the tries at one alias. Together they outlast the few seconds
+#: a proxy sets an alias aside for after an error of its own.
+_ASK_AGAIN_AFTER_S = (2.0, 6.0)
+
+#: All the time one alias gets, every try included: no longer than one read of
+#: the proxy, so the roadmap's activity still finishes inside its two minutes.
+_ASKING_LIMIT_S = DEFAULT_TIMEOUT_SECONDS
+
+
+def _proves_nothing(error: LiteLLMError) -> bool:
+    """Whether the alias may be healthy: it was slow, or it refused the question,
+    or its reply was no error and held no token either."""
+    if error.status is None:
+        return isinstance(error.__cause__, httpx.TimeoutException)
+    return error.status < 400 or error.status in _NOT_A_DEAD_MODEL
+
+
+def _can_pass(error: LiteLLMError) -> bool:
+    """Whether the judge would retry this too: a rate limit, a dropped
+    connection or a server error can be over a few seconds later."""
+    return (
+        error.status is None
+        or error.status in RETRYABLE_STATUSES
+        or error.status >= 500
+    )
+
+
+async def _refusal_to_answer(
+    client: LiteLLMClient, alias: str
+) -> tuple[LiteLLMError, bool] | None:
+    """Why `alias` gave no token, and whether that shows it cannot; or `None`.
+
+    An error that can pass shows it only when the alias was asked again and still
+    gave nothing: first seen on the last try, it is one bad answer. A rate limit
+    never shows it, because it proves the alias routes. But a proxy also answers
+    429 for an alias it has just set aside because of an error, so an error seen
+    first is the one told, and those 429s count as asking again.
+    """
+    told: LiteLLMError | None = None
+    lasted = False
+    try:
+        async with asyncio.timeout(_ASKING_LIMIT_S):
+            for pause in (*_ASK_AGAIN_AFTER_S, None):
+                try:
+                    reply = await client.chat_completion(
+                        {
+                            "model": alias,
+                            "messages": [{"role": "user", "content": "ping"}],
+                            "max_tokens": 1,
+                        }
+                    )
+                    if reply.get("choices"):
+                        return None
+                    error = LiteLLMError("its reply held no completion", status=200)
+                except LiteLLMError as refused:
+                    error = refused
+                if _proves_nothing(error):
+                    return error, False
+                if not _can_pass(error):
+                    return error, True
+                lasted = told is not None and told.status != 429
+                if told is None or error.status != 429:
+                    told = error
+                if pause is not None:
+                    await asyncio.sleep(pause)
+    except TimeoutError:
+        return told or LiteLLMError(f"no answer within {_ASKING_LIMIT_S:g}s"), False
+    return told, lasted
+
+
+async def _unanswering_aliases(
+    asked: Mapping[str, set[str]],
+    registry: Mapping[str, Persona],
+    client: LiteLLMClient,
+) -> list[PreflightFinding]:
+    """One token from each alias, at once: a finding for each that gave none.
+
+    A refusal parks a spec until an operator unparks it, so it takes an error
+    that lasted. What proves less than that, a timeout above all, is a
+    `passed=True` finding: a cold local model can take longer than the client
+    waits, and parking its spec would be a failure this check invented.
+    """
+
+    async def _ask(alias: str) -> PreflightFinding | None:
+        answer = await _refusal_to_answer(client, alias)
+        if answer is None:
+            return None
+        error, dead = answer
+        # Codex speaks another endpoint, which can serve a model this one lacks.
+        if error.status == 404 and all(
+            registry[name].agent == CredentialRunner.CODEX.value for name in asked[alias]
+        ):
+            dead = False
+        named = f"`{alias}` ({' / '.join(sorted(asked[alias]))})"
+        return PreflightFinding(
+            check="model-aliases-answer",
+            passed=not dead,
+            transport=dead,
+            detail=(
+                f"the proxy at {client.base_url} lists {named} but a one-token "
+                f"request to it failed: {error}; nothing was dispatched"
+                if dead
+                else f"could not establish whether {named} answers through the "
+                f"proxy at {client.base_url}: {error}"
+            ),
+        )
+
+    answers = await asyncio.gather(*(_ask(alias) for alias in sorted(asked)))
+    return [finding for finding in answers if finding is not None]
 
 
 async def check_aliases(
     graph: WorkGraph, registry: Mapping[str, Persona], client: LiteLLMClient
 ) -> list[PreflightFinding]:
-    """Run both preflight checks against a live proxy, returning every finding.
+    """Run every proxy check before dispatch, returning every finding.
 
     Personas the registry does not hold are reported first, before the proxy is
     asked anything: `aliases_to_check` has no alias to look up for one, and a
@@ -1162,6 +1299,11 @@ async def check_aliases(
     it answered, so the operator is told which is which rather than a single
     "preflight failed". A read failure is recorded with `transport=True` and the
     address tried, never a silent pass (FR-005).
+
+    Once every alias is known to be listed, each one the epic starts on is asked
+    for a token. A fallback is not: a dead spare stops nothing until something
+    needs it. A `passed=True` finding is something this could not establish, and
+    a caller starts past it (`refusals`).
 
     The caller owns the client and the registry — the CLI builds both from its
     host, the roadmap activity builds both from the worker host — so this
@@ -1186,9 +1328,10 @@ async def check_aliases(
                 )
             )
         else:
+            named_by = aliases_to_check(graph, registry)
             unserved = {
                 alias: personas
-                for alias, personas in aliases_to_check(graph, registry).items()
+                for alias, personas in named_by.items()
                 if alias not in served
             }
             if unserved:
@@ -1207,6 +1350,17 @@ async def check_aliases(
                         ),
                     )
                 )
+            else:
+                starts_on: dict[str, set[str]] = {}
+                for alias, personas in named_by.items():
+                    primary = {
+                        n
+                        for n in personas
+                        if registry[n].routes_through_gateway and registry[n].model == alias
+                    }
+                    if primary:
+                        starts_on[alias] = primary
+                findings += await _unanswering_aliases(starts_on, registry, client)
 
         try:
             live = await client.list_key_aliases()

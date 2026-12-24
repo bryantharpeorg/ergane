@@ -24,7 +24,9 @@ Runtime evidence is pasted verbatim at the bottom (constitution VIII / D-037).
 from __future__ import annotations
 
 import ast
+import asyncio
 from pathlib import Path
+from typing import Any, Callable
 
 import pytest
 
@@ -54,7 +56,7 @@ DECLARED_BASE_URL = "http://declared.gateway.test/v1"
 DECLARED_KEY_VAR = "DECLARED_KEY_VAR"
 
 
-def _write_config(tmp_path: Path) -> Path:
+def _write_config(tmp_path: Path, *, temporal_extra: str = "") -> Path:
     """A complete, parseable config at a bound path.
 
     All five blocks, since the parser requires all five — and `address` and
@@ -79,7 +81,7 @@ backend = "none"
 mode = "external"
 address = "{DECLARED_ADDRESS}"
 namespace = "{DECLARED_NAMESPACE}"
-
+{temporal_extra}
 [telemetry]
 
 [escalation]
@@ -443,6 +445,413 @@ def test_every_connect_site_reaches_the_one_resolver() -> None:
             unmoved.append(relative)
 
     assert unmoved == []
+
+
+# --- a declared `tls_enabled` and `api_key_env` reach the connection -----------
+
+API_KEY_VAR = "DECLARED_TEMPORAL_KEY_VAR"
+API_KEY = "the-declared-temporal-key"
+
+_TLS_AND_KEY = f'tls_enabled = true\napi_key_env = "{API_KEY_VAR}"\n'
+_KEY_ONLY = f'api_key_env = "{API_KEY_VAR}"\n'
+_TLS_ONLY = "tls_enabled = true\n"
+
+
+class _Dialed(BaseException):
+    """Stops an entry point at its dial.
+
+    A `BaseException`, so no site's `except Exception` turns it into its own
+    "cannot reach Temporal" and every entry point can be driven the same way.
+    """
+
+
+@pytest.fixture
+def dials(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
+    """Each address dialed, with every keyword the site passed."""
+    import temporalio.client
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def connect(address: str, **kwargs: Any) -> None:
+        calls.append((address, kwargs))
+        raise _Dialed
+
+    monkeypatch.setattr(temporalio.client.Client, "connect", connect)
+    return calls
+
+
+def _drive_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    from factory import worker
+
+    monkeypatch.setattr(worker, "check_runtime_root", lambda: None)
+    monkeypatch.setattr(worker, "raise_open_files_limit", lambda: None)
+    monkeypatch.setattr(worker.gates, "share_gate_slots_across_workers", lambda: None)
+    asyncio.run(worker.main())
+
+
+def _drive_workgraph_cli(_: pytest.MonkeyPatch) -> None:
+    from factory.workgraph import cli
+
+    asyncio.run(cli._connect())
+
+
+def _drive_repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    from factory.cli import repo
+
+    # The site refuses to dial under pytest, and the dial here is a recorder.
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    asyncio.run(repo._open_client())
+
+
+def _drive_roadmap(_: pytest.MonkeyPatch) -> None:
+    from factory.cli import roadmap
+
+    asyncio.run(roadmap._connect())
+
+
+def _drive_nouns(_: pytest.MonkeyPatch) -> None:
+    from factory.cli import nouns
+
+    asyncio.run(nouns._open_client())
+
+
+def _drive_schedule(monkeypatch: pytest.MonkeyPatch) -> None:
+    from factory.roadmap import schedule
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    asyncio.run(schedule._default_schedule_client())
+
+
+def _drive_bridge(monkeypatch: pytest.MonkeyPatch) -> None:
+    from factory.notify import service
+
+    monkeypatch.setenv(service.BOT_TOKEN_ENV, "a-token-nothing-sends")
+    asyncio.run(service.main())
+
+
+def _drive_deployments(_: pytest.MonkeyPatch) -> None:
+    from factory.supervision.deploy import TemporalDeployments
+
+    TemporalDeployments().snapshot()
+
+
+def _drive_roadmap_wedge(_: pytest.MonkeyPatch) -> None:
+    from factory.doctor.probes import RoadmapWedgeProbe
+
+    RoadmapWedgeProbe().gather()
+
+
+def _drive_epic_wedge(_: pytest.MonkeyPatch) -> None:
+    from factory.doctor.probes import EpicWedgeProbe
+
+    EpicWedgeProbe().gather()
+
+
+def _drive_closed_epics(_: pytest.MonkeyPatch) -> None:
+    from factory.doctor.probes import _closed_epics_from_temporal
+
+    asyncio.run(_closed_epics_from_temporal({"an-epic"}))
+
+
+def _drive_verify(_: pytest.MonkeyPatch) -> None:
+    from factory.controlplane import verify
+    from factory.controlplane.config import load_controlplane_config
+
+    config = load_controlplane_config(None)
+    asyncio.run(verify._temporal_client_factory(config.temporal))
+
+
+#: Every entry point that dials, by the module that holds the dial.
+_ENTRY_POINTS: tuple[tuple[str, Callable[[pytest.MonkeyPatch], None]], ...] = (
+    ("worker.py", _drive_worker),
+    ("workgraph/cli.py", _drive_workgraph_cli),
+    ("cli/repo.py", _drive_repo),
+    ("cli/roadmap.py", _drive_roadmap),
+    ("cli/nouns/__init__.py", _drive_nouns),
+    ("roadmap/schedule.py", _drive_schedule),
+    ("notify/service.py", _drive_bridge),
+    ("supervision/deploy.py", _drive_deployments),
+    ("doctor/probes.py", _drive_roadmap_wedge),
+    ("doctor/probes.py", _drive_epic_wedge),
+    ("doctor/probes.py", _drive_closed_epics),
+    ("controlplane/verify.py", _drive_verify),
+)
+
+every_entry_point = pytest.mark.parametrize(
+    "drive",
+    [drive for _, drive in _ENTRY_POINTS],
+    ids=[drive.__name__.removeprefix("_drive_") for _, drive in _ENTRY_POINTS],
+)
+
+
+def _calls(function: str, tree: ast.AST) -> list[ast.Call]:
+    return [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == function
+    ]
+
+
+def _dials_in(source: str) -> list[tuple[int, bool]]:
+    """Each `Client.connect(...)` in a module: its line, and whether it expands
+    `connect_kwargs(...)`, written there or kept in a name first."""
+    if "Client.connect" not in source:
+        return []
+    tree = ast.parse(source)
+    helper_calls = _calls("connect_kwargs", tree)
+    kept = {
+        ast.unparse(node.targets[0])
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and node.value in helper_calls
+    }
+    return [
+        (
+            call.lineno,
+            any(
+                ast.unparse(keyword.value) in kept
+                or bool(_calls("connect_kwargs", keyword.value))
+                for keyword in call.keywords
+                if keyword.arg is None
+            ),
+        )
+        for call in _calls("Client.connect", tree)
+    ]
+
+
+def test_every_dial_in_the_factory_is_driven_below_and_expands_the_helper() -> None:
+    """A new connect site cannot be added without the settings reaching it.
+
+    The counts are read out of the tree, so a dial nobody lists here fails this
+    test instead of quietly connecting in plain text.
+    """
+    factory_root = Path(__file__).resolve().parent.parent / "factory"
+    found: dict[str, int] = {}
+    bare: list[str] = []
+    for path in sorted(factory_root.rglob("*.py")):
+        relative = str(path.relative_to(factory_root))
+        for line, expands in _dials_in(path.read_text(encoding="utf-8")):
+            found[relative] = found.get(relative, 0) + 1
+            if not expands:
+                bare.append(f"{relative}:{line}")
+
+    driven = [relative for relative, _ in _ENTRY_POINTS]
+    assert found == {relative: driven.count(relative) for relative in driven}
+    assert bare == []
+
+
+@every_entry_point
+def test_a_declared_tls_and_key_reach_every_dial(
+    drive: Callable[[pytest.MonkeyPatch], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dials: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """An operator who declares both used to get plain text, no key and no error."""
+    _no_overrides(monkeypatch)
+    _bind_config_path(monkeypatch, _write_config(tmp_path, temporal_extra=_TLS_AND_KEY))
+    monkeypatch.setenv(API_KEY_VAR, API_KEY)
+
+    with pytest.raises(_Dialed):
+        drive(monkeypatch)
+
+    assert dials == [
+        (DECLARED_ADDRESS, {"namespace": DECLARED_NAMESPACE, "tls": True, "api_key": API_KEY})
+    ]
+
+
+@every_entry_point
+def test_with_neither_declared_a_dial_carries_an_address_and_a_namespace_only(
+    drive: Callable[[pytest.MonkeyPatch], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dials: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """The host with a plain local server connects exactly as it did."""
+    _no_overrides(monkeypatch)
+    _bind_config_path(monkeypatch, _write_config(tmp_path))
+    monkeypatch.setenv(API_KEY_VAR, API_KEY)
+
+    with pytest.raises(_Dialed):
+        drive(monkeypatch)
+
+    assert dials == [(DECLARED_ADDRESS, {"namespace": DECLARED_NAMESPACE})]
+
+
+@every_entry_point
+def test_a_declared_key_whose_variable_is_unset_refuses_and_dials_nothing(
+    drive: Callable[[pytest.MonkeyPatch], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dials: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """Connecting without the key would be the old defect with a warning on it."""
+    _no_overrides(monkeypatch)
+    _bind_config_path(monkeypatch, _write_config(tmp_path, temporal_extra=_TLS_AND_KEY))
+    monkeypatch.delenv(API_KEY_VAR, raising=False)
+
+    with pytest.raises(Exception) as refusal:
+        drive(monkeypatch)
+
+    assert API_KEY_VAR in str(refusal.value)
+    assert dials == []
+
+
+@pytest.mark.parametrize(
+    "drive", [_drive_workgraph_cli, _drive_repo, _drive_roadmap, _drive_nouns]
+)
+def test_a_command_says_which_variable_is_unset_and_does_not_call_it_an_outage(
+    drive: Callable[[pytest.MonkeyPatch], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dials: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """The commands that go on without Temporal catch the operator error alone.
+
+    `ergane status` still prints the corpus and `ergane worker` still sweeps, so
+    the refusal has to arrive as the exception they already handle.
+    """
+    from factory.cli.errors import OperatorError
+    from factory.workgraph.cli import _OperatorError
+
+    config_path = _write_config(tmp_path, temporal_extra=_TLS_AND_KEY)
+    _no_overrides(monkeypatch)
+    _bind_config_path(monkeypatch, config_path)
+    monkeypatch.delenv(API_KEY_VAR, raising=False)
+
+    with pytest.raises((OperatorError, _OperatorError)) as refusal:
+        drive(monkeypatch)
+
+    assert API_KEY_VAR in str(refusal.value)
+    assert str(config_path) in str(refusal.value)
+    assert "cannot reach Temporal" not in str(refusal.value)
+
+
+@every_entry_point
+def test_a_key_is_never_sent_to_a_server_the_environment_names(
+    drive: Callable[[pytest.MonkeyPatch], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dials: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """The key belongs to the declared server, and `TEMPORAL_ADDRESS` names another."""
+    _no_overrides(monkeypatch)
+    _bind_config_path(monkeypatch, _write_config(tmp_path, temporal_extra=_TLS_AND_KEY))
+    monkeypatch.setenv(TEMPORAL_ADDRESS_ENV, OVERRIDE_ADDRESS)
+    monkeypatch.setenv(API_KEY_VAR, API_KEY)
+
+    with pytest.raises(_Dialed):
+        drive(monkeypatch)
+
+    assert dials == [(OVERRIDE_ADDRESS, {"namespace": DECLARED_NAMESPACE})]
+
+
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [
+        (_TLS_ONLY, {"tls": True}),
+        # A key in plain text would be readable by anyone on the path.
+        (_KEY_ONLY, {"tls": True, "api_key": API_KEY}),
+    ],
+    ids=["tls-only", "key-only"],
+)
+def test_either_setting_alone_is_honoured(
+    declared: str, expected: dict[str, Any], tmp_path: Path
+) -> None:
+    from factory.controlplane.resolve import connect_kwargs
+
+    config_path = _write_config(tmp_path, temporal_extra=declared)
+    target = resolve_temporal_target(environ={}, config_path=config_path)
+
+    assert connect_kwargs(target, environ={API_KEY_VAR: API_KEY}) == expected
+    assert API_KEY not in repr(target)
+
+
+async def _temporal_finding(config_path: Path) -> Any:
+    """What `ergane install --verify` reports about Temporal for this config."""
+    from factory.controlplane import verify
+    from factory.controlplane.config import load_controlplane_config
+
+    probe = verify.TemporalProbe()
+    return probe.evaluate(await probe.gather(load_controlplane_config(str(config_path))))
+
+
+async def _namespace_answers(*_: object) -> str:
+    return DECLARED_NAMESPACE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("declared", "named"),
+    [
+        (_TLS_AND_KEY, ("tls_enabled", "api_key_env")),
+        (_TLS_ONLY, ("tls_enabled",)),
+        (_KEY_ONLY, ("api_key_env",)),
+    ],
+    ids=["tls-and-key", "tls-only", "key-only"],
+)
+async def test_verify_warns_when_an_export_leaves_the_declared_settings_unused(
+    declared: str,
+    named: tuple[str, ...],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The one place such a host can learn it.
+
+    With both variables exported the resolver never opens the config, so no
+    process that dials can say that the file asked for more.
+    """
+    from factory.controlplane import verify
+
+    _no_overrides(monkeypatch)
+    monkeypatch.setenv(TEMPORAL_ADDRESS_ENV, OVERRIDE_ADDRESS)
+    monkeypatch.setattr(verify, "_describe_temporal_namespace", _namespace_answers)
+
+    finding = await _temporal_finding(_write_config(tmp_path, temporal_extra=declared))
+
+    assert not finding.passed
+    assert not finding.blocking, "the environment is allowed to win"
+    assert TEMPORAL_ADDRESS_ENV in finding.detail
+    for setting in ("tls_enabled", "api_key_env"):
+        assert (setting in finding.detail) is (setting in named)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("declared", "exported"),
+    [("", OVERRIDE_ADDRESS), (_TLS_AND_KEY, None)],
+    ids=["nothing-declared", "nothing-exported"],
+)
+async def test_verify_passes_when_nothing_declared_goes_unused(
+    declared: str,
+    exported: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from factory.controlplane import verify
+
+    _no_overrides(monkeypatch)
+    if exported is not None:
+        monkeypatch.setenv(TEMPORAL_ADDRESS_ENV, exported)
+    monkeypatch.setattr(verify, "_describe_temporal_namespace", _namespace_answers)
+
+    finding = await _temporal_finding(_write_config(tmp_path, temporal_extra=declared))
+
+    assert finding.passed
+    assert TEMPORAL_ADDRESS_ENV not in finding.detail
+
+
+@pytest.mark.asyncio
+async def test_verify_names_the_unset_key_variable_and_not_an_outage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_overrides(monkeypatch)
+    monkeypatch.delenv(API_KEY_VAR, raising=False)
+
+    finding = await _temporal_finding(_write_config(tmp_path, temporal_extra=_TLS_AND_KEY))
+
+    assert finding.blocking
+    assert API_KEY_VAR in finding.detail
+    assert "did not answer" not in finding.detail
 
 
 # --- T037 / US4-S5 — `ergane env --sources` reports Temporal too

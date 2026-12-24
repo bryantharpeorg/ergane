@@ -28,6 +28,7 @@ from factory.workgraph.adapter import (
     CREDENTIAL_SOURCE_COPIED_CREDENTIALS,
     CREDENTIAL_SOURCE_OAUTH_TOKEN,
     PASSTHROUGH_ENV,
+    AdapterError,
     BwrapBackend,
     ClaudeCodeAdapter,
     HostAgentBackend,
@@ -38,6 +39,7 @@ from factory.workgraph.models import AttemptContext
 from tests.stub_agent import (
     STUB_AGENT_PATH,
     install_as,
+    invocations,
     last_invocation,
     write_control,
 )
@@ -370,6 +372,115 @@ async def test_token_wins_and_record_states_source(
     assert env["CLAUDE_CODE_OAUTH_TOKEN"] == OAUTH_TOKEN
     assert "ANTHROPIC_BASE_URL" not in env
     assert "ANTHROPIC_AUTH_TOKEN" not in env
+
+
+# --- the token is a credential by itself ------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_token_needs_no_credential_file(
+    adapter: ClaudeCodeAdapter,
+    factory_root: Path,
+    worktree: Path,
+    stub_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A host with the token and no interactive login can run a subscription
+    attempt. Status called it eligible while the launch refused it, and inside the
+    engine container, which mounts no login, nothing could satisfy the refusal."""
+    operator_home = _fake_operator_home(tmp_path)
+    monkeypatch.setattr(
+        "factory.workgraph.adapter._operator_home", lambda: operator_home
+    )
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", OAUTH_TOKEN)
+    write_control(stub_home)
+
+    result = await adapter.run_attempt(
+        _attempt_context(
+            factory_root=factory_root, worktree=worktree, persona=SUBSCRIPTION
+        ),
+        factory_root=factory_root,
+    )
+
+    assert result.termination == Termination.COMPLETED
+    assert result.credential_source == CREDENTIAL_SOURCE_OAUTH_TOKEN
+    assert last_invocation(worktree).env["CLAUDE_CODE_OAUTH_TOKEN"] == OAUTH_TOKEN
+    assert not (stub_home / ".claude" / ".credentials.json").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", [None, ""], ids=["unset", "empty"])
+async def test_no_credential_at_all_names_every_path_and_both_remedies(
+    adapter: ClaudeCodeAdapter,
+    factory_root: Path,
+    worktree: Path,
+    stub_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    token: str | None,
+) -> None:
+    """An empty token is no token. The refusal lists the files it looked for, so
+    an operator whose login is somewhere else can see that it is."""
+    operator_home = _fake_operator_home(tmp_path)
+    monkeypatch.setattr(
+        "factory.workgraph.adapter._operator_home", lambda: operator_home
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    if token is None:
+        monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", token)
+
+    with pytest.raises(AdapterError) as refusal:
+        await adapter.run_attempt(
+            _attempt_context(
+                factory_root=factory_root, worktree=worktree, persona=SUBSCRIPTION
+            ),
+            factory_root=factory_root,
+        )
+
+    message = str(refusal.value)
+    for searched in (
+        tmp_path / "xdg" / "claude" / ".credentials.json",
+        operator_home / ".config" / "claude" / ".credentials.json",
+        operator_home / ".claude" / ".credentials.json",
+    ):
+        assert str(searched) in message
+    assert "claude auth login" in message
+    assert "CLAUDE_CODE_OAUTH_TOKEN" in message
+    assert not invocations(worktree)
+
+
+@pytest.mark.asyncio
+async def test_an_empty_token_records_the_copied_credential(
+    adapter: ClaudeCodeAdapter,
+    factory_root: Path,
+    worktree: Path,
+    stub_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The record names the credential the attempt had: with an empty token the
+    child gets the copied login, not a token it was never given."""
+    operator_home = _fake_operator_home(tmp_path)
+    _write_credential(operator_home / ".claude" / ".credentials.json")
+    monkeypatch.setattr(
+        "factory.workgraph.adapter._operator_home", lambda: operator_home
+    )
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+    write_control(stub_home)
+
+    result = await adapter.run_attempt(
+        _attempt_context(
+            factory_root=factory_root, worktree=worktree, persona=SUBSCRIPTION
+        ),
+        factory_root=factory_root,
+    )
+
+    assert result.termination == Termination.COMPLETED
+    assert result.credential_source == CREDENTIAL_SOURCE_COPIED_CREDENTIALS
 
 
 # --- T006 [P] [US1-S6] gate boundary omits the token --------------------------

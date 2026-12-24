@@ -149,11 +149,31 @@ def _credential_runway(
             checks=checks,
         )
 
+    remedies = (
+        "run `claude auth login` on the worker host",
+        f"set {CLAUDE_CODE_OAUTH_TOKEN} to a long-lived token from `claude setup-token`",
+    )
     if operator_home is None:
         operator_home = _operator_home()
     credential_path = discover_subscription_credential(operator_home=operator_home)
     if credential_path is not None:
         expires_at = _credential_expiry(credential_path)
+        if expires_at is not None and expires_at <= datetime.now(timezone.utc):
+            # The adapter refuses every attempt on it, so this must not call it fit.
+            return CredentialStatus(
+                source=CREDENTIAL_SOURCE_COPIED_CREDENTIALS,
+                expires_at=expires_at,
+                code=CredentialCode.INVALID,
+                checks=checks,
+                issues=(
+                    CredentialIssue(
+                        CredentialCode.INVALID,
+                        {"expired_at": expires_at.isoformat()},
+                        "; ".join(remedies),
+                    ),
+                ),
+                remedies=remedies,
+            )
         return CredentialStatus(
             source=CREDENTIAL_SOURCE_COPIED_CREDENTIALS,
             expires_at=expires_at,
@@ -161,10 +181,6 @@ def _credential_runway(
             checks=checks,
         )
 
-    remedies = (
-        "run `claude auth login` on the worker host",
-        f"set {CLAUDE_CODE_OAUTH_TOKEN} to a long-lived token from `claude setup-token`",
-    )
     return CredentialStatus(
         source=None,
         expires_at=None,
@@ -357,11 +373,12 @@ def render_credential_status(status: CredentialStatus) -> str:
     if status.source == CREDENTIAL_SOURCE_OAUTH_TOKEN:
         lines.append("source: long-lived OAuth token (no expiry)")
     elif status.source == CREDENTIAL_SOURCE_COPIED_CREDENTIALS:
-        validity = (
-            f"expires in {_format_expiry(status.expires_at)}"
-            if status.expires_at is not None
-            else "remaining validity unknown"
-        )
+        if status.expires_at is None:
+            validity = "remaining validity unknown"
+        elif status.expires_at <= datetime.now(timezone.utc):
+            validity = f"expired at {status.expires_at.isoformat()}"
+        else:
+            validity = f"expires in {_format_expiry(status.expires_at)}"
         lines.append(f"source: copied interactive credential ({validity})")
     elif status.source is not None:
         lines.append(f"source: {status.source}")

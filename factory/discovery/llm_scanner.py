@@ -21,6 +21,10 @@ class EndpointClassification(enum.Enum):
     """What an endpoint can do for Ergane."""
 
     DISPATCHABLE = "dispatchable"
+    #: Something answers and wants a key this scan never presents. A gateway with
+    #: a master key set looks like this, and so does any other protected server:
+    #: verification, which holds the key, says which.
+    AUTH_REQUIRED = "authentication required"
     INFERENCE_ONLY = "inference-only"
 
 
@@ -45,6 +49,9 @@ _DEFAULT_LOOPBACK_CANDIDATES = (
 #: Shape expected from a LiteLLM-shaped `/v1/models` response.
 _MODELS_PATH = "/v1/models"
 _KEY_GENERATE_PATH = "/key/generate"
+
+#: The answers that mean "not without a key", rather than "not here".
+_WANTS_A_KEY = frozenset({401, 403})
 
 
 def default_candidates() -> tuple[str, ...]:
@@ -115,6 +122,8 @@ async def _probe_one(client: httpx.AsyncClient, address: str) -> ScanResult:
                 )
         except ValueError:
             aliases = []
+    elif models_response.status_code in _WANTS_A_KEY:
+        return _auth_required(address, _MODELS_PATH, ())
     else:
         return ScanResult(
             address=address,
@@ -128,6 +137,8 @@ async def _probe_one(client: httpx.AsyncClient, address: str) -> ScanResult:
     has_key_management = False
     try:
         key_response = await client.post(f"{base}{_KEY_GENERATE_PATH}")
+        if key_response.status_code in _WANTS_A_KEY:
+            return _auth_required(address, _KEY_GENERATE_PATH, tuple(aliases))
         has_key_management = key_response.status_code == 200
     except httpx.HTTPError:
         has_key_management = False
@@ -148,6 +159,21 @@ async def _probe_one(client: httpx.AsyncClient, address: str) -> ScanResult:
         aliases=tuple(aliases),
         classification=classification,
         detail=detail,
+    )
+
+
+def _auth_required(address: str, path: str, aliases: tuple[str, ...]) -> ScanResult:
+    """An endpoint that is up and refused an unauthenticated request."""
+    return ScanResult(
+        address=address,
+        reachable=True,
+        aliases=aliases,
+        classification=EndpointClassification.AUTH_REQUIRED,
+        detail=(
+            f"{path} answers but wants a key, and this scan never sends one; "
+            f"`ergane install` asks which variable holds it and then checks what "
+            f"the endpoint can do"
+        ),
     )
 
 

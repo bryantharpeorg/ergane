@@ -738,6 +738,11 @@ MUST_BE_PRESENT: dict[str, tuple[str, ...]] = {
     "factory.verify.models.DiffSizeWarning": (
         "total_bytes", "preferred_bytes", "largest_files"
     ),
+    # The same: what was left out is measured, and OutputCheck.generated=None is
+    # the honest "nothing was", including on older payloads (D-139).
+    "factory.verify.models.GeneratedFiles": (
+        "files", "total_bytes", "largest_files"
+    ),
     # 116 US2: kind 1 (the scenario the finding was neutralised on and the gate
     # it contradicted — both address something, and a defaulted `gate` would
     # name the wrong command), kind 3 (`recorded_status` is the measurement the

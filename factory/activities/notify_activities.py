@@ -54,8 +54,9 @@ from __future__ import annotations
 import logging
 import secrets
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
@@ -89,6 +90,7 @@ from factory.verify.models import (
     QuestionRecord,
     RefConflictInfo,
 )
+from factory.verify.question import same_question
 
 logger = logging.getLogger(__name__)
 
@@ -894,20 +896,37 @@ async def send_question(request: SendQuestionInput) -> SentQuestion:
     ferry paged it already, so all that is left is to point its reply-routing
     column at the workflow now waiting (008-US3's dedup). An id naming no row is
     a fresh send with its id already chosen.
+
+    A row is adopted only for the question it asks. An agent that asked one thing in
+    flight may end its attempt on another, and the answer to the first would be given
+    to the next agent as the answer to the second. A fresh send then closes the
+    ferried question, whose agent is gone. A ferried row's id cannot be used twice, so
+    the new question goes out under the waiting workflow's own.
     """
     if request.question_id is not None:
-        adopted = _adopt_question(request)
-        if adopted is not None:
-            return adopted
+        for question_id in dict.fromkeys((request.question_id, request.workflow_id)):
+            adopted = _adopt_question(replace(request, question_id=question_id))
+            if adopted is not None:
+                return adopted
+        close_attempt_questions(request.epic_id, request.node_id, request.attempt)
+        if _is_on_record(request.question_id):
+            request = replace(request, question_id=request.workflow_id)
     return await _deliver_question(request)
 
 
+def _is_on_record(question_id: str) -> bool:
+    with closing(_connect_question()) as conn:
+        return store.get_question(conn, question_id) is not None
+
+
 def _adopt_question(request: SendQuestionInput) -> SentQuestion | None:
-    """Re-point an existing pending question row, or `None` if there is none."""
+    """Re-point the pending row that asks this question, or `None` if there is none."""
     assert request.question_id is not None
     with closing(_connect_question()) as conn:
         existing = store.get_question(conn, request.question_id)
         if existing is None or existing.resolution is not None:
+            return None
+        if not same_question(existing.question_text, request.question_text):
             return None
         store.adopt_question(
             conn, request.question_id, workflow_id=request.workflow_id
@@ -1052,6 +1071,18 @@ async def ferry_send_question(
     return sent.question_id
 
 
+async def send_attempt_notice(text: str, reference: str) -> bool:
+    """Tell the operator a fact about a running attempt; answer if it was delivered.
+
+    Called inside `run_agent_attempt`, as the ferry's two calls are. It asks for
+    nothing, so it records no row and carries no actions.
+    """
+    receipt = await _deliver(RenderedMessage(text=text), reference)
+    if not receipt.delivered:
+        logger.warning("attempt notice for %s: not delivered", reference)
+    return receipt.delivered
+
+
 async def ferry_read_answer(question_id: str) -> str | None:
     """Poll the store for the operator's reply to a ferried question (US3).
 
@@ -1074,6 +1105,46 @@ async def ferry_read_answer(question_id: str) -> str | None:
     if record is None or record.resolution is None:
         return None
     return record.answer_text
+
+
+def close_attempt_questions(
+    epic_id: str,
+    node_id: str,
+    attempt: int,
+    *,
+    handed_on: Callable[[], bool] = lambda: False,
+) -> None:
+    """Expire what an attempt that is over had asked in flight and not had answered.
+
+    Only the agent that asked reads such a row. Left pending, it takes an answer
+    that nobody reads, and tells the operator that the answer was recorded.
+
+    `handed_on` says that the attempt ended on the marker, so its question goes to
+    a workflow of its own and must stay open. It is called only when a question is
+    open, because it has to read the transcript.
+
+    Never raises and never creates a store: an attempt's ending must not turn on
+    this.
+    """
+    path = _store_path()
+    if not path.is_file():
+        return
+    try:
+        with closing(store.connect(path)) as conn:
+            asked = store.find_pending_question_by_attempt(
+                conn, epic_id=epic_id, node_id=node_id, attempt=attempt
+            )
+            if asked is None or handed_on():
+                return
+            store.expire_attempt_questions(
+                conn, epic_id=epic_id, node_id=node_id, attempt=attempt,
+                resolved_at=_now_iso(),
+            )
+    except (sqlite3.Error, OSError):
+        logger.warning(
+            "ferry: could not close the questions of %s/%s attempt %s",
+            epic_id, node_id, attempt,
+        )
 
 
 @activity.defn

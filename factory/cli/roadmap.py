@@ -59,7 +59,11 @@ from factory.cli.status import (
     run_status_name,
     work_in_hand,
 )
-from factory.controlplane.resolve import resolve_temporal_target
+from factory.controlplane.resolve import (
+    ControlPlaneResolutionError,
+    connect_kwargs,
+    resolve_temporal_target,
+)
 from factory.roadmap.discovery import (
     CLOSED_STATUSES,
     RoadmapLocation,
@@ -232,7 +236,11 @@ async def _connect() -> Client:
     target = resolve_temporal_target()
     address, namespace = target.address, target.namespace
     try:
-        return await Client.connect(address, namespace=namespace)
+        security = connect_kwargs(target)
+    except ControlPlaneResolutionError as error:
+        raise OperatorError(str(error)) from error
+    try:
+        return await Client.connect(address, namespace=namespace, **security)
     except (RPCError, RuntimeError, OSError) as error:
         raise OperatorError(
             f"cannot reach Temporal at {address} (namespace '{namespace}'): {error}",

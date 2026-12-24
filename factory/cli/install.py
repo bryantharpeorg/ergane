@@ -39,12 +39,15 @@ import subprocess
 import tempfile
 import tomllib
 from pathlib import Path
-from typing import Any, Callable, Iterator, Mapping
+from typing import Any, Callable, Iterator, Mapping, Sequence
+
+import yaml
 
 from factory.cli import init as init_module
 from factory.cli.errors import EXIT_OK, EXIT_USER, OperatorError
 import factory.config as config_module
 from factory.controlplane.canary.probe import (
+    CANARY_TIMEOUT_SECONDS,
     CanaryResult,
     probe_judge_canary,
 )
@@ -60,8 +63,14 @@ from factory.controlplane.config import (
     render_controlplane_document,
     resolve_config_path,
 )
+from factory.controlplane.failure import describe_failure
 from factory.controlplane.verify import Finding as ControlPlaneFinding
-from factory.controlplane.verify import render_findings, verify_controlplane
+from factory.controlplane.verify import (
+    ONE_TOKEN_PROVES,
+    gather_gateway_aliases,
+    render_findings,
+    verify_controlplane,
+)
 from factory.doctor.scaffold import scaffold_spec
 from factory.discovery.llm_enrichment import EnrichmentRecord, enrich_aliases
 from factory.discovery.llm_scanner import (
@@ -296,21 +305,42 @@ _probe_one_token = None  # type: ignore[var-assign]
 def _default_fetch_aliases_from_gateway(
     base_url: str, master_key_env: str
 ) -> list[str]:
-    """List aliases served by the confirmed gateway."""
+    """List aliases served by the confirmed gateway, or refuse saying why not.
+
+    An empty list reads downstream as "no model can do this persona's work",
+    which is no help to an operator whose key variable is unset.
+    """
+    master_key = os.environ.get(master_key_env)
+    if not master_key:
+        raise OperatorError(
+            f"{master_key_env} is not set, so the gateway at {base_url} cannot be "
+            f"asked which model aliases it serves; export it and run "
+            f"`ergane install` again",
+            code=EXIT_USER,
+        )
 
     async def _fetch() -> list[str]:
-        master_key = os.environ.get(master_key_env)
-        if not master_key:
-            return []
         client = LiteLLMClient(base_url=base_url, master_key=master_key, timeout=10.0)
         try:
             return sorted(await client.list_model_ids())
-        except Exception:
-            return []
         finally:
             await client.aclose()
 
-    return asyncio.run(_fetch())
+    try:
+        aliases = asyncio.run(_fetch())
+    except Exception as exc:
+        raise OperatorError(
+            f"the gateway at {base_url} would not list its model aliases: "
+            f"{describe_failure(exc)}",
+            code=EXIT_USER,
+        ) from None
+    if not aliases:
+        raise OperatorError(
+            f"the gateway at {base_url} lists no model aliases, so there is none to "
+            f"give a persona; add one there and run `ergane install` again",
+            code=EXIT_USER,
+        )
+    return aliases
 
 
 async def _default_probe_judge_canary(
@@ -323,6 +353,7 @@ async def _default_probe_judge_canary(
             base_url=base_url,
             master_key=os.environ.get(master_key_env, ""),
             timeout=30.0,
+            completion_timeout=CANARY_TIMEOUT_SECONDS,
         )
 
     return await probe_judge_canary(alias, client_factory=_client)
@@ -383,7 +414,7 @@ async def _async_probe_one_token(
         except Exception as exc:
             return False, f"1-token completion failed for `{alias}`: {type(exc).__name__}: {exc}"
         if completed:
-            return True, f"completed 1-token completion for alias `{alias}`"
+            return True, f"alias `{alias}` {ONE_TOKEN_PROVES}"
         return False, f"1-token completion for alias `{alias}` returned no choices"
     finally:
         if minted_key is not None:
@@ -484,6 +515,12 @@ _GATEWAY_PERSONA_ORDER: tuple[str, ...] = (
 )
 
 
+#: How many answers in a row one persona slot takes that change nothing: empty,
+#: already refused, or an alias the gateway does not list. A listed alias that
+#: fails is not one of them, because it leaves the list and the next is offered.
+_ANSWERS_PER_SLOT = 3
+
+
 def _persona_prompt_text(result: ProposedMapping | OperatorChoice, slot: str) -> tuple[str, str]:
     """Return (prompt, default) for a persona primary/fallback line.
 
@@ -501,75 +538,6 @@ def _persona_prompt_text(result: ProposedMapping | OperatorChoice, slot: str) ->
     )
 
 
-def _ask_persona_alias(
-    prompter: Any,
-    name: str,
-    slot: str,
-    proposal: dict[str, ProposedMapping | OperatorChoice | Refusal],
-    candidates: list[EnrichmentRecord],
-    chosen_primary: dict[str, str],
-) -> tuple[str, dict[str, ProposedMapping | OperatorChoice | Refusal], list[EnrichmentRecord]]:
-    """Ask the operator for one persona slot and return the chosen alias.
-
-    On an unsatisfiable proposal, raises `OperatorError`.  The returned
-    proposal and candidate list reflect any override the operator typed.
-    """
-    from factory.config import Persona, WriteScope
-
-    # Build a synthetic Persona dict for the proposal builder: the current
-    # primary choices influence the judge's ranking.
-    personas: dict[str, Persona] = {}
-    for pname in _GATEWAY_PERSONA_ORDER:
-        personas[pname] = Persona(
-            name=pname,
-            agent="claude-code",
-            model=chosen_primary.get(pname),
-            fallback=None,
-            skills=(),
-            write_scope=WriteScope.WORKTREE,
-            needs_worktree=True,
-        )
-
-    result = proposal.get(name)
-    if isinstance(result, Refusal):
-        raise OperatorError(
-            f"persona `{name}` cannot be satisfied: {result.requirement}; "
-            f"considered aliases: {', '.join(result.candidates)}",
-            code=EXIT_USER,
-        )
-
-    prompt, default = _persona_prompt_text(result, slot)
-    answer = prompter.ask(prompt, default=default or None).strip()
-    chosen = answer if answer else (default or "")
-
-    # If the operator picked an alias not in the current candidate list,
-    # synthesize a classified record so the proposal builder knows about it.
-    if chosen and chosen not in {r.alias for r in candidates}:
-        candidates = list(candidates) + [
-            EnrichmentRecord(
-                alias=chosen,
-                tool_calling=True,
-                structured_output=True,
-                reasoning=True,
-                detail="operator override",
-            )
-        ]
-        # Rebuild proposal so the judge can avoid this alias if it's the implementer.
-        proposal = build_proposal(personas, tuple(candidates))
-        result = proposal.get(name)
-        if isinstance(result, Refusal):
-            # Report every alias that was originally available, including the one
-            # that just failed, so the operator sees the full candidate list.
-            all_aliases = tuple(r.alias for r in records)
-            raise OperatorError(
-                f"persona `{name}` cannot be satisfied: {result.requirement}; "
-                f"considered aliases: {', '.join(all_aliases)}",
-                code=EXIT_USER,
-            )
-
-    return chosen, proposal, candidates
-
-
 def _interview_personas(
     prompter: Any,
     document: dict[str, Any],
@@ -581,17 +549,37 @@ def _interview_personas(
     unconfirmed endpoint.  Writes only after every chosen alias has passed its
     probe.
     """
+    if document["llm"]["mode"] == "direct":
+        print(
+            f"persona models: not asked. `direct` mode has no gateway to list or "
+            f"try model aliases on; set each persona's `model` in {personas_path}"
+        )
+        return
+
     base_url = document["llm"]["base_url"]
     master_key_env = document["llm"]["master_key_env"]
 
     # Load the existing seeded registry; its non-alias fields are preserved.
     personas = config_module.load_personas(str(personas_path))
 
+    # Only these are asked for a gateway alias. A persona the operator routed to a
+    # subscription, or removed, is not. The registry's own come last: a source
+    # checkout's has one, and an alias left over from it is one this gateway may
+    # not serve, which `install --verify` then fails on however often it is re-run.
+    gateway_personas = [
+        name
+        for name in dict.fromkeys((*_GATEWAY_PERSONA_ORDER, *personas))
+        if name in personas and personas[name].routes_through_gateway
+    ]
+    own_personas = [name for name in gateway_personas if name not in PERSONA_REQUIREMENTS]
+
     # Fetch and enrich aliases from the confirmed gateway.
-    aliases = _fetch_aliases_from_gateway(base_url, master_key_env)
-    records = _enrich_aliases(
-        base_url, aliases, master_key_env=master_key_env, timeout=10.0
-    )
+    records: tuple[EnrichmentRecord, ...] = ()
+    if gateway_personas:
+        aliases = _fetch_aliases_from_gateway(base_url, master_key_env)
+        records = _enrich_aliases(
+            base_url, aliases, master_key_env=master_key_env, timeout=10.0
+        )
     candidates: list[EnrichmentRecord] = list(records)
 
     # Build the initial proposal using empty primary choices.
@@ -599,77 +587,127 @@ def _interview_personas(
 
     chosen_primary: dict[str, str] = {}
     chosen_fallback: dict[str, str] = {}
-    tried_aliases: dict[str, set[str]] = {name: set() for name in _GATEWAY_PERSONA_ORDER}
+    failures: dict[str, str] = {}
+    answered: set[str] = set()
 
-    # Primary pass.
-    for name in _GATEWAY_PERSONA_ORDER:
-        while True:
-            result = proposal.get(name)
-            if isinstance(result, Refusal):
-                # Report every alias that was originally available, including the one
-                # that just failed, so the operator sees the full candidate list.
-                all_aliases = tuple(r.alias for r in records)
-                raise OperatorError(
-                    f"persona `{name}` cannot be satisfied: {result.requirement}; "
-                    f"considered aliases: {', '.join(all_aliases)}",
-                    code=EXIT_USER,
-                )
+    def _refusal(reason: str, untried: Sequence[str] = ()) -> OperatorError:
+        """`reason`, every alias that failed, and either what is left to try or,
+        when nothing is and nothing worked, where the fault more likely is."""
+        lines = [reason]
+        lines += [f"  `{alias}` failed: {why}" for alias, why in failures.items()]
+        if untried:
+            lines.append(
+                f"The gateway at {base_url} also lists, not tried yet: "
+                f"{', '.join(untried)}"
+            )
+        elif failures and not answered:
+            lines.append(
+                f"No alias has passed, so the gateway at {base_url} is the likely "
+                f"cause rather than any one of them."
+            )
+        lines.append(
+            f"{personas_path} was not changed. Your control-plane answers are saved: "
+            f"run `ergane install` again when this is fixed."
+        )
+        return OperatorError("\n".join(lines), code=EXIT_USER)
 
-            prompt, default = _persona_prompt_text(result, "primary")
-            answer = prompter.ask(prompt, default=default or None).strip()
-            chosen = answer if answer else (default or "")
+    def _own_offer(name: str, slot: str, *preferred: str | None) -> tuple[str, str]:
+        """The first of `preferred` this gateway lists and `name` has not seen fail."""
+        listed = [r.alias for r in records if r.alias not in tried_aliases[name]]
+        if not listed:
+            raise _refusal(f"no alias is left to try for persona `{name}`")
+        default = next((alias for alias in preferred if alias in listed), "")
+        return f"{name} {slot} (this registry's own persona; one of {', '.join(listed)})", default
 
+    def _primary_offer(name: str) -> tuple[str, str]:
+        if name in own_personas:
+            return _own_offer(
+                name, "primary", personas[name].model, chosen_primary.get("implementer")
+            )
+        result = proposal.get(name)
+        if isinstance(result, Refusal):
+            # Every alias the gateway listed, including any that just failed, so
+            # the operator sees the full candidate list.
+            raise _refusal(
+                f"persona `{name}` cannot be satisfied: {result.requirement}; "
+                f"considered aliases: {', '.join(r.alias for r in records)}"
+            )
+        return _persona_prompt_text(result, "primary")
+
+    def _fallback_offer(name: str) -> tuple[str, str]:
+        if name in own_personas:
+            return _own_offer(
+                name, "fallback", personas[name].fallback, chosen_primary[name]
+            )
+        result = proposal.get(name)
+        # With no classified candidate for the slot, the primary stands in.
+        default = (
+            chosen_primary[name]
+            if isinstance(result, (Refusal, OperatorChoice))
+            else result.fallback
+        )
+        return f"{name} fallback (press Enter to accept `{default}`)", default
+
+    def _settle(name: str, slot: str, offer: Callable[[str], tuple[str, str]]) -> str:
+        """Ask for one slot until an alias passes its probe or the asking is futile.
+
+        It ends: a listed alias that fails is one fewer to offer, `offer` refuses
+        when none is left, and answers that take nothing off the list are counted.
+        """
+        nonlocal candidates, proposal
+        primary = slot == "primary"
+        label = name if primary else f"{name} {slot}"
+        wasted = 0
+        while wasted < _ANSWERS_PER_SLOT:
+            prompt, default = offer(name)
+            chosen = prompter.ask(prompt, default=default or None).strip() or default
+            if not chosen:
+                print(f"  nothing to probe for {label}; name an alias")
+                wasted += 1
+                continue
             if chosen in tried_aliases[name]:
                 # Operator picked an alias that already failed for this slot.
                 print(f"  `{chosen}` already failed for {name}; choose another")
+                wasted += 1
                 continue
 
             passed, detail = _probe_one_token(chosen, base_url, master_key_env)
-            print(f"  probing {name} -> {chosen}: {'PASS' if passed else 'FAIL'}")
-            if passed and name == "judge":
-                canary = _probe_judge_canary(chosen, base_url, master_key_env)
-                if not canary.passed:
-                    passed = False
-                    detail = canary.detail
-
+            print(f"  probing {label} -> {chosen}: {f'PASS, {detail}' if passed else 'FAIL'}")
             if passed:
-                chosen_primary[name] = chosen
-                break
+                answered.add(chosen)
+                if primary and name == "judge":
+                    canary = _probe_judge_canary(chosen, base_url, master_key_env)
+                    passed, detail = canary.passed, canary.detail
+            if passed:
+                return chosen
 
             # Probe failed: drop the alias from candidates and re-rank.
+            failures[chosen] = detail
             tried_aliases[name].add(chosen)
-            candidates = [r for r in candidates if r.alias != chosen]
+            remaining = [r for r in candidates if r.alias != chosen]
+            wasted = wasted + 1 if len(remaining) == len(candidates) else 0
+            candidates = remaining
             proposal = build_proposal(personas, tuple(candidates))
-            print(f"  `{chosen}` failed ({detail}); re-ranking {name} candidates")
+            print(f"  `{chosen}` failed ({detail}); re-ranking {label} candidates")
+            if not answered and len(failures) == _ANSWERS_PER_SLOT:
+                print(
+                    f"  {len(failures)} aliases have failed and none has passed, so the "
+                    f"gateway at {base_url} may be at fault; Ctrl-C stops here"
+                )
+        raise _refusal(
+            f"gave up on the {name} {slot} after {_ANSWERS_PER_SLOT} answers in a "
+            f"row that were empty, repeated or not on the gateway's list",
+            [r.alias for r in candidates if r.alias not in answered],
+        )
 
-    # Fallback pass: each line is explicitly presented, never defaulted through.
-    for name in _GATEWAY_PERSONA_ORDER:
-        while True:
-            result = proposal.get(name)
-            if isinstance(result, (Refusal, OperatorChoice)):
-                # No classified candidate for fallback; offer the primary as fallback.
-                default_fallback = chosen_primary[name]
-            else:
-                default_fallback = result.fallback
-
-            prompt = f"{name} fallback (press Enter to accept `{default_fallback}`)"
-            answer = prompter.ask(prompt, default=default_fallback).strip()
-            chosen = answer if answer else default_fallback
-
-            if chosen in tried_aliases[name]:
-                print(f"  `{chosen}` already failed for {name}; choose another")
-                continue
-
-            passed, detail = _probe_one_token(chosen, base_url, master_key_env)
-            print(f"  probing {name} fallback -> {chosen}: {'PASS' if passed else 'FAIL'}")
-            if passed:
-                chosen_fallback[name] = chosen
-                break
-
-            tried_aliases[name].add(chosen)
-            candidates = [r for r in candidates if r.alias != chosen]
-            proposal = build_proposal(personas, tuple(candidates))
-            print(f"  `{chosen}` failed ({detail}); re-ranking {name} fallback candidates")
+    tried_aliases: dict[str, set[str]] = {name: set() for name in gateway_personas}
+    for name in gateway_personas:
+        chosen_primary[name] = _settle(name, "primary", _primary_offer)
+    # Each fallback is explicitly presented, never defaulted through.
+    for name in gateway_personas:
+        if name in own_personas and personas[name].fallback is None:
+            continue  # Its author gave it none, and may have meant to.
+        chosen_fallback[name] = _settle(name, "fallback", _fallback_offer)
 
     # Subscription personas: confirm the CLI-side model name, never probe.
     subscription_updates: dict[str, dict[str, Any]] = {}
@@ -686,10 +724,10 @@ def _interview_personas(
 
     # Collect all updates and write once.
     updates: dict[str, dict[str, Any]] = {}
-    for name in _GATEWAY_PERSONA_ORDER:
+    for name in gateway_personas:
         updates[name] = {
             "model": chosen_primary[name],
-            "fallback": chosen_fallback[name],
+            "fallback": chosen_fallback.get(name),
         }
     updates.update(subscription_updates)
 
@@ -699,8 +737,8 @@ def _interview_personas(
 
     print(f"wrote {personas_path}")
     for name, fields in updates.items():
-        if "model" in fields:
-            print(f"  {name}: model={fields['model']}, fallback={fields.get('fallback')}")
+        fallback = fields.get("fallback", personas[name].fallback)
+        print(f"  {name}: model={fields['model']}, fallback={fallback}")
 
 
 def _ask_engine_backend(
@@ -766,14 +804,16 @@ def _interview_engine(
     keeps this story concurrent with the generator that will consume it.
 
     The question is asked when the engine container can actually run — when a
-    daemon answers. On a host where none does, install asks nothing new and
-    behaves exactly as it does today, which is US1-S1's "the paths I do not
-    choose are left exactly as they are today" taken literally. An operator who
-    wants the container on such a host says `--engine=container`, and lands on
+    daemon answers and there is a checkout to build the image from. On any other
+    host, install asks nothing new and behaves exactly as it does today, which is
+    US1-S1's "the paths I do not choose are left exactly as they are today" taken
+    literally. An operator who wants the container on such a host says `--engine=container`, and lands on
     the guard below: it is the same guard either way, so the flag is a way to
     reach the capability check without being asked, not a way around it.
     """
-    offered = _offered_engine_backend(_docker_daemon_available())
+    offered = _offered_engine_backend(
+        _docker_daemon_available(), container_project.build_context_refusal()
+    )
 
     if requested is not None:
         choice = requested
@@ -790,20 +830,21 @@ def _interview_engine(
 
     if choice == ENGINE_CONTAINER:
         # Announced with the answer, not with the act: plan R3 asks every
-        # question before anything is done, and `_install_engine_container`
+        # question before anything is done, and `install_engine_container`
         # below is the acting half, which runs after the persona registry the
         # engine reads has been written.
         print(f"engine backend: {choice}")
     return choice
 
 
-def _install_engine_container(path: Path, prompter: Any) -> int:
+def install_engine_container(path: Path, prompter: Any) -> int:
     """Generate the engine container's project, bring it up, and verify through
     it (104-US5) — the acting half of the answer `_interview_engine` took.
 
     The order is the story. **Resolve first, before anything privileged**: that
     is where an install with no build context refuses (R10) and where a path no
-    mount covers refuses (trap 4), and both must fire before the sudo prompt.
+    mount covers refuses (trap 4), and both must fire before the sudo prompt. So
+    must a port the engine cannot have (trap 6).
     **Then consent** (104-US4), which decides the confinement variant and so the
     project — before a byte is written, so a declined load produces a whole
     config-F project rather than half a config-G one. **Then write**, through
@@ -815,6 +856,7 @@ def _install_engine_container(path: Path, prompter: Any) -> int:
     config = load_controlplane_config(str(path))
 
     project = container_project.resolve_project(config)
+    container_engine.preflight(project)
     decision = container_profile.load_profile(prompter)
     if decision.confinement != container_project.CONFINEMENT_PROFILE:
         project = container_project.resolve_project(
@@ -823,11 +865,81 @@ def _install_engine_container(path: Path, prompter: Any) -> int:
 
     print("")
     print(container_manifest.write_project(project).render())
+    for notice in container_project.subscription_notices():
+        print(f"note: {notice}")
 
     container_engine.bring_up_and_verify(project)
     print("")
     print(f"the engine container is up and verified at {project.directory}.")
     return EXIT_OK
+
+
+def engine_install_command() -> int:
+    """`ergane engine install`: act on the answers an earlier install saved.
+
+    An install that saves its config and then stops, at the persona interview
+    above all, is finished from here without answering it again. Everything the
+    engine needs is checked first, so a refusal leaves nothing written.
+    """
+    path = resolve_config_path()
+    try:
+        load_controlplane_config(str(path))
+    except ControlPlaneConfigError as refusal:
+        raise OperatorError(str(refusal), code=EXIT_USER) from None
+    try:
+        with exclusive_lock(path, timeout_s=DEFAULT_LOCK_TIMEOUT_S):
+            _refuse_an_engine_that_cannot_start()
+            return install_engine_container(path, init_module._prompter())
+    except LockUnavailable as error:
+        raise _lock_refusal(path, error) from None
+
+
+def _refuse_an_engine_that_cannot_start() -> None:
+    """Raise for the first thing the engine needs and this host does not have."""
+    registry_path = config_module.resolve_default_registry_path()
+    try:
+        personas = config_module.load_personas(registry_path)
+    except config_module.ConfigError as refusal:
+        raise OperatorError(str(refusal), code=EXIT_USER) from None
+    if any(map(config_module.is_example_alias, gather_gateway_aliases(personas))):
+        edit = config_module.registry_edit_instruction(
+            config_module.operator_registry_path()
+        )
+        raise OperatorError(
+            f"the persona registry at {registry_path} still names the shipped "
+            f"example's placeholder models, which no gateway serves; {edit}, or run "
+            f"`ergane install` to choose them",
+            code=EXIT_USER,
+        )
+
+    offered = _offered_engine_backend(
+        _docker_daemon_available(), container_project.build_context_refusal()
+    )
+    if offered.unavailable_reason is not None:
+        raise OperatorError(offered.unavailable_reason, code=EXIT_USER)
+
+    # `up` on a changed project recreates the container, which strands whatever
+    # attempt is running in it; `upgrade` is the verb that checks for one.
+    installed = container_manifest.installed_project()
+    if installed is not None and container_engine.service_running(
+        installed.compose_path, run=container_engine._run_compose
+    ):
+        raise OperatorError(
+            f"the engine container is already running from {installed.compose_path}; "
+            f"nothing was changed. Once no build is in flight, `ergane install` "
+            f"replaces it, with the answers behind it changed or kept",
+            code=EXIT_USER,
+        )
+
+
+def _lock_refusal(path: Path, error: LockUnavailable) -> OperatorError:
+    """The refusal every install path gives when another one holds the config."""
+    return OperatorError(
+        f"another `ergane install` holds the lock on {path} "
+        f"(waited {error.timeout_s:g}s); wait for it to finish, or remove "
+        f"{error.target.name}.lock if no install is running",
+        code=EXIT_USER,
+    )
 
 
 def _refuse_engine_flag_beside_a_flag_driven_path(
@@ -920,15 +1032,6 @@ def install_command(args: argparse.Namespace) -> int:
     if getattr(args, "non_interactive", False):
         return _install_non_interactive(path, timeout_s)
 
-    personas_dir = config_module._xdg_config_home() / config_module.DEFAULT_REGISTRY_REL.parent
-    try:
-        personas_path, personas_created = _seed_personas_registry(personas_dir)
-    except OSError as error:
-        raise OperatorError(
-            f"cannot seed persona registry at {personas_dir / config_module.REGISTRY_FILENAME}: {error}",
-            code=EXIT_USER,
-        ) from None
-
     try:
         with exclusive_lock(path, timeout_s=timeout_s):
             document = _interview(path)
@@ -942,24 +1045,33 @@ def install_command(args: argparse.Namespace) -> int:
             text = render_controlplane_document(document)
             _write_config(path, text)
             print(f"wrote {path}")
-            print(
-                f"{'wrote' if personas_created else 'left existing'} {personas_path}"
-            )
+            personas_path, registry_line = _seed_personas_registry(for_interview=True)
+            print(registry_line)
             print(
                 render_install_credential_status(
                     credential_status(runner=CredentialRunner.GATEWAY)
                 )
             )
             # US4: propose, confirm and prove persona aliases before verify runs.
-            _interview_personas(
-                init_module._prompter(), document, personas_path
-            )
+            try:
+                _interview_personas(
+                    init_module._prompter(), document, personas_path
+                )
+            except OperatorError as refusal:
+                if engine_backend != ENGINE_CONTAINER:
+                    raise
+                raise OperatorError(
+                    f"{refusal}\nThe engine container was not started. Once "
+                    f"{personas_path} names models that work, `ergane engine "
+                    f"install` starts it from the answers already saved.",
+                    code=refusal.code,
+                ) from None
             # 104-US5, plan R3 — act late: the engine reads the persona registry
             # that was just written, so this is the earliest point the container
             # can be generated, brought up and verified. The two other backends
             # keep today's host-side verification, unchanged.
             if engine_backend == ENGINE_CONTAINER:
-                return _install_engine_container(path, init_module._prompter())
+                return install_engine_container(path, init_module._prompter())
             print("")
             print("verifying the control plane...")
             findings, exit_code = verify_controlplane(str(path))
@@ -972,12 +1084,7 @@ def install_command(args: argparse.Namespace) -> int:
             )
             return EXIT_OK if exit_code == 0 else EXIT_USER
     except LockUnavailable as error:
-        raise OperatorError(
-            f"another `ergane install` holds the lock on {path} "
-            f"(waited {error.timeout_s:g}s); wait for it to finish, or remove "
-            f"{error.target.name}.lock if no install is running",
-            code=EXIT_USER,
-        ) from None
+        raise _lock_refusal(path, error) from None
 
 
 def _closing_demonstration(
@@ -1122,7 +1229,7 @@ _REMEDY_TABLE: dict[str, str] = {
     "factory_yaml": "ergane init",
     "landing_branch": "git checkout -b main",
     "registry_entry": "ergane init",
-    "runtime_root_ignored": "echo '.ergane/' >> .gitignore",
+    "runtime_root_ignored": r"printf '\n.ergane/\n.factory/\n' >> .gitignore",
     "gated_landing": "enable merge queue / required checks in the forge",
     "autonomous_landing": "enable auto-merge in the forge",
     "gate_check": "add the required check to the forge branch protection",
@@ -1137,19 +1244,67 @@ def _write_config(path: Path, text: str) -> None:
     path.chmod(0o600)
 
 
-def _seed_personas_registry(config_home: Path) -> tuple[Path, bool]:
-    """Copy the shipped example registry to the operator's config directory.
+def _names_a_chosen_model(personas: Mapping[str, config_module.Persona]) -> bool:
+    """Whether some persona has a model of the operator's own.
 
-    Returns ``(target_path, created)``.  If the file already exists it is left
-    untouched and ``created`` is ``False``.
+    Not placeholders alone: the shipped example also names the real models of the
+    subscription personas it carries, and those are nobody's choice yet.
     """
-    target = config_home / config_module.REGISTRY_FILENAME
-    if target.exists():
-        return target, False
-    config_home.mkdir(parents=True, exist_ok=True)
-    target.write_text(config_module.shipped_registry_text(), encoding="utf-8")
-    target.chmod(0o600)
-    return target, True
+    shipped = yaml.safe_load(config_module.shipped_registry_text())
+    return any(
+        persona.model
+        and not config_module.is_example_alias(persona.model)
+        and persona.model != shipped.get(name, {}).get("model")
+        for name, persona in personas.items()
+    )
+
+
+def _seed_personas_registry(*, for_interview: bool) -> tuple[Path, str]:
+    """Make sure a persona registry is in force; return its path and a line saying which.
+
+    The operator's file outranks every other registry, so the shipped example's
+    placeholders are only ever written where nothing configured resolves. Where
+    something does, an install that asks nothing about personas leaves it alone,
+    and the interview, which needs a file to edit, gets a copy of it. A registry
+    that is there and does not load may be the operator's one mistake away from
+    working, so nothing is written over it either.
+    """
+    target = config_module.operator_registry_path()
+    try:
+        present = target.exists()
+        source = target if present else config_module.resolve_default_registry_path()
+        try:
+            configured = source.exists() and _names_a_chosen_model(
+                config_module.load_personas(source)
+            )
+        except config_module.ConfigError as refusal:
+            if not for_interview:
+                return source, f"left existing {source}, which does not load: {refusal}"
+            raise OperatorError(
+                f"{refusal}\nNo persona registry was written. Your control-plane "
+                f"answers are saved: fix {source} and run `ergane install` again.",
+                code=EXIT_USER,
+            ) from None
+        if present:
+            return target, f"left existing {target}"
+        if configured:
+            if not for_interview:
+                return source, f"left existing {source} (already configured)"
+            text = source.read_text(encoding="utf-8")
+            line = f"wrote {target}, copied from {source}"
+        else:
+            text = config_module.shipped_registry_text()
+            line = f"wrote {target} from the shipped example, whose models are placeholders"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        target.chmod(0o600)
+    except OSError as error:
+        raise OperatorError(
+            f"cannot seed persona registry at {target}: {error}", code=EXIT_USER
+        ) from None
+    if source != target:
+        line = f"{line}; it now overrides {source}"
+    return target, line
 
 
 # ---------------------------------------------------------------------------
@@ -1184,14 +1339,7 @@ def _install_non_interactive(path: Path, timeout_s: float) -> int:
             _redact_parser_error(refusal, completed), code=EXIT_USER
         ) from None
 
-    personas_dir = config_module._xdg_config_home() / config_module.DEFAULT_REGISTRY_REL.parent
-    try:
-        personas_path, personas_created = _seed_personas_registry(personas_dir)
-    except OSError as error:
-        raise OperatorError(
-            f"cannot seed persona registry at {personas_dir / config_module.REGISTRY_FILENAME}: {error}",
-            code=EXIT_USER,
-        ) from None
+    _, registry_line = _seed_personas_registry(for_interview=False)
 
     try:
         with exclusive_lock(path, timeout_s=timeout_s):
@@ -1199,9 +1347,7 @@ def _install_non_interactive(path: Path, timeout_s: float) -> int:
             text = render_controlplane_document(document)
             _write_config(path, text)
             print(f"wrote {path}")
-            print(
-                f"{'wrote' if personas_created else 'left existing'} {personas_path}"
-            )
+            print(registry_line)
             print(
                 render_install_credential_status(
                     credential_status(runner=CredentialRunner.GATEWAY)
@@ -1213,12 +1359,7 @@ def _install_non_interactive(path: Path, timeout_s: float) -> int:
             print(render_findings(findings))
             return EXIT_OK if exit_code == 0 else EXIT_USER
     except LockUnavailable as error:
-        raise OperatorError(
-            f"another `ergane install` holds the lock on {path} "
-            f"(waited {error.timeout_s:g}s); wait for it to finish, or remove "
-            f"{error.target.name}.lock if no install is running",
-            code=EXIT_USER,
-        ) from None
+        raise _lock_refusal(path, error) from None
 
 
 # ---------------------------------------------------------------------------
@@ -1283,14 +1424,7 @@ def _install_from_file(answer_path: Path, path: Path, timeout_s: float) -> int:
             _redact_parser_error(refusal, completed), code=EXIT_USER
         ) from None
 
-    personas_dir = config_module._xdg_config_home() / config_module.DEFAULT_REGISTRY_REL.parent
-    try:
-        personas_path, personas_created = _seed_personas_registry(personas_dir)
-    except OSError as error:
-        raise OperatorError(
-            f"cannot seed persona registry at {personas_dir / config_module.REGISTRY_FILENAME}: {error}",
-            code=EXIT_USER,
-        ) from None
+    _, registry_line = _seed_personas_registry(for_interview=False)
 
     try:
         with exclusive_lock(path, timeout_s=timeout_s):
@@ -1298,21 +1432,14 @@ def _install_from_file(answer_path: Path, path: Path, timeout_s: float) -> int:
             text = render_controlplane_document(document)
             _write_config(path, text)
             print(f"wrote {path}")
-            print(
-                f"{'wrote' if personas_created else 'left existing'} {personas_path}"
-            )
+            print(registry_line)
             print("")
             print("verifying the control plane...")
             findings, exit_code = verify_controlplane(str(path))
             print(render_findings(findings))
             return EXIT_OK if exit_code == 0 else EXIT_USER
     except LockUnavailable as error:
-        raise OperatorError(
-            f"another `ergane install` holds the lock on {path} "
-            f"(waited {error.timeout_s:g}s); wait for it to finish, or remove "
-            f"{error.target.name}.lock if no install is running",
-            code=EXIT_USER,
-        ) from None
+        raise _lock_refusal(path, error) from None
 
 
 def _load_answer_file(path: Path) -> dict[str, Any]:
@@ -2127,7 +2254,15 @@ def _validate_in_progress(document: dict[str, Any], path: Path) -> None:
 
 
 def _apply_temporal_mode(document: dict[str, Any], mode: Any) -> dict[str, Any]:
+    """Switch `[temporal]` to `mode`, seeding what `external` requires.
+
+    Managed mode has neither an address nor a namespace, and a document without
+    them does not parse as `external`, so the questions that ask for them would
+    never be reached.
+    """
     current = document.get("temporal") or {}
+    if mode == "external":
+        current = {**BLANK_DOCUMENT["temporal"], **current}
     document["temporal"] = {**current, "mode": mode}
     return document
 
@@ -2159,17 +2294,20 @@ class _OfferedLLM:
 def _llm_scan() -> ScanResult | None:
     """Probe the default loopback candidates and return the most capable result.
 
-    Returns the first dispatchable result found, then the first reachable
-    inference-only result, then `None` when nothing answers. The scan is
-    unauthenticated: no credential is sent.
+    The first dispatchable endpoint wins, then the first that wants a key, which
+    is what a secured gateway looks like from here, then the first
+    inference-only one, which can dispatch nothing. `None` when nothing answers.
+    The scan is unauthenticated: no credential is sent.
     """
     results = _scan_endpoints()
-    dispatchable = [r for r in results if r.classification == EndpointClassification.DISPATCHABLE]
-    if dispatchable:
-        return dispatchable[0]
-    reachable = [r for r in results if r.reachable and r.classification is not None]
-    if reachable:
-        return reachable[0]
+    for classification in (
+        EndpointClassification.DISPATCHABLE,
+        EndpointClassification.AUTH_REQUIRED,
+        EndpointClassification.INFERENCE_ONLY,
+    ):
+        for result in results:
+            if result.reachable and result.classification is classification:
+                return result
     return None
 
 
@@ -2177,6 +2315,8 @@ def _offered_llm_mode(scan: ScanResult | None, document: dict[str, Any]) -> _Off
     """Choose the offered mode and default address from the scan.
 
     - Dispatchable endpoint: offer `gateway` and default its address.
+    - Endpoint that wants a key: the same offer on a blank host, because nothing
+      else about it is known and verification will ask it with the key.
     - Inference-only endpoint: offer `direct`, default its address, and keep a
       reason naming the missing key-management capability.
     - No scan result / no reachable endpoint: fall back to today's question.
@@ -2209,6 +2349,16 @@ def _offered_llm_mode(scan: ScanResult | None, document: dict[str, Any]) -> _Off
         # Operator already chose direct on a re-run; keep that default.
         return _OfferedLLM(mode="direct", choices="direct", unavailable_reason=None)
 
+    if scan.classification == EndpointClassification.AUTH_REQUIRED:
+        if blank_host:
+            document["llm"]["base_url"] = scan.address
+            return _OfferedLLM(
+                mode="gateway", choices="gateway", unavailable_reason=None
+            )
+        # A locked endpoint proves nothing about what a re-run already declared.
+        mode = existing_mode if existing_mode in KNOWN_LL_MODES else "gateway"
+        return _OfferedLLM(mode=mode, choices=mode, unavailable_reason=None)
+
     # Inference-only: direct is the natural offer for a blank host.
     reason = (
         f"`gateway` is unavailable: the endpoint at {scan.address} answers "
@@ -2240,27 +2390,31 @@ class _OfferedEngine:
     unavailable_reason: str | None
 
 
-def _offered_engine_backend(daemon_available: bool) -> _OfferedEngine:
-    """Choose the offered backend from the Docker probe (US1-S1, US1-S2).
+def _offered_engine_backend(
+    daemon_available: bool, build_refusal: str | None
+) -> _OfferedEngine:
+    """Choose the offered backend from the two things a container needs.
 
-    The probe is a parameter rather than a call, the way `_offered_llm_mode`
-    takes the scan it did not run: the caller owns the one probe, and a test can
-    state the host instead of having one.
+    A Docker daemon (US1-S1, US1-S2), and something to build the image from,
+    which an install from a wheel does not have. Both are parameters rather than
+    calls, the way `_offered_llm_mode` takes the scan it did not run: the caller
+    owns the probes, and a test can state the host instead of having one.
     """
-    if daemon_available:
+    if daemon_available and build_refusal is None:
         return _OfferedEngine(
             backend=ENGINE_CONTAINER,
             choices="|".join(ENGINE_BACKENDS),
             unavailable_reason=None,
         )
 
-    # No daemon: `none` is today's exit and therefore the honest default, and
-    # the offer leads with it. The reason is computed now and carried, so the
-    # question and the `--engine` flag refuse with the same sentence.
+    # `none` is today's exit and therefore the honest default, and the offer
+    # leads with it. The reason is computed now and carried, so the question and
+    # the `--engine` flag refuse with the same sentence. The build context comes
+    # first: installing Docker does not help a host that has nothing to build.
     return _OfferedEngine(
         backend=DEFAULT_ENGINE_BACKEND,
         choices="|".join((ENGINE_NONE, ENGINE_SYSTEMD, ENGINE_CONTAINER)),
-        unavailable_reason=_docker_unavailable_reason(),
+        unavailable_reason=build_refusal or _docker_unavailable_reason(),
     )
 
 
@@ -2272,5 +2426,7 @@ __all__ = [
     "ENGINE_NONE",
     "ENGINE_SYSTEMD",
     "add_install_arguments",
+    "engine_install_command",
     "install_command",
+    "install_engine_container",
 ]

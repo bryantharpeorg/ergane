@@ -9,9 +9,10 @@ Four differences from `EscalationWorkflow`, all inherited from 008's park: the
 window is the question's own 8h (a question asked into an operator's sleep is
 cheaper parked till morning than burned at 3 AM, FR-004); the ferry dedup lives
 here, and the row it finds is *adopted* — its routing column re-pointed here —
-rather than paged twice; there is no undelivered fail-safe, because an
-escalation's default is a kill and a question's is patience; and a timeout is
-EXPIRED even when `expire_question` reports a reply that won by a millisecond.
+rather than paged twice, when it asks this same question; there is no undelivered
+fail-safe, because an escalation's default is a kill and a question's is patience;
+and a timeout is EXPIRED even when `expire_question` reports a reply that won by a
+millisecond.
 
 Nothing here reads the environment or a wall clock (FR-012); 039's guard finds
 this module by its decorator. The window is a duration anchored at the send, not

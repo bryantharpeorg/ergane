@@ -116,8 +116,9 @@ def test_unrelated_escalation_is_unchanged() -> None:
         "(only a recovery cycle after a rejected landing merges the landing branch). "
         "epic: unchanged — it keeps dispatching.\n"
         "KILL (🛑 Kill the node) — node: ends KILLED, its branch preserved. "
-        "epic: keeps dispatching, but every node waiting on this one is locked out and ends "
-        "KILLED with it, undispatched.\n\n"
+        "epic: keeps dispatching, but every node that needs this one's work is locked out and "
+        "ends KILLED with it, undispatched. One that waits only because both change the same "
+        "file is released and runs.\n\n"
         "No answer by 2026-09-02T10:00:00Z applies the default: KILL the node."
     )
     assert message == expected, message

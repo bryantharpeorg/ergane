@@ -88,6 +88,13 @@ reach. A container that was killed can leave its record behind; the refusal prin
 the path to remove. `ergane init` says the same in the line it prints about the
 schedule, and goes ahead.
 
+Before anything starts, `ship`, `start` and the roadmap ask the LLM gateway which
+model aliases it serves and then ask each one the epic starts on for one token.
+An alias that fails is asked again, up to twice over a few seconds, and an error
+that lasts refuses the dispatch by name. A model that is only slow or rate
+limited, or whose reply holds no completion, does not: `start` says so and goes
+on. An epic whose personas all use a subscription asks the gateway for no tokens.
+
 ### The dials, shared by `ship`, `start` and [`roadmap start`](roadmap.md)
 
 | flag | default | meaning |
@@ -128,6 +135,18 @@ Once a node has finished an attempt, its line also says what the judge answered
 on the newest finished one: `judge PASS (attempt 2)`, or `judge not run
 (attempt 1)` when that attempt never reached the judge. The attempt is named
 because it is the previous one while a retry is running.
+
+A completed epic that left a story parked or never started names it on an
+`unfinished` line above the table. `COMPLETED` alone says only that the epic
+stopped scheduling.
+
+A running node's line says `agent STARTED`, which means only that its process
+exists. When nothing of the attempt has moved for 15 minutes, the line adds
+`no output, transcript or CPU activity for 36m` and since when. The agent may be
+hung. It is not ended for that. To end only that attempt, end its process where
+the worker runs: the message sent to the operator after 30 minutes names the
+process id. `ergane build kill` ends the whole epic. In `--json` the node's `live_spend`
+entry carries `last_progress_at` and `inactive_s`.
 
 Per-node status includes the current `persona` and `model_alias` when available.
 Use the epic's frozen workflow input and recorded dispatch for its runner and
@@ -212,8 +231,9 @@ With no selector, reports the backward-compatible **Claude/subscription**
 credential source and locally recorded expiry. Use `--runner claude|codex|
 gateway|none` and `--route subscription|gateway` for an explicit selection.
 Codex reports only an explicitly supplied credential result; absent one, it is
-missing-source and never scans an ambient Codex home. The command does not print
-a credential value or contact the provider.
+missing-source and never scans an ambient Codex home. A Claude login whose recorded
+expiry has passed is `invalid`, with both remedies: every attempt on it would be
+refused. The command does not print a credential value or contact the provider.
 
 ---
 
@@ -221,12 +241,18 @@ a credential value or contact the provider.
 
 ### `ergane build answer <epic-id> [<question-id> <text>]`
 
-With no question id, list the epic's pending questions. With one, answer it; the
-text is carried into the next attempt verbatim.
+With no question id, list the epic's pending questions. With one, answer it. The
+text reaches an agent verbatim. The agent that asked reads it at once if it is
+still running. If it ended its attempt on the question, the next attempt's prompt
+carries it.
+
+A question is closed when its window runs out, and also when the attempt that asked
+it ends any other way, because then no agent is left to read the answer. Answering a
+closed question is refused, and nothing is recorded.
 
 Questions from agents are yours to answer — that is the whole point of the
-operator channel, and an unanswered question dead-waits its window and then
-pages you anyway.
+operator channel. An unanswered question holds the epic for its window and then
+costs the node the attempt that asked it.
 
 For a question that arrived over some other transport and quoted a correlation
 id, use [`ergane answer`](answer.md) instead.
@@ -237,7 +263,8 @@ With no escalation id, list the epic's pending escalations. With one, record the
 choice.
 
 Both listings print each deadline with the time left of it, the way
-[`ergane escalations list`](escalations.md) does. A listing with nothing for the
+[`ergane escalations list`](escalations.md) does, and `resolve` also prints what
+silence applies to each escalation. A listing with nothing for the
 epic you named prints the store it read and which other epics do have something
 pending, so neither a mistyped id nor the wrong store reads as an all-clear.
 
@@ -261,12 +288,27 @@ and why silence is a legitimate answer.
 | --- | --- |
 | `pause <epic-id>` | stop dispatching new nodes; nodes in flight finish |
 | `resume <epic-id>` | resume dispatch |
-| `kill <epic-id>` | terminate the epic; `--yes` skips the confirmation |
+| `kill <epic-id>` | stop the epic and put its work away; `--yes` skips the confirmation |
 | `reset <epic-id>` | archive what a terminated epic left behind, so it can be relaunched |
 
-**A kill skips the sweep.** Node branches, worktrees and sidecar state outlive
-the workflow, and a later relaunch will collide with them unless they are cleared
-by hand. `build salvage` is how you find what survived.
+**A kill archives the branches of unfinished stories.** Each story that started and
+did not merge has its tree committed and its branch moved to
+`archive/factory/<epic>/<node>/`, here and on origin, so the epic can be started
+again. What could not be moved, for example because origin was unreachable, is named
+on the story's `housekeeping:` line with the reason, and `reset` finishes it once
+that is dealt with. `temporal workflow terminate` runs none of this: after one, use
+`build salvage` to see what survived and `reset` to clear it.
+
+Two kinds of story are left as they are, and no `housekeeping:` line names them.
+One that passed under `--halt-after-pass` keeps its branch, because that branch is
+what the run was for. One whose status says `codex owner retained` keeps its tree
+and its branch, because the factory could not prove that its agent gave the
+credential back; settle that first. Run `reset` before you start either epic again.
+
+**A resume does not restart a parked node.** A node parked by a `PAUSE_EPIC`
+answer stays `WAITING_OPERATOR`, and so do the stories waiting on it. `resume`
+runs everything else, and then the epic pauses again if any story still waits on
+the parked one. To rebuild it, run `kill`, then `start --delta`.
 
 `reset` is keyed by the epic id like every other verb that acts on a started
 epic, and resolves the graph from `<specs-root>/<epic-id>/workgraph.json` rather
@@ -320,11 +362,35 @@ result and the provenance string is recorded in the verification store.
 `--provenance` is required and should say who and how —
 `operator:manual-2026-08-17`.
 
-The signal is read only by a node whose ladder is running out. When the node is
-past that, for example because its landing was killed, open the pull request
-yourself: the command also prints the title and the `Rescue:` trailer such a
-pull request needs for `ergane spec landed` to see it. `ergane build why` and
-`ergane build status` print the same lines under a landing that ended KILLED.
+The epic reads the signal at the node's next verdict. It takes the branch when that verdict
+is a failure and the ladder has no attempt left after it, and drops the hand-back
+otherwise. So the time to send it is while the node's last attempt is running.
+
+The command asks the epic first. When no ladder is running to read the signal it sends
+nothing, names the state it found and exits 1. That is a node that
+
+- is `PENDING`: its ladder has not started;
+- is stopped by its escalation page, because its attempts are spent or its agent could not
+  be started, whether the page is open or was answered `PAUSE_EPIC`;
+- is `PASSED`, `MERGED`, `FAILED` or `KILLED`, or has a landing;
+- is not in the epic.
+
+Where an open page offers `RETRY`, that answer starts the ladder again: press it, then send
+the hand-back while the attempt it grants is running. An agent's question and a judge that
+could not score stop nothing for good, so a hand-back is sent then too.
+
+A node whose agent's question expired unanswered waits for its builder's lease before the
+next attempt, and looks until then like one parked by its page. The command says it may be
+either. Send the hand-back again if an attempt starts, and land the branch by hand only if
+none does.
+
+An epic that cannot be asked, because its worker is down for example, still gets the signal,
+with a line on stderr saying that the node's state is not known.
+
+When the factory has stopped building and landing the node, open the pull request yourself:
+the command prints the title and the `Rescue:` trailer such a pull request needs for
+`ergane spec landed` to see it. `ergane build why` and `ergane build status` print the
+same lines under a landing that ended KILLED.
 
 ### `ergane build external-completion-count [--json]`
 

@@ -79,7 +79,7 @@ import re
 import subprocess
 import tempfile
 import warnings
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
@@ -87,7 +87,8 @@ from pathlib import Path
 
 from factory.git_safety import NESTED_UNREAD, safe_git_env
 from factory.usage.models import Termination
-from factory.verify.models import RefConflictInfo
+from factory.verify.diffbounds import elide_generated
+from factory.verify.models import FactoryConfig, RefConflictInfo
 from factory.env import (
     ERGANE_ROOT_ENV,
     FACTORY_ROOT_ENV,
@@ -373,12 +374,15 @@ class PreparedWorktree:
     clone's default branch at prepare time — the `gh pr create --base` a landing
     needs (FR-001), captured here because the workflow cannot run git itself
     (constitution IV) and this is the same git fact the branch was pinned against.
+    `generated_paths` is what the landing branch declared at that moment (D-139).
+    The activity reads it, so `ensure` leaves it empty.
     """
 
     path: str
     branch: str
     base_ref: str
     default_branch: str = "main"
+    generated_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -688,7 +692,22 @@ def salvage(
     if _head_subject(path) == message and not _is_dirty(path):
         return _head(path)
 
-    _stage_everything(path)
+    _commit_all(path, message)
+    return _head(path)
+
+
+def _commit_all(path: Path, message: str) -> None:
+    """Commit everything a node's directory holds, to that directory's own branch.
+
+    Git looks for a repository in each parent of the directory it is run in, and
+    the runtime root normally sits inside the checkout the worker runs from. A
+    worktree removal that failed half-way can leave the directory without its
+    `.git`, and these two commands would then commit that checkout's edits and
+    untracked files instead. The ceiling stops the search at the directory, so
+    git refuses there, also when a removal is still running beside this one.
+    """
+    here = {"GIT_CEILING_DIRECTORIES": str(path.resolve().parent)}
+    _stage_everything(path, env_extra=here)
     _git(
         path,
         # The factory's automated commits never wait on a passphrase, whatever
@@ -700,9 +719,8 @@ def salvage(
         "--allow-empty",
         "-m",
         message,
-        env_extra=_SALVAGE_IDENTITY,
+        env_extra=_SALVAGE_IDENTITY | here,
     )
-    return _head(path)
 
 
 def push_branch(
@@ -1792,35 +1810,73 @@ def merged_landing_commit(
         base = _rev_parse(path, f"{base_ref}^{{commit}}")
         if _head(path) == base:
             return None
-        names = _git(
-            path, "ls-tree", "--name-only", base, "--", MANIFEST_NAME, LEGACY_MANIFEST_NAME,
-        ).split()
-        manifest = MANIFEST_NAME if MANIFEST_NAME in names else LEGACY_MANIFEST_NAME
-        # `git show` would answer with the target of a manifest that is a link.
-        read = _git_bytes(
-            path, "cat-file", "--batch", "--follow-symlinks", stdin=f"{base}:{manifest}\n".encode(),
-        )
-        text = read.decode("utf-8", errors="replace").partition("\n")[2]
-        config = parse_factory_config(text, source=manifest)
-        ref = f"refs/heads/{config.landing_branch}"
-        listing = _git(path, "ls-remote", remote, ref, timeout_s=LANDING_PROOF_TIMEOUT_S)
-        head = next(
-            (line.split("\t")[0] for line in listing.splitlines() if line.endswith(f"\t{ref}")),
-            None,
+        head = _head_on_remote(
+            path, remote, _manifest_at(path, base).landing_branch,
+            timeout_s=LANDING_PROOF_TIMEOUT_S,
         )
         if head is None:
             return None
-        if not _has_commit(path, head):
-            # The branch moved on after the merge. No submodule is followed: a
-            # node could have planted the one git would run a fetch in.
-            _git(
-                path, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", remote, ref,
-                timeout_s=LANDING_PROOF_TIMEOUT_S,
-            )
         merged = _git(path, "merge-base", "HEAD", head).strip()
         return merged if merged != base and _is_ancestor(path, base, merged) else None
     except (WorktreeError, FactoryConfigError, OSError, subprocess.SubprocessError):
         return None
+
+
+def landing_generated_paths(target_repo: Path | str) -> tuple[str, ...]:
+    """The machine-written files the landing branch declares, as it stands now (D-139).
+
+    They decide what the judge is not shown, so the remote itself is asked which
+    commit that is. A node can change its worktree's manifest and move
+    `origin/<branch>`, and the clone's checkout may be on another branch. In a
+    clone with no `origin` a node can move every branch, so nothing is left out.
+
+    That commit's manifest is then read from the clone's objects, which leaves the
+    gap `factory.git_safety` names: a node can overwrite a stored object. One that
+    does can hide a change without this list. A manifest that cannot be parsed
+    declares nothing here; the gates refuse it.
+    """
+    repo = Path(target_repo)
+    if not _has_remote(repo, "origin"):
+        return ()
+    head = _head_on_remote(repo, "origin", landing_branch(repo))
+    try:
+        return () if head is None else _manifest_at(repo, head).generated_paths
+    except FactoryConfigError:
+        return ()
+
+
+def _manifest_at(repo: Path, commit: str) -> FactoryConfig:
+    """The manifest `commit` holds, read from git and never from a checkout."""
+    names = _git(
+        repo, "ls-tree", "--name-only", commit, "--", MANIFEST_NAME, LEGACY_MANIFEST_NAME,
+    ).split()
+    manifest = MANIFEST_NAME if MANIFEST_NAME in names else LEGACY_MANIFEST_NAME
+    # `git show` would answer with the target of a manifest that is a link.
+    read = _git_bytes(
+        repo, "cat-file", "--batch", "--follow-symlinks", stdin=f"{commit}:{manifest}\n".encode(),
+    )
+    text = read.decode("utf-8", errors="replace").partition("\n")[2]
+    return parse_factory_config(text, source=manifest)
+
+
+def _head_on_remote(
+    repo: Path, remote: str, branch: str, *, timeout_s: float = GIT_TIMEOUT_S,
+) -> str | None:
+    """The commit `remote` itself has at `branch`, fetched if it is not here yet."""
+    ref = f"refs/heads/{branch}"
+    listing = _git(repo, "ls-remote", remote, ref, timeout_s=timeout_s)
+    head = next(
+        (line.split("\t")[0] for line in listing.splitlines() if line.endswith(f"\t{ref}")),
+        None,
+    )
+    if head is not None and not _has_commit(repo, head):
+        # The branch moved on after the last fetch. No submodule is followed: a
+        # node could have planted the one git would run a fetch in.
+        _git(
+            repo, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", remote, ref,
+            timeout_s=timeout_s,
+        )
+    return head
 
 
 def _default_branch(repo: Path) -> str:
@@ -1838,7 +1894,7 @@ def _default_branch(repo: Path) -> str:
 
 
 def diff(worktree: Path | str, *, base_ref: str, limit: int = DIFF_READ_LIMIT,
-         strict: bool = False) -> str:
+         strict: bool = False, generated_paths: Sequence[str] = ()) -> str:
     """Everything the attempt changed, as one patch — what 002's judge scores.
 
     Worktree-vs-`base_ref` — the ref the node branched from, not HEAD (D-027).
@@ -1858,6 +1914,10 @@ def diff(worktree: Path | str, *, base_ref: str, limit: int = DIFF_READ_LIMIT,
     and unchanged.  Both commands run against an index in a temporary directory,
     never the worktree's own, so nothing is staged and the tree the salvage
     commits afterwards is untouched. Safe to call twice.
+
+    The changes of a file `generated_paths` matches are left out (D-139), and
+    before `limit` cuts, so a huge one cannot push the files after it out of
+    sight. A strict read is whole and takes no such list.
 
     Raises `WorktreeError` when the worktree is absent or git refuses it — the
     empty diff an absent directory resembles would read as "the agent produced
@@ -1887,11 +1947,25 @@ def diff(worktree: Path | str, *, base_ref: str, limit: int = DIFF_READ_LIMIT,
             except UnicodeDecodeError as exc:
                 raise CompleteInputRefused("complete patch is not UTF-8", kind="INCOMPLETE_OUTPUT") from exc
         else:
-            patch = _git(path, "diff", "--cached", base_ref, env_extra=index)
+            patch = _git_bytes(path, "diff", "--cached", base_ref, env_extra=index).decode()
 
     if strict:
         return patch
-    return _clip(patch, limit)
+    return _clip(_one_line_ending(elide_generated(patch, generated_paths)), limit)
+
+
+def _one_line_ending(patch: str) -> str:
+    """`patch` with every carriage return made a new line.
+
+    What follows one is still the node's text, so it gets the mark git put before
+    the line it was in. Without the mark it could pass for a line only git writes,
+    such as the header of another file.
+    """
+    def marked(line: re.Match[str]) -> str:
+        mark = line[0][0] if line[0][0] in "+-" else " "
+        return line[0].removesuffix("\r").replace("\r", f"\n{mark}")
+
+    return re.sub(r"(?m)^.*\r.*", marked, patch)
 
 
 def prove_spec_revision(
@@ -1982,12 +2056,11 @@ def reset(
 ) -> list[str]:
     """Archive a terminated node's survivors and return a human action report.
 
-    The supported path after `temporal workflow terminate` (which bypasses the
-    workflow's kill sequence — see `interpreter/cancel-bypasses-kill-sequence`,
-    deliberately not fixed here).  Commits any dirty worktree state, removes the
-    directory, archives the node branch, clears that branch off `remote`, and
-    deletes the sidecar.  Idempotent: a second call finds nothing to do and
-    returns `["nothing to do"]`.
+    The supported path after `temporal workflow terminate`, which runs no
+    workflow code and so bypasses the kill sequence.  Commits any dirty worktree
+    state, removes the directory, archives the node branch, clears that branch off
+    `remote`, and deletes the sidecar.  Idempotent: a second call finds nothing to
+    do and returns `["nothing to do"]`.
 
     Only the branch's name goes: every commit reachable from the old node branch
     remains reachable from an archive ref.
@@ -2162,7 +2235,10 @@ def _record_file(factory_root: Path | str, epic_id: str, node_id: str) -> Path:
 
 def _record(record_file: Path, prepared: PreparedWorktree) -> PreparedWorktree:
     record_file.parent.mkdir(parents=True, exist_ok=True)
-    record_file.write_text(json.dumps(asdict(prepared), indent=2) + "\n", "utf-8")
+    record = asdict(prepared)
+    # Read from the landing branch at every preparation, so never remembered here.
+    del record["generated_paths"]
+    record_file.write_text(json.dumps(record, indent=2) + "\n", "utf-8")
     return prepared
 
 
@@ -2299,20 +2375,8 @@ def _commit_leftovers(epic_id: str, node_id: str, path: Path) -> None:
 
     Only for a tree the caller has asked git about: see `_sweep_worktree`.
     """
-    if not _is_dirty(path):
-        return
-    _stage_everything(path)
-    _git(
-        path,
-        "-c",
-        "commit.gpgsign=false",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        archive_message(epic_id, node_id, _head(path)),
-        env_extra=_SALVAGE_IDENTITY,
-    )
+    if _is_dirty(path):
+        _commit_all(path, archive_message(epic_id, node_id, _head(path)))
 
 
 def _unused_archive_name(

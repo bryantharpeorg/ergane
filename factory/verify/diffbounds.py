@@ -17,15 +17,26 @@ file listings and byte measurements. Nothing here talks to a model, reads a
 credential or knows what a verdict is. The legacy abridgement record remains
 available without granting ordinary scoring permission to elide evidence.
 
+One kind of evidence is left out, and only where the repository says so: the
+contents of a file it declares machine-written (`generated_paths`, D-139).
+`elide_generated` takes them out of the patch itself, before anything weighs or
+reads it, so the size check and the judge cannot disagree about what was left.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import Sequence
 
-from factory.verify.models import DiffAbridgement, DiffFileSize, DiffSizeRefusal
+from factory.verify.evidence_bounds import first_named
+from factory.verify.models import (
+    DiffAbridgement,
+    DiffFileSize,
+    DiffSizeRefusal,
+    GeneratedFiles,
+)
 
 #: Legacy default for direct `prepare_diff` and `abridgement` callers (R6).
 #: Ordinary prompts instead carry complete evidence under JUDGE_EVIDENCE_LIMIT.
@@ -56,19 +67,100 @@ OVERSIZE_FILES_NAMED = 5
 _SECTION_SPLIT_RE = re.compile(r"(?m)^(?=diff --git )")
 _FILE_HEADER_RE = re.compile(r"^diff --git a/(\S+) b/(\S+)")
 
+#: The same line, read to its end. A file's name may hold a space, so a match that
+#: stops early could take `x.lock b/x.lock evil.py` for `x.lock`.
+_WHOLE_FILE_HEADER_RE = re.compile(r"diff --git a/(\S+) b/(\S+)\n")
+
+#: What stands in for a generated file's changes. Git puts a character of its own
+#: before every line of a file, and `worktree.diff` puts it before every line it
+#: makes out of one, so nothing a node writes can look like this.
+_ELIDED = "[generated file: {added} lines added, {removed} removed, {size} bytes not shown]"
+_ELIDED_RE = re.compile(
+    r"(?m)^\[generated file: (\d+) lines added, (\d+) removed, (\d+) bytes not shown\]$"
+)
+
 
 @dataclass(frozen=True)
 class DiffSection:
-    """One file's slice of a unified diff, with its own stat line."""
+    """One file's slice of a unified diff, with its own stat line.
+
+    `not_shown` is how many bytes of a generated file's changes `text` no longer
+    holds. The line counts are the real ones either way.
+    """
 
     path: str | None
     text: str
     added: int
     removed: int
+    not_shown: int = 0
 
     @property
     def size(self) -> int:
         return len(self.text.encode("utf-8"))
+
+
+def elide_generated(diff_text: str, generated_paths: Sequence[str]) -> str:
+    """`diff_text` with the changes of each generated file cut down to one line.
+
+    Git's own header stays, so a new, deleted, renamed or re-moded file still says
+    so, and its `index` line still names the contents by hash. A renamed file is
+    generated only when both of its names are: otherwise a node could move code
+    out of sight. A name git has to quote is not matched, and is shown whole.
+
+    `diff_text` must be git's own text, where git's character starts every line a
+    node wrote. Turning a bare carriage return into a new line breaks that, unless
+    the character is put there again, as `worktree.diff` does.
+    """
+    if not generated_paths:
+        return diff_text
+    return "".join(
+        _without_changes(chunk) if _is_generated(chunk, generated_paths) else chunk
+        for chunk in _SECTION_SPLIT_RE.split(diff_text)
+    )
+
+
+def _is_generated(chunk: str, generated_paths: Sequence[str]) -> bool:
+    header = _WHOLE_FILE_HEADER_RE.match(chunk)
+    return header is not None and all(
+        any(_path_matches(name.split("/"), glob.split("/")) for glob in generated_paths)
+        for name in header.groups()
+    )
+
+
+def _path_matches(path: list[str], glob: list[str]) -> bool:
+    """Whether the whole path matches, where only `**` crosses a directory.
+
+    A node chooses how deep its paths go, so this follows every place in the pattern
+    that could come next, one directory at a time, and never recurses.
+    """
+
+    def reached(places: set[int]) -> set[int]:
+        for place, part in enumerate(glob):
+            if part == "**" and place in places:
+                places.add(place + 1)
+        return places
+
+    places = reached({0})
+    for name in path:
+        places = reached(
+            {
+                place if glob[place] == "**" else place + 1
+                for place in places
+                if place < len(glob)
+                and (glob[place] == "**" or fnmatchcase(name, glob[place]))
+            }
+        )
+    return len(glob) in places
+
+
+def _without_changes(section: str) -> str:
+    header, hunk, changes = section.partition("\n@@ ")
+    if not hunk:
+        # A pure rename, a mode change or a binary file: git sent no contents.
+        return section
+    added, removed = count_changes(section)
+    size = len(changes.encode("utf-8")) + len("@@ ")
+    return f"{header}\n{_ELIDED.format(added=added, removed=removed, size=size)}\n"
 
 
 def split_sections(diff_text: str) -> tuple[str, list[DiffSection]]:
@@ -85,7 +177,10 @@ def split_sections(diff_text: str) -> tuple[str, list[DiffSection]]:
             # nothing there, but a caller may have prefixed a summary.
             preamble += chunk
             continue
-        sections.append(DiffSection(header.group(1), chunk, *count_changes(chunk)))
+        # Only before the first hunk, where no line is a node's.
+        elided = _ELIDED_RE.search(chunk.partition("\n@@ ")[0])
+        counts = map(int, elided.groups()) if elided else count_changes(chunk)
+        sections.append(DiffSection(header.group(1), chunk, *counts))
 
     return preamble, sections
 
@@ -110,9 +205,30 @@ def file_listing(sections: Sequence[DiffSection]) -> str:
         return ""
     lines = [f"Changed files ({len(named)}):"]
     lines += [
-        f"  {section.path} | +{section.added} -{section.removed}" for section in named
+        f"  {section.path} | +{section.added} -{section.removed}"
+        + (f" (generated: {section.not_shown} bytes not shown)" if section.not_shown else "")
+        for section in named
     ]
     return "\n".join(lines) + "\n\n"
+
+
+def generated_files(sections: Sequence[DiffSection]) -> GeneratedFiles | None:
+    """What `elide_generated` left out of these sections, or None when nothing was."""
+    left_out = sorted(
+        (section for section in sections if section.not_shown),
+        key=lambda section: section.not_shown,
+        reverse=True,
+    )
+    if not left_out:
+        return None
+    return GeneratedFiles(
+        files=len(left_out),
+        total_bytes=sum(section.not_shown for section in left_out),
+        largest_files=[
+            DiffFileSize(path=section.path or "", size_bytes=section.not_shown)
+            for section in first_named(left_out, lambda section: section.path or "")
+        ],
+    )
 
 
 def assembled(diff_text: str) -> tuple[int, list[DiffSection]]:
@@ -202,9 +318,12 @@ def size_refusal(
 
 
 def largest_files(sections: Sequence[DiffSection]) -> list[DiffFileSize]:
-    """Bounded contributors from the same sections used for assembled size."""
+    """Bounded contributors from the same sections used for assembled size.
+
+    A generated file is never one: its changes were not counted.
+    """
     named = sorted(
-        (section for section in sections if section.path),
+        (section for section in sections if section.path and not section.not_shown),
         key=lambda section: section.size,
         reverse=True,
     )

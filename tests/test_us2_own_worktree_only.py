@@ -229,21 +229,27 @@ def test_compare_and_report_return_gates_nothing_at_both_call_sites() -> None:
     adapter_path = Path(__file__).resolve().parents[1] / "factory" / "workgraph" / "adapter.py"
     tree = ast.parse(adapter_path.read_text(encoding="utf-8"))
 
+    # Both run it on a thread, `await asyncio.to_thread(compare_and_report, ...)`:
+    # a bare statement of that is what drops the return.
     call_sites: list[ast.stmt] = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Expr):
+        if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Await):
             continue
-        call = node.value
-        if not isinstance(call, ast.Call):
+        call = node.value.value
+        if not isinstance(call, ast.Call) or ast.unparse(call.func) != "asyncio.to_thread":
             continue
-        if not isinstance(call.func, ast.Name) or call.func.id != "compare_and_report":
-            continue
-        call_sites.append(node)
+        if ast.unparse(call.args[0]) == "compare_and_report":
+            call_sites.append(node)
 
-    assert len(call_sites) == 2, (
-        "expected exactly two compare_and_report call sites in run_attempt, "
-        f"found {len(call_sites)} — a third would be a new consumer of the "
-        "return value and needs FR-010's answer before it lands"
+    uses = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Name) and node.id == "compare_and_report"
+    ]
+    assert len(call_sites) == len(uses) == 2, (
+        "expected exactly two compare_and_report call sites in run_attempt, both "
+        f"dropping its return, found {len(call_sites)} of {len(uses)} uses — any "
+        "other would be a new consumer of the return value and needs FR-010's "
+        "answer before it lands"
     )
 
 

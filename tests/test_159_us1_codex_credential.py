@@ -25,12 +25,13 @@ from factory.workgraph.codex_credential import (
     credential_provenance_json,
     validate_codex_credential,
 )
-from factory.workgraph.adapter import (
-    CODEX_HOME_ENV,
-    CodexAdapter,
-    discover_codex_credential,
+from factory.supervision.units import (
+    CODEX_BOOTSTRAP_SOURCE_ENV,
+    CODEX_OWNER_PATH_ENV,
 )
-from factory.supervision.units import CODEX_BOOTSTRAP_SOURCE_ENV, CODEX_OWNER_PATH_ENV
+from factory.workgraph.adapter import (
+    CodexAdapter,
+)
 from factory.workgraph.models import AttemptContext
 
 NOW = datetime(2026, 9, 12, 12, 0, 0, tzinfo=timezone.utc)
@@ -44,8 +45,7 @@ def host_with_its_own_codex_deployment(
 ) -> Iterator[None]:
     """A host whose shell declares a managed credential of its own.
 
-    The declaration outranks `CODEX_HOME`, so on such a host a test that sets
-    only `CODEX_HOME` reads the host's credential instead of the one it planted.
+    On such a host a test that declares nothing reads the host's credential.
     Declaring one here makes that visible on every host; it is as synthetic as
     the rest.
     """
@@ -60,7 +60,7 @@ def host_with_its_own_codex_deployment(
 @pytest.fixture(autouse=True)
 def worker_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test here plants its own credential; none may discover the host's."""
-    for name in (CODEX_HOME_ENV, CODEX_BOOTSTRAP_SOURCE_ENV, CODEX_OWNER_PATH_ENV):
+    for name in (CODEX_BOOTSTRAP_SOURCE_ENV, CODEX_OWNER_PATH_ENV):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -209,37 +209,6 @@ def test_inaccessible_storage_is_refused_by_name(tmp_path: Path) -> None:
     assert "inaccessible storage" in credential.refusal
 
 
-def test_explicit_missing_source_never_falls_back_interactively(
-    tmp_path: Path,
-) -> None:
-    """A declared missing source stays missing when a login exists elsewhere."""
-    codex_home = tmp_path / "interactive-codex-home"
-    codex_home.mkdir()
-    (codex_home / "auth.json").write_text(
-        json.dumps(managed_payload()), encoding="utf-8"
-    )
-    declared = tmp_path / "declared-codex-home"
-    declared.mkdir()
-    missing_source = CredentialDeclaration(
-        owner_id=OWNER_ID,
-        source_path=declared / "auth.json",
-        generation=GENERATION,
-    )
-    environ: dict[str, str] = {CODEX_HOME_ENV: str(codex_home)}
-
-    assert (
-        discover_codex_credential(
-            operator_home=tmp_path / "operator-home",
-            environ=environ,
-            declaration=missing_source,
-        )
-        is None
-    )
-    assert discover_codex_credential(
-        operator_home=tmp_path / "operator-home", environ=environ
-    ) == (codex_home / "auth.json")
-
-
 def test_expired_access_with_refresh_data_is_eligible_to_attempt_refresh(
     tmp_path: Path,
 ) -> None:
@@ -360,15 +329,23 @@ def _codex_attempt(*, worktree: Path, node_home: Path) -> AttemptContext:
     )
 
 
+def _declare_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: dict[str, object]
+) -> Path:
+    """The bootstrap file a worker declares, beside an owner with no generation."""
+    path = tmp_path / "factory-login" / "auth.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setenv(CODEX_BOOTSTRAP_SOURCE_ENV, str(path))
+    monkeypatch.setenv(CODEX_OWNER_PATH_ENV, str(tmp_path / "codex-owner"))
+    return path
+
+
 def test_codex_adapter_records_serialized_provenance(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The adapter's workflow record is the redacted provenance JSON itself."""
-    codex_home = tmp_path / "codex-home"
-    codex_home.mkdir()
-    path = codex_home / "auth.json"
-    path.write_text(json.dumps(managed_payload()), encoding="utf-8")
-    monkeypatch.setenv(CODEX_HOME_ENV, str(codex_home))
+    path = _declare_login(tmp_path, monkeypatch, managed_payload())
     source = CredentialDeclaration(
         owner_id=OWNER_ID, source_path=path, generation=1
     )
@@ -390,15 +367,11 @@ def test_codex_adapter_records_serialized_provenance(
 def test_codex_adapter_refuses_api_key_shape(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    codex_home = tmp_path / "codex-home"
-    codex_home.mkdir()
-    (codex_home / "auth.json").write_text(
-        json.dumps(
-            {"auth_mode": "apikey", "OPENAI_API_KEY": "synthetic-api-key-value"}
-        ),
-        encoding="utf-8",
+    _declare_login(
+        tmp_path,
+        monkeypatch,
+        {"auth_mode": "apikey", "OPENAI_API_KEY": "synthetic-api-key-value"},
     )
-    monkeypatch.setenv(CODEX_HOME_ENV, str(codex_home))
     context = _codex_attempt(
         worktree=tmp_path / "worktree",
         node_home=tmp_path / "node-home",

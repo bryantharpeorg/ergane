@@ -519,6 +519,9 @@ class CheckOutputInput:
     #: The story being built, whose declared writes the diff is compared with.
     #: Empty on a payload from before the field, and then nothing is compared.
     story_key: str = ""
+    #: The files whose changes no size counts, as `prepare_worktree` read them from
+    #: the landing branch (D-139). A complete-input check counts everything.
+    generated_paths: tuple[str, ...] = ()
 
 
 @activity.defn
@@ -548,6 +551,7 @@ async def check_output(request: CheckOutputInput) -> OutputCheck:
             dispatched_spec_dir=request.dispatched_spec_dir,
             frozen_files=request.frozen_files,
             story_key=request.story_key,
+            generated_paths=request.generated_paths,
         )
     except diffcheck.WorktreeMissingError as exc:
         # The path travels with the error: by the time an operator reads this
@@ -626,6 +630,9 @@ class DetectQuestionInput:
     attempt) and the detector owns nothing but the read, so the only input it
     needs is the path. No verdict travels in or out: the marker's only possible
     effect is to park the node, never to grade it (FR-010).
+
+    An empty path is `AdapterResult`'s own statement that nothing was archived:
+    the worker died, so the workflow recorded the attempt as a TIMEOUT.
     """
 
     transcript_path: str
@@ -646,7 +653,14 @@ async def detect_operator_question_activity(
     unreadable archive is the one outcome that is neither QUESTION nor the common
     case, and it stays retryable so the workflow's retry budget — not the
     ladder's — spends it.
+
+    An *empty* path is not a missing archive. It says the worker died before
+    anything was archived, so there is no message to scan, and the attempt goes on
+    to its gates like any other that timed out. Reading it as a path would look in
+    the worker's own directory and end the node over a file nobody wrote.
     """
+    if not request.transcript_path:
+        return QuestionMarker(is_question=False)
     try:
         marker = await asyncio.to_thread(
             detect_operator_question, Path(request.transcript_path)
@@ -737,8 +751,8 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             proof = request.complete_evidence
             if proof is None or proof.grant_digest != request.complete_input.digest:
                 raise CompleteInputRefused("complete input output proof is absent or foreign")
-            grant = check_complete_input(request.complete_input, request.review_binding,
-                runtime_root=resolve_factory_root()[0])
+            grant = await asyncio.to_thread(check_complete_input, request.complete_input,
+                request.review_binding, runtime_root=resolve_factory_root()[0])
             if (proof.binding != request.review_binding
                 or request.target != grant.target_repo
                 or request.candidate_fingerprint != proof.candidate_sha256
@@ -753,7 +767,8 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
                 or request.invocation_id != proof.binding.scoring_invocation):
                 raise CompleteInputRefused("complete input independent provider/invocation differs")
             judge.complete_review_preflight(request.criteria, request.diff_text, grant, request.gate_results)
-            check_complete_input(request.complete_input, request.review_binding,
+            await asyncio.to_thread(check_complete_input,
+                request.complete_input, request.review_binding,
                 candidate={'tested_revision': proof.tested_revision, 'candidate_sha256': proof.candidate_sha256},
                 invocation=f'{request.invocation_id}:{request.judge_attempt}', runtime_root=resolve_factory_root()[0],
                 review=asdict(proof))
@@ -1319,8 +1334,11 @@ async def capture_attempt_evidence(
     The journal row holds every changed file. What comes back names only the first
     of them (`evidence_bounds`), because the caller uses the revisions and a list
     of thousands is a result Temporal refuses.
+
+    On a thread: it runs git over the whole change.
     """
-    evidence = capture_git_evidence(
+    evidence = await asyncio.to_thread(
+        capture_git_evidence,
         request.worktree_path,
         base_ref=request.base_ref,
         attempted_ref=request.attempted_ref,
@@ -1359,6 +1377,11 @@ async def record_verification(
     """
     _require_attribution(request.result)
     _require_provenance_when_external(request.result)
+    return await asyncio.to_thread(_record_verification, request)
+
+
+def _record_verification(request: RecordVerificationInput) -> RecordedVerification:
+    """The blocking half: git for the drift, then the store."""
     result = _with_drift(
         request.result, request.criteria_source_path,
         request.worktree_path, request.dispatched_spec_dir,
