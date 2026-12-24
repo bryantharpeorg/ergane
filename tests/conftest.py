@@ -710,6 +710,28 @@ def node_worktree(
     return build
 
 
+@pytest.fixture
+def host_visible_tmp() -> Iterator[Callable[[str], Path]]:
+    """Make folders outside `tmp_path`, and remove exactly those afterwards.
+
+    The sandbox tests need a path the host can see and the boundary cannot. The
+    boundary binds the worktree's parent, and those worktrees live under
+    `tmp_path`, so such a folder has to sit elsewhere: `tmp_path` is the wrong
+    answer here, and a bare `tempfile.mkdtemp` leaves one behind per run.
+    """
+    made: list[Path] = []
+
+    def make(prefix: str) -> Path:
+        made.append(Path(tempfile.mkdtemp(prefix=prefix)))
+        return made[-1]
+
+    try:
+        yield make
+    finally:
+        for path in made:
+            shutil.rmtree(path, ignore_errors=True)
+
+
 # --- every activity-driven agent runs on the host, not in a real sandbox ------
 
 
