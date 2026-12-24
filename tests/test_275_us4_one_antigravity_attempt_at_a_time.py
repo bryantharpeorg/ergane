@@ -542,7 +542,8 @@ async def test_post_admission_failures_release_the_exact_lease(
     env: Any, state_home: Path, monkeypatch: pytest.MonkeyPatch,
     recovery: bool, failure_point: str,
 ) -> None:
-    world = LeaseWorld({"us1": [passing(), passing()]}, client=env.client)
+    # A recovery that stops on its last cycle asks, and nobody here would answer.
+    world = LeaseWorld({"us1": [passing(), passing()]}, client=env.client, press="KILL")
     world.failure_points = frozenset({failure_point})
     world.failure_attempt = 2 if recovery else 1
     if recovery:

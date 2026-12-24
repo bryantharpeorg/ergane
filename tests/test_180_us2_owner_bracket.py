@@ -126,6 +126,8 @@ async def run_bracket_case(
         admission_results=admission_results,
         release_results=release_results,
     )
+    # A recovery that stops on its last cycle asks, and nobody here would answer.
+    script._press = "KILL"
     script.failure_points = frozenset({failure_point})
     script.failure_attempt = 1 if recovery_mode is None else 2
     script.blocking_activity = blocking_activity

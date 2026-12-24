@@ -28,6 +28,8 @@ CONNECTION = "error connecting to api.github.com: connection refused (scripted)"
 LATEST = CONNECTION + "\nlast request"
 SMALL = LandingConfig(poll_interval_s=1, forge_unavailable_after_s=5)
 MOVED = "5" * 40
+#: A history from before the markers here cannot hold this later one either.
+SETTLED = "a-stopped-landing-is-settled-v1"
 
 
 def failure(reason=CONNECTION, *, kind="GH_REFUSED", non_retryable=False):
@@ -302,7 +304,7 @@ async def test_open_and_enqueue_histories_replay_on_both_sides_of_patch(env, mon
     for legacy in (False, True):
         if legacy:
             monkeypatch.setattr(workflow, "patched", lambda name: (
-                False if name == "forge-failure-is-unknown" else patched(name)
+                False if name in ("forge-failure-is-unknown", SETTLED) else patched(name)
             ))
         world = world_for(env, seam=seam, requeue=requeue, forever=legacy)
         status = await run(env, world)
@@ -352,7 +354,7 @@ async def test_us1_histories_with_the_shared_patch_already_recorded_replay(env, 
 
     def us1_only(name):
         nonlocal shared_calls
-        if name == "forge-open-enqueue-failure-is-unknown":
+        if name in ("forge-open-enqueue-failure-is-unknown", SETTLED):
             return False
         if name == "forge-failure-is-unknown":
             shared_calls += 1
