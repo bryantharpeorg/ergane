@@ -80,7 +80,7 @@ teardown at the end.
 | What did an epic cost? | `ergane usage --by epic` |
 | Is my environment wired correctly? | `ergane env --sources`, `ergane install --verify` |
 | Why did a node fail its verification? | `ergane build attempts <epic-id>` |
-| An epic is gone and the work is not | `ergane build salvage <graph>` |
+| An epic is gone and the work is not | `ergane build salvage <epic-id>` |
 
 ## Exit codes
 

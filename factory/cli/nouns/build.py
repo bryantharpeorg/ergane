@@ -36,7 +36,7 @@ import subprocess
 import sys
 from collections import Counter
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -167,7 +167,13 @@ from factory.workgraph.preflight import (
     landing_readiness_preflight,
     prompt_assembly_preflight,
 )
-from factory.workgraph.cli import DEFAULT_SPECS_ROOT, STATUS_READ_TIMEOUT_S, _StatusDeadline
+from factory.workgraph.cli import (
+    DEFAULT_SPECS_ROOT,
+    SPEC_NAME,
+    STATUS_READ_TIMEOUT_S,
+    _StatusDeadline,
+)
+from factory.workgraph.derive import DerivationError, derive_workgraph
 from factory.workgraph.credential_status import (
     CredentialRoute,
     CredentialRunner,
@@ -185,7 +191,10 @@ from factory.mergequeue.models import LandingConfig
 from factory.mergequeue.reset import reset_node_on_forge, reset_note
 from factory.workgraph.worktree import (
     NodeSalvage,
+    WorktreeError,
+    another_clones_worktree,
     branch_name,
+    checkout_root,
     landing_branch,
     read_node_salvage,
     reset as reset_worktree,
@@ -2470,40 +2479,101 @@ def names_a_compiled_artifact(argument: str) -> bool:
     return Path(argument).name != argument or argument.endswith(".json")
 
 
-def resolve_reset_graph(argument: str, specs_root: str) -> WorkGraph:
-    """The compiled graph `reset` acts on, from an epic id or an artifact path.
+def resolve_reset_graph(
+    argument: str, specs_root: str, target_repo: str | None = None
+) -> WorkGraph:
+    """The graph `reset` and `salvage` act on, from an epic id or an artifact path.
 
     An epic id resolves `<specs_root>/<epic_id>/workgraph.json` off disk, and
-    nothing else: there is no Temporal read that could supply the graph
-    instead.  `describe()` exposes memo and static details only — no input —
-    `ergane build start` sets no memo, and `fetch_history()` is gone past
-    retention, which is precisely the state `reset` exists for.  `_reset_epic`
-    needs `graph.nodes` and `graph.target_repo`, not only the id, so the
-    artifact is the only source there has ever been.
+    there is no Temporal read that could supply the graph instead.  `describe()`
+    exposes memo and static details only — no input — `ergane build start` sets
+    no memo, and `fetch_history()` is gone past retention, which is precisely
+    the state `reset` exists for.
 
-    An artifact path is still accepted, unchanged in meaning (US3-S4).
+    The roadmap compiles its graph in memory and never writes that file, so an
+    epic it dispatched has only its `spec.md`.  That is compiled here, in memory
+    too: these verbs need the node ids and the target repository, and a spec
+    supplies the first of those.
+
+    `target_repo` overrides whichever repository the graph names.  An artifact
+    path is still accepted, unchanged in meaning (US3-S4).
     """
+    if target_repo is not None:
+        named = Path(target_repo).resolve()
+        if checkout_root(named) is None:
+            raise OperatorError(f"--target-repo {named} is not a git checkout")
+        target_repo = str(named)
     if names_a_compiled_artifact(argument):
-        location: Path = Path(argument)
+        graph = _read_compiled(Path(argument))
     else:
-        location = (Path(specs_root) / argument / ARTIFACT_NAME).resolve()
-        if not location.is_file():
+        directories = [
+            (Path(specs_root) / name).resolve() for name in store_epic_ids(argument)
+        ]
+        compiled = next(
+            (d / ARTIFACT_NAME for d in directories if (d / ARTIFACT_NAME).is_file()),
+            None,
+        )
+        authored = next((d for d in directories if (d / SPEC_NAME).is_file()), None)
+        if compiled is not None:
+            graph = _read_compiled(compiled)
+        elif authored is not None:
+            return _compile_in_memory(authored, target_repo)
+        else:
             raise OperatorError(
-                f"no epic '{argument}' is compiled here "
-                f"(looked for {location}); compile it with "
-                f"`ergane spec derive`, pass --specs-root, or give the path to "
-                f"a compiled {ARTIFACT_NAME} instead of an epic id"
+                f"no epic '{argument}' is compiled here (looked for "
+                f"{directories[0] / ARTIFACT_NAME}, and for a {SPEC_NAME} beside "
+                f"it to compile); pass --specs-root, or give the path to a "
+                f"compiled {ARTIFACT_NAME} instead of an epic id"
             )
+    return graph if target_repo is None else replace(graph, target_repo=target_repo)
 
+
+def _read_compiled(location: Path) -> WorkGraph:
     try:
         return load_workgraph(location)
     except WorkGraphError as error:
         raise OperatorError(str(error)) from error
 
 
+def _compile_in_memory(spec_dir: Path, target_repo: str | None) -> WorkGraph:
+    """One spec's graph, for the ids in it, with nothing written back.
+
+    `tasks.md` is left out on purpose: its slices order nodes and can refuse a
+    spec, and neither has any bearing on what a finished epic left behind.
+
+    The repository in use is printed because it may be a guess. An epic is built
+    in the worker's clone, and read against another one it left nothing at all.
+    """
+    spec_path = spec_dir / SPEC_NAME
+    guessed = target_repo is None
+    if target_repo is None:
+        checkout = checkout_root(spec_dir)
+        if checkout is None:
+            raise OperatorError(
+                f"{spec_dir} is not inside a git checkout, so it does not say "
+                "which repository the epic was built in; pass --target-repo"
+            )
+        target_repo = str(checkout)
+    try:
+        graph = derive_workgraph(
+            spec_path.read_text(encoding="utf-8"),
+            epic_id=spec_dir.name,
+            feature=spec_dir.name,
+            specs_root=str(spec_dir.parent),
+            target_repo=target_repo,
+            slice_contention="advise",
+        )
+    except (OSError, UnicodeDecodeError, DerivationError) as error:
+        raise OperatorError(f"{spec_path}: {error}") from error
+    hint = " (pass --target-repo if it was built in another clone)" if guessed else ""
+    print(f"graph compiled from {spec_path}; target repository {target_repo}{hint}")
+    return graph
+
+
 def reset_command(args: argparse.Namespace) -> int:
     """Archive the survivors of a terminated epic so it can be relaunched safely."""
-    return asyncio.run(_reset_epic(resolve_reset_graph(args.epic_id, args.specs_root)))
+    graph = resolve_reset_graph(args.epic_id, args.specs_root, args.target_repo)
+    return asyncio.run(_reset_epic(graph))
 
 
 #: States in which something is actually being done — a key issued, an agent
@@ -2655,6 +2725,27 @@ def _forge_reset_lines(
     return lines
 
 
+def _refuse_another_clone(graph: WorkGraph, factory_root: Path) -> None:
+    """Refuse before the first node when a survivor belongs to a different clone.
+
+    `git worktree remove` fails there, after the node's tree has been committed,
+    and every node behind it would be left as it was.
+    """
+    for node in graph.nodes:
+        try:
+            owner = another_clones_worktree(
+                graph.target_repo, graph.epic_id, node.id, factory_root=factory_root
+            )
+        except WorktreeError as error:
+            raise OperatorError(str(error)) from error
+        if owner is not None:
+            raise OperatorError(
+                f"{node.id}'s worktree belongs to {owner}, not to "
+                f"{graph.target_repo}; nothing was reset. Run it again with "
+                f"--target-repo {owner}"
+            )
+
+
 async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
     """Reset every node the graph names, after one Temporal read proves it is safe.
 
@@ -2721,6 +2812,8 @@ async def _reset_epic(graph: WorkGraph, *, forge: Any | None = None) -> int:
         ERGANE_ROOT_ENV, FACTORY_ROOT_ENV, DEFAULT_FACTORY_ROOT_PATH
     )
 
+    _refuse_another_clone(graph, factory_root)
+
     resolved, absent = (
         (forge, None) if forge is not None else _reset_forge(graph.target_repo)
     )
@@ -2772,10 +2865,7 @@ def salvage_command(args: argparse.Namespace) -> int:
     worth of nodes that left nothing is the one wrong answer this verb could
     give that an operator would believe.
     """
-    try:
-        graph = load_workgraph(args.graph)
-    except WorkGraphError as error:
-        raise OperatorError(str(error)) from error
+    graph = resolve_reset_graph(args.graph, args.specs_root, args.target_repo)
 
     repo = Path(graph.target_repo)
     if not repo.is_dir():
@@ -2903,6 +2993,28 @@ async def _resolve(
 
 
 # --- parser -------------------------------------------------------------------
+
+
+def _add_graph_location(parser: argparse.ArgumentParser) -> None:
+    """Where an epic id finds its graph, for the two verbs that take either form."""
+    parser.add_argument(
+        "--specs-root",
+        dest="specs_root",
+        default=DEFAULT_SPECS_ROOT,
+        help=(
+            f"where the epic's compiled {ARTIFACT_NAME}, or the {SPEC_NAME} it is "
+            f"compiled from, lives (default: {DEFAULT_SPECS_ROOT})"
+        ),
+    )
+    parser.add_argument(
+        "--target-repo",
+        dest="target_repo",
+        default=None,
+        help=(
+            "the clone the epic was built in (default: the one the compiled "
+            "graph names, or the repository holding the spec)"
+        ),
+    )
 
 
 def add_parser(subparsers: Any) -> None:
@@ -3092,8 +3204,10 @@ def add_parser(subparsers: Any) -> None:
             f"<specs-root>/<epic-id>/{ARTIFACT_NAME} rather than read off the "
             "workflow, because it cannot be read off the workflow: describe() "
             "exposes no input, start sets no memo, and history is gone past "
-            "retention by the time a reset is wanted. A path to a compiled "
-            f"{ARTIFACT_NAME} is still accepted and still means what it did."
+            "retention by the time a reset is wanted. An epic the roadmap "
+            f"dispatched has no such file, so its {SPEC_NAME} is compiled in "
+            f"memory instead. A path to a compiled {ARTIFACT_NAME} is still "
+            "accepted and still means what it did."
         ),
     )
     reset.add_argument(
@@ -3103,22 +3217,14 @@ def add_parser(subparsers: Any) -> None:
             f"{ARTIFACT_NAME} is still accepted"
         ),
     )
-    reset.add_argument(
-        "--specs-root",
-        dest="specs_root",
-        default=DEFAULT_SPECS_ROOT,
-        help=(
-            "where this epic's compiled graph lives "
-            f"(default: {DEFAULT_SPECS_ROOT})"
-        ),
-    )
+    _add_graph_location(reset)
     reset.set_defaults(run=reset_command)
 
     salvage = commands.add_parser(
         "salvage",
         help="what each of an epic's nodes left behind in the target repo",
         description=(
-            "Read-only. For every node of a compiled graph, report the node's "
+            "Read-only. For every node of an epic's graph, report the node's "
             "branch and tip, every per-attempt salvage ref "
             "(refs/salvage/<epic>/<node>/attempt-<n>-<sha12>), and whether the "
             "branch exists off this machine. Needs no Temporal server, which is "
@@ -3126,7 +3232,11 @@ def add_parser(subparsers: Any) -> None:
             "anyone asks."
         ),
     )
-    salvage.add_argument("graph", help=f"path to a compiled {ARTIFACT_NAME}")
+    salvage.add_argument(
+        "graph",
+        help=f"path to a compiled {ARTIFACT_NAME}, or an epic id as `reset` takes it",
+    )
+    _add_graph_location(salvage)
     salvage.set_defaults(run=salvage_command)
 
     attempts = commands.add_parser(

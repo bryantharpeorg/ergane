@@ -2230,7 +2230,13 @@ def test_the_verb_leaves_the_repository_byte_for_byte_alone(
 
 #: The functions that make up the salvage verb.  Named here so the no-Temporal
 #: test fails loudly if they are renamed rather than silently checking nothing.
-SALVAGE_VERB_FUNCTIONS = {"salvage_command", "_salvage_block"}
+SALVAGE_VERB_FUNCTIONS = {
+    "salvage_command",
+    "_salvage_block",
+    "resolve_reset_graph",
+    "_read_compiled",
+    "_compile_in_memory",
+}
 
 #: Anything in `build.py` that can reach a Temporal client.
 TEMPORAL_NAMES = {"_connect", "asyncio", "Client", "_open_client"}

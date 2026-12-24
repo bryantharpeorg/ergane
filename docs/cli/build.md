@@ -17,8 +17,8 @@ ergane build resolve                     <epic-id> [<escalation-id> <choice>]
 ergane build pause                       <epic-id>
 ergane build resume                      <epic-id>
 ergane build kill                        <epic-id> [--yes]
-ergane build reset                       <epic-id> [--specs-root DIR]
-ergane build salvage                     <graph>
+ergane build reset                       <epic-id> [--specs-root DIR] [--target-repo PATH]
+ergane build salvage                     <graph | epic-id> [--specs-root DIR] [--target-repo PATH]
 ergane build credential-status           [--runner RUNNER] [--route ROUTE] [--json]
 ergane build complete-node-externally    <epic-id> <node-id> <branch> --provenance TEXT
 ergane build external-completion-count   [--json]
@@ -118,10 +118,10 @@ absence message, naming the path it looked at, even with `--json`. An existing
 empty store produces an empty JSON attempt list. Consumers must distinguish
 those cases; neither establishes a completed or fully observed attempt.
 
-### `ergane build salvage <graph>`
+### `ergane build salvage <graph | epic-id>`
 
 Read-only, and needs no Temporal server — which is the point. For every node of
-a compiled graph it reports the branch and tip, every per-attempt salvage ref
+the epic's graph, found the way [`reset`](#steering) finds it, it reports the branch and tip, every per-attempt salvage ref
 (`refs/salvage/<epic>/<node>/attempt-<n>-<sha12>`), and whether the branch exists
 off this machine.
 
@@ -180,7 +180,7 @@ and why silence is a legitimate answer.
 | `pause <epic-id>` | stop dispatching new nodes; nodes in flight finish |
 | `resume <epic-id>` | resume dispatch |
 | `kill <epic-id>` | terminate the epic; `--yes` skips the confirmation |
-| `reset <epic-id>` | re-dispatch from the compiled graph |
+| `reset <epic-id>` | archive what a terminated epic left behind, so it can be relaunched |
 
 **A kill skips the sweep.** Node branches, worktrees and sidecar state outlive
 the workflow, and a later relaunch will collide with them unless they are cleared
@@ -191,6 +191,15 @@ epic, and resolves the graph from `<specs-root>/<epic-id>/workgraph.json` rather
 than reading it off the workflow — it cannot be read off the workflow, because
 `describe()` exposes no input and start sets no memo. A path to a compiled graph
 is still accepted.
+
+The roadmap compiles its graphs in memory, so an epic it dispatched has no
+`workgraph.json`. For one of those, `reset` and `salvage` compile
+`<specs-root>/<epic-id>/spec.md` themselves, write no file, and print the spec
+and the repository they used. That repository is the checkout holding the spec
+unless `--target-repo` names another, and it has to be the clone the worker built
+in. `reset` refuses before touching anything when a surviving worktree belongs to
+a different clone, and names that clone. Where no worktree survived there is
+nothing to compare, and the wrong clone reports every node as `nothing to do`.
 
 ---
 
