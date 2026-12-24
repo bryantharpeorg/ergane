@@ -1183,7 +1183,8 @@ class RoadmapWorkflow:
             # the bound held the rest), loop to reach it; if capacity is zero
             # we cannot make progress this run (every slot is held by an epic
             # the roadmap cannot observe completing), so we stop rather than
-            # spin, and `held_by` names those epics in the answer. Otherwise nothing is dispatchable and nothing is in flight.
+            # spin, and `held_by` names those epics in the answer. Otherwise
+            # nothing is dispatchable and nothing is in flight.
             if free > 0 and any(
                 entry.spec_dir not in self._parked
                 and entry.spec_dir not in self._landed
