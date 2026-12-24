@@ -51,6 +51,10 @@ def test_a_uv_gate_gets_uv_and_no_separate_sync(command: str, repo: Path) -> Non
         ("npm --prefix web run lint", ["npm ci --prefix web"]),
         ("npm run lint --prefix=web", ["npm ci --prefix web"]),
         ("npx --prefix web eslint playwright", ["npm ci --prefix web"]),
+        # npm's short form of the same option.
+        ("npm -C web test", ["npm ci --prefix web"]),
+        ("npm run -C web lint", ["npm ci --prefix web"]),
+        ("npx -C web eslint .", ["npm ci --prefix web"]),
         # `npm ci` refuses a project that has no lockfile.
         ("npm --prefix docs run build", ["npm install --prefix docs"]),
         # No project at the root, so nothing to install there.
@@ -58,6 +62,7 @@ def test_a_uv_gate_gets_uv_and_no_separate_sync(command: str, repo: Path) -> Non
         ("npm run lint && npm --prefix web test", []),
         # These are the script's arguments, not npm's.
         ("npm test -- --prefix web", []),
+        ("npx eslint -C web", []),
         ("node check.js --prefix web", []),
     ],
 )
@@ -77,6 +82,7 @@ def test_an_npm_gate_gets_node_and_the_projects_packages(
             "npx --yes --prefix web playwright@1.50 test",
             "npx --yes --prefix web playwright@1.50 install --with-deps",
         ),
+        ("npx -C web playwright test", "npx -C web playwright install --with-deps"),
         # The form the agent prompt tells a builder to write. An install without
         # the variable puts the browsers where this gate does not look.
         (
@@ -115,6 +121,28 @@ def test_any_other_gate_gets_nothing_and_the_file_says_so(
     assert job_steps(command, repo, gate="smoke") == ["actions/checkout", command]
     text = wiring.render_gates_workflow({"smoke": command}, repo)
     assert 'No setup was derived for "smoke"' in text
+
+
+@pytest.mark.parametrize("lockfile", ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"])
+@pytest.mark.parametrize(
+    ("lockfile_in", "command"),
+    [("docs", "npm --prefix docs test"), (".", "npm --prefix docs test"), (".", "node check.js")],
+)
+def test_npm_does_not_install_what_another_package_manager_locked(
+    lockfile: str, lockfile_in: str, command: str, repo: Path
+) -> None:
+    """`npm install` fails on a `workspace:*` version, and takes down a gate that
+    passes without it."""
+    (repo / "package.json").write_text("{}", encoding="utf-8")
+    (repo / lockfile_in / lockfile).write_text("", encoding="utf-8")
+
+    assert job_steps(command, repo) == ["actions/checkout", "actions/setup-node", command]
+    text = wiring.render_gates_workflow({"test": command}, repo)
+    assert "No package install was derived" in text
+
+    step = wiring.scaffold_gates_workflow(repo, {"test": command, "lint": "npx -C web eslint ."})
+    # The project npm did lock is still installed, so only one gate is named.
+    assert "no package install was derived for test:" in step.detail
 
 
 def test_only_the_gates_without_setup_are_named(repo: Path) -> None:

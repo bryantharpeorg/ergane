@@ -150,7 +150,7 @@ _WORKFLOW_HEADER = """\
 # there and fails here.
 #
 # A gate whose command starts with uv, uvx, npm, npx or node gets the setup that
-# program needs. Every other job says that it got none.
+# program needs. A job that got none, or none of its packages, says so.
 name: ergane gates
 
 on:
@@ -204,8 +204,18 @@ _ASSIGNMENTS_RE = re.compile(
 
 #: `npx` options whose next word is their value, not the program to run.
 _NPX_VALUE_OPTIONS = frozenset(
-    {"--prefix", "-p", "--package", "-w", "--workspace", "-c", "--call"}
+    {"--prefix", "-C", "-p", "--package", "-w", "--workspace", "-c", "--call"}
 )
+
+#: The lockfiles of a project npm does not install. `npm install` there fails on
+#: what npm cannot read, a `workspace:*` version for one, or installs other
+#: versions than the locked ones.
+_OTHER_LOCKFILES = ("pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb")
+
+_NO_PACKAGES_NOTE = """\
+# No package install was derived: the lockfile here is not npm's. If the command
+# needs the project's packages, add the step that installs them here.
+"""
 
 _PLAYWRIGHT_NOTE = """\
 # This works because HOME on a runner lasts for the whole job. During a build
@@ -238,8 +248,8 @@ def _setup_steps(command: str, repo_root: Path) -> list[str]:
     if program not in ("npm", "npx", "node"):
         return []
 
-    # Where the options of `npm` or `npx` itself end; after that, `--prefix` is a
-    # word for the program they run.
+    # Where the options of `npm` or `npx` itself end; after that, `--prefix`, or
+    # `-C` for short, is a word for the program they run.
     options: Sequence[str] = ()
     if program == "npm":
         options = list(itertools.takewhile(lambda word: word != "--", words))
@@ -248,9 +258,7 @@ def _setup_steps(command: str, repo_root: Path) -> list[str]:
         options = words[:runs]
 
     steps = ["- uses: actions/setup-node@v4\n"]
-    install = _npm_install(_option_value(options, "--prefix"), repo_root)
-    if install:
-        steps.append(f"- run: {json.dumps(install)}\n")
+    steps.extend(_package_steps(_option_value(options, "--prefix", "-C"), repo_root))
     if runs is not None and words[runs].split("@")[0] == "playwright":
         browsers = f"{shlex.join(words[: runs + 1])} install --with-deps"
         steps.append(_PLAYWRIGHT_NOTE)
@@ -271,30 +279,37 @@ def _npx_program_at(words: Sequence[str]) -> int | None:
     return None
 
 
-def _option_value(words: Sequence[str], option: str) -> str:
-    """The value `option` has among `words`, or `""` when it is not there."""
+def _option_value(words: Sequence[str], *spellings: str) -> str:
+    """The value an option has among `words`, or `""` when it is not there."""
     for at, word in enumerate(words):
-        if word.startswith(f"{option}="):
-            return word[len(option) + 1:]
-        if word == option:
-            return "".join(words[at + 1 : at + 2])
+        name, given, value = word.partition("=")
+        if name in spellings:
+            return value if given else "".join(words[at + 1 : at + 2])
     return ""
 
 
-def _npm_install(directory: str, repo_root: Path) -> str:
-    """The command that installs the npm project in `directory`, if there is one.
+def _package_steps(directory: str, repo_root: Path) -> list[str]:
+    """What installs the packages of the npm project in `directory`, if it is one.
 
     `npm ci` is the one that installs exactly what was locked, and it refuses to
-    run without a lockfile.
+    run without a lockfile. A workspace keeps its lockfile at the root, so that is
+    where another package manager's is looked for too.
     """
     project = repo_root / directory
     if any((project / name).is_file() for name in ("package-lock.json", "npm-shrinkwrap.json")):
         verb = "ci"
-    elif (project / "package.json").is_file():
-        verb = "install"
+    elif not (project / "package.json").is_file():
+        return []
+    elif any(
+        (folder / name).is_file()
+        for folder in (project, repo_root)
+        for name in _OTHER_LOCKFILES
+    ):
+        return [_NO_PACKAGES_NOTE]
     else:
-        return ""
-    return f"npm {verb}" + (f" --prefix {shlex.quote(directory)}" if directory else "")
+        verb = "install"
+    where = f" --prefix {shlex.quote(directory)}" if directory else ""
+    return [f"- run: {json.dumps(f'npm {verb}{where}')}\n"]
 
 
 def _job_id(gate: str, taken: Sequence[str]) -> str:
@@ -413,11 +428,19 @@ def scaffold_gates_workflow(repo_root: Path, gates: Mapping[str, str]) -> Wiring
         f"and push it to the landing branch — the queue is not enabled before it is "
         f"there, because it cannot require a check nothing produces"
     )
-    bare = [gate for gate in gates if not _setup_steps(gates[gate], repo_root)]
+    setups = {gate: _setup_steps(command, repo_root) for gate, command in gates.items()}
+    bare = [gate for gate, setup in setups.items() if not setup]
     if bare:
         detail += (
             f"\nno toolchain setup was derived for {', '.join(bare)}: if a command "
             f"there needs a tool the runner does not have, add its step first"
+        )
+    unpacked = [gate for gate, setup in setups.items() if _NO_PACKAGES_NOTE in setup]
+    if unpacked:
+        detail += (
+            f"\nno package install was derived for {', '.join(unpacked)}: the "
+            f"lockfile there is not npm's. If a command needs the project's "
+            f"packages, add the step that installs them first"
         )
     return WiringStep("gates workflow", APPLIED, detail)
 

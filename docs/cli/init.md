@@ -60,9 +60,12 @@ gate's command needs:
 | the command starts with | the job gets |
 | --- | --- |
 | `uv`, `uvx` | `uv` |
-| `npm`, `npx`, `node` | Node, then `npm ci` in the project `--prefix` names (`npm install` when there is no lockfile, nothing when there is no `package.json`) |
+| `npm`, `npx`, `node` | Node, then `npm ci` in the project `--prefix` or `-C` names (`npm install` when there is no lockfile, nothing when there is no `package.json`) |
 | `npx playwright` | the same, then `npx playwright install --with-deps` |
 | anything else | nothing; the job says so, and the report names the gate |
+
+Where the lockfile is another package manager's (pnpm, Yarn, Bun), the job gets
+Node and no packages, and the job and the report say so.
 
 Installing a browser is the one prerequisite you satisfy in two different ways. A
 step in the workflow works on a runner, whose `HOME` lasts for the whole job.
