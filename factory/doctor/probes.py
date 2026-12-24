@@ -18,12 +18,21 @@ import os
 import re
 import sqlite3
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, Sequence
 
+from factory.attestation.journal import ERGANE_JOURNAL_PATH_ENV, FACTORY_JOURNAL_PATH_ENV
 from factory.doctor.models import Finding, Severity, Status
+from factory.env import (
+    ERGANE_LEDGER_PATH_ENV,
+    ERGANE_ROOT_ENV,
+    ERGANE_VERIFICATION_DB_PATH_ENV,
+    FACTORY_LEDGER_PATH_ENV,
+    FACTORY_VERIFICATION_DB_PATH_ENV,
+    resolve_env_path,
+)
 from factory.usage.litellm_client import LiteLLMClient, LiteLLMError
 from factory.workgraph.cli import workflow_id
 from factory.workgraph.worktree import resolve_factory_root, worktree_path
@@ -121,6 +130,8 @@ class StoreIntegritySnapshot:
     """The store-integrity probe's snapshot."""
 
     stores: list[tuple[Path, str]]
+    #: What each path is the store of. A path with no entry is called by its stem.
+    names: dict[Path, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -153,15 +164,60 @@ _WORKER_CMDLINE_RE = re.compile(
 #: Where the kernel describes processes. Named so a test can point it elsewhere.
 _PROC = Path("/proc")
 
-#: Evidence stores the factory depends on. Resolved lazily so tests that
-#: chdir into a tmp layout see the layout's root, not the repo's.
-def _evidence_stores() -> tuple[Path, ...]:
+#: The evidence stores an operator can move, by the name each has whatever file
+#: it is in, with the modern and the legacy variable that moves it.
+_MOVABLE_STORES = {
+    "ledger": (ERGANE_LEDGER_PATH_ENV, FACTORY_LEDGER_PATH_ENV),
+    "verification": (ERGANE_VERIFICATION_DB_PATH_ENV, FACTORY_VERIFICATION_DB_PATH_ENV),
+    "attestation": (ERGANE_JOURNAL_PATH_ENV, FACTORY_JOURNAL_PATH_ENV),
+}
+
+
+def _evidence_stores() -> dict[str, Path]:
+    """Each evidence store's name and the file the factory keeps it in.
+
+    A store this shell names is where it says. One it does not name is where the
+    running worker says, because the worker is what writes it and its unit may
+    carry paths no operator's shell does. Failing both, it is under the runtime
+    root. The findings store has no variable of its own and is always there.
+
+    Resolved lazily so tests that chdir into a tmp layout see the layout's root,
+    not the repo's.
+    """
     root, _choice, _source = resolve_factory_root()
-    return (
-        root / "doctor.db",
-        root / "ledger.db",
-        root / "verification.db",
-    )
+    worker, worker_cwd = _worker_store_variables()
+    stores = {"doctor": root / "doctor.db"}
+    for name, (modern, legacy) in _MOVABLE_STORES.items():
+        default = root / f"{name}.db"
+        if modern in worker or legacy in worker:
+            # Joined to the worker's directory, not ours. An absolute value wins
+            # the join.
+            default = worker_cwd / resolve_env_path(modern, legacy, default, env=worker)
+        stores[name] = resolve_env_path(modern, legacy, default)
+    return stores
+
+
+def _worker_store_variables() -> tuple[dict[str, str], Path]:
+    """The store paths the running worker was started with, and its directory.
+
+    Its environment holds credentials too. Only the names in `_MOVABLE_STORES`
+    are ever taken out of it; every other entry is dropped where it is read.
+    """
+    pid = _discover_worker_pid()
+    if pid is None:
+        return {}, Path()
+    try:
+        environ = (_PROC / str(pid) / "environ").read_bytes()
+        cwd = Path(os.readlink(_PROC / str(pid) / "cwd"))
+    except OSError:
+        return {}, Path()
+    wanted = {name.encode() for names in _MOVABLE_STORES.values() for name in names}
+    found: dict[str, str] = {}
+    for entry in environ.split(b"\0"):
+        name, _, value = entry.partition(b"=")
+        if name in wanted and value:
+            found[name.decode()] = os.fsdecode(value)
+    return found, cwd
 
 
 def _alias_epic_id(alias: str) -> str | None:
@@ -342,12 +398,18 @@ def _discover_worker_pid() -> int | None:
     return None
 
 
+#: The outcomes of `_quick_check` that say nothing about a store's bytes.
+_MISSING = "missing"
+_UNREADABLE = "unreadable"
+
+
 def _quick_check(path: Path) -> str:
-    """Run `PRAGMA quick_check` on one SQLite store."""
-    if not path.exists():
-        return "missing"
+    """Run `PRAGMA quick_check` on one SQLite store, on a connection that cannot
+    write it or bring it into being."""
     try:
-        conn = sqlite3.connect(path)
+        if not path.exists():
+            return _MISSING
+        conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
         try:
             rows = conn.execute("PRAGMA quick_check").fetchall()
             if len(rows) == 1 and rows[0][0] == "ok":
@@ -355,6 +417,10 @@ def _quick_check(path: Path) -> str:
             return "; ".join(r[0] for r in rows)
         finally:
             conn.close()
+    except (sqlite3.OperationalError, OSError) as exc:
+        # Locked, or not openable. OperationalError is a DatabaseError, so it has
+        # to be told apart before the arm that means the file is damaged.
+        return f"{_UNREADABLE}: {exc}"
     except sqlite3.DatabaseError as exc:
         return f"corrupt: {exc}"
 
@@ -551,33 +617,51 @@ class StoreIntegrityProbe:
     name = "store-integrity"
 
     def gather(self) -> StoreIntegritySnapshot:
-        results: list[tuple[Path, str]] = []
-        for path in _evidence_stores():
-            results.append((path, _quick_check(path)))
-        return StoreIntegritySnapshot(stores=results)
+        stores = _evidence_stores()
+        return StoreIntegritySnapshot(
+            stores=[(path, _quick_check(path)) for path in stores.values()],
+            names={path: name for name, path in stores.items()},
+        )
 
     def evaluate(self, snapshot: StoreIntegritySnapshot) -> list[FindingReport]:
-        bad = sorted(
-            (path, outcome)
-            for path, outcome in snapshot.stores
+        # One finding per store, keyed on what the store is rather than on what
+        # its file is called, so moving a store does not give it a new identity.
+        return [
+            self._report(snapshot.names.get(path, path.stem), path, outcome)
+            for path, outcome in sorted(snapshot.stores)
             if outcome != "ok"
-        )
-        if not bad:
-            return []
-        # One finding per store, stable key keyed on store stem.
-        findings: list[FindingReport] = []
-        for path, outcome in bad:
-            findings.append(
-                FindingReport(
-                    key=f"ops/evidence-store-corruption/{path.stem}",
-                    category="ops",
-                    severity=Severity.CRITICAL,
-                    summary=f"evidence store `{path}` failed integrity check: {outcome}",
-                    refs=[f"store:{path}", f"integrity:{outcome}", f"outcome:{outcome}"],
-                    notes="Silent corruption in an evidence store is found at restore time.",
-                )
+        ]
+
+    @staticmethod
+    def _report(name: str, path: Path, outcome: str) -> FindingReport:
+        variable = _MOVABLE_STORES[name][0] if name in _MOVABLE_STORES else ERGANE_ROOT_ENV
+        if outcome == _MISSING:
+            kind, severity = "missing", Severity.WARNING
+            summary = f"evidence store `{name}` does not exist at `{path}`"
+            notes = (
+                "Not corruption: a store nothing has written yet and one that was "
+                f"deleted look the same from here. `{variable}` moves this store, "
+                "so check first that it names the file the worker writes."
             )
-        return findings
+        elif outcome.startswith(_UNREADABLE):
+            kind, severity = "unreadable", Severity.WARNING
+            summary = f"evidence store `{path}` could not be checked, {outcome}"
+            notes = (
+                "Not corruption: the store was locked or would not open, so its "
+                "contents were never read. Run the probe again."
+            )
+        else:
+            kind, severity = "corruption", Severity.CRITICAL
+            summary = f"evidence store `{path}` failed integrity check: {outcome}"
+            notes = "Silent corruption in an evidence store is found at restore time."
+        return FindingReport(
+            key=f"ops/evidence-store-{kind}/{name}",
+            category="ops",
+            severity=severity,
+            summary=summary,
+            refs=[f"store:{path}", f"integrity:{outcome}", f"outcome:{outcome}"],
+            notes=notes,
+        )
 
 
 class RoadmapWedgeProbe:

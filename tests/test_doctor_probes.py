@@ -9,6 +9,7 @@ snapshot — recurrence, not duplication.
 from __future__ import annotations
 
 import os
+import sqlite3
 import subprocess
 import sys
 import time
@@ -22,6 +23,7 @@ from temporalio.service import RPCError, RPCStatusCode
 
 import factory.doctor.probes as probes
 from factory.doctor.models import Severity
+from factory.doctor.store import connect
 from factory.doctor.probes import (
     KeyListSnapshot,
     OrphanedKeyProbe,
@@ -685,3 +687,176 @@ class TestCodeStamp:
 
         with pytest.raises(ServiceNotAnswering):
             StaleWorkerProbe().gather()
+
+
+class TestEvidenceStoreResolution:
+    """The probe checks the stores the factory writes, not the ones a default
+    path would have given it, and says which of three things is wrong."""
+
+    MOVED = (
+        "ERGANE_LEDGER_PATH",
+        "FACTORY_LEDGER_PATH",
+        "ERGANE_VERIFICATION_DB_PATH",
+        "FACTORY_VERIFICATION_DB_PATH",
+        "ERGANE_ATTESTATION_DB",
+        "FACTORY_ATTESTATION_DB",
+    )
+
+    @pytest.fixture(autouse=True)
+    def host(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+        """No variable set, no worker running, and a root holding doctor.db.
+
+        `_discover_worker_pid` is always replaced here: on a host that runs the
+        factory the real one would lead these tests to its live stores."""
+        for name in self.MOVED:
+            monkeypatch.delenv(name, raising=False)
+        root = tmp_path / "root"
+        root.mkdir()
+        monkeypatch.setenv(ERGANE_ROOT_ENV, str(root))
+        monkeypatch.setenv(FACTORY_ROOT_ENV, str(root))
+        monkeypatch.setattr(probes, "_discover_worker_pid", lambda: None)
+        connect(root / "doctor.db").close()
+        return root
+
+    @staticmethod
+    def _sound(path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path)
+        conn.execute("CREATE TABLE t (x)")
+        conn.commit()
+        conn.close()
+        return path
+
+    @staticmethod
+    def _corrupt(path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"this was never a database" * 100)
+        return path
+
+    @staticmethod
+    def _worker(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path, cwd: Path, **env: str
+    ) -> None:
+        """A running worker, as `/proc` describes one."""
+        proc = tmp_path / "proc" / "4242"
+        proc.mkdir(parents=True)
+        (proc / "environ").write_bytes(
+            b"".join(f"{name}={value}\0".encode() for name, value in env.items())
+        )
+        (proc / "cwd").symlink_to(cwd)
+        monkeypatch.setattr(probes, "_PROC", tmp_path / "proc")
+        monkeypatch.setattr(probes, "_discover_worker_pid", lambda: 4242)
+
+    @staticmethod
+    def _findings() -> dict[str, Any]:
+        probe = StoreIntegrityProbe()
+        return {finding.key: finding for finding in probe.evaluate(probe.gather())}
+
+    @staticmethod
+    def _checked() -> list[Path]:
+        return [path for path, _outcome in StoreIntegrityProbe().gather().stores]
+
+    def test_a_corrupt_store_at_a_moved_path_is_critical(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        ledger = self._corrupt(tmp_path / "runtime" / "ledger.db")
+        verification = self._sound(tmp_path / "runtime" / "verification.db")
+        attestation = self._sound(tmp_path / "runtime" / "attestation.db")
+        monkeypatch.setenv("ERGANE_LEDGER_PATH", str(ledger))
+        monkeypatch.setenv("ERGANE_VERIFICATION_DB_PATH", str(verification))
+        monkeypatch.setenv("ERGANE_ATTESTATION_DB", str(attestation))
+
+        assert {ledger, verification, attestation} <= set(self._checked())
+        findings = self._findings()
+        assert list(findings) == ["ops/evidence-store-corruption/ledger"]
+        finding = findings["ops/evidence-store-corruption/ledger"]
+        assert finding.severity == Severity.CRITICAL
+        assert str(ledger) in finding.summary
+
+    def test_the_key_names_the_store_whatever_its_file_is_called(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        moved = self._corrupt(tmp_path / "usage-2026.sqlite")
+        monkeypatch.setenv("ERGANE_LEDGER_PATH", str(moved))
+
+        finding = self._findings()["ops/evidence-store-corruption/ledger"]
+        assert str(moved) in finding.summary
+
+    def test_the_running_workers_paths_are_used_when_this_shell_names_none(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """An operator's shell does not carry the unit's overrides, so without
+        this the live stores are never opened."""
+        workdir = tmp_path / "workdir"
+        workdir.mkdir()
+        self._worker(
+            monkeypatch,
+            tmp_path,
+            workdir,
+            ERGANE_LEDGER_PATH="state/ledger.db",
+            FACTORY_VERIFICATION_DB_PATH=str(tmp_path / "v" / "verification.db"),
+            LITELLM_MASTER_KEY="canary-not-for-anyone",
+        )
+        self._corrupt(workdir / "state" / "ledger.db")
+
+        snapshot = StoreIntegrityProbe().gather()
+        findings = StoreIntegrityProbe().evaluate(snapshot)
+
+        checked = [path for path, _outcome in snapshot.stores]
+        assert workdir / "state" / "ledger.db" in checked
+        assert tmp_path / "v" / "verification.db" in checked
+        assert "ops/evidence-store-corruption/ledger" in {f.key for f in findings}
+        assert "canary-not-for-anyone" not in repr(snapshot) + repr(findings)
+
+    def test_this_shells_own_path_wins_over_the_workers(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._worker(
+            monkeypatch, tmp_path, tmp_path, ERGANE_LEDGER_PATH=str(tmp_path / "theirs.db")
+        )
+        monkeypatch.setenv("ERGANE_LEDGER_PATH", str(tmp_path / "ours.db"))
+
+        checked = self._checked()
+        assert tmp_path / "ours.db" in checked
+        assert tmp_path / "theirs.db" not in checked
+
+    def test_a_worker_whose_environment_cannot_be_read_leaves_the_root_paths(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host: Path
+    ) -> None:
+        monkeypatch.setattr(probes, "_PROC", tmp_path / "no-proc-here")
+        monkeypatch.setattr(probes, "_discover_worker_pid", lambda: 4242)
+
+        assert self._checked() == [
+            host / "doctor.db",
+            host / "ledger.db",
+            host / "verification.db",
+            host / "attestation.db",
+        ]
+
+    def test_an_absent_store_is_a_warning_and_is_not_called_corruption(
+        self, host: Path
+    ) -> None:
+        findings = self._findings()
+
+        assert set(findings) == {
+            "ops/evidence-store-missing/ledger",
+            "ops/evidence-store-missing/verification",
+            "ops/evidence-store-missing/attestation",
+        }
+        assert {f.severity for f in findings.values()} == {Severity.WARNING}
+        ledger = findings["ops/evidence-store-missing/ledger"]
+        assert str(host / "ledger.db") in ledger.summary
+        assert "ERGANE_LEDGER_PATH" in (ledger.notes or "")
+        # Looking for a store must not bring it into being.
+        assert not (host / "ledger.db").exists()
+
+    def test_a_store_that_cannot_be_opened_is_not_called_corruption(
+        self, host: Path
+    ) -> None:
+        """SQLite's operational errors (locked, unable to open) say nothing
+        about the bytes on disk. A directory at the path raises one."""
+        (host / "ledger.db").mkdir()
+
+        finding = self._findings()["ops/evidence-store-unreadable/ledger"]
+        assert finding.severity == Severity.WARNING
+        assert str(host / "ledger.db") in finding.summary
