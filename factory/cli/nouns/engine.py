@@ -1,9 +1,11 @@
-"""The `engine` noun: `ergane engine upgrade`.
+"""The `engine` noun: `ergane engine install` and `ergane engine upgrade`.
 
-Thin on purpose: the drain decision, the project resolution and the docker
-orchestration live in `factory.supervision.engine_upgrade`, so they can be
-tested without a CLI boundary and without a docker daemon.  Noun discovery
-re-executes this file, so it holds no state.
+Thin on purpose. `install` is the second half of `ergane install`, and lives
+beside it in `factory.cli.install`. For `upgrade`, the drain decision, the
+project resolution and the docker orchestration live in
+`factory.supervision.engine_upgrade`, so they can be tested without a CLI
+boundary and without a docker daemon.  Noun discovery re-executes this file, so
+it holds no state.
 
 Ordered after `worker`: both verbs manage the engine, but `worker` is the
 native systemd tier and `engine` is the container tier.
@@ -17,6 +19,12 @@ from typing import Any
 from factory.cli.errors import EXIT_OK, EXIT_USER, OperatorError, run_cli
 from factory.cli.nouns import Noun
 from factory.supervision.engine_upgrade import UpgradeReport, upgrade
+
+
+def _install() -> int:
+    from factory.cli.install import engine_install_command
+
+    return engine_install_command()
 
 
 def _upgrade(args: argparse.Namespace) -> int:
@@ -41,11 +49,26 @@ def add_parser(subparsers: Any) -> None:
         help="manage the engine container",
         description=(
             "Commands for the container-tier engine. "
+            "`install` brings it up from the answers `ergane install` saved. "
             "`upgrade` drains the running engine, starts the pinned CLI image, "
             "verifies through it, and reaps images older than the previous version."
         ),
     )
     verbs = parser.add_subparsers(dest="verb", required=True)
+
+    installer = verbs.add_parser(
+        "install",
+        help="bring the engine container up from the answers already saved",
+        description=(
+            "Generate the engine container's project from the control-plane config "
+            "and persona registry `ergane install` saved, bring it up, and verify "
+            "through it, without asking the interview again. For an install that "
+            "saved its answers and then stopped. Refused, with nothing written, "
+            "when either file is missing or unusable, when the container cannot run "
+            "on this host, or when the engine is already running."
+        ),
+    )
+    installer.set_defaults(run=lambda _args: run_cli(_install))
 
     upgrader = verbs.add_parser(
         "upgrade",

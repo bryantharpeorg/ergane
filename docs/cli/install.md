@@ -19,7 +19,7 @@ ergane install --non-interactive
 | --- | --- | --- |
 | `--verify` | | skip the interview: probe the declared subsystems and report one finding per check |
 | `--send-test-message` | off | with `--verify`: also deliver one test message through the escalation channel; refused without `--verify` |
-| `--engine` | asked | where the engine runs: `container`, `systemd` or `none` |
+| `--engine` | asked | where the engine runs: `container`, `systemd` or `none`; `container` needs a Docker daemon and an install from a source checkout |
 | `--requirements` | | print the model aliases and key-management endpoints the gateway must serve |
 | `--scan` | | read-only discovery: list reachable LLM endpoints and their capabilities |
 | `--address` | loopback candidates | probe this address instead of the defaults |
@@ -43,7 +43,11 @@ one to run after changing anything upstream of Ergane.
   mapping would otherwise run the wrong model without a word. Where the two
   cannot be compared, or one name is only part of the other, the alias still
   passes, and the finding says the serving model is not confirmed and why. The
-  model server is asked without a credential.
+  model server is asked without a credential. When every persona uses a
+  subscription there is no alias to complete on, so the check passes as
+  `skipped by declaration` and names them. That says nothing about the
+  subscriptions' own sign-ins, and starting a build still reads the gateway's
+  model and key lists.
 - The `memory` check reads the backend's data API with the key that
   `memory.api_key_env` names. A backend that is up but refuses that key fails.
 - The `escalation` check asks Telegram which bot the token belongs to and
@@ -61,7 +65,10 @@ persona's model must support, then exits non-zero naming the registry file to
 create or edit.
 
 **`--scan`** — read-only discovery. Lists reachable LLM endpoints and what they
-can do. `--address` points it somewhere other than the loopback candidates.
+can do. `--address` points it somewhere other than the loopback candidates. It
+never sends a key, so a gateway that has one set is listed as `authentication
+required`: it is up, and `ergane install` finds out the rest once you name the
+variable holding its key.
 
 ## Scripted configuration
 
@@ -71,6 +78,11 @@ and **a field with no safe default causes a refusal** rather than a guess.
 
 `--non-interactive` is the same contract with no file: every documented default,
 and a refusal where there is none.
+
+Neither asks about personas. Where a persona registry that names your own models
+is already in force, both leave it as it is. Where none is, both write the shipped
+example to `~/.config/ergane/personas.yaml`, placeholders included, and its check
+fails until you replace them.
 
 `--engine` is refused beside `--non-interactive` and `--from-file`, because both
 of those configure only and never reach an engine step.

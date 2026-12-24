@@ -111,10 +111,11 @@ class FakeTransport(httpx.AsyncBaseTransport):
 def _run_with_scan_result(
     walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
     monkeypatch: pytest.MonkeyPatch,
-    result: ScanResult,
+    result: ScanResult | list[ScanResult],
     answers: list[str],
 ) -> tuple[Run, ScriptedPrompter]:
     """Run `ergane install` after injecting a scan that returns ``result``."""
+    results = [result] if isinstance(result, ScanResult) else result
 
     def _fake_scan(
         addresses: list[str] | None = None,
@@ -123,7 +124,7 @@ def _run_with_scan_result(
     ) -> list[ScanResult]:
         # The scan result should be driven by what the operator names, if
         # anything. Keep the signature; ignore the transport.
-        return [result]
+        return results
 
     # Patch the scanner at the module where install.py imports it.
     from factory.cli import install as install_module
@@ -153,6 +154,16 @@ def _inference_result(address: str = "http://127.0.0.1:11434") -> ScanResult:
             "inference-only: /v1/models answers but the key-management API "
             "(/key/generate) does not"
         ),
+    )
+
+
+def _secured_result(address: str = "http://127.0.0.1:4000") -> ScanResult:
+    return ScanResult(
+        address=address,
+        reachable=True,
+        aliases=(),
+        classification=EndpointClassification.AUTH_REQUIRED,
+        detail="/v1/models answers but wants a key",
     )
 
 
@@ -329,3 +340,40 @@ def test_operator_declared_address_overrides_scan_result(
     assert 'mode = "gateway"' in config_text
     assert f'base_url = "{declared_address}"' in config_text
     assert scan_address not in config_text
+
+
+# ---------------------------------------------------------------------------
+# An endpoint that wants a key: what a gateway with a master key set looks like.
+# ---------------------------------------------------------------------------
+
+
+def test_a_secured_gateway_is_offered_before_a_local_inference_only_endpoint(
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    config_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The open endpoint cannot dispatch anything; the locked one may."""
+    secured = "http://127.0.0.1:4000"
+    result, prompter = _run_with_scan_result(
+        walkthrough,
+        monkeypatch,
+        [_inference_result("http://127.0.0.1:11434"), _secured_result(secured)],
+        _answers(),
+    )
+
+    assert prompter.defaults_for("llm mode (gateway)") == ["gateway"]
+    assert prompter.defaults_for("llm gateway base_url") == [secured]
+    assert "`gateway` is unavailable" not in result.stdout + result.stderr
+
+
+def test_a_secured_endpoint_leaves_a_declared_mode_and_address_alone() -> None:
+    from factory.cli.install import _offered_llm_mode
+
+    declared = {"mode": "direct", "base_url": "http://192.0.2.7:8080", "api_key_env": "K"}
+    document = {"llm": dict(declared)}
+
+    offered = _offered_llm_mode(_secured_result(), document)
+
+    assert offered.mode == "direct"
+    assert offered.unavailable_reason is None
+    assert document["llm"] == declared

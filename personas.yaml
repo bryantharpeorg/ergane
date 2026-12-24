@@ -1,8 +1,9 @@
 # Persona registry for the Ergane factory repository.
 #
 # This file is the operator wiring for *this* repository; it is not shipped in
-# the wheel.  The packaged example lives in `personas.example.yaml` and is
-# copied to `~/.config/ergane/personas.yaml` by `ergane install`.
+# the wheel.  An operator's own registry is `~/.config/ergane/personas.yaml`.
+# Run from this checkout, `ergane install` starts it from a copy of this file;
+# where no configured registry is found it starts from `personas.example.yaml`.
 #
 # Nodes are routed by persona, never by model tier. This registry is the only
 # place a model name appears — code never hardcodes one. The `model` and

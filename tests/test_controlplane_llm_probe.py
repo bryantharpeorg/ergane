@@ -22,7 +22,7 @@ import httpx
 import pytest
 
 import factory.controlplane.verify as verify_module
-from factory.config import DETERMINISTIC_AGENT, Persona, WriteScope
+from factory.config import DETERMINISTIC_AGENT, SUBSCRIPTION_AGENT, Persona, WriteScope
 from factory.controlplane.config import ControlPlaneConfig as Cfg
 from factory.usage.litellm_client import LiteLLMClient, ModelDeployment
 
@@ -41,6 +41,7 @@ class _AliasRecordingLLMClient:
 
     def __init__(self) -> None:
         self.calls: list[_ProbeRecord] = []
+        self.requests: list[dict[str, Any]] = []
         self._issued_models: list[str] = []
 
     async def chat_completion(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -50,6 +51,7 @@ class _AliasRecordingLLMClient:
         # via a side channel set by the fake factory below.
         persona = _current_probe_persona.get("persona", "unknown")
         self.calls.append(_ProbeRecord(alias=alias, persona=persona, request_model=alias))
+        self.requests.append(request)
         return {"choices": [{"message": {"content": "pong"}}]}
 
     async def issue_key(
@@ -250,6 +252,101 @@ async def test_llm_probe_probes_shared_alias_exactly_once(
     assert finding.passed is True, finding.detail
     calls_for_shared = [c for c in recording_factory.client.calls if c.alias == "shared-alias"]
     assert len(calls_for_shared) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_passing_alias_probe_claims_only_that_the_alias_answers(
+    monkeypatch: pytest.MonkeyPatch,
+    recording_factory: _RecordingLLMFactory,
+) -> None:
+    """One token is all it asks for (103 FR-007), so one token is all it proved:
+    a model that answers this can still be unable to finish a story."""
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: {"a": _persona("a", "an-alias")}
+    )
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake")
+
+    probe = verify_module.LLMProbe()
+    finding = probe.evaluate(await probe.gather(_config()))
+
+    assert finding.passed is True, finding.detail
+    assert [r["max_tokens"] for r in recording_factory.client.requests] == [1]
+    assert "not that it can finish real work" in finding.detail
+
+
+def _subscription(name: str, *, fallback: str | None = None) -> Persona:
+    return _persona(name, f"cli-{name}", agent=SUBSCRIPTION_AGENT, fallback=fallback)
+
+
+@pytest.mark.asyncio
+async def test_a_registry_that_uses_only_subscriptions_is_not_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    recording_factory: _RecordingLLMFactory,
+) -> None:
+    """It failed for the missing key, and with a key set it failed for having no
+    aliases, so an operator with nothing to fix could never see it pass."""
+    registry = {
+        "implementer": _subscription("implementer"),
+        "judge": _subscription("judge"),
+        "verifier": _persona("verifier", None, agent=DETERMINISTIC_AGENT),
+    }
+    monkeypatch.setattr(verify_module, "_load_personas_for_probe", lambda: registry)
+    monkeypatch.delenv("ERGANE_LLM_MASTER_KEY", raising=False)
+
+    probe = verify_module.LLMProbe()
+    finding = probe.evaluate(await probe.gather(_config()))
+
+    assert finding.passed is True, finding.detail
+    assert "skipped by declaration" in finding.detail
+    assert "implementer, judge" in finding.detail and "verifier" not in finding.detail
+    # Nothing was checked, and what a build start still asks for is not hidden.
+    assert "http://llm.test/v1" in finding.detail
+    assert recording_factory.calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_judges_gateway_fallback_is_probed_and_a_builders_is_not(
+    monkeypatch: pytest.MonkeyPatch,
+    recording_factory: _RecordingLLMFactory,
+) -> None:
+    """D-100 gives a subscription judge a gateway fallback. A subscription builder
+    holds no gateway key, so nothing ever asks the gateway for its fallback."""
+    registry = {
+        "implementer": _subscription("implementer", fallback="never-asked-for"),
+        "judge": _subscription("judge", fallback="gateway-judge"),
+    }
+    monkeypatch.setattr(verify_module, "_load_personas_for_probe", lambda: registry)
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake")
+
+    probe = verify_module.LLMProbe()
+    snapshot = await probe.gather(_config())
+
+    assert probe.evaluate(snapshot).passed is True, snapshot.detail
+    assert [call.alias for call in recording_factory.client.calls] == ["gateway-judge"]
+    assert snapshot.persona_by_alias == {"gateway-judge": ("judge",)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "registry",
+    [
+        {},
+        {"verifier": _persona("verifier", None, agent=DETERMINISTIC_AGENT)},
+        {"implementer": _persona("implementer", "example/your-model")},
+    ],
+    ids=["empty", "deterministic-only", "example"],
+)
+async def test_a_registry_that_was_never_filled_in_still_fails(
+    registry: dict[str, Persona], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(verify_module, "_load_personas_for_probe", lambda: registry)
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake")
+
+    probe = verify_module.LLMProbe()
+    finding = probe.evaluate(await probe.gather(_config()))
+
+    assert finding.passed is False
+    assert "skipped by declaration" not in finding.detail
 
 
 # ---------------------------------------------------------------------------

@@ -216,6 +216,7 @@ The full suite
 
 from __future__ import annotations
 
+import copy
 import io
 import os
 import subprocess
@@ -229,9 +230,11 @@ from typing import Any, Callable, Iterator
 import pytest
 
 import factory.cli.init as init_module
+import factory.cli.install as install_module
 import factory.cli.main as main_module
 import factory.controlplane.verify as verify_module
 from factory.cli.errors import EXIT_USER
+from factory.cli.install import BLANK_DOCUMENT
 from factory.controlplane.config import (
     ControlPlaneConfigError,
     load_controlplane_config,
@@ -1331,3 +1334,48 @@ def test_install_documented_answer_file_example_drives_a_successful_install(
     assert config.llm.mode == "gateway"
     assert "unexpected error" not in result.stderr
     assert "--debug" not in result.stderr
+
+
+# ---------------------------------------------------------------------------
+# From a managed Temporal to one the operator runs
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def managed_config(config_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A config written by an earlier install that chose `managed`."""
+    document = copy.deepcopy(BLANK_DOCUMENT)
+    document["temporal"] = {"mode": "managed"}
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(render_controlplane_document(document), encoding="utf-8")
+    monkeypatch.setattr(install_module, "_systemd_user_session_available", lambda: True)
+    return config_path
+
+
+def test_leaving_managed_temporal_goes_on_to_ask_for_its_address(
+    managed_config: Path, walkthrough: Callable[..., tuple[Run, ScriptedPrompter]]
+) -> None:
+    """`external` was refused for want of an address the next question asks for,
+    so the mode question came back every time and the address one never did."""
+    _run, prompter = walkthrough(_answers())
+
+    assert prompter.prompts.count("temporal mode (external|managed)") == 1
+    assert prompter.defaults_for("temporal address") == ["127.0.0.1:7233"]
+    assert load_controlplane_config(managed_config).temporal.mode == "external"
+
+
+def test_an_answer_file_can_leave_managed_temporal(
+    managed_config: Path,
+    tmp_path: Path,
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+) -> None:
+    """The same refusal ended this path in a traceback."""
+    document = copy.deepcopy(BLANK_DOCUMENT)
+    document["temporal"]["address"] = "127.0.0.1:4"
+    document["escalation"] = {"adapter": "none"}
+    answers = tmp_path / "answers.toml"
+    answers.write_text(render_controlplane_document(document), encoding="utf-8")
+
+    walkthrough([], "--from-file", str(answers))
+
+    assert load_controlplane_config(managed_config).temporal.address == "127.0.0.1:4"

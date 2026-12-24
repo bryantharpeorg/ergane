@@ -72,6 +72,7 @@ from factory.workgraph.preflight import (
     check_aliases,
     landing_readiness_preflight,
     prompt_assembly_preflight,
+    refusals,
 )
 from factory.workgraph.worktree import resolve_factory_root
 from factory.workgraph.workflow import JUDGE_PERSONA
@@ -951,9 +952,7 @@ async def preflight_spec(request: PreflightInput) -> list[PreflightFinding]:
         with_target_personas(_preflight_registry(), request.graph.target_repo),
         _preflight_client(request.proxy_url),
     )
-    # Informational findings (`passed=True`) are reported by the module but must not
-    # stop dispatch (126 US1 FR-005: an unreachable remote is not a refusal).
-    return [f for f in findings if not isinstance(f, PreflightFinding) or not f.passed]
+    return refusals(findings, lambda note: logger.warning("%s: %s", request.spec_dir, note))
 
 
 def _preflight_factory_root() -> Path:

@@ -6,6 +6,20 @@ discarded without touching the host's service state.  On Linux, the native tier
 remains the recommended default; choose the container when you want full
 encapsulation, or when the host has no usable systemd user session.
 
+It needs a source checkout. Releases publish no engine image, so
+`ergane install` builds one from the repository it was installed from. An
+install from a wheel has nothing to build: it does not ask about the container,
+and it refuses `--engine=container` before it writes anything.
+
+## The port the engine answers on
+
+The engine runs its own Temporal server and publishes it on 127.0.0.1, on the
+port your commands dial: the one in `temporal.address`, or 7233 when
+`temporal.mode` is `managed`. If something else is already listening there, such
+as the native tier's Temporal, `ergane install` refuses before it writes the
+compose project. Stop the other server, or answer `external` to the temporal
+mode question and give an address on a free port.
+
 ## Same-path mounts are the invariant
 
 Every bind mount in the generated compose project must use the **same absolute
@@ -159,6 +173,9 @@ RUN PLAYWRIGHT_BROWSERS_PATH=/usr/local/ms-playwright \
 USER 1000:1000
 ```
 
+Releases since 0.6.0 publish no engine image. For those, start from the one
+`ergane install` built from your checkout: `FROM ergane-local:X.Y.Z`.
+
 **An add-on has to live under `/usr`.** The sandbox shows a gate or a builder the
 image's `/usr`, read-only, the worktree, the command-line tools the factory
 resolves by name, and the `caches:` the target declares. Nothing under `/opt` is
@@ -203,11 +220,16 @@ The tag `X.Y.Z` is always equal to the CLI version; the startup handshake
 refuses to run a mismatched engine and prints both remedies — the exact
 `docker pull ghcr.io/bryantharpeorg/ergane:<cli>` command to run, and
 `ergane engine upgrade` — plus the absolute path of the stale identity record
-to remove if the engine is gone.
+to remove if the engine is gone. Both remedies need a published image, and no
+release since 0.6.0 has one. Without it, wait until no build is in flight, then
+re-run `ergane install` from a source checkout of the CLI's version. That builds
+the image locally and replaces the running engine. It does not check for a build
+first, and any attempt running in the old engine is lost.
 
 ## Verbs the container does not support
 
-Choose and manage the container tier from the host's `ergane install` flow.
+Choose and manage the container tier from the host's `ergane install` flow, or
+finish an install that saved its answers with `ergane engine install`.
 Do not use `ergane worker install` or native `worker deploy` inside the container;
 those commands require host systemd-user supervision and a native checkout.
 Container-safe configuration/verification paths are separate from installing

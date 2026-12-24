@@ -310,8 +310,31 @@ def test_a_failed_bring_up_is_named_and_still_tears_nothing_down(host: Any) -> N
         _bring_up(project, runner, always)
 
     assert "no such image" in str(raised.value)
-    assert runner.verbs == ["ps", "up"]
+    assert runner.verbs == ["ps", "up", "ps"]
     assert _teardown_verbs(runner) == []
+
+
+@pytest.mark.parametrize(
+    ("running", "named", "refused"),
+    [
+        ((), "`ergane engine install`", "`ergane install`"),
+        ((SERVICE_NAME,), "`ergane install`", "`ergane engine install`"),
+    ],
+    ids=["nothing-running", "engine-still-running"],
+)
+def test_a_failed_up_names_the_verb_that_will_not_refuse(
+    running: tuple[str, ...], named: str, refused: str, tmp_path: Path
+) -> None:
+    """`ergane engine install` turns a running engine away, and an engine is
+    running whenever `ergane install` or `ergane init` changes its project."""
+    runner = FakeCompose(ps=_ps(*running), up=CommandResult(17, "mount denied"))
+
+    with pytest.raises(OperatorError) as raised:
+        ce.bring_up(tmp_path / "compose.yaml", run=runner)
+
+    assert "mount denied" in str(raised.value)
+    assert named in str(raised.value)
+    assert refused not in str(raised.value)
 
 
 # --- T038 (US5-S3): idempotent re-entry against a half-up stack ---
@@ -370,6 +393,8 @@ def test_a_port_held_by_someone_else_is_refused_before_compose_up(host: Any) -> 
     assert "127.0.0.1:7233" in message
     assert "drain" in message  # remedy 1: take the native tier down
     assert "temporal.address" in message  # remedy 2: pick a free port
+    # Managed mode has no address question, so the remedy names the way to one.
+    assert "answer `external`" in message
     # Refused *before* anything was brought up: `ps` is the only call made.
     assert runner.verbs == ["ps"]
 
@@ -389,6 +414,14 @@ def test_the_same_port_answering_from_our_own_service_proceeds(host: Any) -> Non
     quiet = FakeCompose()
     ce.preflight_published_port(compose, "127.0.0.1:7233", run=quiet, probe=never)
     assert quiet.calls == []
+
+
+def test_a_project_not_yet_written_is_not_running(host: Any) -> None:
+    """`ergane install` asks before it writes one, and compose cannot open it."""
+    project = _resolved(host)
+    complaint = CommandResult(1, f"{SERVICE_NAME} : no such file or directory")
+
+    assert ce.service_running(project.directory / "compose.yaml", run=lambda _argv: complaint) is False
 
 
 def test_a_project_that_publishes_nothing_is_refused_naming_the_answer(

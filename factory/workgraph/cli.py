@@ -154,6 +154,7 @@ from factory.workgraph.preflight import (
     PreflightFinding,
     check_aliases,
     engine_skew_findings,
+    refusals,
 )
 
 
@@ -181,7 +182,7 @@ def _open_preflight_client() -> LiteLLMClient:
 
 
 async def _run_preflight(graph: WorkGraph) -> list[PreflightFinding]:
-    """Check what the proxy serves before anything dispatches (US2).
+    """Check what the proxy serves and answers before anything dispatches (US2).
 
     The pure checks live in `factory/workgraph/preflight.py` so the roadmap
     workflow (US2) runs the same preflight as an activity before starting each
@@ -198,7 +199,9 @@ async def _run_preflight(graph: WorkGraph) -> list[PreflightFinding]:
         with_target_personas(_preflight_registry(), graph.target_repo),
         _open_preflight_client(),
     )
-    return findings
+    return refusals(
+        findings, lambda note: print(f"ergane build: {note}", file=sys.stderr)
+    )
 
 
 async def _preflight_exit_code(findings: list[PreflightFinding]) -> int:

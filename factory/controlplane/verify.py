@@ -68,6 +68,11 @@ _DECLARED_SOURCE = "the control-plane config"
 #: How long the key the LLM probe mints would outlive a failed revocation.
 _VERIFY_KEY_TTL = "5m"
 
+#: What a one-token probe of an alias shows, wherever one is reported.
+ONE_TOKEN_PROVES = (
+    "routes and answers (one token shows that, not that it can finish real work)"
+)
+
 
 class ServiceNotAnswering(Exception):
     """A probe's dependency would not answer — the probe fails, not masks."""
@@ -97,6 +102,9 @@ class LLMSnapshot:
     persona_by_alias: dict[str, tuple[str, ...]]
     results: tuple["LLMAliasResult", ...]
     detail: str
+    #: The registry declares that the gateway serves no persona, so having asked
+    #: it nothing is the right outcome rather than a missing one.
+    skipped: bool = False
 
 
 @dataclass(frozen=True)
@@ -490,19 +498,40 @@ def gather_gateway_aliases(registry: Mapping[str, Any]) -> dict[str, set[str]]:
     """Return every distinct model/fallback alias the gateway must serve.
 
     Deterministic personas (`agent: none`) and subscription personas have no
-    gateway alias by construction, so they contribute nothing. This is the
-    single derivation used by both `--verify` and `--requirements` (FR-010).
+    gateway alias by construction, so they contribute nothing, with one
+    exception: a subscription judge's fallback is a gateway alias (D-100). A
+    subscription builder's is not asked for, because it holds no gateway key.
+    This is the single derivation used by both `--verify` and `--requirements`
+    (FR-010).
     """
     alias_to_personas: dict[str, set[str]] = {}
     for name, persona in registry.items():
         # US2 FR-016: subscription personas resolve models the CLI accepts,
         # not aliases the gateway serves, so they must not be counted here.
-        if not getattr(persona, "routes_through_gateway", True):
+        if getattr(persona, "routes_through_gateway", True):
+            aliases = (persona.model, persona.fallback)
+        elif name == "judge":
+            aliases = (persona.fallback,)
+        else:
             continue
-        for alias in (persona.model, persona.fallback):
+        for alias in aliases:
             if alias:
                 alias_to_personas.setdefault(alias, set()).add(name)
     return alias_to_personas
+
+
+def subscription_only_personas(registry: Mapping[str, Any]) -> tuple[str, ...]:
+    """The LLM personas of a registry that asks the gateway for nothing, else `()`.
+
+    Empty for a registry with no LLM persona at all: that one has not been filled
+    in, which is a different answer from having declared subscriptions.
+    """
+    if gather_gateway_aliases(registry):
+        return ()
+    llm = sorted(name for name, persona in registry.items() if persona.is_llm)
+    if any(registry[name].routes_through_gateway for name in llm):
+        return ()
+    return tuple(llm)
 
 
 # --- probes -------------------------------------------------------------------
@@ -540,6 +569,25 @@ class LLMProbe:
         gateway = llm_gateway_for(config.llm.gateway, source=_DECLARED_SOURCE)
         where = f"{gateway.base_url} (from {gateway.base_url_source})"
 
+        # Before the credential, because a registry that uses only subscriptions
+        # has no use for one here.
+        registry = _load_personas_for_probe()
+        subscribed = subscription_only_personas(registry)
+        if subscribed:
+            return LLMSnapshot(
+                aliases=(),
+                persona_by_alias={},
+                results=(),
+                skipped=True,
+                detail=(
+                    f"skipped by declaration: every LLM persona "
+                    f"({', '.join(subscribed)}) uses a subscription, so there is no "
+                    f"gateway alias to verify. The subscriptions' own sign-ins are "
+                    f"not checked here, and starting a build still reads the model "
+                    f"and key lists of the gateway at {where}"
+                ),
+            )
+
         try:
             gateway.credential.read()
         except ControlPlaneResolutionError:
@@ -553,7 +601,7 @@ class LLMProbe:
                 ),
             )
 
-        alias_to_personas = gather_gateway_aliases(_load_personas_for_probe())
+        alias_to_personas = gather_gateway_aliases(registry)
 
         if not alias_to_personas:
             return LLMSnapshot(
@@ -652,7 +700,7 @@ class LLMProbe:
         if all_passed:
             detail = (
                 f"completed 1-token completions for {len(results)} distinct alias"
-                f"{'es' if len(results) != 1 else ''}: "
+                f"{'es' if len(results) != 1 else ''}, so each {ONE_TOKEN_PROVES}: "
                 + ", ".join(
                     f"`{r.alias}`"
                     if r.model == UNKNOWN_MODEL
@@ -850,8 +898,11 @@ class LLMProbe:
 
     def evaluate(self, snapshot: LLMSnapshot) -> Finding:
         # An empty result set means no aliases were probed (no credential, or an
-        # unconfigured example registry).  That is a failure, not a vacuous pass.
-        passed = bool(snapshot.results) and all(r.passed for r in snapshot.results)
+        # unconfigured example registry).  That is a failure, not a vacuous pass,
+        # unless the registry declared that there is nothing to probe.
+        passed = snapshot.skipped or (
+            bool(snapshot.results) and all(r.passed for r in snapshot.results)
+        )
         return Finding(
             check="llm",
             passed=passed,

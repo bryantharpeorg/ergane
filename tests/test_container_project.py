@@ -28,6 +28,7 @@ from factory.config import (
     shipped_registry_text,
 )
 from factory.controlplane.config import ControlPlaneConfig
+from factory.controlplane.resolve import temporal_target_for
 from factory.registry import load_registry, resolve_state_home
 from factory.supervision import container_project as cp
 from factory.supervision.units import GeneratedFile, resolve_layout, supervision_home
@@ -141,7 +142,9 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Host:
     )
 
 
-def _project(host: _Host, **overrides: object) -> cp.ContainerProject:
+def _project(
+    host: _Host, *, config: ControlPlaneConfig | None = None, **overrides: object
+) -> cp.ContainerProject:
     kwargs: dict[str, object] = {
         "registry": load_registry(host.registry_path),
         "config_path": host.config_path,
@@ -150,7 +153,7 @@ def _project(host: _Host, **overrides: object) -> cp.ContainerProject:
         "install_root": host.install_root,
     }
     kwargs.update(overrides)
-    return cp.resolve_project(_config(), **kwargs)  # type: ignore[arg-type]
+    return cp.resolve_project(config or _config(), **kwargs)  # type: ignore[arg-type]
 
 
 def _env_map(project: cp.ContainerProject) -> dict[str, str]:
@@ -480,6 +483,22 @@ def test_a_failed_version_derivation_refuses_rather_than_guessing_a_tag(
     assert "ergane-cli" in str(error.value)
 
 
+def test_managed_mode_publishes_the_port_the_host_cli_dials(host: _Host) -> None:
+    """Managed mode declares no address, and the project then published no port.
+
+    The host's own commands dial the default address in that mode, so that is the
+    port the engine has to be reachable on.
+    """
+    managed = dataclasses.replace(
+        _config(), temporal=ControlPlaneConfig.Temporal(mode="managed")
+    )
+    dialled = temporal_target_for(managed.temporal, source="test", environ={}).address
+
+    assert _project(host, config=managed).ports == (
+        f"127.0.0.1:{dialled.rpartition(':')[2]}:7233",
+    )
+
+
 def test_local_source_refuses_by_name_when_there_is_no_build_context(
     host: _Host, tmp_path: Path
 ) -> None:
@@ -489,7 +508,11 @@ def test_local_source_refuses_by_name_when_there_is_no_build_context(
     with pytest.raises(OperatorError) as error:
         _project(host, install_root=wheel_root, image_source=cp.IMAGE_SOURCE_LOCAL)
     message = str(error.value)
-    assert "Dockerfile" in message and "wheel" in message and "105" in message
+    assert str(wheel_root / "Dockerfile") in message and "wheel" in message
+    # 175-US3 removed the job that published an image, so there is none to await.
+    assert "publishes no engine container image" in message
+    assert "wait" not in message
+    assert message == cp.build_context_refusal(wheel_root)
 
     # The registry source needs no build context and is unaffected.
     _project(host, install_root=wheel_root, image_source=cp.IMAGE_SOURCE_REGISTRY)

@@ -88,6 +88,13 @@ reach. A container that was killed can leave its record behind; the refusal prin
 the path to remove. `ergane init` says the same in the line it prints about the
 schedule, and goes ahead.
 
+Before anything starts, `ship`, `start` and the roadmap ask the LLM gateway which
+model aliases it serves and then ask each one the epic starts on for one token.
+An alias that fails is asked again, up to twice over a few seconds, and an error
+that lasts refuses the dispatch by name. A model that is only slow or rate
+limited, or whose reply holds no completion, does not: `start` says so and goes
+on. An epic whose personas all use a subscription asks the gateway for no tokens.
+
 ### The dials, shared by `ship`, `start` and [`roadmap start`](roadmap.md)
 
 | flag | default | meaning |

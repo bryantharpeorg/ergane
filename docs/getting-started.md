@@ -39,7 +39,8 @@ passes a casual smoke test and then fails at the first dispatch.
 That includes each `model` and non-null `fallback` in the selected
 `personas.yaml` for personas with `route: gateway`. Deterministic personas
 (`agent: none`) need no model; subscription-routed personas use a different
-credential path and do not turn their model names into gateway aliases. Run
+credential path and do not turn their model names into gateway aliases. The one
+gateway alias such a persona can name is the judge's `fallback`. Run
 `ergane install --requirements` to print the exact set for your registry, or
 `ergane install --scan` to see what a candidate endpoint actually offers before
 you commit to it.
@@ -184,7 +185,11 @@ configuration wins over both. Resolution order is:
    from source without packaged data.
 
 Initial registry seeding preserves an existing file; the interactive interview
-can update model choices you deliberately confirm. Replace placeholder model and fallback aliases
+can update model choices you deliberately confirm. Where another registry on
+this list already names your own models, `--from-file` and `--non-interactive`
+write none, and the interview starts from a copy of it; otherwise the shipped
+example is written. The interview edits the file an environment variable names
+when one is set. Replace placeholder model and fallback aliases
 with aliases your gateway serves. Editing a file in the current directory does
 not select it, and even an editable checkout can be overridden by an existing
 operator registry. `ergane install` reports the resolved registry path;

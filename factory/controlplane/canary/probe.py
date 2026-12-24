@@ -25,11 +25,7 @@ from factory.controlplane.canary.diff import (
 )
 from factory.controlplane.failure import describe_failure
 from factory.usage.litellm_client import LiteLLMClient
-
-
-async def _default_canary_client_factory() -> LiteLLMClient:
-    """Production seam: build the LiteLLM admin client from the environment."""
-    return LiteLLMClient.from_env()
+from factory.verify.judge import MAX_OUTPUT_TOKENS
 
 
 @dataclass(frozen=True)
@@ -50,9 +46,14 @@ class CanaryFailure(Exception):
         self.reason = reason
 
 
-#: Reasoning models need real output to parse.  Empty content under a tight cap
-#: looks like a broken gateway (operator memory, kimi incident).
-CANARY_MAX_TOKENS = 512
+#: What the judge itself is allowed, and the same number rather than a second one:
+#: a reasoning model spends thousands of these before its first line of content,
+#: so a canary given less reports a capable judge as one that answers nothing.
+CANARY_MAX_TOKENS = MAX_OUTPUT_TOKENS
+
+#: How long the one completion may take.  A model that thinks first has needed 80
+#: seconds for a small function.  A `client_factory` applies it to its own client.
+CANARY_TIMEOUT_SECONDS = 180.0
 
 
 def _build_canary_request(alias: str) -> dict[str, Any]:
@@ -81,7 +82,7 @@ def _parse_verdict(raw_content: str | None) -> dict[str, Any]:
     naming the broken check on schema violation or prose.
     """
     if raw_content is None or not raw_content.strip():
-        raise CanaryFailure("canary response was empty")
+        raise CanaryFailure("the alias answered with no content")
 
     content = raw_content.strip()
 
@@ -155,7 +156,7 @@ async def probe_judge_canary(
     canary_result: CanaryResult | None = None
 
     if client_factory is None:
-        client = LiteLLMClient.from_env()
+        client = LiteLLMClient.from_env(completion_timeout=CANARY_TIMEOUT_SECONDS)
     else:
         client = await client_factory()
 
@@ -269,15 +270,25 @@ async def judge_canary(
     response_data = await client.chat_completion(request)
 
     content = None
+    finish_reason = None
     choices = response_data.get("choices") if isinstance(response_data, dict) else None
     if isinstance(choices, list) and choices:
         first = choices[0]
         if isinstance(first, dict):
+            finish_reason = first.get("finish_reason")
             message = first.get("message")
             if isinstance(message, dict):
                 content = message.get("content")
 
     try:
+        # Before the content is read, as the judge does: a reply cut off mid-thought
+        # is empty or half a verdict, and neither says anything about the model.
+        if finish_reason == "length":
+            raise CanaryFailure(
+                f"the reply was cut off at max_tokens {CANARY_MAX_TOKENS} before a "
+                f"verdict: the limit was too small for it, which is not evidence of "
+                f"a wrong model"
+            )
         parsed = _parse_verdict(content)
         _check_verdict(parsed)
     except CanaryFailure as exc:

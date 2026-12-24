@@ -120,10 +120,12 @@ def service_running(compose_path: Path, *, run: Runner) -> bool:
     """Whether *this project's* engine service is up, as compose sees it.
 
     Scoped to this project deliberately: "is something listening" and "is *our*
-    engine listening" have opposite meanings at a preflight.
+    engine listening" have opposite meanings at a preflight. A project that has
+    not been written yet has no service: compose fails to open it, and that is a
+    no whatever its complaint says.
     """
     result = run(compose_argv(compose_path, "ps", "--services", "--status", "running"))
-    return SERVICE_NAME in result.out.split()
+    return result.code == 0 and SERVICE_NAME in result.out.split()
 
 
 def preflight_published_port(
@@ -151,11 +153,33 @@ def preflight_published_port(
         "native Temporal tier. Publishing onto it would leave the host CLI on "
         "one Temporal and the engine on another, both looking healthy.\n"
         "  remedies, either one: drain the native tier (stop its managed "
-        "Temporal unit, or `ergane worker uninstall`); or set "
-        "`temporal.address` to a free port, which is safe because the engine "
-        "keeps its own Temporal database. Then re-run `ergane install`.",
+        "Temporal unit, or `ergane worker uninstall`) and run `ergane engine "
+        "install`; or re-run `ergane install`, answer `external` to the temporal "
+        "mode question and give `temporal.address` a free port on 127.0.0.1, which "
+        "is safe because the engine keeps its own Temporal database.",
         code=EXIT_USER,
     )
+
+
+def preflight(
+    project: ContainerProject,
+    *,
+    run: Runner | None = None,
+    probe: Probe | None = None,
+) -> str:
+    """The address the engine will answer on, or a refusal when it cannot have it.
+
+    `ergane install` asks before it writes the project or prompts for sudo, and
+    `bring_up_and_verify` asks again just before `up`.
+    """
+    address = published_address(project)
+    preflight_published_port(
+        project.directory / COMPOSE_NAME,
+        address,
+        run=_run_compose if run is None else run,
+        probe=_probe_address if probe is None else probe,
+    )
+    return address
 
 
 def bring_up(compose_path: Path, *, run: Runner) -> None:
@@ -166,12 +190,19 @@ def bring_up(compose_path: Path, *, run: Runner) -> None:
     """
     result = run(compose_argv(compose_path, "up", "-d"))
     if result.code != 0:
+        # `ergane engine install` refuses a running engine, and one is running
+        # here whenever a changed project was being brought up over it.
+        again = (
+            "re-run `ergane install`, which converges."
+            if service_running(compose_path, run=run)
+            else "run `ergane engine install`, which starts it from the answers "
+            "already saved."
+        )
         raise OperatorError(
             f"`docker compose up -d` failed for the engine container project "
             f"at {compose_path} (exit {result.code}). Compose said:\n"
             f"{result.out.strip()}\n"
-            "  nothing was stopped or removed; fix what it names and re-run "
-            "`ergane install`, which converges.",
+            f"  nothing was stopped or removed; fix what it names and {again}",
             code=EXIT_USER,
         )
 
@@ -247,9 +278,7 @@ def bring_up_and_verify(
     wait = time.sleep if sleep is None else sleep
 
     compose_path = project.directory / COMPOSE_NAME
-    address = published_address(project)
-
-    preflight_published_port(compose_path, address, run=runner, probe=port_probe)
+    address = preflight(project, run=runner, probe=port_probe)
 
     emit(f"bringing the engine container up from {compose_path}...")
     bring_up(compose_path, run=runner)

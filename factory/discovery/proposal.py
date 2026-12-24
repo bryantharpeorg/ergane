@@ -5,10 +5,9 @@ tuple of `EnrichmentRecord`.  Output is a mapping of gateway persona name to
 one of:
 
 * `ProposedMapping` — a primary, a fallback, and a human-readable reason.
-* `OperatorChoice` — no classified alias qualified; the operator must pick from
-  the candidate list.
-* `Refusal` — no candidate satisfies a hard requirement, and there are no
-  unclassified aliases to defer the decision to the operator.
+* `OperatorChoice` — no classified alias qualified, and the gateway left the
+  question open for at least one; the operator must pick from the candidate list.
+* `Refusal` — the gateway says no candidate satisfies a hard requirement.
 
 The requirements table (`PERSONA_REQUIREMENTS`) is declared as data and covers
 every LLM persona in the shipped example registry.  Deterministic and
@@ -293,10 +292,10 @@ def build_proposal(
     The returned mapping contains one entry for every persona whose
     `routes_through_gateway` property is True.  Unclassified aliases are never
     auto-assigned: when no classified alias satisfies a persona's hard
-    requirements but unclassified aliases exist, the slot is an `OperatorChoice`
-    with the full candidate list.  When no candidate of any kind satisfies a hard
-    requirement, the slot is a `Refusal` naming the persona, the requirement and
-    the considered aliases.
+    requirements but the gateway left a requirement unanswered for some alias,
+    unclassified or not, the slot is an `OperatorChoice` with the full candidate
+    list.  When it answered no for every alias, the slot is a `Refusal` naming the
+    persona, the requirement and the considered aliases.
     """
     classified = tuple(r for r in records if not r.unclassified)
     unclassified = tuple(r for r in records if r.unclassified)
@@ -337,7 +336,12 @@ def build_proposal(
             )
             continue
 
-        if unclassified:
+        unanswered = any(
+            capability.value in record.unstated
+            for record in classified
+            for capability in requirement.hard
+        )
+        if unclassified or unanswered:
             result[name] = OperatorChoice(
                 persona=name,
                 reason="needs the operator's choice (no classified alias met the requirements)",

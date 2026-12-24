@@ -49,6 +49,7 @@ class FakeTransport(httpx.AsyncBaseTransport):
         models: dict[str, list[str]] | None = None,
         key_generate: dict[str, bool] | None = None,
         dead: set[str] | None = None,
+        refused: dict[tuple[str, str], int] | None = None,
     ) -> None:
         #: address -> aliases served by /v1/models
         self.models = models or {}
@@ -56,6 +57,8 @@ class FakeTransport(httpx.AsyncBaseTransport):
         self.key_generate = key_generate or {}
         #: addresses that are unreachable
         self.dead = dead or set()
+        #: (address, path) -> the status that path answers instead
+        self.refused = refused or {}
         self.calls: list[RecordedProbe] = []
 
     def _answer(
@@ -64,6 +67,10 @@ class FakeTransport(httpx.AsyncBaseTransport):
         route = (method, path)
         if address in self.dead:
             raise httpx.ConnectError("connection refused", request=None)
+        if (address, path) in self.refused:
+            return httpx.Response(
+                self.refused[address, path], json={"error": {"message": "refused"}}
+            )
         if route == ("GET", "/v1/models"):
             aliases = sorted(self.models.get(address, []))
             return httpx.Response(200, json={"data": [{"id": a} for a in aliases]})
@@ -248,3 +255,42 @@ def test_scan_uses_injected_seam_and_no_real_socket(
     assert len(results) == 1
     assert results[0].reachable is True
     assert len(transport.calls) >= 1
+
+
+# ---------------------------------------------------------------------------
+# A gateway with a master key set, which the install interview requires, answers
+# 401 to every request this scan is allowed to make.
+# ---------------------------------------------------------------------------
+
+SECURED = "http://127.0.0.1:4000"
+
+
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize("path", ["/v1/models", "/key/generate"])
+def test_an_endpoint_that_wants_a_key_is_reachable_and_says_so(
+    status: int, path: str
+) -> None:
+    transport = FakeTransport(
+        models={SECURED: ["an-alias"]}, refused={(SECURED, path): status}
+    )
+
+    (result,) = scan_endpoints(addresses=[SECURED], transport=transport)
+
+    assert result.reachable is True
+    assert result.classification is EndpointClassification.AUTH_REQUIRED
+    assert "wants a key" in result.detail
+    rendered = render_scan_results([result])
+    assert "authentication required" in rendered
+    assert "found no reachable LLM endpoint" not in rendered
+    # Finding a locked door is not licence to try a key in it (055 FR-003).
+    assert all("authorization" not in call.headers for call in transport.calls)
+
+
+@pytest.mark.parametrize("status", [404, 500, 503])
+def test_an_endpoint_that_fails_its_model_list_is_still_unreachable(status: int) -> None:
+    transport = FakeTransport(refused={(SECURED, "/v1/models"): status})
+
+    (result,) = scan_endpoints(addresses=[SECURED], transport=transport)
+
+    assert result.reachable is False
+    assert result.classification is None

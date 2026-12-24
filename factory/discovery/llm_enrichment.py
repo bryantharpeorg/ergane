@@ -33,6 +33,13 @@ _MODELS_PATH = "/v1/models"
 #: Ollama capability endpoint.
 _OLLAMA_SHOW_PATH = "/api/show"
 
+#: Which `/model/info` field answers each capability a record carries.
+_CAPABILITY_FIELDS = {
+    "tool_calling": "supports_function_calling",
+    "structured_output": "supports_response_schema",
+    "reasoning": "supports_reasoning",
+}
+
 
 @dataclass(frozen=True)
 class EnrichmentRecord:
@@ -47,6 +54,9 @@ class EnrichmentRecord:
     output_cost_per_token: float | None = None
     unclassified: bool = False
     detail: str = ""
+    #: Capabilities the gateway did not answer for. Their flags above are false
+    #: because nothing said true, which is not the same as the gateway saying no.
+    unstated: frozenset[str] = frozenset()
 
 
 def enrich_aliases(
@@ -150,10 +160,44 @@ async def _fetch_litellm_model_info(
         return None
     if not isinstance(body, dict):
         return None
-    # Some LiteLLM proxies return a flat mapping keyed by alias, others nest under
-    # `model_info` for each entry.  We return the body as-is and let the record
-    # builder look up the alias and then unwrap the inner `model_info`.
-    return body
+    data = body.get("data")
+    if not isinstance(data, list):
+        # A flat mapping keyed by alias. The record builder looks the alias up
+        # and unwraps the inner `model_info`.
+        return body
+    # What a LiteLLM proxy answers: one entry per deployment, so an alias balanced
+    # over several appears several times. The first that states a capability
+    # speaks for it.
+    by_alias: dict[str, Any] = {}
+    for entry in data:
+        alias = entry.get("model_name") if isinstance(entry, dict) else None
+        if not isinstance(alias, str) or not alias:
+            continue
+        if alias not in by_alias or (
+            _unstated(by_alias[alias]) == _ALL_CAPABILITIES
+            and _unstated(entry) != _ALL_CAPABILITIES
+        ):
+            by_alias[alias] = entry
+    return by_alias or None
+
+
+_ALL_CAPABILITIES = frozenset(_CAPABILITY_FIELDS)
+
+
+def _model_info(entry: dict[str, Any]) -> dict[str, Any]:
+    """The metadata inside one entry, whether or not it is nested."""
+    inner = entry.get("model_info")
+    return inner if isinstance(inner, dict) else entry
+
+
+def _unstated(entry: dict[str, Any]) -> frozenset[str]:
+    """The capabilities this entry gives no answer for; null is no answer."""
+    info = _model_info(entry)
+    return frozenset(
+        capability
+        for capability, field in _CAPABILITY_FIELDS.items()
+        if info.get(field) is None
+    )
 
 
 async def _fetch_litellm_models(
@@ -233,7 +277,7 @@ def _records_from_litellm(
             if info is not None:
                 source_detail = f"from {_MODELS_PATH}"
 
-        if info is None:
+        if not isinstance(info, dict):
             records.append(
                 EnrichmentRecord(
                     alias=alias,
@@ -243,16 +287,33 @@ def _records_from_litellm(
             )
             continue
 
-        inner = info.get("model_info") if isinstance(info, dict) else None
-        if not isinstance(inner, dict):
-            inner = info
+        unstated = _unstated(info)
+        if unstated == _ALL_CAPABILITIES:
+            # `/v1/models` only ever says the alias exists. Recording that as "can
+            # do nothing" refused every persona before the prompt that would have
+            # let the operator name the alias.
+            records.append(
+                EnrichmentRecord(
+                    alias=alias,
+                    unclassified=True,
+                    detail=(
+                        f"the gateway at {base_url} lists `{alias}` but states no "
+                        f"capabilities for it"
+                    ),
+                    unstated=unstated,
+                )
+            )
+            continue
 
+        inner = _model_info(info)
         tool_calling = bool(inner.get("supports_function_calling"))
         structured_output = bool(inner.get("supports_response_schema"))
         reasoning = bool(inner.get("supports_reasoning"))
-        context_window = _coerce_positive_int(inner.get("max_tokens"))
+        # `max_tokens` is normally the output limit, so it only stands in for the
+        # window when no input limit is given.
+        context_window = _coerce_positive_int(inner.get("max_input_tokens"))
         if context_window is None:
-            context_window = _coerce_positive_int(inner.get("max_input_tokens"))
+            context_window = _coerce_positive_int(inner.get("max_tokens"))
 
         input_cost = _coerce_float(inner.get("input_cost_per_token"))
         output_cost = _coerce_float(inner.get("output_cost_per_token"))
@@ -267,6 +328,7 @@ def _records_from_litellm(
                 input_cost_per_token=input_cost,
                 output_cost_per_token=output_cost,
                 detail=f"LiteLLM metadata {source_detail} for `{alias}`" if source_detail else f"LiteLLM metadata for `{alias}`",
+                unstated=unstated,
             )
         )
     return tuple(records)

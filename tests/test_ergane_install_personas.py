@@ -10,6 +10,7 @@ from a run.
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import os
 import sys
@@ -17,21 +18,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+import httpx
 import pytest
 
 import factory.cli.init as init_module
 import factory.cli.install as install_module
 import factory.cli.main as main_module
 import factory.config as config_module
+from factory.cli.errors import OperatorError
 from factory.cli.install import _FilePrompter
 from factory.config import Persona, WriteScope
 from factory.controlplane.canary.probe import CanaryResult
 from factory.controlplane.config import load_controlplane_config
+from factory.controlplane.verify import gather_gateway_aliases
 from factory.discovery.llm_enrichment import EnrichmentRecord
 from factory.discovery.proposal import PERSONA_REQUIREMENTS, ProposedMapping
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-
+from factory.usage.litellm_client import LiteLLMClient
 
 # ---------------------------------------------------------------------------
 # Verify-stubbing helper (used by tests that need a passing in-run verify)
@@ -150,12 +152,25 @@ def config_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("FACTORY_CONFIG_PATH", str(path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    # Point the persona resolver at the repo's own registry, which includes the
-    # subscription persona `opus-closer` that US4-S5 tests.
-    repo_registry = str(REPO_ROOT / "personas.yaml")
-    monkeypatch.setenv("ERGANE_PERSONAS_PATH", repo_registry)
-    monkeypatch.setenv("FACTORY_PERSONAS_PATH", repo_registry)
+    _resolve_registry_to(tmp_path, monkeypatch, config_module.shipped_registry_text())
     return path
+
+
+def _resolve_registry_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> Path:
+    """Have a host with no operator registry resolve `text`; return its file.
+
+    A file an environment variable names is the one the interview rewrites, so
+    that variable must never name this checkout's own registry here.
+    """
+    fallback = tmp_path / "fallback" / "personas.yaml"
+    fallback.parent.mkdir(exist_ok=True)
+    fallback.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(config_module, "_resolve_default_registry_path", lambda: fallback)
+    monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
+    monkeypatch.delenv("FACTORY_PERSONAS_PATH", raising=False)
+    return fallback
 
 
 @pytest.fixture
@@ -662,7 +677,7 @@ def test_non_interactive_seeds_example_and_reports_unconfigured(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     # Verify must read the registry this install seeds, not the suite's default.
-    monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
+    _resolve_registry_to(tmp_path, monkeypatch, config_module.shipped_registry_text())
     monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake-master")
 
     result = _invoke(["install", "--non-interactive"])
@@ -673,3 +688,564 @@ def test_non_interactive_seeds_example_and_reports_unconfigured(
     assert "unconfigured" in result.stdout.lower() or "example/" in result.stdout
     # The command exits nonzero because verify reports the example registry.
     assert result.code != 0
+
+
+# ---------------------------------------------------------------------------
+# A registry that routes some or all of its personas to a subscription
+# ---------------------------------------------------------------------------
+
+_DOCUMENT = {
+    "llm": {
+        "mode": "gateway",
+        "base_url": LLM_ADDRESS,
+        "master_key_env": "ERGANE_LLM_MASTER_KEY",
+    }
+}
+
+
+def _registry_file(tmp_path: Path, *subscription: str) -> Path:
+    """The shipped example with the named personas routed to a subscription."""
+    import yaml
+
+    registry = yaml.safe_load(config_module.shipped_registry_text())
+    for name in subscription:
+        registry[name].update(
+            {"route": "subscription", "model": f"cli-{name}", "fallback": None}
+        )
+    if "judge" in subscription:
+        registry["judge"].update(
+            {
+                "reasoning_effort": "high",
+                "timeout": 600,
+                "write_scope": "read",
+                "needs_worktree": False,
+            }
+        )
+    path = tmp_path / "operator-personas.yaml"
+    path.write_text(yaml.safe_dump(registry, sort_keys=False), encoding="utf-8")
+    return path
+
+
+def test_subscription_personas_are_confirmed_and_never_offered_a_gateway_alias(
+    tmp_path: Path, patched_seams: _RecordingProbeSeam, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The interview walked a fixed list of six and crashed on the first that the
+    gateway does not serve."""
+    registry = _registry_file(tmp_path, "implementer", "judge")
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake-master")
+    prompter = _RecordingFilePrompter([""] * 20)
+
+    install_module._interview_personas(prompter, _DOCUMENT, registry)
+
+    written = config_module.load_personas(str(registry))
+    for name in ("implementer", "judge"):
+        assert written[name].route == config_module.ROUTE_SUBSCRIPTION
+        assert (written[name].model, written[name].fallback) == (f"cli-{name}", None)
+        asked = [prompt for prompt, _default in prompter.prompts if prompt.startswith(name)]
+        assert len(asked) == 1 and "subscription" in asked[0]
+    assert patched_seams.canary_calls == []
+    assert not {alias for alias, _ in patched_seams.one_token_calls} - set(ALIASES)
+    for name in ("debugger", "closer", "architect", "researcher"):
+        assert written[name].model in ALIASES
+
+
+def _checkout_registry(tmp_path: Path) -> Path:
+    """A copy of this repository's own registry, which names a persona of its own."""
+    path = tmp_path / "operator-personas.yaml"
+    path.write_text(Path(__file__).parents[1].joinpath("personas.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+    assert "canary-implementer" in config_module.load_personas(str(path))
+    return path
+
+
+def test_a_registry_with_its_own_gateway_persona_ends_on_served_aliases_only(
+    tmp_path: Path, patched_seams: _RecordingProbeSeam, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The persona was never asked about, so its old alias stayed in the file and
+    `install --verify` failed on it after every re-run."""
+    registry = _checkout_registry(tmp_path)
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake-master")
+    prompter = _RecordingFilePrompter([""] * 40)
+
+    install_module._interview_personas(prompter, _DOCUMENT, registry)
+
+    written = config_module.load_personas(str(registry))
+    assert set(gather_gateway_aliases(written)) <= set(ALIASES)
+    own = written["canary-implementer"]
+    assert (own.model, own.fallback) == (written["implementer"].model, None)
+    asked = [p for p, _default in prompter.prompts if p.startswith("canary-implementer")]
+    assert len(asked) == 1 and "this registry's own persona" in asked[0]
+
+
+def test_its_own_persona_keeps_an_alias_this_gateway_serves(
+    tmp_path: Path, patched_seams: _RecordingProbeSeam, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = _checkout_registry(tmp_path)
+    kept = ALIASES[-1]
+    registry.write_text(
+        install_module._update_persona_lines(
+            registry.read_text(encoding="utf-8"),
+            {"canary-implementer": {"model": kept, "fallback": ALIASES[0]}},
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake-master")
+
+    install_module._interview_personas(
+        _RecordingFilePrompter([""] * 40), _DOCUMENT, registry
+    )
+
+    own = config_module.load_personas(str(registry))["canary-implementer"]
+    assert (own.model, own.fallback) == (kept, ALIASES[0])
+
+
+def test_a_registry_with_no_gateway_persona_asks_the_gateway_for_nothing(
+    tmp_path: Path, patched_seams: _RecordingProbeSeam, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = _registry_file(tmp_path, *PERSONA_REQUIREMENTS)
+
+    def _unasked(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("the gateway was asked about aliases no persona names")
+
+    monkeypatch.setattr(install_module, "_fetch_aliases_from_gateway", _unasked)
+    monkeypatch.setattr(install_module, "_enrich_aliases", _unasked)
+    prompter = _RecordingFilePrompter([""] * 20)
+
+    install_module._interview_personas(prompter, _DOCUMENT, registry)
+
+    assert patched_seams.one_token_calls == []
+    assert all("subscription" in prompt for prompt, _default in prompter.prompts)
+    written = config_module.load_personas(str(registry))
+    assert written["judge"].model == "cli-judge"
+
+
+# ---------------------------------------------------------------------------
+# A gateway that will not answer: the interview says so and stops
+# ---------------------------------------------------------------------------
+
+
+class _DeadGatewaySeam(_RecordingProbeSeam):
+    """Every alias fails the same way, as it does when the upstream is down."""
+
+    def one_token(self, alias: str, *_args: Any, **_kwargs: Any) -> tuple[bool, str]:
+        self.one_token_calls.append((alias, {}))
+        return False, f"upstream refused {alias}"
+
+
+@pytest.fixture
+def example_registry(tmp_path: Path) -> Path:
+    path = tmp_path / "operator-personas.yaml"
+    path.write_text(config_module.shipped_registry_text(), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("answers", "asked", "blamed"),
+    [
+        ([""] * 40, 3, True),
+        (["", "proxy/typed-by-hand", "   "] * 14, 4, True),
+        (["proxy/typed-by-hand"] * 40, 3, False),
+        ([f"proxy/typed-{n}" for n in range(40)], 3, False),
+    ],
+    ids=["accepts-every-offer", "mixed", "repeats-one-answer", "types-unlisted-names"],
+)
+def test_an_interview_no_alias_passes_ends_and_names_the_gateway(
+    answers: list[str],
+    asked: int,
+    blamed: bool,
+    example_registry: Path,
+    patched_seams: _RecordingProbeSeam,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It asked again for ever, dropping one alias at a time."""
+    seam = _DeadGatewaySeam()
+    monkeypatch.setattr(install_module, "_probe_one_token", seam.one_token)
+    prompter = _RecordingFilePrompter(answers)
+    before = example_registry.read_bytes()
+
+    with pytest.raises(OperatorError) as refusal:
+        install_module._interview_personas(prompter, _DOCUMENT, example_registry)
+
+    said = str(refusal.value)
+    assert len(prompter.prompts) == asked
+    assert LLM_ADDRESS in said
+    assert ("likely cause" in said) is blamed
+    # What was never tried is offered to the operator, not written off.
+    assert all((alias in said) for alias in ALIASES)
+    for alias, _ in seam.one_token_calls:
+        assert f"upstream refused {alias}" in said
+    assert example_registry.read_bytes() == before
+
+
+def test_a_working_alias_behind_several_dead_ones_is_reached(
+    example_registry: Path,
+    patched_seams: _RecordingProbeSeam,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Three dead aliases ended it with the working ones untried, and the next
+    run offered the same three first."""
+    listed = [f"proxy/model-{n}" for n in range(6)]
+    capable = tuple(
+        dataclasses.replace(
+            RICH_RECORDS[0], alias=alias, structured_output=True, reasoning=True
+        )
+        for alias in listed
+    )
+    monkeypatch.setattr(install_module, "_enrich_aliases", lambda *_a, **_k: capable)
+    tried: list[str] = []
+
+    def _first_three_are_dead(alias: str, *_args: Any, **_kwargs: Any) -> tuple[bool, str]:
+        if alias not in tried:
+            tried.append(alias)
+        dead = alias in tried[:3]
+        return not dead, "upstream refused" if dead else "answered"
+
+    monkeypatch.setattr(install_module, "_probe_one_token", _first_three_are_dead)
+
+    install_module._interview_personas(
+        _RecordingFilePrompter([""] * 40), _DOCUMENT, example_registry
+    )
+
+    written = config_module.load_personas(example_registry)
+    assert written["implementer"].model in set(listed) - set(tried[:3])
+    assert written["judge"].model in set(listed) - set(tried[:3])
+
+
+def test_an_empty_answer_with_nothing_offered_is_never_sent_to_the_gateway(
+    example_registry: Path,
+    patched_seams: _RecordingProbeSeam,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    unclassified = tuple(EnrichmentRecord(alias=a, unclassified=True) for a in ALIASES)
+    monkeypatch.setattr(install_module, "_enrich_aliases", lambda *_a, **_k: unclassified)
+    prompter = _RecordingFilePrompter([""] * 40)
+
+    with pytest.raises(OperatorError):
+        install_module._interview_personas(prompter, _DOCUMENT, example_registry)
+
+    assert len(prompter.prompts) == 3
+    assert patched_seams.one_token_calls == []
+
+
+def test_one_bad_alias_does_not_blame_a_gateway_that_answered(
+    example_registry: Path,
+    patched_seams: _RecordingProbeSeam,
+) -> None:
+    patched_seams.canary_failures = {"proxy/judge-small"}
+
+    with pytest.raises(OperatorError) as refusal:
+        install_module._interview_personas(
+            _RecordingFilePrompter([""] * 40), _DOCUMENT, example_registry
+        )
+
+    said = str(refusal.value)
+    assert "failed canary for proxy/judge-small" in said
+    assert "likely cause" not in said
+
+
+def _listing(handler: Callable[[httpx.Request], httpx.Response], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Put the real client, over a mock transport, behind the interview."""
+    monkeypatch.setattr(
+        install_module,
+        "LiteLLMClient",
+        lambda **kwargs: LiteLLMClient(transport=httpx.MockTransport(handler), **kwargs),
+    )
+
+
+def test_an_unset_key_variable_is_named_rather_than_read_as_no_aliases(
+    example_registry: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ERGANE_LLM_MASTER_KEY", raising=False)
+
+    with pytest.raises(OperatorError) as refusal:
+        install_module._interview_personas(
+            _RecordingFilePrompter([]), _DOCUMENT, example_registry
+        )
+
+    assert "ERGANE_LLM_MASTER_KEY is not set" in str(refusal.value)
+    assert "cannot be satisfied" not in str(refusal.value)
+
+
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        (httpx.Response(401, json={"error": {"message": "invalid admin key"}}), "invalid admin key"),
+        (httpx.Response(200, json={"data": []}), "lists no model aliases"),
+    ],
+    ids=["refused", "empty"],
+)
+def test_a_gateway_that_lists_nothing_is_the_refusal(
+    answer: httpx.Response,
+    said: str,
+    example_registry: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake-master")
+    _listing(lambda _request: httpx.Response(answer.status_code, content=answer.content), monkeypatch)
+
+    with pytest.raises(OperatorError) as refusal:
+        install_module._interview_personas(
+            _RecordingFilePrompter([]), _DOCUMENT, example_registry
+        )
+
+    assert said in str(refusal.value)
+    assert LLM_ADDRESS in str(refusal.value)
+    assert "sk-fake-master" not in str(refusal.value)
+
+
+def test_the_alias_probe_passes_on_the_real_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The client had no completion method, so no alias could ever pass."""
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", "sk-fake-master")
+    paths: list[str] = []
+
+    def _gateway(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        return httpx.Response(
+            200,
+            json={
+                "/key/generate": {"key": "sk-minted"},
+                "/key/info": {"info": {"models": ["an-alias"]}},
+                "/chat/completions": {"choices": [{"message": {"content": "."}}]},
+                "/key/delete": {"deleted_keys": ["sk-minted"]},
+            }[request.url.path],
+        )
+
+    _listing(_gateway, monkeypatch)
+
+    passed, detail = install_module._default_probe_one_token(
+        "an-alias", LLM_ADDRESS, "ERGANE_LLM_MASTER_KEY"
+    )
+
+    assert passed is True, detail
+    assert paths == ["/key/generate", "/key/info", "/chat/completions", "/key/delete"]
+
+
+def test_direct_mode_has_no_gateway_to_ask_and_says_so(
+    example_registry: Path,
+    patched_seams: _RecordingProbeSeam,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It raised `KeyError` after the control-plane config was already written."""
+    direct = {"llm": {"mode": "direct", "base_url": LLM_ADDRESS, "api_key_env": "A_KEY"}}
+    prompter = _RecordingFilePrompter([])
+    before = example_registry.read_bytes()
+
+    install_module._interview_personas(prompter, direct, example_registry)
+
+    assert prompter.prompts == []
+    assert patched_seams.one_token_calls == []
+    assert example_registry.read_bytes() == before
+    out = capsys.readouterr().out
+    assert "direct" in out and str(example_registry) in out
+
+
+# ---------------------------------------------------------------------------
+# Seeding a registry must not change which models a working host resolves
+# ---------------------------------------------------------------------------
+
+#: What a host built by hand resolves: no operator file, and real aliases.
+_WORKING_REGISTRY = config_module.shipped_registry_text().replace("example/", "working/")
+
+_ANSWER_FILE = f"""\
+version = 1
+
+[llm]
+mode = "gateway"
+base_url = "{LLM_ADDRESS}"
+master_key_env = "ERGANE_LLM_MASTER_KEY"
+
+[memory]
+backend = "none"
+
+[temporal]
+mode = "external"
+address = "127.0.0.1:1"
+namespace = "ergane"
+
+[telemetry]
+
+[escalation]
+adapter = "none"
+"""
+
+
+@pytest.fixture
+def no_verify(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(install_module, "verify_controlplane", lambda *_a, **_k: ((), 0))
+
+
+@pytest.mark.parametrize("how", ["--from-file", "--non-interactive"])
+def test_a_flag_driven_install_keeps_the_registry_that_already_works(
+    how: str,
+    tmp_path: Path,
+    config_path: Path,
+    personas_path: Path,
+    no_verify: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It wrote the shipped placeholders above it, and every persona moved to one."""
+    working = _resolve_registry_to(tmp_path, monkeypatch, _WORKING_REGISTRY)
+    before = config_module.load_personas()
+    argv = ["install", how]
+    if how == "--from-file":
+        answers = tmp_path / "answers.toml"
+        answers.write_text(_ANSWER_FILE, encoding="utf-8")
+        argv.append(str(answers))
+
+    result = _invoke(argv)
+
+    assert result.code == 0, result.stderr
+    assert config_module.load_personas() == before
+    assert not personas_path.exists()
+    assert f"left existing {working} (already configured)" in result.stdout
+
+
+def test_an_interview_abandoned_at_the_first_question_changes_no_registry(
+    tmp_path: Path,
+    config_path: Path,
+    personas_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _resolve_registry_to(tmp_path, monkeypatch, _WORKING_REGISTRY)
+    before = config_module.load_personas()
+
+    class _Leaves:
+        def ask(self, *_a: Any, **_k: Any) -> str:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(init_module, "_prompter_factory", _Leaves)
+    result = _invoke(["install"])
+
+    assert result.code != 0
+    assert config_module.load_personas() == before
+    assert not personas_path.exists()
+
+
+@pytest.fixture
+def offered_registry(monkeypatch: pytest.MonkeyPatch, no_verify: None) -> list[tuple[Path, str]]:
+    """Each registry handed to the persona interview: its path, and its text then."""
+    seen: list[tuple[Path, str]] = []
+    monkeypatch.setattr(
+        install_module,
+        "_interview_personas",
+        lambda _p, _d, path: seen.append((path, path.read_text(encoding="utf-8"))),
+    )
+    return seen
+
+
+def _install_interactively(monkeypatch: pytest.MonkeyPatch) -> Run:
+    prompter = _FilePrompter(
+        [
+            "gateway",
+            "external",
+            LLM_ADDRESS,
+            "ERGANE_LLM_MASTER_KEY",
+            "none",  # memory backend
+            "external",
+            "127.0.0.1:1",
+            "ergane",
+            "-",  # temporal API key variable, cleared
+            "false",
+            "",  # telemetry endpoint
+            "none",  # escalation adapter
+        ]
+    )
+    monkeypatch.setattr(init_module, "_prompter_factory", lambda: prompter)
+    return _invoke(["install", "--engine", "none"])
+
+
+def test_the_interview_starts_from_the_registry_that_already_works(
+    tmp_path: Path,
+    config_path: Path,
+    personas_path: Path,
+    offered_registry: list[tuple[Path, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    working = _resolve_registry_to(tmp_path, monkeypatch, _WORKING_REGISTRY)
+
+    result = _install_interactively(monkeypatch)
+
+    assert result.code == 0, result.stderr
+    assert offered_registry == [(personas_path, _WORKING_REGISTRY)]
+    assert (
+        f"wrote {personas_path}, copied from {working}; it now overrides {working}"
+        in result.stdout
+    )
+
+
+@pytest.mark.parametrize("for_interview", [False, True])
+@pytest.mark.parametrize("operators_own", [False, True], ids=["fallback", "operators-own"])
+def test_a_registry_with_a_mistake_in_it_is_not_hidden_behind_the_example(
+    for_interview: bool,
+    operators_own: bool,
+    tmp_path: Path,
+    config_path: Path,
+    personas_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Written over a file that does not load today, the example would still be
+    the one in force after the operator repaired it."""
+    working = config_module.shipped_registry_text().replace("example/", "working/")
+    mistaken = working + "\nimplementer: [\n"
+    broken = _resolve_registry_to(tmp_path, monkeypatch, mistaken)
+    if operators_own:
+        broken = personas_path
+        broken.parent.mkdir(parents=True)
+        broken.write_text(mistaken, encoding="utf-8")
+
+    if for_interview:
+        with pytest.raises(OperatorError) as refusal:
+            install_module._seed_personas_registry(for_interview=True)
+        said = str(refusal.value)
+    else:
+        path, said = install_module._seed_personas_registry(for_interview=False)
+        assert path == broken
+
+    assert str(broken) in said
+    assert "malformed" in said, "the loader's own reason"
+    assert broken.read_text(encoding="utf-8") == mistaken
+    assert operators_own or not personas_path.exists()
+
+    broken.write_text(working, encoding="utf-8")
+    assert config_module.load_personas() == config_module.load_personas(broken)
+
+
+def test_a_host_with_no_working_registry_is_told_the_example_now_overrides(
+    tmp_path: Path,
+    config_path: Path,
+    personas_path: Path,
+    offered_registry: list[tuple[Path, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    packaged = config_module.resolve_default_registry_path()
+
+    result = _install_interactively(monkeypatch)
+
+    assert offered_registry == [(personas_path, config_module.shipped_registry_text())]
+    [line] = [n for n in result.stdout.splitlines() if n.startswith(f"wrote {personas_path}")]
+    assert "placeholder" in line and f"overrides {packaged}" in line
+
+
+@pytest.mark.parametrize("name", ["ERGANE_PERSONAS_PATH", "FACTORY_PERSONAS_PATH"])
+@pytest.mark.parametrize("exists", [True, False])
+def test_the_interview_edits_the_registry_the_environment_names(
+    name: str,
+    exists: bool,
+    tmp_path: Path,
+    config_path: Path,
+    personas_path: Path,
+    offered_registry: list[tuple[Path, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The file in the config folder is one no command reads while this is set."""
+    named = tmp_path / "elsewhere" / "personas.yaml"
+    if exists:
+        named.parent.mkdir()
+        named.write_text(_WORKING_REGISTRY, encoding="utf-8")
+    monkeypatch.setenv(name, str(named))
+
+    result = _install_interactively(monkeypatch)
+
+    assert result.code == 0, result.stderr
+    text = _WORKING_REGISTRY if exists else config_module.shipped_registry_text()
+    assert offered_registry == [(named, text)]
+    assert not personas_path.exists()

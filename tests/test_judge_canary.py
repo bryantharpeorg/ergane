@@ -42,6 +42,7 @@ from factory.controlplane.canary.probe import (
     probe_judge_canary,
 )
 from factory.usage.litellm_client import LiteLLMClient
+from factory.verify.judge import MAX_OUTPUT_TOKENS
 
 
 class _RecordingLiteLLMClient:
@@ -293,7 +294,40 @@ async def test_judge_canary_uses_generous_max_tokens() -> None:
     assert len(client.calls) == 1
     request = client.calls[0]
     assert request.get("max_tokens") == canary_probe.CANARY_MAX_TOKENS
-    assert canary_probe.CANARY_MAX_TOKENS >= 100
+    # A reasoning model's thinking is counted here too. Anything under what the
+    # judge itself is allowed condemns a model that would judge perfectly well.
+    assert canary_probe.CANARY_MAX_TOKENS == MAX_OUTPUT_TOKENS
+
+
+def _reply(content: str | None, finish_reason: str) -> dict[str, Any]:
+    return {
+        "choices": [{"message": {"content": content}, "finish_reason": finish_reason}]
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content", ["", None, '{"verdict": "FA'])
+async def test_a_reply_cut_off_at_the_limit_is_not_reported_as_a_bad_model(
+    content: str | None,
+) -> None:
+    client = _RecordingLiteLLMClient(_reply(content, "length"))
+
+    result = await judge_canary("judge-alias", client)
+
+    assert result.passed is False
+    assert f"max_tokens {canary_probe.CANARY_MAX_TOKENS}" in result.detail
+    assert "not evidence of a wrong model" in result.detail
+
+
+@pytest.mark.asyncio
+async def test_a_finished_reply_with_nothing_in_it_says_that() -> None:
+    client = _RecordingLiteLLMClient(_reply("", "stop"))
+
+    result = await judge_canary("judge-alias", client)
+
+    assert result.passed is False
+    assert "answered with no content" in result.detail
+    assert "max_tokens" not in result.detail
 
 
 @pytest.mark.asyncio
@@ -483,9 +517,14 @@ def test_the_install_interview_reaches_the_canary_verdict(
 ) -> None:
     """The interview's own seam, whose client factory was not awaitable."""
     gateway = _Gateway()
+    waits: dict[str, float] = {}
+
+    def _record(request: httpx.Request) -> httpx.Response:
+        waits[request.url.path] = request.extensions["timeout"]["read"]
+        return gateway(request)
 
     def _build(**kwargs: Any) -> LiteLLMClient:
-        return LiteLLMClient(transport=httpx.MockTransport(gateway), **kwargs)
+        return LiteLLMClient(transport=httpx.MockTransport(_record), **kwargs)
 
     monkeypatch.setattr(install_module, "LiteLLMClient", _build)
     monkeypatch.setenv("ERGANE_TEST_MASTER_KEY", "sk-master")
@@ -496,3 +535,7 @@ def test_the_install_interview_reaches_the_canary_verdict(
 
     assert result.passed is True, result.detail
     assert "/chat/completions" in gateway.paths
+    # Only the verdict is given minutes: a model that thinks first needs them, and
+    # a key call that takes that long is a gateway that is down.
+    assert waits["/chat/completions"] >= 180
+    assert waits["/key/generate"] <= 30

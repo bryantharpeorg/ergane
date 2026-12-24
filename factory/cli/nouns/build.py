@@ -166,6 +166,7 @@ from factory.workgraph.preflight import (
     landed_story_findings,
     landing_readiness_preflight,
     prompt_assembly_preflight,
+    refusals,
 )
 from factory.workgraph.cli import (
     DEFAULT_SPECS_ROOT,
@@ -388,9 +389,9 @@ async def _run_preflight(graph: WorkGraph) -> list[PreflightFinding]:
         with_target_personas(_preflight_registry(), graph.target_repo),
         _open_preflight_client(),
     )
-    # Informational findings (`passed=True`) are reported by the module but must not
-    # stop dispatch (126 US1 FR-005: an unreachable remote is not a refusal).
-    return [f for f in findings if not isinstance(f, PreflightFinding) or not f.passed]
+    return refusals(
+        findings, lambda note: print(f"ergane: {note}", file=sys.stderr)
+    )
 
 
 def _preflight_factory_root() -> Path:

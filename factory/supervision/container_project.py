@@ -30,6 +30,7 @@ from typing import Mapping
 from factory.cli.errors import OperatorError
 from factory.config import resolve_default_registry_path
 from factory.controlplane.config import ControlPlaneConfig, resolve_config_path
+from factory.controlplane.resolve import temporal_target_for
 from factory.registry import Registry, load_registry, resolve_state_home
 from factory.supervision.units import (
     GeneratedFile,
@@ -138,8 +139,9 @@ ENGINE_TEMPORAL_ADDRESS = f"127.0.0.1:{ENGINE_TEMPORAL_PORT}"
 #: `temporal_db_path`'s `dev.db`: two servers on one SQLite file is findings §3.
 TEMPORAL_DB_NAME = "engine.db"
 
-#: `local` is the default until spec 105 publishes the image: a `registry`
-#: project would today pull a tag GHCR has not got.
+#: `local` is the default because no release publishes an engine image (175-US3
+#: removed the job that did): a `registry` project would pull a tag GHCR has not
+#: got. The switch stays for a release that publishes one.
 IMAGE_SOURCE_REGISTRY = "registry"
 IMAGE_SOURCE_LOCAL = "local"
 
@@ -236,6 +238,9 @@ def derived_environment_names() -> set[str]:
 ENV_VALUE = "value"
 ENV_PATH = "path"
 ENV_ANCHOR = "anchor"
+
+CONFIG_ENV = "ERGANE_CONFIG_PATH"
+PERSONAS_ENV = "ERGANE_PERSONAS_PATH"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -336,10 +341,21 @@ def _check_paths(project: ContainerProject) -> None:
 
     for assignment in project.env_assignments:
         if assignment.kind == ENV_PATH and not _covered(Path(assignment.value), roots):
+            remedy = ""
+            if assignment.name == PERSONAS_ENV:
+                # The one path here that an operator chooses freely, or never chose:
+                # with no registry of their own, a source checkout's is in force.
+                config = next(
+                    a.value for a in project.env_assignments if a.name == CONFIG_ENV
+                )
+                remedy = (
+                    f". Copy it to {Path(config).parent / 'personas.yaml'}, which is "
+                    f"mounted, and if {PERSONAS_ENV} is set, set it to the copy"
+                )
             raise OperatorError(
                 f"the engine container's {assignment.name} points at "
                 f"{assignment.value}, which no mount covers — inside the engine "
-                "that is a throwaway layer, discarded on the next recreate"
+                f"that is a throwaway layer, discarded on the next recreate{remedy}"
             )
         if assignment.kind == ENV_ANCHOR and not _anchors(Path(assignment.value), roots):
             raise OperatorError(
@@ -413,20 +429,33 @@ def _engine_image_reference(source: str, version: str) -> str:
     )
 
 
+def build_context_refusal(install_root: Path | None = None) -> str | None:
+    """Why this installation cannot build the engine image, or `None` if it can.
+
+    `Dockerfile:44` is `COPY . /opt/ergane`, so the context *is* the repository,
+    and a wheel has none. `ergane install` asks this before it offers the
+    container, so the refusal comes before anything is written.
+    """
+    root = resolve_layout().install_root if install_root is None else install_root
+    dockerfile = root / "Dockerfile"
+    if dockerfile.is_file():
+        return None
+    return (
+        f"this installation has no build context: {dockerfile} is not a file, "
+        "which is what an install from a wheel looks like. This release publishes "
+        "no engine container image, so the engine container needs a source "
+        "checkout: run `ergane install` from a checkout, or choose `systemd` or "
+        "`none` as the engine backend"
+    )
+
+
 def _build_stanza(source: str, install_root: Path) -> BuildStanza | None:
-    """The build stanza, or the refusal a wheel install gets instead:
-    `Dockerfile:44` is `COPY . /opt/ergane`, so the context *is* the repository
-    and a wheel has none. Refusing here costs a prompt, nothing privileged."""
+    """The build stanza, or the refusal an install with no build context gets."""
     if source != IMAGE_SOURCE_LOCAL:
         return None
-    dockerfile = install_root / "Dockerfile"
-    if not dockerfile.is_file():
-        raise OperatorError(
-            f"this installation has no build context: {dockerfile} is not a file, "
-            "which is what an install from a wheel looks like. The engine container "
-            "needs a source checkout until the published image lands (spec 105); "
-            "run `ergane install` from a checkout, or wait for the published image"
-        )
+    refusal = build_context_refusal(install_root)
+    if refusal is not None:
+        raise OperatorError(refusal)
     return BuildStanza(context=str(install_root), dockerfile="Dockerfile")
 
 
@@ -522,11 +551,12 @@ def _env_header(version: str) -> tuple[str, ...]:
 
 def _published_ports(config: ControlPlaneConfig) -> tuple[str, ...]:
     """What the project publishes, bound to loopback. The reference declares none,
-    so the host CLI could reach nothing. The port is the confirmed
-    `temporal.address`'s, which is why US5 probes it first (trap 6)."""
-    address = config.temporal.address
-    if not address:
-        return ()
+    so the host CLI could reach nothing. The port is the one the host CLI dials
+    under this config, which is why US5 probes it first (trap 6): the confirmed
+    `temporal.address`'s, or the default's in managed mode, which has none."""
+    address = temporal_target_for(
+        config.temporal, source="control-plane config", environ={}
+    ).address
     _, separator, port = address.rpartition(":")
     if not separator or not port.isdigit():
         return ()
@@ -600,8 +630,8 @@ def resolve_project(
         EnvAssignment("ERGANE_STATE_HOME", str(state_home), ENV_ANCHOR),
         # Trap 3: by explicit path, or `resolve_default_registry_path` falls to
         # the packaged example and the engine runs healthy on `example/` aliases.
-        EnvAssignment("ERGANE_CONFIG_PATH", str(config_path), ENV_PATH),
-        EnvAssignment("ERGANE_PERSONAS_PATH", str(personas_path), ENV_PATH),
+        EnvAssignment(CONFIG_ENV, str(config_path), ENV_PATH),
+        EnvAssignment(PERSONAS_ENV, str(personas_path), ENV_PATH),
         EnvAssignment(
             "ERGANE_TEMPORAL_DB_FILENAME",
             str(state_root / "temporal" / TEMPORAL_DB_NAME),

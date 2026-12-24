@@ -33,6 +33,7 @@ avoiding.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import shutil
 import subprocess
 from pathlib import Path
@@ -42,6 +43,7 @@ import pytest
 
 import factory.cli.install as install_module
 from factory.cli.errors import EXIT_USER
+from factory.supervision import container_project
 from factory.cli.install import (
     BLANK_DOCUMENT,
     DEFAULT_ENGINE_BACKEND,
@@ -92,7 +94,7 @@ def acted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
         calls.append(path)
         return 0
 
-    monkeypatch.setattr(install_module, "_install_engine_container", _acted)
+    monkeypatch.setattr(install_module, "install_engine_container", _acted)
     return calls
 
 
@@ -277,7 +279,7 @@ def test_the_refusal_names_the_legacy_compose_binary_when_that_is_what_is_there(
         shutil, "which", _only_which(docker_compose="/usr/local/bin/docker-compose")
     )
 
-    offered = _offered_engine_backend(False)
+    offered = _offered_engine_backend(False, None)
 
     assert offered.backend == ENGINE_NONE
     assert offered.unavailable_reason is not None
@@ -294,7 +296,7 @@ def test_the_refusal_names_a_silent_daemon_when_docker_is_installed(
     """Installed but not answering is a different fix from not installed."""
     monkeypatch.setattr(shutil, "which", _only_which(docker="/usr/bin/docker"))
 
-    reason = _offered_engine_backend(False).unavailable_reason
+    reason = _offered_engine_backend(False, None).unavailable_reason
 
     assert reason is not None
     assert "/usr/bin/docker" in reason
@@ -307,11 +309,71 @@ def test_a_daemon_that_answers_offers_the_container_with_no_reason_to_give(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _daemon(monkeypatch, True)
-    offered = _offered_engine_backend(True)
+    offered = _offered_engine_backend(True, None)
 
     assert offered.backend == ENGINE_CONTAINER
     assert offered.choices == "|".join(ENGINE_BACKENDS)
     assert offered.unavailable_reason is None
+
+
+# ---------------------------------------------------------------------------
+# A daemon answers, and there is nothing to build the image from
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def wheel_install(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """An installation like a wheel's: a `site-packages` with no `Dockerfile`."""
+    root = tmp_path / "site-packages"
+    root.mkdir()
+    layout = container_project.resolve_layout()
+    monkeypatch.setattr(
+        container_project,
+        "resolve_layout",
+        lambda: dataclasses.replace(layout, install_root=root),
+    )
+    _daemon(monkeypatch, True)
+    return root
+
+
+def test_a_wheel_install_is_not_offered_a_container_it_cannot_build(
+    wheel_install: Path,
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    config_path: Path,
+    acted: list[Path],
+) -> None:
+    """It was the default answer, and refused only after the config was written."""
+    run, prompter = walkthrough(_answers())
+
+    assert _engine_questions(prompter) == []
+    assert acted == []
+    assert config_path.is_file()
+    assert "engine backend:" not in run.stdout
+
+
+def test_asking_for_the_container_from_a_wheel_is_refused_before_anything_is_written(
+    wheel_install: Path,
+    walkthrough: Callable[..., tuple[Run, ScriptedPrompter]],
+    config_path: Path,
+    acted: list[Path],
+) -> None:
+    run, _prompter = walkthrough(_answers(), "--engine", ENGINE_CONTAINER)
+
+    assert run.code == EXIT_USER
+    assert acted == []
+    assert not config_path.exists()
+    assert str(wheel_install / "Dockerfile") in run.stderr
+    assert "publishes no engine container image" in run.stderr
+    assert "from a checkout" in run.stderr
+    assert "`systemd`" in run.stderr and "`none`" in run.stderr
+
+
+def test_a_missing_build_context_is_named_before_a_missing_daemon() -> None:
+    """Installing Docker would not help an operator who has nothing to build."""
+    offered = _offered_engine_backend(False, "nothing to build")
+
+    assert offered.backend == ENGINE_NONE
+    assert offered.unavailable_reason == "nothing to build"
 
 
 def test_the_daemon_probe_is_bounded_and_never_raises(
@@ -502,7 +564,7 @@ def test_the_engine_flag_takes_the_same_refusal_path_as_the_question(
     flagged = run.stderr
 
     _daemon(monkeypatch, False)
-    reason = _offered_engine_backend(False).unavailable_reason
+    reason = _offered_engine_backend(False, None).unavailable_reason
     assert reason is not None
     assert reason in flagged
 

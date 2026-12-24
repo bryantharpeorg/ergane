@@ -17,6 +17,7 @@ implementation existed, and one mutation transcript per behaviour.
 from __future__ import annotations
 
 import ast
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Callable, Iterable
@@ -851,6 +852,85 @@ def test_a_repo_still_on_the_legacy_runtime_root_is_judged_on_that_root(tmp_path
     assert _detail(profile, "runtime_root_ignored").startswith(".factory/")
     assert _checks(profile)["runtime_root_migration"] is False
     assert "ergane repo migrate-runtime-root" in _detail(profile, "runtime_root_migration")
+
+
+def test_an_unignored_legacy_root_beside_the_current_one_is_named(
+    tmp_path: Path, wired: Wire
+) -> None:
+    """Some stores still default to `.factory/`, so a migrated repository can hold
+    live state there. Judging only the resolved root called that ready while the
+    ledger sat in `git status` waiting for an `add -A`."""
+    repo = make_repo(tmp_path)
+    registry.register("widgets", repo)
+    wired()
+    (repo / ".factory").mkdir()
+    (repo / ".factory" / "ledger.db").write_bytes(b"state")
+
+    profile = init_module.check_repo(repo)
+
+    assert _failing(profile) == ["runtime_root_ignored"]
+    detail = _detail(profile, "runtime_root_ignored")
+    assert "`.factory/`" in detail
+    assert "`.ergane/`" not in detail, "names a line that is already there"
+    assert str(repo / ".gitignore") in detail
+
+    with (repo / ".gitignore").open("a", encoding="utf-8") as stream:
+        stream.write(".factory/\n")
+    assert _failing(init_module.check_repo(repo)) == []
+
+
+@pytest.mark.parametrize(
+    ("beside", "failing"),
+    [(None, []), ("ledger.db", ["runtime_root_ignored"])],
+    ids=["another-tools-alone", "with-our-ledger"],
+)
+def test_a_legacy_named_directory_the_repository_commits_is_only_ours_if_we_wrote_there(
+    beside: str | None, failing: list[str], tmp_path: Path, wired: Wire
+) -> None:
+    repo = make_repo(tmp_path)
+    registry.register("widgets", repo)
+    wired()
+    shared = repo / ".factory" / "droids" / "a.md"
+    shared.parent.mkdir(parents=True)
+    shared.write_text("shared\n", encoding="utf-8")
+    subprocess.run(["git", "add", str(shared)], cwd=repo, check=True)
+    if beside is not None:
+        (repo / ".factory" / beside).write_bytes(b"state")
+
+    assert _failing(init_module.check_repo(repo)) == failing
+
+
+def test_two_unignored_roots_are_one_finding_naming_both(tmp_path: Path, wired: Wire) -> None:
+    repo = make_repo(tmp_path, gitignore_line=None)
+    registry.register("widgets", repo)
+    wired()
+    (repo / ".factory").mkdir()
+
+    profile = init_module.check_repo(repo)
+
+    assert _failing(profile) == ["runtime_root_ignored"]
+    detail = _detail(profile, "runtime_root_ignored")
+    assert "`.ergane/`" in detail and "`.factory/`" in detail
+
+
+def test_the_fix_the_demonstration_prints_clears_the_finding(
+    tmp_path: Path, wired: Wire
+) -> None:
+    """Run the printed command rather than reading it."""
+    from factory.cli.install import _REMEDY_TABLE
+
+    repo = make_repo(tmp_path, gitignore_line=None)
+    registry.register("widgets", repo)
+    wired()
+    (repo / ".factory").mkdir()
+    # A last line with no newline would swallow the first one appended.
+    (repo / ".gitignore").write_text("node_modules/", encoding="utf-8")
+
+    subprocess.run(
+        ["bash", "-c", _REMEDY_TABLE["runtime_root_ignored"]], cwd=repo, check=True
+    )
+
+    assert _failing(init_module.check_repo(repo)) == []
 
 
 # --- FR-010: the check is the automatic last act of a full init ---

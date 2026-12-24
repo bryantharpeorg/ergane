@@ -15,7 +15,9 @@ from urllib.parse import urlparse
 import httpx
 import pytest
 
+from factory.config import Persona, WriteScope
 from factory.discovery.llm_enrichment import enrich_aliases, EnrichmentRecord
+from factory.discovery.proposal import OperatorChoice, ProposedMapping, build_proposal
 
 
 @dataclass(frozen=True)
@@ -323,3 +325,208 @@ def test_enrich_ollama_returns_capability_records() -> None:
     assert qwq.structured_output is False
     assert qwq.reasoning is True
     assert qwq.context_window == 32768
+
+
+# ---------------------------------------------------------------------------
+# The gateway's real envelope. The fixtures above are keyed by alias, which no
+# LiteLLM proxy answers with; a proxy lists one entry per deployment.
+# ---------------------------------------------------------------------------
+
+GATEWAY = "http://127.0.0.1:4000"
+
+
+def _deployment(alias: str, **model_info: Any) -> dict[str, Any]:
+    """One `/model/info` entry, in the shape the proxy lists them."""
+    return {
+        "model_name": alias,
+        "litellm_params": {"model": f"provider/{alias}"},
+        "model_info": {"id": f"deployment-of-{alias}", **model_info},
+    }
+
+
+def _enriched(
+    transport: FakeLiteLLMTransport,
+    monkeypatch: pytest.MonkeyPatch,
+    *aliases: str,
+) -> dict[str, EnrichmentRecord]:
+    monkeypatch.setenv("FAKE_MASTER_KEY", "sk-fake-master")
+    records = enrich_aliases(
+        base_url=GATEWAY,
+        aliases=aliases,
+        master_key_env="FAKE_MASTER_KEY",
+        transport=transport,
+    )
+    return {record.alias: record for record in records}
+
+
+def test_the_listed_envelope_gives_each_alias_its_own_capabilities(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport = FakeLiteLLMTransport(
+        model_info={
+            GATEWAY: {
+                "data": [
+                    _deployment(
+                        "capable",
+                        supports_function_calling=True,
+                        supports_response_schema=True,
+                        supports_reasoning=True,
+                    ),
+                    _deployment(
+                        "plain",
+                        supports_function_calling=False,
+                        supports_response_schema=False,
+                        supports_reasoning=False,
+                    ),
+                ]
+            }
+        },
+        models={GATEWAY: ["capable", "plain"]},
+    )
+
+    records = _enriched(transport, monkeypatch, "capable", "plain")
+
+    capable, plain = records["capable"], records["plain"]
+    assert (capable.tool_calling, capable.structured_output, capable.reasoning) == (
+        True,
+        True,
+        True,
+    )
+    assert (plain.tool_calling, plain.structured_output, plain.reasoning) == (
+        False,
+        False,
+        False,
+    )
+    # The gateway said so of both, so neither is a question for the operator.
+    assert not capable.unclassified and not plain.unclassified
+
+
+def test_a_load_balanced_alias_is_read_from_the_deployment_that_says_something(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport = FakeLiteLLMTransport(
+        model_info={
+            GATEWAY: {
+                "data": [
+                    _deployment("balanced", supports_function_calling=None),
+                    _deployment("balanced", supports_function_calling=True),
+                    _deployment("balanced", supports_function_calling=False),
+                ]
+            }
+        },
+        models={GATEWAY: ["balanced"]},
+    )
+
+    record = _enriched(transport, monkeypatch, "balanced")["balanced"]
+
+    assert record.tool_calling is True
+    assert not record.unclassified
+
+
+@pytest.mark.parametrize(
+    "transport",
+    [
+        FakeLiteLLMTransport(
+            model_info_status={GATEWAY: 404}, models={GATEWAY: ["silent"]}
+        ),
+        FakeLiteLLMTransport(
+            model_info={
+                GATEWAY: {
+                    "data": [
+                        _deployment(
+                            "silent",
+                            supports_function_calling=None,
+                            supports_response_schema=None,
+                            supports_reasoning=None,
+                        )
+                    ]
+                }
+            },
+            models={GATEWAY: ["silent"]},
+        ),
+    ],
+    ids=["only-the-model-list-answers", "every-capability-is-null"],
+)
+def test_an_alias_the_gateway_says_nothing_about_is_the_operators_choice(
+    transport: FakeLiteLLMTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Unknown is not incapable: a refusal here comes before the prompt that
+    would have let the operator name the alias."""
+    records = _enriched(transport, monkeypatch, "silent")
+
+    assert records["silent"].unclassified is True
+    assert "states no capabilities" in records["silent"].detail
+
+    implementer = Persona(
+        name="implementer",
+        agent="claude-code",
+        model="unset",
+        fallback=None,
+        skills=(),
+        write_scope=WriteScope.WORKTREE,
+        needs_worktree=True,
+    )
+    proposal = build_proposal({"implementer": implementer}, tuple(records.values()))
+    assert isinstance(proposal["implementer"], OperatorChoice)
+    assert proposal["implementer"].candidates == ("silent",)
+
+
+def test_the_context_window_is_the_input_limit_not_the_output_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`max_tokens` is normally the output limit, and ranking on it picks the
+    model that writes the most rather than the one that reads the most."""
+    transport = FakeLiteLLMTransport(
+        model_info={
+            GATEWAY: {
+                "data": [
+                    _deployment(
+                        "wide",
+                        supports_function_calling=True,
+                        max_tokens=8192,
+                        max_input_tokens=200_000,
+                    ),
+                    _deployment(
+                        "one-number", supports_function_calling=True, max_tokens=131_072
+                    ),
+                ]
+            }
+        },
+        models={GATEWAY: ["wide", "one-number"]},
+    )
+
+    records = _enriched(transport, monkeypatch, "wide", "one-number")
+
+    assert records["wide"].context_window == 200_000
+    assert records["one-number"].context_window == 131_072
+
+
+def test_one_unanswered_capability_leaves_that_slot_to_the_operator(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A gateway that answers for tools and not for structured output has not said
+    the alias cannot judge."""
+    transport = FakeLiteLLMTransport(
+        model_info={
+            GATEWAY: {"data": [_deployment("half-known", supports_function_calling=True)]}
+        },
+        models={GATEWAY: ["half-known"]},
+    )
+    records = _enriched(transport, monkeypatch, "half-known")
+    personas = {
+        name: Persona(
+            name=name,
+            agent="claude-code",
+            model="unset",
+            fallback=None,
+            skills=(),
+            write_scope=WriteScope.WORKTREE,
+            needs_worktree=True,
+        )
+        for name in ("implementer", "judge")
+    }
+
+    proposal = build_proposal(personas, tuple(records.values()))
+
+    assert isinstance(proposal["implementer"], ProposedMapping)
+    assert isinstance(proposal["judge"], OperatorChoice)

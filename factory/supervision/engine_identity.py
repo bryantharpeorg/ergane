@@ -64,9 +64,10 @@ def engine_skew(identity: EngineIdentity | None) -> str | None:
     engines and pre-105 containers.
 
     The sentence names both versions, the two remedies (`ergane engine upgrade`
-    and `docker pull <repo>:<cli>`), and the absolute path of the identity record
-    so an operator whose engine is gone can clear a stale record that a killed
-    container never removed.
+    and `docker pull <repo>:<cli>`), what to do when neither can work because the
+    release published no image (175-US3), and the absolute path of the identity
+    record so an operator whose engine is gone can clear a stale record that a
+    killed container never removed.
     """
     if identity is None:
         return None
@@ -78,6 +79,9 @@ def engine_skew(identity: EngineIdentity | None) -> str | None:
         f"engine is running ergane {identity.version}; this CLI is {cli} — they must match. "
         f"Upgrade with `ergane engine upgrade`, or pull the pinned image directly: "
         f"docker pull {image_reference(cli)}. "
+        f"Both need a published image, which not every release has. Without one, "
+        f"wait until no build is in flight, then re-run `ergane install` from a "
+        f"source checkout of {cli}, which builds it and replaces the engine. "
         f"If that engine is gone, this record is stale — remove {path}."
     )
 

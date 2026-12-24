@@ -70,7 +70,10 @@ def _requirements_command(_args: argparse.Namespace) -> int:
     because an operator choosing a gateway asks this before configuring one.
     """
     from factory.config import load_personas
-    from factory.controlplane.verify import gather_gateway_aliases
+    from factory.controlplane.verify import (
+        gather_gateway_aliases,
+        subscription_only_personas,
+    )
 
     try:
         registry = load_personas()
@@ -79,6 +82,14 @@ def _requirements_command(_args: argparse.Namespace) -> int:
             f"cannot load persona registry: {type(exc).__name__}: {exc}",
             code=EXIT_USER,
         ) from None
+
+    subscribed = subscription_only_personas(registry)
+    if subscribed:
+        print(
+            f"The gateway has no model to serve: every LLM persona "
+            f"({', '.join(subscribed)}) uses a subscription."
+        )
+        return EXIT_OK
 
     alias_to_personas = gather_gateway_aliases(registry)
     if not alias_to_personas:
