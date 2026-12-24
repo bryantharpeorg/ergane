@@ -30,6 +30,10 @@ UNKNOWN_REVISION = (
     "worker revision is unknown (CLI revision unknown); "
     "the worker predates this check or is not a git checkout"
 )
+#: What the current surface still says of the owned agent when its heartbeat
+#: payload yields no spend. The retained surface drops the agent, as it always
+#: did; it is a frozen copy nothing dispatches to.
+UNPRICED_AGENT = {"us1": {"state": "STARTED", "activity_attempt": 2}}
 
 
 def facts(*, completed=False):
@@ -265,7 +269,11 @@ async def test_optional_stalls_keep_spend_unavailable(surface, monkeypatch, oper
             document = json.loads(output)
             assert document["nodes"] == facts()["nodes"]
             assert document["execution_status"] == "RUNNING"
-            assert "live_spend" not in document
+            if surface is current and operation == "heartbeat decode":
+                # The agent was read before its payload was tried (147 FR-007).
+                assert document["live_spend"] == UNPRICED_AGENT
+            else:
+                assert "live_spend" not in document
         else:
             assert "execution RUNNING" in output and "factory/owned/us1" in output
             assert "$" not in output
@@ -283,7 +291,11 @@ async def test_standalone_optional_helper_is_also_bounded(surface, operation):
         assert await asyncio.wait_for(
             surface._live_spend(reads, reads.get_workflow_handle(WORKFLOW), reads.document),
             WATCHDOG_SECONDS,
-        ) == {}
+        ) == (
+            UNPRICED_AGENT
+            if surface is current and operation == "heartbeat decode"
+            else {}
+        )
         assert reads.cancelled == [operation]
     finally:
         assert_released(reads, before)
@@ -307,8 +319,8 @@ async def test_unavailable_optional_evidence_never_becomes_zero(surface, monkeyp
     if as_json:
         document = json.loads(output)
         assert document["nodes"] == facts()["nodes"]
-        if surface is current and fault == "empty-heartbeat":
-            assert document["live_spend"] == {"us1": {"state": "STARTED", "activity_attempt": 2}}
+        if surface is current and fault in ("empty-heartbeat", "decode-error"):
+            assert document["live_spend"] == UNPRICED_AGENT
         else:
             assert "live_spend" not in document
     else:
@@ -381,7 +393,9 @@ async def test_nested_reads_share_total_budget(surface, monkeypatch, operation, 
             assert operation in str(raised.value)
         else:
             assert await asyncio.wait_for(surface._query_status(EPIC, as_json=True), 0.28) == 0
-            assert "live_spend" not in json.loads(capsys.readouterr().out)
+            live = json.loads(capsys.readouterr().out).get("live_spend")
+            listed = surface is current and operation == "heartbeat decode"
+            assert live == (UNPRICED_AGENT if listed else None)
         assert reads.cancelled == [operation]
     finally:
         assert_released(reads, before)

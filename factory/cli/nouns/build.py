@@ -465,6 +465,12 @@ async def _live_spend(
     killing the status report. The two `Exception` catches below are not around
     Temporal calls — they guard decoding a heartbeat payload and reading the
     client data converter, both of which can raise for local reasons.
+
+    The pending activity is the fact and its heartbeat payload is a detail of it
+    (147 FR-007): the entry is recorded before anything is decoded, so a payload
+    that will not decode costs that node its spend and never its agent. When the
+    shared deadline runs out inside a decode, no further payload is tried and
+    the remaining agents are still listed.
     """
     deadline = deadline or _StatusDeadline(STATUS_READ_TIMEOUT_S)
     try:
@@ -492,8 +498,6 @@ async def _live_spend(
             continue
         if activity_info.activity_type.name != "run_agent_attempt":
             continue
-        if converter is None:
-            continue
         node_id = activity_info.activity_id
         if node_id not in nodes:
             continue
@@ -507,25 +511,28 @@ async def _live_spend(
             entry["last_heartbeat_at"] = (
                 activity_info.last_heartbeat_time.ToDatetime(tzinfo=timezone.utc)
             ).isoformat()
-        if activity_info.HasField("heartbeat_details"):
-            try:
-                decoded = await deadline.read(
-                    converter.decode(
-                        list(activity_info.heartbeat_details.payloads),
-                        [UsageSnapshot | None],
-                    ),
-                    "heartbeat decode", optional=True,
-                )
-            except Exception:
-                continue
-            if decoded is None:
-                return live
-            snapshot = decoded[0]
-            if snapshot is not None:
-                entry["spend_usd"] = snapshot.spend_usd
-                entry["cost_basis"] = "proxy_estimate"
-                entry["captured_at"] = snapshot.captured_at
         live[node_id] = entry
+        if converter is None or not activity_info.HasField("heartbeat_details"):
+            continue
+        try:
+            decoded = await deadline.read(
+                converter.decode(
+                    list(activity_info.heartbeat_details.payloads),
+                    [UsageSnapshot | None],
+                ),
+                "heartbeat decode", optional=True,
+            )
+        except Exception:
+            continue
+        if decoded is None:
+            # The deadline is spent, for this payload and for every later one.
+            converter = None
+            continue
+        snapshot = decoded[0] if decoded else None
+        if snapshot is not None:
+            entry["spend_usd"] = snapshot.spend_usd
+            entry["cost_basis"] = "proxy_estimate"
+            entry["captured_at"] = snapshot.captured_at
     return live
 
 
