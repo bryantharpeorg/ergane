@@ -41,8 +41,9 @@ one to run after changing anything upstream of Ergane.
   the model server itself publishes. A server that serves only one model, and not
   the mapped one, fails: such a server often answers any name, so a mistyped
   mapping would otherwise run the wrong model without a word. Where the two
-  cannot be compared the alias still passes, and the finding says the serving
-  model is not confirmed and why. The model server is asked without a credential.
+  cannot be compared, or one name is only part of the other, the alias still
+  passes, and the finding says the serving model is not confirmed and why. The
+  model server is asked without a credential.
 - The `memory` check reads the backend's data API with the key that
   `memory.api_key_env` names. A backend that is up but refuses that key fails.
 - The `escalation` check asks Telegram which bot the token belongs to and

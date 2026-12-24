@@ -10,7 +10,8 @@ the server itself publishes.
 It is a careful accusation. Only a server that lists exactly one model, and a
 different one, is reported as wrong: a server with several usually refuses a name
 it does not have, and it has already answered this one. Everything that could not
-be compared is reported as not confirmed, never as agreement.
+be compared, a name that is only partly the other included, is reported as not
+confirmed, never as agreement.
 
 The server's address is learned from the gateway rather than declared by the
 operator, so it is asked with no credential, as every discovered address is (spec
@@ -20,6 +21,7 @@ operator, so it is asked with no credential, as every discovered address is (spe
 from __future__ import annotations
 
 import ipaddress
+import re
 from dataclasses import dataclass
 from typing import Sequence
 from urllib.parse import urlsplit, urlunsplit
@@ -34,6 +36,16 @@ UNKNOWN_MODEL = "unknown"
 #: How many of a server's names a report repeats, and how much of each.
 _LISTED_NAMES = 3
 _NAME_CHARS = 120
+
+#: Parts of a name that say how a file is stored, never which model is in it.
+_STORAGE = re.compile(r"-(?:gguf|mlx|latest|\d{5}-of-\d{5})(?=-|$)")
+
+#: The quantisation at the end of a name. One that is not recognised here costs a
+#: confirmation and nothing else: the names then only partly agree.
+_QUANTISATION = re.compile(
+    r"(?:-(?:(?:(?:ud|i1)-)?i?q\d(?:-(?:[01k]|xxs|xs|s|m|l|xl|nl))*"
+    r"|(?:bf|fp|f|int|nf)\d{1,2}|\d{1,2}-?bit|awq|gptq))+$"
+)
 
 
 @dataclass(frozen=True)
@@ -83,7 +95,15 @@ class ServingModelCheck:
             if not listed:
                 unconfirmed = f"no model list could be read at {address}"
                 continue
-            if any(_same_model(model, name) for name in listed):
+            agreement = {name: _same_model(model, name) for name in listed}
+            if True in agreement.values():
+                continue
+            undecided = [name for name, same in agreement.items() if same is None]
+            if undecided:
+                unconfirmed = (
+                    f"the server at {address} lists `{_shown(undecided[0])}`, which "
+                    f"may or may not be `{model}`"
+                )
                 continue
             if len(listed) == 1:
                 return ServingModel(
@@ -136,26 +156,36 @@ class ServingModelCheck:
                         for entry in entries
                         if isinstance(entry, dict)
                         and isinstance(entry.get("id"), str)
-                        and _plain(entry["id"])
+                        and any(char.isalnum() for char in entry["id"])
                     )
                 )
         return ()
 
 
-def _same_model(mapped: str, listed: str) -> bool:
-    """Whether two spellings can name one model.
+def _same_model(mapped: str, listed: str) -> bool | None:
+    """Whether two spellings name one model, or `None` when they do not settle it.
 
-    Either may carry more than the other: a quantisation, a tag, a file path.
+    A name that leaves its quantisation out agrees with any. A name that is only
+    part of the other may be a shorter spelling of it or a different model
+    (`-instruct`, `-coder`), and the names alone cannot say which.
     """
-    left, right = _plain(mapped), _plain(listed)
-    return left in right or right in left
+    left, left_quantisation = _model_and_quantisation(mapped)
+    right, right_quantisation = _model_and_quantisation(listed)
+    if left == right:
+        return (
+            left_quantisation in right_quantisation
+            or right_quantisation in left_quantisation
+        )
+    return None if left in right or right in left else False
 
 
-def _plain(name: str) -> str:
-    """The model's own name: no provider or directory, tag default or suffix."""
+def _model_and_quantisation(name: str) -> tuple[str, str]:
+    """A name's two halves, without its provider, directory or punctuation."""
     last = name.strip().replace("\\", "/").rstrip("/").rsplit("/", 1)[-1].lower()
-    last = last.removesuffix(":latest").removesuffix(".gguf")
-    return "".join(char for char in last if char.isalnum())
+    spelled = _STORAGE.sub("", re.sub(r"[\W_]+", "-", last).strip("-"))
+    found = _QUANTISATION.search(spelled)
+    model = spelled[: found.start()] if found else spelled
+    return model.replace("-", ""), spelled[len(model) :].replace("-", "")
 
 
 def _shown(name: str) -> str:

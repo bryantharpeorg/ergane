@@ -516,8 +516,15 @@ async def test_a_server_that_runs_another_model_fails_the_alias(
         ("ollama_chat/qwen-a", ["qwen-a:latest"]),
         ("openai/org/qwen-a", ["org/qwen-a"]),
         ("openai/qwen-a", ["other-b", "qwen-a"]),
+        ("openai/qwen-a", ["org/Qwen-A-GGUF:UD-Q4_K_XL"]),
+        ("openai/qwen-a:latest", ["Qwen-A-Q8_0-00001-of-00003.gguf"]),
+        ("openai/qwen-a-4bit", ["qwen-a"]),
+        ("openai/qwen3.6-a", ["Qwen-3.6-A-FP8"]),
     ],
-    ids=["same", "gguf-path", "latest-tag", "organisation", "one-of-several"],
+    ids=[
+        "same", "gguf-path", "latest-tag", "organisation", "one-of-several",
+        "repository-and-tag", "shard", "mapping-names-more", "punctuation",
+    ],
 )
 async def test_a_server_that_lists_the_mapped_model_passes(
     monkeypatch: pytest.MonkeyPatch, mapped: str, listed: list[str]
@@ -531,6 +538,49 @@ async def test_a_server_that_lists_the_mapped_model_passes(
     assert snapshot.results[0].model == mapped
     assert f"`a` (maps to `{mapped}`)" in finding.detail
     assert "not confirmed" not in finding.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mapped", "listed"),
+    [
+        ("openai/qwen-a", "qwen-a-coder"),
+        ("openai/Qwen-A-Instruct", "/models/qwen-a-q4_k_m.gguf"),
+    ],
+    ids=["a-different-model", "a-shortened-name"],
+)
+async def test_a_name_that_only_partly_matches_passes_and_is_not_confirmed(
+    monkeypatch: pytest.MonkeyPatch, mapped: str, listed: str
+) -> None:
+    """The names cannot tell these two apart. The first was reported as agreement
+    and the second as another model."""
+    _mapped_gateway(monkeypatch, _info(mapped))
+    _model_server(monkeypatch, [listed])
+
+    _snapshot, finding = await _llm_finding()
+
+    assert finding.passed is True, finding.detail
+    assert "not confirmed" in finding.detail
+    assert f"`{listed}`" in finding.detail and f"`{mapped}`" in finding.detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mapped", "listed"),
+    [("openai/qwen-a-8b", "qwen-a-4b"), ("openai/qwen-a-q8_0", "Qwen-A-Q4_K_M.gguf")],
+    ids=["size", "quantisation"],
+)
+async def test_a_near_miss_is_still_another_model(
+    monkeypatch: pytest.MonkeyPatch, mapped: str, listed: str
+) -> None:
+    """Most of the name agrees, which is what a mistyped mapping looks like."""
+    _mapped_gateway(monkeypatch, _info(mapped))
+    _model_server(monkeypatch, [listed])
+
+    _snapshot, finding = await _llm_finding()
+
+    assert finding.passed is False
+    assert f"`{listed}`" in finding.detail and f"`{mapped}`" in finding.detail
 
 
 @pytest.mark.asyncio
