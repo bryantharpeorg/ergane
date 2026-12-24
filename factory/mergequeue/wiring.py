@@ -136,6 +136,10 @@ _WORKFLOW_HEADER = """\
 # job's `name`, and the merge queue requires a check named after each declared
 # gate — rename a job here and the factory refuses to dispatch against this repo.
 #
+# `fetch-depth: 0` fetches the whole history, which the worktree a gate runs in
+# during a build has too. Without it, a gate that reads an earlier commit passes
+# there and fails here.
+#
 # TODO(operator): add whatever toolchain setup your gate commands need. `ergane
 # init` writes the gates you declared; it does not guess how to install them.
 name: ergane gates
@@ -169,6 +173,8 @@ def render_gates_workflow(gates: Mapping[str, str]) -> str:
             f"    runs-on: ubuntu-latest\n"
             f"    steps:\n"
             f"      - uses: actions/checkout@v4\n"
+            f"        with:\n"
+            f"          fetch-depth: 0\n"
             f"      - name: {json.dumps(gate)}\n"
             f"        run: {json.dumps(command)}\n"
         )
@@ -193,13 +199,44 @@ def _job_id(gate: str, taken: Sequence[str]) -> str:
     return job_id
 
 
-def existing_gate_jobs(repo_root: Path) -> dict[str, str]:
-    """Every check name the repo's committed CI already produces, and its file.
+def _jobs_by_check_name(workflow: str) -> dict[str, Any]:
+    """The jobs one workflow file defines, by the check run each one produces.
 
     A job's check run is named after its `name:`, or its job id when it has none.
-    Unparseable files are skipped rather than counted as coverage: a file nobody
-    can read does not answer "does a check by this name already exist".
+    A file that cannot be parsed defines none rather than counting as coverage: a
+    file nobody can read does not answer "does a check by this name already exist".
     """
+    try:
+        parsed = yaml.safe_load(workflow)
+    except yaml.YAMLError:
+        return {}
+    jobs = parsed.get("jobs") if isinstance(parsed, Mapping) else None
+    if not isinstance(jobs, Mapping):
+        return {}
+    named: dict[str, Any] = {}
+    for job_id, job in jobs.items():
+        name = job.get("name") if isinstance(job, Mapping) else None
+        named.setdefault(name if isinstance(name, str) else str(job_id), job)
+    return named
+
+
+def _fetches_one_commit(job: Any) -> bool:
+    """Whether a job checks the repository out without its history."""
+    steps = job.get("steps") if isinstance(job, Mapping) else None
+    for step in steps if isinstance(steps, list) else []:
+        if not isinstance(step, Mapping):
+            continue
+        if not str(step.get("uses") or "").startswith("actions/checkout@"):
+            continue
+        inputs = step.get("with")
+        depth = inputs.get("fetch-depth") if isinstance(inputs, Mapping) else None
+        if str(depth) != "0":
+            return True
+    return False
+
+
+def existing_gate_jobs(repo_root: Path) -> dict[str, str]:
+    """Every check name the workflows in the repo's tree produce, and the file."""
     found: dict[str, str] = {}
     directory = repo_root / ".github" / "workflows"
     if not directory.is_dir():
@@ -208,18 +245,10 @@ def existing_gate_jobs(repo_root: Path) -> dict[str, str]:
     paths = sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml"))
     for path in paths:
         try:
-            parsed = yaml.safe_load(path.read_text(encoding="utf-8"))
-        except (OSError, yaml.YAMLError):
+            workflow = path.read_text(encoding="utf-8")
+        except OSError:
             continue
-        if not isinstance(parsed, Mapping):
-            continue
-        jobs = parsed.get("jobs")
-        if not isinstance(jobs, Mapping):
-            continue
-        for job_id, job in jobs.items():
-            name = str(job_id)
-            if isinstance(job, Mapping) and isinstance(job.get("name"), str):
-                name = job["name"]
+        for name in _jobs_by_check_name(workflow):
             found.setdefault(name, path.name)
     return found
 
@@ -234,8 +263,12 @@ def scaffold_gates_workflow(repo_root: Path, gates: Mapping[str, str]) -> Wiring
     desired = render_gates_workflow(gates)
     declared = ", ".join(gates)
 
+    covered = existing_gate_jobs(repo_root)
+    missing = [gate for gate in gates if gate not in covered]
+
     if target.is_file():
-        if target.read_text(encoding="utf-8") == desired:
+        current = target.read_text(encoding="utf-8")
+        if current == desired:
             return WiringStep(
                 "gates workflow",
                 ALREADY_SATISFIED,
@@ -244,13 +277,10 @@ def scaffold_gates_workflow(repo_root: Path, gates: Mapping[str, str]) -> Wiring
         return WiringStep(
             "gates workflow",
             ATTENTION,
-            f"{WORKFLOW_PATH} exists and differs; it was NOT overwritten. Give it a "
-            f"job named after every declared gate ({declared}), or delete it and "
-            f"re-run.",
+            f"{WORKFLOW_PATH} exists and differs; it was NOT overwritten. "
+            + _what_a_kept_workflow_lacks(current, gates, missing),
         )
 
-    covered = existing_gate_jobs(repo_root)
-    missing = [gate for gate in gates if gate not in covered]
     if gates and not missing:
         where = sorted({covered[gate] for gate in gates})
         return WiringStep(
@@ -267,6 +297,37 @@ def scaffold_gates_workflow(repo_root: Path, gates: Mapping[str, str]) -> Wiring
         APPLIED,
         f"wrote {WORKFLOW_PATH}, one job per declared gate ({declared}); commit it "
         f"— the queue cannot require a check nothing produces",
+    )
+
+
+def _what_a_kept_workflow_lacks(
+    current: str, gates: Mapping[str, str], missing: Sequence[str]
+) -> str:
+    """What to tell the operator about a managed file that is no longer ours."""
+    declared = ", ".join(gates)
+    if missing:
+        return (
+            f"Give it a job named after every declared gate ({declared}), or delete "
+            f"it and re-run."
+        )
+    shallow = [
+        name
+        for name, job in _jobs_by_check_name(current).items()
+        if name in gates and _fetches_one_commit(job)
+    ]
+    if shallow:
+        return (
+            f"It has a job for every declared gate, but the checkout in "
+            f"{', '.join(shallow)} fetches one commit. A gate that reads an earlier "
+            f"one passes during a build, where the whole history is there, and "
+            f"fails in this check. Under `uses: actions/checkout` add:\n"
+            f"  with:\n"
+            f"    fetch-depth: 0\n"
+            f"or delete the file and re-run."
+        )
+    return (
+        f"It has a job for every declared gate ({declared}), which is what the queue "
+        f"needs; check that each still runs the command ergane.yaml declares."
     )
 
 

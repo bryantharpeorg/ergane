@@ -447,7 +447,8 @@ def test_wiring_writes_a_workflow_whose_jobs_are_the_gates(
     # One job block, rendered exactly — nothing about the output taken on trust.
     assert (
         '  test:\n    name: "test"\n    runs-on: ubuntu-latest\n    steps:\n'
-        '      - uses: actions/checkout@v4\n      - name: "test"\n'
+        '      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n'
+        '      - name: "test"\n'
         '        run: "uv run pytest -q"\n'
     ) in text
 
@@ -481,6 +482,72 @@ def test_a_gate_name_that_is_no_job_id_still_makes_a_workflow_github_can_read() 
         assert re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", job_id), job_id
     # GitHub compares job ids without regard to case.
     assert len({job_id.lower() for job_id in jobs}) == len(gates)
+
+
+def test_every_generated_checkout_has_the_history_a_nodes_worktree_has() -> None:
+    """A story's gate runs in a worktree with the whole history. On a checkout of
+    one commit, a gate that reads an earlier one passes for the node, passes the
+    judge, and then fails the check the queue requires."""
+    parsed = yaml.safe_load(
+        wiring.render_gates_workflow({"test": "make test", "lint": "make lint"})
+    )
+
+    checkouts = [
+        step
+        for job in parsed["jobs"].values()
+        for step in job["steps"]
+        if str(step.get("uses")).startswith("actions/checkout")
+    ]
+    assert [step["with"] for step in checkouts] == [{"fetch-depth": 0}] * 2
+
+
+#: What `init --wire` wrote until 2026-12: right jobs, one-commit checkouts.
+_SHALLOW_WORKFLOW = (
+    "name: ergane gates\n\non:\n  pull_request:\n  merge_group:\n\njobs:\n"
+    '  test:\n    name: "test"\n    runs-on: ubuntu-latest\n    steps:\n'
+    '      - uses: actions/checkout@v4\n      - name: "test"\n'
+    '        run: "uv run pytest -q"\n\n'
+    '  lint:\n    name: "lint"\n    runs-on: ubuntu-latest\n    steps:\n'
+    '      - uses: actions/checkout@v4\n      - name: "lint"\n'
+    '        run: "ruff check ."\n'
+)
+
+_GATES = {"test": "uv run pytest -q", "lint": "ruff check ."}
+
+
+def test_a_workflow_from_an_earlier_version_is_left_and_the_missing_line_named(
+    tmp_path: Path,
+) -> None:
+    """The file is the operator's by then, so it is reported and not rewritten,
+    and the report says what is wrong with it: its jobs are right already."""
+    target = tmp_path / wiring.WORKFLOW_PATH
+    target.parent.mkdir(parents=True)
+    target.write_text(_SHALLOW_WORKFLOW, encoding="utf-8")
+
+    step = wiring.scaffold_gates_workflow(tmp_path, _GATES)
+
+    assert target.read_text(encoding="utf-8") == _SHALLOW_WORKFLOW
+    assert step.status == wiring.ATTENTION
+    assert "fetch-depth: 0" in step.detail
+    assert "Give it a job" not in step.detail
+
+    # Doing what it says ends the complaint about history, and nothing else is
+    # claimed to be missing from a file whose jobs are all there.
+    target.write_text(
+        _SHALLOW_WORKFLOW.replace(
+            "actions/checkout@v4\n",
+            "actions/checkout@v4\n        with:\n          fetch-depth: 0\n",
+        ),
+        encoding="utf-8",
+    )
+    fixed = wiring.scaffold_gates_workflow(tmp_path, _GATES)
+    assert "fetch-depth" not in fixed.detail
+    assert "Give it a job" not in fixed.detail
+
+    # A job that really is missing is still the first thing said.
+    more = wiring.scaffold_gates_workflow(tmp_path, {**_GATES, "typecheck": "mypy ."})
+    assert more.status == wiring.ATTENTION
+    assert "Give it a job" in more.detail
 
 
 # T022 / plan trap 9 — the generated workflow declares exactly the gates

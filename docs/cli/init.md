@@ -48,6 +48,10 @@ Wires the GitHub side to match what the declarations say:
 - requires one check per declared gate
 - scaffolds the workflow that produces those checks
 
+Each job in that workflow checks out the whole history, because the worktree a
+gate runs in during a build has it. A workflow file you already have is never
+rewritten: the report says what it lacks.
+
 The merge queue is not a preference here. The gate that decides whether work
 lands is the **merge-group build**, which tests the speculative merge; a pull
 request's own green check tests the branch, and those are different trees. A
