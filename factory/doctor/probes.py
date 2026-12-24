@@ -18,6 +18,7 @@ import re
 import sqlite3
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, Sequence
 
@@ -142,6 +143,9 @@ _WORKER_CMDLINE_RE = re.compile(
     r"^(?:\S*/)?python[0-9.]*(?:\s+\S+)*?\s+-m\s+factory\.worker(?:\s|$)"
 )
 
+#: Where the kernel describes processes. Named so a test can point it elsewhere.
+_PROC = Path("/proc")
+
 #: Evidence stores the factory depends on. Resolved lazily so tests that
 #: chdir into a tmp layout see the layout's root, not the repo's.
 def _evidence_stores() -> tuple[Path, ...]:
@@ -176,22 +180,44 @@ def _newest_factory_commit() -> tuple[int, str]:
     return int(timestamp_str), sha
 
 
+def _proc_start_time(pid: int) -> int | None:
+    """Start time of `pid` from `/proc`, or None where `/proc` cannot say.
+
+    `starttime` counts clock ticks since boot and `btime` is the boot in UNIX
+    time, so no timezone enters. The command name is the second field and may
+    hold spaces and parentheses, so the fields are counted from the last `)`.
+    """
+    try:
+        after_name = (_PROC / str(pid) / "stat").read_text().rpartition(")")[2].split()
+        boot = next(
+            int(line.split()[1])
+            for line in (_PROC / "stat").read_text().splitlines()
+            if line.startswith("btime ")
+        )
+        # proc(5) numbers starttime 22, and `after_name` begins at field 3.
+        return boot + int(after_name[19]) // os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError, StopIteration):
+        return None
+
+
 def _worker_start_time(pid: int) -> int:
     """Start time of `pid` as a UNIX timestamp.
 
-    Prefer `/proc/<pid>/stat` for a thin read; fall back to `ps -o lstart=`.
+    `/proc` where there is one, else `ps -o lstart=`. ps prints local time with
+    no zone, so it is run with `TZ` pinned to UTC and its answer read as UTC. It
+    used to be read as UTC without the pin, which moved every start time by the
+    host's offset.
     """
-    stat_path = Path(f"/proc/{pid}/stat")
-    if stat_path.exists():
-        # field 22 is starttime in clock ticks since boot; converting requires
-        # btime from /proc/stat. The simpler portable path is ps(1).
-        pass
+    started = _proc_start_time(pid)
+    if started is not None:
+        return started
     try:
         result = subprocess.run(
             ["ps", "-o", "lstart=", "-p", str(pid)],
             capture_output=True,
             text=True,
             check=True,
+            env={**os.environ, "LC_ALL": "C", "TZ": "UTC0"},
         )
     except (subprocess.CalledProcessError, FileNotFoundError) as exc:
         raise ServiceNotAnswering("ps", reason=str(exc)) from exc
@@ -199,8 +225,6 @@ def _worker_start_time(pid: int) -> int:
     if not text:
         raise ServiceNotAnswering("ps", reason=f"no start time for pid {pid}")
     try:
-        from datetime import datetime, timezone
-
         dt = datetime.strptime(text, "%a %b %d %H:%M:%S %Y")
         return int(dt.replace(tzinfo=timezone.utc).timestamp())
     except ValueError as exc:

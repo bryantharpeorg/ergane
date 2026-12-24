@@ -8,9 +8,13 @@ snapshot — recurrence, not duplication.
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Iterator
 
 import pytest
 from temporalio.client import WorkflowExecutionStatus
@@ -30,6 +34,7 @@ from factory.doctor.probes import (
     WorkerSnapshot,
     _closed_epics_from_temporal,
     _discover_worker_pid,
+    _worker_start_time,
 )
 from factory.workgraph.cli import workflow_id
 from factory.workgraph.worktree import ERGANE_ROOT_ENV, FACTORY_ROOT_ENV
@@ -499,3 +504,61 @@ class TestWorkerDiscovery:
         )
 
         assert _discover_worker_pid() is None
+
+
+class TestWorkerStartTime:
+    """A process start time is an instant, so the host's timezone cannot move it.
+
+    `ps -o lstart=` prints local time. Read as UTC it made every worker west of
+    UTC look hours older than it was, which filed a critical `ops/stale-worker`
+    against a fresh one, and east of UTC it hid a stale one.
+    """
+
+    #: Spelled as POSIX rules rather than zone names, so the test means the same
+    #: thing on a host with no timezone database.
+    ZONES = ["CST6CDT,M3.2.0,M11.1.0", "JST-9", "UTC0"]
+
+    @pytest.fixture(params=ZONES)
+    def zone(self, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+        with monkeypatch.context() as patch:
+            patch.setenv("TZ", request.param)
+            time.tzset()
+            yield request.param
+        time.tzset()
+
+    @staticmethod
+    def _assert_reads_a_new_process_as_new() -> None:
+        """Bracketed by the clock on both sides, with a minute's slack: the
+        error being guarded against is hours."""
+        before = time.time()
+        child = subprocess.Popen(
+            [sys.executable, "-c", "input()"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL
+        )
+        try:
+            started = _worker_start_time(child.pid)
+        finally:
+            child.communicate(b"\n")
+        assert before - 60 <= started <= time.time() + 60
+
+    def test_a_new_process_reads_as_new_in_every_zone(self, zone: str) -> None:
+        self._assert_reads_a_new_process_as_new()
+
+    def test_the_ps_fallback_reads_the_same_instant_in_every_zone(
+        self, zone: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        monkeypatch.setattr(probes, "_PROC", tmp_path / "no-proc-here", raising=False)
+        self._assert_reads_a_new_process_as_new()
+
+    def test_a_command_name_holding_spaces_and_parens_does_not_shift_the_fields(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        ticks = 500 * os.sysconf("SC_CLK_TCK")
+        before_start = " ".join(str(n) for n in range(4, 22))
+        (tmp_path / "77").mkdir()
+        (tmp_path / "77" / "stat").write_text(
+            f"77 (odd ) name) S {before_start} {ticks} 23 24\n"
+        )
+        (tmp_path / "stat").write_text("cpu 1 2 3\nbtime 1000\nprocesses 9\n")
+        monkeypatch.setattr(probes, "_PROC", tmp_path, raising=False)
+
+        assert _worker_start_time(77) == 1500
