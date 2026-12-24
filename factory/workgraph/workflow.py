@@ -120,6 +120,7 @@ from temporalio.exceptions import (
     ApplicationError,
     TimeoutError as ActivityTimeoutError,
     TimeoutType,
+    is_cancelled_exception,
 )
 
 with workflow.unsafe.imports_passed_through():
@@ -2523,13 +2524,13 @@ class EpicWorkflow:
     async def _kill_landings(self, graph: WorkGraph) -> None:
         """Take every open landing out of the queue and stop polling it (US1).
 
-        Kill's landing half: cancel each background poll task, ask the queue to
-        disable auto-merge best-effort (FR-008 — a killed epic must not keep
-        landing, and a failure to de-queue is surfaced, not fatal), and mark each
+        Kill's landing half: cancel each background poll task, withdraw each open
+        landing's pull request best-effort (FR-008 — a killed epic must not keep
+        landing, and a failure to withdraw is surfaced, not fatal), and mark each
         open landing KILLED. Branches are never removed — the branch is the
         queue's to land and outlives the kill (FR-008).
         """
-        for node_id, task in list(self._landing_tasks.items()):
+        for task in list(self._landing_tasks.values()):
             task.cancel()
         self._landing_tasks.clear()
         for record in self._nodes.values():
@@ -2538,28 +2539,57 @@ class EpicWorkflow:
                 continue
             if landing.state in _LANDING_TERMINAL:
                 continue
-            try:
-                await workflow.execute_activity(
-                    disable_auto_merge,
-                        DisableAutoMergeInput(
-                            pr_number=landing.pr_number,
-                            target_repo=graph.target_repo,
-                    ),
-                    **_GIT,
-                )
-            except ActivityError:
-                # Best-effort: a queue that is down while the epic dies is not a
-                # reason the kill sequence itself fails (FR-008). The landing is
-                # marked KILLED regardless; a human seeing the status knows.
-                pass
-            await self._collect_node_packet(graph, node_id, record, outcome="passed-without-landing")
-            await self._finalize_node_packet(graph, node_id, record, outcome="passed-without-landing")
+            await self._withdraw_landing(graph, record)
+            await self._collect_node_packet(graph, record.node_id, record, outcome="passed-without-landing")
+            await self._finalize_node_packet(graph, record.node_id, record, outcome="passed-without-landing")
             record.landing = replace(landing, state=LandingState.KILLED)
             self._observe(
-                "landing", "queue_exited", node_id=node_id,
+                "landing", "queue_exited", node_id=record.node_id,
                 attempt=record.attempt, phase="queue", state="KILLED",
                 detail="epic killed",
             )
+
+    async def _withdraw_landing(self, graph: WorkGraph, record: NodeRecord) -> None:
+        """Ask the forge to stop trying to merge this landing's pull request.
+
+        Best-effort: a forge that is down is no reason for an ending to fail
+        (FR-008). A pull request that could not be withdrawn may still merge
+        after its node reads KILLED, so the record says so.
+        """
+        number = record.landing.pr_number
+        try:
+            result = await workflow.execute_activity(
+                disable_auto_merge,
+                DisableAutoMergeInput(pr_number=number, target_repo=graph.target_repo),
+                **_GIT,
+            )
+        except ActivityError as exc:
+            if is_cancelled_exception(exc):
+                raise
+            failed, reason = True, _failure_detail(exc)
+        else:
+            failed, reason = result.failed, result.reason
+        if failed:
+            _report_housekeeping(
+                record,
+                f"PR #{number} could not be withdrawn and may still merge: {reason}",
+            )
+
+    async def _withdraw_ended_landing(self, graph: WorkGraph, record: NodeRecord) -> None:
+        """Withdraw a landing the factory is ending, before anything else ends.
+
+        First on every such path, because what follows is not neutral to an open
+        request: salvage pushes the node's branch, which is the pull request's
+        head, so a request still standing could merge the very tree being
+        refused. Endings that clear the remote head usually close the pull
+        request too, but not when the ref is kept, and a park clears nothing.
+        """
+        if (
+            record.landing is not None
+            and record.landing.pr_number is not None
+            and workflow.patched("ended-landing-is-withdrawn-v1")
+        ):
+            await self._withdraw_landing(graph, record)
 
     def _kill_remaining(self) -> None:
         """Account for every node the kill caught short (US3-S3).
@@ -4994,7 +5024,7 @@ class EpicWorkflow:
                 **_GIT,
             )
             if report:
-                record.housekeeping_report = "; ".join(report)
+                _report_housekeeping(record, "; ".join(report))
         if state is not _PARKED:
             await self._finalize_node_packet(graph, node.id, record, outcome=state.value.lower() if state else "terminal")
 
@@ -5215,6 +5245,8 @@ class EpicWorkflow:
         if resolution == EscalationChoice.PAUSE_EPIC.value:
             self._paused = True
             self._epic_state = EpicState.PAUSED
+        await self._withdraw_ended_landing(graph, record)
+        if resolution == EscalationChoice.PAUSE_EPIC.value:
             await self._close_out(
                 graph, node, record, Termination.KILLED, state=_PARKED
             )
@@ -5405,10 +5437,8 @@ class EpicWorkflow:
         this method sees.
         """
         if record.state == NodeState.MERGED:
-            report = f"landing ride stopped after merge: {_failure_detail(exc)}"
-            record.housekeeping_report = (
-                f"{record.housekeeping_report}; {report}"
-                if record.housekeeping_report else report
+            _report_housekeeping(
+                record, f"landing ride stopped after merge: {_failure_detail(exc)}"
             )
             return
         landing = record.landing
@@ -5680,10 +5710,8 @@ class EpicWorkflow:
                 )
                 await self._finalize_node_packet(graph, node_id, record, outcome="merged")
                 if cleanup_detail is not None:
-                    report = f"worktree cleanup after merge failed: {cleanup_detail}"
-                    record.housekeeping_report = (
-                        f"{record.housekeeping_report}; {report}"
-                        if record.housekeeping_report else report
+                    _report_housekeeping(
+                        record, f"worktree cleanup after merge failed: {cleanup_detail}"
                     )
                 return
             if outcome in _RECOVERY_OUTCOMES:
@@ -5714,6 +5742,7 @@ class EpicWorkflow:
                         f"{failure.name}={failure.conclusion}"
                         for failure in snapshot.required_check_failures
                     )
+                    await self._withdraw_ended_landing(graph, record)
                     await self._remove_worktree(graph, node_id, packet_outcome="killed")
                     await self._archive_and_clear_remote_branch(graph, record)
                     record.landing = replace(record.landing, state=LandingState.KILLED)
@@ -5784,11 +5813,7 @@ class EpicWorkflow:
             **_GIT,
         )
         if report:
-            lines = "; ".join(report)
-            record.housekeeping_report = (
-                f"{record.housekeeping_report}; {lines}"
-                if record.housekeeping_report else lines
-            )
+            _report_housekeeping(record, "; ".join(report))
         return report
 
     # --- the landing-recovery routing (US2, FR-005/006/007/008) ---------------
@@ -6254,6 +6279,7 @@ class EpicWorkflow:
                 self._attempt_limits(resolved, self._routing_for(persona, rung=rung))
             except ApplicationError as exc:
                 record.terminal_reason = str(exc)
+                await self._withdraw_ended_landing(graph, record)
                 await self._close_out(graph, node, record, Termination.KILLED, state=NodeState.KILLED)
                 return _PRE_ATTEMPT_KILL
         owner_admission = await self._acquire_codex_owner(
@@ -6265,6 +6291,7 @@ class EpicWorkflow:
         )
         if owner_admission.killed_before_attempt:
             record.terminal_reason = "killed before credential owner admission"
+            await self._withdraw_ended_landing(graph, record)
             await self._close_out(
                 graph,
                 node,
@@ -6279,6 +6306,7 @@ class EpicWorkflow:
             owner_admission = await self._acquire_antigravity_lease(graph, node.id, persona)
             if owner_admission.killed_before_attempt:
                 record.terminal_reason = "killed before antigravity lease admission"
+                await self._withdraw_ended_landing(graph, record)
                 await self._close_out(
                     graph,
                     node,
@@ -6816,8 +6844,11 @@ class EpicWorkflow:
         # question open.
         record.ending_answer = resolution
         if resolution == EscalationChoice.PAUSE_EPIC.value:
+            # Before the first await, so nothing is dispatched behind the pause.
             self._paused = True
             self._epic_state = EpicState.PAUSED
+        await self._withdraw_ended_landing(graph, record)
+        if resolution == EscalationChoice.PAUSE_EPIC.value:
             # 079-US4 (FR-013), the landing site of the same one-line defect. The
             # ladder's page and this one raise from different budgets, so a fix
             # applied to one leaves the other killing dependents exactly as
@@ -6845,9 +6876,10 @@ class EpicWorkflow:
             # 272-US4: the archive may have failed before committing dirty state.
             await self._collect_node_packet(graph, record.node_id, record, outcome="killed")
             path = record.prepared.path if record.prepared is not None else "unknown"
-            record.housekeeping_report = (
+            _report_housekeeping(
+                record,
                 f"kept branch {record.branch} at its live name; "
-                f"worktree {path} left as it is; archive failed: {archive_error}"
+                f"worktree {path} left as it is; archive failed: {archive_error}",
             )
         if from_ride:
             await self._finalize_node_packet(graph, record.node_id, record, outcome="killed")
@@ -6907,6 +6939,13 @@ def _judge_hold_summary(node_id, attempt, verdict, default):
     return summary + (
         f"This hold has reached its limit of {_JUDGE_HOLD_RESCORES} re-scores, so if nobody "
         "answers, PAUSE_EPIC is applied after the timeout."
+    )
+
+
+def _report_housekeeping(record: NodeRecord, line: str) -> None:
+    """Add one line to what an ending left behind, keeping the lines before it."""
+    record.housekeeping_report = (
+        f"{record.housekeeping_report}; {line}" if record.housekeeping_report else line
     )
 
 

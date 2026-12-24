@@ -212,9 +212,9 @@ class GithubForge:
             raise _refused(error) from error
 
     def withdraw_landing(self, proposal: int) -> None:
-        """`gh pr merge <n> --disable-auto` — the kill path's half of FR-008."""
+        """Out of the queue if it is queued, disarmed if it is armed (FR-008)."""
         try:
-            self.client.disable_auto_merge(proposal)
+            self.client.withdraw_pr(proposal)
         except GhError as error:
             raise _refused(error) from error
 

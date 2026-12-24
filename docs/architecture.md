@@ -715,8 +715,17 @@ repo allows), `poll_interval_s` (default 60), `stall_after_s` (default 7200 — 
 **Structural guards** — the merge surface never removes a branch (FR-008: the branch is the
 queue's to land, and the `--delete-branch` string must never appear in its command surface),
 and `gh pr merge` has exactly two forms: `--auto --<method>` (enqueue) and `--disable-auto`
-(kill cleanup) — never a direct merge (FR-002). Both are asserted against the module source
+(disarm) — never a direct merge (FR-002). Both are asserted against the module source
 by tests.
+
+**Withdrawing an ended landing.** Once armed, a pull request is merged by GitHub on its own,
+so every ending the factory decides (a landing page answered `KILL`, `PAUSE_EPIC` or
+`KILL_EPIC`, its hour of silence, a refused re-push, a required check that never ran, an epic
+kill) withdraws the pull request first, before salvage pushes the branch or teardown removes
+it. An armed request is disarmed; a queued one is taken out with GitHub's
+`dequeuePullRequest` mutation, because `--disable-auto` exits 0 on a queued pull request and
+leaves it queued. A withdrawal that fails does not stop the ending: the node's housekeeping
+report says the pull request may still merge.
 
 The interpreter's landing phase and the poll/classify loop are exercised end-to-end under
 time skipping (US1's interpreter tests); the four activities are proven against a `FakeGh`

@@ -22,8 +22,9 @@ The activities are one landing's life, in the plan's order:
   accepting landings mid-flight, the spec edge case) is returned as rejection
   data, never raised — the workflow routes it to escalation.
 - `poll_landing` — one observation → a `PrSnapshot`, the classifier's input.
-- `disable_auto_merge` — the kill-cleanup path: best-effort, so a killed epic's
-  landing stops trying to land even when the call fails.
+- `disable_auto_merge` — withdraws a landing that has ended, whether the forge
+  holds it armed or queued. Best-effort: a failure is reported as data, because
+  the proposal may then still land. The name is the one recorded histories use.
 
 No activity ever removes a branch (FR-008): the branch is the target's to land,
 and this module never issues a branch-removal command — the string the
@@ -541,8 +542,9 @@ async def poll_landing(request: PollLandingInput) -> PrSnapshot:
 async def disable_auto_merge(request: DisableAutoMergeInput) -> DisableResult:
     """Withdraw the landing request — best-effort (FR-008, FR-009).
 
-    Called on the epic/node kill path so a killed epic does not keep landing. A
-    failure is reported, never raised: the kill sequence must not be blocked on
+    Called wherever the workflow ends a landing, before its branch is pushed or
+    removed, so what the factory ended does not keep landing. A
+    failure is reported, never raised: the ending must not be blocked on
     the forge's availability, and a landing that could not be withdrawn is a fact
     the workflow surfaces, not a crash it dies on.
     """

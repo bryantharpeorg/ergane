@@ -728,6 +728,10 @@ async def test_disable_auto_merge_is_best_effort(
 ) -> None:
     """A failure to disable auto-merge is reported, never raised (kill path)."""
     fake = FakeGh()
+    fake.expect_json("api", "graphql", payload={"data": {"repository": {"pullRequest": {
+        "id": "PR_node", "state": "OPEN", "isInMergeQueue": False,
+        "autoMergeRequest": {"enabledAt": "2026-10-15T00:00:00Z"},
+    }}}})
     fake.expect(
         "pr", "merge", str(PR_NUMBER), "--disable-auto",
         stderr="gh: not found", returncode=1,

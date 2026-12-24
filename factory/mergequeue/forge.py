@@ -243,9 +243,10 @@ class Forge(Protocol):
         ...
 
     def withdraw_landing(self, proposal: int) -> None:
-        """Take back the landing request, leaving the proposal open — the kill
-        path. A killed epic must stop trying to land, and the proposal is not the
-        factory's to close."""
+        """Take back the landing request, leaving the proposal open. A landing
+        the factory has ended must stop trying to land, wherever the forge is
+        holding the request, and the proposal is not the factory's to close.
+        Raises when the forge could not be read or would not withdraw it."""
         ...
 
     def failing_check_evidence(
