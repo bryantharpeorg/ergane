@@ -17,7 +17,6 @@ import asyncio
 import os
 import shutil
 import subprocess
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -72,10 +71,10 @@ def _context(worktree_path: str, home_path: str, target_repo: str) -> AttemptCon
     )
 
 
-def _build_target_repo(tmp_path: Path, runtime: str = "bwrap") -> Path:
+def _build_target_repo(host_visible_tmp: Callable[[str], Path]) -> Path:
     from tests.target_repo import build_target_repo as _build_fixture_repo
 
-    return _build_fixture_repo(Path(tempfile.mkdtemp(prefix="target-")) / "repo", variant="passing")
+    return _build_fixture_repo(host_visible_tmp("target-") / "repo", variant="passing")
 
 
 @pytest.fixture(autouse=True)
@@ -187,6 +186,7 @@ def _bwrap_available() -> bool:
 @pytest.mark.asyncio
 async def test_git_plumbing_succeeds_inside_bwrap_boundary(
     tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
 ) -> None:
@@ -194,7 +194,7 @@ async def test_git_plumbing_succeeds_inside_bwrap_boundary(
     if not _bwrap_available():
         pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
 
-    repo = _build_target_repo(tmp_path)
+    repo = _build_target_repo(host_visible_tmp)
     worktree = tmp_path / "worktrees" / EPIC / NODE
     worktree.mkdir(parents=True)
     # Make the node worktree a real git worktree so git operations mean something.
@@ -234,6 +234,7 @@ async def test_git_plumbing_succeeds_inside_bwrap_boundary(
 @pytest.mark.asyncio
 async def test_write_to_target_repo_working_tree_fails_and_leaves_tree_unchanged(
     tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -248,7 +249,7 @@ async def test_write_to_target_repo_working_tree_fails_and_leaves_tree_unchanged
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_SYSTEM", os.devnull)
 
-    repo = _build_target_repo(tmp_path)
+    repo = _build_target_repo(host_visible_tmp)
     target_file = repo / "invasion.txt"
     target_file.write_text("original operator content\n", encoding="utf-8")
     # Committed, not just written: since epic 130 US4 (FR-007) the detector's
@@ -309,6 +310,7 @@ async def test_write_to_target_repo_working_tree_fails_and_leaves_tree_unchanged
 @pytest.mark.asyncio
 async def test_read_outside_mount_set_fails(
     tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -317,7 +319,7 @@ async def test_read_outside_mount_set_fails(
     if not _bwrap_available():
         pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
 
-    repo = _build_target_repo(tmp_path)
+    repo = _build_target_repo(host_visible_tmp)
     worktree = tmp_path / "worktrees" / EPIC / NODE
     worktree.mkdir(parents=True)
     subprocess.run(
@@ -325,7 +327,7 @@ async def test_read_outside_mount_set_fails(
         check=True,
     )
 
-    operator_secret = Path(tempfile.mkdtemp(prefix="operator-")) / "home" / ".config" / "gh"
+    operator_secret = host_visible_tmp("operator-") / "home" / ".config" / "gh"
     operator_secret.parent.mkdir(parents=True)
     operator_secret.write_text("operator token\n", encoding="utf-8")
     monkeypatch.setenv("HOME", str(operator_secret.parent.parent))
@@ -368,6 +370,7 @@ def _size_or_count(path: Path) -> Any:
 @pytest.mark.asyncio
 async def test_literal_rm_rf_factory_bounces_and_stores_survive(
     tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
 ) -> None:
@@ -375,7 +378,7 @@ async def test_literal_rm_rf_factory_bounces_and_stores_survive(
     if not _bwrap_available():
         pytest.skip(f"{BWRAP_BACKEND_BINARY} not available on this host")
 
-    repo = _build_target_repo(tmp_path)
+    repo = _build_target_repo(host_visible_tmp)
     worktree = tmp_path / "worktrees" / EPIC / NODE
     worktree.mkdir(parents=True)
     subprocess.run(
@@ -449,6 +452,7 @@ async def test_literal_rm_rf_factory_bounces_and_stores_survive(
 @pytest.mark.asyncio
 async def test_bwrap_absence_is_a_named_refusal(
     tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -456,7 +460,7 @@ async def test_bwrap_absence_is_a_named_refusal(
     """FR-008 / trap 5: without the binary the backend refuses before spawn."""
     from factory.workgraph import adapter as adapter_module
 
-    repo = _build_target_repo(tmp_path)
+    repo = _build_target_repo(host_visible_tmp)
     worktree = tmp_path / "worktrees" / EPIC / NODE
     worktree.mkdir(parents=True)
 
@@ -482,6 +486,7 @@ async def test_bwrap_absence_is_a_named_refusal(
 @pytest.mark.asyncio
 async def test_agent_can_run_the_repos_toolchain_inside_the_boundary(
     tmp_path: Path,
+    host_visible_tmp: Callable[[str], Path],
     factory_root: Path,
     per_node_home: Path,
 ) -> None:
@@ -503,7 +508,7 @@ async def test_agent_can_run_the_repos_toolchain_inside_the_boundary(
     if shutil.which("uv") is None:
         pytest.skip("uv not on PATH")
 
-    repo = _build_target_repo(tmp_path)
+    repo = _build_target_repo(host_visible_tmp)
     worktree = tmp_path / "worktrees" / EPIC / NODE
     worktree.mkdir(parents=True)
     subprocess.run(

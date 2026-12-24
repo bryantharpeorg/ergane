@@ -29,7 +29,11 @@ packet:
 other supported categories — `uat`, `security`, `code_quality`, `sbom`, and
 `coverage` — when your delivery process needs them. `require_complete` makes
 `attestation export` strict and refuses when a selected category has no
-accepted attachment. `max_attachment_bytes`
+accepted attachment. When the policy also declares [intake](#intake-after-landing)
+rules and lists `integration`, both relationships that intake promises must be
+covered: `branch` evidence alone does not stand in for the merge queue's
+`merge_group` run, so an export made before the story lands is refused.
+`max_attachment_bytes`
 and `max_total_attachment_bytes` are finite bounds. `retention: preserve` is
 the default; `days:<positive-integer>` records a retention intent instead of
 performing a blanket cleanup. Recovery reads retained evidence; it does not
@@ -140,11 +144,41 @@ ergane attestation export \
   --policy ./ergane.yaml
 ```
 
-With `require_complete: true`, a missing selector, missing attachment, or
-oversize item is refused before publication. You can also pass `--strict`
+With `require_complete: true`, a selected artifact or a required attachment that
+is missing or oversize is refused before publication. You can also pass `--strict`
 explicitly. The resulting archive has a stable content revision; a new
 attachment creates a successor packet and leaves the previous archive bytes
 unchanged.
+
+### Gate artifacts
+
+When the target's manifest declares `artifacts:`, a story packet carries the
+files the gates produced, byte for byte, under `attachments/`: the ones the
+finalized attempt's own verdict lists, or the newest verified attempt's when a
+packet is made later by intake or by `export`. An `opaque` artifact is never
+taken this way; name it with `--selector GATE:PATH:DISPATCH:CAPTURE`, which also
+replaces the automatic selection with exactly what you name.
+
+A gate keeps at most 64 KiB of one artifact, so a larger report is recorded as
+`oversized` and its bytes are gone. An artifact that is missing, oversized or
+unsafe stays listed under `completeness` as not included, and the export reports
+`"complete": false`. Strict completeness is about what was asked for: it refuses
+when an artifact you named with `--selector`, a category or relationship the
+policy requires, or an attached report is absent. A gap in the automatic
+selection carries `"required": false` and is refused neither by a strict export
+nor by `attestation verify --strict`, for the packet or for a rollup that nests it.
+
+The bytes are read from `artifacts/` beside the journal or under the factory
+root the gates write to. The verdicts are read from `verification.db` beside the
+journal, from `ERGANE_VERIFICATION_DB_PATH` or the worker's own default, or from
+the factory root, whichever holds the story's newest run. When none does, the
+packet lists the missing verdict as such a gap. An export made out of reach of
+those stores keeps the artifacts that the story's newest packet already carries
+from the same run.
+
+Artifact bytes are never redacted, and the manifest labels them `unredacted`.
+Declare a type other than `opaque` only for a report you are content to publish
+as written: a coverage report can name absolute paths.
 
 Upload is your CI's own step and destination. For example, after export, a CI
 job can upload `/secure/team-artifacts/US1-packet.zip` to an existing private
@@ -191,7 +225,10 @@ exactly one is required.
 ## Story and spec rollup
 
 `attestation show` selects an explicit subject and optional revision; ambiguity
-is refused. JSON is the default rendering. Pass `--format text` on the same
+is refused, and the refusal lists every `--revision` value that would be
+accepted: a launch's outcome, or the revision a judge evaluation tested. A
+packet revision, which `attestation status` prints, is neither.
+JSON is the default rendering. Pass `--format text` on the same
 `show` verb for plain-text readback. Readiness receipts are selected through the
 same launch revision, canonical target, invocation, and delivery identity; an
 absent receipt table or launch delivery identity is reported as unavailable and
@@ -225,7 +262,10 @@ Attachment bytes are treated as opaque evidence. The packet reports their
 digest and metadata; it does not interpret their contents or turn a claimed
 status into an Ergane verdict. Usage evidence carries source-specific
 completeness. Unknown token, request, cache, or spend fields stay unknown in
-the rollup; they are never treated as zero. A missing packet or story revision
+the rollup; they are never treated as zero. A gateway launch contributes one
+usage record per request; a launch on a subscription contributes one in all,
+with the tokens its runner reported and no price, so a rollup that includes one
+lists its tokens and still reports incomplete totals. A missing packet or story revision
 is a named gap, not invented evidence.
 
 Lifecycle packets are collected while ephemeral evidence is still retained and
@@ -238,9 +278,14 @@ the packet names the irrecoverable gap rather than fabricating it.
 
 Packet directories are owner-only by default. Gate artifacts and attachments
 are checked for containment, regular-file type, aliases, size, and digest.
-Raw CLI transcripts and homes are excluded. Text rendering escapes active
-markup and redacts obvious private paths and credentials; opaque evidence is
-labeled opaque and is not redacted, so choose attachment contents deliberately.
+Raw CLI transcripts and homes are excluded. A packet or rollup names a target
+that is a checkout path by its folder name only, so `/srv/factory/targets/library`
+appears as `library`; the commands above still take the full target. Archives
+are immutable: one written before this rule still holds the full path, and so
+does a rollup that nests it. Export the story again, and then the rollup, before
+publishing either. Text rendering escapes active
+markup and redacts obvious private paths and credentials in `report.md` only.
+Nothing under `attachments/` is redacted, so choose its contents deliberately.
 
 Verify an archive offline, without extracting, executing, or contacting the
 factory:

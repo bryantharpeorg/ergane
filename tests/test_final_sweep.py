@@ -188,6 +188,8 @@ def worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Worker:
         "open_client",
         lambda: LiteLLMClient.from_env(transport=proxy.transport),
     )
+    # The fake publishes a spend row at once, so a teardown has no batch to wait for.
+    monkeypatch.setattr(usage_activities, "FINAL_READ_DELAYS", (0, 0))
 
     return Worker(
         proxy=proxy,

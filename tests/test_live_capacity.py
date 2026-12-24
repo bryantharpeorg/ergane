@@ -4,14 +4,22 @@ The roadmap's `count_open_epics` delegates to `_open_epics_provider`, which in
 production is `_list_open_epics`. The time-skipping workflow tests replace
 that provider with a scripted set (`tests/test_roadmap_scheduler.py`), so they
 never exercise the real visibility query. This file closes that gap: it calls
-the production read directly against the resolved namespace — the environment's
-`TEMPORAL_NAMESPACE` if it is exported, otherwise the built-in default — with
-real workflows started and stopped, and asserts the query behaves as FR-001
-requires.
+the production read directly against a real namespace, with real workflows
+started and stopped, and asserts the query behaves as FR-001 requires.
+
+That namespace is one set aside for this file, and it has to be named in
+`ERGANE_LIVE_CAPACITY_NAMESPACE`. The probes carry `epic-` ids, because that
+prefix is what the read under test looks for, so on a factory's own namespace a
+leaked probe is an open epic that takes a slot from real work. A namespace this
+host's factory uses is refused, whether the environment or the control-plane
+config names it. The probes also run on a task queue of their own and close
+themselves on the server after two minutes, so a killed run leaves nothing
+behind.
 
 Like `test_live_judge.py`, this lives in the live tier: it skips with a named
-reason when no Temporal server answers, and it does not make the offline suite
-red. Mark `live_capacity` selects it; `-m "not live_capacity"` deselects it.
+reason when no namespace is set aside or no Temporal server answers, and it does
+not make the offline suite red. Mark `live_capacity` selects it;
+`-m "not live_capacity"` deselects it.
 """
 
 from __future__ import annotations
@@ -19,11 +27,15 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
+import subprocess
+import sys
 import time
 import uuid
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from pathlib import Path
+from typing import Any
 
 import pytest
 from temporalio import workflow
@@ -34,6 +46,8 @@ from temporalio.testing import ActivityEnvironment
 from temporalio.worker import UnsandboxedWorkflowRunner, Worker
 
 from factory.activities import roadmap_activities
+from factory.controlplane.resolve import resolve_temporal_target
+from factory.env import ERGANE_CONFIG_PATH_ENV
 from factory.notify.service import (
     DEFAULT_TEMPORAL_ADDRESS,
     DEFAULT_TEMPORAL_NAMESPACE,
@@ -41,6 +55,23 @@ from factory.notify.service import (
     TEMPORAL_NAMESPACE_ENV,
 )
 from factory.workgraph.workflow import TASK_QUEUE
+from tests.test_namespace_one_literal import _write_config
+
+#: Names the namespace set aside for these probes. Nothing else opts the tier in:
+#: `TEMPORAL_NAMESPACE` names the factory's own, and an operator's shell has it
+#: exported.
+LIVE_CAPACITY_NAMESPACE_ENV = "ERGANE_LIVE_CAPACITY_NAMESPACE"
+
+#: What `scripts/ergane-env.sh` calls this repository's own live namespace.
+FACTORY_NAMESPACE = "factory"
+
+#: No production worker polls this queue, so a leaked probe reaches none.
+PROBE_TASK_QUEUE = "ergane-live-capacity-probes"
+
+#: The server closes a probe, and the whole chain of one that continued as new,
+#: once this runs out. A probe lives for seconds; the `finally` blocks below
+#: cannot help a run that was killed.
+PROBE_EXECUTION_TIMEOUT = timedelta(minutes=2)
 
 #: Maximum time to spend polling visibility until the expected condition holds.
 #: Kept short because the local dev-server index is near-real-time; the old fixed
@@ -115,8 +146,37 @@ def _temporal_reachable(address: str) -> bool:
         return False
 
 
-async def _live_client() -> Client:
-    """Connect to the operator's Temporal, or skip with a named reason.
+def _probe_namespace(operator_config: Path) -> str:
+    """The namespace set aside for the probes; skip without one, refuse a factory's.
+
+    `operator_config` is the file the host's factory reads. Its namespace is
+    refused even when `TEMPORAL_NAMESPACE` names another one, because a factory
+    running as a service need not share this shell's environment.
+    """
+    namespace = os.environ.get(LIVE_CAPACITY_NAMESPACE_ENV)
+    if not namespace:
+        pytest.skip(
+            "live capacity read needs a reachable Temporal namespace set aside for "
+            f"it, named in {LIVE_CAPACITY_NAMESPACE_ENV}; make one with `temporal "
+            "operator namespace create --retention 1d --namespace <name>`"
+        )
+    if namespace in {
+        resolve_temporal_target(config_path=operator_config).namespace,
+        resolve_temporal_target(environ={}, config_path=operator_config).namespace,
+        DEFAULT_TEMPORAL_NAMESPACE,
+        FACTORY_NAMESPACE,
+    }:
+        pytest.fail(
+            f"{LIVE_CAPACITY_NAMESPACE_ENV}={namespace!r} names a namespace a factory "
+            "runs in. The probes carry epic- ids, so a leaked one would count as an "
+            "open epic there. Name a namespace set aside for this tier.",
+            pytrace=False,
+        )
+    return namespace
+
+
+async def _live_client(operator_config: Path) -> Client:
+    """Connect to the namespace set aside for this tier, or skip with a named reason.
 
     `Client.connect` is lazy about the *namespace*: a server that is listening
     hands back a client for a namespace that does not exist, and the
@@ -126,18 +186,12 @@ async def _live_client() -> Client:
     indefinitely rather than failing it (051-US2).
 
     So the guard makes one cheap call that touches the namespace before handing
-    the client back. That is what turns "the operator does not have this
+    the client back. That is what turns "this server does not have that
     namespace" into the skip this docstring has always promised, on the same
     footing as "nothing is listening on the port".
-
-    It matters more since 051-US2, which made `DEFAULT_TEMPORAL_NAMESPACE` read
-    `ergane` rather than this repository's own `factory`: the value is now a
-    namespace most hosts will not have, and the gate's environment allowlist
-    (`factory/verify/gates.py`) drops `TEMPORAL_NAMESPACE`, so a gate run
-    resolves the default and reaches exactly this branch.
     """
+    namespace = _probe_namespace(operator_config)
     address = os.environ.get(TEMPORAL_ADDRESS_ENV) or DEFAULT_TEMPORAL_ADDRESS
-    namespace = os.environ.get(TEMPORAL_NAMESPACE_ENV) or DEFAULT_TEMPORAL_NAMESPACE
     if not _temporal_reachable(address):
         pytest.skip(
             f"live capacity read needs a Temporal server at {address} "
@@ -166,7 +220,7 @@ async def _probe_worker(client: Client):
     """Serve the probe workflow so signals complete it against the real server."""
     async with Worker(
         client,
-        task_queue=TASK_QUEUE,
+        task_queue=PROBE_TASK_QUEUE,
         workflows=[_CapacityProbeWorkflow, _ContinueAsNewProbeWorkflow],
         workflow_runner=UnsandboxedWorkflowRunner(),
     ):
@@ -185,7 +239,8 @@ async def _start_probe(
     return await client.start_workflow(
         _CapacityProbeWorkflow.run,
         id=workflow_id,
-        task_queue=TASK_QUEUE,
+        task_queue=PROBE_TASK_QUEUE,
+        execution_timeout=PROBE_EXECUTION_TIMEOUT,
     )
 
 
@@ -195,7 +250,8 @@ async def _start_can_probe(client: Client, workflow_id: str) -> object:
         _ContinueAsNewProbeWorkflow.run,
         id=workflow_id,
         arg=0,
-        task_queue=TASK_QUEUE,
+        task_queue=PROBE_TASK_QUEUE,
+        execution_timeout=PROBE_EXECUTION_TIMEOUT,
     )
 
 
@@ -256,8 +312,94 @@ async def test_capacity_seam_is_scriptable() -> None:
         ra._open_epics_provider = original
 
 
+# --- where the probes may go, proven without a server -------------------------
+
+
+@pytest.fixture
+def no_dialing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Any attempt to reach a server is the failure."""
+
+    def dialed(*_: object, **__: object) -> None:
+        raise AssertionError("the live tier tried to reach a Temporal server")
+
+    monkeypatch.setitem(globals(), "_temporal_reachable", dialed)
+    monkeypatch.setattr(Client, "connect", dialed)
+
+
+async def test_an_operator_shell_does_not_opt_the_live_tier_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_dialing: None
+) -> None:
+    monkeypatch.setenv(TEMPORAL_NAMESPACE_ENV, FACTORY_NAMESPACE)
+    monkeypatch.delenv(LIVE_CAPACITY_NAMESPACE_ENV, raising=False)
+    with pytest.raises(pytest.skip.Exception, match=LIVE_CAPACITY_NAMESPACE_ENV):
+        await _live_client(tmp_path / "no-config.toml")
+
+
+@pytest.mark.parametrize(
+    "namespace", [FACTORY_NAMESPACE, DEFAULT_TEMPORAL_NAMESPACE, "another-live-factory"]
+)
+async def test_the_live_tier_refuses_a_factorys_own_namespace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_dialing: None, namespace: str
+) -> None:
+    monkeypatch.setenv(TEMPORAL_NAMESPACE_ENV, "another-live-factory")
+    monkeypatch.setenv(LIVE_CAPACITY_NAMESPACE_ENV, namespace)
+    with pytest.raises(pytest.fail.Exception, match="set aside"):
+        await _live_client(tmp_path / "no-config.toml")
+
+
+@pytest.mark.parametrize("exported", [None, "another-live-factory"])
+def test_the_live_tier_refuses_the_namespace_the_hosts_config_declares(
+    tmp_path: Path, exported: str | None
+) -> None:
+    """In a session of its own, because the suite hides that file from every test."""
+    env = {
+        **os.environ,
+        ERGANE_CONFIG_PATH_ENV: str(
+            _write_config(tmp_path, namespace="declared-live-factory")
+        ),
+        LIVE_CAPACITY_NAMESPACE_ENV: "declared-live-factory",
+        # Nothing listens here, so a refusal that is missing shows up as a skip.
+        TEMPORAL_ADDRESS_ENV: "127.0.0.1:1",
+    }
+    env.pop(TEMPORAL_NAMESPACE_ENV, None)
+    if exported is not None:
+        env[TEMPORAL_NAMESPACE_ENV] = exported
+    live = "test_capacity_read_finds_open_epic_workflows_and_excludes_others"
+    done = subprocess.run(
+        [
+            sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q",
+            f"--basetemp={tmp_path / 'base'}", f"{__file__}::{live}",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "'declared-live-factory' names a namespace a factory runs in" in done.stdout
+
+
+@pytest.mark.parametrize("start", [_start_probe, _start_can_probe])
+async def test_a_leaked_probe_closes_itself_and_reaches_no_production_worker(
+    start: Callable[..., Any],
+) -> None:
+    started: list[dict[str, Any]] = []
+
+    class RecordingClient:
+        async def start_workflow(self, *_: object, **options: Any) -> None:
+            started.append(options)
+
+    await start(RecordingClient(), "epic-capacity-probe")
+    [options] = started
+    assert options["task_queue"] != TASK_QUEUE
+    assert timedelta(0) < options["execution_timeout"] <= timedelta(minutes=5)
+
+
 @pytest.mark.live_capacity
-async def test_capacity_read_finds_open_epic_workflows_and_excludes_others() -> None:
+async def test_capacity_read_finds_open_epic_workflows_and_excludes_others(
+    operator_config_path: Path,
+) -> None:
     """FR-001 / acceptance 1: the production read returns open `epic-*` ids.
 
     Starts one RUNNING workflow under an `epic-` id and one under a non-epic
@@ -265,7 +407,7 @@ async def test_capacity_read_finds_open_epic_workflows_and_excludes_others() -> 
     other. A closed workflow is started under an `epic-` id and released, and
     the next capacity read must not include it.
     """
-    client = await _live_client()
+    client = await _live_client(operator_config_path)
 
     async with _probe_worker(client):
         epic_open_id = _probe_id("epic-capacity-open")
@@ -328,7 +470,9 @@ async def test_capacity_read_finds_open_epic_workflows_and_excludes_others() -> 
 
 
 @pytest.mark.live_capacity
-async def test_capacity_read_excludes_continued_as_new_chain() -> None:
+async def test_capacity_read_excludes_continued_as_new_chain(
+    operator_config_path: Path,
+) -> None:
     """Acceptance 5: a continued-as-new execution is not counted as open.
 
     A workflow run that calls ``continue_as_new`` ends with status
@@ -336,7 +480,7 @@ async def test_capacity_read_excludes_continued_as_new_chain() -> None:
     read must not count the finished original run once the new run also
     completes.
     """
-    client = await _live_client()
+    client = await _live_client(operator_config_path)
 
     async with _probe_worker(client):
         can_id = _probe_id("epic-capacity-can")
@@ -374,14 +518,16 @@ async def test_capacity_read_excludes_continued_as_new_chain() -> None:
 
 
 @pytest.mark.live_capacity
-async def test_capacity_read_fails_under_shipped_uppercase_spelling() -> None:
+async def test_capacity_read_fails_under_shipped_uppercase_spelling(
+    operator_config_path: Path,
+) -> None:
     """Acceptance 2: the live test fails when the query is reverted.
 
     This is the regression guard. If the visibility query is changed back to
     the uppercase `ExecutionStatus = "RUNNING"` that shipped, the read must
     raise. A test that passes under both spellings has not covered the defect.
     """
-    client = await _live_client()
+    client = await _live_client(operator_config_path)
 
     # Temporarily patch the production provider to use the shipped, broken query.
     original_provider = roadmap_activities._open_epics_provider

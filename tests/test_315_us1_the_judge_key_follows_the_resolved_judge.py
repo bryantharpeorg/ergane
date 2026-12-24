@@ -56,6 +56,8 @@ def wire_proxies(monkeypatch):
         usage_activities, "open_client",
         lambda: LiteLLMClient.from_env(transport=keys.transport),
     )
+    # The fake publishes a spend row at once, so a teardown has no batch to wait for.
+    monkeypatch.setattr(usage_activities, "FINAL_READ_DELAYS", (0, 0))
     monkeypatch.setattr(verify_activities, "judge_transport", lambda: scorer.transport)
     monkeypatch.setattr(verify_activities, "JUDGE_RETRY_BACKOFF_S", 0.0)
     return keys, scorer

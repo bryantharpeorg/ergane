@@ -94,6 +94,8 @@ def xdg_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "xdg"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    # An install here reads back the registry it seeds, not the suite's default.
+    monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
     return home
 
 
@@ -357,6 +359,7 @@ def test_repo_root_registry_still_resolves_real_wiring_in_checkout(
     """
     monkeypatch.delenv("ERGANE_PERSONAS_PATH", raising=False)
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
 
     resolved = config_module.resolve_default_registry_path()
     assert resolved == SHIPPED_REGISTRY

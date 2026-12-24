@@ -40,8 +40,8 @@ between them they draw the same line twice, in opposite directions:
   rather than reporting the clean worktree an absent directory resembles:
   charging an infrastructure failure to the agent's attempt budget is the same
   mistake as passing on an empty diff, pointed the other way. `run_judge` draws
-  the line in the same place — `JUDGE_UNAVAILABLE` is an outage, and whether it
-  becomes a gates-only PASS is `compose_result`'s decision, not this module's.
+  the line in the same place — `JUDGE_UNAVAILABLE` says the work was not scored,
+  and what becomes of the attempt is the workflow's decision, not this module's.
 
 `record_verification` is the one write. It refuses a row it cannot attribute
 before writing anything (the discipline component 1's teardown follows: every
@@ -617,7 +617,12 @@ class RunJudgeInput:
     dispatch, because this module reads no credential from the environment and
     code never names a model (constitution V, VII). `judge_attempt` is the
     caller's count: it is what turns an unreadable response into a retry now and
-    a FAIL once the cap is reached (SC-003).
+    an unavailable judge once the cap is reached (SC-003, D-130).
+
+    `unreadable_is_unavailable` says that this caller holds an attempt the judge
+    could not score. A run that began before that hold passes an unavailable
+    judge on its gates, and so does not set it; nor does a payload written before
+    the field existed. For them the last unreadable reply is a FAIL (D-130).
 
     `gate_results` is this attempt's deterministic measurements, carried into
     the prompt so the judge scores a runtime Then-clause against what the
@@ -654,6 +659,7 @@ class RunJudgeInput:
     complete_input: FrozenCompleteInput | None = None
     review_binding: ReviewBinding | None = None
     complete_evidence: CompleteInputEvidence | None = None
+    unreadable_is_unavailable: bool = False
 
 
 @activity.defn
@@ -663,12 +669,14 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
     Called only when `judge_required` says a verdict is still open — a node whose
     lint gate failed in two seconds must not cost a completion to find that out.
 
-    A response the strict parser refuses is not an error: it consumes one judge
-    attempt and comes back as RETRY, or as FAIL once `judge_attempt` has reached
-    the cap, carrying the parse failure as the next prompt's feedback. Only an
-    unreachable proxy or permanent refusal raises as `JUDGE_UNAVAILABLE`. An
-    outage is retryable; a refusal Ergane knows to be permanent, an empty
-    gateway key, is not. After the workflow's retry budget is spent, it records
+    A response the strict parser refuses consumes one judge attempt and comes
+    back as RETRY, carrying the parse failure as the next prompt's feedback. An
+    unreachable proxy, a permanent refusal and a reply still unreadable once
+    `judge_attempt` has reached the cap raise as `JUDGE_UNAVAILABLE`, the last
+    only for a caller that sets `unreadable_is_unavailable`. An
+    outage is retryable; an empty gateway key and a judge that was never
+    readable (D-130) are not: the first cannot change and the second has already
+    been re-asked. After the workflow's retry budget is spent, it records
     the attempt FAIL and holds it on the ladder for an operator to re-score;
     elsewhere it fails, and an outage never becomes a PASS (D-124).
     """
@@ -741,6 +749,7 @@ async def run_judge(request: RunJudgeInput) -> JudgeVerdict:
             backend=request.backend,
             reasoning_effort=request.reasoning_effort,
             timeout=request.timeout_s,
+            unreadable_is_unavailable=request.unreadable_is_unavailable,
             **({'complete_input': request.complete_input.grant} if request.complete_input is not None else {}),
             evaluation_sink=lambda record: record_scoring_evaluation(default_journal_path(), record),
         )
@@ -1166,7 +1175,12 @@ def _unavailable_scoring_evaluation(
     reason: str,
 ) -> Any:
     return JudgeEvaluationRecord(
-        evaluation_id=f"{request.scoring_job_id}:readiness_unavailable:{request.judge_attempt}",
+        evaluation_id=judge.scoring_evaluation_id(
+            request.invocation_id,
+            request.scoring_job_id,
+            "readiness_unavailable",
+            request.judge_attempt,
+        ),
         scoring_job_id=request.scoring_job_id,
         scoring_call_ordinal=request.judge_attempt,
         invocation_id=request.invocation_id,

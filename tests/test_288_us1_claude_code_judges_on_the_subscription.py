@@ -325,12 +325,19 @@ async def test_any_other_result_is_unavailable_and_echoes_nothing(fault, tmp_pat
 async def test_the_shared_parser_still_owes_every_scenario(content, tmp_path, monkeypatch):
     fake_claude(tmp_path, monkeypatch, document=success_document(result=content))
     records = []
-    result = await score(evaluation_sink=records.append)
-    assert result.outcome.value != "PASS"
+    if '"US1-S1"' in content:
+        result = await score(evaluation_sink=records.append)
+        assert result.outcome.value == "RETRY"
+        expected = "valid"
+    else:
+        # `score` leaves no re-ask, so a reply nobody can read is a judge that
+        # did not score (D-130). It answered, so the fallback must not start.
+        with pytest.raises(JudgeUnavailableError) as failure:
+            await score(evaluation_sink=records.append)
+        assert not failure.value.outage
+        expected = "parse_error"
     record, = records
-    assert record.status != "unavailable"
-    if content == "":
-        assert record.status == "parse_error"
+    assert record.status == expected
 
 
 @pytest.mark.parametrize("fault", ("timeout", "stdout", "stderr"))

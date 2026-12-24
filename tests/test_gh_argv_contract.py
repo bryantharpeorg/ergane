@@ -46,6 +46,7 @@ a test, because pinning one re-creates the defect this story removes.
 
 from __future__ import annotations
 
+import atexit
 import functools
 import inspect
 import os
@@ -251,8 +252,12 @@ def _gh_sandbox() -> str:
     run `gh auth login`. Pointing `GH_CONFIG_DIR` at an empty directory does,
     which is what makes the authentication exit deterministic and keeps the
     check from touching the network on a logged-in host.
+
+    One directory serves the whole process, so it goes when the process does.
     """
-    return tempfile.mkdtemp(prefix="ergane-gh-argv-contract-")
+    sandbox = tempfile.mkdtemp(prefix="ergane-gh-argv-contract-")
+    atexit.register(shutil.rmtree, sandbox, ignore_errors=True)
+    return sandbox
 
 
 def _gh_env(**overrides: str) -> dict[str, str]:

@@ -55,6 +55,7 @@ import asyncio
 import math
 import os
 import sqlite3
+import time
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -77,7 +78,7 @@ from factory.attestation import (
     record_launch,
     set_launch_outcome,
 )
-from factory.attestation import UsageObservation, record_usage_observation
+from factory.attestation import UsageObservation, read_scoring_evaluations, record_usage_observation
 from factory.usage.litellm_client import DEFAULT_KEY_TTL, LiteLLMClient, LiteLLMError
 from factory.usage.codex_evidence import read_codex_usage_evidence
 from factory.usage.models import (
@@ -100,8 +101,20 @@ KEY_ISSUANCE_FAILED = "KEY_ISSUANCE_FAILED"
 #: dispatch, so a rerun rebuilds exactly the same unattributable row.
 ATTRIBUTION_INCOMPLETE = "ATTRIBUTION_INCOMPLETE"
 
-# Three bounded snapshots allow the proxy's asynchronous log writer to catch up.
-FINAL_READ_DELAYS = (1.0, 2.0)
+#: Waits before each re-read of a finished key. The proxy publishes request rows
+#: in batches roughly ten seconds apart, so the reads must reach past one whole
+#: batch and then confirm it: a shorter window recorded most of the judge's
+#: single-request keys as unknown while the proxy held their row.
+FINAL_READ_DELAYS = (1.0, 2.0, 4.0, 8.0, 4.0)
+
+#: No read starts later than this many seconds after the first one. Every proxy
+#: call may hang for its own timeout, and a teardown that outlives its activity
+#: writes no row at all, which is worse than a row that says "unknown".
+FINAL_READ_WINDOW_S = 60.0
+
+#: One batch of the proxy's spend writer, with a margin. Rows read later than
+#: this after the first read include every request the key had finished.
+SPEND_BATCH_S = 12.0
 
 #: The dimensions every rollup groups by (FR-006) — the ones whose absence a
 #: reader of the ledger cannot detect, because the row simply is not in the
@@ -598,11 +611,16 @@ async def teardown_attempt(request: TeardownInput) -> UsageRecord:
     """
     from factory.activities.agent_activities import factory_root
 
-    codex_usage = read_codex_usage_evidence(factory_root(), request.lease)
+    # The archive is the builder's: it is kept per attempt, and the judge scores
+    # that same attempt. Read for a judge, it books the builder's tokens twice.
+    scoring = _is_scoring_lease(request.lease)
+    codex_usage = None if scoring else read_codex_usage_evidence(factory_root(), request.lease)
     if _is_subscription_lease(request.lease):
         from factory.usage.runner import read_attempt_usage
 
-        if codex_usage is not None:
+        if scoring:
+            reading = await asyncio.to_thread(_scoring_reading, request.lease)
+        elif codex_usage is not None:
             reading = _codex_reading(codex_usage)
         else:
             measured = read_attempt_usage(factory_root(), request.lease)
@@ -615,10 +633,7 @@ async def teardown_attempt(request: TeardownInput) -> UsageRecord:
         with closing(ledger.connect(_ledger_path())) as conn:
             record = ledger.upsert_record(conn, record)
             _store_codex_corroboration(conn, codex_usage, record)
-            _store_observations(
-                request.lease,
-                reading.observations if reading is not None else (),
-            )
+            _store_subscription_observation(request.lease, reading)
             _record_launch_usage(request.lease, record.id)
             _complete_launch(request)
             return record
@@ -682,13 +697,20 @@ async def _read_final_usage(
 
     A successful HTTP response is not evidence of a complete request log. The
     proxy writes asynchronously and historically discarded duplicate provider IDs.
+    Rows that add up to the key's own spend prove the log caught up. On a free
+    model both sides are zero whatever is missing, so only a read taken after
+    the proxy's next batch may confirm one: the last, or the last that worked.
     """
     if client is None:
         return None
     spend: float | None = None
     best = aggregate_rows([])
     previous: AggregatedUsage | None = None
-    for delay in (0.0, *FINAL_READ_DELAYS):
+    settled: _ConfirmedUsage | None = None
+    started = time.monotonic()
+    for remaining, delay in zip(range(len(FINAL_READ_DELAYS), -1, -1), (0.0, *FINAL_READ_DELAYS)):
+        if time.monotonic() - started + delay >= FINAL_READ_WINDOW_S:
+            break
         if delay:
             await asyncio.sleep(delay)
         try:
@@ -696,10 +718,10 @@ async def _read_final_usage(
         except LiteLLMError as error:
             if error.status in (401, 403, 404):
                 break
+        late = not remaining or time.monotonic() - started >= SPEND_BATCH_S
         try:
             rows = await client.fetch_spend_log_rows(lease.key, issued_at=lease.issued_at)
         except LiteLLMError:
-            previous = None
             continue
         current = aggregate_rows(rows)
         best = max(best, current, key=_measurement_quality)
@@ -707,16 +729,30 @@ async def _read_final_usage(
             isinstance(row.get(field), int) and not isinstance(row.get(field), bool) and row[field] >= 0
             for row in rows for field in ("prompt_tokens", "completion_tokens")
         )
-        consistent = spend is not None and math.isclose(current.spend_usd, spend, rel_tol=1e-6, abs_tol=1e-8)
+        consistent = _spend_agrees(current, spend)
+        priced = bool(spend) or bool(current.spend_usd)
+        settled = None
         if usable and consistent and current == previous:
-            return _ConfirmedUsage(
+            reading = _ConfirmedUsage(
                 spend, current, observations=_observations(rows, lease)
             )
+            if priced:
+                return reading
+            settled = reading if late else None
         previous = current
+    # A read that failed after this one says nothing about its rows, but the key's
+    # spend is read on its own and may have moved since.
+    consistent = settled is not None and _spend_agrees(settled.aggregate, spend)
+    if consistent:
+        return settled
     if spend is None and best.request_count is None:
         return None
     status = "partial" if best.prompt_tokens is not None or best.completion_tokens is not None else "unknown"
     return _ConfirmedUsage(spend, best, status=status)
+
+
+def _spend_agrees(rows: AggregatedUsage, spend: float | None) -> bool:
+    return spend is not None and math.isclose(rows.spend_usd, spend, rel_tol=1e-6, abs_tol=1e-8)
 
 
 def _measurement_quality(value: AggregatedUsage) -> tuple[int, int, int]:
@@ -805,6 +841,49 @@ def _codex_reading(usage: CodexUsageEvidence) -> _ConfirmedUsage:
     )
 
 
+def _scoring_reading(lease: KeyLease) -> _ConfirmedUsage | None:
+    """What a subscription judge's own calls reported, from the evaluations it journaled.
+
+    Matched on the key alias, which carries the invocation; the scoring job's
+    name repeats in every epic that has a node of the same id. Never better
+    than partial: a call the runner retried or lost reports no count of its own.
+    """
+    try:
+        calls = [
+            evaluation
+            for evaluation in read_scoring_evaluations(_journal_path())
+            if evaluation.key_alias == lease.key_alias
+        ]
+    except (sqlite3.Error, KeyError, TypeError, ValueError) as error:
+        # The whole journal is decoded, so another worker version's row can be
+        # the one that fails. It costs the detail; the ledger row is still owed.
+        activity.logger.warning("judge usage for %s is unreadable: %s", lease.key_alias, error)
+        return None
+    if not calls:
+        return None
+
+    def total(field: str) -> int | None:
+        counts = [count for count in (getattr(call, field) for call in calls) if count is not None]
+        return sum(counts) if counts else None
+
+    aggregate = AggregatedUsage(
+        prompt_tokens=total("prompt_tokens"),
+        completion_tokens=total("completion_tokens"),
+        cache_read_tokens=total("cached_input_tokens"),
+        cache_write_tokens=None,
+        request_count=None,
+        spend_usd=0.0,
+    )
+    measured = aggregate.prompt_tokens is not None or aggregate.completion_tokens is not None
+    return _ConfirmedUsage(
+        spend_usd=None,
+        aggregate=aggregate,
+        status="partial" if measured else "unknown",
+        source=calls[-1].backend,
+        cost_basis="unknown",
+    )
+
+
 def _store_codex_corroboration(
     conn: sqlite3.Connection,
     usage: CodexUsageEvidence | None,
@@ -848,6 +927,39 @@ def _store_observations(
                 }
             ),
         )
+
+
+def _store_subscription_observation(lease: KeyLease, reading: _ConfirmedUsage | None) -> None:
+    """Journal a subscription launch's one reading, so a spec rollup can list it.
+
+    The price stays unknown (D-056), so such a rollup has a usage history and
+    still never claims complete totals.
+    """
+    if reading is None:
+        return
+    observation = UsageObservation(
+        invocation_id=lease.invocation_id,
+        source=reading.source,
+        source_id=f"{lease.invocation_id}:subscription",
+        serving_model=None,
+        model_alias=None,
+        prompt_tokens=reading.aggregate.prompt_tokens,
+        completion_tokens=reading.aggregate.completion_tokens,
+        cache_read_tokens=reading.aggregate.cache_read_tokens,
+        cache_write_tokens=reading.aggregate.cache_write_tokens,
+        request_count=reading.aggregate.request_count,
+    )
+    try:
+        _store_observations(lease, (observation,))
+    except ValueError as error:
+        # A redelivered teardown can read an archive that has grown since. An
+        # observation never changes once written, and that must not cost the node.
+        activity.logger.warning("kept the first usage observation of %s: %s", lease.invocation_id, error)
+
+
+def _is_scoring_lease(lease: KeyLease) -> bool:
+    """Whether the lease is the judge's. Leases older than `scoring_job_id` say so by persona."""
+    return bool(lease.scoring_job_id) or lease.persona == "judge"
 
 
 def _is_subscription_lease(lease: KeyLease) -> bool:

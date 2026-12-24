@@ -121,16 +121,16 @@ ignored.
 | `gate_results` | list[GateResult] | all declared gates run and recorded (FR-002); judge skipped unless all PASS |
 | `output_check` | OutputCheck | anti-rubber-stamp result |
 | `judge` | JudgeVerdict \| None | None when gates failed (cheapest-first) or node has no scenarios |
-| `verdict` | OverallVerdict | PASS iff gates all PASS ∧ output_check.passed ∧ judge outcome ∈ {PASS, UNAVAILABLE} |
-| `judge_unavailable` | bool | True → verdict fell back to gates-only + operator notification (spec edge case) |
+| `verdict` | OverallVerdict | PASS iff gates all PASS ∧ output_check.passed ∧ judge outcome = PASS, or no judge was asked |
+| `judge_unavailable` | bool | True → the judge never scored the attempt: it is recorded FAIL and held for a re-score, never passed on its gates alone (D-124) |
 | `criteria_drift` | bool | dispatch-snapshot hash ≠ verify-time hash (FR-010); flags, never changes verdict |
 | `started_at` / `finished_at` | str (ISO-8601 UTC) | |
 
 **Verdict truth table** (SC-002 guard): any gate FAIL/TIMEOUT/CONFIG_ERROR → FAIL;
 `output_check.passed = false` → FAIL; judge FAIL/RETRY → FAIL (RETRY distinguishes
 ladder handling, not the verdict); all gates PASS + output ok + judge PASS → PASS;
-all gates PASS + output ok + judge UNAVAILABLE → PASS with `judge_unavailable=true`
-and notification.
+all gates PASS + output ok + judge UNAVAILABLE → FAIL with `judge_unavailable=true`,
+held for a re-score (D-124).
 
 ## Ladder entities (pure)
 

@@ -323,12 +323,19 @@ async def test_subscription_verdict_still_owes_every_scenario(content, tmp_path,
         {"type": "item.completed", "item": {"type": "agent_message", "text": content}},
         {"type": "turn.completed"},
     ])
-    result = await run_judge(
+    scoring = run_judge(
         CRITERIA, "diff", proxy_url="", virtual_key="", model_alias="synthetic-sol",
         route="subscription", backend="codex-subscription", reasoning_effort="high",
         timeout=10, max_judge_retries=0,
     )
-    assert result.outcome.value != "PASS"
+    if '"US1-S1"' in content:
+        assert (await scoring).outcome.value == "RETRY"
+    else:
+        # No re-ask is left, so a reply nobody can read is a judge that did not
+        # score (D-130). It answered, so the gateway fallback must not start.
+        with pytest.raises(JudgeUnavailableError) as failure:
+            await scoring
+        assert not failure.value.outage
 
 
 async def test_oversized_cli_output_is_refused(tmp_path, monkeypatch):

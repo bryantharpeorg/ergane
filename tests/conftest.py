@@ -32,13 +32,20 @@ exercised them. It describes and never decides — see its own docstring.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
+import inspect
 import json
 import math
 import os
 import re
+import shutil
+import signal
+import sys
 import tempfile
+import threading
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -62,6 +69,12 @@ from factory.activities.verify_activities import (
     ERGANE_VERIFICATION_DB_PATH_ENV,
     VERIFICATION_DB_PATH_ENV,
 )
+from factory.config import (
+    DEFAULT_REGISTRY_PATH,
+    ERGANE_PERSONAS_PATH_ENV,
+    FACTORY_PERSONAS_PATH_ENV,
+)
+from factory.controlplane.config import resolve_config_path
 from factory.env import (
     ERGANE_CONFIG_PATH_ENV,
     ERGANE_STATE_HOME_ENV,
@@ -71,12 +84,35 @@ from factory.env import (
 from factory.usage.litellm_client import MASTER_KEY_ENV, PROXY_URL_ENV
 from tests.target_repo import add_worktree, build_target_repo
 
-#: How many times a time-skipping test server start is tried before its failure
-#: is the test's.
+#: How many times a Temporal test server start is tried before its failure is
+#: the test's.
 TEST_SERVER_START_ATTEMPTS = 3
 
-#: The SDK's own words when its Java test server never came up.
+#: The SDK's own words when its Java time-skipping server never came up.
 TEST_SERVER_START_FAILED = "Failed starting test server"
+
+#: The SDK's own words when the Temporal CLI's dev server never came up.
+DEV_SERVER_START_FAILED = "Failed starting Temporal dev server"
+
+
+def _retrying_start(start: Callable[..., Any], failed: str) -> classmethod:
+    """`start`, tried again when it fails with the SDK's `failed` words.
+
+    Any other failure, and the last attempt's, is raised unchanged.
+    """
+
+    async def retrying(cls: type, *args: Any, **kwargs: Any) -> Any:
+        for attempt in range(1, TEST_SERVER_START_ATTEMPTS + 1):
+            try:
+                return await start(cls, *args, **kwargs)
+            except RuntimeError as failure:
+                if failed not in str(failure) or attempt == TEST_SERVER_START_ATTEMPTS:
+                    raise
+                await asyncio.sleep(0.05)
+        raise AssertionError("unreachable")
+
+    retrying.retries_lost_port_race = True  # type: ignore[attr-defined]
+    return classmethod(retrying)
 
 
 def retrying_start_time_skipping(start: Callable[..., Any]) -> classmethod:
@@ -87,31 +123,30 @@ def retrying_start_time_skipping(start: Callable[..., Any]) -> classmethod:
     outgoing connection, can take the port; the start then fails with
     "Failed starting test server" and "Address already in use". On 2026-10-14/15
     that failed whole factory gates for 256 and 137, with no fault in either
-    story. Each retry asks for a fresh port. Any other failure, and the last
-    attempt's, is raised unchanged. `test_supervision_managed_temporal` already
-    retries the dev server the same way.
+    story. Each retry asks for a fresh port.
     """
+    return _retrying_start(start, TEST_SERVER_START_FAILED)
 
-    async def start_time_skipping(cls: type, *args: Any, **kwargs: Any) -> Any:
-        for attempt in range(1, TEST_SERVER_START_ATTEMPTS + 1):
-            try:
-                return await start(cls, *args, **kwargs)
-            except RuntimeError as failure:
-                if (
-                    TEST_SERVER_START_FAILED not in str(failure)
-                    or attempt == TEST_SERVER_START_ATTEMPTS
-                ):
-                    raise
-                await asyncio.sleep(0.05)
-        raise AssertionError("unreachable")
 
-    start_time_skipping.retries_lost_port_race = True  # type: ignore[attr-defined]
-    return classmethod(start_time_skipping)
+def retrying_start_local(start: Callable[..., Any]) -> classmethod:
+    """`WorkflowEnvironment.start_local`, retried on a slow or lost start.
+
+    The SDK gives the dev server five seconds to answer. A busy hosted runner
+    has missed that on a commit that changed one line of markdown, which made
+    the landing branch red. Each retry starts a new server with five seconds of
+    its own. The SDK wraps a failed download of the server in the same words, so
+    that is tried again too, which costs time and hides nothing.
+    """
+    return _retrying_start(start, DEV_SERVER_START_FAILED)
 
 
 if not getattr(WorkflowEnvironment.start_time_skipping, "retries_lost_port_race", False):
     WorkflowEnvironment.start_time_skipping = retrying_start_time_skipping(  # type: ignore[method-assign]
         WorkflowEnvironment.start_time_skipping.__func__  # type: ignore[attr-defined]
+    )
+if not getattr(WorkflowEnvironment.start_local, "retries_lost_port_race", False):
+    WorkflowEnvironment.start_local = retrying_start_local(  # type: ignore[method-assign]
+        WorkflowEnvironment.start_local.__func__  # type: ignore[attr-defined]
     )
 
 FAKE_PROXY_URL = "http://litellm.test"
@@ -567,6 +602,10 @@ class TelegramCredentials:
 # env vars.  It is the only place the original values survive.
 _telegram_credential_stash: dict[str, str | None] = {"token": None, "chat_id": None}
 
+# The same for the config file this host's factory reads, which every test after
+# the redirect sees as a file that does not exist.
+_operator_config_stash: dict[str, Path] = {}
+
 
 @pytest.fixture(scope="session", autouse=True)
 def _isolated_test_store(
@@ -580,6 +619,7 @@ def _isolated_test_store(
     # Capture first, delete second: the live smoke reads the stash to opt in.
     _telegram_credential_stash["token"] = os.environ.get(TELEGRAM_BOT_TOKEN_ENV)
     _telegram_credential_stash["chat_id"] = os.environ.get(TELEGRAM_CHAT_ID_ENV)
+    _operator_config_stash["path"] = resolve_config_path()
 
     base = tmp_path_factory.getbasetemp()
     patch = pytest.MonkeyPatch()
@@ -609,6 +649,12 @@ def _isolated_test_store(
     patch.setenv(FACTORY_STATE_HOME_ENV, state_home)
     patch.delenv(TELEGRAM_BOT_TOKEN_ENV, raising=False)
     patch.delenv(TELEGRAM_CHAT_ID_ENV, raising=False)
+    # With no name set, the resolver reads the host's `~/.config/ergane`, so an
+    # allowance armed there failed every scripted epic. This one is a default
+    # rather than an overwrite: tests of the suite itself hand a child session a
+    # changed registry through these names.
+    if not {ERGANE_PERSONAS_PATH_ENV, FACTORY_PERSONAS_PATH_ENV} & os.environ.keys():
+        patch.setenv(ERGANE_PERSONAS_PATH_ENV, str(DEFAULT_REGISTRY_PATH))
 
     try:
         yield
@@ -638,6 +684,18 @@ def _no_ambient_llm_gateway(request: pytest.FixtureRequest) -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         patch.delenv(PROXY_URL_ENV, raising=False)
         patch.delenv(MASTER_KEY_ENV, raising=False)
+        yield
+
+
+@pytest.fixture(scope="module")
+def operator_persona_registry() -> Iterator[None]:
+    """The registry this host really uses, for a live smoke whose subject it is.
+
+    Undoes the session's default for one module. A registry named by hand stays.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        if os.environ.get(ERGANE_PERSONAS_PATH_ENV) == str(DEFAULT_REGISTRY_PATH):
+            patch.delenv(ERGANE_PERSONAS_PATH_ENV)
         yield
 
 
@@ -680,6 +738,16 @@ def telegram_credentials() -> TelegramCredentials:
     )
 
 
+@pytest.fixture(scope="session")
+def operator_config_path(_isolated_test_store: None) -> Path:
+    """The control-plane config this host's factory reads; it need not exist.
+
+    For a live tier that has to know what is production so that it can refuse
+    it. Read it, never write it.
+    """
+    return _operator_config_stash["path"]
+
+
 # --- fixtures --------------------------------------------------------------
 
 
@@ -693,9 +761,14 @@ def fake_litellm() -> Iterator[FakeLiteLLM]:
 def litellm_env(
     fake_litellm: FakeLiteLLM, monkeypatch: pytest.MonkeyPatch
 ) -> FakeLiteLLM:
-    """Point the activities' env credentials at the fake (contracts/activities.md)."""
+    """Point the activities' env credentials at the fake (contracts/activities.md).
+
+    The fake publishes a spend row the moment it is added, so a teardown has no
+    batch to wait for: its re-reads happen, without the waits between them.
+    """
     monkeypatch.setenv("LITELLM_PROXY_URL", fake_litellm.base_url)
     monkeypatch.setenv("LITELLM_MASTER_KEY", fake_litellm.master_key)
+    monkeypatch.setattr("factory.activities.usage_activities.FINAL_READ_DELAYS", (0, 0))
     return fake_litellm
 
 
@@ -730,6 +803,28 @@ def node_worktree(
         return add_worktree(repo, tmp_path / f"{repo.name}-worktree", branch=branch)
 
     return build
+
+
+@pytest.fixture
+def host_visible_tmp() -> Iterator[Callable[[str], Path]]:
+    """Make folders outside `tmp_path`, and remove exactly those afterwards.
+
+    The sandbox tests need a path the host can see and the boundary cannot. The
+    boundary binds the worktree's parent, and those worktrees live under
+    `tmp_path`, so such a folder has to sit elsewhere: `tmp_path` is the wrong
+    answer here, and a bare `tempfile.mkdtemp` leaves one behind per run.
+    """
+    made: list[Path] = []
+
+    def make(prefix: str) -> Path:
+        made.append(Path(tempfile.mkdtemp(prefix=prefix)))
+        return made[-1]
+
+    try:
+        yield make
+    finally:
+        for path in made:
+            shutil.rmtree(path, ignore_errors=True)
 
 
 # --- every activity-driven agent runs on the host, not in a real sandbox ------
@@ -824,6 +919,13 @@ def _docker_daemon_unavailable_in_tests(monkeypatch: pytest.MonkeyPatch) -> None
 LIVE_MARKER_PREFIX = "live_"
 
 
+#: What a session's own temp base is called under the system temp directory.
+SESSION_BASE_PREFIX = "pytest-ergane-"
+
+#: Set to `1` to keep that base after the session, for looking into a failure.
+KEEP_SESSION_BASE_ENV = "ERGANE_KEEP_PYTEST_TMP"
+
+
 def pytest_configure(config: pytest.Config) -> None:
     """Give each pytest session its own temp base outside pytest's numbered root.
 
@@ -831,9 +933,52 @@ def pytest_configure(config: pytest.Config) -> None:
     the numbered `pytest-of-...` history to remove its parent's base while that
     parent is still using it.  A uniquely prefixed base keeps the nested cleanup
     away from the live session without moving state outside the system tmp tree.
+
+    The session that made the base removes it on the way out.  pytest never
+    does: to it the base looks like one the caller named.  A base the caller
+    really named with `--basetemp` is theirs, and nothing here touches it.
     """
     if config.option.basetemp is None:
-        config.option.basetemp = tempfile.mkdtemp(prefix="pytest-ergane-")
+        base = tempfile.mkdtemp(prefix=SESSION_BASE_PREFIX)
+        config.option.basetemp = base
+        config.add_cleanup(partial(_remove_session_base, Path(base), os.getpid()))
+
+
+def _remove_session_base(base: Path, owner_pid: int) -> None:
+    """Remove one session's own temp base, and report rather than raise.
+
+    Bases that outlived their sessions filled the operator host's temp
+    filesystem five times between 2026-10-14 and 2026-12-05.  A forked child
+    inherits this callback along with the config, so only the process that made
+    the base acts on it.  A session that a signal ends still leaves its base
+    behind, and `timeout` sends one; Ctrl-C does not.  Nothing here handles
+    SIGTERM, because Python runs a handler only between bytecodes, so a session
+    stuck in native code would then outlive the `timeout` meant to stop it.
+    Nothing sweeps up after another session either.
+    """
+    if os.getpid() != owner_pid:
+        return
+    if os.environ.get(KEEP_SESSION_BASE_ENV) == "1":
+        print(f"{KEEP_SESSION_BASE_ENV}=1: kept {base}", file=sys.stderr)
+        return
+    shutil.rmtree(base, ignore_errors=True)
+    if not base.exists():
+        return
+    # What is left is usually a directory a test made read-only. Walking from
+    # the top restores each directory's own bits before it is read; a symlink
+    # is never followed, because its target is not this session's.
+    with contextlib.suppress(OSError):
+        base.chmod(0o700)
+    for folder, names, _files in os.walk(base):
+        for name in names:
+            path = os.path.join(folder, name)
+            if not os.path.islink(path):
+                with contextlib.suppress(OSError):
+                    os.chmod(path, 0o700)
+    shutil.rmtree(base, ignore_errors=True)
+    if base.exists():
+        print(f"could not remove all of this session's temp base: {base}", file=sys.stderr)
+
 
 #: The phrase each live registration uses to introduce its own precondition —
 #: `"live_epic: runs a live one-node epic; auto-skips unless Tier 1 env is set"`.
@@ -922,3 +1067,106 @@ def pytest_terminal_summary(
         else:
             state = f"did not run — runs when {condition}"
         terminalreporter.write_line(f"{name:<{width}}   {state}")
+
+
+# --- a hung test fails by name ------------------------------------------------
+
+#: Seconds one phase of an async test may take: its setup, its call or its
+#: teardown. The slowest whole module of async tests takes 97 s on a hosted
+#: runner, so a phase that gets here is not slow, it is stuck.
+ASYNC_PHASE_LIMIT_S = 300.0
+
+#: The same for a synchronous test. The slowest takes 619 s on a hosted runner,
+#: and a whole gate usually takes less than this. It has to stay well under the
+#: 2,400 s a hosted worker gets, or that limit ends the partition first.
+SYNC_PHASE_LIMIT_S = 1500.0
+
+#: Replaces both limits: a child session proves them without the wait, and `0`
+#: turns them off for a debugger.
+PHASE_LIMIT_ENV = "ERGANE_TEST_PHASE_LIMIT_S"
+
+#: How often the alarm goes off again after the first. An alarm that lands in an
+#: event loop callback is logged and dropped by asyncio, and a phase can get
+#: stuck again on its way out, so one alarm is not enough to end it.
+PHASE_REPEAT_S = 10.0
+
+
+def _is_async_item(item: pytest.Item) -> bool:
+    """Whether the test, or any fixture it uses, is an async function."""
+    fixtures = getattr(getattr(item, "_fixtureinfo", None), "name2fixturedefs", {})
+    functions = [getattr(item, "function", None)]
+    functions += [definition.func for named in fixtures.values() for definition in named]
+    return any(
+        inspect.iscoroutinefunction(function) or inspect.isasyncgenfunction(function)
+        for function in functions
+    )
+
+
+@contextlib.contextmanager
+def _phase_limit(item: pytest.Item, phase: str) -> Iterator[None]:
+    """Fail `item` if this phase of it never ends.
+
+    A worker whose Temporal test server has died does not raise. It retries its
+    poll against the dead port forever, a test waiting on that worker waits with
+    it, and so does the whole CI partition: on 2026-08-26 that took a pull
+    request out of the merge queue with nothing reported as failed. Every phase
+    needs the limit. A call that is cut short leaves its coroutine behind, and
+    pytest-asyncio cancels and awaits that coroutine in the teardown, where
+    leaving an `async with` can get stuck again.
+
+    A synchronous test gets longer, because the slowest one takes ten minutes on
+    purpose. One that hung held a hosted partition for 42 minutes on 2026-11-20.
+    `faulthandler_timeout` in `pyproject.toml` prints where it is stuck first.
+    Live tiers wait on real services, so the suite puts no limit on them.
+    """
+    live = any(marker.name.startswith(LIVE_MARKER_PREFIX) for marker in item.iter_markers())
+    on_main_thread = threading.current_thread() is threading.main_thread()
+    if live or not on_main_thread:
+        yield
+        return
+
+    is_async = _is_async_item(item)
+    limit = float(
+        os.environ.get(PHASE_LIMIT_ENV)
+        or (ASYNC_PHASE_LIMIT_S if is_async else SYNC_PHASE_LIMIT_S)
+    )
+    likely = (
+        " A worker whose Temporal test server has died retries its polls "
+        "forever instead of failing; look for refused connections in the output."
+        if is_async
+        else ""
+    )
+
+    def give_up(signum: int, frame: Any) -> None:
+        pytest.fail(f"{item.nodeid}: its {phase} was still running after {limit:g} s.{likely}")
+
+    previous = signal.signal(signal.SIGALRM, give_up)
+    timer = signal.setitimer(signal.ITIMER_REAL, limit, min(limit, PHASE_REPEAT_S))
+    try:
+        try:
+            yield
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, *timer)
+    finally:
+        # Again, for an alarm that arrived just as the phase ended: it raises
+        # out of the line above, and the next one must not land in pytest.
+        signal.setitimer(signal.ITIMER_REAL, *timer)
+        signal.signal(signal.SIGALRM, previous)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> Iterator[None]:
+    with _phase_limit(item, "setup"):
+        return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
+    with _phase_limit(item, "call"):
+        return (yield)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    with _phase_limit(item, "teardown"):
+        return (yield)

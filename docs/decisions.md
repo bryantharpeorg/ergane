@@ -3343,3 +3343,40 @@ lose.
 
 **Number**: The landed log ends at D-124 at `5d6ccb5a`. Each lane of the bug bash
 was given its own number so that none collide, and this one was given D-127.
+
+## D-130 · A judge whose every reply is unreadable is unavailable, not a FAIL (decided)
+
+**Date**: 2026-12-23
+
+**Source**: The 2026-12-23 bug bash, under the operator's general instruction to
+fix the open bugs. The operator has not ruled on this entry individually.
+
+**Decision**: This extends D-124. When the judge has used all of its attempts
+and the last reply still cannot be read as a verdict, the judge counts as
+unavailable. The attempt was not scored, so on the ladder's verification it is
+held for a re-score under D-124's rules and spends no attempt. The parse failure
+is the reason the escalation names. The re-asks stay bounded as before, the
+refusal is not retried by the activity, and it never starts D-100's gateway
+fallback. This supersedes the rule in spec 002's judge contract that an
+exhausted malformed reply is a FAIL.
+
+Unchanged:
+- an unreadable reply with judge attempts left is still a re-ask;
+- a readable FAIL or RETRY still decides, on the last attempt as on any other;
+- an unreadable judge never passes a story;
+- a landing recovery, an operator's external completion and the complete-input
+  path do not hold. There an unreadable judge fails the attempt, as an outage
+  already does;
+- an epic that had already scored a story before D-124's hold existed, and is
+  still running, cannot hold and passes an outage on the gates alone. There an
+  unreadable judge stays a FAIL verdict, so that the rule above about never
+  passing a story is true of those runs too.
+
+**Why**: On 2026-08-16 a model's trailing comma was recorded as a verdict
+against spec 048's US3. The same diff, scored again, passed on every scenario. A
+story was charged for the judge's own fault, and its next builder was told about
+JSON instead of about its work. D-124 separated "could not look" from "looked,
+and it is wrong" for an unreachable judge and left this case out.
+
+**Number**: D-130 was reserved for this fix during the bug bash. D-125 to D-129
+are left for work already in flight.
