@@ -16,9 +16,11 @@ from factory.cli.skills import (
     CANONICAL_SKILLS_ROOT,
     COMPATIBILITY_SKILLS_ROOT,
     MANIFEST_REL,
+    ManifestError,
     SkillTeardownResult,
     install,
     skills_teardown,
+    survey_skills_teardown,
 )
 from factory.cli.uninstall import CLEAR_STATE, STEPS, TeardownRequest, run_teardown
 from factory.supervision.units import resolve_layout
@@ -298,3 +300,82 @@ def test_malformed_manifest_refuses_before_the_wider_teardown_acts(
     assert result.code == 1
     assert "MANIFEST-PATH-OUT-OF-ROOT" in result.stderr
     assert snapshot(home.root) == before
+
+
+def test_canonical_directory_moved_outside_is_kept_with_its_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    install()
+    canonical = home.root / CANONICAL_SKILLS_ROOT / "floor-status"
+    outside = tmp_path / "outside"
+    canonical.rename(outside)
+    canonical.symlink_to(outside)
+    before = snapshot(outside)
+    kept = {
+        path
+        for path in read_manifest(home)["entries"]
+        if path.startswith(".agents/skills/floor-status/")
+    }
+    assert before and kept
+
+    plan = survey_skills_teardown()
+    result = skills_teardown()
+
+    assert snapshot(outside) == before
+    assert set(result.preserved) == kept
+    assert not {str(home.root / path) for path in kept} & set(plan.subjects)
+    assert set(read_manifest(home)["entries"]) == kept
+    assert os.readlink(canonical) == str(outside)
+
+
+def test_linked_client_root_is_neither_emptied_nor_pruned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    install()
+    outside = tmp_path / "outside"
+    (home.root / ".agents").rename(outside)
+    (home.root / ".agents").symlink_to(outside)
+    (outside / "skills" / "operator-empty-dir").mkdir()
+    before = snapshot(outside)
+
+    skills_teardown()
+
+    assert snapshot(outside) == before
+
+
+def test_emptied_linked_client_root_is_not_pruned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pruning alone: no owned file is left behind the link to keep it occupied."""
+    home = make_home(tmp_path, monkeypatch)
+    install()
+    outside = tmp_path / "outside"
+    (outside / "skills" / "operator-empty-dir").mkdir(parents=True)
+    (home.root / ".agents").rename(tmp_path / "moved-aside")
+    (home.root / ".agents").symlink_to(outside)
+
+    skills_teardown()
+
+    assert (outside / "skills" / "operator-empty-dir").is_dir()
+
+
+@pytest.mark.parametrize("linked", ("ergane", "ergane/skills"))
+def test_linked_manifest_path_is_refused_before_anything_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, linked: str
+) -> None:
+    """The manifest behind the link can be another installation's only record."""
+    home = make_home(tmp_path, monkeypatch)
+    install()
+    outside = tmp_path / "outside"
+    (home.state / linked).rename(outside)
+    (home.state / linked).symlink_to(outside)
+    before = (snapshot(home.root), snapshot(outside))
+
+    for act in (survey_skills_teardown, skills_teardown):
+        with pytest.raises(ManifestError, match="ERGANE_STATE_HOME") as refusal:
+            act()
+        assert str(home.state / linked) in str(refusal.value)
+
+    assert (snapshot(home.root), snapshot(outside)) == before

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import stat as stat_module
 import subprocess
@@ -38,7 +39,13 @@ CANONICAL_DESTINATION = CANONICAL_SKILLS_ROOT.as_posix()
 COMPATIBILITY_DESTINATION = COMPATIBILITY_SKILLS_ROOT.as_posix()
 MANIFEST_REL = Path("ergane") / "skills" / "manifest.json"
 MANIFEST_VERSION = 1
-MANIFEST_NAME = MANIFEST_REL.name
+_LINKED_MANIFEST_REMEDY = (
+    "nothing was changed; replace the link with a real path or, if the state was "
+    "moved on purpose, set ERGANE_STATE_HOME to the directory that now holds `ergane/`"
+)
+_KEPT_REASON = (
+    "digest/target mismatch or linked parent directory; manifest evidence retained"
+)
 
 SUPPORTED_CLIENTS: tuple[tuple[str, Path], ...] = (
     ("codex", CANONICAL_SKILLS_ROOT),
@@ -161,7 +168,8 @@ def _prune_installed_directories(
     canonical_root = home / CANONICAL_SKILLS_ROOT
     compatibility_root = home / COMPATIBILITY_SKILLS_ROOT
     for root in (canonical_root, compatibility_root):
-        if root.is_symlink() or not root.is_dir():
+        inside = PurePosixPath(root.relative_to(home).as_posix()) / "entry"
+        if _parent_collision(home, inside) is not None or not root.is_dir():
             continue
         for directory in sorted(
             (path for path in root.rglob("*") if path.is_dir() and not path.is_symlink()),
@@ -189,6 +197,8 @@ def _classify_teardown_entry(
     path: str,
     entry: Mapping[str, Any],
 ) -> tuple[str, str | None]:
+    if _parent_collision(home, PurePosixPath(path)) is not None:
+        return "parent-collision", None
     absolute = home / path
     current = _lstat_kind(absolute)
     if current is None:
@@ -215,22 +225,12 @@ def _write_teardown_manifest(path: Path, entries: dict[str, dict[str, Any]]) -> 
             prior = {}
     else:
         prior = {}
-    document = {
-        "schema": MANIFEST_VERSION,
-        "source_version": prior.get("source_version"),
-        "package_version": prior.get("package_version"),
-        "canonical_destination": CANONICAL_DESTINATION,
-        "compatibility_destination": COMPATIBILITY_DESTINATION,
-        "entries": entries,
-    }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    content = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    temporary = path.with_name(f".{MANIFEST_NAME}.ergane-teardown-{os.getpid()}.tmp")
-    try:
-        temporary.write_bytes(content)
-        os.replace(temporary, path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    _write_manifest(
+        path,
+        entries,
+        source_version=prior.get("source_version"),
+        package_version=prior.get("package_version"),
+    )
 
 
 def skills_teardown() -> SkillTeardownResult:
@@ -243,6 +243,7 @@ def skills_teardown() -> SkillTeardownResult:
         return SkillTeardownResult(
             manifest_path=path, removed=(), preserved=(), already_absent=()
         )
+    _refuse_linked_manifest(path)
 
     removed: list[str] = []
     preserved: list[str] = []
@@ -289,6 +290,7 @@ def survey_skills_teardown() -> SkillTeardownPlan:
             nothing_to_do=True,
             retained_manifest=None,
         )
+    _refuse_linked_manifest(path)
 
     removed: list[str] = []
     preserved: list[str] = []
@@ -318,7 +320,7 @@ def survey_skills_teardown() -> SkillTeardownPlan:
         f"already absent: {path}" for path in already_absent
     ]
     notes.extend(
-        f"kept: {path} (digest/target mismatch; manifest evidence retained)"
+        f"kept: {path} ({_KEPT_REASON})"
         for path in preserved
     )
     return SkillTeardownPlan(
@@ -343,7 +345,7 @@ def perform_skills_teardown(
         f"already absent: {path}" for path in result.already_absent
     )
     said.extend(
-        f"kept: {path} (digest/target mismatch; manifest evidence retained)"
+        f"kept: {path} ({_KEPT_REASON})"
         for path in result.preserved
     )
     return tuple(said)
@@ -598,6 +600,46 @@ def _manifest_path_for_state(state_home: Path) -> Path:
     return Path(state_home) / MANIFEST_REL
 
 
+def _manifest_link(path: Path) -> Path | None:
+    """The first link between the declared state home and the manifest, if any.
+
+    The state home itself may be a link: the operator declared it. Anything
+    linked below it leads outside what was declared.
+    """
+    current = path.parents[len(MANIFEST_REL.parts) - 1]
+    for part in MANIFEST_REL.parts:
+        current = current / part
+        if current.is_symlink():
+            return current
+    return None
+
+
+def _refuse_linked_manifest(path: Path) -> None:
+    link = _manifest_link(path)
+    if link is not None:
+        raise ManifestError(f"MANIFEST-PATH-SYMLINK: {link}: {_LINKED_MANIFEST_REMEDY}")
+
+
+def _write_manifest(
+    path: Path,
+    entries: Mapping[str, dict[str, Any]],
+    *,
+    source_version: str | None,
+    package_version: str | None,
+) -> None:
+    document = {
+        "schema": MANIFEST_VERSION,
+        "source_version": source_version,
+        "package_version": package_version,
+        "canonical_destination": CANONICAL_DESTINATION,
+        "compatibility_destination": COMPATIBILITY_DESTINATION,
+        "entries": entries,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    content = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    _atomic_write_bytes(path, content)
+
+
 def _safe_relative(value: object) -> PurePosixPath | None:
     if not isinstance(value, str) or not value or "\\" in value:
         return None
@@ -708,17 +750,29 @@ def _status_manifest(path: Path) -> tuple[str, int | None, str | None]:
     return "available", schema_value, installed
 
 
+def _temporary_sibling(path: Path) -> Path:
+    return path.with_name(f".{path.name}.ergane-install-{secrets.token_hex(8)}.tmp")
+
+
 def _atomic_write_bytes(path: Path, content: bytes) -> None:
-    temporary = path.with_name(f".{path.name}.ergane-install-{os.getpid()}.tmp")
+    """Replace `path` through a temporary file this call created itself.
+
+    Exclusive creation refuses whatever already holds the name, a link
+    included, so nothing is written through it and nothing of it is removed.
+    """
+    temporary = _temporary_sibling(path)
+    stream = temporary.open("xb")
     try:
-        temporary.write_bytes(content)
+        with stream:
+            stream.write(content)
         os.replace(temporary, path)
-    finally:
+    except BaseException:
         temporary.unlink(missing_ok=True)
+        raise
 
 
 def _atomic_replace_symlink(path: Path, target: str) -> None:
-    temporary = path.with_name(f".{path.name}.ergane-install-{os.getpid()}.tmp")
+    temporary = _temporary_sibling(path)
     os.symlink(target, temporary)
     try:
         os.replace(temporary, path)
@@ -836,9 +890,14 @@ def install() -> InstallResult:
         raise SkillPackagingError("HOME-DECLARATION-MISSING: HOME")
     home = Path(home_value)
     path = manifest_path()
+    source_version = _source_version()
+    link = _manifest_link(path)
+    if link is not None:
+        return _install_result(
+            home, path, source_version, {str(link): "manifest-path-symlink"}
+        )
     prior_document, manifest_entries = _read_manifest(path)
     records, payload = _packaged_payload()
-    source_version = _source_version()
 
     actions: list[dict[str, Any]] = []
     collision_states: dict[str, str] = {}
@@ -994,20 +1053,6 @@ def install() -> InstallResult:
                 "target": action["target"],
             }
 
-    document = {
-        "schema": MANIFEST_VERSION,
-        "source_version": source_version,
-        "package_version": source_version,
-        "canonical_destination": CANONICAL_DESTINATION,
-        "compatibility_destination": COMPATIBILITY_DESTINATION,
-        "entries": fresh_entries,
-    }
-    collisions = tuple(
-        Collision(path, state)
-        for path, state in sorted(collision_states.items())
-    )
-
-
     if (
         not created
         and not upgraded
@@ -1019,21 +1064,36 @@ def install() -> InstallResult:
         pass
     else:
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            content = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
-            temporary = path.with_name(f".{MANIFEST_NAME}.ergane-install-{os.getpid()}.tmp")
-            try:
-                temporary.write_bytes(content)
-                os.replace(temporary, path)
-            finally:
-                temporary.unlink(missing_ok=True)
-        except OSError as failure:
-            collision_states[str(MANIFEST_REL)] = "manifest-replace-failed"
-            collisions = tuple(
-                Collision(path, state)
-                for path, state in sorted(collision_states.items())
+            _write_manifest(
+                path,
+                fresh_entries,
+                source_version=source_version,
+                package_version=source_version,
             )
+        except OSError:
+            collision_states[str(MANIFEST_REL)] = "manifest-replace-failed"
 
+    return _install_result(
+        home,
+        path,
+        source_version,
+        collision_states,
+        created=created,
+        upgraded=upgraded,
+        current=current,
+    )
+
+
+def _install_result(
+    home: Path,
+    path: Path,
+    source_version: str | None,
+    collision_states: Mapping[str, str],
+    *,
+    created: Sequence[Path] = (),
+    upgraded: Sequence[Path] = (),
+    current: Sequence[Path] = (),
+) -> InstallResult:
     client_destinations: dict[str, Path] = {}
     client_availability: dict[str, bool] = {}
     for client, destination in SUPPORTED_CLIENTS:
@@ -1044,7 +1104,10 @@ def install() -> InstallResult:
         created=tuple(created),
         upgraded=tuple(upgraded),
         current=tuple(current),
-        collisions=collisions,
+        collisions=tuple(
+            Collision(collided, state)
+            for collided, state in sorted(collision_states.items())
+        ),
         source_version=source_version,
         package_version=source_version,
         client_destinations=client_destinations,
@@ -1067,6 +1130,8 @@ def render_install(result: InstallResult) -> str:
         lines.extend(
             f"  {collision.path} ({collision.state})" for collision in result.collisions
         )
+        if any(item.state == "manifest-path-symlink" for item in result.collisions):
+            lines.append(f"  {_LINKED_MANIFEST_REMEDY}")
     if result.unavailable_clients:
         lines.append("clients unavailable: " + ", ".join(result.unavailable_clients))
     return "\n".join(lines)

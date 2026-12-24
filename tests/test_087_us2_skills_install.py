@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import hashlib
 import os
@@ -18,8 +19,10 @@ from factory.cli.skills import (
     CANONICAL_SKILLS_ROOT,
     COMPATIBILITY_SKILLS_ROOT,
     MANIFEST_REL,
+    Collision,
     ManifestError,
     install,
+    render_install,
 )
 
 
@@ -275,14 +278,20 @@ def test_interrupted_file_write_does_not_replace_or_claim_destination(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = make_home(tmp_path, monkeypatch)
-    real_write = Path.write_bytes
+    real_open = Path.open
 
-    def failing_write(self: Path, data: bytes) -> int:
-        if ".SKILL.md.ergane-install-" in self.name:
+    class Interrupted(io.BytesIO):
+        def write(self, _data: Any) -> int:
             raise OSError("interrupted")
-        return real_write(self, data)
 
-    monkeypatch.setattr(Path, "write_bytes", failing_write)
+    def failing_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        stream = real_open(self, *args, **kwargs)
+        if ".SKILL.md.ergane-install-" not in self.name:
+            return stream
+        stream.close()
+        return Interrupted()
+
+    monkeypatch.setattr(Path, "open", failing_open)
     result = install()
     monkeypatch.undo()
 
@@ -293,6 +302,7 @@ def test_interrupted_file_write_does_not_replace_or_claim_destination(
         path.name == "SKILL.md" and path.parent.name == "floor-status"
         for path in result.created
     )
+    assert not list(home.root.rglob("*.tmp"))
 
 
 def test_failed_manifest_replacement_leaves_prior_ownership(
@@ -359,3 +369,82 @@ def test_cli_exposes_the_explicit_install_verb(tmp_path: Path, monkeypatch: pyte
 
     assert args.run(args) == 0
     assert (tmp_path / "home" / ".agents" / "skills" / "floor-status").is_dir()
+
+
+def test_planted_temporary_link_is_neither_followed_nor_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    sentinel = tmp_path / "outside.txt"
+    sentinel.write_bytes(b"outside bytes\n")
+    canonical = home.root / CANONICAL_SKILLS_ROOT / "floor-status"
+    canonical.mkdir(parents=True)
+    planted = canonical / f".SKILL.md.ergane-install-{os.getpid()}.tmp"
+    planted.symlink_to(sentinel)
+
+    result = install()
+
+    assert sentinel.read_bytes() == b"outside bytes\n"
+    assert planted.is_symlink()
+    assert result.collisions == ()
+    assert not (canonical / "SKILL.md").is_symlink()
+    assert (canonical / "SKILL.md").is_file()
+
+
+def test_occupied_temporary_name_fails_that_write_and_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even a name guessed right is refused, never opened and never removed."""
+    home = make_home(tmp_path, monkeypatch)
+    monkeypatch.setattr(skills.secrets, "token_hex", lambda *_args: "guessed")
+    sentinel = tmp_path / "outside.txt"
+    sentinel.write_bytes(b"outside bytes\n")
+    canonical = home.root / CANONICAL_SKILLS_ROOT / "floor-status"
+    canonical.mkdir(parents=True)
+    planted = canonical / ".SKILL.md.ergane-install-guessed.tmp"
+    planted.symlink_to(sentinel)
+
+    result = install()
+
+    assert sentinel.read_bytes() == b"outside bytes\n"
+    assert os.readlink(planted) == str(sentinel)
+    assert not os.path.lexists(canonical / "SKILL.md")
+    assert Collision(".agents/skills/floor-status/SKILL.md", "write-failed") in (
+        result.collisions
+    )
+
+
+@pytest.mark.parametrize(
+    "linked", ("ergane", "ergane/skills", "ergane/skills/manifest.json")
+)
+def test_linked_manifest_path_is_refused_before_anything_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, linked: str
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = home.state / linked
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(outside / "absent.json" if link.suffix else outside)
+
+    result = install()
+
+    assert list(outside.iterdir()) == []
+    assert list(home.root.iterdir()) == []
+    assert (result.created, result.upgraded, result.current) == ((), (), ())
+    assert result.collisions == (Collision(str(link), "manifest-path-symlink"),)
+    rendered = render_install(result)
+    assert f"{link} (manifest-path-symlink)" in rendered
+    assert "ERGANE_STATE_HOME" in rendered
+
+
+def test_declared_state_home_may_itself_be_a_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = make_home(tmp_path, monkeypatch)
+    declared = tmp_path / "declared-state"
+    declared.symlink_to(home.state)
+    monkeypatch.setenv("XDG_STATE_HOME", str(declared))
+
+    assert install().collisions == ()
+    assert manifest_path(home).is_file()
