@@ -705,17 +705,17 @@ def test_every_github_prerequisite_failure_is_a_refusal_never_a_traceback(
         assert [c for c in github.calls if c[:2] == ("repo", "view")] == []
 
 
-# Plan trap 2 — the queue rule is read for GitHub's default branch
+# The branch the queue is wired on, and the branch it is judged on
 
 
-def test_a_landing_branch_that_is_not_the_default_is_wired_and_the_divergence_reported(
+def test_a_landing_branch_that_is_not_the_default_is_wired_judged_and_reported(
     wired: Callable[..., Run], tmp_path: Path
 ) -> None:
-    """The declared landing branch is wired; the divergence is said aloud.
+    """A repository may land on one branch and promote to another.
 
-    `evaluate_repo` reads the queue for the *default* branch, not the manifest's
-    `landing_branch`. The last assertion proves the report is true rather than a
-    recited warning.
+    Onboarding used to read the queue for GitHub's default branch whatever the
+    manifest declared, so this repository was wired as asked and then refused at
+    every epic start, and the report told the operator to give the model up.
     """
     repo = make_bare_repo(tmp_path, {"pyproject.toml": "[project]\nname='app'\n"})
     github = FakeGitHub(default_branch="main")
@@ -732,16 +732,46 @@ def test_a_landing_branch_that_is_not_the_default_is_wired_and_the_divergence_re
     assert github._rules_for_branch("release"), "the landing branch was not wired"
     assert github._rules_for_branch("main") == []
 
-    # Said so, with the remedy — read out of the wiring report alone.
+    # The factory's own gate judges the branch the queue is on, and says which.
+    profile = onboarding_profile(repo, github)
+    assert profile.passed, failed(profile)
+    details = {finding.check: finding.detail for finding in profile.findings}
+    assert "release" in details["gated_landing"]
+    assert "release" in details["autonomous_landing"]
+    # What the forge calls the default is still reported as what it is.
+    assert profile.default_branch == "main"
+
+    # Two branches is worth a line in the wiring report, and nothing to repair.
     report = wiring_report(result.stdout)
     assert "default branch" in report
-    assert "release" in report
-    assert "gh repo edit --default-branch release" in report
+    assert "'release'" in report and "'main'" in report
+    assert "keep failing" not in report
+    assert "gh repo edit" not in report
 
-    # And the warning is true: the factory's gate reads `main` and still fails.
+
+@pytest.mark.parametrize(
+    ("manifest", "judged_on"),
+    [
+        # Silence declares `main`: it is the branch every proposal is opened
+        # against, so a queue on the forge's default would gate nothing here.
+        ('version: 1\nruntime: bwrap\ngates:\n  test: "make test"\n', "main"),
+        # No readable declaration leaves the forge's answer, and fails anyway.
+        ("gates: [", "dev"),
+    ],
+    ids=["silent-manifest", "unreadable-manifest"],
+)
+def test_the_branch_judged_is_the_one_a_build_lands_on(
+    manifest: str, judged_on: str, tmp_path: Path
+) -> None:
+    repo = make_bare_repo(tmp_path, {"ergane.yaml": manifest})
+    github = FakeGitHub(default_branch="dev")
+
     profile = onboarding_profile(repo, github)
-    assert not profile.passed
-    assert "gated_landing" in [check for check, _ in failed(profile)]
+
+    refused = dict(failed(profile))
+    assert f"'{judged_on}'" in refused["gated_landing"]
+    assert ("factory_yaml" in refused) is (judged_on == "dev")
+    assert profile.default_branch == "dev"
 
 
 # The CI half: "when the repo has no CI producing those checks"

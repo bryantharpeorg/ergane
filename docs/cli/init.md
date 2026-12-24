@@ -48,6 +48,11 @@ Wires the GitHub side to match what the declarations say:
 - requires one check per declared gate
 - scaffolds the workflow that produces those checks
 
+The landing branch is the one `ergane.yaml` names, and `main` when it names none.
+Builds land on it and onboarding judges it. It does not have to be the
+repository's default branch: a repository can land on one branch and promote to
+another.
+
 Each job in that workflow checks out the whole history, because the worktree a
 gate runs in during a build has it. It then installs what the first word of the
 gate's command needs:

@@ -45,13 +45,11 @@ either that breaks this table is caught by the four-cell parametrized test in
 
 Three decisions, each a place a plausible implementation goes quietly wrong:
 
-**The branch.** The spec says "enable the merge queue on the declared landing
-branch"; `evaluate_repo` reads the queue for GitHub's *default* branch. They are
-not always the same — this factory's own repo defaults to `ergane-buildout` and
-would have failed on `main`. Wiring one and validating the other silently is the
-defect, so this wires **the declared landing branch** and, when the default
-differs, emits an `attention` step naming the consequence and both remedies. It
-never changes a repo's default branch.
+**The branch.** The queue goes on **the declared landing branch**, the one builds
+land on and onboarding judges, whatever GitHub's default branch is. The two may
+differ on purpose, because a repository can land on one branch and promote to
+another, so a difference is reported and is not a fault. This never changes a
+repo's default branch.
 
 **Exactly the gates, and no more.** A generated workflow with a helpful extra job
 wired as a required check makes the repo fail its own check one step later, via
@@ -747,22 +745,21 @@ def _queue_step(
 def _divergence_step(
     owner_repo: str, landing_branch: str, default_branch: str
 ) -> WiringStep | None:
-    """Say aloud when the wired branch is not the branch onboarding will read.
+    """Say aloud that this repository lands on one branch and defaults to another.
 
-    Silence is the trap: correctly wired for landing, and still failing every
-    epic start on a check nobody thought to look at.
+    That is a model Ergane supports, and it is also what a manifest that names
+    the wrong branch looks like. The operator is the one who can tell.
     """
     if not default_branch or default_branch == landing_branch:
         return None
     return WiringStep(
         "default branch",
         ATTENTION,
-        f"the queue was wired on the declared landing branch '{landing_branch}', but "
-        f"{owner_repo}'s default branch is '{default_branch}'. Onboarding reads the "
-        f"queue for the default branch, so every epic start will keep failing until "
-        f"the two agree. Either:\n"
-        f"  gh repo edit --default-branch {landing_branch}\n"
-        f"or set landing_branch to '{default_branch}' in ergane.yaml.",
+        f"the queue belongs on '{landing_branch}', the landing branch ergane.yaml "
+        f"declares, and {owner_repo}'s default branch is '{default_branch}'. Builds "
+        f"land on '{landing_branch}' and are judged there; '{default_branch}' moves "
+        f"only when you move it, and a pull request you open by hand goes there "
+        f"unless you name another base.",
     )
 
 

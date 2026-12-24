@@ -833,18 +833,20 @@ and a scratch repo, and a `@pytest.mark.live_merge` smoke drives one real branch
 sample repo through the real queue behind `FACTORY_SAMPLE_REPO`.
 
 **Onboarding** (US3 — FR-010, SC-005). Nothing dispatches against a repo whose queue,
-protection, or required-check configuration does not match `factory.yaml` — that is validated
+protection, or required-check configuration does not match `ergane.yaml` — that is validated
 live at every epic start. `validate_target_repo` (an activity) gathers the repo's facts
 through `GhClient` — `gh repo view` (visibility, default branch), the merge-queue rule on the
-default branch (`gh api repos/…/rules/branches/…`), falling back to classic branch
-protection when the rule returns no required checks, and the clone's committed
-`factory.yaml` via the 002 loader — and feeds them to the pure `evaluate_repo`
+landing branch the manifest declares (`gh api repos/…/rules/branches/…`), falling back to
+classic branch protection when the rule returns no required checks, and the clone's committed
+`ergane.yaml` via the 002 loader — and feeds them to the pure `evaluate_repo`
 (`factory/mergequeue/onboard.py`), which renders a `TargetRepoProfile` of named findings.
 A finding fails the epic with a `GRAPH_INVALID` non-retryable error carrying the findings,
 so an operator preflight (`ergane repo onboard <clone>`) and the workflow itself agree on
 what is wrong and what to change: a private repo, a missing merge queue, a declared gate
 with no matching required check, or a required check no gate declares. Deterministic only —
-an LLM judge never enters CI (FR-003).
+an LLM judge never enters CI (FR-003). The landing branch need not be the repository's default
+branch: builds land on it, so it is the one judged (D-051), and a repository may promote from
+it to another. A manifest that names none declares `main`.
 
 A forge that did not answer (a 5xx, a broken connection, a call that ran out of time) has
 said nothing about the repository, so the activity reads again, up to three more times
