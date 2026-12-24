@@ -612,10 +612,16 @@ def _observed(key: str, refs: list[str]) -> Finding:
 
 @pytest.fixture
 def v2_path(tmp_path: Path) -> Path:
-    """A version 2 store holding one finding with a historical event."""
+    """A version 2 store holding one finding with a historical event.
+
+    In WAL mode, as `connect` leaves every store it makes. Built without it, the
+    concurrent test below measures several connections switching the journal mode
+    at once, which SQLite may refuse without waiting, and not the migration.
+    """
     path = tmp_path / "v2.db"
     conn = sqlite3.connect(path)
     try:
+        conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(V2_DDL)
         conn.execute("INSERT INTO schema_version (version) VALUES (2)")
         raw_insert_finding(conn, key="ops/old")
