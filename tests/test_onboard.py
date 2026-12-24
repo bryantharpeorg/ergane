@@ -358,11 +358,28 @@ def test_an_unlisted_gate_keeps_todays_blocking_finding_byte_for_byte() -> None:
     assert finding.blocking is True
     # Byte-identical, not "mentions lint" (trap 6): the runbook quotes it.
     assert finding.detail == (
-        "gate 'lint' is declared in factory.yaml but the landing "
+        "gate 'lint' is declared in ergane.yaml but the landing "
         "branch requires no check named 'lint' — add it to the "
         "branch's required checks so the forge runs the gate the "
         "factory declares"
     )
+
+
+def test_every_gate_finding_names_the_manifest_a_repository_has() -> None:
+    """A reader told to look in `factory.yaml` looks for a file that is not there:
+    the manifest is `ergane.yaml`, and the old name is only still read."""
+    profile = evaluate_repo(
+        repo=REPO,
+        reading=_reading(),
+        policy=_policy(required_checks=("test", "llm-judge")),
+        declared_gates=("test", "lint", "typecheck"),
+        boundary_only_gates=("typecheck",),
+    )
+
+    for check in ("gate_check:lint", "gate_check:typecheck", "unknown_check:llm-judge"):
+        detail = _finding_by_check(profile.findings, check).detail
+        assert "ergane.yaml" in detail, detail
+        assert "factory.yaml" not in detail, detail
 
 
 def test_the_list_softens_no_finding_it_is_not_about() -> None:

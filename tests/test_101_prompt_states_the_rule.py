@@ -268,8 +268,11 @@ def test_guidance_names_the_same_variable_in_front_of_the_gate_command() -> None
             f"{variable} is set once only; the guidance must also show it in "
             "front of the gate command, because the tool re-reads it there"
         )
-    assert "factory.yaml" in guidance, (
+    assert "ergane.yaml" in guidance, (
         "the guidance does not say where the gate command lives"
+    )
+    assert "factory.yaml" not in guidance, (
+        "the guidance names a file that is ignored where ergane.yaml exists"
     )
 
 

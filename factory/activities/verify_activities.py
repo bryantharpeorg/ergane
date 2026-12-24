@@ -102,6 +102,7 @@ from factory.supervision.readiness_receipt import (
     normalized_receipt,
     unavailable,
 )
+from factory.verify.factory_yaml import resolve_manifest_path
 from factory.verify.gates import publish_artifact_capture
 from factory.verify.git_evidence import capture_attempt_evidence as capture_git_evidence
 from factory.verify.models import (
@@ -398,7 +399,7 @@ def _artifact_destination(request: RunGatesInput) -> Path | None:
 
 def _capture_ids(request: RunGatesInput) -> dict[tuple[str, str], str]:
     manifest = (
-        Path(request.worktree_path) / "factory.yaml"
+        resolve_manifest_path(request.worktree_path)[0]
         if request.factory_yaml_path is None
         else Path(request.factory_yaml_path)
     )

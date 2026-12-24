@@ -1323,10 +1323,13 @@ def test_no_literal_factory_yaml_in_manifest_readers() -> None:
 
     from factory.activities import agent_activities
     from factory.activities import merge_activities
+    from factory.activities import verify_activities
     from factory.mergequeue import onboard
     from factory.verify import factory_yaml
 
-    modules = (agent_activities, merge_activities, onboard, factory_yaml)
+    modules = (
+        agent_activities, merge_activities, verify_activities, onboard, factory_yaml,
+    )
     forbidden = '"factory.yaml"'
     found = [
         f"{module.__name__}:{lineno}"

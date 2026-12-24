@@ -2692,7 +2692,7 @@ async def test_a_boundary_only_declaration_clears_the_child_epic_refusal(
     message = str(failure.value.__cause__)
     # Today's refusal, verbatim — the typo case the check exists for.
     assert (
-        "gate 'lint' is declared in factory.yaml but the landing branch "
+        "gate 'lint' is declared in ergane.yaml but the landing branch "
         "requires no check named 'lint'" in message
     )
     assert script.calls == ["validate_target_repo"]
