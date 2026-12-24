@@ -253,9 +253,16 @@ def test_us1_s6_gates_and_attempt_evidence_read_nested_files(node: Planted, tmp_
     assert {f.path for f in evidence.verified_files} >= {"nested/file.txt", "nested/new.txt"}
 
 
-def test_us1_s7_committed_repository_remains_a_commit_link(node: Planted) -> None:
+@pytest.mark.parametrize("relative", [False, True], ids=["absolute", "relative"])
+def test_us1_s7_committed_repository_remains_a_commit_link(
+    node: Planted, monkeypatch: pytest.MonkeyPatch, relative: bool,
+) -> None:
     init(node.nested, committed=True)
     nested_tip = git(node.nested, "rev-parse", "HEAD")
+    if relative:
+        monkeypatch.chdir(node.factory_root.parent)
+        node.checkout = node.checkout.relative_to(Path.cwd())
+        node.factory_root = node.factory_root.relative_to(Path.cwd())
     assert check(node).has_diff
     assert "Subproject commit " + nested_tip in worktree.diff(node.checkout, base_ref=node.base)
     tip = readers_match(node)

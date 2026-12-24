@@ -45,3 +45,30 @@ FAILED tests/test_diffcheck.py::test_a_read_node_needs_no_git_at_all - Assert...
 The committed layout row and scenario 7 already passed on the base.
 Two existing diffcheck tests also failed: git discovers the enclosing repository
 when their non-repository fixtures live under the prescribed in-worktree basetemp.
+
+The final run used this ignored test-only discovery barrier so non-repository
+fixtures cannot discover the enclosing checkout (no source or test altered):
+
+```bash
+printf 'gitdir: /nonexistent-ergane-317-test-barrier\n' > .factory-tmp/pytest/.git
+```
+
+Final development command above, without `--tb=line`; scenario 7 now also
+covers a relative worktree path. Output:
+
+```text
+============================ 1213 passed in 10.81s =============================
+```
+
+`git status --short` before the implementation checkpoint:
+
+```text
+ M factory/verify/diffcheck.py
+ M factory/verify/worktree_snapshot.py
+ M factory/workgraph/worktree.py
+ M specs/317-an-uncommitted-nested-repository-loses-no-work/artifacts/us1-evidence.md
+ M tests/test_317_us1_an_uncommitted_nested_repository_is_saved.py
+?? factory/nested_repositories.py
+```
+
+Full declared gates and the factory output measurement are left to the factory.
