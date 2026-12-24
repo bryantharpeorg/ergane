@@ -6,9 +6,9 @@ Rechecked cited source and line anchors on accepted `ergane-buildout` at
 `c26e98fb9340945a6326f8cb003fc5f75ccab744`. The original refinement review used `6f6ce13150e91f921eff953bc37226275b829e0e`;
 symbol names govern and line numbers remain checked hints. Existing sources:
 
-- `factory/cli/skills.py:1293` — `validate_release`. Reuse only its inspected responsibility.
-- `factory/cli/skills.py:428` — `source_inventory`. Reuse only its inspected responsibility.
-- `factory/cli/skills.py:492` — `wheel_inventory`. Reuse only its inspected responsibility.
+- `factory/cli/skills.py:1402` — `validate_release`. Reuse only its inspected responsibility.
+- `factory/cli/skills.py:432` — `source_inventory`. Reuse only its inspected responsibility.
+- `factory/cli/skills.py:496` — `wheel_inventory`. Reuse only its inspected responsibility.
 
 The current workflow is `.github/workflows/test.yml`; the manifest retains
 `uv run pytest -q` and its 1800-second local boundary. New paths below are
