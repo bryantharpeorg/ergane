@@ -332,6 +332,9 @@ async def test_a_sent_escalation_is_recorded_and_reported_delivered(
     # The store keeps the history in full; only the message is ever clipped.
     assert row["history_summary"] == HISTORY
     assert row["delivered"] == 1
+    # What the bridge edits once the escalation is over, pressed or not.
+    assert row["message_id"] == 1
+    assert row["retired_at"] is None
     assert row["resolution"] is None
     assert row["resolved_at"] is None
 

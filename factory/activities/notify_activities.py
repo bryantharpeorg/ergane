@@ -70,7 +70,7 @@ from factory.activities.verify_activities import (
     FACTORY_VERIFICATION_DB_PATH_ENV,
     VERIFICATION_DB_PATH_ENV,
 )
-from factory.notify.adapter import RenderedMessage, resolve_adapter
+from factory.notify.adapter import DeliveryReceipt, RenderedMessage, resolve_adapter
 from factory.notify.messages import (
     escalation_actions,
     escalation_message,
@@ -407,17 +407,17 @@ async def send_escalation(request: SendEscalationInput) -> SentEscalation:
             if existing is None:
                 _insert(conn, record)
 
-        delivered = await _send(record)
-        if delivered:
+        receipt = await _send(record)
+        if receipt.delivered:
             # Best effort, and after the fact by construction: the message is
             # already out, and a row that understates delivery costs a reader one
             # misleading column, where raising here would re-send the message on
             # the next attempt.
-            _mark_delivered(conn, record.escalation_id)
+            _mark_delivered(conn, record.escalation_id, receipt.message_id)
 
     return SentEscalation(
         escalation_id=record.escalation_id,
-        delivered=delivered,
+        delivered=receipt.delivered,
         expires_at=record.expires_at,
     )
 
@@ -564,9 +564,11 @@ def _insert(conn: sqlite3.Connection, record: EscalationRecord) -> None:
         ) from exc
 
 
-def _mark_delivered(conn: sqlite3.Connection, escalation_id: str) -> None:
+def _mark_delivered(
+    conn: sqlite3.Connection, escalation_id: str, message_id: int | None
+) -> None:
     try:
-        store.mark_delivered(conn, escalation_id)
+        store.mark_delivered(conn, escalation_id, message_id)
     except sqlite3.Error:
         logger.warning(
             "escalation %s: sent, but the store could not be updated to say so",
@@ -577,10 +579,10 @@ def _mark_delivered(conn: sqlite3.Connection, escalation_id: str) -> None:
 # --- the message ------------------------------------------------------------
 
 
-async def _send(record: EscalationRecord) -> bool:
-    """Page the operator. False means they were not paged, for any reason at all.
+async def _send(record: EscalationRecord) -> DeliveryReceipt:
+    """Page the operator. Undelivered means they were not paged, for any reason.
 
-    The reasons are deliberately not distinguished in the return value: an absent
+    The reasons are deliberately not distinguished in the receipt: an absent
     token, an unreachable API and a refused message all leave the workflow with
     the same move — apply the default now rather than wait out an hour of silence
     that means nothing. The transport says *why* against the correlation id; this
@@ -596,7 +598,7 @@ async def _send(record: EscalationRecord) -> bool:
     )
     if not receipt.delivered:
         logger.warning("escalation %s: not delivered", record.escalation_id)
-    return receipt.delivered
+    return receipt
 
 
 # --- roadmap failure count (US4) --------------------------------------------

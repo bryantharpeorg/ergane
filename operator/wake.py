@@ -593,41 +593,56 @@ def resolve_targets(sources, base, current, repos=None) -> dict[str, str]:
     return targets
 
 
+def last_floor(conn) -> tuple | None:
+    """What a wake is compared with: the last ok wake's stored floor, as (wake_id, digest, snapshot)."""
+    return conn.execute(
+        "SELECT wake_id, digest, snapshot FROM wakes WHERE outcome = 'ok' AND snapshot IS NOT NULL "
+        "ORDER BY wake_id DESC LIMIT 1").fetchone()
+
 
 def wake(sources, db_path, now: datetime) -> int:
     """Record one wake: a `wakes` row for the floor the sources report, or for why they could not.
 
     Returns the new row's wake_id. An `ok` wake also records what changed since
     the last `ok` wake, as events and as the two counts, in the same transaction.
+
+    Every source is read before that transaction begins. The reads can take most
+    of the wake's 90 seconds, and a session's prompt or a turn's action that
+    writes this database gives up on the lock after ten.
     """
     conn = open_db(db_path)
     try:
-        conn.execute("BEGIN IMMEDIATE")
         taken_at = stamp(now)
-        found = Classified([])
+        snapshot = floor = fingerprint = None
         try:
             # Before any source is called: while ergane has no recorded target no epic can be attributed.
-            repos = recorded_paths(conn)
+            conn.execute("BEGIN")  # a read transaction, so the paths are all from one moment
+            try:
+                repos = recorded_paths(conn)
+            finally:
+                conn.rollback()
             snapshot = take_snapshot(sources)
         except IdentityGap as gap:
-            outcome, fingerprint, stored = f"unavailable: identity: {gap}", None, None
+            outcome = f"unavailable: identity: {gap}"
         except SourceUnavailable as error:
             # One line of at most 200 characters: the outcome is read as one line.
             # An unavailable wake classifies nothing: its floor is unknown, not empty.
             message = error.message.strip().splitlines()[-1:] or [""]
-            outcome, fingerprint, stored = f"unavailable: {error.source}: {message[0][:200]}", None, None
+            outcome = f"unavailable: {error.source}: {message[0][:200]}"
         else:
-            outcome, stored = "ok", canonical(snapshot)
-            fingerprint = digest(stored)
-            # The base is the last ok wake's stored floor, read before this wake's own row exists.
-            last = conn.execute(
-                "SELECT digest, snapshot FROM wakes WHERE outcome = 'ok' AND snapshot IS NOT NULL "
-                "ORDER BY wake_id DESC LIMIT 1").fetchone()
-            base = json.loads(last[1]) if last else None
-            if last and last[0] == fingerprint:
-                stored = None
-            found = classify(base, snapshot, ended_runs(sources, base, snapshot),
-                            resolve_targets(sources, base, snapshot, repos=repos), now)
+            outcome, floor = "ok", canonical(snapshot)
+            fingerprint = digest(floor)
+        while True:
+            found, last = Classified([]), last_floor(conn)
+            if snapshot is not None:
+                base = json.loads(last[2]) if last else None
+                found = classify(base, snapshot, ended_runs(sources, base, snapshot),
+                                 resolve_targets(sources, base, snapshot, repos=repos), now)
+            conn.execute("BEGIN IMMEDIATE")
+            if last_floor(conn) == last:
+                break
+            conn.rollback()  # another wake recorded a floor meanwhile: compare with that one instead
+        stored = None if last and last[1] == fingerprint else floor
         row = conn.execute(
             "INSERT INTO wakes (taken_at, outcome, digest, snapshot, noise, skipped_other) VALUES (?, ?, ?, ?, ?, ?)",
             (taken_at, outcome, fingerprint, stored, found.noise, found.skipped_other))

@@ -75,7 +75,13 @@ from factory.verify.models import FrozenCompleteInput, ReviewBinding, CompleteIn
 
 from factory.activities.usage_activities import open_client
 from factory.activities.notify_activities import ferry_read_answer, ferry_send_question
-from factory.config import ConfigError, Persona, load_personas, with_target_personas
+from factory.config import (
+    ConfigError,
+    Persona,
+    effective_route,
+    load_personas,
+    with_target_personas,
+)
 from factory.supervision import worker_readiness
 from factory.usage.models import Termination, UsageSnapshot
 from factory.verify.factory_yaml import (
@@ -596,6 +602,13 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
     from datetime import datetime, timezone
     usage_started_at = datetime.now(timezone.utc).isoformat()
     usage_completed = False
+    # The engine's log is all a container's operator has, so every attempt says
+    # where it is and how it ended. Never what the agent said, was told or holds.
+    logged_as = f"{context.epic_id}/{context.node_id} attempt {context.attempt}"
+    evidence = transcript_dir(
+        root, context.epic_id, context.node_id, context.attempt
+    ).absolute()
+    ending = "unfinished"
     try:
         # 107 FR-012: the runner-visible session id is derived once, here, from
         # the workflow-issued id and this execution's attempt number. The first
@@ -667,6 +680,14 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         # (constitution IX), as the AGENT_LAUNCH_FAILED the `except` below
         # already speaks, rather than silently running an agent nobody chose.
         adapter = adapter_for(context.agent)
+        logger.info(
+            "%s: %s starting on the %s route with model %s; transcript in %s",
+            logged_as,
+            context.agent,
+            effective_route(context.route, context.agent),
+            context.model_alias,
+            evidence,
+        )
         result = await adapter.run_attempt(
             context,
             factory_root=root,
@@ -711,8 +732,10 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
         # operator is told and never what the attempt *is* (plan trap 1).
         result = _attach_pre_agent_detail(result)
         usage_completed = result.termination == Termination.COMPLETED
+        ending = result.termination.value
         return result
     except asyncio.CancelledError:
+        ending = Termination.KILLED.value
         raise CancelledError(
             f"attempt {context.attempt} of {context.epic_id}/{context.node_id} "
             "was cancelled; the agent's process group is dead and its evidence "
@@ -729,10 +752,16 @@ async def run_agent_attempt(context: AttemptContext) -> AdapterResult:
     except AdapterError as exc:
         # No adapter, or no binary: the worker host is misconfigured, and the
         # ladder must not spend one of the node's attempts discovering that.
+        ending = AGENT_LAUNCH_FAILED
         raise ApplicationError(
             str(exc), type=AGENT_LAUNCH_FAILED, non_retryable=True
         ) from exc
+    except Exception as exc:
+        # A refused launch is an `ApplicationError`, and its type is the ending.
+        ending = getattr(exc, "type", None) or type(exc).__name__
+        raise
     finally:
+        logger.info("%s: ended %s; transcript in %s", logged_as, ending, evidence)
         # Accounting must never turn a finished/cancelled agent into a retry.
         from factory.usage.runner import archive_execution_usage
         try:

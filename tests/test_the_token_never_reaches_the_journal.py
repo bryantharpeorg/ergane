@@ -385,6 +385,42 @@ def test_constructing_the_webhook_adapter_is_enough() -> None:
     assert FAKE_TOKEN not in captured.text()
 
 
+# --- a poll that worked is not an event ---------------------------------------
+
+
+async def test_only_a_poll_that_worked_is_left_out_of_the_journal() -> None:
+    """The bridge polls for as long as it runs, and wrote one line a poll.
+
+    In a container that was most of the engine's log, and it hid the rest. The
+    lines an operator debugs with stay: every send, and every poll that failed.
+    Asked of the real `httpx` client, which is what writes them.
+    """
+    answers = {"getUpdates": [200, 409, 200], "sendMessage": [200]}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(answers[request.url.path.rsplit("/", 1)[-1]].pop(0))
+
+    httpx_logger = logging.getLogger("httpx")
+    before = list(httpx_logger.filters)
+    try:
+        configure_logging()
+        configure_logging()
+        assert len(httpx_logger.filters) == 1  # however often it is configured
+
+        with journal_at_info() as captured:
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+                for method in ("getUpdates", "getUpdates", "sendMessage", "getUpdates"):
+                    await http.post(telegram_url().replace("sendMessage", method))
+    finally:
+        httpx_logger.filters[:] = before
+
+    assert answers == {"getUpdates": [], "sendMessage": []}, "a request was not made"
+    kept = [message for message in captured.messages if "api.telegram.org" in message]
+    assert len(kept) == 2, kept
+    assert "getUpdates" in kept[0] and "409" in kept[0]
+    assert "sendMessage" in kept[1] and "200" in kept[1]
+
+
 # --- US1-S5: the webhook is the next instance, not a nice-to-have ------------
 
 

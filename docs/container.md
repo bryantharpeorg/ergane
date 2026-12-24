@@ -189,6 +189,26 @@ operational project is produced by `ergane install` (spec 104), which substitute
 the actual state root, supervision home, registered repos, and per-repo
 same-path mounts from the interview answers.
 
+## What the log shows
+
+`docker compose -f <generated compose.yaml> logs ergane` prints the engine's log,
+the worker's and the Telegram bridge's lines together. For every story it has one
+line when an attempt starts, one when it ends, one for each gate and one for the
+judge's verdict:
+
+```text
+INFO:factory.activities.agent_activities:042-a-spec/us1 attempt 1: codex starting on the gateway route with model builder; transcript in /…/transcripts/042-a-spec/us1/attempt-1
+INFO:factory.activities.agent_activities:042-a-spec/us1 attempt 1: ended completed; transcript in /…/transcripts/042-a-spec/us1/attempt-1
+INFO:factory.activities.verify_activities:042-a-spec/us1 attempt 1: gate test FAIL (exit 1) in 41.7s
+INFO:factory.activities.verify_activities:epic-042-a-spec: judge PASS from model judge for scoring job us1:2:score
+```
+
+What an agent said, what a gate printed and what the judge wrote are not in the
+log. The transcript directory those lines name holds the first. For a story that
+failed, [`ergane build why <epic> [<node>]`](cli/build.md) prints that directory
+with the gates' output and the judge's feedback. A Telegram poll that worked is
+left out of the log; one that failed, and every message sent, is in it.
+
 ## Upgrading the engine
 
 The intended `ergane engine upgrade` sequence validates the generated project's

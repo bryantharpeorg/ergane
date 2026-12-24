@@ -111,6 +111,12 @@ CREATE TABLE IF NOT EXISTS escalations (
     -- is for a non-fast-forward push refusal (JSON: RefConflictInfo). NULL for
     -- every other escalation, which renders exactly as it did before this field.
     ref_conflict TEXT,
+    -- Schema 15: the message that paged the operator, and when its buttons were
+    -- taken away. message_id is NULL until a transport that can edit its
+    -- messages delivers one; retired_at is NULL while that message may still
+    -- show buttons.
+    message_id INTEGER,
+    retired_at TEXT,
     CHECK ((resolution IS NULL) = (resolved_at IS NULL))
 );
 
