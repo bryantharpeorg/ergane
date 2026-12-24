@@ -82,7 +82,7 @@ from factory.workgraph.worktree import (
     sync_with_target,
     trees_identical,
 )
-from tests.target_repo import git, git_env
+from tests.target_repo import git, git_env, object_exists, ref_exists
 
 EPIC = "003-merge-queue"
 NODE = "us1"
@@ -158,16 +158,6 @@ def changed_files(path: Path, ref: str = "HEAD") -> list[str]:
     """Paths one commit touched; empty for the `--allow-empty` marker commits."""
     out = git(path, "diff-tree", "--no-commit-id", "--name-only", "-r", ref)
     return out.split()
-
-
-def ref_exists(repo: Path, ref: str) -> bool:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
 
 
 def registered_worktrees(repo: Path) -> list[str]:
@@ -1337,25 +1327,32 @@ def test_the_mirror_never_forces_over_what_the_remote_already_holds(
 #        rev-parse --verify   -> 00812eafb8528999198a91daab81a0c043931d65
 #        rev-parse ^{commit}  ->
 #
-#      The file's own `ref_exists` helper is `rev-parse --verify --quiet`, so
-#      reaching for it here would have written a check that passes on a pruned
-#      object. It is right for "does this ref exist" and wrong for "does this
-#      object still exist".
+#      `tests/target_repo.py` holds both probes. `object_exists` is the one for
+#      "does this object still exist"; `ref_exists` takes a full ref name and
+#      refuses a sha, because it once was `rev-parse --verify` and would have
+#      passed here on a pruned object.
 
 
-def object_exists(repo: Path, sha: str) -> bool:
-    """Does `sha` still name an object in `repo`'s database?
+def test_ref_exists_refuses_an_object_name_instead_of_vouching_for_it(repo: Path) -> None:
+    """The two probes answer two questions, and neither answers the other's.
 
-    `git cat-file -e`, which reads the object database — see mechanic 2 above
-    for why `rev-parse --verify` cannot answer this question.
+    `ref_exists` used to be `rev-parse --verify`, which echoes any 40-hex string
+    back and exits 0 whether or not the object is there. An object-survival
+    assertion written with it could never fail. It refuses a bare sha outright,
+    because answering "no" would make `assert not ref_exists(repo, sha)` the
+    same unfailable assertion the other way up.
     """
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "cat-file", "-e", sha],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
+    present = head(repo)
+    absent = "deadbeef" * 5
+    assert object_exists(repo, present)
+    assert not object_exists(repo, absent)
+
+    for sha in (present, absent):
+        with pytest.raises(AssertionError, match="object_exists"):
+            ref_exists(repo, sha)
+
+    assert ref_exists(repo, "refs/heads/main")
+    assert not ref_exists(repo, "refs/heads/never-created")
 
 
 def salvage_refs(repo: Path) -> dict[str, str]:

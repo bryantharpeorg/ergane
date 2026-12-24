@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
@@ -49,7 +48,7 @@ from factory.activities.agent_activities import ERGANE_ROOT_ENV, FACTORY_ROOT_EN
 from factory.cli.main import main as ergane_main
 from factory.cli.nouns.build import ARTIFACT_NAME, add_parser, workflow_id
 from factory.workgraph.worktree import branch_name, ensure
-from tests.target_repo import git, git_env
+from tests.target_repo import git, ref_exists
 
 EPIC_ID = "091-reset-is-keyed-by-the-epic-id"
 NODE_IDS = ("us1", "us2")
@@ -207,16 +206,6 @@ def _plant(
     )
 
 
-def _ref_exists(repo: Path, ref: str) -> bool:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
-
-
 def _archive_refs(repo: Path, epic_id: str) -> set[str]:
     refs = git(
         repo, "for-each-ref", "--format=%(refname)", "refs/heads"
@@ -232,14 +221,14 @@ def _assert_reset(target: ResetTarget, result: Run) -> None:
         assert not target.worktrees[node_id].exists()
         sidecar = target.factory_root / "worktrees" / EPIC_ID / f"{node_id}.json"
         assert not sidecar.exists()
-        assert not _ref_exists(target.repo, f"refs/heads/{branch_name(EPIC_ID, node_id)}")
+        assert not ref_exists(target.repo, f"refs/heads/{branch_name(EPIC_ID, node_id)}")
     assert _archive_refs(target.repo, EPIC_ID)
 
     # The right nodes, and only those: the neighbouring epic's node is intact
     # and was never reported on.
     assert target.decoy_worktree.exists()
     assert f"{DECOY_NODE_ID}:" not in result.stdout
-    assert _ref_exists(
+    assert ref_exists(
         target.repo, f"refs/heads/{branch_name(DECOY_EPIC_ID, DECOY_NODE_ID)}"
     )
     assert (

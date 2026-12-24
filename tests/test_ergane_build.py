@@ -23,7 +23,6 @@ import asyncio
 import hashlib
 import json
 import os
-import subprocess
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, AsyncIterator, Awaitable, Callable, NamedTuple
@@ -122,7 +121,7 @@ from factory.workgraph.worktree import (
     record_salvage_ref,
     salvage,
 )
-from tests.target_repo import build_target_repo, git, git_env
+from tests.target_repo import build_target_repo, git, ref_exists
 from factory.verify.question import QuestionMarker
 from factory.workgraph.workflow import JUDGE_PERSONA, TASK_QUEUE, EpicInput, EpicWorkflow
 from tests.conftest import FAKE_MASTER_KEY, FakeLiteLLM
@@ -1336,16 +1335,6 @@ def _archive_tips(repo: Path, prefix: str) -> list[str]:
     """Return the short-sha suffixes of all archive refs under `prefix`."""
     refs = git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
     return [ref[len(prefix) :] for ref in refs if ref.startswith(prefix)]
-
-
-def ref_exists(repo: Path, ref: str) -> bool:
-    completed = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref],
-        capture_output=True,
-        text=True,
-        env=git_env(),
-    )
-    return completed.returncode == 0
 
 
 async def test_reset_guard_cases(
