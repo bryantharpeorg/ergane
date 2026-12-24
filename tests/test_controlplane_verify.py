@@ -121,6 +121,7 @@ from factory.controlplane.config import (
     load_controlplane_config,
     parse_controlplane_config,
 )
+from factory.controlplane.failure import describe_failure
 from factory.mergequeue.gh import FORGE_CAPABLE, ForgeCapability
 from factory.mergequeue.models import Finding, Severity
 from factory.usage.litellm_client import LiteLLMClient
@@ -1077,8 +1078,8 @@ def _raised_from(error: Exception, cause: Exception | None) -> Exception:
     ],
     ids=["own-message", "empty", "label-only", "nothing-anywhere"],
 )
-def test_describe_never_ends_at_a_colon(error: Exception, expected: str) -> None:
-    assert verify_module._describe(error) == expected
+def test_describe_failure_never_ends_at_a_colon(error: Exception, expected: str) -> None:
+    assert describe_failure(error) == expected
 
 
 @pytest.mark.asyncio
@@ -1726,6 +1727,29 @@ async def test_a_gateway_error_body_is_scrubbed_and_bounded(
     assert "sk-declared" not in finding.detail
     assert "\n" not in finding.detail
     assert len(finding.detail) < 1_500
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["sk-declared\n", "sk-declared\nsk-second"])
+async def test_a_gateway_key_that_cannot_be_sent_is_not_printed(
+    monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """The HTTP library refuses such a key and quotes it, escaped, in the refusal."""
+    monkeypatch.setattr(
+        verify_module, "_load_personas_for_probe", lambda: _one_gateway_persona()
+    )
+    monkeypatch.setenv("ERGANE_LLM_MASTER_KEY", key)
+    async with _loopback_llm_listener() as endpoint:
+        probe = verify_module.LLMProbe()
+        finding = probe.evaluate(
+            await probe.gather(
+                parse_controlplane_config(_full_config_toml(llm_base_url=endpoint))
+            )
+        )
+
+    assert finding.passed is False
+    assert "/key/generate" in finding.detail
+    assert "sk-" not in finding.detail
 
 
 @pytest.mark.asyncio

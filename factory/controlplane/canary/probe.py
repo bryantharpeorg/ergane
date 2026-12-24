@@ -23,6 +23,7 @@ from factory.controlplane.canary.diff import (
     VERDICT_SCHEMA,
     VERDICT_SCHEMA_TEXT,
 )
+from factory.controlplane.failure import describe_failure
 from factory.usage.litellm_client import LiteLLMClient
 
 
@@ -166,14 +167,14 @@ async def probe_judge_canary(
                 ttl="5m",
             )
         except Exception as exc:
-            key_probe_detail = f"could not mint canary key: {type(exc).__name__}: {exc}"
+            key_probe_detail = f"could not mint canary key: {describe_failure(exc)}"
         else:
             try:
                 info = await client.get_key_info(minted_key)
             except Exception as exc:
                 key_probe_detail = (
                     f"gateway minted a canary key but /key/info could not confirm its "
-                    f"properties: {type(exc).__name__}: {exc}"
+                    f"properties: {describe_failure(exc)}"
                 )
             else:
                 constrained = _key_is_model_constrained(info, alias)
@@ -191,7 +192,7 @@ async def probe_judge_canary(
                     except Exception as exc:
                         key_probe_detail = (
                             f"gateway minted a model-constrained canary key but "
-                            f"/spend/logs/v2 did not answer: {type(exc).__name__}: {exc}"
+                            f"/spend/logs/v2 did not answer: {describe_failure(exc)}"
                         )
                     else:
                         key_probe_detail = (
@@ -205,7 +206,7 @@ async def probe_judge_canary(
                             # not a crash in the middle of the interview.
                             key_probe_detail = (
                                 f"judge canary completion failed: "
-                                f"{type(exc).__name__}: {exc}"
+                                f"{describe_failure(exc)}"
                             )
     finally:
         if minted_key is not None:

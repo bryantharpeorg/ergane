@@ -36,6 +36,7 @@ from factory.config import (
     registry_edit_instruction,
 )
 from factory.controlplane.config import ControlPlaneConfig
+from factory.controlplane.failure import describe_failure
 from factory.controlplane.resolve import (
     ControlPlaneResolutionError,
     llm_gateway_for,
@@ -49,7 +50,11 @@ from factory.mergequeue.gh import (
     inspect_forge_capability,
 )
 from factory.mergequeue.models import Finding, Severity
-from factory.usage.litellm_client import LiteLLMClient, ModelDeployment
+from factory.usage.litellm_client import (
+    LiteLLMClient,
+    ModelDeployment,
+    redact_credential,
+)
 from factory.verify.sandbox_remedy import sandbox_remedy
 from factory.verify.toolchain import SystemTreeError, system_tree_argv
 
@@ -69,43 +74,6 @@ class ServiceNotAnswering(Exception):
     def __init__(self, service: str, *, reason: str | None = None) -> None:
         super().__init__(f"{service} is not answering" + (f": {reason}" if reason else ""))
         self.service = service
-
-
-def _describe(exc: BaseException) -> str:
-    """`Type: message`, with the message taken from the cause when `exc` has none.
-
-    A transport library wraps the error it caught, and the wrapper is often
-    empty, or only a label with nothing after its colon (`httpx.ConnectError: `).
-    What went wrong is then further down the chain — or nowhere, and saying so
-    beats a report that stops at a colon.
-    """
-    label = type(exc).__name__
-    seen: set[int] = set()
-    current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
-        message = str(current).strip()
-        if message and not message.endswith(":"):
-            return f"{label}: {message}"
-        if current is exc and message:
-            label = f"{label}: {message.rstrip(':').rstrip()}"
-        current = current.__cause__ or (
-            None if current.__suppress_context__ else current.__context__
-        )
-    return f"{label}: no detail given"
-
-
-def _redacted(text: str, secret: str | None) -> str:
-    """`text` without `secret`, whichever way a library quoted it.
-
-    A credential read from a file often keeps its line break, and the error
-    that refuses it prints the value escaped, so the bare form is removed too.
-    """
-    if not secret:
-        return text
-    return text.replace(secret, "<redacted>").replace(
-        secret.strip() or secret, "<redacted>"
-    )
 
 
 class Probe(Protocol):
@@ -746,7 +714,7 @@ class LLMProbe:
         except Exception as exc:
             return (
                 f"gateway minted a key but /key/info could not confirm its "
-                f"properties at {where}: {_describe(exc)}"
+                f"properties at {where}: {describe_failure(exc)}"
             )
         if not self._key_is_model_constrained(info, aliases):
             return (
@@ -764,7 +732,7 @@ class LLMProbe:
         except Exception as exc:
             return (
                 f"gateway minted a model-constrained key but /spend/logs/v2 did "
-                f"not answer at {where}: {_describe(exc)}"
+                f"not answer at {where}: {describe_failure(exc)}"
             )
         return None
 
@@ -808,7 +776,7 @@ class LLMProbe:
             else:
                 detail = (
                     f"LLM completion failed for alias `{alias}` at {where}: "
-                    f"{_describe(exc)}"
+                    f"{describe_failure(exc)}"
                 )
         return LLMAliasResult(
             alias=alias,
@@ -836,7 +804,7 @@ class LLMProbe:
             )
         return (
             f"LLM gateway key-management API failed at {where}: "
-            f"{_describe(exc)}"
+            f"{describe_failure(exc)}"
         )
 
     @staticmethod
@@ -955,14 +923,14 @@ class TemporalProbe:
                 address=address,
                 namespace=namespace,
                 namespace_exists=False,
-                detail=f"Temporal at {address} could not confirm namespace `{namespace}`: {_describe(exc)}{whose}",
+                detail=f"Temporal at {address} could not confirm namespace `{namespace}`: {describe_failure(exc)}{whose}",
             )
         except Exception as exc:
             return TemporalSnapshot(
                 address=address,
                 namespace=namespace,
                 namespace_exists=False,
-                detail=f"Temporal at {address} did not answer: {_describe(exc)}{whose}",
+                detail=f"Temporal at {address} did not answer: {describe_failure(exc)}{whose}",
             )
 
         return TemporalSnapshot(
@@ -1034,8 +1002,8 @@ class MemoryProbe:
                 return MemorySnapshot(
                     backend="hindsight",
                     reachable=False,
-                    detail=_redacted(
-                        f"could not reach hindsight at {url}: {_describe(exc)}",
+                    detail=redact_credential(
+                        f"could not reach hindsight at {url}: {describe_failure(exc)}",
                         os.environ.get(config.memory.api_key_env or ""),
                     ),
                 )
@@ -1154,7 +1122,7 @@ class TelemetryProbe:
             return TelemetrySnapshot(
                 mode="otlp",
                 exported=False,
-                detail=f"could not export to OTLP endpoint {endpoint}: {_describe(exc)}",
+                detail=f"could not export to OTLP endpoint {endpoint}: {describe_failure(exc)}",
             )
         finally:
             if client is not None:
@@ -1198,7 +1166,7 @@ async def _call_telegram(call: Callable[[], Awaitable[Any]]) -> Any:
                     "telegram",
                     reason=(
                         f"no connection to {_TELEGRAM_HOST} in {attempt} attempts "
-                        f"({_describe(exc)}); a network failure that may be "
+                        f"({describe_failure(exc)}); a network failure that may be "
                         f"transient, so re-run `ergane install --verify`"
                     ),
                 ) from exc
@@ -1283,13 +1251,13 @@ class EscalationProbe:
             reason = (
                 str(exc)
                 if isinstance(exc, ServiceNotAnswering)
-                else f"{failed}: {_describe(exc)}"
+                else f"{failed}: {describe_failure(exc)}"
             )
             return EscalationSnapshot(
                 adapter="telegram",
                 delivered=False,
                 # The token is part of every URL the transport builds.
-                detail=_redacted(reason, bot_token),
+                detail=redact_credential(reason, bot_token),
             )
         return EscalationSnapshot(
             adapter="telegram",
@@ -1567,7 +1535,7 @@ async def verify_controlplane_async(
                 Finding(
                     check=probe.name,
                     passed=False,
-                    detail=f"probe failed unexpectedly: {_describe(exc)}",
+                    detail=f"probe failed unexpectedly: {describe_failure(exc)}",
                 )
             )
             continue

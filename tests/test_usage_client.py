@@ -202,3 +202,4 @@ async def test_chat_completion_waits_on_its_own_timeout_and_keeps_the_cause() ->
 
     assert waits == {"/v1/models": 3.0, "/chat/completions": 90.0}
     assert isinstance(failure.value.__cause__, httpx.TimeoutException)
+    assert str(failure.value) == "POST /chat/completions timed out after 90s"

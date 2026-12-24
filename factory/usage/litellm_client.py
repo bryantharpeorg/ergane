@@ -65,6 +65,21 @@ _KEY_ALREADY_GONE = frozenset({400, 404})
 _REDACTED = "<redacted>"
 
 
+def redact_credential(text: str, credential: str | None) -> str:
+    """`text` without `credential`, whichever way a library quoted it.
+
+    A credential read from a file often keeps its line break. The error that
+    refuses to send it then prints the value escaped, which the value itself does
+    not match, so the escaped and the bare forms are removed too.
+    """
+    if not credential or not credential.strip():
+        return text
+    for form in (credential, credential.strip()):
+        escaped = repr(form.encode("utf-8", "surrogateescape"))[2:-1]
+        text = text.replace(form, _REDACTED).replace(escaped, _REDACTED)
+    return text
+
+
 def hashed_token(key: str) -> str:
     """A virtual key as LiteLLM's spend-log store spells it: sha256 hex.
 
@@ -143,6 +158,7 @@ class LiteLLMClient:
         #: it because a local model can take minutes to load for its first
         #: token, and an admin call that takes minutes is a dead gateway.
         self._completion_timeout = completion_timeout
+        self._timeout = timeout
         self._client = httpx.AsyncClient(
             base_url=self.base_url,
             headers={"Authorization": f"Bearer {master_key}"},
@@ -487,6 +503,10 @@ class LiteLLMClient:
                 json=payload,
                 timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
             )
+        except httpx.TimeoutException as exc:
+            # httpx's own message is usually empty here.
+            waited = self._timeout if timeout is None else timeout
+            raise LiteLLMError(f"{method} {path} timed out after {waited:g}s") from exc
         except httpx.HTTPError as exc:
             raise LiteLLMError(
                 f"{method} {path} failed: {self._scrub(str(exc))}"
@@ -540,4 +560,4 @@ class LiteLLMClient:
         reach by accident (SC-004), so the guarantee is enforced here rather
         than assumed of the server.
         """
-        return text.replace(self._master_key, _REDACTED) if self._master_key else text
+        return redact_credential(text, self._master_key)

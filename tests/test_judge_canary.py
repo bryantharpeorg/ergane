@@ -395,6 +395,12 @@ async def _run_canary(gateway: _Gateway) -> tuple[CanaryResult, _CountingClient]
     return await probe_judge_canary("judge-alias", client_factory=_factory), client
 
 
+def _connect_error_with_a_cause_only() -> httpx.ConnectError:
+    error = httpx.ConnectError("")
+    error.__cause__ = OSError("connection reset by peer")
+    return error
+
+
 @pytest.mark.asyncio
 async def test_canary_completes_on_the_real_client_before_it_is_closed() -> None:
     gateway = _Gateway()
@@ -420,6 +426,40 @@ async def test_a_completion_the_gateway_refuses_is_a_failed_canary_not_a_crash()
     assert "500" in result.detail and "upstream was killed" in result.detail
     assert gateway.paths[-1] == "/key/delete"
     assert client.closed == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (httpx.ReadTimeout(""), "/chat/completions timed out after 7s"),
+        (_connect_error_with_a_cause_only(), "connection reset by peer"),
+    ],
+    ids=["timeout", "empty-with-a-cause"],
+)
+async def test_a_completion_that_fails_without_a_message_still_names_a_cause(
+    error: httpx.HTTPError, said: str
+) -> None:
+    """httpx leaves both of these empty, and the interview printed them as blanks."""
+    answer = _Gateway()
+
+    def _transport(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/chat/completions":
+            raise error
+        return answer(request)
+
+    async def _factory() -> LiteLLMClient:
+        return LiteLLMClient(
+            base_url="http://gateway.test",
+            master_key="sk-master",
+            transport=httpx.MockTransport(_transport),
+            timeout=7.0,
+        )
+
+    result = await probe_judge_canary("judge-alias", client_factory=_factory)
+
+    assert result.passed is False
+    assert said in result.detail
 
 
 @pytest.mark.asyncio
